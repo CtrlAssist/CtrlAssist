@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** drafted with the maintainer on 2026-11-25, who then stepped away for the night with the coordinator left to build through the stops. The research is in, and the design it left to decide is under For review. Building.
-- **Next action:** a real pad, for everything under `docs/concerns/steam-controller-*.md`, and a game played through the identity. Steam takes the virtual pad ([The trial with Steam](#the-trial-with-steam)); all five of the identity's stages are built. Left besides: step 7 (the Puck and Bluetooth beyond what works already, and a controller Steam holds, now [an idea](../ideas/steam-controller-held-by-steam.md)). Pull request #64 is open onto `main`, stacked on the guide's, #63. The plan stays until a pad has been tried, the maintainer's choice.
+- **Next action:** a real pad, which the maintainer expects, for everything under `docs/concerns/steam-controller-*.md` and a game played through the identity: the sitting is laid out under [With a pad](#with-a-pad). Steam takes the virtual pad ([The trial with Steam](#the-trial-with-steam)); all five of the identity's stages are built. Left besides: step 7 (the Puck and Bluetooth beyond what works already, and a controller Steam holds, now [an idea](../ideas/steam-controller-held-by-steam.md)). Pull request #64 is open onto `main`, stacked on the guide's, #63. The plan stays until a pad has been tried, the maintainer's choice.
 - **Branch:** `feat/steam-controller`, from `docs/user-guide` at `383c798`, so the new user guide is there for the agents to read. Pushed on 2026-11-26 at the maintainer's word, with no pull request, and pushed freely since, by the same. When the guide's pull request (#63) has merged, this branch's own goes to `main`.
 
 ## Goal
@@ -291,6 +291,41 @@ The maintainer's, on 2026-11-26, with the dev stack and Steam on the development
 - **It takes a board serial that starts `MEDA` or `MEDB`,** and says "PCB Serial# invalid", nine times, of any other tried: empty, the unit's own, `M` or `ME` or `MED` followed by other characters, digits. The pad's is now `MEDB` and the unit's serial from its second character.
 
 Not seen: a game played through it; a real Steam Controller behind it; what Steam writes to it beyond what the two other projects captured (`0xC1`, `0xDC`, `0xE2`, `0xF2` and `0xED`, each acknowledged here as it was set, which Steam has not complained of).
+
+## With a pad
+
+One sitting with a real pad, in the order that changes cables least. Each line is a check from the concern it names, where the whole of it is written with what a wrong answer would mean; a line done is noted there, not here.
+
+**Before anything holds it,** on its cable, with the daemon stopped and Steam closed:
+
+1. Record it: `sudo hid-recorder` on its raw node, kept whole. The descriptor says whether `0x47` is declared; the reports say which is sent, whether motion comes unasked and whether the sensor clock repeats ([report](../concerns/steam-controller-report.md)).
+2. `journalctl -k | grep "Steam Controller"` for the serial the driver read, and `ctrlassist pads` for the `address:` it is known by ([identity](../concerns/steam-controller-identity.md)).
+
+**On its cable, in a profile alone behind a virtual DualSense** (`mode = "multicast"`, `outputs = 1`, `identity = "dualsense"`):
+
+3. `evtest` on the virtual pad: the right trackpad's corners, a trigger pulled home, the pad lying flat and turned ([report](../concerns/steam-controller-report.md)).
+4. A text editor focused: every button and both trackpads type and point nothing, for a minute; stopped, the pad types and points again ([lizard mode](../concerns/steam-controller-lizard-mode.md)).
+5. Identify it from the window: a steady buzz that stops; then `fftest` on the virtual pad, strong and weak ([rumble](../concerns/steam-controller-rumble.md)).
+6. Start and stop the profile twenty times and replug the pad twenty: never `'XXXXXXXXXX' connected` in the kernel's log, and the pad listed again within a second or two each time ([identity](../concerns/steam-controller-identity.md)).
+
+**On its cable, hidden,** with the hiding service installed and the profile at Hidden:
+
+7. Its raw node is `ctrlassist-hider`'s and not yours; Steam's controller settings list one pad, the virtual one; SDL3's `testcontroller` counts one ([hiding](../concerns/steam-controller-hiding.md)).
+8. With Steam started first, plug the pad in: whether CtrlAssist lists it at all ([hiding](../concerns/steam-controller-hiding.md)).
+
+**Behind a virtual Steam Controller,** Rumble at the pad, Steam running:
+
+9. Steam's ping and its haptic settings, felt, and on the side Steam names; a game or setting that plays sound through the controller, for whether it is whole; `strace -f -e trace=write -p <daemon>` meanwhile for `0x89` ([haptics](../concerns/steam-controller-haptics.md)).
+10. A game played through it, which nothing has yet ([the trial with Steam](#the-trial-with-steam)).
+
+**Behind the Puck,** then **over Bluetooth:**
+
+11. `sudo hid-recorder` on each slot's raw node with nothing holding it, kept for the test crate's notes; the same `address:` as on the cable ([Puck and Bluetooth](../concerns/steam-controller-puck-and-bluetooth.md)).
+12. A profile naming it starts and its presses reach the virtual pad; switched off it holds the setup, switched on it resumes ([Puck and Bluetooth](../concerns/steam-controller-puck-and-bluetooth.md)).
+13. `strace -f -e trace=ioctl -p <daemon>` as the profile starts: any `HIDIOCSFEATURE` that fails with `EPIPE` or is slow to return ([lizard mode](../concerns/steam-controller-lizard-mode.md)).
+14. With Steam running: one pad in its settings or two, and motion behind a virtual DualSense still moving ([hiding](../concerns/steam-controller-hiding.md), [lizard mode](../concerns/steam-controller-lizard-mode.md)). What is seen here is what the maintainer decides a Puck and Bluetooth get from.
+
+A second pad, if there is one, adds two in two slots of the Puck, two over Bluetooth at once, and Rumble at Both.
 
 ## Deviations
 

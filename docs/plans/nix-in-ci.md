@@ -4,14 +4,14 @@
 
 CI runs on GitHub's Ubuntu runners with tools installed and pinned by hand, and the six virtual machine checks, which are where the platform is really exercised, run only on a developer's machine. Two things follow from that:
 
-- **Code that needs a newer kernel is never run by CI.** A fake Steam Controller needs Linux 7.3's `hid-steam`, the runner's kernel is older, and every test of it skips there. On the Steam Controller's pull request that left 417 new lines uncounted and the patch coverage check failing at 88.8% against a target of 92.1%. It may be years before 7.3 is a runner's kernel.
+- **Code that needs a newer kernel is never run by CI.** A fake Steam Controller needs Linux 7.3's `hid-steam`, the runner's kernel is older, and every test of it skips there. On the Steam Controller's pull request that left 417 new lines uncounted and the patch coverage check failing at 88.8% against a target of 92.1%. A runner is expected to have 7.3 in the spring of 2027 (see Found), so this reason for the plan ends by itself.
 - **CI and a developer's shell agree only by care.** Eight tool versions in `ci.yml` and `build-packages.yml` are kept equal to the flake's by a comment that says to.
 
 This plan is research first: what using Nix for more of CI would cost and give, tried on a branch from `main` so that the Steam Controller's work doesn't wait on it. Nothing below is decided.
 
 ## State
 
-Research written, 2026-11-28. No step started. Next: the maintainer picks which trials to run.
+Parked, 2026-11-28, with the research written and no step started. The Steam Controller's tests, which set it off, no longer need it: a runner with their kernel is expected in the spring of 2027, and the failing patch coverage check is accepted until then. What is left is the virtual machine checks in CI and one set of tool versions, to be taken up when the maintainer says.
 
 ## What is there now
 
@@ -47,6 +47,7 @@ TisVlay, the template, is the same: no Nix in CI but the release's cache push, i
 - The dev shell's closure is 6.2 GiB, against a runner's 14 GB of disk. Most of it is in `cache.nixos.org`; `slint-lsp`, `slint-viewer`, the pinned `cargo-about` and the tombi override are built from source and are in no cache a pull request can read unless one is given them.
 - The package's closure is 257 MiB.
 - The package and the fixture are `rustPlatform.buildRustPackage`: one derivation each, so any change to the source builds the whole workspace and every dependency again, with nothing kept between runs. On a 32-thread desktop that is minutes; on four CPUs it hasn't been timed, and it is the cost every virtual machine check pays first.
+- **A runner with Linux 7.3 is expected in the spring of 2027.** CI's runner is `ubuntu-26.04` since `ubuntu-latest` moved to it in November 2026, with a 7.0 Azure kernel. An LTS takes the next release's kernel at its second point release, in February, and Ubuntu 26.10 has 7.3; for 24.04 the runner's image had each such kernel two to three months after the point release, as remembered and not checked. Nothing brings it sooner on a hosted runner but a virtual machine inside the job. On a 7.3 machine the Steam Controller's pull request misses 189 of its lines, not 417, about 94.9% covered, which is over the check's target.
 
 ## The four questions
 

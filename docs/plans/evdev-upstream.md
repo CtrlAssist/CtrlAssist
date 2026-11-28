@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** the fixes are seven branches of the fork, reviewed and reworked; this repository builds from the fork's `ctrlassist` branch at a pinned, tagged commit with `vendor/` gone; and the pull requests' text is written. Nothing sent upstream.
-- **Next action:** the maintainer opens the seven pull requests on emberian/evdev from the links under [The pull requests](#the-pull-requests).
+- **Status:** the fixes are seven branches of the fork, reviewed and reworked; this repository builds from the fork's `ctrlassist` branch at a pinned, tagged commit with `vendor/` gone; and the seven pull requests are open on emberian/evdev since 2026-11-28, [#180](https://github.com/emberian/evdev/pull/180) to [#186](https://github.com/emberian/evdev/pull/186), unanswered. Upstream's workflow hasn't run on them, as it waits for its maintainer's approval of a first contribution.
+- **Next action:** upstream's answer to each; a fix that is merged leaves `ctrlassist`, and one that is changed in review moves the pin.
 
 ## Goal
 
@@ -61,11 +61,11 @@ The fixes move to branches of a fork, [CtrlAssist/evdev](https://github.com/Ctrl
 
 ## The pull requests
 
-To be opened on emberian/evdev by the maintainer, all at once, each from its branch of the fork by its link. Written for upstream's readers, in their terms and not this repository's. `#LINT`, `#BUF`, `#FF`, `#RESYNC` and `#SWLED` stand for the numbers of the first, second, fifth, sixth and seventh, to be filled in once they have them, so open the first first. Upstream's changelog is its maintainer's to write, so no branch touches it and each text offers its line.
+Opened on emberian/evdev on 2026-11-28, in this order, each from its branch of the fork. Written for upstream's readers, in their terms and not this repository's. The texts below are as drafted: where they say `#LINT`, `#BUF`, `#FF`, `#RESYNC` and `#SWLED`, the posted ones say #180, #181, #184, #185 and #186, and each posted one ends with the maintainer's own note of where it comes from, this repository's pull request, and that LLMs were used and the changes reviewed and tested on their hardware. Upstream's changelog is its maintainer's to write, so no branch touches it and each text offers its line.
 
 ### 1. `fix/tokio-asyncfd-deprecation`
 
-Open: <https://github.com/emberian/evdev/compare/main...CtrlAssist:evdev:fix/tokio-asyncfd-deprecation?expand=1>
+Opened: <https://github.com/emberian/evdev/pull/180>
 
 **Title:** Allow the deprecated `AsyncFd::new` so the build passes with current tokio
 
@@ -79,7 +79,7 @@ The alternative is to switch to `AsyncFd::register`. That would raise the minimu
 
 ### 2. `perf/preallocate-event-buffers`
 
-Open: <https://github.com/emberian/evdev/compare/main...CtrlAssist:evdev:perf/preallocate-event-buffers?expand=1>
+Opened: <https://github.com/emberian/evdev/pull/181>
 
 **Title:** Allocate event buffers when a device is created
 
@@ -99,7 +99,7 @@ CI note: `cargo clippy --all-features` and `cargo build --all-features` currentl
 
 ### 3. `fix/ff-upload-dup-before-upload`
 
-Open: <https://github.com/emberian/evdev/compare/main...CtrlAssist:evdev:fix/ff-upload-dup-before-upload?expand=1>
+Opened: <https://github.com/emberian/evdev/pull/182>
 
 **Title:** Duplicate the descriptor before uploading a force feedback effect
 
@@ -117,7 +117,7 @@ CI note: `cargo clippy --all-features` and `cargo build --all-features` currentl
 
 ### 4. `fix/drop-without-printing`
 
-Open: <https://github.com/emberian/evdev/compare/main...CtrlAssist:evdev:fix/drop-without-printing?expand=1>
+Opened: <https://github.com/emberian/evdev/pull/183>
 
 **Title:** Don't print from `Device`'s drop when ungrab fails
 
@@ -136,7 +136,7 @@ CI note: `cargo clippy --all-features` and `cargo build --all-features` currentl
 
 ### 5. `fix/ff-events-share-fd`
 
-Open: <https://github.com/emberian/evdev/compare/main...CtrlAssist:evdev:fix/ff-events-share-fd?expand=1>
+Opened: <https://github.com/emberian/evdev/pull/184>
 
 **Title:** Share the device's descriptor with force feedback events
 
@@ -158,7 +158,7 @@ CI note: `cargo clippy --all-features` and `cargo build --all-features` currentl
 
 ### 6. `fix/resync-after-syn-dropped`
 
-Open: <https://github.com/emberian/evdev/compare/main...CtrlAssist:evdev:fix/resync-after-syn-dropped?expand=1>
+Opened: <https://github.com/emberian/evdev/pull/185>
 
 **Title:** Fix lost and stale events in the resync after `SYN_DROPPED`
 
@@ -196,7 +196,7 @@ CI note: `cargo clippy --all-features` and `cargo build --all-features` currentl
 
 ### 7. `fix/track-switch-and-led-state`
 
-Open: <https://github.com/emberian/evdev/compare/main...CtrlAssist:evdev:fix/track-switch-and-led-state?expand=1>
+Opened: <https://github.com/emberian/evdev/pull/186>
 
 **Title:** Track switch and LED events in the cached device state
 

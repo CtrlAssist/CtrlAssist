@@ -952,11 +952,9 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     client.delete_profile("couch").await.unwrap();
     let gone = client.update_setup("couch", true).await.unwrap_err();
     assert_eq!(gone.rpc_code(), Some(ErrorCode::UnknownProfile));
-    assert!(
-        client.setup("couch").unwrap().unwrap().stale,
-        "its profile is gone"
-    );
-    assert_eq!(client.setup("couch").unwrap().unwrap().sinks[0].node, node);
+    // Its profile is gone, which it says once the daemon has published it.
+    let stale = setup_once(&client, "couch", |setup| setup.stale).await;
+    assert_eq!(stale.sinks[0].node, node);
     daemon.stop().await;
 }
 

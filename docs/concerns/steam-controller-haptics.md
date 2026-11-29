@@ -9,7 +9,7 @@ A reader of a virtual Steam Controller, Steam or a game through SDL, sends it ha
 **What Steam was seen to send,** on 2026-11-28, to a virtual Steam Controller with nothing behind it, held for seven minutes while the maintainer used Steam's controller settings; read from what the kernel handed the virtual pad, which is Steam's writes and the kernel driver's own together:
 
 - **Its ping of the controller is one built-in effect,** `0x85` with `05 0c`, each time it was asked, three times.
-- **One of its settings sends the haptic command,** `0x82`: ten of them over four seconds, six for one side and then four for the other, the byte after stepping between `f5`, `f6` and `f7`. Which control it was isn't known.
+- **A haptics slider sends the haptic command,** `0x82`: ten of them over four seconds, six for one side and then four for the other, the byte after stepping between `f5`, `f6` and `f7`. That it was a slider is as the maintainer recalls it afterward, not noted as it was moved; which slider isn't known.
 - **Pulses,** `0x81`, 32 in all, 16 for each side with nothing else set, in bursts as the pad was made and as settings were applied. The kernel's driver sends these itself, so they may be all its own.
 - **No tone, no sweep, no sound, and no `0x89`.** Nothing done in the settings sent `0x83`, `0x84` or `0x86` to `0x89`. A game was not tried, nor any setting that plays sound through the controller.
 

@@ -303,6 +303,7 @@ const SYNTHETIC_BLUETOOTH_DUALSENSE: [u8; 55] = [
 
 /// The bus type for Bluetooth, from linux/input.h.
 const BUS_BLUETOOTH: u16 = 5;
+const UHID_STOP: u32 = 3;
 const UHID_OUTPUT: u32 = 6;
 const UHID_GET_REPORT: u32 = 9;
 const UHID_GET_REPORT_REPLY: u32 = 10;
@@ -354,6 +355,80 @@ pub struct FakeBluetoothDualSense {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     serving: Option<std::thread::JoinHandle<()>>,
     address: String,
+    event_node: std::path::PathBuf,
+}
+
+/// The feature reports a fake DualSense on Bluetooth answers its driver
+/// with.
+struct BluetoothFeatures {
+    pairing: Vec<u8>,
+    firmware: Vec<u8>,
+    calibration: Vec<u8>,
+}
+
+/// Reads everything the kernel has sent the fake on `uhid` and answers
+/// it: an output report is noted in `noted`, a feature report asked for
+/// is sent. Says whether the driver gave the pad up among it.
+fn serve_bluetooth(
+    uhid: &mut File,
+    event: &mut [u8],
+    features: &BluetoothFeatures,
+    noted: &std::sync::Mutex<Vec<Vec<u8>>>,
+) -> bool {
+    use std::io::Read as _;
+    let word = |event: &[u8], at: usize| {
+        u32::from_ne_bytes([event[at], event[at + 1], event[at + 2], event[at + 3]])
+    };
+    let mut stopped = false;
+    loop {
+        match uhid.read(event) {
+            Ok(0) | Err(_) => return stopped,
+            Ok(_) => {}
+        }
+        match word(event, 0) {
+            UHID_STOP => stopped = true,
+            // data[4096], then its size.
+            UHID_OUTPUT => {
+                let at = 4 + UHID_DATA;
+                let size = usize::from(u16::from_ne_bytes([event[at], event[at + 1]]));
+                noted
+                    .lock()
+                    .expect("nothing panics while the log is held")
+                    .push(event[4..4 + size.min(UHID_DATA)].to_vec());
+            }
+            // The request's number, then the report's.
+            UHID_GET_REPORT => {
+                let report = match event[8] {
+                    0x05 => Some(&features.calibration),
+                    0x09 => Some(&features.pairing),
+                    0x20 => Some(&features.firmware),
+                    _ => None,
+                };
+                // The request's number, an error, a size, the report.
+                let mut reply = UHID_GET_REPORT_REPLY.to_ne_bytes().to_vec();
+                reply.extend_from_slice(&event[4..8]);
+                match report {
+                    Some(report) => {
+                        reply.extend_from_slice(&0u16.to_ne_bytes());
+                        reply.extend_from_slice(&(report.len() as u16).to_ne_bytes());
+                        reply.extend_from_slice(report);
+                    }
+                    None => {
+                        reply.extend_from_slice(&5u16.to_ne_bytes());
+                        reply.extend_from_slice(&0u16.to_ne_bytes());
+                    }
+                }
+                let _ = uhid.write_all(&reply);
+            }
+            UHID_SET_REPORT => {
+                let mut reply = UHID_SET_REPORT_REPLY.to_ne_bytes().to_vec();
+                reply.extend_from_slice(&event[4..8]);
+                reply.extend_from_slice(&0u16.to_ne_bytes());
+                let _ = uhid.write_all(&reply);
+            }
+            _ => {}
+        }
+    }
 }
 
 impl std::fmt::Debug for FakeBluetoothDualSense {
@@ -366,14 +441,16 @@ impl std::fmt::Debug for FakeBluetoothDualSense {
 
 impl FakeBluetoothDualSense {
     /// Creates the pad with the address `02:ca:7e:00:b7:<last>`, which
-    /// marks it as the tests'.
+    /// marks it as the tests', and returns once the kernel's PlayStation
+    /// driver has bound it and udev has finished with its nodes.
     ///
     /// # Errors
     ///
-    /// Fails if uhid can't be opened or the kernel refuses the pad.
+    /// Fails if uhid can't be opened, udev can't be listened to, or the
+    /// kernel's driver doesn't take the pad as a DualSense.
     pub fn new(last: u8) -> io::Result<Self> {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};
-        use std::io::Read as _;
+        use std::os::fd::AsFd as _;
         use std::os::unix::fs::OpenOptionsExt as _;
         use std::sync::atomic::Ordering;
 
@@ -387,11 +464,10 @@ impl FakeBluetoothDualSense {
         let mut event = Vec::with_capacity(UHID_EVENT);
         event.extend_from_slice(&UHID_CREATE2.to_ne_bytes());
         field(&mut event, "Fake Bluetooth DualSense", 128);
-        field(
-            &mut event,
-            &format!("{}bluetooth", ctrlassist_device::TEST_MARKER),
-            64,
-        );
+        // Its own among the fakes, for udev's announcement of its binding
+        // to be told from another's.
+        let phys = format!("{}bluetooth/{last:02x}", ctrlassist_device::TEST_MARKER);
+        field(&mut event, &phys, 64);
         field(&mut event, &text, 64);
         let size = u16::try_from(SYNTHETIC_BLUETOOTH_DUALSENSE.len())
             .expect("the descriptor is a small constant, so its length fits in u16");
@@ -404,6 +480,8 @@ impl FakeBluetoothDualSense {
         let mut descriptor = SYNTHETIC_BLUETOOTH_DUALSENSE.to_vec();
         descriptor.resize(UHID_DATA, 0);
         event.extend_from_slice(&descriptor);
+        // Listening before the pad is made, so its binding isn't missed.
+        let mut watch = ctrlassist_device::Announcements::listen(&["hid"])?;
         uhid.write_all(&event)?;
 
         // The address as the pad says it, last byte first; and the
@@ -417,8 +495,47 @@ impl FakeBluetoothDualSense {
             report[44..46].copy_from_slice(&0x0215u16.to_le_bytes());
         });
         let calibration = bluetooth_feature(0x05, 41, |_| {});
+        let features = BluetoothFeatures {
+            pairing,
+            firmware,
+            calibration,
+        };
 
         let outputs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut event = vec![0u8; UHID_EVENT];
+        // The driver binds the pad only as its feature reports are
+        // answered, so they are answered here until udev has announced
+        // the binding, which it does once it has finished with every
+        // node the driver made.
+        let event_node = loop {
+            let Some(bound) = watch.wait_for_hid(&phys, uhid.as_fd())? else {
+                if serve_bluetooth(&mut uhid, &mut event, &features, &outputs) {
+                    return Err(io::Error::other(
+                        "the kernel's PlayStation driver refused the fake pad",
+                    ));
+                }
+                continue;
+            };
+            if bound.driver != "playstation" {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "the kernel's PlayStation driver didn't take the fake pad",
+                ));
+            }
+            let pad = bound
+                .pads
+                .into_iter()
+                .find(|found| found.identifiers.address.as_deref() == Some(text.as_str()));
+            match pad {
+                Some(pad) => break pad.node,
+                None => {
+                    return Err(io::Error::other(
+                        "the kernel's PlayStation driver made the fake pad no event node",
+                    ));
+                }
+            }
+        };
+
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (noted, stopping) = (
             std::sync::Arc::clone(&outputs),
@@ -427,10 +544,6 @@ impl FakeBluetoothDualSense {
         let serving = std::thread::Builder::new()
             .name("fake-bluetooth-dualsense".into())
             .spawn(move || {
-                let mut event = vec![0u8; UHID_EVENT];
-                let word = |event: &[u8], at: usize| {
-                    u32::from_ne_bytes([event[at], event[at + 1], event[at + 2], event[at + 3]])
-                };
                 // Dropped with this thread, which lets the pad go.
                 while !stopping.load(Ordering::Acquire) {
                     let mut fds = [PollFd::new(&uhid, PollFlags::IN)];
@@ -439,58 +552,7 @@ impl FakeBluetoothDualSense {
                         tv_nsec: 5_000_000,
                     };
                     let _ = poll(&mut fds, Some(&wait));
-                    loop {
-                        match uhid.read(&mut event) {
-                            Ok(0) | Err(_) => break,
-                            Ok(_) => {}
-                        }
-                        match word(&event, 0) {
-                            // data[4096], then its size.
-                            UHID_OUTPUT => {
-                                let at = 4 + UHID_DATA;
-                                let size =
-                                    usize::from(u16::from_ne_bytes([event[at], event[at + 1]]));
-                                noted
-                                    .lock()
-                                    .expect("nothing panics while the log is held")
-                                    .push(event[4..4 + size.min(UHID_DATA)].to_vec());
-                            }
-                            // The request's number, then the report's.
-                            UHID_GET_REPORT => {
-                                let report = match event[8] {
-                                    0x05 => Some(&calibration),
-                                    0x09 => Some(&pairing),
-                                    0x20 => Some(&firmware),
-                                    _ => None,
-                                };
-                                // The request's number, an error, a size,
-                                // the report.
-                                let mut reply = UHID_GET_REPORT_REPLY.to_ne_bytes().to_vec();
-                                reply.extend_from_slice(&event[4..8]);
-                                match report {
-                                    Some(report) => {
-                                        reply.extend_from_slice(&0u16.to_ne_bytes());
-                                        reply.extend_from_slice(
-                                            &(report.len() as u16).to_ne_bytes(),
-                                        );
-                                        reply.extend_from_slice(report);
-                                    }
-                                    None => {
-                                        reply.extend_from_slice(&5u16.to_ne_bytes());
-                                        reply.extend_from_slice(&0u16.to_ne_bytes());
-                                    }
-                                }
-                                let _ = uhid.write_all(&reply);
-                            }
-                            UHID_SET_REPORT => {
-                                let mut reply = UHID_SET_REPORT_REPLY.to_ne_bytes().to_vec();
-                                reply.extend_from_slice(&event[4..8]);
-                                reply.extend_from_slice(&0u16.to_ne_bytes());
-                                let _ = uhid.write_all(&reply);
-                            }
-                            _ => {}
-                        }
-                    }
+                    serve_bluetooth(&mut uhid, &mut event, &features, &noted);
                 }
             })?;
         Ok(Self {
@@ -498,26 +560,15 @@ impl FakeBluetoothDualSense {
             stop,
             serving: Some(serving),
             address: text,
+            event_node,
         })
     }
 
-    /// The pad's event node, once the kernel's driver has made it;
-    /// nothing if the driver hasn't taken the pad.
+    /// The pad's event node, which udev had finished with before the pad
+    /// was returned.
     #[must_use]
-    pub fn event_node(&self) -> Option<std::path::PathBuf> {
-        let id = format!("address:{}", self.address);
-        for _ in 0..400 {
-            let found = ctrlassist_device::connected()
-                .ok()
-                .into_iter()
-                .flatten()
-                .find(|found| found.identifiers.id().to_string() == id);
-            if let Some(found) = found {
-                return Some(found.node);
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        None
+    pub fn event_node(&self) -> &std::path::Path {
+        &self.event_node
     }
 
     /// The output reports the pad was sent, in order, each as it

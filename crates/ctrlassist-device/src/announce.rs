@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use evdev::uinput::{VirtualDevice, VirtualDeviceBuilder};
 use rustix::event::{PollFd, PollFlags, poll};
 
-use crate::hotplug::{drain, readable};
+use crate::hotplug::{self, Found, drain, readable};
 
 /// Where udev's daemon listens for commands, there while it runs.
 const CONTROL: &str = "/run/udev/control";
@@ -119,6 +119,48 @@ fn said_by_database(syspath: &Path) -> Said {
     }
 }
 
+/// A HID device as its driver has bound it and udev has finished with it
+/// and with every node the driver made under it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Bound {
+    /// The driver that bound it.
+    pub driver: String,
+    /// The pads under it, each ready to be opened.
+    pub pads: Vec<Found>,
+}
+
+/// Whether `device` is the HID device that says `phys` of where it is.
+fn is_hid_at(device: &udev::Device, phys: &str) -> bool {
+    device
+        .property_value("HID_PHYS")
+        .is_some_and(|value| value.to_str() == Some(phys))
+}
+
+/// `device`, a HID device, as bound: nothing if no driver has it.
+fn bound(device: &udev::Device) -> Option<Bound> {
+    let driver = device.driver()?.to_str()?.to_string();
+    let pads = hotplug::event_nodes_under(device)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|syspath| udev::Device::from_syspath(syspath).ok())
+        .filter_map(|node| hotplug::found(&node))
+        .collect();
+    Some(Bound { driver, pads })
+}
+
+/// The HID device that says `phys`, as bound, by udev's database: asked
+/// after announcements were lost.
+fn bound_by_database(phys: &str) -> Option<Bound> {
+    let mut devices = udev::Enumerator::new().ok()?;
+    devices.match_subsystem("hid").ok()?;
+    devices
+        .scan_devices()
+        .ok()?
+        .filter(processed)
+        .find(|device| is_hid_at(device, phys))
+        .and_then(|device| bound(&device))
+}
+
 /// udev's announcements of the devices it has finished with, listened to
 /// from before a pad is made so that the pad's own isn't missed.
 pub struct Announcements {
@@ -204,6 +246,54 @@ impl Announcements {
             }
             let mut fds = [PollFd::new(&self.socket, PollFlags::IN)];
             poll(&mut fds, None)?;
+        }
+    }
+}
+
+impl Announcements {
+    /// Waits until udev has announced that a driver bound the HID device
+    /// that says `phys` of where it is, or until `meanwhile` has
+    /// something to read, which is then `None`: a pad made through uhid
+    /// is bound only as its maker answers the driver, so the maker reads
+    /// what the kernel sent it and waits again.
+    ///
+    /// udev announces a binding after everything queued before it for
+    /// what is under the device, and a driver makes a pad's nodes as it
+    /// binds: the pad's event node and its raw node can both be opened
+    /// once this returns, by whoever udev lets. The listener must be
+    /// listening for `hid`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the listener can't be waited on.
+    pub fn wait_for_hid(
+        &mut self,
+        phys: &str,
+        meanwhile: BorrowedFd<'_>,
+    ) -> io::Result<Option<Bound>> {
+        loop {
+            let mut found = None;
+            self.read(|heard| {
+                let now = match heard {
+                    Heard::Event(udev::EventType::Bind, device) if is_hid_at(device, phys) => {
+                        bound(device)
+                    }
+                    Heard::Event(..) => None,
+                    Heard::Lost => bound_by_database(phys),
+                };
+                found = now.or(found.take());
+            });
+            if found.is_some() {
+                return Ok(found);
+            }
+            let mut fds = [
+                PollFd::new(&self.socket, PollFlags::IN),
+                PollFd::new(&meanwhile, PollFlags::IN),
+            ];
+            poll(&mut fds, None)?;
+            if !fds[1].revents().is_empty() {
+                return Ok(None);
+            }
         }
     }
 }

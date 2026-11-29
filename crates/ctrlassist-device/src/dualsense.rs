@@ -25,12 +25,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use ctrlassist_core::{Contact, FeedbackError, Level, PadState, Touchpad, gamepad};
-use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::OFlags;
 
-use crate::announce::{self, Announcements, Heard};
+use crate::announce::Announcements;
 use crate::sink::{OWN_MARKER, Request, hat};
-use crate::{descriptor, hidraw, hotplug};
+use crate::{descriptor, hidraw};
 
 /// Sony's vendor number.
 pub(crate) const VENDOR: u16 = 0x054c;
@@ -1265,7 +1264,7 @@ impl Emulator {
         // number from there, and a program may look for the pad by it.
         let phys = format!("{OWN_MARKER}{}/hid/{number}/input3", std::process::id());
         // Listening before the pad is made, so its arrival isn't missed.
-        let mut watch = Announcements::listen(&["hid", "input"])?;
+        let mut watch = Announcements::listen(&["hid"])?;
         let uhid = OpenOptions::new()
             .read(true)
             .write(true)
@@ -1293,90 +1292,43 @@ impl Emulator {
         // The driver reads its three feature reports as it binds, then
         // registers the pad's input devices, and only once it is bound
         // does the kernel pass on what the pad reports. All of that is
-        // waited for here, as events, however long the kernel takes.
-        let mut bound = false;
+        // waited for here, as events, however long the kernel takes:
+        // udev's announcement of the binding, which comes after it has
+        // finished with every node the driver made.
         loop {
-            if bound && !pad.event_node.as_os_str().is_empty() {
-                return Ok(pad);
-            }
-            let mut fds = [
-                PollFd::new(&pad.uhid, PollFlags::IN),
-                PollFd::new(&watch, PollFlags::IN),
-            ];
-            poll(&mut fds, None)?;
-            pad.serve(|_| Ok(()))?;
-            if std::mem::take(&mut pad.stopped) && !bound {
-                // It bound and then gave the pad up, as for an address
-                // it already has.
-                return Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    "the kernel's PlayStation driver refused the pad",
-                ));
-            }
-            // What udev has finished with: the pad's binding, announced
-            // after every node the driver made as it bound, and the pad's
-            // event node among those. The driver gives its input devices
-            // the pad's address and no `phys`; the pad itself is the one
-            // of its name alone, beside its sensors and its touchpad.
-            let is_node = |found: &hotplug::Found| {
-                found.identifiers.address.as_deref() == Some(uniq.as_str())
-                    && found.identifiers.name == NAME
-            };
-            let is_ours = |device: &udev::Device| {
-                device
-                    .property_value("HID_PHYS")
-                    .is_some_and(|value| value.to_str() == Some(phys.as_str()))
-            };
-            let by_playstation = |device: &udev::Device| {
-                device
-                    .driver()
-                    .is_some_and(|driver| driver == "playstation")
-            };
-            let mut other_driver = false;
-            let mut node = None;
-            watch.read(|heard| match heard {
-                Heard::Event(kind, device) => {
-                    if kind == udev::EventType::Bind && is_ours(device) {
-                        bound = by_playstation(device);
-                        other_driver = !bound;
-                    }
-                    if let Some(found) = hotplug::found(device).filter(&is_node) {
-                        node = Some(found.node);
-                    }
+            let Some(bound) = watch.wait_for_hid(&phys, pad.uhid.as_fd())? else {
+                // The driver asked something of the pad.
+                pad.serve(|_| Ok(()))?;
+                if std::mem::take(&mut pad.stopped) {
+                    // It bound and then gave the pad up, as for an
+                    // address it already has.
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "the kernel's PlayStation driver refused the pad",
+                    ));
                 }
-                // Announcements were lost, the pad's perhaps among them:
-                // what udev has finished with is read from its database.
-                Heard::Lost => {
-                    let finished = |subsystem: &str| {
-                        let mut devices = udev::Enumerator::new()?;
-                        devices.match_subsystem(subsystem)?;
-                        Ok::<_, io::Error>(
-                            devices
-                                .scan_devices()?
-                                .filter(announce::processed)
-                                .collect::<Vec<_>>(),
-                        )
-                    };
-                    let hid = finished("hid").unwrap_or_default();
-                    bound |= hid
-                        .iter()
-                        .any(|device| is_ours(device) && by_playstation(device));
-                    let inputs = finished("input").unwrap_or_default();
-                    let there = inputs.iter().filter_map(hotplug::found).find(&is_node);
-                    if let Some(found) = there {
-                        node = Some(found.node);
-                    }
-                }
-            });
-            if other_driver {
+                continue;
+            };
+            if bound.driver != "playstation" {
                 return Err(io::Error::new(
                     io::ErrorKind::Unsupported,
                     "the kernel's PlayStation driver didn't take the pad",
                 ));
             }
-            if let Some(node) = node {
-                pad.event_node = node;
-            }
+            // The driver gives its input devices the pad's address and
+            // no `phys`; the pad itself is the one of its name alone,
+            // beside its sensors and its touchpad.
+            let node = bound.pads.into_iter().find(|found| {
+                found.identifiers.address.as_deref() == Some(uniq.as_str())
+                    && found.identifiers.name == NAME
+            });
+            let Some(node) = node else {
+                return Err(io::Error::other(
+                    "the kernel's PlayStation driver made the pad no event node",
+                ));
+            };
+            pad.event_node = node.node;
+            return Ok(pad);
         }
     }
 

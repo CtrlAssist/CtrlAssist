@@ -33,7 +33,7 @@ mod sink;
 mod thread;
 
 pub use anchor::Anchor;
-pub use announce::{Announcements, UdevNotRunning, build_announced, udev_runs};
+pub use announce::{Announcements, Bound, UdevNotRunning, build_announced, udev_runs};
 pub use database::Database;
 pub use dualsense::DualSenseData;
 pub use hotplug::{Change, Found, Monitor, anchors, connected, open_node};

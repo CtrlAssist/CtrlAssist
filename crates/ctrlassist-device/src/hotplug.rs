@@ -102,7 +102,7 @@ fn is_rebind(device: &udev::Device) -> bool {
 
 /// The place in sysfs of each event node under `device` now; `None` if
 /// udev can't be asked.
-fn event_nodes_under(device: &udev::Device) -> Option<Vec<PathBuf>> {
+pub(crate) fn event_nodes_under(device: &udev::Device) -> Option<Vec<PathBuf>> {
     let listed = udev::Enumerator::new().and_then(|mut nodes| {
         nodes.match_parent(device)?;
         nodes.match_subsystem("input")?;

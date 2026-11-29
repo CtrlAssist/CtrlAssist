@@ -592,10 +592,7 @@ fn a_dualsense_on_bluetooth_is_sent_whole_output_reports() {
         return;
     }
     let real = ctrlassist_test::FakeBluetoothDualSense::new(0x41).unwrap();
-    let node = real
-        .event_node()
-        .expect("the kernel's driver takes the pad as a DualSense on Bluetooth");
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
+    let node = real.event_node().to_path_buf();
     let raw = ctrlassist_test::raw_node_of(&node).unwrap();
     if !ctrlassist_test::can_open(&raw, true) {
         use std::io::Write as _;

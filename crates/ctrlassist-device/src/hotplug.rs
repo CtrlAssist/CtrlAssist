@@ -259,8 +259,12 @@ impl Monitor {
     ///
     /// # Errors
     ///
-    /// Fails if udev can't be listened to.
+    /// Fails if udev can't be listened to; with
+    /// [`UdevNotRunning`](crate::UdevNotRunning) as the error's source
+    /// where its daemon isn't running, udev's library hearing nothing
+    /// there and saying nothing of it.
     pub fn new() -> io::Result<Self> {
+        crate::announce::udev_running()?;
         let socket = udev::MonitorBuilder::new()?
             .match_subsystem("input")?
             .match_subsystem("hid")?
@@ -286,7 +290,7 @@ impl Monitor {
 }
 
 /// Whether something is queued on `socket` now.
-fn readable(socket: &impl AsFd) -> bool {
+pub(crate) fn readable(socket: &impl AsFd) -> bool {
     let mut fds = [PollFd::new(socket, PollFlags::IN)];
     let now = Timespec {
         tv_sec: 0,
@@ -303,7 +307,7 @@ fn readable(socket: &impl AsFd) -> bool {
 /// as `None`, only once the socket has been read to its end, `readable`
 /// saying when: udev's library has nothing for an event it sets aside as
 /// well, an event from a sender it doesn't trust, with more queued.
-fn drain<T>(
+pub(crate) fn drain<T>(
     mut next: impl FnMut() -> Option<T>,
     errno: impl Fn() -> Option<i32>,
     readable: impl Fn() -> bool,

@@ -17,6 +17,7 @@ compile_error!(
 );
 
 mod anchor;
+mod announce;
 mod database;
 mod descriptor;
 mod dualsense;
@@ -32,6 +33,7 @@ mod sink;
 mod thread;
 
 pub use anchor::Anchor;
+pub use announce::{Announcements, UdevNotRunning, build_announced, udev_runs};
 pub use database::Database;
 pub use dualsense::DualSenseData;
 pub use hotplug::{Change, Found, Monitor, anchors, connected, open_node};

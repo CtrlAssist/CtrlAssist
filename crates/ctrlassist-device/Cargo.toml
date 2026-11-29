@@ -20,7 +20,7 @@ udev = { workspace = true }
 proptest = { workspace = true }
 evdev = { workspace = true }
 ctrlassist-test = { workspace = true }
-rustix = { workspace = true, features = ["event"] }
+rustix = { workspace = true, features = ["event", "net"] }
 
 [[test]]
 name = "it"

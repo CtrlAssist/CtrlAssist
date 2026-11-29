@@ -435,6 +435,77 @@ mod tests {
         assert_eq!(bound_by_database("ctrlassist/test/nowhere"), None);
     }
 
+    /// A listener whose buffer holds a few announcements and no more, and
+    /// enough pads made after it to overrun it: what comes after those is
+    /// lost to it.
+    fn overrun(subsystems: &[&str]) -> (Announcements, Vec<ctrlassist_test::FakePad>) {
+        let listener = Announcements::listen(subsystems).unwrap();
+        // The least the kernel allows, which it sets for anything less.
+        rustix::net::sockopt::set_socket_recv_buffer_size(&listener, 1).unwrap();
+        let fillers = (0..12)
+            .map(|_| ctrlassist_test::FakePad::new("Announced Filler", 0x1209, 0x5eed).unwrap())
+            .collect();
+        (listener, fillers)
+    }
+
+    /// A pad whose announcement the listener lost, its buffer overrun by
+    /// those of the pads made before it, is still waited for to its end:
+    /// udev's database has it, and the wait returns its node.
+    #[test]
+    fn a_pad_whose_announcement_was_lost_is_found_in_udev_s_database() {
+        const TEST: &str = "a_pad_whose_announcement_was_lost_is_found_in_udev_s_database";
+        if !ctrlassist_test::can_make_pads(TEST) {
+            return;
+        }
+        let (mut listener, _fillers) = overrun(&["input"]);
+        assert!(format!("{listener:?}").starts_with("Announcements"));
+        let pad = ctrlassist_test::FakePad::new("Announced Late", 0x1209, 0x5eed).unwrap();
+        let node = pad.event_node().to_path_buf();
+        assert_eq!(listener.wait_for(&syspath_of(&node)).unwrap(), node);
+    }
+
+    /// The same for a pad made through uhid: its binding is found by
+    /// what is under it.
+    #[test]
+    fn a_hid_pad_whose_announcement_was_lost_is_found_by_its_nodes() {
+        use std::os::fd::AsFd as _;
+        const TEST: &str = "a_hid_pad_whose_announcement_was_lost_is_found_by_its_nodes";
+        if !ctrlassist_test::can_make_hid_pads(TEST) {
+            return;
+        }
+        let (mut listener, _fillers) = overrun(&["hid", "input"]);
+        let pad = ctrlassist_test::FakeDualSense::new(0x35).unwrap();
+        let node = pad.event_node().to_path_buf();
+        let event = udev::Device::from_syspath(&syspath_of(&node)).unwrap();
+        let hid = event.parent_with_subsystem("hid").unwrap().unwrap();
+        let phys = hid.property_value("HID_PHYS").unwrap().to_str().unwrap();
+        // Nothing is ever sent on it: the wait is udev's alone to end.
+        let (quiet, _held) = std::os::unix::net::UnixStream::pair().unwrap();
+        let bound = listener.wait_for_hid(phys, quiet.as_fd()).unwrap().unwrap();
+        assert_eq!(bound.driver, "playstation");
+        assert!(
+            bound.pads.iter().any(|found| found.node == node),
+            "{bound:?}"
+        );
+    }
+
+    /// A pad that goes before udev has announced it ends the wait for it,
+    /// with an error: here one that went before it was waited for at all.
+    #[test]
+    fn a_pad_that_goes_ends_the_wait_for_it() {
+        const TEST: &str = "a_pad_that_goes_ends_the_wait_for_it";
+        if !ctrlassist_test::can_make_pads(TEST) {
+            return;
+        }
+        let pad = ctrlassist_test::FakePad::new("Announced Gone", 0x1209, 0x5eed).unwrap();
+        let syspath = syspath_of(pad.event_node());
+        let mut listener = Announcements::listen(&["input"]).unwrap();
+        drop(pad);
+        let error = listener.wait_for(&syspath).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(error.to_string().contains("went before udev had finished"));
+    }
+
     #[test]
     fn a_device_not_in_sysfs_is_gone_to_the_database() {
         let nowhere = Path::new("/sys/devices/virtual/input/no-such-input/event0");

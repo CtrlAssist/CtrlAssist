@@ -195,6 +195,33 @@ jobs:
         env:
           CTRLASSIST_REQUIRE_FAKE_PADS: "1"
 
+      # Temporary, and reverted before this merges: a virtual DualSense now
+      # and then has no rumble on a runner, too seldom for one run of the
+      # tests to show it. The device tests are run again and again, in the
+      # build the Test step left, until one fails or the minutes are up.
+      - name: Hunt the DualSense without rumble
+        run: |
+          export CARGO_PROFILE_DEV_DEBUG=line-tables-only
+          export CARGO_BUILD_WARNINGS=deny
+          export CARGO_TARGET_DIR=target/llvm-cov-target
+          export NEXTEST_PROFILE=ci
+          eval "$(cargo llvm-cov show-env --sh)"
+          export LLVM_PROFILE_FILE=/dev/null
+          runs=0
+          while [ "$SECONDS" -lt 600 ]; do
+            runs=$((runs + 1))
+            echo "::group::run $runs"
+            cargo nextest run --package ctrlassist-device --all-features || {
+              echo "::endgroup::"
+              echo "failed on run $runs"
+              exit 1
+            }
+            echo "::endgroup::"
+          done
+          echo "no failure in $runs runs"
+        env:
+          CTRLASSIST_REQUIRE_FAKE_PADS: "1"
+
       # What the kernel said of the fake pads as a test failed: its drivers
       # say there what they refused and why, which a test's own failure
       # can't. The modules' lines only, since the log is otherwise the

@@ -114,7 +114,9 @@ pub struct Daemon {
     stop: oneshot::Sender<()>,
     /// The reactor, until it is seen to have ended.
     reactor: Option<JoinHandle<()>>,
-    watch: Watch,
+    /// The watch for pads; none where udev wasn't running as the daemon
+    /// started.
+    watch: Option<Watch>,
     /// The watch on where the hiding service's socket is made, if it
     /// could be started.
     socket_watch: Option<SocketWatch>,
@@ -274,10 +276,26 @@ impl Daemon {
         let (changes, seen) = mpsc::unbounded_channel();
         let socket_changes = changes.clone();
         let state_dir = paths.state.clone();
-        let (watch, now) = tokio::task::spawn_blocking(move || Watch::start(changes))
+        let started = tokio::task::spawn_blocking(move || Watch::start(changes))
             .await
-            .context("starting the hotplug watch")?
-            .context("watching udev for pads")?;
+            .context("starting the hotplug watch")?;
+        // Without udev no pad is announced, none can be opened and none
+        // can be made, and nothing here changes that: the daemon runs all
+        // the same, for what it can still be asked, and says so.
+        let (watch, now) = match started {
+            Ok((watch, now)) => (Some(watch), now),
+            Err(error)
+                if ctrlassist_device::NotAnnounced::of(&error)
+                    == Some(ctrlassist_device::NotAnnounced::UdevNotRunning) =>
+            {
+                warn!(
+                    %error,
+                    "no pad will be seen and no setup can start until the daemon is started again with udev running"
+                );
+                (None, Vec::new())
+            }
+            Err(error) => return Err(error).context("watching udev for pads"),
+        };
         // Looked for off the way to being up, once the reactor runs: a
         // service that doesn't answer holds up nothing but the setups
         // that need it. Looked for again each time its socket is made

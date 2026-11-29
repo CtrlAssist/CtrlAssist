@@ -195,6 +195,14 @@ jobs:
         env:
           CTRLASSIST_REQUIRE_FAKE_PADS: "1"
 
+      # What the kernel said of the fake pads as a test failed: its drivers
+      # say there what they refused and why, which a test's own failure
+      # can't. The modules' lines only, since the log is otherwise the
+      # runner's own.
+      - name: Kernel log
+        if: ${{ failure() }}
+        run: sudo dmesg --ctime | grep --extended-regexp --ignore-case 'playstation|uhid|hid-generic|hid_|input:|sony|steam' | tail --lines 400
+
       # Coverage trends and PR diff annotations on Codecov (free for OSS).
       # It authenticates with GitHub's OIDC token, so no secret is stored.
       # A PR from a fork gets no OIDC token; it uploads without one, which

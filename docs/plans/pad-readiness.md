@@ -24,15 +24,15 @@ Found from a test that failed once in about 735 repeats of the device crate's te
 - **Not a watch on the node.** An attribute change can't tell "not yet" from "never": a pad our own hiding rule keeps from the user, or a session with no seat, would wait forever. It also answers only for permissions, and the first change seen may be the mode, with the seat's access still to come.
 - **Not `udevadm wait` or a look in udev's database.** A node's number is handed on to the next pad made, and the database is kept by that number, so a pad made just after another went can read as finished from the old one's entry; and on some releases the entry precedes the seat's access.
 - **The wait is in the device crate, not the tests.** `VirtualPad::create` returns a pad udev has finished with, as `VirtualPad::dualsense` does, so the node the daemon publishes for a setup's virtual pad is one a client can open. The tests' fakes use the same code.
-- **No udev, no wait.** Where udev's daemon isn't running (no `/run/udev/control`) nothing will ever change the node and udev's library hears nothing, so the node is handed out as it is. That is a state looked at once, not a time limit.
-- **Events lost are not taken for the pad's.** If the listener is told it lost events, the pad is looked for in udev's database and the wait goes on if it isn't there as finished. Open question for review: whether the database's answer is good enough there, given it can precede the seat's access on older releases, or whether the wait should only ever end on an announcement.
+- **No udev, no pad.** Where udev's daemon isn't running (no `/run/udev/control`) udev's library listens to nothing and says nothing of it, so a wait there would never end. Making a pad fails there instead, with an error that says udev isn't running, and the tests' check that fake pads can be made asks for udev as well. The hotplug watch is as deaf there today and as silent; it fails the same way, so the daemon says why it sees no pads. That is a state looked at once, not a time limit.
+- **Events lost are handled as `udevadm wait` handles them.** If the listener is told it lost events, the pad is looked for in udev's database, and the wait ends if it is processed there, which is to say initialized and no longer marked `ID_PROCESSING`, and goes on if it isn't. Nothing is done for a systemd release that lacks the mark, where the database can say so a moment before the seat's access is set: it takes events lost on such a release to meet it.
 - **A pad that goes before it is announced ends the wait with an error.**
 - **No new time limit,** and one fewer: the fake Bluetooth DualSense's poll goes.
 - **The checks in VMs keep their settle.** They run it as root, where it does wait.
 
 ## Steps
 
-1. `ctrlassist-device`: `Announcements`, beside the hotplug watch and sharing how it reads a monitor to its end. It listens to the subsystems asked for, before the pad is made; waits, blocking, for the device at a place in sysfs and gives back its node as udev named it; and can be read without blocking, for a loop that has other things to serve. With it, a function that builds a uinput device and returns it with its announced event node. Unit tests of what can be tested without a pad: no udev daemon, and events lost.
+1. `ctrlassist-device`: `Announcements`, beside the hotplug watch and sharing how it reads a monitor to its end. It listens to the subsystems asked for, before the pad is made; waits, blocking, for the device at a place in sysfs and gives back its node as udev named it; and can be read without blocking, for a loop that has other things to serve. With it, a function that builds a uinput device and returns it with its announced event node. `hotplug::Monitor::new` fails as it does where udev isn't running. Unit tests of what can be tested without a pad: no udev daemon, and events lost.
 2. `sink.rs`: `Uinput::create` builds through it. `VirtualPad::create` and `event_node` say in their docs that the node is one udev has finished with. A test that makes a virtual pad and opens its node at once, many times over in the one test, with no settle between.
 3. `dualsense.rs`: `Emulator::create` reads its monitor through `Announcements`, so lost events are handled in one place. A test that a virtual DualSense's raw node can be opened as soon as the pad is returned, to hold the claim that the driver's binding is announced after every node under it.
 4. `ctrlassist-test`: `FakePad` and `RumblePad` build through the same function. `FakeBluetoothDualSense` listens before it makes its pad and waits in `new` for its event node, which `event_node()` then returns outright.
@@ -43,7 +43,7 @@ Found from a test that failed once in about 735 repeats of the device crate's te
 
 ## State
 
-Not started. The plan awaits the maintainer's review.
+Not started. The maintainer has agreed the plan, with the two decisions it left open settled as above.
 
 ## Deviations
 

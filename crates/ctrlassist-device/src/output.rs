@@ -1139,10 +1139,19 @@ mod tests {
         let enodev = rustix::io::Errno::NODEV.raw_os_error();
         let (mut output, writer, reports, open) = recorded(true, None);
         let lets_go = |report: &[u8]| report[2] & 0x08 != 0;
-        // The lights set, and the LEDs given back first.
+        // The lights set, and the LEDs given back first. They are told
+        // while a write before them is still held, here and further on,
+        // so that the writer finds the lights and what they ask once
+        // together: looking between the two, as it may just after it
+        // starts or after a write, it would write the lights first and
+        // what they ask once in a report after.
+        output.rumble(level(0x0800, 0)).unwrap();
+        let before = reports.recv().unwrap();
+        assert!(!lets_go(&before) && before[4] == 0x08, "{before:?}");
         let mut lit = lights(0x11);
         lit[2] |= 0x08;
         output.pass(&lit).unwrap();
+        open.send(0).unwrap();
         let first = reports.recv().unwrap();
         assert!(lets_go(&first) && first[45] == 0x11, "{first:?}");
         open.send(timed_out).unwrap();
@@ -1158,12 +1167,12 @@ mod tests {
         output.rumble(level(0x2000, 0)).unwrap();
         let third = reports.recv().unwrap();
         assert!(!lets_go(&third) && third[45] == 0, "{third:?}");
-        open.send(0).unwrap();
 
         // The pad has gone.
         let mut lit = lights(0x22);
         lit[2] |= 0x08;
         output.pass(&lit).unwrap();
+        open.send(0).unwrap();
         let fourth = reports.recv().unwrap();
         assert!(lets_go(&fourth) && fourth[45] == 0x22, "{fourth:?}");
         open.send(enodev).unwrap();

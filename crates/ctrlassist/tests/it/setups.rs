@@ -74,6 +74,24 @@ async fn in_phase(client: &DaemonClient, name: &str, phase: Phase) -> Setup {
     client.setup(name).unwrap().unwrap()
 }
 
+/// Waits until this client's mirror has the setup `name` as `wanted`
+/// says, and gives it. An rpc's answer and the state the daemon
+/// publishes travel apart, so a read of the mirror just after an answer
+/// may still be of what the setup was.
+async fn setup_once(client: &DaemonClient, name: &str, wanted: impl Fn(&Setup) -> bool) -> Setup {
+    eventually(
+        &format!("{name} never was as the daemon answered it was"),
+        async || {
+            client
+                .setup(name)
+                .unwrap()
+                .is_some_and(|setup| wanted(&setup))
+        },
+    )
+    .await;
+    client.setup(name).unwrap().unwrap()
+}
+
 /// Reads a virtual pad as a game would: once udev has announced it, by
 /// when its node can be opened.
 async fn game(setup: &Setup) -> Pad {
@@ -985,7 +1003,11 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
             .disruptive
     );
     assert!(!client.update_setup("couch", true).await.unwrap().disruptive);
-    let after = client.setup("couch").unwrap().unwrap();
+    let (third_id, primary_id) = (id(0x8903, "Change Third"), id(0x8901, "Change Primary"));
+    let after = setup_once(&client, "couch", |setup| {
+        setup.sources[0].pad.as_deref() == Some(third_id.as_str())
+    })
+    .await;
     assert_eq!(after.phase, Phase::Running);
     assert_eq!(after.sinks[0].node, before.sinks[0].node);
     let pads: Vec<Option<&str>> = after
@@ -993,7 +1015,6 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
         .iter()
         .map(|source| source.pad.as_deref())
         .collect();
-    let (third_id, primary_id) = (id(0x8903, "Change Third"), id(0x8901, "Change Primary"));
     assert_eq!(pads, [Some(third_id.as_str()), Some(primary_id.as_str())]);
     // The update is answered once the old assist is let go, and the
     // assist says it is hidden until the service has shown it again.
@@ -1029,12 +1050,11 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
         .unwrap();
     assert!(!client.update_setup("couch", true).await.unwrap().disruptive);
     assert_eq!(asked(&hider).len(), before);
-    let swapped = client.setup("couch").unwrap().unwrap();
-    let primary_now = swapped
-        .sources
-        .iter()
-        .find(|source| source.name == "primary");
-    assert_eq!(primary_now.unwrap().pad.as_deref(), Some(third_id.as_str()));
+    let swapped = setup_once(&client, "couch", |setup| {
+        let primary = setup.sources.iter().find(|source| source.name == "primary");
+        primary.is_some_and(|source| source.pad.as_deref() == Some(third_id.as_str()))
+    })
+    .await;
     assert!(swapped.sources.iter().all(|source| source.present));
 
     // A pad another setup has can't be taken, and the setup stays as it is.

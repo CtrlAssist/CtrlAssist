@@ -1025,12 +1025,7 @@ fn a_virtual_dualsense_in_a_setup_reports_all_the_time() {
     let data = ctrlassist_test::synthetic_dualsense(true);
     let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b01)).unwrap();
     let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
-    if !ctrlassist_test::can_open(&raw, false) {
-        use std::io::Write as _;
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    if !ctrlassist_test::can_open_raw(TEST, &raw, false) {
         return;
     }
     let graph = Graph::build(GraphSpec {
@@ -1086,17 +1081,15 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
     if !ctrlassist_test::can_make_hid_pads(TEST) {
         return;
     }
-    let skip = |why: &str| {
-        use std::io::Write as _;
-        let _ = writeln!(std::io::stderr(), "SKIPPED {TEST}: {why}");
-    };
     let real = ctrlassist_test::FakeDualSense::new(0x32).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
     let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b02)).unwrap();
     let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
-    if !ctrlassist_test::can_open(&real_raw, true) || !ctrlassist_test::can_open(&sink_raw, true) {
-        return skip("a DualSense's raw node isn't this user's to open here");
+    if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
+        || !ctrlassist_test::can_open_raw(TEST, &sink_raw, true)
+    {
+        return;
     }
     let mut pad = writable(real.event_node());
     let raw: OwnedFd = std::fs::OpenOptions::new()

@@ -513,12 +513,7 @@ fn a_dualsense_with_its_raw_node_is_sent_whole_output_reports() {
     }
     let real = ctrlassist_test::FakeDualSense::new(0x31).unwrap();
     let raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
-    if !ctrlassist_test::can_open(&raw, true) {
-        use std::io::Write as _;
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
     }
     let event: OwnedFd = std::fs::OpenOptions::new()
@@ -588,12 +583,7 @@ fn a_dualsense_on_bluetooth_is_sent_whole_output_reports() {
     let real = ctrlassist_test::FakeBluetoothDualSense::new(0x41).unwrap();
     let node = real.event_node().to_path_buf();
     let raw = ctrlassist_test::raw_node_of(&node).unwrap();
-    if !ctrlassist_test::can_open(&raw, true) {
-        use std::io::Write as _;
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
     }
     let whole = |sent: &[u8]| {
@@ -704,12 +694,7 @@ fn a_dualsense_let_go_is_left_as_its_driver_keeps_it() {
     }
     let real = ctrlassist_test::FakeDualSense::new(0x33).unwrap();
     let raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
-    if !ctrlassist_test::can_open(&raw, true) {
-        use std::io::Write as _;
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
     }
     let arrived = |wanted: &dyn Fn(&[u8]) -> bool| {

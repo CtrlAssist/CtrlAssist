@@ -57,10 +57,15 @@ jobs:
           code=false; grep -qvE "$docs" <<< "$files" && code=true
           printf 'code=%s\n' "$code" >> "$GITHUB_OUTPUT"
           # What the packages are built from besides the crates' own code:
-          # the recipes, what is packaged, the dependencies and their
-          # metadata, the toolchain, and the workflows that build them.
-          packaging='^(justfile$|packaging/|Cargo\.lock$|(.*/)?Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(ci|build-packages|release)\.yml$)'
-          built=false; grep -qE "$packaging" <<< "$files" && built=true
+          # the recipes, what is packaged, the locked dependencies, the
+          # workspace's and the packaged crate's metadata, the toolchain,
+          # and the workflows that build them for a release. Not what no
+          # package holds or is built by: Nix's own packaging and the VM
+          # checks beside it, another crate's manifest, whose dependencies
+          # are in the lock file when they change, and this workflow.
+          packaging='^(justfile$|packaging/|Cargo\.lock$|Cargo\.toml$|crates/ctrlassist-cli/Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(build-packages|release)\.yml$)'
+          kept=$(grep -vE '^packaging/nix/' <<< "$files" || true)
+          built=false; grep -qE "$packaging" <<< "$kept" && built=true
           printf 'packaging=%s\n' "$built" >> "$GITHUB_OUTPUT"
 
   # File checks, spelling and the workflow linters on every run, drafts

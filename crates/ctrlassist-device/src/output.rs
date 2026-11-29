@@ -1265,7 +1265,10 @@ mod tests {
         let (mut output, writer) = Output::start(target, None, "pad-rumble").unwrap();
         let rested = output.rested();
         assert_eq!(rested.writes(), Writes::Effect);
-        output.rumble(level(0x1000, 0)).unwrap();
+        // The writer breaks off as it writes this level, which it may
+        // have done by the time the answer to it is looked at: it is
+        // taken, or refused already as every level after it is.
+        let _ = output.rumble(level(0x1000, 0));
         let writer_name = Some("pad-rumble".to_string());
         assert_eq!(told.recv().unwrap(), (Told::Rest, writer_name.clone()));
         // Said as soon as the rest is tried, the pad not yet let go.

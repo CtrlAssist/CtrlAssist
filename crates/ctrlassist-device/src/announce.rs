@@ -368,6 +368,54 @@ mod tests {
         }
     }
 
+    /// Where an event node is in sysfs.
+    fn syspath_of(node: &Path) -> PathBuf {
+        let name = node.file_name().unwrap();
+        std::fs::canonicalize(Path::new("/sys/class/input").join(name)).unwrap()
+    }
+
+    /// What is asked of udev's database once announcements were lost: a
+    /// pad udev has finished with is there as finished, with its node,
+    /// and one that has gone is gone.
+    #[test]
+    fn udev_s_database_has_a_made_pad_as_finished_and_a_dropped_one_as_gone() {
+        const TEST: &str = "udev_s_database_has_a_made_pad_as_finished_and_a_dropped_one_as_gone";
+        if !ctrlassist_test::can_make_pads(TEST) {
+            return;
+        }
+        let pad = ctrlassist_test::FakePad::new("Announced Pad", 0x1209, 0x5eed).unwrap();
+        let node = pad.event_node().to_path_buf();
+        let syspath = syspath_of(&node);
+        assert!(processed(&udev::Device::from_syspath(&syspath).unwrap()));
+        assert_eq!(said_by_database(&syspath), Said::Finished(node));
+        drop(pad);
+        assert_eq!(said_by_database(&syspath), Said::Gone);
+    }
+
+    /// The same for a pad made through uhid: its HID device is there as
+    /// bound, by the driver that bound it, with the pad under it.
+    #[test]
+    fn udev_s_database_has_a_bound_hid_pad_with_the_pad_under_it() {
+        const TEST: &str = "udev_s_database_has_a_bound_hid_pad_with_the_pad_under_it";
+        if !ctrlassist_test::can_make_hid_pads(TEST) {
+            return;
+        }
+        let pad = ctrlassist_test::FakeDualSense::new(0x34).unwrap();
+        let node = pad.event_node().to_path_buf();
+        // The HID device is above the pad's input device.
+        let event = udev::Device::from_syspath(&syspath_of(&node)).unwrap();
+        let hid = event.parent_with_subsystem("hid").unwrap().unwrap();
+        let phys = hid.property_value("HID_PHYS").unwrap().to_str().unwrap();
+
+        let bound = bound_by_database(phys).expect("the driver has bound the pad");
+        assert_eq!(bound.driver, "playstation");
+        assert!(
+            bound.pads.iter().any(|found| found.node == node),
+            "{bound:?}"
+        );
+        assert_eq!(bound_by_database("ctrlassist/test/nowhere"), None);
+    }
+
     #[test]
     fn a_device_not_in_sysfs_is_gone_to_the_database() {
         let nowhere = Path::new("/sys/devices/virtual/input/no-such-input/event0");

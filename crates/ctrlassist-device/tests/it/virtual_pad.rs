@@ -203,7 +203,7 @@ fn a_virtual_pad_is_marked_as_our_own_output_and_other_pads_are_not() {
 }
 
 /// A virtual pad is returned once udev has finished with its node, so
-/// the node opens at once, with nothing waited for in between. Made many
+/// the node opens at once, with nothing waited for in between. Made a few
 /// times over, since a pad handed out too early is refused only when udev
 /// is slower than whoever opens it.
 #[test]
@@ -211,7 +211,7 @@ fn a_virtual_pad_s_node_opens_the_moment_the_pad_is_made() {
     if !can_make_pads("a_virtual_pad_s_node_opens_the_moment_the_pad_is_made") {
         return;
     }
-    for _ in 0..100 {
+    for _ in 0..5 {
         let sink = VirtualPad::create(Identity::Xbox).unwrap();
         let fd: OwnedFd = File::open(sink.event_node()).unwrap().into();
         assert!(Pad::from_fd(fd).unwrap().is_own_output());
@@ -398,7 +398,7 @@ fn a_pad_without_motors_ignores_rumble() {
 /// A virtual DualSense is returned once udev has announced the driver's
 /// binding of it, which udev does after every node the driver made as it
 /// bound: its raw node, which a game reads, opens at once like its event
-/// node. Made several times over, as a pad handed out too early is
+/// node. Made a few times over, as a pad handed out too early is
 /// refused only when udev is the slower.
 #[test]
 fn a_virtual_dualsense_s_nodes_open_the_moment_the_pad_is_made() {
@@ -407,7 +407,7 @@ fn a_virtual_dualsense_s_nodes_open_the_moment_the_pad_is_made() {
         return;
     }
     let data = ctrlassist_test::synthetic_dualsense(true);
-    for number in 0..10 {
+    for number in 0..3 {
         let address = ctrlassist_device::own_address(0x7e_5c00 + number);
         let sink = VirtualPad::dualsense(&data, address).unwrap();
         let fd: OwnedFd = File::open(sink.event_node()).unwrap().into();

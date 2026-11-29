@@ -127,6 +127,35 @@ pub fn can_make_hid_pads(test: &str) -> bool {
     false
 }
 
+/// Whether `test` can open the raw node `raw` of a pad it made, for
+/// writing as well if `write`. udev opens a pad's raw node to the seat's
+/// user only where a rule says so, which a machine may lack. Where it
+/// can't be opened, this says so on standard error and the test should
+/// return, unless fake pads are required here.
+///
+/// # Panics
+///
+/// Panics if fake pads are required and the node can't be opened: a
+/// machine meant to allow it stopped doing so, or the node was handed out
+/// before udev had finished with it.
+#[must_use]
+pub fn can_open_raw(test: &str, raw: &Path, write: bool) -> bool {
+    use std::io::Write as _;
+    if can_open(raw, write) {
+        return true;
+    }
+    assert!(
+        !fake_pads_required(),
+        "{test}: {} can't be opened, and fake pads are required here",
+        raw.display()
+    );
+    let _ = writeln!(
+        std::io::stderr(),
+        "SKIPPED {test}: a pad's raw node isn't this user's to open here"
+    );
+    false
+}
+
 /// Whether this process may create pads through uhid: it can write to
 /// uhid, and udev's daemon is running.
 #[must_use]

@@ -371,6 +371,30 @@ fn a_pad_without_motors_ignores_rumble() {
     pad.rumble(Level { strong: 1, weak: 1 }).unwrap();
 }
 
+/// A virtual DualSense is returned once udev has announced the driver's
+/// binding of it, which udev does after every node the driver made as it
+/// bound: its raw node, which a game reads, opens at once like its event
+/// node. Made several times over, as a pad handed out too early is
+/// refused only when udev is the slower.
+#[test]
+fn a_virtual_dualsense_s_nodes_open_the_moment_the_pad_is_made() {
+    const TEST: &str = "a_virtual_dualsense_s_nodes_open_the_moment_the_pad_is_made";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let data = ctrlassist_test::synthetic_dualsense(true);
+    for number in 0..10 {
+        let address = ctrlassist_device::own_address(0x7e_5c00 + number);
+        let sink = VirtualPad::dualsense(&data, address).unwrap();
+        let fd: OwnedFd = File::open(sink.event_node()).unwrap().into();
+        assert!(Pad::from_fd(fd).unwrap().is_own_output());
+        let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
+        if !ctrlassist_test::can_open_raw(TEST, &raw, false) {
+            return;
+        }
+    }
+}
+
 /// A virtual DualSense is bound by the kernel's PlayStation driver as a
 /// real one is: what is written reads back through the driver's own pad,
 /// and a game's rumble comes back as levels, whichever way the driver

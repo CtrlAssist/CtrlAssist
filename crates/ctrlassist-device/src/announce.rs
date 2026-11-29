@@ -98,6 +98,13 @@ fn said_by(kind: udev::EventType, at: &Path, node: Option<&Path>, syspath: &Path
     }
 }
 
+/// Whether udev's database has `device` as one udev has finished with, as
+/// `udevadm wait` reads it: initialized, and no longer marked as one whose
+/// programs are still running.
+pub(crate) fn processed(device: &udev::Device) -> bool {
+    device.is_initialized() && device.property_value("ID_PROCESSING").is_none()
+}
+
 /// What udev's database says of the device at `syspath`, asked after
 /// announcements were lost, as `udevadm wait` asks it: udev has finished
 /// with a device it has initialized and no longer marks as one its
@@ -106,9 +113,8 @@ fn said_by_database(syspath: &Path) -> Said {
     let Ok(device) = udev::Device::from_syspath(syspath) else {
         return Said::Gone;
     };
-    let processed = device.is_initialized() && device.property_value("ID_PROCESSING").is_none();
     match device.devnode() {
-        Some(node) if processed => Said::Finished(node.to_path_buf()),
+        Some(node) if processed(&device) => Said::Finished(node.to_path_buf()),
         _ => Said::Nothing,
     }
 }

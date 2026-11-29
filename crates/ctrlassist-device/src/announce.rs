@@ -148,17 +148,36 @@ fn bound(device: &udev::Device) -> Option<Bound> {
     Some(Bound { driver, pads })
 }
 
+/// Whether udev has finished with every node under `device`, by its
+/// database.
+fn nodes_processed(device: &udev::Device) -> bool {
+    let nodes = udev::Enumerator::new().and_then(|mut nodes| {
+        nodes.match_parent(device)?;
+        Ok(nodes
+            .scan_devices()?
+            .filter(|node| node.devnode().is_some())
+            .all(|node| processed(&node)))
+    });
+    nodes.unwrap_or(false)
+}
+
 /// The HID device that says `phys`, as bound, by udev's database: asked
 /// after announcements were lost.
+///
+/// udev keeps nothing in its database for a HID device itself, which has
+/// no node and nothing a rule set, so it is never there as initialized.
+/// What the announcement of its binding is sent after is there: a driver
+/// has it, a pad is under it, and udev has finished with every node under
+/// it. If the announcement was lost it had been sent, and all that was
+/// so before it was; if it wasn't lost it is still to come.
 fn bound_by_database(phys: &str) -> Option<Bound> {
     let mut devices = udev::Enumerator::new().ok()?;
     devices.match_subsystem("hid").ok()?;
-    devices
+    let device = devices
         .scan_devices()
         .ok()?
-        .filter(processed)
-        .find(|device| is_hid_at(device, phys))
-        .and_then(|device| bound(&device))
+        .find(|device| is_hid_at(device, phys))?;
+    bound(&device).filter(|bound| !bound.pads.is_empty() && nodes_processed(&device))
 }
 
 /// udev's announcements of the devices it has finished with, listened to

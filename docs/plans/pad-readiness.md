@@ -43,8 +43,14 @@ Found from a test that failed once in about 735 repeats of the device crate's te
 
 ## State
 
-Not started. The maintainer has agreed the plan, with the two decisions it left open settled as above.
+Steps 1 to 6 are built, each with the whole gate passing here. Step 7 is on the PR: the device crate's tests repeated on a runner. Step 8 is to come.
+
+Here, on the maintainer's machine, the device crate's tests were run 25 times over after step 5 with no pad refused; the one failure in them was the output writer's test that fails now and then, which another PR fixes.
 
 ## Deviations
 
-None yet.
+- **The listener waits for a HID device's binding as well as for a node** (`Announcements::wait_for_hid`), which the plan didn't have. A pad made through uhid has a raw node beside its event node, and udev finishes with the two apart; what it announces after both is the driver's binding of the HID device above them. The wait gives the caller back its turn whenever the kernel has sent the pad something, the driver binding a pad only as its maker answers it. The virtual DualSense and the fake DualSense on Bluetooth both wait by it, so the virtual DualSense reads no announcements itself, as step 3 first had it do, and listens for HID devices alone.
+- **The fake DualSense on Bluetooth says where it is by its own `phys`,** `ctrlassist/test/bluetooth/<last>`, where every one of them said `ctrlassist/test/bluetooth`: its binding is told from another's by it.
+- **The tests' checks that fake pads can be made ask for udev in step 2,** not step 4, a virtual pad failing without it from then on.
+- **The check that fails for a raw node that can't be opened** (`can_open_raw`) came with step 3, whose test needed it; step 6 moved the older tests onto it.
+- **Both the settle before a virtual pad is looked up and the one after a setup is dropped were deleted** with nothing in their place: udev's database has a pad by the time it is returned, and a uinput pad leaves sysfs as it is destroyed.

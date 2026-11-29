@@ -21,7 +21,10 @@ use rustix::event::{PollFd, PollFlags, poll};
 
 use crate::hotplug::{self, Found, drain, readable};
 
-/// Where udev's daemon listens for commands, there while it runs.
+/// Where udev's daemon listens for commands, there while it runs or can
+/// be started by what is sent it: its being there is what udev's own
+/// library goes by (`udev_queue_get_udev_is_active`), an ordinary user
+/// being refused a connection to it either way.
 const CONTROL: &str = "/run/udev/control";
 
 /// Why a pad that was made wasn't announced. Found as the source of the

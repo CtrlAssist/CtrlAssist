@@ -619,7 +619,7 @@ Read from systemd's source, v255 to main, and the kernel's at v7.0, after a test
 - **`udevadm settle` waits for nothing when it isn't root.** As root it first has udev's daemon take in every event waiting; as anyone else it only looks for udev's queue file, which isn't there until the daemon has read an event. systemd calls it deprecated and says to listen for udev's events.
 - **udev's database isn't the same promise.** It is kept by a node's number, which is handed on to the next pad made, and on a release that writes it before the programs run it has a pad as initialized before the seat's access is set. Later releases mark a device `ID_PROCESSING` meanwhile, which `udevadm wait` reads. It isn't asked here at all: a HID device has no entry in it, having no node and nothing a rule set.
 - **A pad made through uhid arrives after the call that makes it returns,** added from the kernel's work queue.
-- **udev's library listens to nothing where its daemon isn't running,** and says nothing of it: where `/run/udev/control` is absent, as in a container.
+- **udev's library listens to nothing where its daemon isn't running,** and says nothing of it: where `/run/udev/control` is absent, as in a container. That file is how udev's library itself tells, and stopping udev's sockets takes it away (seen on systemd 262); an ordinary user can't connect to it to ask more.
 
 ### Virtual pad identity
 

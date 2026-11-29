@@ -175,6 +175,22 @@ fn a_virtual_pad_is_marked_as_our_own_output_and_other_pads_are_not() {
     assert!(!Pad::from_fd(fd).unwrap().is_own_output());
 }
 
+/// A virtual pad is returned once udev has finished with its node, so
+/// the node opens at once, with nothing waited for in between. Made many
+/// times over, since a pad handed out too early is refused only when udev
+/// is slower than whoever opens it.
+#[test]
+fn a_virtual_pad_s_node_opens_the_moment_the_pad_is_made() {
+    if !can_make_pads("a_virtual_pad_s_node_opens_the_moment_the_pad_is_made") {
+        return;
+    }
+    for _ in 0..100 {
+        let sink = VirtualPad::create(Identity::Xbox).unwrap();
+        let fd: OwnedFd = File::open(sink.event_node()).unwrap().into();
+        assert!(Pad::from_fd(fd).unwrap().is_own_output());
+    }
+}
+
 #[test]
 fn each_identity_reports_its_own_name_and_numbers() {
     if !can_make_pads("each_identity_reports_its_own_name_and_numbers") {

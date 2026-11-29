@@ -37,10 +37,12 @@ fn marker() -> std::ffi::CString {
     std::ffi::CString::new(text).expect("the marker and two numbers hold no zero byte")
 }
 
-/// Whether this process may create pads through uinput.
+/// Whether this process may create pads through uinput: it can write
+/// to uinput, and udev's daemon is running, a made pad's node being
+/// handed out once udev has announced it.
 #[must_use]
 pub fn uinput_available() -> bool {
-    can_open(Path::new("/dev/uinput"), true)
+    can_open(Path::new("/dev/uinput"), true) && ctrlassist_device::udev_runs()
 }
 
 /// Whether a test that can't make a fake pad must fail instead of
@@ -66,11 +68,11 @@ pub fn can_make_pads(test: &str) -> bool {
     }
     assert!(
         !fake_pads_required(),
-        "{test}: /dev/uinput isn't writable, and fake pads are required here"
+        "{test}: /dev/uinput isn't writable or udev isn't running, and fake pads are required here"
     );
     let _ = writeln!(
         std::io::stderr(),
-        "SKIPPED {test}: /dev/uinput isn't writable here"
+        "SKIPPED {test}: /dev/uinput isn't writable here, or udev isn't running"
     );
     false
 }
@@ -116,17 +118,18 @@ pub fn can_make_hid_pads(test: &str) -> bool {
     }
     assert!(
         !fake_pads_required(),
-        "{test}: /dev/uhid isn't writable or the kernel's PlayStation driver isn't loaded, and fake pads are required here"
+        "{test}: /dev/uhid isn't writable, udev isn't running or the kernel's PlayStation driver isn't loaded, and fake pads are required here"
     );
     let _ = writeln!(
         std::io::stderr(),
-        "SKIPPED {test}: /dev/uhid isn't writable here, or the kernel's PlayStation driver isn't loaded"
+        "SKIPPED {test}: /dev/uhid isn't writable here, udev isn't running, or the kernel's PlayStation driver isn't loaded"
     );
     false
 }
 
-/// Whether this process may create pads through uhid.
+/// Whether this process may create pads through uhid: it can write to
+/// uhid, and udev's daemon is running.
 #[must_use]
 pub fn uhid_available() -> bool {
-    can_open(Path::new("/dev/uhid"), true)
+    can_open(Path::new("/dev/uhid"), true) && ctrlassist_device::udev_runs()
 }

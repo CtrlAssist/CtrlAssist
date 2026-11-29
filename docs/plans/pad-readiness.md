@@ -43,7 +43,7 @@ Found from a test that failed once in about 735 repeats of the device crate's te
 
 ## State
 
-Steps 1 to 6 are built, each with the whole gate passing here. Step 7 is on the PR: the device crate's tests repeated on a runner. Step 8 is to come.
+Steps 1 to 6 are built, each with the whole gate passing here. Step 7 is on the PR: the device crate's tests repeated on a runner, which runs once the PR is marked ready. Step 8's docs are written, in `docs/testing.md` and the architecture; the plan itself is retired when the maintainer says the PR is ready to merge.
 
 Here, on the maintainer's machine, the device crate's tests were run 25 times over after step 5 with no pad refused; the one failure in them was the output writer's test that fails now and then, which another PR fixes.
 

@@ -197,8 +197,10 @@ jobs:
 
       # Temporary, and reverted before this merges: a virtual DualSense now
       # and then has no rumble on a runner, too seldom for one run of the
-      # tests to show it. The device tests are run again and again, in the
-      # build the Test step left, until one fails or the minutes are up.
+      # tests to show it. The whole workspace's tests are run again and
+      # again, in the build the Test step left, until that test fails or
+      # the minutes are up. Another test's failure is counted and the hunt
+      # goes on.
       - name: Hunt the DualSense without rumble
         run: |
           export CARGO_PROFILE_DEV_DEBUG=line-tables-only
@@ -207,18 +209,25 @@ jobs:
           export NEXTEST_PROFILE=ci
           eval "$(cargo llvm-cov show-env --sh)"
           export LLVM_PROFILE_FILE=/dev/null
+          hunted=a_virtual_dualsense_is_a_dualsense_to_the_kernel_s_driver
           runs=0
-          while [ "$SECONDS" -lt 600 ]; do
+          others=0
+          while [ "$SECONDS" -lt 1080 ]; do
             runs=$((runs + 1))
             echo "::group::run $runs"
-            cargo nextest run --package ctrlassist-device --all-features || {
-              echo "::endgroup::"
-              echo "failed on run $runs"
-              exit 1
-            }
+            cargo nextest run --workspace --all-features 2>&1 | tee hunt.log && status=0 || status=$?
             echo "::endgroup::"
+            if [ "$status" != 0 ]; then
+              grep --extended-regexp 'FAIL|SIGABRT|SIGSEGV|panicked at' hunt.log || true
+              if grep --quiet "FAIL.*$hunted" hunt.log; then
+                echo "the hunted test failed on run $runs"
+                exit 1
+              fi
+              others=$((others + 1))
+            fi
           done
-          echo "no failure in $runs runs"
+          echo "the hunted test never failed in $runs runs; $others runs failed otherwise"
+          [ "$others" = 0 ]
         env:
           CTRLASSIST_REQUIRE_FAKE_PADS: "1"
 

@@ -198,5 +198,14 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl stop pad")
         machine.wait_until_fails("systemctl is-active reader")
         assert "the pad has gone" in machine.succeed("journalctl -u reader -o cat"), "the reader didn't say the pad had gone"
+
+    with subtest("without udev's daemon no pad is made, and that is said"):
+        # Its sockets with it, or systemd starts it again for whoever asks;
+        # and the control socket's file, which stopping leaves behind and
+        # udev's library goes by.
+        machine.succeed("systemctl stop 'systemd-udevd*.socket' systemd-udevd.service")
+        machine.succeed("rm --force /run/udev/control")
+        status, out = machine.execute("ctrlassist-fixture fake-pad 2>&1")
+        assert status != 0 and "udev's daemon isn't running" in out, f"{status}: {out}"
   '';
 }

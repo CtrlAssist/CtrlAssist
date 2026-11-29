@@ -16,7 +16,6 @@ use crate::{can_make_pads, read_until};
 fn pair(identity: Identity) -> (VirtualPad, Pad) {
     let sink = VirtualPad::create(identity).unwrap();
     let node = sink.event_node().to_path_buf();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let fd: OwnedFd = File::open(node).unwrap().into();
     (sink, Pad::from_fd(fd).unwrap())
 }
@@ -216,7 +215,6 @@ fn a_game_s_rumble_requests_arrive_in_order_with_what_it_asked() {
     }
     let mut sink = VirtualPad::create(Identity::Generic).unwrap();
     let node = sink.event_node().to_path_buf();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
 
     let game = move || {
         let mut pad = game_opens(&node);
@@ -260,7 +258,6 @@ fn an_upload_that_is_refused_fails_in_the_game_and_does_not_hang_it() {
     }
     let mut sink = VirtualPad::create(Identity::Generic).unwrap();
     let node = sink.event_node().to_path_buf();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
 
     let game = move || {
         let mut pad = game_opens(&node);
@@ -294,7 +291,6 @@ fn a_rumble_level_is_one_endless_effect_updated_in_place_and_stopped_at_zero() {
     // it is asked, as a real pad's driver would be.
     let mut motors = VirtualPad::create(Identity::Generic).unwrap();
     let node = motors.event_node().to_path_buf();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
 
     // Opening the pad uploads its effect, which the stand-in answers.
     let opening = move || writable(&node);
@@ -413,7 +409,6 @@ fn a_virtual_dualsense_is_a_dualsense_to_the_kernel_s_driver() {
         let mut sink = VirtualPad::dualsense(&data, address).unwrap();
         assert_eq!(sink.identity(), Identity::DualSense);
         let node = sink.event_node().to_path_buf();
-        let _ = std::process::Command::new("udevadm").arg("settle").status();
         let fd: OwnedFd = File::open(&node).unwrap().into();
         let mut reader = Pad::from_fd(fd).unwrap();
         let identifiers = reader.identifiers().clone();
@@ -517,7 +512,6 @@ fn a_dualsense_with_its_raw_node_is_sent_whole_output_reports() {
         return;
     }
     let real = ctrlassist_test::FakeDualSense::new(0x31).unwrap();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     if !ctrlassist_test::can_open(&raw, true) {
         use std::io::Write as _;
@@ -709,7 +703,6 @@ fn a_dualsense_let_go_is_left_as_its_driver_keeps_it() {
         return;
     }
     let real = ctrlassist_test::FakeDualSense::new(0x33).unwrap();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     if !ctrlassist_test::can_open(&raw, true) {
         use std::io::Write as _;

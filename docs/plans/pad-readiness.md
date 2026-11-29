@@ -43,7 +43,7 @@ Found from a test that failed once in about 735 repeats of the device crate's te
 
 ## State
 
-Steps 1 to 6 are built, each with the whole gate passing here. Step 7 is on the PR: the device crate's tests repeated on a runner, which runs once the PR is marked ready. Step 8's docs are written, in `docs/testing.md` and the architecture; the plan itself is retired when the maintainer says the PR is ready to merge.
+Steps 1 to 6 are built, each with the whole gate passing here. Step 7 is done and its loop taken out again: the device crate's tests were repeated on a runner in two runs, 114 times and 98, each of those making and opening a hundred virtual pads one after another in the one test that does so, and no pad was refused in any. That is short of the 735 or so repeats it took to see the refusal, the tests taking longer each time than they did, so it is evidence for the change and not the proof the step asked for. What did fail in them, six times in the 212, was a test of the output writer that has no pad in it, `a_writer_that_panics_says_so_and_still_leaves_the_pad_at_rest`: it takes its first level to have been accepted, and the writer, which panics as the test means it to, can have broken off by the time that is looked at. It is fixed apart from this. Step 8's docs are written, in `docs/testing.md` and the architecture; the plan itself is retired when the maintainer says the PR is ready to merge.
 
 Here, on the maintainer's machine, the device crate's tests were run 25 times over after step 5 with no pad refused; the one failure in them was the output writer's test that fails now and then, which another PR fixes.
 

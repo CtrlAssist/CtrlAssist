@@ -202,37 +202,6 @@ jobs:
         env:
           CTRLASSIST_REQUIRE_FAKE_PADS: "1"
 
-      # Temporary, and reverted before this merges: a pad's node was now
-      # and then refused to a test that opened it as it was made, once in
-      # some 700 runs of the device tests. They are run again and again,
-      # in the build the Test step left, for as many minutes as showed it.
-      # The output writer's test that fails now and then, which another
-      # change fixes, is counted apart.
-      - name: Repeat the device tests
-        run: |
-          export CARGO_PROFILE_DEV_DEBUG=line-tables-only
-          export CARGO_BUILD_WARNINGS=deny
-          export CARGO_TARGET_DIR=target/llvm-cov-target
-          export NEXTEST_PROFILE=ci
-          eval "$(cargo llvm-cov show-env --sh)"
-          export LLVM_PROFILE_FILE=/dev/null
-          known=a_write_refused_for_a_moment_loses_nothing_and_one_gone_is_kept_nothing
-          runs=0
-          bad=0
-          while [ "$SECONDS" -lt 780 ]; do
-            runs=$((runs + 1))
-            if ! cargo nextest run --package ctrlassist-device --all-features > repeat.log 2>&1; then
-              echo "run $runs failed:"
-              grep --extended-regexp 'FAIL|panicked at|Permission denied|SKIPPED' repeat.log | sort --unique
-              if grep 'FAIL' repeat.log | grep --quiet --invert-match "$known"; then
-                bad=$((bad + 1))
-              fi
-            fi
-          done
-          echo "$runs runs, $bad of them with a failure other than the known one"
-          [ "$bad" = 0 ]
-        env:
-          CTRLASSIST_REQUIRE_FAKE_PADS: "1"
       # What the kernel said of the fake pads as a test failed: its drivers
       # say there what they refused and why, which a test's own failure
       # can't. The modules' lines only, since the log is otherwise the

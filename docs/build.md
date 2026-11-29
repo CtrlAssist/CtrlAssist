@@ -34,7 +34,7 @@ Build and clippy use the test profile, so the tests reuse what they compiled.
 | `ci` | Formatting and docs hooks, then clippy and the tests under one coverage-instrumented build | `just test-ci` |
 | `msrv` | The workspace builds on its oldest supported compiler | `just msrv` |
 | `docs` | The user guide's generated pages are current, and the guide builds with its local links and anchors intact | `just docs-gen-check`, `just docs-links` |
-| `packages` | The packages and their SBOMs build as the release builds them, unsigned, on both architectures; only for a change to the recipes, `packaging/`, a `Cargo.toml`, `Cargo.lock`, the toolchain or the workflows that build them | `just package-all`, `just sbom-check` |
+| `packages` | The packages and their SBOMs build as the release builds them, unsigned, on both architectures; only for a change to the recipes, `packaging/` outside `packaging/nix/`, `Cargo.lock`, the workspace's or the command's `Cargo.toml`, the toolchain, or `build-packages.yml` and `release.yml` | `just package-all`, `just sbom-check` |
 | `CI result` | Passes only if the others passed; the one check a branch ruleset requires | |
 
 - **Drafts run only `checks`, and docs-only changes `checks` and `docs`;** marking a pull request ready starts the rest. Docs-only means `docs/`, `.claude/`, the README, the license, and the contributing guide, security policy, pull request template and issue forms under `.github/`.

@@ -24,19 +24,57 @@ use crate::hotplug::{self, Found, drain, readable};
 /// Where udev's daemon listens for commands, there while it runs.
 const CONTROL: &str = "/run/udev/control";
 
-/// udev's daemon isn't running, so nothing announces a pad and nothing
-/// lets anyone open one. Found as the source of the [`io::Error`] that
-/// listening to udev fails with.
+/// Why a pad that was made wasn't announced. Found as the source of the
+/// [`io::Error`] that listening to udev or waiting for a pad fails with;
+/// see [`NotAnnounced::of`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct UdevNotRunning;
+#[non_exhaustive]
+pub enum NotAnnounced {
+    /// udev's daemon isn't running, so nothing announces a pad and
+    /// nothing lets anyone open one.
+    UdevNotRunning,
+    /// Announcements were lost, the pad's own perhaps among them: more
+    /// came at once than the listener holds. Whether udev has finished
+    /// with the pad can't be known, so it isn't guessed at; making the
+    /// pad again, once what crowded it out has passed, is what there is.
+    Lost,
+    /// The pad went before udev had finished with it.
+    Gone,
+}
 
-impl std::fmt::Display for UdevNotRunning {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "udev's daemon isn't running: {CONTROL} isn't there")
+impl NotAnnounced {
+    /// The reason `error` carries, if it is one of these.
+    #[must_use]
+    pub fn of(error: &io::Error) -> Option<Self> {
+        error.get_ref()?.downcast_ref::<Self>().copied()
     }
 }
 
-impl std::error::Error for UdevNotRunning {}
+impl std::fmt::Display for NotAnnounced {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UdevNotRunning => {
+                write!(f, "udev's daemon isn't running: {CONTROL} isn't there")
+            }
+            Self::Lost => f.write_str(
+                "udev's announcements were lost, too many coming at once, the pad's perhaps among them",
+            ),
+            Self::Gone => f.write_str("the pad went before udev had finished with it"),
+        }
+    }
+}
+
+impl std::error::Error for NotAnnounced {}
+
+impl From<NotAnnounced> for io::Error {
+    fn from(why: NotAnnounced) -> Self {
+        let kind = match why {
+            NotAnnounced::UdevNotRunning | NotAnnounced::Gone => io::ErrorKind::NotFound,
+            NotAnnounced::Lost => io::ErrorKind::Other,
+        };
+        Self::new(kind, why)
+    }
+}
 
 /// Whether udev's daemon is running, so that pads are announced.
 #[must_use]
@@ -44,15 +82,15 @@ pub fn udev_runs() -> bool {
     runs_at(Path::new(CONTROL)).is_ok()
 }
 
-/// Fails with [`UdevNotRunning`] unless udev's daemon, whose control
-/// socket is at `control`, is running. udev's library listens to nothing
-/// where it isn't, and says nothing of that, so a wait there would never
-/// end.
+/// Fails with [`NotAnnounced::UdevNotRunning`] unless udev's daemon,
+/// whose control socket is at `control`, is running. udev's library
+/// listens to nothing where it isn't, and says nothing of that, so a wait
+/// there would never end.
 fn runs_at(control: &Path) -> io::Result<()> {
     if control.exists() {
         Ok(())
     } else {
-        Err(io::Error::new(io::ErrorKind::NotFound, UdevNotRunning))
+        Err(NotAnnounced::UdevNotRunning.into())
     }
 }
 
@@ -66,25 +104,23 @@ pub(crate) enum Heard<'a> {
     /// udev has finished with a device, or the device has gone.
     Event(udev::EventType, &'a udev::Device),
     /// Announcements were lost, the listener not read in time. Said once
-    /// those kept have been passed on: what is there now is to be looked
-    /// for in udev's database.
+    /// those kept have been passed on.
     Lost,
 }
 
-/// What an announcement, or a look in udev's database, says of the device
-/// waited for.
+/// What an announcement says of the pad waited for.
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Said {
     /// udev has finished with it; its node.
     Finished(PathBuf),
     /// It has gone.
     Gone,
-    /// Nothing yet.
+    /// Nothing.
     Nothing,
 }
 
 /// What an event of `kind` on the device at `at`, whose node is `node`,
-/// says of the one waited for at `syspath`.
+/// says of the pad waited for at `syspath`.
 fn said_by(kind: udev::EventType, at: &Path, node: Option<&Path>, syspath: &Path) -> Said {
     if at != syspath {
         return Said::Nothing;
@@ -98,29 +134,8 @@ fn said_by(kind: udev::EventType, at: &Path, node: Option<&Path>, syspath: &Path
     }
 }
 
-/// Whether udev's database has `device` as one udev has finished with, as
-/// `udevadm wait` reads it: initialized, and no longer marked as one whose
-/// programs are still running.
-pub(crate) fn processed(device: &udev::Device) -> bool {
-    device.is_initialized() && device.property_value("ID_PROCESSING").is_none()
-}
-
-/// What udev's database says of the device at `syspath`, asked after
-/// announcements were lost, as `udevadm wait` asks it: udev has finished
-/// with a device it has initialized and no longer marks as one its
-/// programs are still running for.
-fn said_by_database(syspath: &Path) -> Said {
-    let Ok(device) = udev::Device::from_syspath(syspath) else {
-        return Said::Gone;
-    };
-    match device.devnode() {
-        Some(node) if processed(&device) => Said::Finished(node.to_path_buf()),
-        _ => Said::Nothing,
-    }
-}
-
-/// A HID device as its driver has bound it and udev has finished with it
-/// and with every node the driver made under it.
+/// A pad's HID device as its driver has bound it and udev has finished
+/// with it and with every node the driver made under it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Bound {
     /// The driver that bound it.
@@ -136,52 +151,27 @@ fn is_hid_at(device: &udev::Device, phys: &str) -> bool {
         .is_some_and(|value| value.to_str() == Some(phys))
 }
 
-/// `device`, a HID device, as bound: nothing if no driver has it.
-fn bound(device: &udev::Device) -> Option<Bound> {
-    let driver = device.driver()?.to_str()?.to_string();
-    let pads = hotplug::event_nodes_under(device)
-        .unwrap_or_default()
+/// `device`, a HID device, as bound: nothing if no driver has it. Fails
+/// if udev can't be asked what is under it, which isn't the same as
+/// nothing being there.
+fn bound(device: &udev::Device) -> io::Result<Option<Bound>> {
+    let Some(driver) = device.driver().and_then(|driver| driver.to_str()) else {
+        return Ok(None);
+    };
+    let nodes = hotplug::event_nodes_under(device)?;
+    let pads = nodes
         .iter()
         .filter_map(|syspath| udev::Device::from_syspath(syspath).ok())
         .filter_map(|node| hotplug::found(&node))
         .collect();
-    Some(Bound { driver, pads })
+    Ok(Some(Bound {
+        driver: driver.to_string(),
+        pads,
+    }))
 }
 
-/// Whether udev has finished with every node under `device`, by its
-/// database.
-fn nodes_processed(device: &udev::Device) -> bool {
-    let nodes = udev::Enumerator::new().and_then(|mut nodes| {
-        nodes.match_parent(device)?;
-        Ok(nodes
-            .scan_devices()?
-            .filter(|node| node.devnode().is_some())
-            .all(|node| processed(&node)))
-    });
-    nodes.unwrap_or(false)
-}
-
-/// The HID device that says `phys`, as bound, by udev's database: asked
-/// after announcements were lost.
-///
-/// udev keeps nothing in its database for a HID device itself, which has
-/// no node and nothing a rule set, so it is never there as initialized.
-/// What the announcement of its binding is sent after is there: a driver
-/// has it, a pad is under it, and udev has finished with every node under
-/// it. If the announcement was lost it had been sent, and all that was
-/// so before it was; if it wasn't lost it is still to come.
-fn bound_by_database(phys: &str) -> Option<Bound> {
-    let mut devices = udev::Enumerator::new().ok()?;
-    devices.match_subsystem("hid").ok()?;
-    let device = devices
-        .scan_devices()
-        .ok()?
-        .find(|device| is_hid_at(device, phys))?;
-    bound(&device).filter(|bound| !bound.pads.is_empty() && nodes_processed(&device))
-}
-
-/// udev's announcements of the devices it has finished with, listened to
-/// from before a pad is made so that the pad's own isn't missed.
+/// udev's announcements of what it has finished with, listened to from
+/// before a pad is made so that the pad's own isn't missed.
 pub struct Announcements {
     socket: udev::MonitorSocket,
 }
@@ -193,13 +183,14 @@ impl std::fmt::Debug for Announcements {
 }
 
 impl Announcements {
-    /// Starts listening for devices of `subsystems`. Called before the
-    /// pad waited for is made.
+    /// Starts listening for what udev announces of `subsystems`. Called
+    /// before the pad waited for is made.
     ///
     /// # Errors
     ///
-    /// Fails if udev can't be listened to; with [`UdevNotRunning`] as the
-    /// error's source where its daemon isn't running.
+    /// Fails if udev can't be listened to; with
+    /// [`NotAnnounced::UdevNotRunning`] as the error's source where its
+    /// daemon isn't running.
     pub fn listen(subsystems: &[&str]) -> io::Result<Self> {
         udev_running()?;
         let mut builder = udev::MonitorBuilder::new()?;
@@ -227,49 +218,43 @@ impl Announcements {
         );
     }
 
-    /// Waits until udev has finished with the device at `syspath` in
-    /// sysfs, and returns its node as udev names it. However long udev
+    /// Waits until udev has finished with the pad's node at `syspath` in
+    /// sysfs, and returns the node as udev names it. However long udev
     /// takes: there is no time limit, the announcement being sure to
     /// come while udev runs.
     ///
     /// # Errors
     ///
-    /// Fails if the device goes before udev has finished with it, or the
-    /// listener can't be waited on.
+    /// Fails, with a [`NotAnnounced`] as the error's source, if the pad
+    /// goes before udev has finished with it, or announcements are lost
+    /// before the pad's is heard; and if the listener can't be waited
+    /// on.
     pub fn wait_for(&mut self, syspath: &Path) -> io::Result<PathBuf> {
         loop {
             let mut said = Said::Nothing;
-            self.read(|heard| {
-                let now = match heard {
-                    Heard::Event(kind, device) => {
-                        said_by(kind, device.syspath(), device.devnode(), syspath)
+            let mut lost = false;
+            self.read(|heard| match heard {
+                Heard::Event(kind, device) => {
+                    let now = said_by(kind, device.syspath(), device.devnode(), syspath);
+                    if now != Said::Nothing {
+                        said = now;
                     }
-                    Heard::Lost => said_by_database(syspath),
-                };
-                if now != Said::Nothing {
-                    said = now;
                 }
+                Heard::Lost => lost = true,
             });
+            // What was heard counts before a loss does: the kernel keeps
+            // what it had queued, and the pad's own may be among it.
             match said {
                 Said::Finished(node) => return Ok(node),
-                Said::Gone => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::NotFound,
-                        format!(
-                            "{} went before udev had finished with it",
-                            syspath.display()
-                        ),
-                    ));
-                }
+                Said::Gone => return Err(NotAnnounced::Gone.into()),
+                Said::Nothing if lost => return Err(NotAnnounced::Lost.into()),
                 Said::Nothing => {}
             }
             let mut fds = [PollFd::new(&self.socket, PollFlags::IN)];
             poll(&mut fds, None)?;
         }
     }
-}
 
-impl Announcements {
     /// Waits until udev has announced that a driver bound the HID device
     /// that says `phys` of where it is, or until `meanwhile` has
     /// something to read, which is then `None`: a pad made through uhid
@@ -284,26 +269,29 @@ impl Announcements {
     ///
     /// # Errors
     ///
-    /// Fails if the listener can't be waited on.
+    /// Fails, with [`NotAnnounced::Lost`] as the error's source, if
+    /// announcements are lost before the binding is heard; and if udev
+    /// can't be asked what is under the device, or the listener can't be
+    /// waited on.
     pub fn wait_for_hid(
         &mut self,
         phys: &str,
         meanwhile: BorrowedFd<'_>,
     ) -> io::Result<Option<Bound>> {
         loop {
-            let mut found = None;
-            self.read(|heard| {
-                let now = match heard {
-                    Heard::Event(udev::EventType::Bind, device) if is_hid_at(device, phys) => {
-                        bound(device)
-                    }
-                    Heard::Event(..) => None,
-                    Heard::Lost => bound_by_database(phys),
-                };
-                found = now.or(found.take());
+            let mut found = Ok(None);
+            let mut lost = false;
+            self.read(|heard| match heard {
+                Heard::Event(udev::EventType::Bind, device) if is_hid_at(device, phys) => {
+                    found = bound(device);
+                }
+                Heard::Event(..) => {}
+                Heard::Lost => lost = true,
             });
-            if found.is_some() {
-                return Ok(found);
+            match found? {
+                Some(bound) => return Ok(Some(bound)),
+                None if lost => return Err(NotAnnounced::Lost.into()),
+                None => {}
             }
             let mut fds = [
                 PollFd::new(&self.socket, PollFlags::IN),
@@ -323,26 +311,28 @@ impl AsFd for Announcements {
     }
 }
 
-/// Builds a uinput device, and returns it with its event node once udev
-/// has finished with that: udev is listened to from before the device is
-/// made, and its announcement of the node waited for.
+/// Builds a pad through uinput, and returns it with its event node once
+/// udev has finished with that: udev is listened to from before the pad
+/// is made, and its announcement of the node waited for.
 ///
 /// # Errors
 ///
-/// Fails if udev can't be listened to, the kernel refuses the device, or
-/// the device has no event node.
+/// Fails if udev can't be listened to, the kernel refuses the pad, the
+/// pad has no event node, or udev's announcement of it can't be had; the
+/// last, and udev not running, with a [`NotAnnounced`] as the error's
+/// source.
 pub fn build_announced(builder: VirtualDeviceBuilder<'_>) -> io::Result<(VirtualDevice, PathBuf)> {
     let mut announcements = Announcements::listen(&["input"])?;
-    let mut device = builder.build()?;
+    let mut pad = builder.build()?;
     // The kernel has made the event node by the time it returns from
-    // making the device, so its place in sysfs is there to be read.
-    let event = std::fs::read_dir(device.get_syspath()?)?
+    // making the pad, so its place in sysfs is there to be read.
+    let event = std::fs::read_dir(pad.get_syspath()?)?
         .filter_map(Result::ok)
         .find(|entry| entry.file_name().to_string_lossy().starts_with("event"))
-        .ok_or_else(|| io::Error::other("the device has no event node"))?
+        .ok_or_else(|| io::Error::other("the pad has no event node"))?
         .path();
     let node = announcements.wait_for(&event)?;
-    Ok((device, node))
+    Ok((pad, node))
 }
 
 #[cfg(test)]
@@ -354,16 +344,27 @@ mod tests {
         let nowhere = Path::new("/run/udev/no-such-control");
         let error = runs_at(nowhere).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
-        let source = error.get_ref().unwrap();
-        assert!(source.downcast_ref::<UdevNotRunning>().is_some());
+        assert_eq!(NotAnnounced::of(&error), Some(NotAnnounced::UdevNotRunning));
         assert!(error.to_string().contains("udev's daemon isn't running"));
-
         // Anything there will do for the daemon's socket.
         runs_at(&std::env::current_exe().unwrap()).unwrap();
+
+        // Each reason is told from the others, and from an error that is
+        // none of them.
+        let lost: io::Error = NotAnnounced::Lost.into();
+        assert_eq!(NotAnnounced::of(&lost), Some(NotAnnounced::Lost));
+        assert!(lost.to_string().contains("were lost"));
+        let gone: io::Error = NotAnnounced::Gone.into();
+        assert_eq!(NotAnnounced::of(&gone), Some(NotAnnounced::Gone));
+        assert_eq!(NotAnnounced::of(&io::Error::other("another")), None);
+        assert_eq!(
+            NotAnnounced::of(&io::Error::from(io::ErrorKind::NotFound)),
+            None
+        );
     }
 
     #[test]
-    fn only_the_device_waited_for_ends_the_wait() {
+    fn only_the_pad_waited_for_ends_the_wait() {
         use udev::EventType::{Add, Bind, Change, Remove};
         let ours = Path::new("/sys/devices/virtual/input/input7/event3");
         let node = Path::new("/dev/input/event3");
@@ -393,48 +394,6 @@ mod tests {
         std::fs::canonicalize(Path::new("/sys/class/input").join(name)).unwrap()
     }
 
-    /// What is asked of udev's database once announcements were lost: a
-    /// pad udev has finished with is there as finished, with its node,
-    /// and one that has gone is gone.
-    #[test]
-    fn udev_s_database_has_a_made_pad_as_finished_and_a_dropped_one_as_gone() {
-        const TEST: &str = "udev_s_database_has_a_made_pad_as_finished_and_a_dropped_one_as_gone";
-        if !ctrlassist_test::can_make_pads(TEST) {
-            return;
-        }
-        let pad = ctrlassist_test::FakePad::new("Announced Pad", 0x1209, 0x5eed).unwrap();
-        let node = pad.event_node().to_path_buf();
-        let syspath = syspath_of(&node);
-        assert!(processed(&udev::Device::from_syspath(&syspath).unwrap()));
-        assert_eq!(said_by_database(&syspath), Said::Finished(node));
-        drop(pad);
-        assert_eq!(said_by_database(&syspath), Said::Gone);
-    }
-
-    /// The same for a pad made through uhid: its HID device is there as
-    /// bound, by the driver that bound it, with the pad under it.
-    #[test]
-    fn udev_s_database_has_a_bound_hid_pad_with_the_pad_under_it() {
-        const TEST: &str = "udev_s_database_has_a_bound_hid_pad_with_the_pad_under_it";
-        if !ctrlassist_test::can_make_hid_pads(TEST) {
-            return;
-        }
-        let pad = ctrlassist_test::FakeDualSense::new(0x34).unwrap();
-        let node = pad.event_node().to_path_buf();
-        // The HID device is above the pad's input device.
-        let event = udev::Device::from_syspath(&syspath_of(&node)).unwrap();
-        let hid = event.parent_with_subsystem("hid").unwrap().unwrap();
-        let phys = hid.property_value("HID_PHYS").unwrap().to_str().unwrap();
-
-        let bound = bound_by_database(phys).expect("the driver has bound the pad");
-        assert_eq!(bound.driver, "playstation");
-        assert!(
-            bound.pads.iter().any(|found| found.node == node),
-            "{bound:?}"
-        );
-        assert_eq!(bound_by_database("ctrlassist/test/nowhere"), None);
-    }
-
     /// A listener whose buffer holds a few announcements and no more, and
     /// enough pads made after it to overrun it: what comes after those is
     /// lost to it.
@@ -449,44 +408,71 @@ mod tests {
     }
 
     /// A pad whose announcement the listener lost, its buffer overrun by
-    /// those of the pads made before it, is still waited for to its end:
-    /// udev's database has it, and the wait returns its node.
+    /// those of the pads made before it, isn't waited for without end,
+    /// and isn't guessed to be ready: the wait fails, and says the
+    /// announcements were lost.
     #[test]
-    fn a_pad_whose_announcement_was_lost_is_found_in_udev_s_database() {
-        const TEST: &str = "a_pad_whose_announcement_was_lost_is_found_in_udev_s_database";
+    fn a_pad_whose_announcement_was_lost_fails_the_wait_and_says_so() {
+        const TEST: &str = "a_pad_whose_announcement_was_lost_fails_the_wait_and_says_so";
         if !ctrlassist_test::can_make_pads(TEST) {
             return;
         }
         let (mut listener, _fillers) = overrun(&["input"]);
         assert!(format!("{listener:?}").starts_with("Announcements"));
         let pad = ctrlassist_test::FakePad::new("Announced Late", 0x1209, 0x5eed).unwrap();
-        let node = pad.event_node().to_path_buf();
-        assert_eq!(listener.wait_for(&syspath_of(&node)).unwrap(), node);
+        let error = listener
+            .wait_for(&syspath_of(pad.event_node()))
+            .unwrap_err();
+        assert_eq!(NotAnnounced::of(&error), Some(NotAnnounced::Lost));
     }
 
-    /// The same for a pad made through uhid: its binding is found by
-    /// what is under it.
+    /// The same for a pad made through uhid, waited for by its binding.
     #[test]
-    fn a_hid_pad_whose_announcement_was_lost_is_found_by_its_nodes() {
+    fn a_hid_pad_whose_announcement_was_lost_fails_the_wait_and_says_so() {
         use std::os::fd::AsFd as _;
-        const TEST: &str = "a_hid_pad_whose_announcement_was_lost_is_found_by_its_nodes";
+        const TEST: &str = "a_hid_pad_whose_announcement_was_lost_fails_the_wait_and_says_so";
         if !ctrlassist_test::can_make_hid_pads(TEST) {
             return;
         }
         let (mut listener, _fillers) = overrun(&["hid", "input"]);
         let pad = ctrlassist_test::FakeDualSense::new(0x35).unwrap();
-        let node = pad.event_node().to_path_buf();
-        let event = udev::Device::from_syspath(&syspath_of(&node)).unwrap();
+        let event = udev::Device::from_syspath(&syspath_of(pad.event_node())).unwrap();
         let hid = event.parent_with_subsystem("hid").unwrap().unwrap();
         let phys = hid.property_value("HID_PHYS").unwrap().to_str().unwrap();
         // Nothing is ever sent on it: the wait is udev's alone to end.
         let (quiet, _held) = std::os::unix::net::UnixStream::pair().unwrap();
+        let error = listener.wait_for_hid(phys, quiet.as_fd()).unwrap_err();
+        assert_eq!(NotAnnounced::of(&error), Some(NotAnnounced::Lost));
+    }
+
+    /// A HID pad's binding is heard with the pad under it, by a listener
+    /// that lost nothing; and the wait gives its caller back its turn
+    /// when the other descriptor has something to read.
+    #[test]
+    fn a_hid_pad_s_binding_is_heard_with_the_pad_under_it() {
+        use std::io::Write as _;
+        use std::os::fd::AsFd as _;
+        const TEST: &str = "a_hid_pad_s_binding_is_heard_with_the_pad_under_it";
+        if !ctrlassist_test::can_make_hid_pads(TEST) {
+            return;
+        }
+        let mut listener = Announcements::listen(&["hid"]).unwrap();
+        let pad = ctrlassist_test::FakeDualSense::new(0x36).unwrap();
+        let node = pad.event_node().to_path_buf();
+        let event = udev::Device::from_syspath(&syspath_of(&node)).unwrap();
+        let hid = event.parent_with_subsystem("hid").unwrap().unwrap();
+        let phys = hid.property_value("HID_PHYS").unwrap().to_str().unwrap();
+        let (quiet, mut other) = std::os::unix::net::UnixStream::pair().unwrap();
         let bound = listener.wait_for_hid(phys, quiet.as_fd()).unwrap().unwrap();
         assert_eq!(bound.driver, "playstation");
         assert!(
             bound.pads.iter().any(|found| found.node == node),
             "{bound:?}"
         );
+
+        // Nothing more is announced of the pad, and the other side speaks.
+        other.write_all(&[1]).unwrap();
+        assert_eq!(listener.wait_for_hid(phys, quiet.as_fd()).unwrap(), None);
     }
 
     /// A pad that goes before udev has announced it ends the wait for it,
@@ -503,12 +489,6 @@ mod tests {
         drop(pad);
         let error = listener.wait_for(&syspath).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
-        assert!(error.to_string().contains("went before udev had finished"));
-    }
-
-    #[test]
-    fn a_device_not_in_sysfs_is_gone_to_the_database() {
-        let nowhere = Path::new("/sys/devices/virtual/input/no-such-input/event0");
-        assert_eq!(said_by_database(nowhere), Said::Gone);
+        assert_eq!(NotAnnounced::of(&error), Some(NotAnnounced::Gone));
     }
 }

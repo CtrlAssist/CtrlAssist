@@ -100,19 +100,16 @@ fn is_rebind(device: &udev::Device) -> bool {
             .is_some_and(|value| value == REBIND.1)
 }
 
-/// The place in sysfs of each event node under `device` now; `None` if
-/// udev can't be asked.
-pub(crate) fn event_nodes_under(device: &udev::Device) -> Option<Vec<PathBuf>> {
-    let listed = udev::Enumerator::new().and_then(|mut nodes| {
-        nodes.match_parent(device)?;
-        nodes.match_subsystem("input")?;
-        nodes.match_sysname("event*")?;
-        Ok(nodes
-            .scan_devices()?
-            .map(|node| node.syspath().to_path_buf())
-            .collect())
-    });
-    listed.ok()
+/// The place in sysfs of each event node under `device` now.
+pub(crate) fn event_nodes_under(device: &udev::Device) -> io::Result<Vec<PathBuf>> {
+    let mut nodes = udev::Enumerator::new()?;
+    nodes.match_parent(device)?;
+    nodes.match_subsystem("input")?;
+    nodes.match_sysname("event*")?;
+    Ok(nodes
+        .scan_devices()?
+        .map(|node| node.syspath().to_path_buf())
+        .collect())
 }
 
 fn attribute(device: &udev::Device, name: &str) -> Option<String> {
@@ -260,7 +257,7 @@ impl Monitor {
     /// # Errors
     ///
     /// Fails if udev can't be listened to; with
-    /// [`UdevNotRunning`](crate::UdevNotRunning) as the error's source
+    /// [`NotAnnounced::UdevNotRunning`](crate::NotAnnounced) as the error's source
     /// where its daemon isn't running, udev's library hearing nothing
     /// there and saying nothing of it.
     pub fn new() -> io::Result<Self> {
@@ -337,7 +334,7 @@ fn changed(device: &udev::Device, kind: udev::EventType, change: &mut impl FnMut
             change(Change::Unplugged(device.syspath().to_path_buf()));
         }
         udev::EventType::Change if is_rebind(device) => {
-            if let Some(present) = event_nodes_under(device) {
+            if let Ok(present) = event_nodes_under(device) {
                 change(Change::Rebinding {
                     anchor: device.syspath().to_path_buf(),
                     present,

@@ -39,10 +39,28 @@ Not in it: the window's Settings page, which is the tray's notification switches
 
 ## State
 
-Step 1 under way.
+Steps 1 to 7 are built, in fewer commits than steps: the snapshot, the keys and the drawing depend on each other too closely to land apart with the gates passing. `ctrlassist tui` shows the two pages, starts and stops profiles, hands over, updates, reloads, edits a preset's fields and makes, renames, copies and deletes profiles. 34 unit tests cover the keys and the drawing, and two tests drive it against a live daemon, reading its screen: one makes, changes and deletes a profile, one starts and stops a setup over fake pads. All pass here with the whole gate, 2026-11-30; nothing is pushed, so CI has not run them. It was run in a pseudo-terminal with no daemon, where it says so, shows its keys and leaves with the terminal restored. Nobody has yet used it with real pads. Step 8, the docs, is next; the plan is retired after the maintainer has used it.
 
 ## For review
 
 Decisions made alone overnight, for the maintainer to read.
 
+- **A subcommand, not a binary of its own,** `ctrlassist tui`. It adds ratatui and crossterm to the one binary the daemon and the tray also are.
+- **It opens on Profiles,** the everyday page, with Pads on Tab. The window opens on Pads.
+- **A profile that isn't running reads `Stopped`,** where the window tells Ready from Waiting by working out which pads a start would bind. That working out lives in the window's crate; sharing it is the [runtime crate](../ideas/runtime-crate.md) idea's kind of move, not made here.
+- **Stopping asks first, starting doesn't,** as in the window. `s` does either from the list.
+- **A pad that is away or in another setup can still be picked for a part,** marked as such, where the window won't offer it: the daemon keeps such a profile, and starting it waits for the pad.
+- **Picking for one part the pad another part has swaps the two,** as in the window.
+- **A new profile is kept at once** as the first preset with no pads, not set up, where the window holds a draft until its picks make a profile.
+- **Rename is a put under the new name and a delete of the old,** two rpcs, there being no rename in the daemon. If the delete is refused both names are kept, and the line says so.
+- **Update asks what it costs first, then asks the person,** in the two sentences the guide uses.
+- **Nothing is asked of the daemon until its state has arrived:** every key but `?` and `q` does nothing meanwhile.
+- **Requests run beside the loop,** so a start that waits doesn't hold up keys, and their answers come back as a line at the foot of the screen, cleared by the next key.
+- **`lru` is in the tree twice,** 0.16 from zenoh-ext and 0.18 from ratatui-core, listed in `deny.toml`. Turning ratatui's layout cache off doesn't remove it.
+- **The marks are the tray's** (▶ ⏸ ■ ⟳), with ○ for not set up, ! for wrong, ● and ○ for a pad connected and away, ◆ for a virtual pad. They need a terminal font with those glyphs.
+- **Not built:** the mouse, scrolling a pick longer than the screen with a visible bar (it scrolls with the cursor), copying a pad's id, and opening a profile's file.
+
 ## Deviations
+
+- **Steps 2 to 7 landed as one commit,** for the reason under State.
+- **The test backend is wrapped by the tests of the loop,** so that they can read the screen while the interface runs on another task; the loop is generic over ratatui's backend and over where its keys come from for that, and nothing in it is for tests alone.

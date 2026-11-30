@@ -90,15 +90,16 @@ fn serve_until(
     }
 }
 
-/// What the kernel has at `node`, as `opened` and sysfs say it: for a
-/// failure's message.
+/// What the kernel has at `node`, as `opened` and sysfs say it, and what
+/// is beside it under the same parent: for a failure's message.
 fn what_is_at(node: &Path, opened: &Device) -> String {
     let event = node.file_name().unwrap_or_default().to_string_lossy();
     let input = PathBuf::from(format!("/sys/class/input/{event}/device"));
-    let read = |file: &str| {
+    let read_at = |input: &Path, file: &str| {
         std::fs::read_to_string(input.join(file))
             .map_or_else(|error| error.to_string(), |text| text.trim().to_string())
     };
+    let read = |file: &str| read_at(&input, file);
     let driver = std::fs::read_link(input.join("device/driver")).map_or_else(
         |error| error.to_string(),
         |link| {
@@ -108,12 +109,48 @@ fn what_is_at(node: &Path, opened: &Device) -> String {
                 .into_owned()
         },
     );
+    // Where the node's input device really is, which says which of a
+    // driver's input devices it is and under which parent.
+    let place = std::fs::canonicalize(&input).map_or_else(
+        |error| error.to_string(),
+        |place| place.display().to_string(),
+    );
+    // Every input device under the same parent, with the nodes it has.
+    let beside = std::fs::read_dir(input.join("device/input")).map_or_else(
+        |error| error.to_string(),
+        |inputs| {
+            let mut beside: Vec<String> = inputs
+                .filter_map(Result::ok)
+                .map(|entry| {
+                    let at = entry.path();
+                    let mut nodes: Vec<String> = std::fs::read_dir(&at)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Result::ok)
+                        .map(|node| node.file_name().to_string_lossy().into_owned())
+                        .filter(|name| name.starts_with("event") || name.starts_with("js"))
+                        .collect();
+                    nodes.sort();
+                    format!(
+                        "{} {:?} ev {} ff {} nodes {nodes:?}",
+                        entry.file_name().to_string_lossy(),
+                        read_at(&at, "name"),
+                        read_at(&at, "capabilities/ev"),
+                        read_at(&at, "capabilities/ff"),
+                    )
+                })
+                .collect();
+            beside.sort();
+            beside.join("; ")
+        },
+    );
     format!(
-        "opened as {:?} with force feedback {:?}; sysfs has name {:?}, uniq {:?}, ff bits {:?}, driver {driver:?}",
+        "opened as {:?} with force feedback {:?}; sysfs has it at {place}, name {:?}, uniq {:?}, ev bits {:?}, ff bits {:?}, driver {driver:?}; under the same parent: {beside}",
         opened.name(),
         opened.supported_ff(),
         read("name"),
         read("uniq"),
+        read("capabilities/ev"),
         read("capabilities/ff"),
     )
 }

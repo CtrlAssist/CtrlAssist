@@ -26,3 +26,6 @@ Things the design depends on that have not been observed, or risks accepted for 
 - [`joystick-node-hidden-late.md`](joystick-node-hidden-late.md) — a joystick node with many keys or a touchpad's mark, hidden after libinput took it up, would still be read by the compositor; no such pad is known.
 - [`cli-closed-pipe-untested.md`](cli-closed-pipe-untested.md) — the CLI's quiet end on a closed pipe was copied from TisVlay without the test that holds it.
 - [`hide-refused-not-asked-again.md`](hide-refused-not-asked-again.md) — a hide the service refuses for a moment, as for a session not in front, is not asked again until the pad returns or its setup restarts, the pad staying grabbed.
+- [`virtual-dualsense-rumble-refused.md`](virtual-dualsense-rumble-refused.md) — where the tests run for a pull request, a virtual DualSense's node now and then takes no rumble, and why isn't known.
+- [`udev-sockets-without-its-service.md`](udev-sockets-without-its-service.md) — with udev's sockets there and its service unable to start, a pad made is waited for without end, udev's own library telling no better.
+- [`made-pad-readiness-unproven.md`](made-pad-readiness-unproven.md) — that a made pad's node can be opened at once was repeated 212 times on a runner with no refusal, short of the 735 it took to see one.

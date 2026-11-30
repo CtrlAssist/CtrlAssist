@@ -207,8 +207,16 @@ pub struct App {
     pub pad: Option<String>,
     /// The profile the Profiles page's cursor is on, by name.
     pub profile: Option<String>,
-    /// The detail's row the cursor is on.
+    /// The detail's row the cursor is on, by its place.
     pub row: usize,
+    /// The row of a profile's detail the cursor is on, by what it is: a
+    /// profile's rows come and go as it starts or changes, and the
+    /// cursor stays on the row it was put on. Nothing until the cursor
+    /// is first moved or used there, when its place stands.
+    pub on: Option<Row>,
+    /// Whether the profile the cursor is on is one just asked for, a new
+    /// name the daemon hasn't published yet.
+    pub expecting: bool,
     /// What is open over the page.
     pub modal: Option<Modal>,
     /// What was last said, until the next key.
@@ -223,6 +231,8 @@ impl Default for App {
             pad: None,
             profile: None,
             row: 0,
+            on: None,
+            expecting: false,
             modal: None,
             message: None,
         }
@@ -319,9 +329,54 @@ impl App {
             .unwrap_or(0)
     }
 
+    /// Puts each list's cursor on the row it shows, by name, so that it
+    /// stays on that row when another sorts above it: at the start, and
+    /// when what it was on is gone. A name just asked for is waited for.
+    pub fn settle(&mut self, view: &View) {
+        if !view.ready() {
+            return;
+        }
+        let profiles = view.listed_profiles();
+        let there = |name: &str| profiles.iter().any(|profile| profile.name == name);
+        match self.profile.as_deref() {
+            Some(name) if there(name) => self.expecting = false,
+            Some(_) if self.expecting => {}
+            _ => self.profile = profiles.first().map(|profile| profile.name.clone()),
+        }
+        let pads = view.listed_pads();
+        if !self
+            .pad
+            .as_deref()
+            .is_some_and(|id| pads.iter().any(|row| row.id() == id))
+        {
+            self.pad = pads.first().map(|row| row.id().to_string());
+        }
+    }
+
+    /// The cursor's place among a profile's `rows`: on the row it was
+    /// put on, or where it stood when that row is gone.
+    #[must_use]
+    pub fn row_at(&self, rows: &[Row]) -> usize {
+        self.on
+            .as_ref()
+            .and_then(|on| rows.iter().position(|row| row == on))
+            .unwrap_or_else(|| self.row.min(rows.len().saturating_sub(1)))
+    }
+
     /// Asks whether to take up a setup's changed profile, once the
-    /// daemon has said what that costs.
-    pub fn costed(&mut self, setup: &str, disruptive: bool) {
+    /// daemon has said what that costs. Not over something else that is
+    /// open by then, nor once the cursor has left that profile: the
+    /// answer to a question asked a while ago doesn't take a key meant
+    /// for something else.
+    pub fn costed(&mut self, view: &View, setup: &str, disruptive: bool) {
+        let profiles = view.listed_profiles();
+        let on_it = self.page == Page::Profiles
+            && profiles
+                .get(self.profile_at(&profiles))
+                .is_some_and(|profile| profile.name == setup);
+        if self.modal.is_some() || !on_it {
+            return;
+        }
         let question = if disruptive {
             format!(
                 "Update {setup}? Its virtual pads are made anew: a game sees its controller disconnect and another connect."
@@ -339,6 +394,7 @@ impl App {
     /// what to ask for, if anything.
     pub fn on_key(&mut self, view: &View, key: KeyEvent) -> Option<Request> {
         self.message = None;
+        self.settle(view);
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return Some(Request::Quit);
         }
@@ -359,6 +415,7 @@ impl App {
                 };
                 self.focus = Focus::List;
                 self.row = 0;
+                self.on = None;
             }
             code => {
                 return match self.page {
@@ -440,6 +497,10 @@ impl App {
             .get(at)
             .map(|profile| profile_rows(view, profile))
             .unwrap_or_default();
+        // The place of the row the cursor is on, among the rows as
+        // they are now.
+        let row_at = self.row_at(&rows);
+        self.row = row_at;
         let mut to = None;
         if self.moves(code, rows.len(), &mut |down| {
             to = Some(moved(at, profiles.len(), down));
@@ -447,6 +508,9 @@ impl App {
             if let Some(profile) = to.and_then(|to| profiles.get(to)) {
                 self.profile = Some(profile.name.clone());
             }
+            self.on = (self.focus == Focus::Detail)
+                .then(|| rows.get(self.row).cloned())
+                .flatten();
             return None;
         }
         if code == KeyCode::Char('n') {
@@ -459,7 +523,11 @@ impl App {
         }
         let profile = profiles.get(at)?;
         let row = match (code, self.focus) {
-            (KeyCode::Enter, Focus::Detail) => rows.get(self.row)?.clone(),
+            (KeyCode::Enter, Focus::Detail) => {
+                let row = rows.get(row_at)?.clone();
+                self.on = Some(row.clone());
+                row
+            }
             // Start and stop from the list as well, the everyday pick.
             (KeyCode::Char('s'), _) => Row::Run,
             _ => return None,
@@ -515,6 +583,15 @@ impl App {
                 None
             }
             Row::Field(key) => self.on_field(view, profile, key),
+            // A setup goes by its profile's name: one whose profile is
+            // renamed or deleted would go on running with nothing here
+            // to stop it by.
+            Row::Rename | Row::Delete if view.status(profile).exists() => {
+                self.refuse(format!(
+                    "{name} is running: stop it before renaming or deleting it"
+                ));
+                None
+            }
             Row::Rename => {
                 self.modal = Some(Modal::Name {
                     title: format!("Rename {name} to"),
@@ -742,9 +819,11 @@ impl App {
         };
         // The cursor goes with the name, to where the profile will be.
         self.profile = Some(name);
+        self.expecting = true;
         self.page = Page::Profiles;
         self.focus = Focus::List;
         self.row = 0;
+        self.on = None;
         Some(request)
     }
 }
@@ -999,13 +1078,13 @@ mod tests {
         );
         // The daemon's answer opens the question, in the words of what
         // it costs.
-        app.costed("couch", true);
+        app.costed(&view, "couch", true);
         let Some(Modal::Confirm { question, .. }) = &app.modal else {
             panic!("no question opened");
         };
         assert!(question.contains("made anew"), "{question}");
         assert_eq!(typed(&mut app, &view, &[Esc]), []);
-        app.costed("couch", false);
+        app.costed(&view, "couch", false);
         let Some(Modal::Confirm { question, .. }) = &app.modal else {
             panic!("no question opened");
         };
@@ -1218,6 +1297,157 @@ mod tests {
         assert_eq!(
             typed(&mut app, &view, &[Enter]),
             [Request::Delete("graph".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_cost_that_arrives_late_takes_no_key_meant_for_something_else() {
+        let mut view = view(Some(Phase::Running));
+        view.setups[0].stale = true;
+        // A name is being typed by the time the answer comes.
+        let mut app = App {
+            profile: Some("couch".to_string()),
+            ..App::default()
+        };
+        typed(&mut app, &view, &chars("nde"));
+        let typing = app.modal.clone();
+        app.costed(&view, "couch", true);
+        assert_eq!(app.modal, typing);
+        // Or the cursor has gone to another profile, or the other page.
+        let mut app = App {
+            profile: Some("graph".to_string()),
+            ..App::default()
+        };
+        app.costed(&view, "couch", true);
+        assert_eq!(app.modal, None);
+        let mut app = App {
+            profile: Some("couch".to_string()),
+            page: Page::Pads,
+            ..App::default()
+        };
+        app.costed(&view, "couch", true);
+        assert_eq!(app.modal, None);
+    }
+
+    #[test]
+    fn the_cursor_stays_on_its_row_when_rows_appear_above_it() {
+        let mut view = view(Some(Phase::Running));
+        let mut app = App {
+            profile: Some("couch".to_string()),
+            ..App::default()
+        };
+        // Down to Identity, and a pick there.
+        let identity = row_of(&view, "couch", "identity");
+        let mut keys = vec![Right];
+        keys.extend(std::iter::repeat_n(Down, identity));
+        typed(&mut app, &view, &keys);
+        assert_eq!(app.on, Some(Row::Field("identity".to_string())));
+        // The pick made the setup stale: Update… is a row above now.
+        view.setups[0].stale = true;
+        assert_eq!(row_of(&view, "couch", "identity"), identity + 1);
+        typed(&mut app, &view, &[Enter]);
+        let Some(Modal::Pick { title, .. }) = &app.modal else {
+            panic!("no pick opened: {:?}", app.modal);
+        };
+        assert_eq!(title, "Identity");
+        typed(&mut app, &view, &[Esc]);
+        // The setup stops: the rows above go, and the cursor is still
+        // on Identity.
+        view.setups.clear();
+        typed(&mut app, &view, &[Enter]);
+        assert!(
+            matches!(&app.modal, Some(Modal::Pick { title, .. }) if title == "Identity"),
+            "{:?}",
+            app.modal
+        );
+        // A row that is gone leaves the cursor where it stood.
+        typed(&mut app, &view, &[Esc]);
+        app.on = Some(Row::Update);
+        app.row = 0;
+        assert_eq!(
+            typed(&mut app, &view, &[Enter]),
+            [Request::Start("couch".to_string())]
+        );
+    }
+
+    #[test]
+    fn the_list_s_cursor_stays_on_its_profile_when_another_sorts_above_it() {
+        // Nothing runs: `couch` is first, and under the cursor.
+        let mut view = view(None);
+        let mut app = App::default();
+        app.settle(&view);
+        assert_eq!(app.profile.as_deref(), Some("couch"));
+        // `default` starts by itself and sorts first.
+        let mut started = crate::view::tests::couch(Phase::Running);
+        started.name = "default".to_string();
+        view.setups.push(started);
+        assert_eq!(view.listed_profiles()[0].name, "default");
+        assert_eq!(
+            typed(&mut app, &view, &chars("s")),
+            [Request::Start("couch".to_string())]
+        );
+        // The profile under the cursor is deleted elsewhere: the cursor
+        // goes to the first, and stays on that one.
+        view.profiles.retain(|profile| profile.name != "couch");
+        app.settle(&view);
+        assert_eq!(app.profile.as_deref(), Some("default"));
+        // A name just asked for is waited for, not given up for the first.
+        let mut keys = chars("nden");
+        keys.push(Enter);
+        typed(&mut app, &view, &keys);
+        app.settle(&view);
+        assert_eq!(app.profile.as_deref(), Some("den"));
+        // The same for the pads.
+        assert_eq!(app.pad.as_deref(), Some(DUALSENSE));
+    }
+
+    #[test]
+    fn a_running_profile_is_not_renamed_or_deleted() {
+        let view = view(Some(Phase::Running));
+        let rows = profile_rows(&view, view.profile("couch").unwrap());
+        for row in [Row::Rename, Row::Delete] {
+            let mut app = App {
+                profile: Some("couch".to_string()),
+                focus: Focus::Detail,
+                row: rows.iter().position(|found| *found == row).unwrap(),
+                ..App::default()
+            };
+            assert_eq!(typed(&mut app, &view, &[Enter]), []);
+            assert_eq!(app.modal, None);
+            assert_eq!(
+                app.message.unwrap().text,
+                "couch is running: stop it before renaming or deleting it"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pad_named_by_its_model_is_found_in_a_pick_and_swapped() {
+        let mut view = view(None);
+        // The primary is any DualSense, which the one known pad of that
+        // model is; the Xbox pad is another model.
+        view.pads[1].product = 0x0b12;
+        view.pads[1].vendor = 0x045e;
+        view.pads[0].product = 0x6003;
+        view.pads[0].vendor = 0x2dc8;
+        view.profiles[1].toml =
+            format!("mode = \"toggle\"\nprimary = \"model:054c:0ce6\"\nassist = \"{XBOX}\"\n");
+        let mut app = at_field(&view, "couch", "primary");
+        typed(&mut app, &view, &[Enter]);
+        let Some(Modal::Pick { cursor, .. }) = &app.modal else {
+            panic!("no pick opened");
+        };
+        assert_eq!(*cursor, 0, "not on the DualSense");
+        // The DualSense picked for the assist: the two change places.
+        let mut app = at_field(&view, "couch", "assist");
+        assert_eq!(
+            typed(&mut app, &view, &[Enter, Up, Enter]),
+            [Request::Put {
+                name: "couch".to_string(),
+                toml: format!(
+                    "mode = \"toggle\"\nprimary = \"{XBOX}\"\nassist = \"{DUALSENSE}\"\n"
+                ),
+            }]
         );
     }
 

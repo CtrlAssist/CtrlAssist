@@ -47,11 +47,12 @@ struct Detail<'a> {
 }
 
 impl<'a> Detail<'a> {
-    fn new(app: &App) -> Self {
+    /// A detail whose cursor, while the keys move in it, is on `row`.
+    fn new(app: &App, row: usize) -> Self {
         Self {
             lines: Vec::new(),
             rows: 0,
-            cursor: (app.focus == Focus::Detail).then_some(app.row),
+            cursor: (app.focus == Focus::Detail).then_some(row),
             cursor_line: 0,
         }
     }
@@ -281,12 +282,12 @@ fn draw_pads(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App
 
     let focused = app.focus == Focus::Detail;
     let Some(row) = rows.get(at) else {
-        let mut none = Detail::new(app);
+        let mut none = Detail::new(app, app.row);
         none.text("No pad is known yet. Connect a controller.");
         none.draw(frame, detail, Line::default(), focused);
         return;
     };
-    let mut shown = Detail::new(app);
+    let mut shown = Detail::new(app, app.row);
     let title = match row {
         PadRow::Known(pad) => {
             known_pad(&mut shown, view, pad);
@@ -379,7 +380,7 @@ fn draw_profiles(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: 
 
     let focused = app.focus == Focus::Detail;
     let Some(profile) = profiles.get(at) else {
-        let mut none = Detail::new(app);
+        let mut none = Detail::new(app, app.row);
         none.text("No profile yet. Press n to make one.");
         none.draw(frame, detail, Line::default(), focused);
         return;
@@ -392,7 +393,7 @@ fn draw_profiles(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: 
             tone(status),
         ),
     ]);
-    let mut shown = Detail::new(app);
+    let mut shown = Detail::new(app, app.row_at(&profile_rows(view, profile)));
     profile_detail(&mut shown, view, profile);
     shown.draw(frame, detail, title, focused);
 }
@@ -505,11 +506,12 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
     }
 
     shown.heading("PROFILE");
+    let held_by_setup = if status.exists() { "stop it first" } else { "" };
     for row in rows {
         match row {
-            Row::Rename => shown.row("Rename…", ""),
+            Row::Rename => shown.row("Rename…", held_by_setup),
             Row::Duplicate => shown.row("Duplicate…", ""),
-            Row::Delete => shown.row("Delete…", ""),
+            Row::Delete => shown.row("Delete…", held_by_setup),
             _ => {}
         }
     }
@@ -713,7 +715,8 @@ pub(crate) mod tests {
         assert_shows(&screen, "Primary      DualSense Wireless Controller ·4e:14");
         assert_shows(&screen, "Identity     Xbox");
         assert_shows(&screen, "Managed      off");
-        assert_shows(&screen, "Rename…");
+        assert_shows(&screen, "Rename…      stop it first");
+        assert_shows(&screen, "Delete…      stop it first");
         assert_eq!(
             screen[29],
             " ↑↓ move  → open  s start/stop  n new  r reload  Tab pads  ? keys  q quit"

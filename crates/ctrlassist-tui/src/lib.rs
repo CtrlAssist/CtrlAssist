@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use crossterm::event::{Event, EventStream, KeyEventKind};
+use ctrlassist::form::Field;
 use ctrlassist::{DaemonClient, StateWatcher, StateWatcherConfig};
 use futures_util::{Stream, StreamExt};
 use ratatui::Terminal;
@@ -43,6 +44,37 @@ enum Answer {
         /// Whether its virtual pads would be made anew.
         disruptive: bool,
     },
+    /// A preset's fields, or why the daemon didn't serve them.
+    Fields {
+        /// Which asking this answers, by its count.
+        asked: u64,
+        /// What came of it.
+        served: Result<Vec<Field>, String>,
+    },
+}
+
+/// A preset's fields, asked once of each daemon that comes, and beside
+/// the loop: a daemon that is slow to answer holds up no key.
+#[derive(Debug)]
+enum Fields {
+    /// Not asked of this daemon yet.
+    Unasked,
+    /// Asked, and not answered.
+    Asking,
+    /// The daemon didn't serve them. Not asked again until the daemon
+    /// comes anew or a reload is asked for.
+    Refused,
+    /// What the daemon served.
+    Served(Vec<Field>),
+}
+
+impl Fields {
+    fn served(&self) -> &[Field] {
+        match self {
+            Self::Served(fields) => fields,
+            _ => &[],
+        }
+    }
 }
 
 /// Asks the daemon for what a key asked for.
@@ -144,22 +176,37 @@ where
     B: Backend,
     B::Error: std::error::Error + Send + Sync + 'static,
 {
-    let mut watcher = StateWatcher::new(&daemon, None, StateWatcherConfig::default());
+    // No tick of the watcher's own: nothing here is timed, and what the
+    // mirror holds is read again at every event.
+    let mut untimed = StateWatcherConfig::default();
+    untimed.fallback_poll_interval = Duration::ZERO;
+    let mut watcher = StateWatcher::new(&daemon, None, untimed);
     let (answered, mut answers) = mpsc::unbounded_channel();
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
     let mut app = App::default();
-    // A preset's fields, asked once of each daemon that comes.
-    let mut fields = Vec::new();
+    let mut fields = Fields::Unasked;
+    // How many times the fields were asked for: an answer to an earlier
+    // asking, of a daemon since gone, is not this daemon's.
+    let mut asked = 0;
     loop {
         if !daemon.is_available() {
-            fields.clear();
-        } else if fields.is_empty()
-            && let Ok(served) = daemon.preset_form().await
-        {
-            fields = served;
+            fields = Fields::Unasked;
+        } else if matches!(fields, Fields::Unasked) {
+            fields = Fields::Asking;
+            asked += 1;
+            let (daemon, answered) = (daemon.clone(), answered.clone());
+            tokio::spawn(async move {
+                let served = daemon
+                    .preset_form()
+                    .await
+                    .map_err(|error| error.to_string());
+                // The loop having left is no failure.
+                let _ = answered.send(Answer::Fields { asked, served });
+            });
         }
-        let view = View::of(&daemon, &fields);
+        let view = View::of(&daemon, fields.served());
+        app.settle(&view);
         terminal.draw(|frame| draw::draw(frame, &view, &app))?;
         tokio::select! {
             key = keys.next() => match key {
@@ -167,6 +214,11 @@ where
                     match app.on_key(&view, key) {
                         Some(Request::Quit) => return Ok(()),
                         Some(request) => {
+                            // A reload asks again for fields that were
+                            // refused.
+                            if request == Request::Reload && matches!(fields, Fields::Refused) {
+                                fields = Fields::Unasked;
+                            }
                             let (daemon, answered) = (daemon.clone(), answered.clone());
                             tokio::spawn(async move {
                                 // The loop having left is no failure.
@@ -190,7 +242,15 @@ where
                 Answer::Done(Some(said)) => app.say(said),
                 Answer::Done(None) => {}
                 Answer::Refused(why) => app.refuse(why),
-                Answer::Cost { setup, disruptive } => app.costed(&setup, disruptive),
+                Answer::Cost { setup, disruptive } => app.costed(&view, &setup, disruptive),
+                Answer::Fields { asked: answers, .. } if answers != asked => {}
+                Answer::Fields { served: Ok(served), .. } => fields = Fields::Served(served),
+                Answer::Fields { served: Err(why), .. } => {
+                    fields = Fields::Refused;
+                    app.refuse(format!(
+                        "the daemon didn't say what a profile's settings are ({why}); r asks again"
+                    ));
+                }
             },
             _ = terminate.recv() => return Ok(()),
             _ = hangup.recv() => return Ok(()),

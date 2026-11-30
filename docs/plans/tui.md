@@ -24,7 +24,7 @@ Not in it: the window's Settings page, which is the tray's notification switches
 - **Keys:** arrows or `hjkl` to move, Tab between the two pages, Enter to act on what is under the cursor, Esc to go back, `?` for the keys of the page, `q` to leave. The window's couch-mode keys are a subset, so a remote that sends arrows, Enter and Esc drives it.
 - **Colors are the terminal's own sixteen,** by name, so it follows the terminal's theme; a mark's meaning never rests on color alone, each having its own shape as in the tray.
 - **The terminal is always given back:** on leaving, on a panic and on a signal, the screen and the cursor are restored before anything is printed.
-- **No timers.** It redraws on a key, on the terminal's resize and on the client's events. Identify's buzz length is the command's own default.
+- **No timers.** It redraws on a key, on the terminal's resize and on the client's events, the watcher's own five-minute tick turned off. Identify's buzz length is the command's own default.
 
 ## Steps
 
@@ -39,7 +39,7 @@ Not in it: the window's Settings page, which is the tray's notification switches
 
 ## State
 
-Steps 1 to 7 are built, in fewer commits than steps: the snapshot, the keys and the drawing depend on each other too closely to land apart with the gates passing. `ctrlassist tui` shows the two pages, starts and stops profiles, hands over, updates, reloads, edits a preset's fields and makes, renames, copies and deletes profiles. 34 unit tests cover the keys and the drawing, and two tests drive it against a live daemon, reading its screen: one makes, changes and deletes a profile, one starts and stops a setup over fake pads. All pass here with the whole gate, 2026-11-30; nothing is pushed, so CI has not run them. It was run in a pseudo-terminal with no daemon, where it says so, shows its keys and leaves with the terminal restored. Nobody has yet used it with real pads. Step 8's docs are written: a section of the guide's Command Line page with the keys, the architecture's crates table, and the idea doc gone. The plan is retired after the maintainer has used it.
+Steps 1 to 7 are built, in fewer commits than steps: the snapshot, the keys and the drawing depend on each other too closely to land apart with the gates passing. `ctrlassist tui` shows the two pages, starts and stops profiles, hands over, updates, reloads, edits a preset's fields and makes, renames, copies and deletes profiles. 39 unit tests cover the keys and the drawing, and two tests drive it against a live daemon, reading its screen: one makes, changes and deletes a profile, one starts and stops a setup over fake pads. All pass here with the whole gate, 2026-11-30; nothing is pushed, so CI has not run them. It was run in a pseudo-terminal with no daemon, where it says so, shows its keys and leaves with the terminal restored. Nobody has yet used it with real pads. Step 8's docs are written: a section of the guide's Command Line page with the keys, the architecture's crates table, and the idea doc gone. The plan is retired after the maintainer has used it.
 
 ## For review
 
@@ -64,3 +64,4 @@ Decisions made alone overnight, for the maintainer to read.
 
 - **Steps 2 to 7 landed as one commit,** for the reason under State.
 - **The test backend is wrapped by the tests of the loop,** so that they can read the screen while the interface runs on another task; the loop is generic over ratatui's backend and over where its keys come from for that, and nothing in it is for tests alone.
+- **A review of the pull request changed six things.** A running profile is not renamed or deleted from here: its setup goes by its name, and would have gone on running with nothing in the list to stop it by. The cursor in a profile's detail is kept by the row it is on and not its place, rows appearing above it as a setup starts or its profile changes, and the cursor in each list is put on the row it shows from the start, where it had followed whichever sorted first until first moved. A preset's fields are asked for beside the loop, where the asking had been in it and a daemon slow to answer froze every key; a refusal is said, and `r` asks again. The question of an update's cost isn't opened over something else or after the cursor has left that profile. A pad a profile names by its model is found in a pick and swapped. And the watcher's tick is off, the plan having said nothing is timed. The fields' asking has no test of a daemon that never answers.

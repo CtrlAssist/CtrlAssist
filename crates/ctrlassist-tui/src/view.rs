@@ -217,13 +217,30 @@ impl View {
         self.pads.iter().find(|pad| pad.id == id)
     }
 
-    /// The pad a profile means by `named`: its id, or a bare address.
-    #[must_use]
-    pub fn pad_named(&self, named: &str) -> Option<&Pad> {
+    /// The one pad `named` is: by its id, or by a bare address.
+    fn pad_exactly(&self, named: &str) -> Option<&Pad> {
         self.pad(named).or_else(|| {
             self.pads
                 .iter()
                 .find(|pad| pad.id.strip_prefix("address:") == Some(named))
+        })
+    }
+
+    /// The pad a profile would take for `named`: the one it names, or
+    /// for `model:<vendor>:<product>` the first listed pad of that
+    /// model. For a pick, which shows where a part's pad is and swaps
+    /// two parts' pads; what a part is called is [`Self::pad_name`]'s.
+    #[must_use]
+    pub fn pad_named(&self, named: &str) -> Option<&Pad> {
+        if let Some(pad) = self.pad_exactly(named) {
+            return Some(pad);
+        }
+        let (vendor, product) = named.strip_prefix("model:")?.split_once(':')?;
+        let vendor = u16::from_str_radix(vendor, 16).ok()?;
+        let product = u16::from_str_radix(product, 16).ok()?;
+        self.listed_pads().into_iter().find_map(|row| match row {
+            PadRow::Known(pad) if (pad.vendor, pad.product) == (vendor, product) => Some(pad),
+            _ => None,
         })
     }
 
@@ -232,7 +249,8 @@ impl View {
     /// for "any pad of this model".
     #[must_use]
     pub fn pad_name(&self, id: &str) -> String {
-        self.pad_named(id).map_or_else(|| id.to_string(), pad_label)
+        self.pad_exactly(id)
+            .map_or_else(|| id.to_string(), pad_label)
     }
 
     /// How the profile is.

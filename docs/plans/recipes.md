@@ -28,10 +28,23 @@
 
 ## State
 
-Step 1 under way.
+Steps 1 to 3 are built, and of step 4 the ideas: the six recipes are files under `docs/book/src/guide/recipes`, each checked without pads by the protocol crate and run against a daemon and fake pads by the SDK's tests (`recipes.rs` in each), and shown on the guide's Recipes page. All passed here with the whole gate, 2026-11-29; nothing is pushed, so CI has not run them. What is left is the maintainer's read of the page and of the list below, and then retiring this plan.
 
 ## For review
 
 Decisions made alone overnight, for the maintainer to read.
 
+- **A pad in each hand and the adaptive pad are the Priority preset as it comes.** They were first written in the full form with buttons ruled `largest`; the core already has a button down if either pad holds it, in every mode but toggle, so the rule added nothing. The adaptive recipe adds `rumble = "primary"` and the Xbox identity.
+- **The adaptive controller is named by model,** `model:045e:0b0a`, from memory of its USB ids and not checked against a real one.
+- **The swap is two toggles, each switched by the other player's Mode button,** as 0.4.0's two chained commands were. So a swap takes a press from each player, and between the presses one player has both games. The page says so. One press for both is an idea, `docs/ideas/shared-switch.md`.
+- **Two recipes were added to the old four:** one pad as both players, at once (`multicast`) and in turn (`unicast`), since the presets exist and had no example of what they are for.
+- **The page says the recipes were tested and not played,** and asks for a report where one behaves otherwise.
+- **What must not reach a virtual pad is checked by a second look 50 ms after what must reach another has arrived.** It is a wait in a test, where the project avoids them; nothing the test can read says the input thread has finished a step. Taking the `rumble` line out of the adaptive recipe does fail its test.
+- **The tests' fake pads stand where the recipe's made-up pads are named,** by replacing the name in the file's text; the test fails if a recipe no longer names the pad it expects.
+- **`hydrated` and `in_phase` in the setups' tests are shared with the recipes' tests,** made visible to the crate's other test modules.
+
 ## Deviations
+
+- **The full form's example in Configuration Files stays as it is,** where step 3 had it become a recipe file: it is also the architecture's fixture and uses every key of the form, which a recipe to copy shouldn't. The page for it now points at the recipes.
+- **`docs/ideas/split-preset.md` is deleted as out of date,** with `cookbook.md`; dividing one pad's controls is `docs/ideas/divide-controls.md`.
+- **The plan isn't retired by the work's last commit,** its review list having nowhere else to be read with nothing pushed.

@@ -10,6 +10,7 @@ pub mod app;
 pub mod draw;
 pub mod view;
 
+use std::io::IsTerminal;
 use std::path::Path;
 use std::time::Duration;
 
@@ -201,9 +202,16 @@ where
 ///
 /// # Errors
 ///
-/// Fails if the session to the daemon can't be opened, or the terminal
-/// can't be drawn on or read. The terminal is given back first.
+/// Fails if standard input or output isn't a terminal, if the session
+/// to the daemon can't be opened, or if the terminal can't be drawn on
+/// or read. The terminal is given back first.
 pub async fn run(socket: &Path) -> Result<()> {
+    // Said here, where raw mode's own refusal is only an errno.
+    if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
+        anyhow::bail!(
+            "the terminal interface needs a terminal to draw on and read keys from; for a script, see `ctrlassist --help`"
+        );
+    }
     let daemon = DaemonClient::connect(socket).await?;
     // This puts the terminal back as it was on a panic as well.
     let mut terminal = ratatui::try_init()?;

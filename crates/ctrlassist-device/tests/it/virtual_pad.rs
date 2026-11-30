@@ -16,7 +16,6 @@ use crate::{can_make_pads, read_until};
 fn pair(identity: Identity) -> (VirtualPad, Pad) {
     let sink = VirtualPad::create(identity).unwrap();
     let node = sink.event_node().to_path_buf();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let fd: OwnedFd = File::open(node).unwrap().into();
     (sink, Pad::from_fd(fd).unwrap())
 }
@@ -203,6 +202,22 @@ fn a_virtual_pad_is_marked_as_our_own_output_and_other_pads_are_not() {
     assert!(!Pad::from_fd(fd).unwrap().is_own_output());
 }
 
+/// A virtual pad is returned once udev has finished with its node, so
+/// the node opens at once, with nothing waited for in between. Made a few
+/// times over, since a pad handed out too early is refused only when udev
+/// is slower than whoever opens it.
+#[test]
+fn a_virtual_pad_s_node_opens_the_moment_the_pad_is_made() {
+    if !can_make_pads("a_virtual_pad_s_node_opens_the_moment_the_pad_is_made") {
+        return;
+    }
+    for _ in 0..5 {
+        let sink = VirtualPad::create(Identity::Xbox).unwrap();
+        let fd: OwnedFd = File::open(sink.event_node()).unwrap().into();
+        assert!(Pad::from_fd(fd).unwrap().is_own_output());
+    }
+}
+
 #[test]
 fn each_identity_reports_its_own_name_and_numbers() {
     if !can_make_pads("each_identity_reports_its_own_name_and_numbers") {
@@ -228,7 +243,6 @@ fn a_game_s_rumble_requests_arrive_in_order_with_what_it_asked() {
     }
     let mut sink = VirtualPad::create(Identity::Generic).unwrap();
     let node = sink.event_node().to_path_buf();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
 
     let game = move || {
         let mut pad = game_opens(&node);
@@ -272,7 +286,6 @@ fn an_upload_that_is_refused_fails_in_the_game_and_does_not_hang_it() {
     }
     let mut sink = VirtualPad::create(Identity::Generic).unwrap();
     let node = sink.event_node().to_path_buf();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
 
     let game = move || {
         let mut pad = game_opens(&node);
@@ -306,7 +319,6 @@ fn a_rumble_level_is_one_endless_effect_updated_in_place_and_stopped_at_zero() {
     // it is asked, as a real pad's driver would be.
     let mut motors = VirtualPad::create(Identity::Generic).unwrap();
     let node = motors.event_node().to_path_buf();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
 
     // Opening the pad uploads its effect, which the stand-in answers.
     let opening = move || writable(&node);
@@ -383,6 +395,30 @@ fn a_pad_without_motors_ignores_rumble() {
     pad.rumble(Level { strong: 1, weak: 1 }).unwrap();
 }
 
+/// A virtual DualSense is returned once udev has announced the driver's
+/// binding of it, which udev does after every node the driver made as it
+/// bound: its raw node, which a game reads, opens at once like its event
+/// node. Made a few times over, as a pad handed out too early is
+/// refused only when udev is the slower.
+#[test]
+fn a_virtual_dualsense_s_nodes_open_the_moment_the_pad_is_made() {
+    const TEST: &str = "a_virtual_dualsense_s_nodes_open_the_moment_the_pad_is_made";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let data = ctrlassist_test::synthetic_dualsense(true);
+    for number in 0..3 {
+        let address = ctrlassist_device::own_address(0x7e_5c00 + number);
+        let sink = VirtualPad::dualsense(&data, address).unwrap();
+        let fd: OwnedFd = File::open(sink.event_node()).unwrap().into();
+        assert!(Pad::from_fd(fd).unwrap().is_own_output());
+        let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
+        if !ctrlassist_test::can_open_raw(TEST, &raw, false) {
+            return;
+        }
+    }
+}
+
 /// A virtual DualSense is bound by the kernel's PlayStation driver as a
 /// real one is: what is written reads back through the driver's own pad,
 /// and a game's rumble comes back as levels, whichever way the driver
@@ -401,7 +437,6 @@ fn a_virtual_dualsense_is_a_dualsense_to_the_kernel_s_driver() {
         let mut sink = VirtualPad::dualsense(&data, address).unwrap();
         assert_eq!(sink.identity(), Identity::DualSense);
         let node = sink.event_node().to_path_buf();
-        let _ = std::process::Command::new("udevadm").arg("settle").status();
         let fd: OwnedFd = File::open(&node).unwrap().into();
         let mut reader = Pad::from_fd(fd).unwrap();
         let identifiers = reader.identifiers().clone();
@@ -515,14 +550,8 @@ fn a_dualsense_with_its_raw_node_is_sent_whole_output_reports() {
         return;
     }
     let real = ctrlassist_test::FakeDualSense::new(0x31).unwrap();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
-    if !ctrlassist_test::can_open(&raw, true) {
-        use std::io::Write as _;
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
     }
     let event: OwnedFd = std::fs::OpenOptions::new()
@@ -590,17 +619,9 @@ fn a_dualsense_on_bluetooth_is_sent_whole_output_reports() {
         return;
     }
     let real = ctrlassist_test::FakeBluetoothDualSense::new(0x41).unwrap();
-    let node = real
-        .event_node()
-        .expect("the kernel's driver takes the pad as a DualSense on Bluetooth");
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
+    let node = real.event_node().to_path_buf();
     let raw = ctrlassist_test::raw_node_of(&node).unwrap();
-    if !ctrlassist_test::can_open(&raw, true) {
-        use std::io::Write as _;
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
     }
     let whole = |sent: &[u8]| {
@@ -710,14 +731,8 @@ fn a_dualsense_let_go_is_left_as_its_driver_keeps_it() {
         return;
     }
     let real = ctrlassist_test::FakeDualSense::new(0x33).unwrap();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
-    if !ctrlassist_test::can_open(&raw, true) {
-        use std::io::Write as _;
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
     }
     let arrived = |wanted: &dyn Fn(&[u8]) -> bool| {

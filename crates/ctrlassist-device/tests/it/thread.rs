@@ -57,7 +57,6 @@ pub(crate) fn read(fake: &FakePad) -> Pad {
 /// A virtual pad, and a reader on it standing in for the game.
 pub(crate) fn sink() -> (VirtualPad, Pad) {
     let sink = VirtualPad::create(Identity::Generic).unwrap();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let fd: OwnedFd = File::open(sink.event_node()).unwrap().into();
     (sink, Pad::from_fd(fd).unwrap())
 }
@@ -508,12 +507,10 @@ fn stopping_a_setup_hands_it_back_and_takes_its_virtual_pad_away() {
     };
     assert_eq!(setup.pads().len(), 2);
     let node = setup.sinks()[0].event_node().to_path_buf();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let phys = ctrlassist_test::phys_of(&node).expect("the virtual pad is connected");
     // The virtual pad lives exactly as long as the setup does. Its node's
     // path may be another pad's by now, so it is known by its own mark.
     drop(setup);
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     assert!(!ctrlassist_test::phys_connected(&phys));
 
     // A stop for a setup that isn't running is nothing.
@@ -562,7 +559,6 @@ fn a_game_s_rumble_reaches_the_pad_and_ends_when_the_game_said() {
     // A virtual pad stands in for a real pad with motors, read and
     // rumbled through its event node as a real one is.
     let mut motors = VirtualPad::create(Identity::Generic).unwrap();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     // Opening the pad uploads the one effect it keeps, which the stand-in
     // answers as a pad's driver would.
     let node = motors.event_node().to_path_buf();
@@ -1028,14 +1024,8 @@ fn a_virtual_dualsense_in_a_setup_reports_all_the_time() {
     let primary = FakePad::new("Thread Beat Primary", 0x1209, 0x5eed).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
     let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b01)).unwrap();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
-    if !ctrlassist_test::can_open(&raw, false) {
-        use std::io::Write as _;
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    if !ctrlassist_test::can_open_raw(TEST, &raw, false) {
         return;
     }
     let graph = Graph::build(GraphSpec {
@@ -1091,18 +1081,15 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
     if !ctrlassist_test::can_make_hid_pads(TEST) {
         return;
     }
-    let skip = |why: &str| {
-        use std::io::Write as _;
-        let _ = writeln!(std::io::stderr(), "SKIPPED {TEST}: {why}");
-    };
     let real = ctrlassist_test::FakeDualSense::new(0x32).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
     let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b02)).unwrap();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
-    if !ctrlassist_test::can_open(&real_raw, true) || !ctrlassist_test::can_open(&sink_raw, true) {
-        return skip("a DualSense's raw node isn't this user's to open here");
+    if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
+        || !ctrlassist_test::can_open_raw(TEST, &sink_raw, true)
+    {
+        return;
     }
     let mut pad = writable(real.event_node());
     let raw: OwnedFd = std::fs::OpenOptions::new()

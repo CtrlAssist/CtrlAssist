@@ -396,7 +396,6 @@ fn main() -> Result<()> {
         own = Some((input, reports));
         (node, std::process::id())
     };
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let mut game =
         Pad::from_fd(File::open(&sink_node)?.into()).context("reading the virtual pad")?;
 

@@ -1200,12 +1200,8 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
     // The stand-in service hands over a raw node only if this user can
     // open it, which a machine's own rules decide.
     let raw = ctrlassist_test::raw_node_of(real.event_node());
-    if !raw.is_some_and(|raw| ctrlassist_test::can_open(&raw, true)) {
-        use std::io::Write as _;
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    let raw = raw.expect("a DualSense its driver has bound has a raw node");
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
     }
     let id = "address:02:ca:7e:00:51:01";
@@ -1329,11 +1325,8 @@ async fn a_game_s_lights_reach_a_dualsense_behind_a_virtual_one() {
     }
     let real = ctrlassist_test::FakeDualSense::new(0x02).unwrap();
     let raw = ctrlassist_test::raw_node_of(real.event_node());
-    if !raw.is_some_and(|raw| ctrlassist_test::can_open(&raw, true)) {
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    let raw = raw.expect("a DualSense its driver has bound has a raw node");
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
     }
     let (_dir, socket) = socket();
@@ -1415,13 +1408,10 @@ async fn a_dualsense_is_left_at_rest_before_it_is_shown_again() {
     }
     let real = ctrlassist_test::FakeDualSense::new(0x03).unwrap();
     let raw = ctrlassist_test::raw_node_of(real.event_node());
-    let Some(raw) = raw.filter(|raw| ctrlassist_test::can_open(raw, true)) else {
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    let raw = raw.expect("a DualSense its driver has bound has a raw node");
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
-    };
+    }
     let (_dir, socket) = socket();
     let hider = ctrlassist_test::FakeHider::listen(&socket.with_file_name("hider.sock")).unwrap();
     // Whether anything in this process, where the daemon runs, still had

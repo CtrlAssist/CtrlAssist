@@ -121,17 +121,11 @@ impl RumblePad {
         for axis in [AbsoluteAxisCode::ABS_X, AbsoluteAxisCode::ABS_Y] {
             builder = builder.with_absolute_axis(&UinputAbsSetup::new(axis, stick))?;
         }
-        let mut device = builder.build()?;
-        let event_node = device
-            .enumerate_dev_nodes_blocking()?
-            .filter_map(Result::ok)
-            .find(|node| node.to_string_lossy().contains("/event"))
-            .ok_or_else(|| io::Error::other("the fake pad has no event node"))?;
+        // Returned once udev has finished with the node, as for `FakePad`.
+        let (mut device, event_node) = ctrlassist_device::build_announced(builder)?;
         let flags = fcntl_getfl(&device)?;
         fcntl_setfl(&device, flags | OFlags::NONBLOCK)?;
         let asked = device.as_fd().try_clone_to_owned()?;
-        // As for `FakePad`: wait for udev to finish with the node.
-        let _ = std::process::Command::new("udevadm").arg("settle").status();
 
         let motors = Arc::new(Mutex::new(Vec::new()));
         let answering = Arc::new((Mutex::new(Answering::Yes), Condvar::new()));

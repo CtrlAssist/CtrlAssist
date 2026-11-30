@@ -94,6 +94,8 @@ Split one controller into multiple virtual gamepads.
     - E.g. For more advanced input multiplexing pipelines
 <!-- ANCHOR_END: modes -->
 
+The modes combine: one controller in each hand, two players who swap games, one helper for two players. The [user guide](https://ctrlassist.readthedocs.io/) has each as a ready profile under Recipes.
+
 ## 📸 Screenshots
 
 GUI and system tray follow your desktop's theme and accent color.

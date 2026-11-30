@@ -1,0 +1,162 @@
+//! The guide's recipes, the files its page shows: each is a profile, and
+//! the graph its recipe says it is.
+
+use ctrlassist_core::{
+    DemuxConfig, DemuxMode, Graph, Input, Layout, Mode, MuxConfig, MuxFeedback, NodeId, NodeSpec,
+    Rule, SourceId, Switch, gamepad,
+};
+use ctrlassist_protocol::profile::{Identity, PadRef, Plan, Profile};
+
+const TWO_HANDS: &str = include_str!("../../../../docs/book/src/guide/recipes/two-hands.toml");
+const ADAPTIVE: &str = include_str!("../../../../docs/book/src/guide/recipes/adaptive.toml");
+const SWAP: &str = include_str!("../../../../docs/book/src/guide/recipes/swap.toml");
+const TAG_TEAM: &str = include_str!("../../../../docs/book/src/guide/recipes/tag-team.toml");
+const BOTH_PLAYERS: &str =
+    include_str!("../../../../docs/book/src/guide/recipes/both-players.toml");
+const IN_TURN: &str = include_str!("../../../../docs/book/src/guide/recipes/in-turn.toml");
+
+/// A recipe's plan, which the core must take for a graph.
+fn plan(text: &str) -> Plan {
+    let plan = Profile::from_toml(text).unwrap().plan().unwrap();
+    Graph::build(plan.graph.clone()).unwrap();
+    plan
+}
+
+fn names(plan: &Plan) -> (Vec<&str>, Vec<&str>, Vec<&str>) {
+    (
+        plan.sources
+            .iter()
+            .map(|source| source.name.as_str())
+            .collect(),
+        plan.nodes.iter().map(String::as_str).collect(),
+        plan.sinks.iter().map(|sink| sink.name.as_str()).collect(),
+    )
+}
+
+/// The preset's two pads as one mux: the primary first, the assist after
+/// it and so above it.
+fn priority(plan: &Plan, config: MuxConfig) {
+    assert_eq!(
+        names(plan),
+        (vec!["assist", "primary"], vec!["mux"], vec!["virtual"])
+    );
+    assert_eq!(
+        plan.graph.nodes,
+        [NodeSpec::Mux {
+            inputs: vec![Input::Source(SourceId(1)), Input::Source(SourceId(0))],
+            config,
+        }]
+    );
+}
+
+#[test]
+fn a_pad_in_each_hand_is_the_priority_preset_as_it_comes() {
+    // A button is down if either pad holds it, and each stick is the
+    // pad's that moves it, so nothing more is asked of the mux.
+    let config = MuxConfig::new(Mode::Priority, &Layout::gamepad());
+    assert_ne!(config.ungrouped_buttons, Rule::Switched);
+    priority(&plan(TWO_HANDS), config);
+}
+
+#[test]
+fn a_gamepad_beside_an_adaptive_pad_rumbles_the_gamepad_alone() {
+    let plan = plan(ADAPTIVE);
+    assert_eq!(plan.sources[0].pad, PadRef::Model(0x045e, 0x0b0a));
+    assert_eq!(plan.sinks[0].identity, Identity::Xbox);
+    let mut config = MuxConfig::new(Mode::Priority, &Layout::gamepad());
+    // The first of its inputs, the primary: the gamepad.
+    config.feedback = MuxFeedback::Inputs(0b01);
+    priority(&plan, config);
+}
+
+#[test]
+fn two_who_swap_are_two_toggles_each_switched_by_the_other_player() {
+    let plan = plan(SWAP);
+    assert_eq!(
+        names(&plan),
+        (
+            vec!["one", "two"],
+            vec!["first", "second"],
+            vec!["player-one", "player-two"]
+        )
+    );
+    let (one, two) = (Input::Source(SourceId(0)), Input::Source(SourceId(1)));
+    let toggle = MuxConfig::new(Mode::Toggle, &Layout::gamepad());
+    // Each game starts with its own player, and the Mode button that
+    // takes it is the other's.
+    assert_eq!(
+        toggle.switch,
+        Some(Switch {
+            input: Some(1),
+            button: gamepad::MODE,
+        })
+    );
+    assert_eq!(
+        plan.graph.nodes,
+        [
+            NodeSpec::Mux {
+                inputs: vec![one, two],
+                config: toggle.clone(),
+            },
+            NodeSpec::Mux {
+                inputs: vec![two, one],
+                config: toggle,
+            },
+        ]
+    );
+    assert_eq!(
+        plan.graph.sinks,
+        [Input::Node(NodeId(0), 0), Input::Node(NodeId(1), 0)]
+    );
+}
+
+#[test]
+fn a_helper_for_two_is_a_unicast_into_each_player_s_mux() {
+    let plan = plan(TAG_TEAM);
+    assert_eq!(
+        names(&plan),
+        (
+            vec!["helper", "one", "two"],
+            vec!["first", "second", "share"],
+            vec!["player-one", "player-two"]
+        )
+    );
+    let (helper, one, two) = (SourceId(0), SourceId(1), SourceId(2));
+    let share = NodeId(2);
+    let priority = MuxConfig::new(Mode::Priority, &Layout::gamepad());
+    assert_eq!(
+        plan.graph.nodes,
+        [
+            NodeSpec::Mux {
+                inputs: vec![Input::Source(one), Input::Node(share, 0)],
+                config: priority.clone(),
+            },
+            NodeSpec::Mux {
+                inputs: vec![Input::Source(two), Input::Node(share, 1)],
+                config: priority,
+            },
+            NodeSpec::Demux {
+                input: Input::Source(helper),
+                config: DemuxConfig::new(DemuxMode::Unicast, 2),
+            },
+        ]
+    );
+}
+
+#[test]
+fn one_pad_as_both_players_is_a_demux_of_two() {
+    for (text, mode) in [
+        (BOTH_PLAYERS, DemuxMode::Multicast),
+        (IN_TURN, DemuxMode::Unicast),
+    ] {
+        let plan = plan(text);
+        assert_eq!(plan.sinks.len(), 2, "{mode:?}");
+        assert_eq!(
+            plan.graph.nodes,
+            [NodeSpec::Demux {
+                input: Input::Source(SourceId(0)),
+                config: DemuxConfig::new(mode, 2),
+            }]
+        );
+    }
+}

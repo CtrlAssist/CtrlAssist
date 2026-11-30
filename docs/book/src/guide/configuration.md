@@ -70,7 +70,7 @@ Once a part has taken a controller, it waits for that same controller if it disc
 
 ## The full form
 
-A preset is shorthand. The full form names every part, for arrangements a preset can't describe. Here one helper assists two players in turn:
+A preset is shorthand. The full form names every part, for arrangements a preset can't describe. Here one helper assists two players in turn, with every key the form has in use ([Recipes](./recipes.md) has plainer ones to start from):
 
 ```toml
 [source.one]

@@ -3,6 +3,7 @@
 
 #![expect(clippy::unwrap_used, reason = "tests fail loudly")]
 
+mod recipes;
 mod wire;
 
 use ctrlassist_core::{

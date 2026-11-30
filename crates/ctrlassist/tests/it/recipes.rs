@@ -1,0 +1,407 @@
+//! The guide's recipes, the files its page shows, each run against a
+//! live daemon and fake pads: from presses on the pads to what a game
+//! reads on each virtual pad.
+
+use std::fs::File;
+use std::os::fd::OwnedFd;
+use std::time::Duration;
+
+use ctrlassist::{DaemonClient, Phase, Setup};
+use ctrlassist_core::gamepad;
+use ctrlassist_device::Pad;
+use ctrlassist_test::{FakePad, RumblePad, can_make_pads};
+
+use crate::client::{eventually, socket, start_daemon};
+use crate::setups::{hydrated, in_phase};
+
+const TWO_HANDS: &str = include_str!("../../../../docs/book/src/guide/recipes/two-hands.toml");
+const ADAPTIVE: &str = include_str!("../../../../docs/book/src/guide/recipes/adaptive.toml");
+const SWAP: &str = include_str!("../../../../docs/book/src/guide/recipes/swap.toml");
+const TAG_TEAM: &str = include_str!("../../../../docs/book/src/guide/recipes/tag-team.toml");
+const BOTH_PLAYERS: &str =
+    include_str!("../../../../docs/book/src/guide/recipes/both-players.toml");
+const IN_TURN: &str = include_str!("../../../../docs/book/src/guide/recipes/in-turn.toml");
+
+/// The made-up pads the recipes name, in the order each recipe has them.
+const FIRST: &str = "0a:1b:2c:3d:4e:14";
+const SECOND: &str = "a4:5e:60:c1:22:07";
+const THIRD: &str = "1a:2b:3c:4d:5e:da";
+const ADAPTIVE_PAD: &str = "model:045e:0b0a";
+
+/// The fake pads' vendor; each test makes pads of products of its own,
+/// as the setups' tests do.
+const VENDOR: u16 = 0x1209;
+
+/// Event types and codes, as the kernel numbers them.
+const KEY: u16 = 0x01;
+const ABS: u16 = 0x03;
+const BTN_EAST: u16 = 0x131;
+const BTN_TL: u16 = 0x136;
+const BTN_MODE: u16 = 0x13c;
+const ABS_RX: u16 = 0x03;
+
+/// The recipe as the guide shows it, with each made-up pad it names
+/// replaced by a fake pad's model, and nothing else changed.
+fn recipe(text: &str, pads: &[(&str, u16)]) -> String {
+    let mut text = text.to_string();
+    for (named, product) in pads {
+        assert!(text.contains(named), "the recipe names no pad {named}");
+        text = text.replace(named, &format!("model:{VENDOR:04x}:{product:04x}"));
+    }
+    text
+}
+
+/// Starts the recipe under `name` and gives the setup once it runs.
+async fn started(client: &DaemonClient, name: &str, profile: &str) -> Setup {
+    client.put_profile(name, profile).await.unwrap();
+    client.start_setup(name).await.unwrap();
+    in_phase(client, name, Phase::Running).await
+}
+
+/// Every virtual pad of the setup as a game would read it, in the order
+/// of their names.
+async fn games(setup: &Setup) -> Vec<Pad> {
+    let mut games = Vec::new();
+    for sink in &setup.sinks {
+        let node = sink.node.clone().unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        games.push(loop {
+            match File::open(&node) {
+                Ok(file) => break Pad::from_fd(OwnedFd::from(file)).unwrap(),
+                Err(error) => assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "{node} never opened: {error}"
+                ),
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        });
+    }
+    games
+}
+
+/// Whether a game's pad holds a button, or has an axis pushed.
+fn has(game: &Pad, control: ctrlassist_core::Control) -> bool {
+    game.state().get(control) > 0.5
+}
+
+/// Waits until the virtual pads read as `wanted` says, all at once, and
+/// checks they still do a moment later: what must not reach a pad is
+/// looked for after what must reach another has.
+async fn read_as(games: &mut [Pad], what: &str, wanted: impl Fn(&[Pad]) -> bool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        for game in games.iter_mut() {
+            game.read(|_| {}).unwrap();
+        }
+        if wanted(games) {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "never: {what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    for game in games.iter_mut() {
+        game.read(|_| {}).unwrap();
+    }
+    assert!(wanted(games), "not for long: {what}");
+}
+
+/// Presses and lets go of a pad's Mode button.
+fn mode(pad: &mut FakePad) {
+    pad.frame(&[(KEY, BTN_MODE, 1)]).unwrap();
+    pad.frame(&[(KEY, BTN_MODE, 0)]).unwrap();
+}
+
+/// Waits until the setup's node `node` has its choice `wanted` selected.
+async fn selected(client: &DaemonClient, name: &str, node: &str, wanted: usize) {
+    eventually(
+        &format!("{node} never had choice {wanted} selected"),
+        async || {
+            client.setup(name).unwrap().is_some_and(|setup| {
+                setup
+                    .nodes
+                    .iter()
+                    .any(|found| found.name == node && found.selected == wanted)
+            })
+        },
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pad_in_each_hand_plays_as_one() {
+    const TEST: &str = "a_pad_in_each_hand_plays_as_one";
+    if !can_make_pads(TEST) {
+        return;
+    }
+    let mut left = FakePad::new("Recipe Left Hand", VENDOR, 0x9001).unwrap();
+    let mut right = FakePad::new("Recipe Right Hand", VENDOR, 0x9002).unwrap();
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    let profile = recipe(TWO_HANDS, &[(FIRST, 0x9001), (SECOND, 0x9002)]);
+    let setup = started(&client, "hands", &profile).await;
+    assert_eq!(setup.sinks.len(), 1);
+    let mut games = games(&setup).await;
+
+    // The left hand's stick and bumper with the right hand's stick and
+    // face button: one pad, all of it held at once.
+    left.left_x(i16::MAX).unwrap();
+    left.frame(&[(KEY, BTN_TL, 1)]).unwrap();
+    right.frame(&[(ABS, ABS_RX, i32::from(i16::MAX))]).unwrap();
+    right.south(true).unwrap();
+    read_as(&mut games, "both hands' controls on the one pad", |games| {
+        let game = &games[0];
+        has(game, gamepad::LEFT_X)
+            && has(game, gamepad::LEFT_BUMPER)
+            && has(game, gamepad::RIGHT_X)
+            && has(game, gamepad::SOUTH)
+    })
+    .await;
+    // One hand letting go lets go of nothing the other holds.
+    right.south(false).unwrap();
+    right.frame(&[(ABS, ABS_RX, 0)]).unwrap();
+    read_as(&mut games, "the left hand's still held", |games| {
+        let game = &games[0];
+        has(game, gamepad::LEFT_X)
+            && has(game, gamepad::LEFT_BUMPER)
+            && !has(game, gamepad::RIGHT_X)
+            && !has(game, gamepad::SOUTH)
+    })
+    .await;
+    daemon.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn beside_an_adaptive_pad_only_the_gamepad_rumbles() {
+    const TEST: &str = "beside_an_adaptive_pad_only_the_gamepad_rumbles";
+    if !can_make_pads(TEST) {
+        return;
+    }
+    let gamepad = RumblePad::new("Recipe Gamepad", VENDOR, 0x9101).unwrap();
+    // It has motors here, where a real one has none, to show that
+    // nothing is sent it.
+    let adaptive = RumblePad::new("Recipe Adaptive Pad", VENDOR, 0x9102).unwrap();
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    let profile = recipe(ADAPTIVE, &[(FIRST, 0x9101), (ADAPTIVE_PAD, 0x9102)]);
+    let setup = started(&client, "together", &profile).await;
+    assert_eq!(setup.sinks[0].identity, "xbox");
+
+    // The virtual pad is buzzed as a game would rumble it.
+    let felt = |pad: &RumblePad| -> Vec<_> {
+        pad.motors()
+            .into_iter()
+            .filter(|motors| *motors != (0, 0))
+            .collect()
+    };
+    let virtual_pad = ctrlassist_protocol::rpc::virtual_pad("together", &setup.sinks[0].name);
+    client
+        .identify_pad(&virtual_pad, Duration::from_millis(200))
+        .await
+        .unwrap();
+    eventually("the gamepad never felt the rumble", async || {
+        !felt(&gamepad).is_empty() && gamepad.motors().last() == Some(&(0, 0))
+    })
+    .await;
+    assert_eq!(felt(&adaptive), [], "the adaptive pad was sent a rumble");
+    daemon.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_players_take_and_give_back_each_other_s_game() {
+    const TEST: &str = "two_players_take_and_give_back_each_other_s_game";
+    if !can_make_pads(TEST) {
+        return;
+    }
+    let mut one = FakePad::new("Recipe Player One", VENDOR, 0x9201).unwrap();
+    let mut two = FakePad::new("Recipe Player Two", VENDOR, 0x9202).unwrap();
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    let profile = recipe(SWAP, &[(FIRST, 0x9201), (SECOND, 0x9202)]);
+    started(&client, "swap", &profile).await;
+    // What can be handed over is said once the input thread has said
+    // who has it.
+    selected(&client, "swap", "first", 0).await;
+    selected(&client, "swap", "second", 0).await;
+    let setup = client.setup("swap").unwrap().unwrap();
+    let sinks: Vec<&str> = setup.sinks.iter().map(|sink| sink.name.as_str()).collect();
+    assert_eq!(sinks, ["player-one", "player-two"]);
+    let nodes: Vec<(&str, Vec<&str>)> = setup
+        .nodes
+        .iter()
+        .map(|node| {
+            (
+                node.name.as_str(),
+                node.choices.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        nodes,
+        [
+            ("first", vec!["one", "two"]),
+            ("second", vec!["two", "one"])
+        ]
+    );
+    let mut games = games(&setup).await;
+
+    // Each starts with a game of their own: one holds south, two east.
+    one.south(true).unwrap();
+    two.frame(&[(KEY, BTN_EAST, 1)]).unwrap();
+    read_as(&mut games, "each player in their own game", |games| {
+        has(&games[0], gamepad::SOUTH)
+            && !has(&games[0], gamepad::EAST)
+            && has(&games[1], gamepad::EAST)
+            && !has(&games[1], gamepad::SOUTH)
+    })
+    .await;
+
+    // Two's Mode button takes player one's game, and two still has
+    // their own: what two holds is in both, what one holds in neither.
+    mode(&mut two);
+    selected(&client, "swap", "first", 1).await;
+    read_as(&mut games, "player two in both games", |games| {
+        games
+            .iter()
+            .all(|game| has(game, gamepad::EAST) && !has(game, gamepad::SOUTH))
+    })
+    .await;
+
+    // One's Mode button takes player two's game: they have swapped.
+    mode(&mut one);
+    selected(&client, "swap", "second", 1).await;
+    read_as(&mut games, "the players in each other's game", |games| {
+        has(&games[0], gamepad::EAST)
+            && !has(&games[0], gamepad::SOUTH)
+            && has(&games[1], gamepad::SOUTH)
+            && !has(&games[1], gamepad::EAST)
+    })
+    .await;
+
+    // And each gives the other's game back the same way.
+    mode(&mut two);
+    mode(&mut one);
+    selected(&client, "swap", "first", 0).await;
+    selected(&client, "swap", "second", 0).await;
+    read_as(&mut games, "each player back in their own game", |games| {
+        has(&games[0], gamepad::SOUTH)
+            && !has(&games[0], gamepad::EAST)
+            && has(&games[1], gamepad::EAST)
+            && !has(&games[1], gamepad::SOUTH)
+    })
+    .await;
+    daemon.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_helper_is_with_one_of_two_players_at_a_time() {
+    const TEST: &str = "one_helper_is_with_one_of_two_players_at_a_time";
+    if !can_make_pads(TEST) {
+        return;
+    }
+    let mut one = FakePad::new("Recipe Tag One", VENDOR, 0x9301).unwrap();
+    let mut two = FakePad::new("Recipe Tag Two", VENDOR, 0x9302).unwrap();
+    let mut helper = FakePad::new("Recipe Tag Helper", VENDOR, 0x9303).unwrap();
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    let profile = recipe(
+        TAG_TEAM,
+        &[(FIRST, 0x9301), (SECOND, 0x9302), (THIRD, 0x9303)],
+    );
+    started(&client, "team", &profile).await;
+    selected(&client, "team", "share", 0).await;
+    let setup = client.setup("team").unwrap().unwrap();
+    // Only the helper's share is handed over; the players' muxes blend.
+    let nodes: Vec<&str> = setup.nodes.iter().map(|node| node.name.as_str()).collect();
+    assert_eq!(nodes, ["share"]);
+    let mut games = games(&setup).await;
+
+    // Each player moves their own game, and the helper's press is in
+    // player one's.
+    one.left_x(i16::MAX).unwrap();
+    two.frame(&[(ABS, ABS_RX, i32::from(i16::MAX))]).unwrap();
+    helper.south(true).unwrap();
+    read_as(&mut games, "the helper with player one", |games| {
+        has(&games[0], gamepad::LEFT_X)
+            && has(&games[0], gamepad::SOUTH)
+            && has(&games[1], gamepad::RIGHT_X)
+            && !has(&games[1], gamepad::SOUTH)
+            && !has(&games[1], gamepad::LEFT_X)
+            && !has(&games[0], gamepad::RIGHT_X)
+    })
+    .await;
+
+    // The helper's Mode button takes them to player two, what they
+    // hold with them.
+    mode(&mut helper);
+    selected(&client, "team", "share", 1).await;
+    read_as(&mut games, "the helper with player two", |games| {
+        has(&games[0], gamepad::LEFT_X)
+            && !has(&games[0], gamepad::SOUTH)
+            && has(&games[1], gamepad::RIGHT_X)
+            && has(&games[1], gamepad::SOUTH)
+    })
+    .await;
+
+    // And a client can send them back.
+    client.select("team", "share", None).await.unwrap();
+    selected(&client, "team", "share", 0).await;
+    read_as(&mut games, "the helper back with player one", |games| {
+        has(&games[0], gamepad::SOUTH) && !has(&games[1], gamepad::SOUTH)
+    })
+    .await;
+    daemon.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_pad_is_both_players_at_once_or_in_turn() {
+    const TEST: &str = "one_pad_is_both_players_at_once_or_in_turn";
+    if !can_make_pads(TEST) {
+        return;
+    }
+    let mut pad = FakePad::new("Recipe Both Players", VENDOR, 0x9401).unwrap();
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+
+    // At once: a press is both players'.
+    let profile = recipe(BOTH_PLAYERS, &[(FIRST, 0x9401)]);
+    let setup = started(&client, "both", &profile).await;
+    assert_eq!(setup.sinks.len(), 2);
+    let mut both = games(&setup).await;
+    pad.south(true).unwrap();
+    read_as(&mut both, "the press in both games", |games| {
+        games.iter().all(|game| has(game, gamepad::SOUTH))
+    })
+    .await;
+    pad.south(false).unwrap();
+    drop(both);
+    client.stop_setup("both").await.unwrap();
+    eventually("the setup stayed listed", async || {
+        client.setup("both").unwrap().is_none()
+    })
+    .await;
+
+    // In turn: a press is the first player's until the Mode button
+    // makes it the second's.
+    let profile = recipe(IN_TURN, &[(FIRST, 0x9401)]);
+    let setup = started(&client, "turns", &profile).await;
+    assert_eq!(setup.sinks.len(), 2);
+    let mut turns = games(&setup).await;
+    pad.south(true).unwrap();
+    read_as(&mut turns, "the press in the first game alone", |games| {
+        has(&games[0], gamepad::SOUTH) && !has(&games[1], gamepad::SOUTH)
+    })
+    .await;
+    mode(&mut pad);
+    selected(&client, "turns", "demux", 1).await;
+    read_as(&mut turns, "the press in the second game alone", |games| {
+        !has(&games[0], gamepad::SOUTH) && has(&games[1], gamepad::SOUTH)
+    })
+    .await;
+    daemon.stop().await;
+}

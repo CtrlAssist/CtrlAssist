@@ -114,6 +114,9 @@ pub enum Command {
     /// List, show, check, keep and delete profiles.
     #[command(subcommand)]
     Profile(Profile),
+    /// Open the terminal interface: the pads and the profiles, with
+    /// start, stop, hand-over and a profile's settings.
+    Tui,
     /// Become one of CtrlAssist's long-running processes.
     #[command(subcommand)]
     Service(Service),

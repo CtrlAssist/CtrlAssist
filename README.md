@@ -35,6 +35,7 @@
 - 🖱️ Graphical user interfaces
   - A GUI for controllers, profiles and settings
   - A system tray for quick start, stop and hand-over
+  - A terminal interface, `ctrlassist tui`, for SSH and sessions with no desktop
 - 🛋️ Couch mode for the big screen
   - Drive the GUI from a TV remote or a gamepad, no mouse needed
   - Scaled-up 10-foot layout, automatic under Plasma Bigscreen

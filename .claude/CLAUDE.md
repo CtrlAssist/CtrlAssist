@@ -17,7 +17,7 @@ crates/
                               # demux nodes, the graph, the feedback router. No dependencies.
   ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`, `pads`,
                               # `identities`, `identify`, `forget`, `profile`, `start`,
-                              # `stop`, `update`, `reload`, `select`, `setups`; shell completions
+                              # `stop`, `update`, `reload`, `select`, `setups`, `tui`; shell completions
                               # that ask the daemon for names
   ctrlassist-daemon/          # the control side: the session, liveliness, the reactor
                               # that owns the known pads, the profiles and the setups
@@ -43,6 +43,9 @@ crates/
   ctrlassist-tray/            # the system tray: the menu as plain data from the SDK's
                               # mirror, each profile's fields in it, notifications from
                               # what changes, and the ksni item that renders them
+  ctrlassist-tui/             # the terminal interface, `ctrlassist tui`: a snapshot of the
+                              # SDK's mirror, the interface's state moved by keys as plain
+                              # data, and ratatui drawing of the two
   ctrlassist-test/            # fake pads made through uinput and uhid, one with rumble
                               # motors, and the
                               # ctrlassist-fixture binary the VM checks drive, and

@@ -80,6 +80,7 @@ One workspace, one shared version.
 | `ctrlassist-daemon` | The control side: profile store, setup lifecycle, the zenoh bridge. A library that the CLI's `service daemon` verb runs. |
 | `ctrlassist-cli` | The `ctrlassist` binary and its clap tree as a library. |
 | `ctrlassist-tray` | The ksni tray and notifications. |
+| `ctrlassist-tui` | The terminal interface, `ctrlassist tui`: the client's mirror as a snapshot, the interface's state moved by keys, and drawing with ratatui. |
 | `ctrlassist-gui` | The settings window's compiled Slint UI: tokens, theme, widgets and panes. It owns the gettext domain, which Slint names after the package. |
 | `ctrlassist-gui-app` | The code that drives the settings window, its tests, and the `ctrlassist-gui` binary. Split from the UI so that a change to the Rust doesn't recompile the Slint. |
 | `ctrlassist-icons` | Freedesktop icon-theme lookup for the tray and the window: an icon's name, with fallbacks, to a file in the desktop's theme. |

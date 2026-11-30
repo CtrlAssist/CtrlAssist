@@ -158,6 +158,7 @@ ctrlassist = { workspace = true }
 ctrlassist-daemon = { workspace = true }
 ctrlassist-protocol = { workspace = true }
 ctrlassist-tray = { workspace = true }
+ctrlassist-tui = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 zenoh = { workspace = true }

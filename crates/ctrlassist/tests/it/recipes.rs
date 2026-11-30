@@ -7,7 +7,7 @@ use std::os::fd::OwnedFd;
 use std::time::Duration;
 
 use ctrlassist::{DaemonClient, Phase, Setup};
-use ctrlassist_core::gamepad;
+use ctrlassist_core::{Control, gamepad};
 use ctrlassist_device::Pad;
 use ctrlassist_test::{FakePad, RumblePad, can_make_pads};
 
@@ -36,6 +36,7 @@ const VENDOR: u16 = 0x1209;
 const KEY: u16 = 0x01;
 const ABS: u16 = 0x03;
 const BTN_EAST: u16 = 0x131;
+const BTN_WEST: u16 = 0x134;
 const BTN_TL: u16 = 0x136;
 const BTN_MODE: u16 = 0x13c;
 const ABS_RX: u16 = 0x03;
@@ -58,14 +59,60 @@ async fn started(client: &DaemonClient, name: &str, profile: &str) -> Setup {
     in_phase(client, name, Phase::Running).await
 }
 
+/// The controls the recipes' tests press.
+const WATCHED: [Control; 6] = [
+    gamepad::SOUTH,
+    gamepad::EAST,
+    gamepad::WEST,
+    gamepad::LEFT_BUMPER,
+    gamepad::LEFT_X,
+    gamepad::RIGHT_X,
+];
+
+/// A virtual pad as a game reads it, which remembers what was pressed
+/// on it: a press that came and went between two looks is still known.
+struct Game {
+    pad: Pad,
+    /// The watched controls that are held, as last read.
+    held: Vec<Control>,
+    /// Those that went from let go to held since [`Self::forget`].
+    pressed: Vec<Control>,
+}
+
+impl Game {
+    /// Reads everything waiting, frame by frame.
+    fn read(&mut self) {
+        let (held, pressed) = (&mut self.held, &mut self.pressed);
+        self.pad
+            .read(|state| {
+                for control in WATCHED {
+                    let down = state.get(control) > 0.5;
+                    let was = held.contains(&control);
+                    if down && !was {
+                        held.push(control);
+                        pressed.push(control);
+                    } else if !down && was {
+                        held.retain(|held| *held != control);
+                    }
+                }
+            })
+            .unwrap();
+    }
+
+    /// Forgets what was pressed so far.
+    fn forget(&mut self) {
+        self.pressed.clear();
+    }
+}
+
 /// Every virtual pad of the setup as a game would read it, in the order
 /// of their names.
-async fn games(setup: &Setup) -> Vec<Pad> {
+async fn games(setup: &Setup) -> Vec<Game> {
     let mut games = Vec::new();
     for sink in &setup.sinks {
         let node = sink.node.clone().unwrap();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-        games.push(loop {
+        let pad = loop {
             match File::open(&node) {
                 Ok(file) => break Pad::from_fd(OwnedFd::from(file)).unwrap(),
                 Err(error) => assert!(
@@ -74,36 +121,78 @@ async fn games(setup: &Setup) -> Vec<Pad> {
                 ),
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        games.push(Game {
+            pad,
+            held: Vec::new(),
+            pressed: Vec::new(),
         });
     }
     games
 }
 
 /// Whether a game's pad holds a button, or has an axis pushed.
-fn has(game: &Pad, control: ctrlassist_core::Control) -> bool {
-    game.state().get(control) > 0.5
+fn has(game: &Game, control: Control) -> bool {
+    game.held.contains(&control)
 }
 
-/// Waits until the virtual pads read as `wanted` says, all at once, and
-/// checks they still do a moment later: what must not reach a pad is
-/// looked for after what must reach another has.
-async fn read_as(games: &mut [Pad], what: &str, wanted: impl Fn(&[Pad]) -> bool) {
+/// Waits until the virtual pads read as `wanted` says, all at once.
+async fn read_as(games: &mut [Game], what: &str, wanted: impl Fn(&[Game]) -> bool) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     loop {
         for game in games.iter_mut() {
-            game.read(|_| {}).unwrap();
+            game.read();
         }
         if wanted(games) {
-            break;
+            return;
         }
         assert!(tokio::time::Instant::now() < deadline, "never: {what}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    for game in games.iter_mut() {
-        game.read(|_| {}).unwrap();
+}
+
+/// Checks that none of `never`, each a game and a control, was pressed
+/// on that game since its presses were last forgotten, and forgets them.
+///
+/// It waits on no clock. Called once what a press must do has been
+/// read, so that the input thread's step for that press is over, it has
+/// every pad press West, a button no recipe gives a meaning: a later
+/// step, whose West reaches each game after anything the earlier one
+/// sent it. So a game that has West and no press of the control never
+/// got one. `fenced` are the games that follow some pad just now; one
+/// that rests, as a unicast's other output does, can't be checked until
+/// it is handed the pad.
+async fn never_pressed(
+    games: &mut [Game],
+    pads: &mut [&mut FakePad],
+    fenced: &[usize],
+    never: &[(usize, Control)],
+) {
+    for pad in pads.iter_mut() {
+        pad.frame(&[(KEY, BTN_WEST, 1)]).unwrap();
     }
-    assert!(wanted(games), "not for long: {what}");
+    read_as(
+        games,
+        "the fence on every game that follows a pad",
+        |games| fenced.iter().all(|at| has(&games[*at], gamepad::WEST)),
+    )
+    .await;
+    for (at, control) in never {
+        assert!(
+            !games[*at].pressed.contains(control),
+            "game {at} was sent {control:?}"
+        );
+    }
+    for pad in pads.iter_mut() {
+        pad.frame(&[(KEY, BTN_WEST, 0)]).unwrap();
+    }
+    read_as(games, "the fence let go", |games| {
+        fenced.iter().all(|at| !has(&games[*at], gamepad::WEST))
+    })
+    .await;
+    for game in games.iter_mut() {
+        game.forget();
+    }
 }
 
 /// Presses and lets go of a pad's Mode button.
@@ -205,7 +294,22 @@ async fn beside_an_adaptive_pad_only_the_gamepad_rumbles() {
         !felt(&gamepad).is_empty() && gamepad.motors().last() == Some(&(0, 0))
     })
     .await;
-    assert_eq!(felt(&adaptive), [], "the adaptive pad was sent a rumble");
+    // The adaptive pad is then buzzed itself, which it feels after
+    // anything the game's rumble sent it: that buzz is all it felt.
+    client
+        .identify_pad("model:1209:9102", Duration::from_millis(100))
+        .await
+        .unwrap();
+    eventually("the adaptive pad never felt its own buzz", async || {
+        !felt(&adaptive).is_empty() && adaptive.motors().last() == Some(&(0, 0))
+    })
+    .await;
+    assert_eq!(
+        felt(&adaptive).len(),
+        1,
+        "the adaptive pad was sent the game's rumble: {:?}",
+        adaptive.motors()
+    );
     daemon.stop().await;
 }
 
@@ -258,6 +362,8 @@ async fn two_players_take_and_give_back_each_other_s_game() {
             && !has(&games[1], gamepad::SOUTH)
     })
     .await;
+    let own = [(0, gamepad::EAST), (1, gamepad::SOUTH)];
+    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &own).await;
 
     // Two's Mode button takes player one's game, and two still has
     // their own: what two holds is in both, what one holds in neither.
@@ -269,6 +375,8 @@ async fn two_players_take_and_give_back_each_other_s_game() {
             .all(|game| has(game, gamepad::EAST) && !has(game, gamepad::SOUTH))
     })
     .await;
+    let south = [(0, gamepad::SOUTH), (1, gamepad::SOUTH)];
+    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &south).await;
 
     // One's Mode button takes player two's game: they have swapped.
     mode(&mut one);
@@ -280,6 +388,8 @@ async fn two_players_take_and_give_back_each_other_s_game() {
             && !has(&games[1], gamepad::EAST)
     })
     .await;
+    let swapped = [(0, gamepad::SOUTH), (1, gamepad::EAST)];
+    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &swapped).await;
 
     // And each gives the other's game back the same way.
     mode(&mut two);
@@ -293,6 +403,7 @@ async fn two_players_take_and_give_back_each_other_s_game() {
             && !has(&games[1], gamepad::SOUTH)
     })
     .await;
+    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &own).await;
     daemon.stop().await;
 }
 
@@ -334,6 +445,17 @@ async fn one_helper_is_with_one_of_two_players_at_a_time() {
             && !has(&games[0], gamepad::RIGHT_X)
     })
     .await;
+    never_pressed(
+        &mut games,
+        &mut [&mut one, &mut two, &mut helper],
+        &[0, 1],
+        &[
+            (1, gamepad::SOUTH),
+            (1, gamepad::LEFT_X),
+            (0, gamepad::RIGHT_X),
+        ],
+    )
+    .await;
 
     // The helper's Mode button takes them to player two, what they
     // hold with them.
@@ -346,6 +468,13 @@ async fn one_helper_is_with_one_of_two_players_at_a_time() {
             && has(&games[1], gamepad::SOUTH)
     })
     .await;
+    never_pressed(
+        &mut games,
+        &mut [&mut one, &mut two, &mut helper],
+        &[0, 1],
+        &[(0, gamepad::RIGHT_X), (1, gamepad::LEFT_X)],
+    )
+    .await;
 
     // And a client can send them back.
     client.select("team", "share", None).await.unwrap();
@@ -353,6 +482,13 @@ async fn one_helper_is_with_one_of_two_players_at_a_time() {
     read_as(&mut games, "the helper back with player one", |games| {
         has(&games[0], gamepad::SOUTH) && !has(&games[1], gamepad::SOUTH)
     })
+    .await;
+    never_pressed(
+        &mut games,
+        &mut [&mut one, &mut two, &mut helper],
+        &[0, 1],
+        &[(1, gamepad::SOUTH)],
+    )
     .await;
     daemon.stop().await;
 }
@@ -393,15 +529,33 @@ async fn one_pad_is_both_players_at_once_or_in_turn() {
     assert_eq!(setup.sinks.len(), 2);
     let mut turns = games(&setup).await;
     pad.south(true).unwrap();
-    read_as(&mut turns, "the press in the first game alone", |games| {
-        has(&games[0], gamepad::SOUTH) && !has(&games[1], gamepad::SOUTH)
+    read_as(&mut turns, "the press in the first game", |games| {
+        has(&games[0], gamepad::SOUTH)
+    })
+    .await;
+    pad.south(false).unwrap();
+    read_as(&mut turns, "the press let go in the first game", |games| {
+        !has(&games[0], gamepad::SOUTH)
+    })
+    .await;
+    // The second game rests, and nothing reaches it to check it by,
+    // until it is handed the pad: then it must never have had the press.
+    mode(&mut pad);
+    selected(&client, "turns", "demux", 1).await;
+    never_pressed(&mut turns, &mut [&mut pad], &[1], &[(1, gamepad::SOUTH)]).await;
+    // And the same the other way: a press in the second game alone.
+    pad.south(true).unwrap();
+    read_as(&mut turns, "the press in the second game", |games| {
+        has(&games[1], gamepad::SOUTH)
+    })
+    .await;
+    pad.south(false).unwrap();
+    read_as(&mut turns, "the press let go in the second game", |games| {
+        !has(&games[1], gamepad::SOUTH)
     })
     .await;
     mode(&mut pad);
-    selected(&client, "turns", "demux", 1).await;
-    read_as(&mut turns, "the press in the second game alone", |games| {
-        !has(&games[0], gamepad::SOUTH) && has(&games[1], gamepad::SOUTH)
-    })
-    .await;
+    selected(&client, "turns", "demux", 0).await;
+    never_pressed(&mut turns, &mut [&mut pad], &[0], &[(0, gamepad::SOUTH)]).await;
     daemon.stop().await;
 }

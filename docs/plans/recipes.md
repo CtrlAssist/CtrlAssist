@@ -35,11 +35,11 @@ Steps 1 to 3 are built, and of step 4 the ideas: the six recipes are files under
 Decisions made alone overnight, for the maintainer to read.
 
 - **A pad in each hand and the adaptive pad are the Priority preset as it comes.** They were first written in the full form with buttons ruled `largest`; the core already has a button down if either pad holds it, in every mode but toggle, so the rule added nothing. The adaptive recipe adds `rumble = "primary"` and the Xbox identity.
-- **The adaptive controller is named by model,** `model:045e:0b0a`, from memory of its USB ids and not checked against a real one.
+- **The adaptive controller is named by model,** `model:045e:0b0a`, its USB one. The page gives its Bluetooth ones as well, all three from SDL's list of controllers and none checked on a real one (the maintainer chose to look them up, 2026-11-30).
 - **The swap is two toggles, each switched by the other player's Mode button,** as 0.4.0's two chained commands were. So a swap takes a press from each player, and between the presses one player has both games. The page says so. One press for both is an idea, `docs/ideas/shared-switch.md`.
 - **Two recipes were added to the old four:** one pad as both players, at once (`multicast`) and in turn (`unicast`), since the presets exist and had no example of what they are for.
 - **The page says the recipes were tested and not played,** and asks for a report where one behaves otherwise.
-- **What must not reach a virtual pad is checked by a second look 50 ms after what must reach another has arrived.** It is a wait in a test, where the project avoids them; nothing the test can read says the input thread has finished a step. Taking the `rumble` line out of the adaptive recipe does fail its test.
+- **What must not reach a virtual pad is checked by a fence, on no clock.** Once what a press must do has been read, every pad presses a button no recipe uses; it reaches each game after anything the earlier press sent it, so a game that has it and no press of the control never got one. A game that rests, a unicast's other output, is checked when it is next handed the pad. A review found the 50 ms look this replaces, and the maintainer chose the fence (2026-11-30). The adaptive recipe's rumble is fenced the same way, by buzzing the adaptive pad itself after. Taking the `rumble` line out of that recipe does fail its test.
 - **The tests' fake pads stand where the recipe's made-up pads are named,** by replacing the name in the file's text; the test fails if a recipe no longer names the pad it expects.
 - **`hydrated` and `in_phase` in the setups' tests are shared with the recipes' tests,** made visible to the crate's other test modules.
 

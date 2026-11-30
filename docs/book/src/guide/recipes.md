@@ -44,7 +44,9 @@ flowchart LR
 {{#include recipes/adaptive.toml}}
 ```
 
-`rumble = "primary"` sends a game's rumble to the gamepad alone. `model:045e:0b0a` means any Xbox Adaptive Controller; name yours exactly if you have two.
+`rumble = "primary"` sends a game's rumble to the gamepad alone.
+
+`model:045e:0b0a` means any Xbox Adaptive Controller on a USB cable. Over Bluetooth the controller says it is another model: `model:045e:0b0c`, or `model:045e:0b21` over Bluetooth LE. These numbers are from SDL's list of controllers and weren't checked on one here; `ctrlassist pads` prints what yours is called, and its exact name tells it from a second one.
 
 ## One controller as both players
 

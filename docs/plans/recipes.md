@@ -24,11 +24,58 @@
 1. This plan. The recipe files, and the protocol crate's test that each is a profile and expands to the graph its recipe says.
 2. `crates/ctrlassist/tests/it/recipes.rs`: each recipe run against a daemon and fake pads. What each must show is in its recipe: whose press reaches which virtual pad, who is handed control and by what, who feels a game's rumble. Verified by the tests themselves, here and in CI.
 3. The guide's Recipes page under Using CtrlAssist, each recipe with its drawing, its file and how to hand over where it has turns; the full form's example in Configuration Files becomes one of the recipe files; the README points at the page. Verified by `just docs-build` and `just docs-links`.
-4. `docs/ideas/cookbook.md` and `split-preset.md` go, with their index entries; what couldn't be said becomes ideas; this plan is retired.
+4. `docs/ideas/cookbook.md` and `split-preset.md` go, with their index entries; what couldn't be said becomes ideas.
+
+5. The shared switch in the core: a graph's named switches, the nodes that follow one, the button read from the pads, and a member resting while its selected pad is gone. Verified by the core's scenarios.
+6. The shared switch in a profile: the `[switch.<name>]` table, a node's `switch` naming one, and what a profile is refused for. Verified by the protocol crate's tests.
+7. The shared switch through the daemon: a client's `select` on one member moves all, each member's selection is reported, and a running setup's selections are carried over an update. Verified by the daemon's and the SDK's tests.
+8. The swap recipe on a shared switch, with its tests: the Mode button watched on every game, and a pad that disconnects and returns. The page, the full form's reference, the architecture and the ideas brought up to it.
+9. The recipes played by the maintainer with real pads; the page says which were. This plan is retired.
+
+## The shared switch (2026-12-06)
+
+A review of the pull request found that the swap recipe's toggles leak: a mux takes its switch button out of the switch's own input only, so a player's Mode press reaches the game they still hold, where Steam opens its overlay. The maintainer chose to build the switch several nodes share in this pull request, and it becomes a `feat`.
+
+### Decisions
+
+- **A switch has a name of its own, and nodes follow it** (the maintainer's choice, over a node that mirrors another and over a new kind of node that swaps):
+
+  ```toml
+  [switch.swap]
+  button = "mode"
+
+  [node.first]
+  mux = "toggle"
+  inputs = ["one", "two"]
+  switch = "swap"
+
+  [node.second]
+  mux = "toggle"
+  inputs = ["two", "one"]
+  switch = "swap"
+  ```
+
+- **A member rests while its selected pad is gone** (the maintainer's choice, over lending the game to the next pad and over moving every member). The shared selection never moves by itself, so the members can't come apart, and a pad that returns is where it was. A node with a switch of its own keeps today's rule: its selection never rests on a pad that is gone.
+- **The taking and giving back of the first recipe is dropped,** and the page shows the one-press swap alone. Helping each other is a second arrangement, filed as an idea.
+- **A node's `switch` names a shared switch when the profile has a `[switch.<name>]` of that name,** and a button otherwise. A shared switch can't have a button's name, which a profile is refused for.
+- **The members of one switch have the same number of choices,** or the profile is refused: one selection has to mean something to each.
+- **The button is read from the pads, before any node steps.** A shared switch's button is a button of every pad that is a member's input directly. It raises the switch once per press, whichever of them press it, and each member takes it out of those inputs. A member's input that is another node's output has no button of the switch's: the nodes step in dependency order, so a press read there would reach the members that stepped before it one step late.
+- **A client's `select` on any member selects for the switch,** and each member goes on reporting its own selection, so the tray, the window and `setups` need no change.
+- **The second arrangement isn't built:** a player's Mode button moving them from primary of their own game to assist of the other's. Two unicasts into two priority muxes may already say it; it is hard to follow without something that shows who is where, a lightbar's color perhaps. It gets an idea doc, with what shows who has which game today.
+
+### For the review
+
+Questions the design leaves open, for the reviewers and the maintainer.
+
+- Whether reading the button from the pads alone is the right limit, or whether a switch should name its pads (`pads = ["one", "two"]`).
+- What a switch with `button = false` is for, and whether to allow it: only a client moves it.
+- Whether a unicast demux may follow a shared switch in this pull request, or muxes only until something asks.
+- How an update to a running setup carries a shared selection when the members' carried selections disagree.
+- Whether the full form's example in Configuration Files, which uses every key, takes the new table.
 
 ## State
 
-Steps 1 to 3 are built, and of step 4 the ideas: the six recipes are files under `docs/book/src/guide/recipes`, each checked without pads by the protocol crate and run against a daemon and fake pads by the SDK's tests (`recipes.rs` in each), and shown on the guide's Recipes page. All passed here with the whole gate, 2026-11-29; nothing is pushed, so CI has not run them. What is left is the maintainer's read of the page and of the list below, and then retiring this plan.
+Steps 1 to 4 are built but for retiring this plan, and pushed as pull request 76, where CI ran them. Steps 5 to 9 are not begun: this revision is the baseline for their review.
 
 ## For review
 
@@ -47,4 +94,5 @@ Decisions made alone overnight, for the maintainer to read.
 
 - **The full form's example in Configuration Files stays as it is,** where step 3 had it become a recipe file: it is also the architecture's fixture and uses every key of the form, which a recipe to copy shouldn't. The page for it now points at the recipes.
 - **`docs/ideas/split-preset.md` is deleted as out of date,** with `cookbook.md`; dividing one pad's controls is `docs/ideas/divide-controls.md`.
-- **The plan isn't retired by the work's last commit,** its review list having nowhere else to be read with nothing pushed.
+- **The plan wasn't retired by step 4,** its review list having nowhere else to be read with nothing pushed. It is retired by step 9.
+- **The swap's two toggles, each switched by the other player's Mode button, are replaced** by the shared switch above: the review found the leak, and that a disconnected pad leaves the pair apart once both follow any pad's button.

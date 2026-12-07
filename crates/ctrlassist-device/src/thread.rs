@@ -1508,8 +1508,9 @@ impl State {
     }
 
     /// Tells what a setup's nodes now select, where it isn't what was
-    /// last told: a step changes one node's at most, and a start each
-    /// node's once. With no room to tell one, it is told after a report
+    /// last told: a step changes one node's, or with a named switch
+    /// that of every node that follows it, and a start each node's once.
+    /// With no room to tell one, it is told after a report
     /// is read; beyond [`SWITCHED`], at the thread's next wake, which
     /// this then makes. A panic while looking takes the setup down.
     fn tell_selections(&mut self, slot: usize) {

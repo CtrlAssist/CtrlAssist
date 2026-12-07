@@ -862,11 +862,7 @@ fn a_virtual_steam_controller_is_one_to_the_kernel_s_driver() {
         node.to_string_lossy().starts_with("/dev/hidraw"),
         "{node:?}"
     );
-    if !ctrlassist_test::may_open_once_udev_is_done(&node, true) {
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: the pad's raw node isn't this user's to open here"
-        );
+    if !ctrlassist_test::can_open_raw(TEST, &node, true) {
         return;
     }
     let mut raw = std::fs::OpenOptions::new()

@@ -717,11 +717,7 @@ async fn a_paddle_named_as_the_gyro_button_hands_the_motion_over() {
     let setup = in_phase(&client, "couch", Phase::Running).await;
     let event = std::path::PathBuf::from(setup.sinks[0].node.clone().unwrap());
     let raw = ctrlassist_test::raw_node_of(&event).expect("a virtual DualSense has a raw node");
-    if !may_open_once_udev_is_done(&raw, false) {
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a virtual DualSense's raw node isn't this user's to open here"
-        );
+    if !ctrlassist_test::can_open_raw(TEST, &raw, false) {
         client.stop_setup("couch").await.unwrap();
         daemon.stop().await;
         return;
@@ -909,11 +905,7 @@ async fn a_virtual_steam_controller_s_haptics_go_where_its_rumble_goes() {
     client.start_setup("couch").await.unwrap();
     let setup = in_phase(&client, "couch", Phase::Running).await;
     let raw = std::path::PathBuf::from(setup.sinks[0].node.clone().unwrap());
-    if !may_open_once_udev_is_done(&raw, true) {
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a virtual Steam Controller's raw node isn't this user's to open here"
-        );
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         client.stop_setup("couch").await.unwrap();
         daemon.stop().await;
         return;

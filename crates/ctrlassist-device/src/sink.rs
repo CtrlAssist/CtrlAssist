@@ -489,8 +489,10 @@ impl VirtualPad {
     ///
     /// # Errors
     ///
-    /// Fails if uhid can't be opened, or the kernel has no driver for
-    /// the pad, as before Linux 7.3, or it doesn't take the pad.
+    /// Fails if udev can't be listened to or loses what it announces (see
+    /// [`Announcements`](crate::Announcements)), uhid can't be opened, or
+    /// the kernel has no driver for the pad, as before Linux 7.3, or it
+    /// doesn't take the pad.
     pub fn steam_controller(serial: &str, firmware: u32) -> io::Result<Self> {
         Ok(Self {
             kind: Kind::Steam(Box::new(SteamEmulator::create(serial, firmware)?)),

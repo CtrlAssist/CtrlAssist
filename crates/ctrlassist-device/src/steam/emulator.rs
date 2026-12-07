@@ -39,7 +39,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use ctrlassist_core::{FeedbackError, Level, PadState};
-use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::OFlags;
 
 use super::{
@@ -47,6 +46,7 @@ use super::{
     PRODUCT_CABLE, RUMBLE, RUMBLE_SIZE, STATE, STATE_PLAIN, STATE_PLAIN_SIZE, STATE_SIZE, VENDOR,
     WIRELESS, WIRELESS_SIZE,
 };
+use crate::announce::{Announcements, Bound};
 use crate::sink::{OWN_MARKER, Request};
 
 /// The name a Steam Controller's HID device has on its cable. The
@@ -315,10 +315,63 @@ pub(crate) struct Emulator {
     event: Box<[u8; UHID_EVENT]>,
 }
 
+/// What udev has announced of a virtual pad being made. The kernel's
+/// driver makes two HID devices that say the pad's `phys`: the pad's own,
+/// with its gamepad's and motion sensors' input devices under it, and
+/// the client HID device, with the raw node. Each is announced bound
+/// once udev has finished with what is under it, in either order, the
+/// two being siblings.
+#[derive(Default, Debug)]
+struct Making {
+    /// Whether the pad's own HID device is bound: from then a report
+    /// written to it is one the driver reads.
+    own: bool,
+    /// The client HID device's raw node, once that is bound.
+    raw: Option<PathBuf>,
+}
+
+impl Making {
+    /// Takes a binding at the pad's `phys`: the client HID device's if
+    /// it has a raw node under it, and otherwise the pad's own, whatever
+    /// else is under it. A Steam Controller's gamepad isn't taken for a
+    /// pad until its raw node is one udev has finished with, so the
+    /// pad's own binding may be heard with nothing listed under it.
+    fn heard(&mut self, bound: Bound) -> io::Result<()> {
+        if bound.driver != DRIVER_NAME {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "the kernel's Steam Controller driver didn't take the pad",
+            ));
+        }
+        match bound.raw {
+            Some(node) => self.raw = Some(node),
+            None => self.own = true,
+        }
+        Ok(())
+    }
+
+    /// Whether either HID device is bound.
+    fn any(&self) -> bool {
+        self.own || self.raw.is_some()
+    }
+
+    /// The pad's node, once both HID devices are bound.
+    fn node(&mut self) -> Option<PathBuf> {
+        if self.own { self.raw.take() } else { None }
+    }
+}
+
 impl Emulator {
     /// Creates the pad with `serial`, saying its firmware was built at
-    /// `firmware`, answers the driver as it binds, and waits for the raw
-    /// node of the client device the driver makes.
+    /// `firmware`, answers the driver as it binds, and waits until udev
+    /// has announced both HID devices the driver makes of it as bound:
+    /// the raw node of the client HID device can then be opened at once
+    /// by whoever udev lets, and the driver reads what the pad reports.
+    ///
+    /// A stop the kernel sends before either is bound is passed over: it
+    /// can be another driver letting the pad go before this one takes
+    /// it. If this driver's own probe fails, nothing binds after, and
+    /// the wait has no end.
     pub(crate) fn create(serial: &str, firmware: u32) -> io::Result<Self> {
         // With the driver there, it is the one to bind. Without, the
         // generic driver would, and the pad would be no Steam Controller
@@ -333,11 +386,10 @@ impl Emulator {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let phys = format!("{OWN_MARKER}{}/steam/{number}", std::process::id());
-        // Listening before the pad is made, so its arrival isn't missed.
-        let watch = udev::MonitorBuilder::new()?
-            .match_subsystem("hid")?
-            .match_subsystem("hidraw")?
-            .listen()?;
+        // Listening before the pad is made, so its arrival isn't missed,
+        // and before uhid is opened, so that nothing is made where udev
+        // isn't running to announce it.
+        let mut watch = Announcements::listen(&["hid"])?;
         let uhid = OpenOptions::new()
             .read(true)
             .write(true)
@@ -363,54 +415,26 @@ impl Emulator {
         let uniq = pad.serial.clone();
         pad.uhid.write_all(&create2(&phys, &uniq, &descriptor()))?;
         // The driver asks the pad's serial and attributes as it binds,
-        // and makes the client device, whose raw node comes after. All
-        // of that is waited for here, as events, however long it takes.
-        let mut bound = false;
+        // and makes the client HID device, whose raw node is the pad's
+        // node. All of that is waited for here, as udev's announcements
+        // of the two bindings, however long it takes.
+        let mut making = Making::default();
         loop {
-            if bound && !pad.raw_node.as_os_str().is_empty() {
+            if let Some(node) = making.node() {
+                pad.raw_node = node;
                 return Ok(pad);
             }
-            let mut fds = [
-                PollFd::new(&pad.uhid, PollFlags::IN),
-                PollFd::new(&watch, PollFlags::IN),
-            ];
-            poll(&mut fds, None)?;
-            pad.serve(|_| Ok(()))?;
-            if std::mem::take(&mut pad.stopped) && bound {
-                return Err(io::Error::new(
-                    io::ErrorKind::ConnectionAborted,
-                    "the kernel's Steam Controller driver let the pad go as it was made",
-                ));
-            }
-            for event in watch.iter() {
-                let device = event.device();
-                let hid = if device.subsystem().is_some_and(|name| name == "hid") {
-                    Some(device.clone())
-                } else {
-                    device.parent()
-                };
-                let ours = hid.as_ref().is_some_and(|hid| {
-                    hid.property_value("HID_PHYS")
-                        .is_some_and(|value| value.to_str() == Some(phys.as_str()))
-                });
-                if !ours {
-                    continue;
-                }
-                let is_hid = device.subsystem().is_some_and(|name| name == "hid");
-                if is_hid && event.event_type() == udev::EventType::Bind {
-                    if device.driver().is_none_or(|driver| driver != DRIVER_NAME) {
+            match watch.wait_for_hid(&phys, pad.uhid.as_fd())? {
+                Some(bound) => making.heard(bound)?,
+                None => {
+                    // The driver asked something of the pad.
+                    pad.serve(|_| Ok(()))?;
+                    if std::mem::take(&mut pad.stopped) && making.any() {
                         return Err(io::Error::new(
-                            io::ErrorKind::Unsupported,
-                            "the kernel's Steam Controller driver didn't take the pad",
+                            io::ErrorKind::ConnectionAborted,
+                            "the kernel's Steam Controller driver let the pad go as it was made",
                         ));
                     }
-                    bound = true;
-                }
-                if !is_hid
-                    && event.event_type() == udev::EventType::Add
-                    && let Some(node) = device.devnode()
-                {
-                    pad.raw_node = node.to_path_buf();
                 }
             }
         }
@@ -709,6 +733,59 @@ mod tests {
         assert_eq!(descriptor.iter().filter(|byte| **byte == 0xa1).count(), 1);
         assert_eq!(descriptor[..3], [0x06, 0x00, 0xff]);
         assert_eq!(descriptor.last(), Some(&0xc0));
+    }
+
+    /// A binding as udev announces one at the pad's `phys`.
+    fn binding(driver: &str, raw: Option<&str>) -> Bound {
+        Bound {
+            driver: driver.to_string(),
+            raw: raw.map(PathBuf::from),
+            pads: Vec::new(),
+        }
+    }
+
+    /// The pad is made once both of its HID devices are announced bound,
+    /// in either order, and its node is the one with the raw node's.
+    #[test]
+    fn a_pad_is_made_once_both_its_hid_devices_are_bound_in_either_order() {
+        let client = || binding(DRIVER_NAME, Some("/dev/hidraw7"));
+        let own = || binding(DRIVER_NAME, None);
+        for order in [[client(), own()], [own(), client()]] {
+            let mut making = Making::default();
+            assert!(!making.any());
+            let [first, second] = order;
+            making.heard(first).unwrap();
+            assert!(making.any());
+            assert_eq!(making.node(), None, "one binding isn't both");
+            making.heard(second).unwrap();
+            assert_eq!(making.node(), Some(PathBuf::from("/dev/hidraw7")));
+        }
+        // The pad's own announced again changes nothing, and neither is
+        // enough alone however often it is heard.
+        let mut making = Making::default();
+        making.heard(own()).unwrap();
+        making.heard(own()).unwrap();
+        assert_eq!(making.node(), None);
+        let mut making = Making::default();
+        making.heard(client()).unwrap();
+        making.heard(client()).unwrap();
+        assert_eq!(making.node(), None);
+    }
+
+    /// A binding by another driver, or by one that has let go since,
+    /// ends the making, whichever of the two HID devices it is of.
+    #[test]
+    fn a_binding_by_another_driver_ends_the_making() {
+        for other in [
+            binding("hid-generic", None),
+            binding("hid-generic", Some("/dev/hidraw7")),
+            binding("", None),
+        ] {
+            let mut making = Making::default();
+            making.heard(binding(DRIVER_NAME, None)).unwrap();
+            let error = making.heard(other).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        }
     }
 
     /// An emulator whose uhid is one end of a socket pair, and the other

@@ -391,13 +391,8 @@ fn virtual_dualsense(test: &str, last: u32) -> Option<(VirtualPad, File)> {
     let data = ctrlassist_test::synthetic_dualsense(true);
     let sink =
         VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5c00 + last)).unwrap();
-    settle();
     let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
-    if !may_open_once_udev_is_done(&raw, false) {
-        skip(
-            test,
-            "a virtual DualSense's raw node isn't this user's to open here",
-        );
+    if !ctrlassist_test::can_open_raw(test, &raw, false) {
         return None;
     }
     let reader = File::open(&raw).unwrap();

@@ -89,7 +89,8 @@ pub enum Command {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Have a node of a setup select another input or output.
+    /// Have a node of a setup select another input or output. Nodes that
+    /// follow one named switch select together, whichever is named.
     Select {
         /// The setup's name.
         #[arg(add = setup_completions())]

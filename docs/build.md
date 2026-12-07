@@ -30,10 +30,11 @@ Build and clippy use the test profile, so the tests reuse what they compiled.
 | Job | Runs | Locally |
 |---|---|---|
 | `checks` | File checks, spelling and the workflow linters; on every run, drafts included | `prek run -a` |
-| `changes` | Decides whether the change touches code or only docs | |
+| `changes` | Decides whether the change touches code or only docs, and whether it touches what the packages are built from | |
 | `ci` | Formatting and docs hooks, then clippy and the tests under one coverage-instrumented build | `just test-ci` |
 | `msrv` | The workspace builds on its oldest supported compiler | `just msrv` |
 | `docs` | The user guide's generated pages are current, and the guide builds with its local links and anchors intact | `just docs-gen-check`, `just docs-links` |
+| `packages` | The packages and their SBOMs build as the release builds them, unsigned, on both architectures; only for a change to the recipes, `packaging/` outside `packaging/nix/`, `Cargo.lock`, the workspace's or the command's `Cargo.toml`, the toolchain, or `build-packages.yml` and `release.yml` | `just package-all`, `just sbom-check` |
 | `CI result` | Passes only if the others passed; the one check a branch ruleset requires | |
 
 - **Drafts run only `checks`, and docs-only changes `checks` and `docs`;** marking a pull request ready starts the rest. Docs-only means `docs/`, `.claude/`, the README, the license, and the contributing guide, security policy, pull request template and issue forms under `.github/`.
@@ -119,8 +120,8 @@ Things to look at again when the stated condition changes.
 | `usvg` | The tray reads a desktop theme's icon files with it, at the release Slint's own SVG support brings in, so the graph has one. The tray takes its `svgz` and `writer` features and none of its text ones. | Each Slint bump: move the pin to the release Slint then uses, and look again at the icons the tray composes. |
 | winit's SCTK 0.19 path | winit 0.30, which Slint's `unstable-winit-030` backend uses, forces the SCTK 0.19 entries in `deny.toml`'s skip-list. | Each Slint or winit bump; one that moves winit to SCTK 0.20 drops them. |
 | Slint's `Focusable` init | `Focusable` runs `focus-in` from `init` for a control created already focused, because Slint doesn't run the `has-focus` change handler for a control created and focused in one pass (slint-ui/slint#14894). | A Slint release with its fix, slint-ui/slint#14927: drop that `init` and the notes on it in [gui/remote-navigation.md](gui/remote-navigation.md); the navigation tests cover the created-and-focused case. |
-| `packaging/nix/slint-lsp.nix` | The editor's slint-lsp has to read the workspace's Slint edition, and nixpkgs' is older. | nixpkgs' slint-lsp reaches the Slint pin: delete the file and use nixpkgs' package in the dev shell. |
-| tombi | The flake overrides nixpkgs' tombi to the version CI installs, so local and CI formatting agree. | nixpkgs reaches the pinned version: drop the override. Bump the pin and CI's `tombi@<version>` together. |
+| The dev shell's `slint-lsp` | The editor's slint-lsp has to read the workspace's Slint edition, so nixpkgs' has to be at least the Slint pin. The dev shell takes nixpkgs' package. | A Slint bump past nixpkgs' `slint-lsp`: build it at the pin as `packaging/nix/slint-viewer.nix` does the viewer. |
+| tombi | The dev shell takes nixpkgs' tombi and CI installs `tombi@<version>`, which have to agree for local and CI formatting to. | Each flake update that moves nixpkgs' tombi: move CI's pin to it, and commit whatever `just fmt` then changes. |
 | `LLVM_PROFILE_FILE` in `.cargo/config.toml` | Defaulted so a test binary left instrumented by an earlier coverage run writes its data under `target/profraw/`, not into each crate's directory. Cargo leaves this to the user. | rust-lang/cargo#13040 or #13136 progress. |
 | cargo-shear | It finds unused and misplaced dependencies, which cargo may learn to do itself. | The toolchain pin reaches the release that stabilizes cargo's own lints: try `[workspace.lints.cargo]` `unused_dependencies` and `missing_lints_inheritance`, and if they cover what shear finds, retire `just shear`. |
 | clippy's test allowances | `.config/clippy.toml` allows lints in tests one key at a time, and they don't reach helpers under `tests/`, so each integration-test root carries a reasoned `#![expect]`. | clippy's generic `allow-in-tests` (rust-clippy#17520) ships: replace the per-lint keys, and delete the roots' `#![expect(clippy::unwrap_used)]`. |

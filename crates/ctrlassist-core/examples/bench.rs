@@ -44,6 +44,7 @@ fn main() {
     let layout = Layout::gamepad();
     let mux = |mode| {
         Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![source(), source()],
             nodes: vec![NodeSpec::Mux {
                 inputs: vec![Input::Source(SourceId(0)), Input::Source(SourceId(1))],
@@ -59,6 +60,7 @@ fn main() {
     measure(
         "one helper, two players (demux and two muxes)",
         Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![source(), source(), source()],
             nodes: vec![
                 NodeSpec::Demux {

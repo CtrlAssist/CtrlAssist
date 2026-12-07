@@ -69,7 +69,7 @@ impl FakePad {
         for axis in [AbsoluteAxisCode::ABS_HAT0X, AbsoluteAxisCode::ABS_HAT0Y] {
             builder = builder.with_absolute_axis(&UinputAbsSetup::new(axis, hat))?;
         }
-        Self::built(builder.build()?)
+        Self::built(builder)
     }
 
     /// Creates a pad with exactly these key codes and absolute axes
@@ -96,18 +96,13 @@ impl FakePad {
             builder =
                 builder.with_absolute_axis(&UinputAbsSetup::new(AbsoluteAxisCode(*code), info))?;
         }
-        Self::built(builder.build()?)
+        Self::built(builder)
     }
 
-    fn built(mut device: VirtualDevice) -> io::Result<Self> {
-        let event_node = device
-            .enumerate_dev_nodes_blocking()?
-            .filter_map(Result::ok)
-            .find(|node| node.to_string_lossy().contains("/event"))
-            .ok_or_else(|| io::Error::other("the fake pad has no event node"))?;
-        // The node exists before udev has set who may open it. Wait for
-        // udev to finish with it, so the caller can open it at once.
-        let _ = std::process::Command::new("udevadm").arg("settle").status();
+    /// Builds the pad with udev listened to, and returns once udev has
+    /// finished with its event node, so the caller can open it at once.
+    fn built(builder: evdev::uinput::VirtualDeviceBuilder<'_>) -> io::Result<Self> {
+        let (device, event_node) = ctrlassist_device::build_announced(builder)?;
         Ok(Self { device, event_node })
     }
 

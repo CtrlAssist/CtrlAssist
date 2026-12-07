@@ -70,7 +70,7 @@ Once a part has taken a controller, it waits for that same controller if it disc
 
 ## The full form
 
-A preset is shorthand. The full form names every part, for arrangements a preset can't describe. Here one helper assists two players in turn:
+A preset is shorthand. The full form names every part, for arrangements a preset can't describe. Here one helper assists two players in turn, with every key the form has in use ([Recipes](./recipes.md) has plainer ones to start from):
 
 ```toml
 [source.one]
@@ -115,6 +115,7 @@ identity = "xbox"
 - `engage` and `release` are how far a stick or trigger must move for a mux to count an input as touching it, and how far back before it lets go.
 - `feedback` says who feels rumble: `"active"` (whoever is playing), `"none"`, or a list of a mux's inputs.
 - `switch` is the button that hands over a toggle or a unicast: a button's name, the same names as `assist-gyro`'s but for the touches, or `false` for none.
+- A `[switch.<name>]` table is a switch several toggles follow: each says `switch = "<name>"`, and one press of its `button`, on any of their controllers, hands all of them over together. It is the Mode button if `button` isn't written, and no virtual controller sees it. A toggle that follows one waits for its controller if it disconnects, where a toggle with a button of its own passes on to the next. [Two players who swap](./recipes.md#two-players-who-swap) is made of one.
 - `gyro` is a mux's button that hands the motion sensors to one of its inputs while that input holds it: `{ button = "left-bumper", input = "assist" }`. A mux that selects an input, as a toggle does, has none.
 
 A preset and the full form don't mix in one file.
@@ -127,7 +128,7 @@ ctrlassist update couch --dry-run   # what would it cost?
 ctrlassist update couch
 ```
 
-An update that keeps the same virtual controllers, as many and of the same identities, is applied as the setup runs, and a game notices nothing: other controllers, a mode, a threshold, a rule, a deadzone, who feels rumble, the switch button, even how the parts are wired. A controller that is swapped out is given back to the system and the new one hidden; one that only changes parts stays as it is. A toggle goes on with whoever had control. Changing a virtual controller's identity, how many there are, or `hide`, restarts the setup, which a game sees as its controller disconnecting and a new one connecting. `update` says which it is, before and after. If the profile as kept is wrong or gone, the setup carries on as it was.
+An update that keeps the same virtual controllers, as many and of the same identities, is applied as the setup runs, and a game notices nothing: other controllers, a mode, a threshold, a rule, a deadzone, who feels rumble, the switch button, even how the parts are wired. A controller that is swapped out is given back to the system and the new one hidden; one that only changes parts stays as it is. A toggle goes on with whoever had control, and toggles that follow one switch go on together: with what they had where that is still one choice for all of them, and with their first otherwise. Changing a virtual controller's identity, how many there are, or `hide`, restarts the setup, which a game sees as its controller disconnecting and a new one connecting. `update` says which it is, before and after. If the profile as kept is wrong or gone, the setup carries on as it was.
 
 ### Editing the files by hand
 

@@ -259,12 +259,9 @@ impl Uinput {
         for (code, _, _) in HATS {
             builder = builder.with_absolute_axis(&UinputAbsSetup::new(code, axis(-1, 1)))?;
         }
-        let mut device = builder.build()?;
-        let event_node = device
-            .enumerate_dev_nodes_blocking()?
-            .filter_map(Result::ok)
-            .find(|node| node.to_string_lossy().contains("/event"))
-            .ok_or_else(|| io::Error::other("the virtual pad has no event node"))?;
+        // The node is one udev has finished with: it can be opened by
+        // whoever udev lets, from the moment the pad is returned.
+        let (device, event_node) = crate::announce::build_announced(builder)?;
         // A read with no request waiting must return, not block the
         // thread every pad is served on.
         let flags = fcntl_getfl(&device)?;
@@ -436,12 +433,14 @@ impl std::fmt::Debug for VirtualPad {
 }
 
 impl VirtualPad {
-    /// Creates a virtual pad through uinput and waits for its event
-    /// node.
+    /// Creates a virtual pad through uinput and waits until udev has
+    /// finished with its event node, so the node can be opened at once
+    /// by whoever udev lets.
     ///
     /// # Errors
     ///
-    /// Fails if uinput can't be opened or the kernel refuses the pad,
+    /// Fails if uinput can't be opened, the kernel refuses the pad or
+    /// udev can't be listened to (see [`Announcements`](crate::Announcements)),
     /// and for an identity that is made through uhid; see
     /// [`dualsense`](Self::dualsense) and
     /// [`steam_controller`](Self::steam_controller).
@@ -512,6 +511,8 @@ impl VirtualPad {
     /// Steam Controller's raw node, which is what reads that pad. Its
     /// gamepad's event node goes while anything has the raw node open,
     /// and is silent until a player takes the pad out of lizard mode.
+    /// An event node is one udev has finished with, so whoever udev lets
+    /// can open it from the moment the pad is made.
     #[must_use]
     pub fn event_node(&self) -> &Path {
         match &self.kind {

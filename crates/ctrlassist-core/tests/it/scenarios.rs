@@ -7,8 +7,8 @@ use ctrlassist_core::gamepad::*;
 use ctrlassist_core::{
     Contact, Control, DemuxConfig, DemuxFeedback, DemuxMode, EFFECTS, Effect, EffectKey,
     FeedbackError, Graph, GraphError, GraphSpec, Group, Input, Kind, Layout, Level, MAX_NODES,
-    MAX_SINKS, Mode, Motion, MuxConfig, MuxFeedback, NodeId, NodeSpec, PadState, Router, Rule,
-    SinkId, SourceId, SourceSet, SourceSpec, Switch, Touchpad,
+    MAX_SINKS, Mode, Motion, MuxConfig, MuxFeedback, NamedSwitch, NodeId, NodeSpec, PadState,
+    Router, Rule, SinkId, SourceId, SourceSet, SourceSpec, Switch, Touchpad,
 };
 
 const PRIMARY: SourceId = SourceId(0);
@@ -24,6 +24,7 @@ fn source() -> SourceSpec {
 /// Two pads into one mux into one virtual pad: the assist preset.
 fn mux_graph(config: MuxConfig) -> Graph {
     Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
             inputs: vec![Input::Source(PRIMARY), Input::Source(ASSIST)],
@@ -41,6 +42,7 @@ fn mux(mode: Mode) -> Graph {
 /// One pad into one demux into `outputs` virtual pads: the split preset.
 fn demux(mode: DemuxMode, outputs: usize) -> Graph {
     Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![NodeSpec::Demux {
             input: Input::Source(SourceId(0)),
@@ -141,6 +143,7 @@ fn an_owner_does_not_flicker_at_the_threshold() {
     // Between release (0.05) and engage (0.1) the assist keeps the stick.
     // The source's deadzone is set to zero here so the value reaches the node.
     let mut graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![
             source(),
             SourceSpec {
@@ -402,6 +405,7 @@ fn multicast_copies_the_pad_to_every_virtual_pad() {
 fn double_agent() -> Graph {
     let layout = Layout::gamepad();
     Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(), source(), source()],
         nodes: vec![
             NodeSpec::Demux {
@@ -455,6 +459,7 @@ fn one_helper_assists_two_players_in_one_graph() {
 fn a_graph_with_a_cycle_is_refused() {
     let layout = Layout::gamepad();
     let result = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![
             NodeSpec::Mux {
@@ -678,6 +683,7 @@ fn an_engaging_button_is_a_button_of_one_input_and_not_the_switch() {
     let layout = Layout::gamepad();
     let build = |config: MuxConfig| {
         Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![source(), source()],
             nodes: vec![NodeSpec::Mux {
                 inputs: vec![Input::Source(PRIMARY), Input::Source(ASSIST)],
@@ -1322,6 +1328,7 @@ fn whoever_flies_the_stick_owns_its_trigger() {
         layout: flight_stick(),
     };
     let mut graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![stick(), stick()],
         nodes: vec![NodeSpec::Mux {
             inputs: vec![Input::Source(PRIMARY), Input::Source(ASSIST)],
@@ -1415,6 +1422,7 @@ fn demux_rumble_can_be_off() {
     let mut config = DemuxConfig::new(DemuxMode::Multicast, 2);
     config.feedback = DemuxFeedback::None;
     let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![NodeSpec::Demux {
             input: Input::Source(SourceId(0)),
@@ -1456,6 +1464,7 @@ fn feedback_is_found_however_many_ways_a_pad_reaches_a_virtual_pad() {
     };
     // A chain of muxes, each taking the one before eight times over.
     let chain = GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: (0..20)
             .map(|at| {
@@ -1475,6 +1484,7 @@ fn feedback_is_found_however_many_ways_a_pad_reaches_a_virtual_pad() {
     // before, in either order.
     let layers = 32;
     let lattice = GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: (0..layers * 2)
             .map(|at| {
@@ -1864,6 +1874,7 @@ fn a_closed_virtual_pad_stops_rumbling() {
 
 fn build_mux(config: MuxConfig) -> Result<Graph, GraphError> {
     Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
             inputs: vec![Input::Source(PRIMARY), Input::Source(ASSIST)],
@@ -1923,6 +1934,7 @@ fn a_switch_must_be_a_button_on_one_of_the_inputs() {
     let mut config = DemuxConfig::new(DemuxMode::Unicast, 2);
     config.switch = Some(LEFT_X);
     let result = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![NodeSpec::Demux {
             input: Input::Source(SourceId(0)),
@@ -1977,6 +1989,7 @@ fn a_switch_is_refused_on_a_node_that_never_selects() {
         let mut config = DemuxConfig::new(mode, 2);
         config.switch = Some(SELECT);
         Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![source()],
             nodes: vec![NodeSpec::Demux {
                 input: Input::Source(SourceId(0)),
@@ -2024,6 +2037,7 @@ fn thresholds_must_be_numbers_in_order() {
     }
     let with_deadzone = |deadzone| {
         Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![SourceSpec {
                 deadzone,
                 layout: Layout::gamepad(),
@@ -2046,6 +2060,7 @@ fn thresholds_must_be_numbers_in_order() {
 fn a_graph_has_limits_on_its_size() {
     let layout = Layout::gamepad();
     let nine = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: (0..9).map(|_| source()).collect(),
         nodes: vec![NodeSpec::Mux {
             inputs: (0..9).map(|pad| Input::Source(SourceId(pad))).collect(),
@@ -2059,6 +2074,7 @@ fn a_graph_has_limits_on_its_size() {
         "a mux takes at most eight inputs"
     );
     let many = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: (0..33).map(|_| source()).collect(),
         nodes: vec![],
         sinks: vec![Input::Source(SourceId(0))],
@@ -2071,6 +2087,7 @@ fn a_graph_has_limits_on_its_size() {
     // At most 64 nodes and 32 virtual pads, and exactly that many build.
     let chain = |nodes: usize, sinks: usize| {
         Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![source()],
             nodes: (0..nodes)
                 .map(|at| NodeSpec::Mux {
@@ -2090,6 +2107,7 @@ fn a_graph_has_limits_on_its_size() {
     assert_eq!(chain(MAX_NODES + 1, 1).err(), Some(GraphError::BadArity));
     assert_eq!(chain(1, MAX_SINKS + 1).err(), Some(GraphError::BadArity));
     let none = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![NodeSpec::Demux {
             input: Input::Source(SourceId(0)),
@@ -2191,6 +2209,7 @@ fn a_deadzone_applies_to_a_group_that_also_has_buttons() {
         layout: flight_stick(),
     };
     let mut graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![stick],
         nodes: vec![],
         sinks: vec![Input::Source(SourceId(0))],
@@ -2260,6 +2279,7 @@ fn a_client_selects_an_input_by_name_so_a_repeat_is_harmless() {
 fn a_mux_takes_more_than_two_pads() {
     let layout = Layout::gamepad();
     let mut graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(), source(), source()],
         nodes: vec![NodeSpec::Mux {
             inputs: vec![
@@ -2283,6 +2303,263 @@ fn a_mux_takes_more_than_two_pads() {
     );
     step(&mut graph, SourceId(2), pad());
     assert_eq!(graph.sink(SinkId(0)).get(LEFT_X), 0.6);
+}
+
+// --- a named switch ---------------------------------------------------------
+
+/// Two players, each on a virtual pad of their own, as two toggles that
+/// follow one switch: the first has player one's pad first, the second
+/// player two's.
+fn swap_spec() -> GraphSpec {
+    let mut toggle = MuxConfig::new(Mode::Toggle, &Layout::gamepad());
+    toggle.switch = None;
+    let (one, two) = (Input::Source(SourceId(0)), Input::Source(SourceId(1)));
+    GraphSpec {
+        sources: vec![source(), source()],
+        nodes: vec![
+            NodeSpec::Mux {
+                inputs: vec![one, two],
+                config: toggle.clone(),
+            },
+            NodeSpec::Mux {
+                inputs: vec![two, one],
+                config: toggle,
+            },
+        ],
+        switches: vec![NamedSwitch {
+            button: MODE,
+            followers: vec![NodeId(0), NodeId(1)],
+        }],
+        sinks: vec![Input::Node(NodeId(0), 0), Input::Node(NodeId(1), 0)],
+    }
+}
+
+fn swap() -> Graph {
+    Graph::build(swap_spec()).unwrap()
+}
+
+const ONE: SourceId = SourceId(0);
+const TWO: SourceId = SourceId(1);
+
+/// What the two virtual pads hold of a control.
+fn both(graph: &Graph, control: Control) -> (f32, f32) {
+    (
+        graph.sink(SinkId(0)).get(control),
+        graph.sink(SinkId(1)).get(control),
+    )
+}
+
+#[test]
+fn one_press_hands_over_every_node_that_follows_a_named_switch() {
+    let mut graph = swap();
+    step(&mut graph, ONE, pad().with(SOUTH, 1.0));
+    step(&mut graph, TWO, pad().with(EAST, 1.0));
+    assert_eq!(both(&graph, SOUTH), (1.0, 0.0), "each on their own");
+    assert_eq!(both(&graph, EAST), (0.0, 1.0));
+
+    // Player two's press, in the step that brings it: both at once.
+    step(&mut graph, TWO, pad().with(EAST, 1.0).with(MODE, 1.0));
+    assert_eq!(both(&graph, SOUTH), (0.0, 1.0), "they have swapped");
+    assert_eq!(both(&graph, EAST), (1.0, 0.0));
+    assert_eq!(graph.selected(NodeId(0)), Some(1));
+    assert_eq!(graph.selected(NodeId(1)), Some(1));
+
+    // And player one's hands them back.
+    step(&mut graph, TWO, pad().with(EAST, 1.0));
+    step(&mut graph, ONE, pad().with(SOUTH, 1.0).with(MODE, 1.0));
+    assert_eq!(both(&graph, SOUTH), (1.0, 0.0));
+    assert_eq!(graph.selected(NodeId(0)), Some(0));
+    assert_eq!(graph.selected(NodeId(1)), Some(0));
+}
+
+#[test]
+fn a_named_switch_s_button_reaches_no_virtual_pad() {
+    let mut graph = swap();
+    let mut seen = Vec::new();
+    for (source, selected) in [(ONE, 1), (TWO, 0), (ONE, 1)] {
+        graph.update(source, pad().with(MODE, 1.0), &mut |change| {
+            seen.push(change.control);
+        });
+        assert_eq!(graph.selected(NodeId(0)), Some(selected));
+        assert_eq!(both(&graph, MODE), (0.0, 0.0));
+        graph.update(source, pad(), &mut |change| seen.push(change.control));
+    }
+    assert!(!seen.contains(&MODE), "no game was sent the button");
+}
+
+#[test]
+fn a_named_switch_s_button_is_taken_from_a_pad_wherever_it_is_read() {
+    // Player two's pad is also a virtual pad of its own, past any node.
+    let mut spec = swap_spec();
+    spec.sinks.push(Input::Source(TWO));
+    let mut graph = Graph::build(spec).unwrap();
+    step(&mut graph, TWO, pad().with(MODE, 1.0).with(EAST, 1.0));
+    assert_eq!(graph.sink(SinkId(2)).get(EAST), 1.0);
+    assert_eq!(
+        graph.sink(SinkId(2)).get(MODE),
+        0.0,
+        "the button isn't the pad's anywhere in the graph"
+    );
+}
+
+#[test]
+fn presses_of_a_named_switch_that_overlap_are_one() {
+    let mut graph = swap();
+    step(&mut graph, ONE, pad().with(MODE, 1.0));
+    assert_eq!(graph.selected(NodeId(0)), Some(1));
+    // Player two presses while player one still holds: no second swap,
+    // and none as either lets go.
+    step(&mut graph, TWO, pad().with(MODE, 1.0));
+    assert_eq!(graph.selected(NodeId(0)), Some(1));
+    step(&mut graph, ONE, pad());
+    assert_eq!(graph.selected(NodeId(0)), Some(1));
+    step(&mut graph, TWO, pad());
+    assert_eq!(graph.selected(NodeId(0)), Some(1));
+    // Up on both: the next press counts.
+    step(&mut graph, TWO, pad().with(MODE, 1.0));
+    assert_eq!(graph.selected(NodeId(0)), Some(0));
+}
+
+#[test]
+fn a_node_that_follows_a_named_switch_rests_while_its_selected_pad_is_gone() {
+    let mut graph = swap();
+    step(&mut graph, ONE, pad().with(SOUTH, 1.0));
+    step(&mut graph, TWO, pad().with(EAST, 1.0));
+
+    // Player two's battery dies. Their virtual pad rests; it is not lent
+    // to player one, and nothing is selected anew.
+    graph.set_present(TWO, false, &mut |_| {});
+    assert_eq!(both(&graph, SOUTH), (1.0, 0.0));
+    assert_eq!(both(&graph, EAST), (0.0, 0.0), "the second rests");
+    assert_eq!(graph.selected(NodeId(0)), Some(0));
+    assert_eq!(graph.selected(NodeId(1)), Some(0));
+    // A game's rumble on it is still that pad's, for when it is back.
+    assert_eq!(graph.feedback_targets(SinkId(1)), SourceSet::from(TWO));
+
+    // A press now swaps all the same: player one is on the second, and
+    // the first rests, being the pad's that is gone.
+    step(&mut graph, ONE, pad().with(SOUTH, 1.0).with(MODE, 1.0));
+    assert_eq!(both(&graph, SOUTH), (0.0, 1.0));
+    step(&mut graph, ONE, pad().with(SOUTH, 1.0));
+
+    // The pad is back where the switch has it: on the first.
+    graph.set_present(TWO, true, &mut |_| {});
+    step(&mut graph, TWO, pad().with(EAST, 1.0));
+    assert_eq!(both(&graph, EAST), (1.0, 0.0));
+    assert_eq!(both(&graph, SOUTH), (0.0, 1.0));
+    assert_eq!(graph.selected(NodeId(0)), Some(1));
+    assert_eq!(graph.selected(NodeId(1)), Some(1));
+}
+
+#[test]
+fn a_client_selecting_on_one_node_selects_for_all_that_follow_its_switch() {
+    let mut graph = swap();
+    step(&mut graph, ONE, pad().with(SOUTH, 1.0));
+    graph.select(NodeId(1), 1, &mut |_| {});
+    graph.select(NodeId(1), 1, &mut |_| {});
+    assert_eq!(
+        graph.selected(NodeId(0)),
+        Some(1),
+        "selecting twice is once"
+    );
+    assert_eq!(both(&graph, SOUTH), (0.0, 1.0));
+    graph.select(NodeId(0), 2, &mut |_| {});
+    assert_eq!(
+        graph.selected(NodeId(0)),
+        Some(1),
+        "out of range is ignored"
+    );
+    graph.switch(NodeId(0), &mut |_| {});
+    assert_eq!(graph.selected(NodeId(1)), Some(0), "and a raise moves both");
+}
+
+#[test]
+fn a_named_switch_no_step_could_follow_is_refused() {
+    let refused = |change: &dyn Fn(&mut GraphSpec)| {
+        let mut spec = swap_spec();
+        change(&mut spec);
+        Graph::build(spec).err()
+    };
+    let config = |spec: &mut GraphSpec, node: usize, change: &dyn Fn(&mut MuxConfig)| {
+        if let NodeSpec::Mux { config, .. } = &mut spec.nodes[node] {
+            change(config);
+        }
+    };
+    assert_eq!(refused(&|_| {}), None, "the swap itself is taken");
+    let bad = Some(GraphError::BadSwitch);
+    // A button that isn't one, or is past a pad's buttons.
+    assert_eq!(refused(&|spec| spec.switches[0].button = LEFT_X), bad);
+    assert_eq!(
+        refused(&|spec| spec.switches[0].button = Control::Button(200)),
+        bad
+    );
+    // Nothing follows it, or what does isn't there, or follows two.
+    assert_eq!(refused(&|spec| spec.switches[0].followers.clear()), bad);
+    assert_eq!(
+        refused(&|spec| spec.switches[0].followers.push(NodeId(9))),
+        bad
+    );
+    assert_eq!(
+        refused(&|spec| spec.switches[0].followers.push(NodeId(0))),
+        bad
+    );
+    // A follower with a switch of its own, or a gyro button that is the
+    // switch's, or a rule that leaves something to the other pad.
+    assert_eq!(
+        refused(&|spec| config(spec, 0, &|config| {
+            config.switch = Some(Switch {
+                input: Some(1),
+                button: SELECT,
+            });
+        })),
+        bad
+    );
+    assert_eq!(
+        refused(&|spec| config(spec, 0, &|config| config.touchpad = Rule::Owned)),
+        bad
+    );
+    assert_eq!(
+        refused(&|spec| config(spec, 1, &|config| {
+            config.ungrouped_buttons = Rule::Largest;
+        })),
+        bad
+    );
+    // Followers with different numbers of inputs.
+    assert_eq!(
+        refused(&|spec| {
+            spec.sources.push(source());
+            if let NodeSpec::Mux { inputs, .. } = &mut spec.nodes[1] {
+                inputs.push(Input::Source(SourceId(2)));
+            }
+        }),
+        bad
+    );
+    // A demux, which is no mux.
+    assert_eq!(
+        refused(&|spec| {
+            spec.nodes[1] = NodeSpec::Demux {
+                input: Input::Source(TWO),
+                config: DemuxConfig::new(DemuxMode::Unicast, 2),
+            };
+        }),
+        bad
+    );
+    // Followers that read no pad directly give the switch nothing to
+    // read its button from.
+    assert_eq!(
+        refused(&|spec| {
+            spec.nodes.push(NodeSpec::Demux {
+                input: Input::Source(ONE),
+                config: DemuxConfig::new(DemuxMode::Multicast, 2),
+            });
+            for node in &mut spec.nodes[..2] {
+                if let NodeSpec::Mux { inputs, .. } = node {
+                    *inputs = vec![Input::Node(NodeId(2), 0), Input::Node(NodeId(2), 1)];
+                }
+            }
+        }),
+        bad
+    );
 }
 
 // --- naming things ----------------------------------------------------------

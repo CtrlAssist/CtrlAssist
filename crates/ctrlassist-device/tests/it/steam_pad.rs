@@ -96,6 +96,7 @@ fn source() -> SourceSpec {
 /// One pad straight to the virtual pads.
 fn straight(sinks: usize) -> Graph {
     Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: Vec::new(),
         sinks: vec![Input::Source(PRIMARY); sinks],
@@ -854,6 +855,7 @@ fn a_paddle_held_by_the_assist_hands_the_motion_over() {
         button: gamepad::PADDLE_1,
     });
     let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
             inputs: vec![Input::Source(PRIMARY), Input::Source(ASSIST)],

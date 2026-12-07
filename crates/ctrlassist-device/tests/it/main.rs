@@ -36,11 +36,11 @@ pub(crate) fn can_make_pads(test: &str) -> bool {
     }
     assert!(
         !fake_pads_required(),
-        "{test}: /dev/uinput isn't writable, and fake pads are required here"
+        "{test}: /dev/uinput isn't writable or udev isn't running, and fake pads are required here"
     );
     let _ = writeln!(
         std::io::stderr(),
-        "SKIPPED {test}: /dev/uinput isn't writable here"
+        "SKIPPED {test}: /dev/uinput isn't writable here, or udev isn't running"
     );
     false
 }

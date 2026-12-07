@@ -74,6 +74,24 @@ pub(crate) async fn in_phase(client: &DaemonClient, name: &str, phase: Phase) ->
     client.setup(name).unwrap().unwrap()
 }
 
+/// Waits until this client's mirror has the setup `name` as `wanted`
+/// says, and gives it. An rpc's answer and the state the daemon
+/// publishes travel apart, so a read of the mirror just after an answer
+/// may still be of what the setup was.
+async fn setup_once(client: &DaemonClient, name: &str, wanted: impl Fn(&Setup) -> bool) -> Setup {
+    eventually(
+        &format!("{name} never was as the daemon answered it was"),
+        async || {
+            client
+                .setup(name)
+                .unwrap()
+                .is_some_and(|setup| wanted(&setup))
+        },
+    )
+    .await;
+    client.setup(name).unwrap().unwrap()
+}
+
 /// Reads a virtual pad as a game would: once udev has announced it, by
 /// when its node can be opened.
 pub(crate) async fn game(setup: &Setup) -> Pad {
@@ -940,11 +958,9 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     client.delete_profile("couch").await.unwrap();
     let gone = client.update_setup("couch", true).await.unwrap_err();
     assert_eq!(gone.rpc_code(), Some(ErrorCode::UnknownProfile));
-    assert!(
-        client.setup("couch").unwrap().unwrap().stale,
-        "its profile is gone"
-    );
-    assert_eq!(client.setup("couch").unwrap().unwrap().sinks[0].node, node);
+    // Its profile is gone, which it says once the daemon has published it.
+    let stale = setup_once(&client, "couch", |setup| setup.stale).await;
+    assert_eq!(stale.sinks[0].node, node);
     daemon.stop().await;
 }
 
@@ -991,7 +1007,11 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
             .disruptive
     );
     assert!(!client.update_setup("couch", true).await.unwrap().disruptive);
-    let after = client.setup("couch").unwrap().unwrap();
+    let (third_id, primary_id) = (id(0x8903, "Change Third"), id(0x8901, "Change Primary"));
+    let after = setup_once(&client, "couch", |setup| {
+        setup.sources[0].pad.as_deref() == Some(third_id.as_str())
+    })
+    .await;
     assert_eq!(after.phase, Phase::Running);
     assert_eq!(after.sinks[0].node, before.sinks[0].node);
     let pads: Vec<Option<&str>> = after
@@ -999,7 +1019,6 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
         .iter()
         .map(|source| source.pad.as_deref())
         .collect();
-    let (third_id, primary_id) = (id(0x8903, "Change Third"), id(0x8901, "Change Primary"));
     assert_eq!(pads, [Some(third_id.as_str()), Some(primary_id.as_str())]);
     // The update is answered once the old assist is let go, and the
     // assist says it is hidden until the service has shown it again.
@@ -1035,25 +1054,11 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
         .unwrap();
     assert!(!client.update_setup("couch", true).await.unwrap().disruptive);
     assert_eq!(asked(&hider).len(), before);
-    // Once the client has heard: the update is answered on one path and
-    // the setup as it now is published on another, which a busy machine
-    // can deliver after the answer.
-    let primary_is_third = |setup: &Setup| {
-        setup
-            .sources
-            .iter()
-            .find(|source| source.name == "primary")
-            .and_then(|source| source.pad.as_deref())
-            == Some(third_id.as_str())
-    };
-    eventually("the setup never showed its parts swapped", async || {
-        client
-            .setup("couch")
-            .unwrap()
-            .is_some_and(|setup| primary_is_third(&setup))
+    let swapped = setup_once(&client, "couch", |setup| {
+        let primary = setup.sources.iter().find(|source| source.name == "primary");
+        primary.is_some_and(|source| source.pad.as_deref() == Some(third_id.as_str()))
     })
     .await;
-    let swapped = client.setup("couch").unwrap().unwrap();
     assert!(swapped.sources.iter().all(|source| source.present));
 
     // A pad another setup has can't be taken, and the setup stays as it is.
@@ -1201,12 +1206,8 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
     // The stand-in service hands over a raw node only if this user can
     // open it, which a machine's own rules decide.
     let raw = ctrlassist_test::raw_node_of(real.event_node());
-    if !raw.is_some_and(|raw| ctrlassist_test::can_open(&raw, true)) {
-        use std::io::Write as _;
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    let raw = raw.expect("a DualSense its driver has bound has a raw node");
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
     }
     let id = "address:02:ca:7e:00:51:01";
@@ -1330,11 +1331,8 @@ async fn a_game_s_lights_reach_a_dualsense_behind_a_virtual_one() {
     }
     let real = ctrlassist_test::FakeDualSense::new(0x02).unwrap();
     let raw = ctrlassist_test::raw_node_of(real.event_node());
-    if !raw.is_some_and(|raw| ctrlassist_test::can_open(&raw, true)) {
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    let raw = raw.expect("a DualSense its driver has bound has a raw node");
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
     }
     let (_dir, socket) = socket();
@@ -1416,13 +1414,10 @@ async fn a_dualsense_is_left_at_rest_before_it_is_shown_again() {
     }
     let real = ctrlassist_test::FakeDualSense::new(0x03).unwrap();
     let raw = ctrlassist_test::raw_node_of(real.event_node());
-    let Some(raw) = raw.filter(|raw| ctrlassist_test::can_open(raw, true)) else {
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    let raw = raw.expect("a DualSense its driver has bound has a raw node");
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
-    };
+    }
     let (_dir, socket) = socket();
     let hider = ctrlassist_test::FakeHider::listen(&socket.with_file_name("hider.sock")).unwrap();
     // Whether anything in this process, where the daemon runs, still had

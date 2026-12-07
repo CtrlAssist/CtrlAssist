@@ -1,7 +1,7 @@
 <!-- ANCHOR: overview -->
 ![Banner](docs/artwork/banner.png)
 
-**CtrlAssist** brings "controller assist" to Linux gaming by allowing multiple physical controllers to operate as a single virtual input device. This enables collaborative play and customizable gamepad setups, making it easier for players of all ages and abilities to enjoy games together: a parent taking the hard jumps for a child, a friend steering while you handle the buttons, a player with limited mobility sharing a game's controls with a partner. While similar features exist on modern game consoles, CtrlAssist is an open source project that enhances accessibility for PC gaming, offering additional quality-of-life improvements through virtual input devices on Linux.
+**CtrlAssist** brings "controller assist" to Linux gaming by allowing multiple physical controllers to operate as a single virtual input device. This enables collaborative play and customizable gamepad setups, making it easier for players of all ages and abilities to enjoy games together: a parent taking tricky jumps for a child, a friend steering while you handle the buttons, a player with limited mobility sharing a game's controls with a partner. While similar features exist on game consoles, CtrlAssist is an open source project that enhances accessibility for PC gaming, offering additional quality-of-life improvements through virtual input devices on Linux.
 
 [![CI Pipeline](https://github.com/CtrlAssist/CtrlAssist/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAssist/CtrlAssist/actions/workflows/ci.yml)
 [![Coverage](https://codecov.io/gh/CtrlAssist/CtrlAssist/branch/main/graph/badge.svg)](https://codecov.io/gh/CtrlAssist/CtrlAssist)
@@ -45,7 +45,24 @@
   - One thread carries all input, real-time where the system allows
   - Tens of microseconds from a real controller to the virtual one
 
-## 🎛️ Modes
+## 📸 Screenshots
+
+GUI and system tray follow your desktop's theme and accent color.
+
+| **Pads** — every controller and usage | **Pads** — in the light theme |
+|:---:|:---:|
+| ![Pads page showing a DualSense that the running couch profile has hidden](docs/screenshots/pads_pane.png) | ![Pads page in the light theme, on the assist's controller](docs/screenshots/pads_pane_light.png) |
+| **Profiles** — who plays which part | **Virtual controller** — what games see |
+| ![Profiles page on a running profile, with its Stop button and its two controllers](docs/screenshots/profiles_pane.png) | ![Pads page on the virtual DualSense a running profile makes](docs/screenshots/pads_pane_virtual.png) |
+| **Settings** — notifications and couch mode | **About** — component status and versions |
+| ![Settings page with a switch for each kind of notification](docs/screenshots/settings_pane.png) | ![About page listing the daemon, the hiding service, the tray, GUI and CLI](docs/screenshots/about_pane.png) |
+| **Tray menu** — start, stop and change a profile | **Tray tip** — what runs, at a glance |
+| ![Tray menu open on the running default profile, with its controllers, mode, rumble, gyro and visibility](docs/screenshots/system_tray_menu.png) | ![Tray icon with a green mark for a running profile, and its tip listing the default profile running and the couch profile ready](docs/screenshots/system_tray_hover.png) |
+
+
+## 🎛️ Presets
+
+Preset modes to simply and quickly create common assist profiles.
 
 <!-- ANCHOR: modes -->
 ### 🔀 mux
@@ -94,19 +111,7 @@ Split one controller into multiple virtual gamepads.
     - E.g. For more advanced input multiplexing pipelines
 <!-- ANCHOR_END: modes -->
 
-## 📸 Screenshots
-
-GUI and system tray follow your desktop's theme and accent color.
-
-| **Pads** — every controller and usage | **Pads** — in the light theme |
-|:---:|:---:|
-| ![Pads page showing a DualSense that the running couch profile has hidden](docs/screenshots/pads_pane.png) | ![Pads page in the light theme, on the assist's controller](docs/screenshots/pads_pane_light.png) |
-| **Profiles** — who plays which part | **Virtual controller** — what games see |
-| ![Profiles page on a running profile, with its Stop button and its two controllers](docs/screenshots/profiles_pane.png) | ![Pads page on the virtual DualSense a running profile makes](docs/screenshots/pads_pane_virtual.png) |
-| **Settings** — notifications and couch mode | **About** — component status and versions |
-| ![Settings page with a switch for each kind of notification](docs/screenshots/settings_pane.png) | ![About page listing the daemon, the hiding service, the tray, GUI and CLI](docs/screenshots/about_pane.png) |
-| **Tray menu** — start, stop and change a profile | **Tray tip** — what runs, at a glance |
-| ![Tray menu open on the running default profile, with its controllers, mode, rumble, gyro and visibility](docs/screenshots/system_tray_menu.png) | ![Tray icon with a green mark for a running profile, and its tip listing the default profile running and the couch profile ready](docs/screenshots/system_tray_hover.png) |
+The modes combine: one controller in each hand, two players who swap places, one helper for two players. The [user guide](https://ctrlassist.readthedocs.io/) has each as a ready profile under Recipes.
 
 ## 🏛️ Architecture
 

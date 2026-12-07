@@ -6,8 +6,8 @@ use std::os::fd::OwnedFd;
 use std::sync::mpsc::Receiver;
 
 use ctrlassist_core::{
-    Effect, Graph, GraphSpec, Input, Layout, Mode, MuxConfig, NodeId, NodeSpec, PadState, SourceId,
-    SourceSpec, gamepad,
+    Effect, Graph, GraphSpec, Input, Layout, Mode, MuxConfig, NamedSwitch, NodeId, NodeSpec,
+    PadState, SourceId, SourceSpec, gamepad,
 };
 use ctrlassist_device::{
     Command, Identity, InputThread, NewGraph, Pad, Place, Report, Request, Setup, SetupId,
@@ -39,6 +39,7 @@ fn source() -> SourceSpec {
 /// Two pads into one virtual pad, the assist outranking the primary.
 pub(crate) fn mux(mode: Mode) -> Graph {
     Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
             inputs: vec![Input::Source(PRIMARY), Input::Source(ASSIST)],
@@ -235,6 +236,7 @@ fn same() -> Vec<Place> {
 /// A toggle over the two pads in the order given.
 fn toggle(inputs: [SourceId; 2]) -> Graph {
     Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
             inputs: inputs.into_iter().map(Input::Source).collect(),
@@ -421,6 +423,7 @@ fn a_graph_of_other_pads_or_for_no_setup_is_handed_back() {
     }
     let rig = rig(Mode::Priority);
     let one_pad = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![],
         sinks: vec![Input::Source(PRIMARY)],
@@ -506,12 +509,10 @@ fn stopping_a_setup_hands_it_back_and_takes_its_virtual_pad_away() {
     };
     assert_eq!(setup.pads().len(), 2);
     let node = setup.sinks()[0].event_node().to_path_buf();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let phys = ctrlassist_test::phys_of(&node).expect("the virtual pad is connected");
     // The virtual pad lives exactly as long as the setup does. Its node's
     // path may be another pad's by now, so it is known by its own mark.
     drop(setup);
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     assert!(!ctrlassist_test::phys_connected(&phys));
 
     // A stop for a setup that isn't running is nothing.
@@ -560,7 +561,6 @@ fn a_game_s_rumble_reaches_the_pad_and_ends_when_the_game_said() {
     // A virtual pad stands in for a real pad with motors, read and
     // rumbled through its event node as a real one is.
     let mut motors = VirtualPad::create(Identity::Generic).unwrap();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     // Opening the pad uploads the one effect it keeps, which the stand-in
     // answers as a pad's driver would.
     let node = motors.event_node().to_path_buf();
@@ -585,6 +585,7 @@ fn a_game_s_rumble_reaches_the_pad_and_ends_when_the_game_said() {
     let (sink, _reader) = sink();
     let game_node = sink.event_node().to_path_buf();
     let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: Vec::new(),
         sinks: vec![Input::Source(PRIMARY)],
@@ -784,6 +785,7 @@ fn a_tapped_thread_says_what_passes_through_a_setup_s_feedback() {
     let (sink, _game) = sink();
     let node = sink.event_node().to_path_buf();
     let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![],
         sinks: vec![Input::Source(PRIMARY)],
@@ -852,6 +854,7 @@ fn a_buzz_outranks_a_game_s_rumble_and_then_gives_the_pad_back_to_it() {
     let (sink, _reader) = sink();
     let game_node = sink.event_node().to_path_buf();
     let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: Vec::new(),
         sinks: vec![Input::Source(PRIMARY)],
@@ -953,6 +956,7 @@ fn a_pad_whose_maker_stops_answering_holds_nothing_but_its_own_rumble() {
     motors.stop_answering();
     let one = || {
         Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![source()],
             nodes: Vec::new(),
             sinks: vec![Input::Source(PRIMARY)],
@@ -1026,17 +1030,12 @@ fn a_virtual_dualsense_in_a_setup_reports_all_the_time() {
     let primary = FakePad::new("Thread Beat Primary", 0x1209, 0x5eed).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
     let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b01)).unwrap();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
-    if !ctrlassist_test::can_open(&raw, false) {
-        use std::io::Write as _;
-        let _ = writeln!(
-            std::io::stderr(),
-            "SKIPPED {TEST}: a DualSense's raw node isn't this user's to open here"
-        );
+    if !ctrlassist_test::can_open_raw(TEST, &raw, false) {
         return;
     }
     let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![],
         sinks: vec![Input::Source(PRIMARY)],
@@ -1089,18 +1088,15 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
     if !ctrlassist_test::can_make_hid_pads(TEST) {
         return;
     }
-    let skip = |why: &str| {
-        use std::io::Write as _;
-        let _ = writeln!(std::io::stderr(), "SKIPPED {TEST}: {why}");
-    };
     let real = ctrlassist_test::FakeDualSense::new(0x32).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
     let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b02)).unwrap();
-    let _ = std::process::Command::new("udevadm").arg("settle").status();
     let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
-    if !ctrlassist_test::can_open(&real_raw, true) || !ctrlassist_test::can_open(&sink_raw, true) {
-        return skip("a DualSense's raw node isn't this user's to open here");
+    if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
+        || !ctrlassist_test::can_open_raw(TEST, &sink_raw, true)
+    {
+        return;
     }
     let mut pad = writable(real.event_node());
     let raw: OwnedFd = std::fs::OpenOptions::new()
@@ -1111,6 +1107,7 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
         .into();
     pad.set_raw(raw).unwrap();
     let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![],
         sinks: vec![Input::Source(PRIMARY)],
@@ -1231,4 +1228,108 @@ fn a_flood_of_taps_leaves_room_for_the_pads_and_the_setup_handed_back() {
     assert_eq!(gone, [PRIMARY, ASSIST]);
     // The queue holds 64 commands' worth beyond what may be handed back.
     assert!(taps > 64, "the taps filled what they may: {taps}");
+}
+
+/// Two toggles over the two pads, the second with them the other way
+/// round, that follow one named switch. The game's pad follows the first.
+fn swap() -> Graph {
+    let mut config = MuxConfig::new(Mode::Toggle, &Layout::gamepad());
+    config.switch = None;
+    let (primary, assist) = (Input::Source(PRIMARY), Input::Source(ASSIST));
+    Graph::build(GraphSpec {
+        sources: vec![source(), source()],
+        nodes: vec![
+            NodeSpec::Mux {
+                inputs: vec![primary, assist],
+                config: config.clone(),
+            },
+            NodeSpec::Mux {
+                inputs: vec![assist, primary],
+                config,
+            },
+        ],
+        switches: vec![NamedSwitch {
+            button: gamepad::MODE,
+            followers: vec![NodeId(0), NodeId(1)],
+        }],
+        sinks: vec![Input::Node(NodeId(0), 0)],
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_new_graph_carries_a_named_switch_s_selection_as_one_choice() {
+    if !can_make_pads("a_new_graph_carries_a_named_switch_s_selection_as_one_choice") {
+        return;
+    }
+    let rig = rig(Mode::Priority);
+    // What both nodes are next reported to select, the graph having
+    // been taken first: each is told, in the nodes' order.
+    let taken = |rig: &Rig| {
+        assert!(matches!(
+            rig.reports.recv().unwrap(),
+            Report::GraphTaken { setup: ID, .. }
+        ));
+    };
+    let both = |rig: &Rig| {
+        let mut selected = [usize::MAX; 2];
+        for _ in 0..2 {
+            match rig.reports.recv().unwrap() {
+                Report::Selected { setup, node, index } => {
+                    assert_eq!(setup, ID);
+                    selected[node.0] = index;
+                }
+                other => unreachable!("expected a selection, got {other:?}"),
+            }
+        }
+        selected
+    };
+    let send = |rig: &Rig, carry| {
+        let graph = Box::new(NewGraph::new(swap(), carry, same()));
+        rig.thread
+            .send(Command::NewGraph { setup: ID, graph })
+            .unwrap();
+    };
+    let as_it_was = || Some((NodeId(0), vec![Some(0), Some(1)]));
+    let as_the_second_was = || Some((NodeId(1), vec![Some(0), Some(1)]));
+
+    // In a priority mux's place, with nothing to carry: the first choice.
+    send(&rig, vec![None, None]);
+    taken(&rig);
+    assert_eq!(both(&rig), [0, 0]);
+
+    // Selecting on one node selects for both.
+    rig.thread
+        .send(Command::Select {
+            setup: ID,
+            node: NodeId(1),
+            index: 1,
+        })
+        .unwrap();
+    assert_eq!(both(&rig), [1, 1]);
+
+    // Carried as it was: both go on with the second choice.
+    send(&rig, vec![as_it_was(), as_the_second_was()]);
+    taken(&rig);
+    assert_eq!(both(&rig), [1, 1]);
+
+    // Carried apart, the second node's choices having changed places:
+    // one would go on with its second and the other its first, so both
+    // start again on the first.
+    let turned = Some((NodeId(1), vec![Some(1), Some(0)]));
+    send(&rig, vec![as_it_was(), turned]);
+    taken(&rig);
+    assert_eq!(both(&rig), [0, 0]);
+
+    // And a node with nothing to carry takes what the other has.
+    rig.thread
+        .send(Command::Switch {
+            setup: ID,
+            node: NodeId(0),
+        })
+        .unwrap();
+    assert_eq!(both(&rig), [1, 1]);
+    send(&rig, vec![None, as_the_second_was()]);
+    taken(&rig);
+    assert_eq!(both(&rig), [1, 1]);
 }

@@ -106,19 +106,16 @@ fn is_rebind(device: &udev::Device) -> bool {
             .is_some_and(|value| value == REBIND.1)
 }
 
-/// The place in sysfs of each event node under `device` now; `None` if
-/// udev can't be asked.
-fn event_nodes_under(device: &udev::Device) -> Option<Vec<PathBuf>> {
-    let listed = udev::Enumerator::new().and_then(|mut nodes| {
-        nodes.match_parent(device)?;
-        nodes.match_subsystem("input")?;
-        nodes.match_sysname("event*")?;
-        Ok(nodes
-            .scan_devices()?
-            .map(|node| node.syspath().to_path_buf())
-            .collect())
-    });
-    listed.ok()
+/// The place in sysfs of each event node under `device` now.
+pub(crate) fn event_nodes_under(device: &udev::Device) -> io::Result<Vec<PathBuf>> {
+    let mut nodes = udev::Enumerator::new()?;
+    nodes.match_parent(device)?;
+    nodes.match_subsystem("input")?;
+    nodes.match_sysname("event*")?;
+    Ok(nodes
+        .scan_devices()?
+        .map(|node| node.syspath().to_path_buf())
+        .collect())
 }
 
 fn attribute(device: &udev::Device, name: &str) -> Option<String> {
@@ -490,8 +487,12 @@ impl Monitor {
     ///
     /// # Errors
     ///
-    /// Fails if udev can't be listened to.
+    /// Fails if udev can't be listened to; with
+    /// [`NotAnnounced::UdevNotRunning`](crate::NotAnnounced) as the error's source
+    /// where its daemon isn't running, udev's library hearing nothing
+    /// there and saying nothing of it.
     pub fn new() -> io::Result<Self> {
+        crate::announce::udev_running()?;
         let socket = udev::MonitorBuilder::new()?
             .match_subsystem("input")?
             .match_subsystem("hid")?
@@ -518,7 +519,7 @@ impl Monitor {
 }
 
 /// Whether something is queued on `socket` now.
-fn readable(socket: &impl AsFd) -> bool {
+pub(crate) fn readable(socket: &impl AsFd) -> bool {
     let mut fds = [PollFd::new(socket, PollFlags::IN)];
     let now = Timespec {
         tv_sec: 0,
@@ -535,7 +536,7 @@ fn readable(socket: &impl AsFd) -> bool {
 /// as `None`, only once the socket has been read to its end, `readable`
 /// saying when: udev's library has nothing for an event it sets aside as
 /// well, an event from a sender it doesn't trust, with more queued.
-fn drain<T>(
+pub(crate) fn drain<T>(
     mut next: impl FnMut() -> Option<T>,
     errno: impl Fn() -> Option<i32>,
     readable: impl Fn() -> bool,
@@ -565,7 +566,7 @@ fn changed(device: &udev::Device, kind: udev::EventType, change: &mut impl FnMut
             change(Change::Unplugged(device.syspath().to_path_buf()));
         }
         udev::EventType::Change if is_rebind(device) => {
-            if let Some(present) = event_nodes_under(device) {
+            if let Ok(present) = event_nodes_under(device) {
                 change(Change::Rebinding {
                     anchor: device.syspath().to_path_buf(),
                     present,

@@ -884,5 +884,15 @@ pkgs.testers.runNixOSTest {
         # The Steam Controller held is given back to its driver.
         machine.wait_until_succeeds(f"ctrlassist-fixture pads | grep 'uniq=\"{serial}\"'")
         machine.succeed("systemctl stop steam")
+
+    with subtest("without udev's daemon the daemon runs all the same, and says why it sees no pad"):
+        # Its sockets with it, or systemd starts it again for whoever asks.
+        # Their going takes `/run/udev/control` with it, which udev's
+        # library goes by.
+        machine.succeed("systemctl stop 'systemd-udevd*.socket' systemd-udevd.service")
+        machine.fail("test -e /run/udev/control")
+        machine.succeed(as_alice("systemctl --user start ctrlassist-daemon.service"))
+        machine.wait_until_succeeds(as_alice("ctrlassist status"))
+        assert "no pad will be seen" in daemon_journal()
   '';
 }

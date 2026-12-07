@@ -33,6 +33,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.classify.outputs.code }}
+      packaging: ${{ steps.classify.outputs.packaging }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,13 +49,24 @@ jobs:
         run: |
           # Fail open: no diff, or an empty one, runs everything.
           if ! files=$(git diff --name-only "$BASE" HEAD) || [ -z "$files" ]; then
-            printf 'code=true\n' >> "$GITHUB_OUTPUT"
+            printf 'code=true\npackaging=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Docs-only paths. Crate READMEs are not: they're doctests.
           docs='^(docs/|\.claude/|README\.md$|LICENSE$|\.github/(CONTRIBUTING|SECURITY|pull_request_template)\.md$|\.github/ISSUE_TEMPLATE/)'
           code=false; grep -qvE "$docs" <<< "$files" && code=true
           printf 'code=%s\n' "$code" >> "$GITHUB_OUTPUT"
+          # What the packages are built from besides the crates' own code:
+          # the recipes, what is packaged, the locked dependencies, the
+          # workspace's and the packaged crate's metadata, the toolchain,
+          # and the workflows that build them for a release. Not what no
+          # package holds or is built by: Nix's own packaging and the VM
+          # checks beside it, another crate's manifest, whose dependencies
+          # are in the lock file when they change, and this workflow.
+          packaging='^(justfile$|packaging/|Cargo\.lock$|Cargo\.toml$|crates/ctrlassist-cli/Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(build-packages|release)\.yml$)'
+          kept=$(grep -vE '^packaging/nix/' <<< "$files" || true)
+          built=false; grep -qE "$packaging" <<< "$kept" && built=true
+          printf 'packaging=%s\n' "$built" >> "$GITHUB_OUTPUT"
 
   # File checks, spelling and the workflow linters on every run, drafts
   # and docs-only changes included.
@@ -69,13 +81,13 @@ jobs:
 
       # Pinned to the dev shell's versions, so local and CI agree.
       - name: Setup
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: |
             just
             shellcheck@0.11.0
-            typos@1.52.0
-            zizmor@1.32.0
+            typos@1.52.2
+            zizmor@1.33.1
 
       # actionlint isn't in install-action's manifest, and it's a Go program,
       # not a crate, so the cargo-binstall fallback can't install it. Fetch
@@ -95,7 +107,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: File checks
-        uses: j178/prek-action@44924fe9ef4a6f88253c4b6b1bf11c689d3ce53d # v3.1.0
+        uses: j178/prek-action@7b101f8338a08d2bd6fdb3625e4e7692428763a3 # v3.1.1
         env:
           # zizmor's online audits (such as a pinned SHA that doesn't match
           # its version comment) read the GitHub API.
@@ -138,17 +150,17 @@ jobs:
       # so local and CI agree; bump them together after a `nix flake update`.
       # cargo-about is for the licenses-html hook the Lint step runs.
       - name: Setup
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: |
             cargo-about@0.9.1
-            cargo-deny@0.20.2
+            cargo-deny@0.22.1
             cargo-llvm-cov
             cargo-nextest
-            cargo-shear@1.14.0
+            cargo-shear@1.14.1
             just
-            tombi@1.7.1
-            typos@1.52.0
+            tombi@1.11.3
+            typos@1.52.2
 
       - name: Cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -158,7 +170,7 @@ jobs:
       # The hooks the Test step doesn't repeat: it builds, lints and tests
       # under coverage itself. The workflow linters ran in the checks job.
       - name: Lint
-        uses: j178/prek-action@44924fe9ef4a6f88253c4b6b1bf11c689d3ce53d # v3.1.0
+        uses: j178/prek-action@7b101f8338a08d2bd6fdb3625e4e7692428763a3 # v3.1.1
         with:
           extra-args: >-
             --all-files
@@ -200,6 +212,14 @@ jobs:
         run: just test-ci
         env:
           CTRLASSIST_REQUIRE_FAKE_PADS: "1"
+
+      # What the kernel said of the fake pads as a test failed: its drivers
+      # say there what they refused and why, which a test's own failure
+      # can't. The modules' lines only, since the log is otherwise the
+      # runner's own.
+      - name: Kernel log
+        if: ${{ failure() }}
+        run: sudo dmesg --ctime | grep --extended-regexp --ignore-case 'playstation|uhid|hid-generic|hid_|input:|sony|steam' | tail --lines 400
 
       # Coverage trends and PR diff annotations on Codecov (free for OSS).
       # It authenticates with GitHub's OIDC token, so no secret is stored.
@@ -294,7 +314,7 @@ jobs:
         run: rustup show
 
       - name: Setup
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: |
             lychee@0.24.2
@@ -315,12 +335,65 @@ jobs:
       - name: Build and check links
         run: just docs-links
 
+  # The packages, built as the release builds them and not signed, when a
+  # change touches what they are built from: a tag is otherwise the first
+  # to find that they no longer build. Its steps are build-packages.yml's
+  # build job's, and the pins are kept in step with it; that workflow
+  # can't be called from here, since its signing jobs ask for a token this
+  # one doesn't grant.
+  packages:
+    needs: changes
+    if: needs.changes.outputs.packaging == 'true' && !github.event.pull_request.draft
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libudev-dev libsystemd-dev libfontconfig1-dev pkg-config uuid-runtime
+
+      - name: Toolchain
+        run: rustup show
+
+      - name: Setup
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: |
+            cargo-about@0.9.1
+            cargo-auditable@0.7.7
+            cargo-cyclonedx@0.5.10
+            cargo-nfpm@0.1.3
+            cargo-zigbuild@0.23.4
+            just
+            rust-audit-info@0.5.4
+
+      - name: Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+          use-cache: false
+
+      - name: Package
+        run: just package-all
+
+      - name: SBOMs
+        run: just sbom-check
+
   # The one check a branch ruleset needs to require: it passes only if
   # every job above passed or was skipped.
   ci-result:
     name: CI result
     if: ${{ always() }}
-    needs: [changes, checks, ci, msrv, docs]
+    needs: [changes, checks, ci, msrv, docs, packages]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

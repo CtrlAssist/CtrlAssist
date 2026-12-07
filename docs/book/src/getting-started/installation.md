@@ -4,7 +4,7 @@ Most Linux users can install a pre-built package below. Choose the instructions 
 
 ## Distro packages (.deb / .rpm / .pkg.tar.zst / Nix)
 
-Pre-built packages are published on the [releases page](https://github.com/CtrlAssist/CtrlAssist/releases) for each tagged version, for x86_64 and arm64 (aarch64). The commands below pick the one that matches your machine. Each package is signed; to check one before you install it, see [Security & Supply Chain](../reference/security-supply-chain.md). The packages need glibc 2.34 or newer: Debian 12, Ubuntu 22.04, and any current Fedora or Arch.
+Pre-built packages are published on the [releases page](https://github.com/CtrlAssist/CtrlAssist/releases) for each tagged version, for x86_64 and arm64 (aarch64). The commands below pick the one that matches your machine. Each package is signed; to check one before you install it, see [Security & Supply Chain](../reference/security-supply-chain.md). The packages need glibc 2.39 or newer: Ubuntu 24.04, Debian 13, and any current Fedora or Arch.
 
 ```sh
 {{#include ../generated/release-version.txt}}

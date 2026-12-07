@@ -29,7 +29,7 @@ Users' running daemons, trays and windows are left running, as TisVlay leaves it
 
 ## How the binaries are built
 
-`just package-build` builds with the `dist` profile through cargo-zigbuild, with zig as the linker and `x86_64-unknown-linux-gnu.2.34` as the target. The binaries then name the standard ELF interpreter, not a Nix store path, and use no glibc symbol newer than 2.34, so they run on Debian 12, Ubuntu 22.04, Fedora and Arch. They link libudev, and the hiding service libsystemd, by their plain sonames, which each package declares as a dependency, with systemd and udev themselves at 248 or newer. The window links fontconfig too, so the loader needs it before the window's first line runs, and loads OpenGL, EGL, the Wayland client libraries and libxkbcommon at run time, which no linker lists; each package declares all of them, and the Nix package puts them on the window's rpath.
+`just package-build` builds with the `dist` profile through cargo-zigbuild, with zig as the linker and `x86_64-unknown-linux-gnu.2.39` as the target. The binaries then name the standard ELF interpreter, not a Nix store path, and use no glibc symbol newer than 2.39, so they run on Ubuntu 24.04, Debian 13, Fedora and Arch. The baseline is no older because the linker also checks what the build machine's libudev and libsystemd need for themselves, which on the release's runners is glibc 2.39. They link libudev, and the hiding service libsystemd, by their plain sonames, which each package declares as a dependency, with systemd and udev themselves at 248 or newer. The window links fontconfig too, so the loader needs it before the window's first line runs, and loads OpenGL, EGL, the Wayland client libraries and libxkbcommon at run time, which no linker lists; each package declares all of them, and the Nix package puts them on the window's rpath.
 
 ## Real-time scheduling
 
@@ -49,7 +49,7 @@ The drop-in is the narrowest that works, user services only, priority 10 only, w
 
 ## Trying a package
 
-`just package-test` installs each package with its distribution's own package manager in a clean container (Debian 12, Ubuntu 22.04 as the oldest glibc covered, Fedora, Arch) and checks that the command runs there, reports no daemon, completes its own words, that the hiding service runs and refuses what isn't a pad, and that every shipped file is in place. It needs docker. The containers have no systemd, so the units are checked for being there, not for starting; the NixOS VM check `daemon` starts them.
+`just package-test` installs each package with its distribution's own package manager in a clean container (Debian 13, Ubuntu 24.04 as the oldest glibc covered, Fedora, Arch) and checks that the command runs there, reports no daemon, completes its own words, that the hiding service runs and refuses what isn't a pad, and that every shipped file is in place. It needs docker. The containers have no systemd, so the units are checked for being there, not for starting; the NixOS VM check `daemon` starts them.
 
 ## Licenses
 

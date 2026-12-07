@@ -3,11 +3,12 @@
 
 #![expect(clippy::unwrap_used, reason = "tests fail loudly")]
 
+mod recipes;
 mod wire;
 
 use ctrlassist_core::{
     DemuxConfig, DemuxMode, Graph, GraphSpec, Input, Kind, Layout, Mode, MuxConfig, MuxFeedback,
-    NodeId, NodeSpec, Rule, SourceId, SourceSpec, Switch, gamepad,
+    NamedSwitch, NodeId, NodeSpec, Rule, SourceId, SourceSpec, Switch, gamepad,
 };
 use ctrlassist_protocol::profile::{
     Hide, Identity, PadRef, Plan, Profile, ProfileError, button_names,
@@ -57,6 +58,7 @@ fn a_preset_is_two_pads_a_mux_and_a_virtual_pad() {
     );
 
     let expected = GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(0.1), source(0.1)],
         nodes: vec![NodeSpec::Mux {
             // The primary first, the assist after it and so above it.
@@ -106,6 +108,7 @@ fn the_full_form_is_the_graph_it_describes() {
     // Only the first of its inputs, `two`, feels this mux's feedback.
     tuned.feedback = MuxFeedback::Inputs(0b01);
     let expected = GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(0.15), source(0.1), source(0.1)],
         nodes: vec![
             NodeSpec::Mux {
@@ -1232,4 +1235,161 @@ mod form {
         let back: Vec<form::Field> = serde_json::from_str(&json).unwrap();
         assert_eq!(back, fields);
     }
+}
+
+/// Two pads, two toggles each with the other's pad second, and two
+/// virtual pads: the swap, with `switches` and each toggle's `rest`.
+fn swap(switches: &str, first: &str, second: &str) -> String {
+    format!(
+        "[source.one]\npad = \"model:0001:0001\"\n[source.two]\npad = \"model:0002:0002\"\n\
+         {switches}\
+         [node.first]\nmux = \"toggle\"\ninputs = [\"one\", \"two\"]\n{first}\
+         [node.second]\nmux = \"toggle\"\ninputs = [\"two\", \"one\"]\n{second}\
+         [sink.a]\ninput = \"first\"\n[sink.b]\ninput = \"second\"\n"
+    )
+}
+
+const FOLLOWS: &str = "switch = \"swap\"\n";
+
+#[test]
+fn a_named_switch_is_followed_by_the_nodes_that_name_it() {
+    let text = swap("[switch.swap]\n", FOLLOWS, FOLLOWS);
+    let both = plan(&text).unwrap();
+    assert_eq!(both.switches, ["swap"]);
+    assert_eq!(
+        both.graph.switches,
+        [NamedSwitch {
+            button: gamepad::MODE,
+            followers: vec![NodeId(0), NodeId(1)],
+        }],
+        "the Mode button, where the table names none"
+    );
+    for node in &both.graph.nodes {
+        let NodeSpec::Mux { config, .. } = node else {
+            panic!("a toggle is a mux");
+        };
+        assert_eq!(config.switch, None, "a follower has no switch of its own");
+    }
+
+    // Its button by name, and a switch only one of the toggles follows:
+    // the other keeps a toggle's own, on its second input.
+    let text = swap("[switch.swap]\nbutton = \"select\"\n", FOLLOWS, "");
+    let one = plan(&text).unwrap();
+    assert_eq!(
+        one.graph.switches,
+        [NamedSwitch {
+            button: gamepad::SELECT,
+            followers: vec![NodeId(0)],
+        }]
+    );
+    let NodeSpec::Mux { config, .. } = &one.graph.nodes[1] else {
+        panic!("a toggle is a mux");
+    };
+    assert_eq!(
+        config.switch,
+        Some(Switch {
+            input: Some(1),
+            button: gamepad::MODE,
+        })
+    );
+}
+
+#[test]
+fn a_named_switch_that_could_not_work_is_refused_with_where() {
+    let table = "[switch.swap]\n";
+    let cases: [(String, &str, &str); 10] = [
+        // Nothing follows it.
+        (swap(table, "", ""), "switch.swap", "no node follows"),
+        // A button's name, which a node's `switch` would mean.
+        (
+            swap("[switch.mode]\n", "switch = \"mode\"\n", ""),
+            "switch.mode",
+            "is a button's name",
+        ),
+        // A button that isn't one, and a key it doesn't have.
+        (
+            swap("[switch.swap]\nbutton = \"nope\"\n", FOLLOWS, FOLLOWS),
+            "switch.swap.button",
+            "no button named `nope`",
+        ),
+        (
+            swap("[switch.swap]\nbutton = false\n", FOLLOWS, FOLLOWS),
+            "",
+            "",
+        ),
+        // A name that is neither a button nor a switch: both are listed.
+        (
+            swap(table, FOLLOWS, "switch = \"swop\"\n"),
+            "node.second.switch",
+            "this profile's switches are swap",
+        ),
+        // A follower that isn't a toggle that hands over everything.
+        (
+            swap(
+                table,
+                FOLLOWS,
+                "switch = \"swap\"\nrules = { trigger = \"blended\" }\n",
+            ),
+            "node.second.switch",
+            "only a toggle that hands over everything",
+        ),
+        (
+            swap(table, FOLLOWS, FOLLOWS).replace(
+                "[node.second]\nmux = \"toggle\"",
+                "[node.second]\nmux = \"priority\"",
+            ),
+            "node.second.switch",
+            "only a toggle that hands over everything",
+        ),
+        // Followers with different numbers of inputs.
+        (
+            swap(table, FOLLOWS, FOLLOWS)
+                .replace("inputs = [\"two\", \"one\"]", "inputs = [\"two\"]"),
+            "node.second.inputs",
+            "as many inputs as `first` has, which is 2",
+        ),
+        // A demux.
+        (
+            format!(
+                "{}[node.share]\ndemux = \"unicast\"\ninput = \"one\"\noutputs = 2\nswitch = \"swap\"\n",
+                swap(table, FOLLOWS, FOLLOWS)
+            ),
+            "node.share.switch",
+            "only a toggle follows a named switch",
+        ),
+        // A node whose own button the switch takes from its pad.
+        (
+            format!(
+                "{}[node.share]\ndemux = \"unicast\"\ninput = \"one\"\noutputs = 2\n",
+                swap(table, FOLLOWS, FOLLOWS)
+            ),
+            "node.share",
+            "the switch `swap` takes this node's button from the pad `one`",
+        ),
+    ];
+    for (text, at, problem) in cases {
+        let (found_at, found) = refusal(&text);
+        if !at.is_empty() {
+            assert_eq!(found_at, at, "{found}");
+        }
+        assert!(found.contains(problem), "{found}");
+    }
+
+    // Followers with no pad among their inputs give it nothing to read.
+    let text = "[source.one]\npad = \"model:0001:0001\"\n\
+        [node.both]\ndemux = \"multicast\"\ninput = \"one\"\noutputs = 2\n\
+        [switch.swap]\n\
+        [node.first]\nmux = \"toggle\"\ninputs = [\"both.0\", \"both.1\"]\nswitch = \"swap\"\n\
+        [sink.a]\ninput = \"first\"\n";
+    let (at, problem) = refusal(text);
+    assert_eq!(at, "switch.swap");
+    assert!(
+        problem.contains("no pad to read its button from"),
+        "{problem}"
+    );
+
+    // A preset has no switches of its own.
+    let (at, problem) = refusal("mode = \"toggle\"\n[switch.swap]\n");
+    assert_eq!(at, "mode");
+    assert!(problem.contains("not both"), "{problem}");
 }

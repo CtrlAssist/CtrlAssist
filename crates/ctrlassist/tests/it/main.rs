@@ -10,5 +10,6 @@ mod client;
 mod fake;
 mod pads;
 mod profiles;
+mod recipes;
 mod setups;
 mod steam;

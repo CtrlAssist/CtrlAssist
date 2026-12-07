@@ -17,6 +17,7 @@ compile_error!(
 );
 
 mod anchor;
+mod announce;
 mod database;
 mod descriptor;
 mod dualsense;
@@ -33,6 +34,7 @@ mod steam;
 mod thread;
 
 pub use anchor::Anchor;
+pub use announce::{Announcements, Bound, NotAnnounced, build_announced, udev_runs};
 pub use database::Database;
 pub use dualsense::DualSenseData;
 pub use hotplug::{

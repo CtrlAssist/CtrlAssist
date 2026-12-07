@@ -480,9 +480,12 @@ docs-gen-check: docs-gen
 
 # --- Packaging -----------------------------------------------------------
 
-# The oldest glibc the packaged binaries run on. 2.34 covers Debian 12,
-# Ubuntu 22.04, Fedora 35 and everything rolling. TisVlay's baseline.
-glibc_baseline := "2.34"
+# The oldest glibc the packaged binaries run on. 2.39 covers Ubuntu 24.04,
+# Debian 13, Fedora 40 and everything rolling. It is what the libudev and
+# libsystemd of the runners that build the release need for themselves:
+# the linker checks theirs as well as ours, and refuses an older target.
+# TisVlay's is 2.34, which links neither.
+glibc_baseline := "2.39"
 
 # Architecture the packages are for: the host's by default. ARCH=aarch64
 # on an x86_64 host cross-builds, which needs that Rust target installed.
@@ -568,7 +571,7 @@ _package_checks := '''
 
 # Needs docker. Each package is installed by its distribution's own
 # package manager, which also resolves the libraries it declares, in a
-# container that has never seen the build. Ubuntu 22.04 is the oldest
+# container that has never seen the build. Ubuntu 24.04 is the oldest
 # glibc the baseline covers. The containers have no systemd, so the units
 # are checked for being there, not for starting: the NixOS VM check starts
 # them.
@@ -585,10 +588,10 @@ package-test: package-all
         docker run --rm -v "$PWD/$dist:/dist:ro" "$image" sh -c "$install && $checks"
     }
     checks={{ quote(_package_checks) }}
-    try debian:12 'apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_*.deb >/dev/null'
+    try debian:13 'apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_*.deb >/dev/null'
     # Ubuntu's image tells dpkg to leave out /usr/share/doc; a real
     # install doesn't, so that is lifted before installing.
-    try ubuntu:22.04 'rm -f /etc/dpkg/dpkg.cfg.d/excludes && apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_*.deb >/dev/null'
+    try ubuntu:24.04 'rm -f /etc/dpkg/dpkg.cfg.d/excludes && apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_*.deb >/dev/null'
     try fedora:latest 'dnf install -y -q /dist/ctrlassist-*.rpm >/dev/null'
     # Arch's image does the same through pacman's NoExtract, and comes
     # with no package database, which the window's libraries are

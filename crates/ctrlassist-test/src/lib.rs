@@ -50,10 +50,12 @@ fn marker() -> std::ffi::CString {
     std::ffi::CString::new(text).expect("the marker and two numbers hold no zero byte")
 }
 
-/// Whether this process may create pads through uinput.
+/// Whether this process may create pads through uinput: it can write
+/// to uinput, and udev's daemon is running, a made pad's node being
+/// handed out once udev has announced it.
 #[must_use]
 pub fn uinput_available() -> bool {
-    can_open(Path::new("/dev/uinput"), true)
+    can_open(Path::new("/dev/uinput"), true) && ctrlassist_device::udev_runs()
 }
 
 /// Whether a test that can't make a fake pad must fail instead of
@@ -79,11 +81,11 @@ pub fn can_make_pads(test: &str) -> bool {
     }
     assert!(
         !fake_pads_required(),
-        "{test}: /dev/uinput isn't writable, and fake pads are required here"
+        "{test}: /dev/uinput isn't writable or udev isn't running, and fake pads are required here"
     );
     let _ = writeln!(
         std::io::stderr(),
-        "SKIPPED {test}: /dev/uinput isn't writable here"
+        "SKIPPED {test}: /dev/uinput isn't writable here, or udev isn't running"
     );
     false
 }
@@ -129,11 +131,11 @@ pub fn can_make_hid_pads(test: &str) -> bool {
     }
     assert!(
         !fake_pads_required(),
-        "{test}: /dev/uhid isn't writable or the kernel's PlayStation driver isn't loaded, and fake pads are required here"
+        "{test}: /dev/uhid isn't writable, udev isn't running or the kernel's PlayStation driver isn't loaded, and fake pads are required here"
     );
     let _ = writeln!(
         std::io::stderr(),
-        "SKIPPED {test}: /dev/uhid isn't writable here, or the kernel's PlayStation driver isn't loaded"
+        "SKIPPED {test}: /dev/uhid isn't writable here, udev isn't running, or the kernel's PlayStation driver isn't loaded"
     );
     false
 }
@@ -196,8 +198,38 @@ fn hid_steam_binds() -> bool {
     })
 }
 
-/// Whether this process may create pads through uhid.
+/// Whether `test` can open the raw node `raw` of a pad it made, for
+/// writing as well if `write`. udev opens a pad's raw node to the seat's
+/// user only where a rule says so, which a machine may lack. Where it
+/// can't be opened, this says so on standard error and the test should
+/// return, unless fake pads are required here.
+///
+/// # Panics
+///
+/// Panics if fake pads are required and the node can't be opened: a
+/// machine meant to allow it stopped doing so, or the node was handed out
+/// before udev had finished with it.
+#[must_use]
+pub fn can_open_raw(test: &str, raw: &Path, write: bool) -> bool {
+    use std::io::Write as _;
+    if can_open(raw, write) {
+        return true;
+    }
+    assert!(
+        !fake_pads_required(),
+        "{test}: {} can't be opened, and fake pads are required here",
+        raw.display()
+    );
+    let _ = writeln!(
+        std::io::stderr(),
+        "SKIPPED {test}: a pad's raw node isn't this user's to open here"
+    );
+    false
+}
+
+/// Whether this process may create pads through uhid: it can write to
+/// uhid, and udev's daemon is running.
 #[must_use]
 pub fn uhid_available() -> bool {
-    can_open(Path::new("/dev/uhid"), true)
+    can_open(Path::new("/dev/uhid"), true) && ctrlassist_device::udev_runs()
 }

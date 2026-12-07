@@ -334,7 +334,7 @@ Main gained one listener to udev (`Announcements`) while this branch was open: a
 ### What was found
 
 - **The kernel's driver, v7.3 `drivers/hid/hid-steam.c`, `steam_probe`.** For a controller on a cable, which the virtual pad says it is (`28DE:1302`), `steam_register` runs inside probe, so its gamepad's and sensors' input devices are made before its HID device is bound. The client HID device is then made and added inside the same probe (`steam_create_client_hid`, `hid_add_device`), and its own probe starts it with a raw node alone, so the client HID device is bound, with its raw node made, before the controller's own is. The client HID device is a sibling, with the same `phys`: `client_hdev->dev.parent = hdev->dev.parent`. A controller behind a receiver or on Bluetooth registers its input devices from work the driver schedules when it connects, after binding; the virtual pad is never that.
-- **udev's announcements, on Linux 7.3.6.** `udevadm monitor --udev` while a test made a virtual Steam Controller, forty times: eighty bindings, forty of a HID device with a raw node under it and forty of one with input devices, none announced before a node under it and no node announced after its HID device's binding. Not yet seen in the virtual machine checks.
+- **udev's announcements, on Linux 7.3.6.** `udevadm monitor --udev` while a test made a virtual Steam Controller, forty times: eighty bindings, forty of a HID device with a raw node under it and forty of one with input devices, none announced before a node under it and no node announced after its HID device's binding. The `device` virtual machine check, on Linux 7.3.7, has since made one forty times over and opened each as it was made.
 
 ### Decisions
 
@@ -366,6 +366,10 @@ Three reviews read the baseline: of the design, of what building it would get wr
 2. The Steam emulator makes its virtual pad through the listener, and the tests' waits on a virtual Steam Controller's and a virtual DualSense's raw node go. Verified by the device crate's and the SDK's Steam tests.
 3. The `device` virtual machine check: a virtual Steam Controller made many times over, and one refused with why when udev's daemon is stopped. Verified by the `device` and `daemon` checks.
 4. The architecture, the testing guide and the concerns say what changed, with a new concern for the stop before any binding.
+
+### Built (2026-12-07)
+
+All four steps, as commits of this branch. The device crate's tests cover the listener keeping two bindings read together, with a fake Steam Controller, and the emulator's waiting by each order of bindings; forty makings in a row passed on Linux 7.3.6. The `device` and `daemon` virtual machine checks passed, with the two new subtests: forty makings opened by the seat user as each was made, and none made with udev's daemon stopped. What is left without end, a probe of the driver's own that fails, is [a concern](../concerns/steam-controller-making-waits-on-a-failed-probe.md).
 
 ## Deviations
 

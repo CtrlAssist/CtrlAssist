@@ -329,34 +329,43 @@ A second pad, if there is one, adds two in two slots of the Puck, two over Bluet
 
 ## Readiness, after main's (2026-12-07)
 
-Main gained a shared listener to udev (`Announcements`) while this branch was open: a uinput pad and a virtual DualSense are returned only once udev has finished with their nodes, a wait where udev's daemon isn't running fails with why, and announcements lost to an overrun are an error. The virtual Steam Controller still waits with a udev monitor of its own in `steam/emulator.rs`. It polls with no end where udev is stopped or its announcements are lost, and returns at whichever is last of the first binding it hears and its raw node's coming. This moves it onto the shared listener.
+Main gained one listener to udev (`Announcements`) while this branch was open: a virtual pad made through uinput and a virtual DualSense are returned only once udev has finished with their nodes, a wait where udev's daemon isn't running fails with why, and announcements lost to an overrun are an error. The virtual Steam Controller still waits with a udev monitor of its own in `steam/emulator.rs`. It polls with no end where udev is stopped or its announcements are lost, and returns at whichever is last of the first binding it hears and its raw node's coming. This moves it onto that listener.
 
 ### What was found
 
-- **The kernel's driver, v7.3 `drivers/hid/hid-steam.c`, `steam_probe`.** For a pad on a cable, which the virtual pad says it is (`28DE:1302`), `steam_register` runs inside probe, so its gamepad's and sensors' input devices are made before the pad's HID device is bound. The client device is then made and added inside the same probe (`steam_create_client_hid`, `hid_add_device`), and its own probe starts it with a raw node alone, so the client is bound, with its raw node made, before the pad is. The client is the pad's sibling, with the pad's `phys`: `client_hdev->dev.parent = hdev->dev.parent`. A pad behind a receiver or on Bluetooth registers its input devices from work the driver schedules when the pad connects, after binding; the virtual pad is never that.
-- **udev's announcements, on Linux 7.3.6.** `udevadm monitor --udev` while a test made a virtual pad, forty times: eighty bindings, forty of a device with a raw node under it and forty of one with input devices, none announced before a node under it and no node announced after its device's binding. Not yet seen in the virtual machine checks.
+- **The kernel's driver, v7.3 `drivers/hid/hid-steam.c`, `steam_probe`.** For a controller on a cable, which the virtual pad says it is (`28DE:1302`), `steam_register` runs inside probe, so its gamepad's and sensors' input devices are made before its HID device is bound. The client HID device is then made and added inside the same probe (`steam_create_client_hid`, `hid_add_device`), and its own probe starts it with a raw node alone, so the client HID device is bound, with its raw node made, before the controller's own is. The client HID device is a sibling, with the same `phys`: `client_hdev->dev.parent = hdev->dev.parent`. A controller behind a receiver or on Bluetooth registers its input devices from work the driver schedules when it connects, after binding; the virtual pad is never that.
+- **udev's announcements, on Linux 7.3.6.** `udevadm monitor --udev` while a test made a virtual Steam Controller, forty times: eighty bindings, forty of a HID device with a raw node under it and forty of one with input devices, none announced before a node under it and no node announced after its HID device's binding. Not yet seen in the virtual machine checks.
 
 ### Decisions
 
-- **`Bound` says the raw node under the device,** where there is one. It lists event nodes alone today, and the node a game opens on a Steam Controller is its client device's raw node.
-- **The emulator waits for both bindings through `Announcements::listen(&["hid"])`,** answering the driver between them as the DualSense's does. The binding with a raw node under it gives the pad's node; the other is the pad's own, after which its gamepad's event nodes are there too. A binding at its `phys` by any other driver is the error it is now.
-- **It returns once both are heard,** in whichever order: the two devices are siblings, so udev doesn't keep their announcements in the kernel's order.
-- **udev not running and announcements lost fail the pad's making,** with the listener's reasons, where they wait without end now.
-- **The tests' own waits on a virtual Steam Controller's nodes go,** as the two on uinput pads did. The waits on a fake pad's nodes are the test crate's and stay.
+- **`Bound` says the raw node under the HID device,** where there is one. It lists event nodes alone today, and the node a game opens on a Steam Controller is its client HID device's raw node.
+- **The emulator waits for both bindings through `Announcements::listen(&["hid"])`,** answering the driver between them as the virtual DualSense's does. The binding with a raw node under it gives the virtual pad's node; the other is the controller's own. A binding at its `phys` by any other driver is the error it is now.
+- **It returns once both are heard,** in whichever order: the two HID devices are siblings, so udev doesn't keep their announcements in the kernel's order.
+- **udev not running and announcements lost fail the virtual pad's making,** with the listener's reasons, where they wait without end now.
+- **The tests' own waits on a virtual Steam Controller's nodes go,** as the two on virtual pads made through uinput did. The waits on a fake pad's nodes are the test crate's and stay.
+
+### After the review (2026-12-07)
+
+Three reviews read the baseline: of the design, of what building it would get wrong, and of what it has to touch. What they changed, with the maintainer's answers.
+
+- **The listener keeps every binding it hears and gives one a call.** As it was, it kept the last binding of a read alone, so two that were waiting together lost the first, and the wait for it had no end: the very fault this is to mend. All three reviews found it.
+- **The listener remembers a loss.** A loss heard with a binding was forgotten once the binding was given, and a second binding that was among what was lost was then waited for without end. Once what was heard has been given, a listener that ever lost announcements fails.
+- **The two HID devices are told apart by the raw node,** not by what input devices are under one: the controller's own binding can be announced with none listed, a Steam Controller's gamepad not being taken for a pad until its client HID device's raw node is one udev has finished with. A binding with no raw node under it is the controller's own.
+- **A raw node udev hasn't finished with, under a HID device announced bound, is an error,** and not a node to hand out or to wait for: the listener hears `hid` alone and would never hear of it again.
+- **A binding whose driver has already let go is given, with no driver named,** so that whoever waits fails as the emulator does today, where the listener passed over it and waited on.
+- **Both bindings are waited for,** as decided: a first report written before the controller's own probe has returned could be dropped, and a report equal to the last isn't sent again. Nothing under the controller's own binding is required.
+- **A stop before any binding is passed over still, and is a concern** (the maintainer's choice, over failing on any stop as the virtual DualSense does). It can be the generic driver letting go before `hid-steam` takes the virtual pad. What is left without end is a probe of `hid-steam`'s own that fails: nothing binds after it.
+- **All of it is on this branch** (the maintainer's choice, over the listener's part going to main first).
+- **The waits that go take their skips' place with a look that doesn't wait:** two of them were also what skipped a test where no rule gives the user the raw node. The SDK's test of a virtual Steam Controller made by the daemon has such a wait too, which the baseline's steps didn't name. The two waits on a virtual DualSense's raw node go the same way (the maintainer's choice): main's listener covers them already.
+- **No forty makings in the tests; one subtest of repeated makings in the `device` virtual machine check** (the maintainer's choice), which is where the order hasn't been seen. The emulator's waiting is tested by what it does with each order of bindings.
+- **The subtest with udev's daemon stopped is the `device` check's,** beside its fake pad's: the daemon's own check runs with no pad known once udev is stopped, and a start would fail before any virtual pad is made.
 
 ### Steps
 
-1. `Bound` carries the raw node under a bound HID device, and the DualSense's use of it is unchanged. Verified by the device crate's tests of the listener.
-2. The Steam emulator makes its pad through the shared listener. Verified by the device crate's Steam tests, forty makings in a row among them, and by the `device` and `daemon` virtual machine checks.
-3. The waits on a virtual Steam Controller's nodes in the device crate's tests go. Verified by those tests.
-4. A virtual machine subtest: with udev's daemon stopped, a profile with the Steam Controller identity fails with why and doesn't wait. The concerns and the architecture say what changed.
-
-### For review
-
-- Whether `Bound` should carry one raw node or every node under the device with its kind.
-- Whether the emulator should need the pad's own binding at all, or return at the client's: a game reads the raw node alone, and the gamepad's event nodes go once anything opens it.
-- What a binding by `hid-steam` with neither a raw node nor an input device under it should be taken for.
-- Whether forty makings in a row belong in the test suite, or were evidence for this plan alone.
+1. The listener keeps bindings and losses, and `Bound` says the raw node under a bound HID device. Verified by the device crate's tests of the listener, a fake Steam Controller's two bindings read together among them.
+2. The Steam emulator makes its virtual pad through the listener, and the tests' waits on a virtual Steam Controller's and a virtual DualSense's raw node go. Verified by the device crate's and the SDK's Steam tests.
+3. The `device` virtual machine check: a virtual Steam Controller made many times over, and one refused with why when udev's daemon is stopped. Verified by the `device` and `daemon` checks.
+4. The architecture, the testing guide and the concerns say what changed, with a new concern for the stop before any binding.
 
 ## Deviations
 

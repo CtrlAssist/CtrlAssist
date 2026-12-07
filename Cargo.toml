@@ -78,13 +78,13 @@ notify-rust = { version = ">=4.18, <4.19", default-features = false, features = 
 # keeps the X11 crates out of the build. `unstable-winit-030` has no
 # stability promise, so slint is pinned exactly: bump it together with
 # slint-build and i-slint-backend-testing. TisVlay's pin and features.
-slint = { version = "=1.19.0", default-features = false, features = ["std", "backend-winit-wayland", "compat-1-2", "renderer-femtovg", "gettext", "unstable-winit-030"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit-wayland", "compat-1-2", "renderer-femtovg", "gettext", "unstable-winit-030"] }
 
 # For the screenshot tool alone, which draws the window off screen:
 # Slint's own crate, through which the tool says which color scheme the
 # desktop has, a platform made outside Slint having no public way to.
 # No stability promise at all, so it moves with slint's pin.
-i-slint-core = "=1.19.0"
+i-slint-core = "=1.19.1"
 png = "0.18"
 
 # The system's monospace family for the window (the font library Slint

@@ -118,6 +118,16 @@ pub(crate) fn event_nodes_under(device: &udev::Device) -> io::Result<Vec<PathBuf
         .collect())
 }
 
+/// The raw node under `device`, a HID device, if it has one: a HID
+/// device has at most the one. Whether udev has finished with it is for
+/// the caller to ask.
+pub(crate) fn raw_node_under(device: &udev::Device) -> io::Result<Option<udev::Device>> {
+    let mut nodes = udev::Enumerator::new()?;
+    nodes.match_parent(device)?;
+    nodes.match_subsystem("hidraw")?;
+    Ok(nodes.scan_devices()?.next())
+}
+
 fn attribute(device: &udev::Device, name: &str) -> Option<String> {
     let text = device.attribute_value(name)?.to_str()?.trim();
     (!text.is_empty()).then(|| text.to_string())

@@ -12,6 +12,7 @@
 //! udev's queue, which isn't there until udev's daemon has read the
 //! kernel's event, and it can run before that.
 
+use std::collections::VecDeque;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
@@ -137,12 +138,20 @@ fn said_by(kind: udev::EventType, at: &Path, node: Option<&Path>, syspath: &Path
     }
 }
 
-/// A pad's HID device as its driver has bound it and udev has finished
-/// with it and with every node the driver made under it.
+/// A HID device as a driver has bound it and udev has finished with it
+/// and with every node the driver made under it.
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[non_exhaustive]
 pub struct Bound {
-    /// The driver that bound it.
+    /// The driver that bound it: empty if it had let the device go again
+    /// by the time udev was asked.
     pub driver: String,
+    /// The raw node under it, ready to be opened, if it has one. A
+    /// driver may make a second HID device for a pad's raw node, as the
+    /// Steam Controller's does its client HID device, which says the
+    /// same `phys` and is announced bound apart: by this the two are
+    /// told from each other.
+    pub raw: Option<PathBuf>,
     /// The pads under it, each ready to be opened.
     pub pads: Vec<Found>,
 }
@@ -154,29 +163,44 @@ fn is_hid_at(device: &udev::Device, phys: &str) -> bool {
         .is_some_and(|value| value.to_str() == Some(phys))
 }
 
-/// `device`, a HID device, as bound: nothing if no driver has it. Fails
-/// if udev can't be asked what is under it, which isn't the same as
-/// nothing being there.
-fn bound(device: &udev::Device) -> io::Result<Option<Bound>> {
-    let Some(driver) = device.driver().and_then(|driver| driver.to_str()) else {
-        return Ok(None);
-    };
+/// `device`, a HID device, as bound. Fails if udev can't be asked what
+/// is under it, which isn't the same as nothing being there, and if a
+/// raw node under it is one udev hasn't finished with: udev announces a
+/// binding after everything queued before it for what is under the
+/// device, so that isn't expected, and the node would be handed out
+/// before it can be opened.
+fn bound(device: &udev::Device) -> io::Result<Bound> {
+    let driver = device.driver().and_then(|driver| driver.to_str());
     let nodes = hotplug::event_nodes_under(device)?;
     let pads = nodes
         .iter()
         .filter_map(|syspath| udev::Device::from_syspath(syspath).ok())
         .filter_map(|node| hotplug::found(&node))
         .collect();
-    Ok(Some(Bound {
-        driver: driver.to_string(),
+    let raw = match hotplug::raw_node_under(device)? {
+        Some(raw) if !raw.is_initialized() => {
+            return Err(io::Error::other(
+                "udev announced a binding before it had finished with the raw node under it",
+            ));
+        }
+        raw => raw.and_then(|raw| raw.devnode().map(Path::to_path_buf)),
+    };
+    Ok(Bound {
+        driver: driver.unwrap_or_default().to_string(),
+        raw,
         pads,
-    }))
+    })
 }
 
 /// udev's announcements of what it has finished with, listened to from
 /// before a pad is made so that the pad's own isn't missed.
 pub struct Announcements {
     socket: udev::MonitorSocket,
+    /// Bindings heard and not yet given to [`Self::wait_for_hid`].
+    bindings: VecDeque<Bound>,
+    /// Whether announcements were lost: nothing more can be waited for
+    /// once the bindings heard have been given.
+    lost: bool,
 }
 
 impl std::fmt::Debug for Announcements {
@@ -202,6 +226,8 @@ impl Announcements {
         }
         Ok(Self {
             socket: builder.listen()?,
+            bindings: VecDeque::new(),
+            lost: false,
         })
     }
 
@@ -209,7 +235,12 @@ impl Announcements {
     /// left. The listener is readable, as a descriptor, when something
     /// is.
     pub(crate) fn read(&mut self, mut each: impl FnMut(Heard<'_>)) {
-        let socket = &self.socket;
+        Self::read_from(&self.socket, &mut each);
+    }
+
+    /// [`Self::read`], of the listener's socket alone, so that what is
+    /// heard can be kept in the listener's other fields.
+    fn read_from(socket: &udev::MonitorSocket, each: &mut impl FnMut(Heard<'_>)) {
         drain(
             || socket.iter().next(),
             || io::Error::last_os_error().raw_os_error(),
@@ -258,11 +289,17 @@ impl Announcements {
         }
     }
 
-    /// Waits until udev has announced that a driver bound the HID device
+    /// Waits until udev has announced that a driver bound a HID device
     /// that says `phys` of where it is, or until `meanwhile` has
     /// something to read, which is then `None`: a pad made through uhid
     /// is bound only as its maker answers the driver, so the maker reads
     /// what the kernel sent it and waits again.
+    ///
+    /// Every binding heard is kept and given one a call, in the order
+    /// udev announced them, so that none is missed where a driver makes
+    /// two HID devices that say the one `phys` and both are announced
+    /// before the listener is next read. A listener waits for one
+    /// `phys`: what it keeps is not sorted by it again.
     ///
     /// udev announces a binding after everything queued before it for
     /// what is under the device, and a driver makes a pad's nodes as it
@@ -272,29 +309,45 @@ impl Announcements {
     ///
     /// # Errors
     ///
-    /// Fails, with [`NotAnnounced::Lost`] as the error's source, if
-    /// announcements are lost before the binding is heard; and if udev
-    /// can't be asked what is under the device, or the listener can't be
-    /// waited on.
+    /// Fails, with [`NotAnnounced::Lost`] as the error's source, once
+    /// the bindings heard have been given if announcements were ever
+    /// lost: one waited for may have been among them, and would be
+    /// waited for without end. Fails too if udev can't be asked what is
+    /// under a device, a raw node under it isn't one udev has finished
+    /// with, or the listener can't be waited on.
     pub fn wait_for_hid(
         &mut self,
         phys: &str,
         meanwhile: BorrowedFd<'_>,
     ) -> io::Result<Option<Bound>> {
         loop {
-            let mut found = Ok(None);
-            let mut lost = false;
-            self.read(|heard| match heard {
+            let Self {
+                socket,
+                bindings,
+                lost,
+            } = self;
+            let mut failed = None;
+            Self::read_from(socket, &mut |heard| match heard {
                 Heard::Event(udev::EventType::Bind, device) if is_hid_at(device, phys) => {
-                    found = bound(device);
+                    match bound(device) {
+                        Ok(bound) => bindings.push_back(bound),
+                        Err(error) => failed = failed.take().or(Some(error)),
+                    }
                 }
                 Heard::Event(..) => {}
-                Heard::Lost => lost = true,
+                Heard::Lost => *lost = true,
             });
-            match found? {
-                Some(bound) => return Ok(Some(bound)),
-                None if lost => return Err(NotAnnounced::Lost.into()),
-                None => {}
+            if let Some(error) = failed {
+                return Err(error);
+            }
+            // What was heard counts before a loss does: the kernel keeps
+            // what it had queued, and the binding waited for may be
+            // among it.
+            if let Some(bound) = self.bindings.pop_front() {
+                return Ok(Some(bound));
+            }
+            if self.lost {
+                return Err(NotAnnounced::Lost.into());
             }
             let mut fds = [
                 PollFd::new(&self.socket, PollFlags::IN),
@@ -468,6 +521,7 @@ mod tests {
         let (quiet, mut other) = std::os::unix::net::UnixStream::pair().unwrap();
         let bound = listener.wait_for_hid(phys, quiet.as_fd()).unwrap().unwrap();
         assert_eq!(bound.driver, "playstation");
+        assert!(bound.raw.is_some(), "its raw node is under it: {bound:?}");
         assert!(
             bound.pads.iter().any(|found| found.node == node),
             "{bound:?}"
@@ -476,6 +530,56 @@ mod tests {
         // Nothing more is announced of the pad, and the other side speaks.
         other.write_all(&[1]).unwrap();
         assert_eq!(listener.wait_for_hid(phys, quiet.as_fd()).unwrap(), None);
+    }
+
+    /// A driver may make two HID devices that say the one `phys`, as the
+    /// Steam Controller's does: both bindings are given, one a call,
+    /// though both were waiting when the listener was first read, and the
+    /// one with the raw node under it is told from the other by that.
+    #[test]
+    fn both_bindings_at_one_phys_are_given_though_read_together() {
+        use std::io::Write as _;
+        use std::os::fd::AsFd as _;
+        const TEST: &str = "both_bindings_at_one_phys_are_given_though_read_together";
+        if !ctrlassist_test::can_make_steam_pads(TEST) {
+            return;
+        }
+        let mut listener = Announcements::listen(&["hid"]).unwrap();
+        let fake = ctrlassist_test::FakeSteamController::new().unwrap();
+        let raw = fake.raw_node().unwrap();
+        // Once udev is done with the raw node and the gamepad, it has
+        // announced both bindings, and neither has been read yet.
+        let _ = ctrlassist_test::may_open_once_udev_is_done(&raw, false);
+        let gamepad = fake.gamepad().unwrap();
+        let _ = ctrlassist_test::may_open_once_udev_is_done(&gamepad.event, false);
+        // The other side speaks first, so that a binding that was lost
+        // is a `None` here and not a wait without end.
+        let (quiet, mut other) = std::os::unix::net::UnixStream::pair().unwrap();
+        other.write_all(&[1]).unwrap();
+        let first = listener
+            .wait_for_hid(fake.phys(), quiet.as_fd())
+            .unwrap()
+            .unwrap();
+        let second = listener
+            .wait_for_hid(fake.phys(), quiet.as_fd())
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.driver, "hid-steam");
+        assert_eq!(second.driver, "hid-steam");
+        let raws: Vec<_> = [&first, &second]
+            .iter()
+            .filter_map(|bound| bound.raw.clone())
+            .collect();
+        assert_eq!(
+            raws,
+            [raw],
+            "one of the two has the raw node: {first:?} {second:?}"
+        );
+        // And nothing is given twice.
+        assert_eq!(
+            listener.wait_for_hid(fake.phys(), quiet.as_fd()).unwrap(),
+            None
+        );
     }
 
     /// A pad that goes before udev has announced it ends the wait for it,

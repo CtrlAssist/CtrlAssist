@@ -41,25 +41,25 @@ A review of the pull request found that the swap recipe's toggles leak: a mux ta
 - **A switch has a name of its own, and nodes follow it** (the maintainer's choice, over a node that mirrors another and over a new kind of node that swaps):
 
   ```toml
-  [switch.hand-over]
+  [switch.swap]
   button = "mode"
 
   [node.first]
   mux = "toggle"
   inputs = ["one", "two"]
-  switch = "hand-over"
+  switch = "swap"
 
   [node.second]
   mux = "toggle"
   inputs = ["two", "one"]
-  switch = "hand-over"
+  switch = "swap"
   ```
 
-- **A follower rests while its selected pad is gone** (the maintainer's choice, over lending the game to the next pad and over moving every follower). The switch's selection never moves by itself, so the followers can't come apart, and a pad that returns is where it was. A node with a switch of its own keeps today's rule: its selection never rests on a pad that is gone. A game's rumble still goes to the selected pad, which feels it once it is back.
+- **A follower rests while its selected pad is gone** (the maintainer's choice, over lending its virtual pad to the next pad and over moving every follower). The switch's selection never moves by itself, so the followers can't come apart, and a pad that returns is where it was. A node with a switch of its own keeps today's rule: its selection never rests on a pad that is gone. A game's rumble still goes to the selected pad, which feels it once it is back.
 - **The taking and giving back of the first recipe is dropped,** and the page shows the one-press swap alone. Helping each other is a second arrangement, filed as an idea.
 - **A node's `switch` names a switch when the profile has a `[switch.<name>]` of that name,** and a button otherwise. A switch can't have a button's name, and one no node follows is refused. A name that is neither is answered with both lists, the buttons and the profile's switches.
 - **The words are "a named switch" and "the nodes that follow it",** in code, docs and messages: no "shared switch" and no "member", which would be second and third nouns beside the Terms table's switch.
-- **The second arrangement isn't built:** a player's Mode button moving them from primary of their own game to assist of the other's. Two unicasts into two priority muxes may already say it; it is hard to follow without something that shows who is where, a lightbar's color perhaps. It gets an idea doc, with what shows who has which game today.
+- **The second arrangement isn't built:** a player's Mode button moving them from primary of their own virtual pad to assist of the other's. Two unicasts into two priority muxes may already say it; it is hard to follow without something that shows who is where, a lightbar's color perhaps. It gets an idea doc, with what shows who has which game today.
 
 ### After the review (2026-12-06)
 
@@ -74,10 +74,10 @@ Three reviews read the baseline: of the design, of what building it would get wr
 - **A node that follows a named switch has no switch of its own,** and no `gyro` button that is the switch's. The core says which with one value, a node's own switch, a named one, or none, so that both can't be said.
 - **Followers have the same number of choices,** which building a graph checks, with everything else a step relies on: the switch exists, its button is a button, it has a follower, each follower selects. A selection out of range is ignored.
 - **An update carries a switch's selection by the switch's name.** Each follower in both graphs says where its choice went; where they agree, that is selected, once for the switch, and where they don't, the first choice, the profile as written. A node that joins doesn't count, and one that leaves keeps the choice as its own.
-- **The recipe's switch is `hand-over`,** the profile being `swap`, and `select` goes on naming a node: selecting on either follower moves both.
+- **The recipe is `co-op-swap`, after 0.4.0's Couch Co-Op Swap, and its switch is `swap`** (the maintainer's choice). `select` goes on naming a node: selecting on either toggle swaps both virtual pads. Naming the switch there can be added later.
 - **The full form's example in Configuration Files doesn't take the table.** Its muxes never select, so none could follow a switch. The reference gets a line for the table that points at the recipe.
 - **The schema number stays 1.** Nothing a profile already says is read differently, and an older build refuses the new table as a key it doesn't know.
-- **What the page must say of the swap:** one press from either player; the Mode button reaches neither game, so neither opens Steam's overlay with it; and with a pad gone, a press leaves that pad's player's new game at rest until it is back.
+- **What the page must say of the swap:** one press from either player; the Mode button reaches neither virtual pad, so neither player opens Steam's overlay with it; and with a pad gone, a press leaves the virtual pad that player is given at rest until it is back.
 - **Left as they are:** a button still held when its pad returns raises the switch again, as it does a node's own today; and the tray shows the two toggles as two lists that move together.
 
 ## State
@@ -103,3 +103,4 @@ Decisions made alone overnight, for the maintainer to read.
 - **`docs/ideas/split-preset.md` is deleted as out of date,** with `cookbook.md`; dividing one pad's controls is `docs/ideas/divide-controls.md`.
 - **The plan wasn't retired by step 4,** its review list having nowhere else to be read with nothing pushed. It is retired by step 9.
 - **The swap's two toggles, each switched by the other player's Mode button, are replaced** by the named switch above: the review found the leak, and that a disconnected pad leaves the pair apart once both follow any pad's button.
+- **The page said each player had "a game of their own",** which two players on a couch seldom have: they are in one game, each on a virtual pad. The page and the plan's later sections say virtual pad.

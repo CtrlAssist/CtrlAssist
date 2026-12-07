@@ -299,6 +299,13 @@ pkgs.testers.runNixOSTest {
         assert f"button {sdl_pad} a down" in sdl_said, sdl_said
         machine.succeed("systemctl stop vsteam")
 
+    with subtest("a virtual Steam Controller's node can be opened as soon as it is made, forty times over"):
+        # By the seat user, to whom the packaged rule gives the raw node
+        # once udev has finished with it, and with no settling between:
+        # the pad is returned only once udev has announced it.
+        out = machine.succeed("su -l alice -c 'ctrlassist-fixture virtual-steam --makings 40'")
+        assert "made 40" in out, out
+
     with subtest("a fake Steam Controller with lizard mode's mouse and keyboard has them in the gamepad's HID device"):
         machine.succeed("systemd-run --unit lizard ctrlassist-fixture fake-steam --lizard-mouse-and-keyboard")
         machine.wait_until_succeeds("journalctl -u lizard -o cat | grep '^raw '")
@@ -368,13 +375,17 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_fails("systemctl is-active reader")
         assert "the pad has gone" in machine.succeed("journalctl -u reader -o cat"), "the reader didn't say the pad had gone"
 
-    with subtest("without udev's daemon no pad is made, and that is said"):
+    with subtest("without udev's daemon no pad is made, fake or virtual, and that is said"):
         # Its sockets with it, or systemd starts it again for whoever asks.
         # Their going takes `/run/udev/control` with it, which udev's
         # library goes by.
         machine.succeed("systemctl stop 'systemd-udevd*.socket' systemd-udevd.service")
         machine.fail("test -e /run/udev/control")
         status, out = machine.execute("ctrlassist-fixture fake-pad 2>&1")
+        assert status != 0 and "udev's daemon isn't running" in out, f"{status}: {out}"
+        # Nor a virtual Steam Controller, which listens to udev before it
+        # opens uhid, where it would once have waited without end.
+        status, out = machine.execute("ctrlassist-fixture virtual-steam 2>&1")
         assert status != 0 and "udev's daemon isn't running" in out, f"{status}: {out}"
   '';
 }

@@ -126,13 +126,20 @@ enum Command {
     /// Create a virtual Steam Controller, as a profile's Steam Controller
     /// identity makes one, and hold it, answering the kernel; says its
     /// `node`, which is its raw node. With --pulse, press and release its
-    /// south button on that period in milliseconds.
+    /// south button on that period in milliseconds. With --makings, make
+    /// that many one after another instead, opening each one's node for
+    /// reading and writing as soon as it is made, and say `made <count>`:
+    /// it fails at the first that can't be opened.
     VirtualSteam {
         #[arg(long, default_value_t = 0)]
         pulse: u64,
         /// The serial it says it has.
         #[arg(long, default_value = "FAFIXTURE0001")]
         serial: String,
+        /// How many to make and open, one after another, in place of
+        /// holding one.
+        #[arg(long, default_value_t = 0)]
+        makings: u32,
     },
     /// Create a fake Steam Controller on a cable and hold it, saying its
     /// `serial`, its `phys`, the driver's `gamepad` and `motion` event
@@ -568,7 +575,30 @@ fn run(command: Command) -> Result<()> {
             say("created")?;
             hold(pulse, |pressed| pad.report(u8::from(pressed), 0, 0))
         }
-        Command::VirtualSteam { pulse, serial } => {
+        Command::VirtualSteam {
+            pulse,
+            serial,
+            makings,
+        } => {
+            if makings > 0 {
+                for making in 1..=makings {
+                    let pad = VirtualPad::steam_controller(
+                        &serial,
+                        ctrlassist_device::STEAM_CONTROLLER_FIRMWARE,
+                    )
+                    .with_context(|| format!("creating virtual Steam Controller {making}"))?;
+                    let node = pad.event_node();
+                    std::fs::OpenOptions::new()
+                        .read(true)
+                        .write(true)
+                        .open(node)
+                        .with_context(|| {
+                            format!("opening {}, of making {making}", node.display())
+                        })?;
+                }
+                say(format_args!("made {makings}"))?;
+                return Ok(());
+            }
             let mut pad =
                 VirtualPad::steam_controller(&serial, ctrlassist_device::STEAM_CONTROLLER_FIRMWARE)
                     .context("creating the virtual Steam Controller")?;

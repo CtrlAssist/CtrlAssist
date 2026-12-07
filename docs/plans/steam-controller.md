@@ -327,6 +327,37 @@ One sitting with a real pad, in the order that changes cables least. Each line i
 
 A second pad, if there is one, adds two in two slots of the Puck, two over Bluetooth at once, and Rumble at Both.
 
+## Readiness, after main's (2026-12-07)
+
+Main gained a shared listener to udev (`Announcements`) while this branch was open: a uinput pad and a virtual DualSense are returned only once udev has finished with their nodes, a wait where udev's daemon isn't running fails with why, and announcements lost to an overrun are an error. The virtual Steam Controller still waits with a udev monitor of its own in `steam/emulator.rs`. It polls with no end where udev is stopped or its announcements are lost, and returns at whichever is last of the first binding it hears and its raw node's coming. This moves it onto the shared listener.
+
+### What was found
+
+- **The kernel's driver, v7.3 `drivers/hid/hid-steam.c`, `steam_probe`.** For a pad on a cable, which the virtual pad says it is (`28DE:1302`), `steam_register` runs inside probe, so its gamepad's and sensors' input devices are made before the pad's HID device is bound. The client device is then made and added inside the same probe (`steam_create_client_hid`, `hid_add_device`), and its own probe starts it with a raw node alone, so the client is bound, with its raw node made, before the pad is. The client is the pad's sibling, with the pad's `phys`: `client_hdev->dev.parent = hdev->dev.parent`. A pad behind a receiver or on Bluetooth registers its input devices from work the driver schedules when the pad connects, after binding; the virtual pad is never that.
+- **udev's announcements, on Linux 7.3.6.** `udevadm monitor --udev` while a test made a virtual pad, forty times: eighty bindings, forty of a device with a raw node under it and forty of one with input devices, none announced before a node under it and no node announced after its device's binding. Not yet seen in the virtual machine checks.
+
+### Decisions
+
+- **`Bound` says the raw node under the device,** where there is one. It lists event nodes alone today, and the node a game opens on a Steam Controller is its client device's raw node.
+- **The emulator waits for both bindings through `Announcements::listen(&["hid"])`,** answering the driver between them as the DualSense's does. The binding with a raw node under it gives the pad's node; the other is the pad's own, after which its gamepad's event nodes are there too. A binding at its `phys` by any other driver is the error it is now.
+- **It returns once both are heard,** in whichever order: the two devices are siblings, so udev doesn't keep their announcements in the kernel's order.
+- **udev not running and announcements lost fail the pad's making,** with the listener's reasons, where they wait without end now.
+- **The tests' own waits on a virtual Steam Controller's nodes go,** as the two on uinput pads did. The waits on a fake pad's nodes are the test crate's and stay.
+
+### Steps
+
+1. `Bound` carries the raw node under a bound HID device, and the DualSense's use of it is unchanged. Verified by the device crate's tests of the listener.
+2. The Steam emulator makes its pad through the shared listener. Verified by the device crate's Steam tests, forty makings in a row among them, and by the `device` and `daemon` virtual machine checks.
+3. The waits on a virtual Steam Controller's nodes in the device crate's tests go. Verified by those tests.
+4. A virtual machine subtest: with udev's daemon stopped, a profile with the Steam Controller identity fails with why and doesn't wait. The concerns and the architecture say what changed.
+
+### For review
+
+- Whether `Bound` should carry one raw node or every node under the device with its kind.
+- Whether the emulator should need the pad's own binding at all, or return at the client's: a game reads the raw node alone, and the gamepad's event nodes go once anything opens it.
+- What a binding by `hid-steam` with neither a raw node nor an input device under it should be taken for.
+- Whether forty makings in a row belong in the test suite, or were evidence for this plan alone.
+
 ## Deviations
 
 - **Lizard mode off is asked once, not every three seconds** (2026-11-26, the maintainer's choice): For review 3 and 10 describe SDL's way, which was built first. A request the pad refuses is made again with the next level the pad is sent and not by a clock, which is the coordinator's choice and in [the concern](../concerns/steam-controller-lizard-mode.md).

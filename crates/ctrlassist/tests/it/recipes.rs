@@ -263,14 +263,14 @@ async fn a_pad_in_each_hand_plays_as_one() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn beside_an_adaptive_pad_only_the_gamepad_rumbles() {
-    const TEST: &str = "beside_an_adaptive_pad_only_the_gamepad_rumbles";
+async fn a_helper_s_gamepad_plays_beside_a_player_s_adaptive_pad() {
+    const TEST: &str = "a_helper_s_gamepad_plays_beside_a_player_s_adaptive_pad";
     if !can_make_pads(TEST) {
         return;
     }
     let gamepad = RumblePad::new("Recipe Gamepad", VENDOR, 0x9101).unwrap();
-    // It has motors here, where a real one has none, to show that
-    // nothing is sent it.
+    // It has motors here, where a real one is thought to have none, to
+    // show that a game's rumble is sent to both.
     let adaptive = RumblePad::new("Recipe Adaptive Pad", VENDOR, 0x9102).unwrap();
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
@@ -278,39 +278,37 @@ async fn beside_an_adaptive_pad_only_the_gamepad_rumbles() {
     let profile = recipe(ADAPTIVE, &[(FIRST, 0x9101), (ADAPTIVE_PAD, 0x9102)]);
     let setup = started(&client, "together", &profile).await;
     assert_eq!(setup.sinks[0].identity, "xbox");
+    // The player's adaptive pad is the primary, the helper's gamepad the
+    // assist.
+    let pad_of = |part: &str| {
+        setup
+            .sources
+            .iter()
+            .find(|source| source.name == part)
+            .and_then(|source| source.pad.clone())
+            .unwrap()
+    };
+    assert!(pad_of("primary").ends_with("Recipe Adaptive Pad"));
+    assert!(pad_of("assist").ends_with("Recipe Gamepad"));
 
-    // The virtual pad is buzzed as a game would rumble it.
-    let felt = |pad: &RumblePad| -> Vec<_> {
-        pad.motors()
-            .into_iter()
-            .filter(|motors| *motors != (0, 0))
-            .collect()
+    // The virtual pad is buzzed as a game would rumble it, and both
+    // feel it, start to stop.
+    let felt = |pad: &RumblePad| {
+        pad.motors().iter().any(|motors| *motors != (0, 0)) && pad.motors().last() == Some(&(0, 0))
     };
     let virtual_pad = ctrlassist_protocol::rpc::virtual_pad("together", &setup.sinks[0].name);
     client
         .identify_pad(&virtual_pad, Duration::from_millis(200))
         .await
         .unwrap();
-    eventually("the gamepad never felt the rumble", async || {
-        !felt(&gamepad).is_empty() && gamepad.motors().last() == Some(&(0, 0))
+    eventually("the helper's gamepad never felt the rumble", async || {
+        felt(&gamepad)
     })
     .await;
-    // The adaptive pad is then buzzed itself, which it feels after
-    // anything the game's rumble sent it: that buzz is all it felt.
-    client
-        .identify_pad("model:1209:9102", Duration::from_millis(100))
-        .await
-        .unwrap();
-    eventually("the adaptive pad never felt its own buzz", async || {
-        !felt(&adaptive).is_empty() && adaptive.motors().last() == Some(&(0, 0))
+    eventually("the player's pad was never sent the rumble", async || {
+        felt(&adaptive)
     })
     .await;
-    assert_eq!(
-        felt(&adaptive).len(),
-        1,
-        "the adaptive pad was sent the game's rumble: {:?}",
-        adaptive.motors()
-    );
     daemon.stop().await;
 }
 

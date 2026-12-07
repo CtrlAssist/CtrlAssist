@@ -2,8 +2,8 @@
 //! the graph its recipe says it is.
 
 use ctrlassist_core::{
-    DemuxConfig, DemuxMode, Graph, Input, Layout, Mode, MuxConfig, MuxFeedback, NamedSwitch,
-    NodeId, NodeSpec, Rule, SourceId, gamepad,
+    DemuxConfig, DemuxMode, Graph, Input, Layout, Mode, MuxConfig, NamedSwitch, NodeId, NodeSpec,
+    Rule, SourceId, gamepad,
 };
 use ctrlassist_protocol::profile::{Identity, PadRef, Plan, Profile};
 
@@ -59,14 +59,19 @@ fn a_pad_in_each_hand_is_the_priority_preset_as_it_comes() {
 }
 
 #[test]
-fn a_gamepad_beside_an_adaptive_pad_rumbles_the_gamepad_alone() {
+fn a_helper_s_gamepad_assists_a_player_s_adaptive_pad() {
     let plan = plan(ADAPTIVE);
-    assert_eq!(plan.sources[0].pad, PadRef::Model(0x045e, 0x0b0a));
+    // The player's pad is the primary, any adaptive pad on a cable, and
+    // the helper's gamepad the assist, which outranks it.
+    let primary = plan
+        .sources
+        .iter()
+        .find(|source| source.name == "primary")
+        .unwrap();
+    assert_eq!(primary.pad, PadRef::Model(0x045e, 0x0b0a));
     assert_eq!(plan.sinks[0].identity, Identity::Xbox);
-    let mut config = MuxConfig::new(Mode::Priority, &Layout::gamepad());
-    // The first of its inputs, the primary: the gamepad.
-    config.feedback = MuxFeedback::Inputs(0b01);
-    priority(&plan, config);
+    // And the preset as it comes: a game's rumble is both pads'.
+    priority(&plan, MuxConfig::new(Mode::Priority, &Layout::gamepad()));
 }
 
 #[test]

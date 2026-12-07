@@ -9,7 +9,7 @@ ctrlassist profile put two-hands.toml   # kept, named `two-hands` after the file
 ctrlassist start two-hands
 ```
 
-Every recipe on this page is run by CtrlAssist's own tests, with made-up controllers: each press named below is made and read back from the virtual controller a game would read. None has yet been played in a game by a person; if one behaves otherwise for you, please [say so](https://github.com/CtrlAssist/CtrlAssist/issues).
+Every recipe on this page is run by CtrlAssist's own tests, with made-up controllers: each press named below is made and read back from the virtual controller a game would read. All but one have also been tried by a person with real controllers, a DualSense, a DualShock 4 and an Xbox One controller, read back with a controller tester and not yet in a game. The exception is the adaptive controller's, which nobody here has one to try with. If one behaves otherwise for you, please [say so](https://github.com/CtrlAssist/CtrlAssist/issues).
 
 ## One controller in each hand
 
@@ -28,23 +28,22 @@ flowchart LR
 
 This is the Priority mode with nothing added. A button is pressed while either controller presses it, each stick is whichever controller's moves it, and a trigger is whichever is pulled further, so neither hand takes anything from the other.
 
-## A gamepad beside an adaptive controller
+## An adaptive controller with a helper
 
-A standard gamepad and an Xbox Adaptive Controller as one: whatever is in reach on either works, for one person using both or for two people sharing a game.
+A player on an Xbox Adaptive Controller, and a helper beside them on a standard gamepad who steps in for whatever is out of reach. One person can use the two the same way, the gamepad for what the adaptive controller isn't set up for.
 
 ```mermaid
 flowchart LR
-    G[Gamepad] --> M[Priority]
-    A[Adaptive controller] --> M
+    A[Player's adaptive controller] --> M[Priority]
+    G[Helper's gamepad] --> M
     M --> V[Virtual controller]
-    V -. rumble .-> G
 ```
 
 ```toml
 {{#include recipes/adaptive.toml}}
 ```
 
-`rumble = "primary"` sends a game's rumble to the gamepad alone.
+This is the Priority mode with the player as the Primary and the helper as the Assist: the player plays, and the helper takes over a stick or a button for as long as they touch it. A game's rumble goes to both; the adaptive controller is thought to have no motors, so it is the helper who feels it.
 
 `model:045e:0b0a` means any Xbox Adaptive Controller on a USB cable. Over Bluetooth the controller says it is another model: `model:045e:0b0c`, or `model:045e:0b21` over Bluetooth LE. These numbers are from SDL's list of controllers and weren't checked on one here; `ctrlassist pads` prints what yours is called, and its exact name tells it from a second one.
 

@@ -841,6 +841,7 @@ impl Profile {
         }
 
         let graph = GraphSpec {
+            switches: Vec::new(),
             sources: specs,
             nodes,
             sinks: follows,

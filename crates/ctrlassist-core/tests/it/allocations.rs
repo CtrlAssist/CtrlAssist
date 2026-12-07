@@ -14,7 +14,7 @@ use std::cell::Cell;
 use ctrlassist_core::gamepad::*;
 use ctrlassist_core::{
     Contact, DemuxConfig, DemuxMode, Graph, GraphSpec, Input, Layout, Mode, Motion, MuxConfig,
-    NodeId, NodeSpec, PadState, SourceId, SourceSpec, Touchpad,
+    NamedSwitch, NodeId, NodeSpec, PadState, SourceId, SourceSpec, Touchpad,
 };
 
 thread_local! {
@@ -54,6 +54,7 @@ fn source() -> SourceSpec {
 fn shared_helper() -> Graph {
     let layout = Layout::gamepad();
     Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(), source(), source()],
         nodes: vec![
             NodeSpec::Demux {
@@ -108,5 +109,50 @@ fn stepping_a_graph_allocates_nothing() {
     let allocations = ALLOCATIONS.with(Cell::get) - before;
 
     assert!(changes > 10_000, "the steps did real work");
+    assert_eq!(allocations, 0);
+}
+
+/// Two toggles that follow one switch: the button is read, and the
+/// selection given to both, before any node steps.
+#[test]
+fn stepping_a_named_switch_allocates_nothing() {
+    let mut toggle = MuxConfig::new(Mode::Toggle, &Layout::gamepad());
+    toggle.switch = None;
+    let (one, two) = (Input::Source(SourceId(0)), Input::Source(SourceId(1)));
+    let mut graph = Graph::build(GraphSpec {
+        sources: vec![source(), source()],
+        nodes: vec![
+            NodeSpec::Mux {
+                inputs: vec![one, two],
+                config: toggle.clone(),
+            },
+            NodeSpec::Mux {
+                inputs: vec![two, one],
+                config: toggle,
+            },
+        ],
+        switches: vec![NamedSwitch {
+            button: MODE,
+            followers: vec![NodeId(0), NodeId(1)],
+        }],
+        sinks: vec![Input::Node(NodeId(0), 0), Input::Node(NodeId(1), 0)],
+    })
+    .unwrap();
+    let mut changes = 0u64;
+
+    let before = ALLOCATIONS.with(Cell::get);
+    for step in 0..10_000usize {
+        let state = PadState::NEUTRAL
+            .with(SOUTH, ((step / 2) % 2) as f32)
+            .with(MODE, ((step / 7) % 2) as f32);
+        graph.update(SourceId(step % 2), state, &mut |_| changes += 1);
+        if step % 1000 == 0 {
+            graph.set_present(SourceId(1), step % 2000 == 0, &mut |_| changes += 1);
+            graph.select(NodeId(1), step % 3, &mut |_| changes += 1);
+        }
+    }
+    let allocations = ALLOCATIONS.with(Cell::get) - before;
+
+    assert!(changes > 1_000, "the steps did real work");
     assert_eq!(allocations, 0);
 }

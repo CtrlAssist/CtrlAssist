@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use ctrlassist_core::gamepad::*;
 use ctrlassist_core::{
     Contact, Control, Effect, EffectKey, Graph, GraphSpec, Input, Layout, Level, Mode, Motion,
-    MuxConfig, NodeId, NodeSpec, PadState, Router, SinkId, SourceId, SourceSet, SourceSpec,
-    Touchpad,
+    MuxConfig, NamedSwitch, NodeId, NodeSpec, PadState, Router, SinkId, SourceId, SourceSet,
+    SourceSpec, Touchpad,
 };
 use proptest::prelude::*;
 
@@ -95,6 +95,7 @@ fn mux(mode: Mode) -> Graph {
         layout: Layout::gamepad(),
     };
     Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
             inputs: vec![Input::Source(SourceId(0)), Input::Source(SourceId(1))],
@@ -632,6 +633,7 @@ fn nothing_a_profile_or_a_pad_says_can_panic_a_step() {
     .run(&strategy, |(sources, nodes, sinks, pokes)| {
         let sink_count = sinks.len();
         let Ok(mut graph) = Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources,
             nodes,
             sinks,
@@ -681,6 +683,68 @@ fn nothing_a_profile_or_a_pad_says_can_panic_a_step() {
         "only {} of {CASES} generated profiles were accepted",
         built.get()
     );
+}
+
+/// Two toggles that follow one switch, each with the other's pad second.
+fn swap() -> Graph {
+    let mut toggle = MuxConfig::new(Mode::Toggle, &Layout::gamepad());
+    toggle.switch = None;
+    let (one, two) = (Input::Source(SourceId(0)), Input::Source(SourceId(1)));
+    let source = || SourceSpec {
+        deadzone: 0.1,
+        layout: Layout::gamepad(),
+    };
+    Graph::build(GraphSpec {
+        sources: vec![source(), source()],
+        nodes: vec![
+            NodeSpec::Mux {
+                inputs: vec![one, two],
+                config: toggle.clone(),
+            },
+            NodeSpec::Mux {
+                inputs: vec![two, one],
+                config: toggle,
+            },
+        ],
+        switches: vec![NamedSwitch {
+            button: MODE,
+            followers: vec![NodeId(0), NodeId(1)],
+        }],
+        sinks: vec![Input::Node(NodeId(0), 0), Input::Node(NodeId(1), 0)],
+    })
+    .unwrap()
+}
+
+proptest! {
+    /// Whatever the pads do, come and go, and whatever a client asks,
+    /// the nodes that follow a named switch have the same selection, and
+    /// no virtual pad is ever shown the switch's button.
+    #[test]
+    fn nodes_that_follow_a_named_switch_never_come_apart(
+        pokes in prop::collection::vec(any_poke(), 0..80),
+    ) {
+        let mut graph = swap();
+        for poke in pokes {
+            let mut sent_the_button = false;
+            let mut emit = |change: ctrlassist_core::Change| {
+                sent_the_button |= change.control == MODE;
+            };
+            match poke {
+                Poke::Update(source, state) => graph.update(SourceId(source), state, &mut emit),
+                Poke::Present(source, present) => {
+                    graph.set_present(SourceId(source), present, &mut emit);
+                }
+                Poke::Switch(node) => graph.switch(NodeId(node), &mut emit),
+                Poke::Select(node, index) => graph.select(NodeId(node), index, &mut emit),
+            }
+            prop_assert!(!sent_the_button);
+            prop_assert_eq!(graph.selected(NodeId(0)), graph.selected(NodeId(1)));
+            prop_assert!(graph.selected(NodeId(0)).is_some_and(|selected| selected < 2));
+            for sink in 0..2 {
+                prop_assert_eq!(graph.sink(SinkId(sink)).get(MODE), 0.0);
+            }
+        }
+    }
 }
 
 /// Where a virtual pad's feedback goes, found the slow way: walking back
@@ -734,7 +798,7 @@ proptest! {
         sinks in prop::collection::vec(any_input(), 0..4),
         pokes in prop::collection::vec(any_poke(), 0..40),
     ) {
-        let spec = GraphSpec { sources, nodes, sinks };
+        let spec = GraphSpec { sources, nodes, switches: Vec::new(), sinks };
         let Ok(mut graph) = Graph::build(spec.clone()) else {
             return Ok(());
         };

@@ -56,6 +56,7 @@ fn a_preset_is_two_pads_a_mux_and_a_virtual_pad() {
     );
 
     let expected = GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(0.1), source(0.1)],
         nodes: vec![NodeSpec::Mux {
             // The primary first, the assist after it and so above it.
@@ -105,6 +106,7 @@ fn the_full_form_is_the_graph_it_describes() {
     // Only the first of its inputs, `two`, feels this mux's feedback.
     tuned.feedback = MuxFeedback::Inputs(0b01);
     let expected = GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(0.15), source(0.1), source(0.1)],
         nodes: vec![
             NodeSpec::Mux {

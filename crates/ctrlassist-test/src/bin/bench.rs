@@ -377,6 +377,7 @@ fn main() -> Result<()> {
             layout: Layout::gamepad(),
         };
         let graph = Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![source(), source()],
             nodes: vec![NodeSpec::Mux {
                 inputs: vec![Input::Source(SourceId(0)), Input::Source(SourceId(1))],

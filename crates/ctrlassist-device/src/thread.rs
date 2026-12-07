@@ -1751,6 +1751,7 @@ mod tests {
             layout: Layout::gamepad(),
         };
         Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![source(), source()],
             nodes: vec![NodeSpec::Mux {
                 inputs: vec![Input::Source(SourceId(0)), Input::Source(SourceId(1))],
@@ -1946,6 +1947,7 @@ mod tests {
         };
         let nodes = 3 * SWITCHED / 2;
         let graph = Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![source(), source()],
             nodes: (0..nodes)
                 .map(|_| NodeSpec::Mux {

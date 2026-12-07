@@ -39,6 +39,7 @@ fn source() -> SourceSpec {
 /// Two pads into one virtual pad, the assist outranking the primary.
 pub(crate) fn mux(mode: Mode) -> Graph {
     Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
             inputs: vec![Input::Source(PRIMARY), Input::Source(ASSIST)],
@@ -236,6 +237,7 @@ fn same() -> Vec<Place> {
 /// A toggle over the two pads in the order given.
 fn toggle(inputs: [SourceId; 2]) -> Graph {
     Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
             inputs: inputs.into_iter().map(Input::Source).collect(),
@@ -422,6 +424,7 @@ fn a_graph_of_other_pads_or_for_no_setup_is_handed_back() {
     }
     let rig = rig(Mode::Priority);
     let one_pad = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![],
         sinks: vec![Input::Source(PRIMARY)],
@@ -583,6 +586,7 @@ fn a_game_s_rumble_reaches_the_pad_and_ends_when_the_game_said() {
     let (sink, _reader) = sink();
     let game_node = sink.event_node().to_path_buf();
     let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: Vec::new(),
         sinks: vec![Input::Source(PRIMARY)],
@@ -782,6 +786,7 @@ fn a_tapped_thread_says_what_passes_through_a_setup_s_feedback() {
     let (sink, _game) = sink();
     let node = sink.event_node().to_path_buf();
     let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![],
         sinks: vec![Input::Source(PRIMARY)],
@@ -850,6 +855,7 @@ fn a_buzz_outranks_a_game_s_rumble_and_then_gives_the_pad_back_to_it() {
     let (sink, _reader) = sink();
     let game_node = sink.event_node().to_path_buf();
     let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: Vec::new(),
         sinks: vec![Input::Source(PRIMARY)],
@@ -951,6 +957,7 @@ fn a_pad_whose_maker_stops_answering_holds_nothing_but_its_own_rumble() {
     motors.stop_answering();
     let one = || {
         Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![source()],
             nodes: Vec::new(),
             sinks: vec![Input::Source(PRIMARY)],
@@ -1029,6 +1036,7 @@ fn a_virtual_dualsense_in_a_setup_reports_all_the_time() {
         return;
     }
     let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![],
         sinks: vec![Input::Source(PRIMARY)],
@@ -1100,6 +1108,7 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
         .into();
     pad.set_raw(raw).unwrap();
     let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![],
         sinks: vec![Input::Source(PRIMARY)],

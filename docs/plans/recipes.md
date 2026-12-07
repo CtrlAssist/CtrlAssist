@@ -82,7 +82,7 @@ Three reviews read the baseline: of the design, of what building it would get wr
 
 ## State
 
-Steps 1 to 4 are built but for retiring this plan, and pushed as pull request 76, where CI ran them. Steps 5 to 9 are not begun; the design was reviewed and the decisions above are what is to be built.
+Steps 1 to 4 are built but for retiring this plan, and pushed as pull request 76, where CI ran them. Step 5 is built: the core has named switches, with scenarios, a property and an allocation test of them. Steps 6 to 9 are next.
 
 ## For review
 
@@ -104,3 +104,4 @@ Decisions made alone overnight, for the maintainer to read.
 - **The plan wasn't retired by step 4,** its review list having nowhere else to be read with nothing pushed. It is retired by step 9.
 - **The swap's two toggles, each switched by the other player's Mode button, are replaced** by the named switch above: the review found the leak, and that a disconnected pad leaves the pair apart once both follow any pad's button.
 - **The page said each player had "a game of their own",** which two players on a couch seldom have: they are in one game, each on a virtual pad. The page and the plan's later sections say virtual pad.
+- **The core says a named switch as a table of the graph, listing the nodes that follow it,** where the review's decision had one value on each node for a switch of its own, a named one, or none. A graph in which a follower also has a switch of its own is refused when it is built, so both still can't run, and a mux's settings stay as every graph written out in the workspace has them.

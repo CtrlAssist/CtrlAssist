@@ -1,0 +1,27 @@
+[source.one]
+pad = "0a:1b:2c:3d:4e:14"
+
+[source.two]
+pad = "a4:5e:60:c1:22:07"
+
+[source.helper]
+pad = "1a:2b:3c:4d:5e:da"
+
+[node.share]
+demux = "unicast"  # the helper is with one player at a time
+input = "helper"
+outputs = 2
+
+[node.first]
+mux = "priority"
+inputs = ["one", "share.0"]  # later inputs outrank earlier ones
+
+[node.second]
+mux = "priority"
+inputs = ["two", "share.1"]
+
+[sink.player-one]
+input = "first"
+
+[sink.player-two]
+input = "second"

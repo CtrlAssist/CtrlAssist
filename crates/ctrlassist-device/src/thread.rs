@@ -576,6 +576,28 @@ impl Setup {
                     places.get(was).copied().flatten()
                 });
         }
+        // The nodes that follow one named switch select together, so
+        // what is carried for them is one choice: the one that every
+        // such node with a choice to carry agrees on, and where they
+        // don't agree the first, the profile as written.
+        for index in 0..new.selected.len() {
+            let Some(switch) = new.graph.follows(NodeId(index)) else {
+                continue;
+            };
+            let mut agreed = None;
+            let mut apart = false;
+            for (other, place) in new.selected.iter().enumerate() {
+                if new.graph.follows(NodeId(other)) != Some(switch) {
+                    continue;
+                }
+                match (*place, agreed) {
+                    (Some(place), None) => agreed = Some(place),
+                    (Some(place), Some(agreed)) if place != agreed => apart = true,
+                    _ => {}
+                }
+            }
+            new.selected[index] = if apart { Some(0) } else { agreed };
+        }
 
         // The pads: each is listened to under its source number, so all
         // are let go of and then taken up again where they now are.
@@ -1751,6 +1773,7 @@ mod tests {
             layout: Layout::gamepad(),
         };
         Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![source(), source()],
             nodes: vec![NodeSpec::Mux {
                 inputs: vec![Input::Source(SourceId(0)), Input::Source(SourceId(1))],
@@ -1946,6 +1969,7 @@ mod tests {
         };
         let nodes = 3 * SWITCHED / 2;
         let graph = Graph::build(GraphSpec {
+            switches: Vec::new(),
             sources: vec![source(), source()],
             nodes: (0..nodes)
                 .map(|_| NodeSpec::Mux {

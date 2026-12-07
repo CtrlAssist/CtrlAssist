@@ -176,6 +176,9 @@ pub(crate) struct Mux {
     loose_buttons: ButtonBits,
     /// Whether any group follows the selection.
     selects: bool,
+    /// Whether the selection is a named switch's, which the graph gives
+    /// at each step: it is then never moved here.
+    follows: bool,
     /// Per group, which inputs are active on it, as a mask.
     active: Vec<u32>,
     selected: usize,
@@ -241,7 +244,19 @@ impl Mux {
         Ok(())
     }
 
-    pub(crate) fn new(config: MuxConfig, inputs: usize) -> Self {
+    /// Whether every control, and the touchpad, is the selected input's:
+    /// a toggle with no rule of another kind. With its selected input
+    /// gone, such a mux puts out a pad at rest.
+    pub(crate) fn hands_over_everything(config: &MuxConfig) -> bool {
+        config.rules.iter().all(|(_, rule)| *rule == Rule::Switched)
+            && config.ungrouped_buttons == Rule::Switched
+            && config.ungrouped_axes == Rule::Switched
+            && config.touchpad == Rule::Switched
+    }
+
+    /// A mux that `follows` a named switch has its selection from the
+    /// graph, by [`Self::select`] before each step.
+    pub(crate) fn new(config: MuxConfig, inputs: usize, follows: bool) -> Self {
         let mut buttons: ButtonBits = 0;
         let mut axes: AxisBits = 0;
         for (group, _) in &config.rules {
@@ -263,6 +278,7 @@ impl Mux {
             rules,
             loose_buttons: !buttons,
             selects: config.selects(),
+            follows,
             config,
             inputs,
             selected: 0,
@@ -284,8 +300,9 @@ impl Mux {
         }
     }
 
-    /// Selects an input by index, as a client asks. Does nothing if it is
-    /// out of range, so a repeated or stale request is harmless.
+    /// Selects an input by index, as a client asks or as the named switch
+    /// this mux follows has it. Does nothing if it is out of range, so a
+    /// repeated or stale request is harmless.
     pub(crate) fn select(&mut self, input: usize) {
         if input < self.inputs {
             self.selected = input;
@@ -340,8 +357,10 @@ impl Mux {
             }
             self.switch_down = down;
         }
-        // The selection never rests on an input that is gone.
-        if present & (1 << self.selected) == 0 {
+        // The selection never rests on an input that is gone, unless it
+        // is a named switch's: that one stays where it was put, so the
+        // nodes that follow it never come apart, and this one rests.
+        if !self.follows && present & (1 << self.selected) == 0 {
             self.switch();
         }
 

@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use ctrlassist_core::{
     Control, DemuxConfig, DemuxFeedback, DemuxMode, Graph, GraphSpec, Input, Kind, Layout,
     MAX_INPUTS, MAX_NODES, MAX_OUTPUTS, MAX_SINKS, MAX_SOURCES, Mode, MuxConfig, MuxFeedback,
-    NodeId, NodeSpec, Rule, SourceId, SourceSpec, Switch, gamepad,
+    NamedSwitch, NodeId, NodeSpec, Rule, SourceId, SourceSpec, Switch, gamepad,
 };
 use serde::{Deserialize, Serialize};
 
@@ -75,6 +75,10 @@ pub struct Profile {
     /// The nodes, by name.
     #[serde(default)]
     pub node: BTreeMap<String, Node>,
+    /// The named switches: each is followed by the nodes whose `switch`
+    /// is its name.
+    #[serde(default)]
+    pub switch: BTreeMap<String, NamedSwitchTable>,
     /// The virtual pads, by name.
     #[serde(default)]
     pub sink: BTreeMap<String, Sink>,
@@ -82,6 +86,18 @@ pub struct Profile {
 
 fn schema() -> u32 {
     SCHEMA
+}
+
+/// A switch with a name of its own, in the full form: the toggles that
+/// follow it hand over together, at one press of its button on any of
+/// their pads, and no virtual pad sees that button.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct NamedSwitchTable {
+    /// The button that raises it: a button's name, and the Mode button
+    /// if it isn't written.
+    #[serde(default)]
+    pub button: Option<String>,
 }
 
 /// Who feels what a game rumbles, in a preset of two pads.
@@ -267,7 +283,8 @@ pub struct Node {
     #[serde(default)]
     pub feedback: Option<Feedback>,
     /// The button that switches the node: a button's name, or `false` for
-    /// none. A mux may say whose button it is with a table.
+    /// none. A mux may say whose button it is with a table. A toggle may
+    /// name one of the profile's named switches instead, and follow it.
     #[serde(default)]
     pub switch: Option<SwitchSpec>,
     /// A mux's button that hands motion over: while the input named
@@ -520,6 +537,8 @@ pub struct Plan {
     pub sources: Vec<PlannedSource>,
     /// The nodes' names, by node number.
     pub nodes: Vec<String>,
+    /// The named switches' names, by their place in the graph's.
+    pub switches: Vec<String>,
     /// The virtual pads, by sink number.
     pub sinks: Vec<PlannedSink>,
     /// Whether to start it without being asked.
@@ -811,11 +830,26 @@ impl Profile {
             error(at, format!("no source or node named `{name}`"))
         };
 
+        // The named switch a node follows: the one its `switch` names.
+        let switch_names: Vec<&str> = full.switch.keys().map(String::as_str).collect();
+        let followed = |node: &Node| match &node.switch {
+            Some(SwitchSpec::Button(name)) => switch_names.iter().position(|switch| switch == name),
+            _ => None,
+        };
         let mut nodes = Vec::new();
         for (name, node) in &full.node {
             let at = format!("node.{name}");
+            let follows = followed(node).is_some();
             nodes.push(match (node.mux, node.demux) {
-                (Some(mode), None) => mux(&at, node, mode, &layout, &resolve)?,
+                (Some(mode), None) => {
+                    mux(&at, node, mode, &layout, &resolve, follows, &switch_names)?
+                }
+                (None, Some(_)) if follows => {
+                    return error(
+                        format!("{at}.switch"),
+                        "only a toggle follows a named switch; a demux has a switch of its own, a button's name",
+                    );
+                }
                 (None, Some(mode)) => demux(&at, node, mode, &resolve)?,
                 (Some(_), Some(_)) => return error(at, "a node is a mux or a demux, not both"),
                 (None, None) => return error(at, "a node needs `mux` or `demux`"),
@@ -840,8 +874,119 @@ impl Profile {
             return error("source", "a profile needs at least one pad");
         }
 
+        // The named switches, and the buttons each takes from which pads.
+        let mut switches = Vec::new();
+        let mut taken: Vec<(SourceId, Control, &str)> = Vec::new();
+        for (index, (name, table)) in full.switch.iter().enumerate() {
+            let at = format!("switch.{name}");
+            check_name(&at, name)?;
+            if BUTTONS.iter().any(|(button, _)| button == name) {
+                return error(
+                    at,
+                    format!(
+                        "`{name}` is a button's name, which a node's `switch = \"{name}\"` would mean; call the switch something else"
+                    ),
+                );
+            }
+            let pressed = match &table.button {
+                Some(named) => button(&format!("{at}.button"), named)?,
+                None => gamepad::MODE,
+            };
+            let followers: Vec<usize> = full
+                .node
+                .values()
+                .enumerate()
+                .filter(|(_, node)| followed(node) == Some(index))
+                .map(|(node, _)| node)
+                .collect();
+            let Some(&first) = followers.first() else {
+                return error(
+                    at,
+                    format!(
+                        "no node follows this switch: give a toggle `switch = \"{name}\"`, or take the table out"
+                    ),
+                );
+            };
+            let inputs = |node: usize| match &nodes[node] {
+                NodeSpec::Mux { inputs, .. } => inputs.as_slice(),
+                NodeSpec::Demux { .. } => &[],
+            };
+            if let Some(&odd) = followers
+                .iter()
+                .find(|node| inputs(**node).len() != inputs(first).len())
+            {
+                return error(
+                    format!("node.{}.inputs", node_names[odd]),
+                    format!(
+                        "the nodes that follow `{name}` select together, so each needs as many inputs as `{}` has, which is {}",
+                        node_names[first],
+                        inputs(first).len()
+                    ),
+                );
+            }
+            let before = taken.len();
+            for &node in &followers {
+                for input in inputs(node) {
+                    if let Input::Source(source) = *input {
+                        taken.push((source, pressed, name));
+                    }
+                }
+            }
+            if taken.len() == before {
+                return error(
+                    at,
+                    "none of the nodes that follow this switch has a pad among its inputs, so there is no pad to read its button from",
+                );
+            }
+            switches.push(NamedSwitch {
+                button: pressed,
+                followers: followers.into_iter().map(NodeId).collect(),
+            });
+        }
+        // A named switch's button is taken from its pads wherever they
+        // are read, so a node's own button there would never be pressed.
+        for (node, spec) in nodes.iter().enumerate() {
+            let own: Vec<(Input, Control)> = match spec {
+                NodeSpec::Mux { inputs, config } => config
+                    .switch
+                    .iter()
+                    .chain(&config.gyro)
+                    .flat_map(|own| {
+                        inputs
+                            .iter()
+                            .enumerate()
+                            .filter(|(index, _)| own.input.is_none_or(|input| input == *index))
+                            .map(|(_, input)| (*input, own.button))
+                    })
+                    .collect(),
+                NodeSpec::Demux { input, config } => config
+                    .switch
+                    .map(|button| (*input, button))
+                    .into_iter()
+                    .collect(),
+            };
+            for (input, pressed) in own {
+                let clash = taken.iter().find(|(source, button, _)| {
+                    Input::Source(*source) == input && *button == pressed
+                });
+                if let Some((source, _, switch)) = clash {
+                    return error(
+                        format!("node.{}", node_names[node]),
+                        format!(
+                            "the switch `{switch}` takes this node's button from the pad `{}`, so it would never be pressed here: give one of the two another button",
+                            sources[source.0].name
+                        ),
+                    );
+                }
+            }
+        }
+
+        let planned_switches = switch_names
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
         let graph = GraphSpec {
-            switches: Vec::new(),
+            switches,
             sources: specs,
             nodes,
             sinks: follows,
@@ -854,6 +999,7 @@ impl Profile {
             graph,
             sources,
             nodes: node_names,
+            switches: planned_switches,
             sinks,
             managed: full.managed,
             hide: full.hide.unwrap_or_default(),
@@ -863,7 +1009,10 @@ impl Profile {
     /// The profile in the full form: a preset written out as the sources,
     /// node and sinks it stands for.
     fn expanded(mut self) -> Result<Self, ProfileError> {
-        let has_full = !(self.source.is_empty() && self.node.is_empty() && self.sink.is_empty());
+        let has_full = !(self.source.is_empty()
+            && self.node.is_empty()
+            && self.switch.is_empty()
+            && self.sink.is_empty());
         let Some(preset) = self.preset else {
             for (key, present) in [
                 ("primary", self.primary.is_some()),
@@ -886,7 +1035,7 @@ impl Profile {
         if has_full {
             return error(
                 "mode",
-                "a profile is a preset or names its own sources, nodes and sinks, not both",
+                "a profile is a preset or names its own sources, nodes, switches and sinks, not both",
             );
         }
         let identity = self.identity.unwrap_or_default();
@@ -1008,6 +1157,8 @@ fn mux(
     mode: MuxMode,
     layout: &Layout,
     resolve: Resolve<'_>,
+    follows: bool,
+    switches: &[&str],
 ) -> Result<NodeSpec, ProfileError> {
     for (key, present) in [
         ("input", node.input.is_some()),
@@ -1016,6 +1167,14 @@ fn mux(
         if present {
             return error(format!("{at}.{key}"), "this key belongs to a demux");
         }
+    }
+    // With its selected pad gone, a node that follows a named switch
+    // rests, which only a toggle that hands over everything does whole.
+    if follows && !(mode == MuxMode::Toggle && node.rules.is_empty()) {
+        return error(
+            format!("{at}.switch"),
+            "only a toggle that hands over everything follows a named switch: make this `mux = \"toggle\"` and leave `rules` out",
+        );
     }
     if node.inputs.is_empty() {
         return error(format!("{at}.inputs"), "a mux needs inputs");
@@ -1095,6 +1254,8 @@ fn mux(
         // the toggle's own switch: it would only keep the button from
         // the game.
         None if !selects => None,
+        // The switch it follows is the graph's, and it has none itself.
+        Some(SwitchSpec::Button(_)) if follows => None,
         // A toggle's own switch is on its second input, and a toggle of
         // one input has none: its only input's, then.
         None if inputs.len() == 1 => config.switch.map(|switch| Switch {
@@ -1109,10 +1270,31 @@ fn mux(
                 "name the button, or write `false` for none",
             );
         }
-        Some(SwitchSpec::Button(name)) => Some(Switch {
-            input: None,
-            button: button(&format!("{at}.switch"), name)?,
-        }),
+        Some(SwitchSpec::Button(name)) => {
+            let at = format!("{at}.switch");
+            let Ok(button) = button(&at, name) else {
+                let buttons: Vec<&str> = button_names().collect();
+                return error(
+                    at,
+                    if switches.is_empty() {
+                        format!(
+                            "no button named `{name}`; the buttons are {}",
+                            buttons.join(", ")
+                        )
+                    } else {
+                        format!(
+                            "no button or switch named `{name}`; the buttons are {}, and this profile's switches are {}",
+                            buttons.join(", "),
+                            switches.join(", ")
+                        )
+                    },
+                );
+            };
+            Some(Switch {
+                input: None,
+                button,
+            })
+        }
         Some(SwitchSpec::On {
             button: name,
             input,

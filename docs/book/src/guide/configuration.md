@@ -115,6 +115,7 @@ identity = "xbox"
 - `engage` and `release` are how far a stick or trigger must move for a mux to count an input as touching it, and how far back before it lets go.
 - `feedback` says who feels rumble: `"active"` (whoever is playing), `"none"`, or a list of a mux's inputs.
 - `switch` is the button that hands over a toggle or a unicast: a button's name, or `false` for none.
+- A `[switch.<name>]` table is a switch several toggles follow: each says `switch = "<name>"`, and one press of its `button`, on any of their controllers, hands all of them over together. It is the Mode button if `button` isn't written, and no virtual controller sees it. A toggle that follows one waits for its controller if it disconnects, where a toggle with a button of its own passes on to the next. [Two players who swap](./recipes.md#two-players-who-swap) is made of one.
 - `gyro` is a mux's button that hands the motion sensors to one of its inputs while that input holds it: `{ button = "left-bumper", input = "assist" }`. A mux that selects an input, as a toggle does, has none.
 
 A preset and the full form don't mix in one file.

@@ -28,6 +28,10 @@ This document describes the design and the reasons for it. [What the platform do
 | held | A setup with a pad missing: its virtual pads stay, and the missing pad reads as at rest. |
 | hold | A setup's open descriptor on a Steam Controller pad's raw node, which it reads the pad through; it takes the pad's joystick from games that read event nodes, and not from those that read the raw node. Not hiding, and not to be confused with a setup held. |
 | raw node | A pad's hidraw node: a DualSense's, which the hiding service hands out, or the client HID device's that `hid-steam` makes beside a Steam Controller pad. |
+| binding | A kernel driver taking a pad's HID device, which udev announces once it has finished with the nodes under it. |
+| listener | What hears udev's announcements for whoever makes a pad, from before the pad is made. |
+| emulator | What answers the kernel's driver for a virtual pad made through uhid: a virtual DualSense's, or a virtual Steam Controller's. |
+| fake pad | A pad a test makes through uinput or uhid, which the kernel and the daemon take for a real one. |
 | lizard mode | A Steam Controller's own keyboard and pointer, which its buttons and trackpads drive while nothing keeps them off. |
 | paddle | A back button: `paddle-1` to `paddle-4`, in SDL's order. |
 | identity | What a virtual pad presents itself as. |

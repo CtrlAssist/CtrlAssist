@@ -385,7 +385,10 @@ pkgs.testers.runNixOSTest {
         assert status != 0 and "udev's daemon isn't running" in out, f"{status}: {out}"
         # Nor a virtual Steam Controller, which listens to udev before it
         # opens uhid, where it would once have waited without end.
+        hid_before = machine.succeed("ls /sys/bus/hid/devices")
         status, out = machine.execute("ctrlassist-fixture virtual-steam 2>&1")
         assert status != 0 and "udev's daemon isn't running" in out, f"{status}: {out}"
+        # And nothing of one is left behind: it stopped before it opened uhid.
+        assert machine.succeed("ls /sys/bus/hid/devices") == hid_before, "a HID device was left behind"
   '';
 }

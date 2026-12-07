@@ -2,14 +2,14 @@
 //! the graph its recipe says it is.
 
 use ctrlassist_core::{
-    DemuxConfig, DemuxMode, Graph, Input, Layout, Mode, MuxConfig, MuxFeedback, NodeId, NodeSpec,
-    Rule, SourceId, Switch, gamepad,
+    DemuxConfig, DemuxMode, Graph, Input, Layout, Mode, MuxConfig, MuxFeedback, NamedSwitch,
+    NodeId, NodeSpec, Rule, SourceId, gamepad,
 };
 use ctrlassist_protocol::profile::{Identity, PadRef, Plan, Profile};
 
 const TWO_HANDS: &str = include_str!("../../../../docs/book/src/guide/recipes/two-hands.toml");
 const ADAPTIVE: &str = include_str!("../../../../docs/book/src/guide/recipes/adaptive.toml");
-const SWAP: &str = include_str!("../../../../docs/book/src/guide/recipes/swap.toml");
+const CO_OP_SWAP: &str = include_str!("../../../../docs/book/src/guide/recipes/co-op-swap.toml");
 const TAG_TEAM: &str = include_str!("../../../../docs/book/src/guide/recipes/tag-team.toml");
 const BOTH_PLAYERS: &str =
     include_str!("../../../../docs/book/src/guide/recipes/both-players.toml");
@@ -70,8 +70,8 @@ fn a_gamepad_beside_an_adaptive_pad_rumbles_the_gamepad_alone() {
 }
 
 #[test]
-fn two_who_swap_are_two_toggles_each_switched_by_the_other_player() {
-    let plan = plan(SWAP);
+fn two_who_swap_are_two_toggles_that_follow_one_switch() {
+    let plan = plan(CO_OP_SWAP);
     assert_eq!(
         names(&plan),
         (
@@ -80,17 +80,13 @@ fn two_who_swap_are_two_toggles_each_switched_by_the_other_player() {
             vec!["player-one", "player-two"]
         )
     );
+    assert_eq!(plan.switches, ["swap"]);
     let (one, two) = (Input::Source(SourceId(0)), Input::Source(SourceId(1)));
-    let toggle = MuxConfig::new(Mode::Toggle, &Layout::gamepad());
-    // Each game starts with its own player, and the Mode button that
-    // takes it is the other's.
-    assert_eq!(
-        toggle.switch,
-        Some(Switch {
-            input: Some(1),
-            button: gamepad::MODE,
-        })
-    );
+    // Each virtual pad begins with its own player, and neither toggle
+    // has a switch of its own: the Mode button of either pad is the
+    // one switch's, and hands both over.
+    let mut toggle = MuxConfig::new(Mode::Toggle, &Layout::gamepad());
+    toggle.switch = None;
     assert_eq!(
         plan.graph.nodes,
         [
@@ -103,6 +99,13 @@ fn two_who_swap_are_two_toggles_each_switched_by_the_other_player() {
                 config: toggle,
             },
         ]
+    );
+    assert_eq!(
+        plan.graph.switches,
+        [NamedSwitch {
+            button: gamepad::MODE,
+            followers: vec![NodeId(0), NodeId(1)],
+        }]
     );
     assert_eq!(
         plan.graph.sinks,

@@ -16,7 +16,7 @@ use crate::setups::{hydrated, in_phase};
 
 const TWO_HANDS: &str = include_str!("../../../../docs/book/src/guide/recipes/two-hands.toml");
 const ADAPTIVE: &str = include_str!("../../../../docs/book/src/guide/recipes/adaptive.toml");
-const SWAP: &str = include_str!("../../../../docs/book/src/guide/recipes/swap.toml");
+const CO_OP_SWAP: &str = include_str!("../../../../docs/book/src/guide/recipes/co-op-swap.toml");
 const TAG_TEAM: &str = include_str!("../../../../docs/book/src/guide/recipes/tag-team.toml");
 const BOTH_PLAYERS: &str =
     include_str!("../../../../docs/book/src/guide/recipes/both-players.toml");
@@ -60,11 +60,12 @@ async fn started(client: &DaemonClient, name: &str, profile: &str) -> Setup {
 }
 
 /// The controls the recipes' tests press.
-const WATCHED: [Control; 6] = [
+const WATCHED: [Control; 7] = [
     gamepad::SOUTH,
     gamepad::EAST,
     gamepad::WEST,
     gamepad::LEFT_BUMPER,
+    gamepad::MODE,
     gamepad::LEFT_X,
     gamepad::RIGHT_X,
 ];
@@ -314,23 +315,24 @@ async fn beside_an_adaptive_pad_only_the_gamepad_rumbles() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn two_players_take_and_give_back_each_other_s_game() {
-    const TEST: &str = "two_players_take_and_give_back_each_other_s_game";
+async fn two_players_swap_virtual_pads_at_one_press_from_either() {
+    const TEST: &str = "two_players_swap_virtual_pads_at_one_press_from_either";
     if !can_make_pads(TEST) {
         return;
     }
+    const NAME: &str = "co-op-swap";
     let mut one = FakePad::new("Recipe Player One", VENDOR, 0x9201).unwrap();
     let mut two = FakePad::new("Recipe Player Two", VENDOR, 0x9202).unwrap();
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
-    let profile = recipe(SWAP, &[(FIRST, 0x9201), (SECOND, 0x9202)]);
-    started(&client, "swap", &profile).await;
+    let profile = recipe(CO_OP_SWAP, &[(FIRST, 0x9201), (SECOND, 0x9202)]);
+    started(&client, NAME, &profile).await;
     // What can be handed over is said once the input thread has said
     // who has it.
-    selected(&client, "swap", "first", 0).await;
-    selected(&client, "swap", "second", 0).await;
-    let setup = client.setup("swap").unwrap().unwrap();
+    selected(&client, NAME, "first", 0).await;
+    selected(&client, NAME, "second", 0).await;
+    let setup = client.setup(NAME).unwrap().unwrap();
     let sinks: Vec<&str> = setup.sinks.iter().map(|sink| sink.name.as_str()).collect();
     assert_eq!(sinks, ["player-one", "player-two"]);
     let nodes: Vec<(&str, Vec<&str>)> = setup
@@ -351,59 +353,85 @@ async fn two_players_take_and_give_back_each_other_s_game() {
         ]
     );
     let mut games = games(&setup).await;
-
-    // Each starts with a game of their own: one holds south, two east.
-    one.south(true).unwrap();
-    two.frame(&[(KEY, BTN_EAST, 1)]).unwrap();
-    read_as(&mut games, "each player in their own game", |games| {
+    // The switch's button is on no virtual pad, whoever presses it.
+    let no_mode = [(0, gamepad::MODE), (1, gamepad::MODE)];
+    let own = [(0, gamepad::EAST), (1, gamepad::SOUTH)];
+    let swapped = [(0, gamepad::SOUTH), (1, gamepad::EAST)];
+    let on_their_own = |games: &[Game]| {
         has(&games[0], gamepad::SOUTH)
             && !has(&games[0], gamepad::EAST)
             && has(&games[1], gamepad::EAST)
             && !has(&games[1], gamepad::SOUTH)
-    })
-    .await;
-    let own = [(0, gamepad::EAST), (1, gamepad::SOUTH)];
-    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &own).await;
-
-    // Two's Mode button takes player one's game, and two still has
-    // their own: what two holds is in both, what one holds in neither.
-    mode(&mut two);
-    selected(&client, "swap", "first", 1).await;
-    read_as(&mut games, "player two in both games", |games| {
-        games
-            .iter()
-            .all(|game| has(game, gamepad::EAST) && !has(game, gamepad::SOUTH))
-    })
-    .await;
-    let south = [(0, gamepad::SOUTH), (1, gamepad::SOUTH)];
-    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &south).await;
-
-    // One's Mode button takes player two's game: they have swapped.
-    mode(&mut one);
-    selected(&client, "swap", "second", 1).await;
-    read_as(&mut games, "the players in each other's game", |games| {
+    };
+    let on_each_other_s = |games: &[Game]| {
         has(&games[0], gamepad::EAST)
             && !has(&games[0], gamepad::SOUTH)
             && has(&games[1], gamepad::SOUTH)
             && !has(&games[1], gamepad::EAST)
-    })
-    .await;
-    let swapped = [(0, gamepad::SOUTH), (1, gamepad::EAST)];
-    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &swapped).await;
+    };
 
-    // And each gives the other's game back the same way.
+    // Each begins on a virtual pad of their own: one holds south, two
+    // east.
+    one.south(true).unwrap();
+    two.frame(&[(KEY, BTN_EAST, 1)]).unwrap();
+    read_as(&mut games, "each player on their own", on_their_own).await;
+    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &own).await;
+
+    // Two's Mode button swaps them, both virtual pads at the one press.
     mode(&mut two);
+    selected(&client, NAME, "first", 1).await;
+    selected(&client, NAME, "second", 1).await;
+    read_as(&mut games, "the players swapped", on_each_other_s).await;
+    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &swapped).await;
+    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &no_mode).await;
+
+    // One's swaps them back.
     mode(&mut one);
-    selected(&client, "swap", "first", 0).await;
-    selected(&client, "swap", "second", 0).await;
-    read_as(&mut games, "each player back in their own game", |games| {
-        has(&games[0], gamepad::SOUTH)
-            && !has(&games[0], gamepad::EAST)
-            && has(&games[1], gamepad::EAST)
-            && !has(&games[1], gamepad::SOUTH)
+    selected(&client, NAME, "first", 0).await;
+    selected(&client, NAME, "second", 0).await;
+    read_as(&mut games, "each player back on their own", on_their_own).await;
+    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &own).await;
+    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &no_mode).await;
+
+    // And a client swaps them by naming either toggle.
+    client.select(NAME, "second", None).await.unwrap();
+    selected(&client, NAME, "first", 1).await;
+    selected(&client, NAME, "second", 1).await;
+    read_as(
+        &mut games,
+        "the players swapped by a client",
+        on_each_other_s,
+    )
+    .await;
+
+    // Player two's pad goes. The virtual pad they were on rests, and is
+    // not lent to player one; nothing is selected anew.
+    drop(two);
+    in_phase(&client, NAME, Phase::Held).await;
+    read_as(&mut games, "player two's virtual pad at rest", |games| {
+        !has(&games[0], gamepad::EAST)
+            && !has(&games[0], gamepad::SOUTH)
+            && has(&games[1], gamepad::SOUTH)
     })
     .await;
-    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &own).await;
+    selected(&client, NAME, "first", 1).await;
+    selected(&client, NAME, "second", 1).await;
+    never_pressed(&mut games, &mut [&mut one], &[1], &[(1, gamepad::EAST)]).await;
+
+    // It returns to where it was.
+    let mut two = FakePad::new("Recipe Player Two", VENDOR, 0x9202).unwrap();
+    in_phase(&client, NAME, Phase::Running).await;
+    two.frame(&[(KEY, BTN_EAST, 1)]).unwrap();
+    read_as(
+        &mut games,
+        "player two back where they were",
+        on_each_other_s,
+    )
+    .await;
+    selected(&client, NAME, "first", 1).await;
+    selected(&client, NAME, "second", 1).await;
+    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &swapped).await;
+    never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &no_mode).await;
     daemon.stop().await;
 }
 

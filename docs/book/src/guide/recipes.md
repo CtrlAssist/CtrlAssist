@@ -75,7 +75,7 @@ In turn, the controller's Mode button (the Xbox, PS or Home button) hands it to 
 
 ## Two players who swap
 
-Two players, each with a game of their own on a virtual controller of their own, who can take over each other's when one is stuck.
+Two players, each on a virtual controller of their own, who swap which one they play without handing the real controllers across: to trade places in a game, or to get each other past a hard part.
 
 ```mermaid
 flowchart LR
@@ -83,21 +83,27 @@ flowchart LR
     B[Player two's controller] --> M1
     B --> M2[Toggle]
     A --> M2
+    S([Mode, on either controller]) -.-> M1
+    S -.-> M2
     M1 --> V1[Virtual controller 1]
     M2 --> V2[Virtual controller 2]
 ```
 
 ```toml
-{{#include recipes/swap.toml}}
+{{#include recipes/co-op-swap.toml}}
 ```
 
-Each player starts with their own game. A player's Mode button takes the other player's game, and pressed again gives it back. Someone who has taken the other's game still has their own, and plays both until the other player presses Mode as well, which swaps the two. `ctrlassist setups` shows who has which, and `ctrlassist select swap first` or `ctrlassist select swap second` hands one over from a terminal.
+Each player starts on their own virtual controller. The Mode button (the Xbox, PS or Home button) of either controller swaps the two, both at the one press, and pressed again swaps them back. Presses that overlap count once, so two players who reach for it together swap once.
 
-This needs the [full form](./configuration.md#the-full-form) of a profile: two muxes that share their controllers, which no mode alone describes.
+Neither virtual controller sees that button, so from these two controllers it no longer opens Steam's overlay or a console's menu; name another button in `[switch.swap]` to keep it for that. `ctrlassist setups` shows who is on which, and `ctrlassist select co-op-swap first` swaps them from a terminal: naming either toggle swaps both.
+
+If a controller disconnects, the virtual controller its player was on rests until it is back, and it comes back to where it was. A press in the meantime still swaps, which leaves the other virtual controller resting.
+
+This needs the [full form](./configuration.md#the-full-form) of a profile: two toggles over the same two controllers that follow one switch, which no mode alone describes.
 
 ## One helper for two players
 
-Two players with a game each, and one helper who assists whichever needs it.
+Two players, each on a virtual controller of their own, and one helper who assists whichever needs it.
 
 ```mermaid
 flowchart LR

@@ -25,7 +25,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`touchpad-movement-blended.md`](touchpad-movement-blended.md) — in average, one finger that moves by the mean of both pads' fingers' movement.
 - [`larger-pad-state.md`](larger-pad-state.md) — more than 64 buttons or 16 axes.
 - [`divide-controls.md`](divide-controls.md) — one pad's controls shared out among several virtual pads, as a flight stick's as two.
-- [`shared-switch.md`](shared-switch.md) — one button that hands over several nodes at once, so two players swap games in one press.
+- [`help-each-other.md`](help-each-other.md) — two players who each step over to assist the other, and something that shows who is where.
 
 ## Platform
 

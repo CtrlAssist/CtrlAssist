@@ -350,11 +350,6 @@ impl Making {
         Ok(())
     }
 
-    /// Whether either HID device is bound.
-    fn any(&self) -> bool {
-        self.own || self.raw.is_some()
-    }
-
     /// The pad's node, once both HID devices are bound.
     fn node(&mut self) -> Option<PathBuf> {
         if self.own { self.raw.take() } else { None }
@@ -368,10 +363,11 @@ impl Emulator {
     /// the raw node of the client HID device can then be opened at once
     /// by whoever udev lets, and the driver reads what the pad reports.
     ///
-    /// A stop the kernel sends before either is bound is passed over: it
-    /// can be another driver letting the pad go before this one takes
-    /// it. If this driver's own probe fails, nothing binds after, and
-    /// the wait has no end.
+    /// A stop the kernel sends while it waits ends the making. With the
+    /// driver loaded, which is asked first, no other driver starts the
+    /// pad, the generic one leaving it to the driver that knows it; so a
+    /// stop is the driver undoing its own start, its probe having
+    /// failed, and nothing binds after.
     pub(crate) fn create(serial: &str, firmware: u32) -> io::Result<Self> {
         // With the driver there, it is the one to bind. Without, the
         // generic driver would, and the pad would be no Steam Controller
@@ -427,9 +423,11 @@ impl Emulator {
             match watch.wait_for_hid(&phys, pad.uhid.as_fd())? {
                 Some(bound) => making.heard(bound)?,
                 None => {
-                    // The driver asked something of the pad.
+                    // The driver asked something of the pad, or its probe
+                    // failed and the kernel stopped the pad: nothing binds
+                    // after that, and the wait would have no end.
                     pad.serve(|_| Ok(()))?;
-                    if std::mem::take(&mut pad.stopped) && making.any() {
+                    if std::mem::take(&mut pad.stopped) {
                         return Err(io::Error::new(
                             io::ErrorKind::ConnectionAborted,
                             "the kernel's Steam Controller driver let the pad go as it was made",
@@ -752,10 +750,8 @@ mod tests {
         let own = || binding(DRIVER_NAME, None);
         for order in [[client(), own()], [own(), client()]] {
             let mut making = Making::default();
-            assert!(!making.any());
             let [first, second] = order;
             making.heard(first).unwrap();
-            assert!(making.any());
             assert_eq!(making.node(), None, "one binding isn't both");
             making.heard(second).unwrap();
             assert_eq!(making.node(), Some(PathBuf::from("/dev/hidraw7")));

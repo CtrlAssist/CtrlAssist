@@ -489,6 +489,15 @@ impl Graph {
         self.sinks.len()
     }
 
+    /// Which named switch a node follows, by its place among the
+    /// graph's: the nodes that have the same one select together. None
+    /// for a node with a switch of its own or none, and for a node that
+    /// doesn't exist.
+    #[must_use]
+    pub fn follows(&self, node: NodeId) -> Option<usize> {
+        *self.follows.get(node.0)?
+    }
+
     /// Which input a mux has selected, or which output a demux has. None
     /// for a node that doesn't select, one that blends its inputs or
     /// sends to every output, and for a node that doesn't exist.

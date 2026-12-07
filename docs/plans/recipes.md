@@ -82,7 +82,7 @@ Three reviews read the baseline: of the design, of what building it would get wr
 
 ## State
 
-Steps 1 to 4 are built but for retiring this plan, and pushed as pull request 76, where CI ran them. Steps 5 and 6 are built: the core has named switches, with scenarios, a property and an allocation test of them, and a profile says one with a `[switch.<name>]` table. Steps 7 to 9 are next.
+Steps 1 to 4 are built but for retiring this plan, and pushed as pull request 76, where CI ran them. Steps 5 to 7 are built: the core has named switches, with scenarios, a property and an allocation test of them; a profile says one with a `[switch.<name>]` table; and the input thread carries one's selection over an update as one choice. Steps 8 and 9 are next.
 
 ## For review
 

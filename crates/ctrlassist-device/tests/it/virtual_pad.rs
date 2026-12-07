@@ -12,18 +12,11 @@ use rustix::event::{PollFd, PollFlags, poll};
 
 use crate::{can_make_pads, read_until};
 
-/// A virtual pad and a reader on its event node, once udev allows it.
+/// A virtual pad and a reader on its event node, which udev has finished
+/// with by the time the pad is made.
 fn pair(identity: Identity) -> (VirtualPad, Pad) {
     let sink = VirtualPad::create(identity).unwrap();
     let node = sink.event_node().to_path_buf();
-    // Once udev has given the seat the node, which on a busy machine it
-    // hasn't yet as the node appears, nor always by the time `udevadm
-    // settle` returns: that can come back before udev has heard of it.
-    assert!(
-        ctrlassist_test::may_open_once_udev_is_done(&node, false),
-        "{} isn't this user's to open",
-        node.display()
-    );
     let fd: OwnedFd = File::open(node).unwrap().into();
     (sink, Pad::from_fd(fd).unwrap())
 }

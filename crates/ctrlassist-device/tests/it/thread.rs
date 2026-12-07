@@ -57,7 +57,7 @@ pub(crate) fn read(fake: &FakePad) -> Pad {
 /// A virtual pad, and a reader on it standing in for the game.
 pub(crate) fn sink() -> (VirtualPad, Pad) {
     let sink = VirtualPad::create(Identity::Generic).unwrap();
-    let fd = opened(sink.event_node());
+    let fd: OwnedFd = File::open(sink.event_node()).unwrap().into();
     (sink, Pad::from_fd(fd).unwrap())
 }
 

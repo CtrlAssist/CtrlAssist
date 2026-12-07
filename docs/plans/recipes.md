@@ -26,56 +26,63 @@
 3. The guide's Recipes page under Using CtrlAssist, each recipe with its drawing, its file and how to hand over where it has turns; the full form's example in Configuration Files becomes one of the recipe files; the README points at the page. Verified by `just docs-build` and `just docs-links`.
 4. `docs/ideas/cookbook.md` and `split-preset.md` go, with their index entries; what couldn't be said becomes ideas.
 
-5. The shared switch in the core: a graph's named switches, the nodes that follow one, the button read from the pads, and a member resting while its selected pad is gone. Verified by the core's scenarios.
-6. The shared switch in a profile: the `[switch.<name>]` table, a node's `switch` naming one, and what a profile is refused for. Verified by the protocol crate's tests.
-7. The shared switch through the daemon: a client's `select` on one member moves all, each member's selection is reported, and a running setup's selections are carried over an update. Verified by the daemon's and the SDK's tests.
-8. The swap recipe on a shared switch, with its tests: the Mode button watched on every game, and a pad that disconnects and returns. The page, the full form's reference, the architecture and the ideas brought up to it.
+5. A named switch in the core: a graph's switches, the nodes that follow one, its button read from the pads and taken out wherever those pads are read, and a follower resting while its selected pad is gone. Every `GraphSpec` written out in the workspace takes the new field, and the architecture's switch paragraphs change with the behavior. Verified by the core's scenarios, its properties and its allocation test.
+6. A named switch in a profile: the `[switch.<name>]` table, a node's `switch` naming one, and what a profile is refused for. The full form's reference says it. Verified by the protocol crate's tests.
+7. A named switch through the input thread and the daemon: a client's `select` on one follower moves all, each follower's selection is reported, and a running setup's selection is carried over an update. Verified by the device crate's, the daemon's and the SDK's tests.
+8. The swap recipe on a named switch, its file and both crates' tests in one commit: the Mode button watched on every game, and a pad that disconnects and returns. The page and the ideas brought up to it.
 9. The recipes played by the maintainer with real pads; the page says which were. This plan is retired.
 
-## The shared switch (2026-12-06)
+## The named switch (2026-12-06)
 
-A review of the pull request found that the swap recipe's toggles leak: a mux takes its switch button out of the switch's own input only, so a player's Mode press reaches the game they still hold, where Steam opens its overlay. The maintainer chose to build the switch several nodes share in this pull request, and it becomes a `feat`.
+A review of the pull request found that the swap recipe's toggles leak: a mux takes its switch button out of the switch's own input only, so a player's Mode press reaches the game they still hold, where Steam opens its overlay. The maintainer chose to build the switch several nodes follow in this pull request, and it becomes a `feat`.
 
 ### Decisions
 
 - **A switch has a name of its own, and nodes follow it** (the maintainer's choice, over a node that mirrors another and over a new kind of node that swaps):
 
   ```toml
-  [switch.swap]
+  [switch.hand-over]
   button = "mode"
 
   [node.first]
   mux = "toggle"
   inputs = ["one", "two"]
-  switch = "swap"
+  switch = "hand-over"
 
   [node.second]
   mux = "toggle"
   inputs = ["two", "one"]
-  switch = "swap"
+  switch = "hand-over"
   ```
 
-- **A member rests while its selected pad is gone** (the maintainer's choice, over lending the game to the next pad and over moving every member). The shared selection never moves by itself, so the members can't come apart, and a pad that returns is where it was. A node with a switch of its own keeps today's rule: its selection never rests on a pad that is gone.
+- **A follower rests while its selected pad is gone** (the maintainer's choice, over lending the game to the next pad and over moving every follower). The switch's selection never moves by itself, so the followers can't come apart, and a pad that returns is where it was. A node with a switch of its own keeps today's rule: its selection never rests on a pad that is gone. A game's rumble still goes to the selected pad, which feels it once it is back.
 - **The taking and giving back of the first recipe is dropped,** and the page shows the one-press swap alone. Helping each other is a second arrangement, filed as an idea.
-- **A node's `switch` names a shared switch when the profile has a `[switch.<name>]` of that name,** and a button otherwise. A shared switch can't have a button's name, which a profile is refused for.
-- **The members of one switch have the same number of choices,** or the profile is refused: one selection has to mean something to each.
-- **The button is read from the pads, before any node steps.** A shared switch's button is a button of every pad that is a member's input directly. It raises the switch once per press, whichever of them press it, and each member takes it out of those inputs. A member's input that is another node's output has no button of the switch's: the nodes step in dependency order, so a press read there would reach the members that stepped before it one step late.
-- **A client's `select` on any member selects for the switch,** and each member goes on reporting its own selection, so the tray, the window and `setups` need no change.
+- **A node's `switch` names a switch when the profile has a `[switch.<name>]` of that name,** and a button otherwise. A switch can't have a button's name, and one no node follows is refused. A name that is neither is answered with both lists, the buttons and the profile's switches.
+- **The words are "a named switch" and "the nodes that follow it",** in code, docs and messages: no "shared switch" and no "member", which would be second and third nouns beside the Terms table's switch.
 - **The second arrangement isn't built:** a player's Mode button moving them from primary of their own game to assist of the other's. Two unicasts into two priority muxes may already say it; it is hard to follow without something that shows who is where, a lightbar's color perhaps. It gets an idea doc, with what shows who has which game today.
 
-### For the review
+### After the review (2026-12-06)
 
-Questions the design leaves open, for the reviewers and the maintainer.
+Three reviews read the baseline: of the design, of what building it would get wrong, and of what it has to touch. What they changed, with the maintainer's answers.
 
-- Whether reading the button from the pads alone is the right limit, or whether a switch should name its pads (`pads = ["one", "two"]`).
-- What a switch with `button = false` is for, and whether to allow it: only a client moves it.
-- Whether a unicast demux may follow a shared switch in this pull request, or muxes only until something asks.
-- How an update to a running setup carries a shared selection when the members' carried selections disagree.
-- Whether the full form's example in Configuration Files, which uses every key, takes the new table.
+- **The button is taken out wherever the pad is read** (the maintainer's choice, over each follower taking it out of its own inputs). A pad a named switch reads shows that button to no node and no virtual pad of the graph, follower or not, so no wiring can leak it and no profile is refused for its wiring. The pad's kept state is untouched: the graph leaves the button out as it reads the pad.
+- **The pads a switch reads are the ones that are a follower's input directly,** and only while they are present. A follower with no pad among its inputs gives the switch nothing to read; a switch that would read no pad at all is refused.
+- **The selection and the button's edge are the switch's, kept by the graph,** not each follower's: followers that each counted the press would move once apiece. It moves by one, around, and skips nothing, where a node's own switch skips a pad that is gone.
+- **Presses that overlap are one** (the maintainer's choice, over each pad's press counting). The switch is raised when the button goes from up on every pad to down on any, as a mux's switch on any input is today: two players who reach for it together swap once, and one who holds it keeps the other's press from counting.
+- **Only a plain toggle follows a named switch** (the maintainer's choice): a mux whose every group is switched. One with a rule that leaves a group to the other pads would rest in part, and nobody has asked for it. A unicast isn't taken either, yet. Each is refused with a message, and admitting it later changes no profile's meaning.
+- **A named switch always has a button,** Mode where the table names none. No `button = false`, no list of pads, and no `{ button, input }` on a follower (the maintainer's choice to leave all three out).
+- **A node that follows a named switch has no switch of its own,** and no `gyro` button that is the switch's. The core says which with one value, a node's own switch, a named one, or none, so that both can't be said.
+- **Followers have the same number of choices,** which building a graph checks, with everything else a step relies on: the switch exists, its button is a button, it has a follower, each follower selects. A selection out of range is ignored.
+- **An update carries a switch's selection by the switch's name.** Each follower in both graphs says where its choice went; where they agree, that is selected, once for the switch, and where they don't, the first choice, the profile as written. A node that joins doesn't count, and one that leaves keeps the choice as its own.
+- **The recipe's switch is `hand-over`,** the profile being `swap`, and `select` goes on naming a node: selecting on either follower moves both.
+- **The full form's example in Configuration Files doesn't take the table.** Its muxes never select, so none could follow a switch. The reference gets a line for the table that points at the recipe.
+- **The schema number stays 1.** Nothing a profile already says is read differently, and an older build refuses the new table as a key it doesn't know.
+- **What the page must say of the swap:** one press from either player; the Mode button reaches neither game, so neither opens Steam's overlay with it; and with a pad gone, a press leaves that pad's player's new game at rest until it is back.
+- **Left as they are:** a button still held when its pad returns raises the switch again, as it does a node's own today; and the tray shows the two toggles as two lists that move together.
 
 ## State
 
-Steps 1 to 4 are built but for retiring this plan, and pushed as pull request 76, where CI ran them. Steps 5 to 9 are not begun: this revision is the baseline for their review.
+Steps 1 to 4 are built but for retiring this plan, and pushed as pull request 76, where CI ran them. Steps 5 to 9 are not begun; the design was reviewed and the decisions above are what is to be built.
 
 ## For review
 
@@ -95,4 +102,4 @@ Decisions made alone overnight, for the maintainer to read.
 - **The full form's example in Configuration Files stays as it is,** where step 3 had it become a recipe file: it is also the architecture's fixture and uses every key of the form, which a recipe to copy shouldn't. The page for it now points at the recipes.
 - **`docs/ideas/split-preset.md` is deleted as out of date,** with `cookbook.md`; dividing one pad's controls is `docs/ideas/divide-controls.md`.
 - **The plan wasn't retired by step 4,** its review list having nowhere else to be read with nothing pushed. It is retired by step 9.
-- **The swap's two toggles, each switched by the other player's Mode button, are replaced** by the shared switch above: the review found the leak, and that a disconnected pad leaves the pair apart once both follow any pad's button.
+- **The swap's two toggles, each switched by the other player's Mode button, are replaced** by the named switch above: the review found the leak, and that a disconnected pad leaves the pair apart once both follow any pad's button.

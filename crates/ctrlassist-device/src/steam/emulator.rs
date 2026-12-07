@@ -323,9 +323,10 @@ pub(crate) struct Emulator {
 /// two being siblings.
 #[derive(Default, Debug)]
 struct Making {
-    /// Whether the pad's own HID device is bound: from then a report
-    /// written to it is one the driver reads.
-    own: bool,
+    /// The pad's own HID device, once it is bound: from then a report
+    /// written to it is one the driver reads. Where it is in sysfs,
+    /// which tells it from the client HID device.
+    own: Option<PathBuf>,
     /// The client HID device's raw node, once that is bound.
     raw: Option<PathBuf>,
 }
@@ -336,6 +337,11 @@ impl Making {
     /// else is under it. A Steam Controller's gamepad isn't taken for a
     /// pad until its raw node is one udev has finished with, so the
     /// pad's own binding may be heard with nothing listed under it.
+    ///
+    /// A second HID device bound with no raw node under it ends the
+    /// making: the driver has made both, neither is the client HID
+    /// device with the node a game opens, and no third is coming, so the
+    /// wait for one would have no end.
     fn heard(&mut self, bound: Bound) -> io::Result<()> {
         if bound.driver != DRIVER_NAME {
             return Err(io::Error::new(
@@ -345,14 +351,25 @@ impl Making {
         }
         match bound.raw {
             Some(node) => self.raw = Some(node),
-            None => self.own = true,
+            None => match &self.own {
+                Some(own) if *own != bound.syspath => {
+                    return Err(io::Error::other(
+                        "the kernel's Steam Controller driver made the pad no raw node",
+                    ));
+                }
+                _ => self.own = Some(bound.syspath),
+            },
         }
         Ok(())
     }
 
     /// The pad's node, once both HID devices are bound.
     fn node(&mut self) -> Option<PathBuf> {
-        if self.own { self.raw.take() } else { None }
+        if self.own.is_some() {
+            self.raw.take()
+        } else {
+            None
+        }
     }
 }
 
@@ -733,9 +750,13 @@ mod tests {
         assert_eq!(descriptor.last(), Some(&0xc0));
     }
 
-    /// A binding as udev announces one at the pad's `phys`.
+    /// A binding as udev announces one at the pad's `phys`: the client
+    /// HID device's if it has a raw node, and otherwise the pad's own,
+    /// each at its own place in sysfs.
     fn binding(driver: &str, raw: Option<&str>) -> Bound {
+        let at = if raw.is_some() { "client" } else { "pad" };
         Bound {
+            syspath: PathBuf::from(format!("/sys/devices/virtual/misc/uhid/{at}")),
             driver: driver.to_string(),
             raw: raw.map(PathBuf::from),
             pads: Vec::new(),
@@ -766,6 +787,20 @@ mod tests {
         making.heard(client()).unwrap();
         making.heard(client()).unwrap();
         assert_eq!(making.node(), None);
+    }
+
+    /// Two HID devices bound and no raw node under either end the
+    /// making: the client HID device has none, and no third is coming.
+    /// The one HID device announced twice is still the one.
+    #[test]
+    fn two_hid_devices_bound_with_no_raw_node_end_the_making() {
+        let mut making = Making::default();
+        making.heard(binding(DRIVER_NAME, None)).unwrap();
+        making.heard(binding(DRIVER_NAME, None)).unwrap();
+        let mut elsewhere = binding(DRIVER_NAME, None);
+        elsewhere.syspath = PathBuf::from("/sys/devices/virtual/misc/uhid/client");
+        let error = making.heard(elsewhere).unwrap_err();
+        assert!(error.to_string().contains("no raw node"), "{error}");
     }
 
     /// A binding by another driver, or by one that has let go since,

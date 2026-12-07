@@ -143,6 +143,10 @@ fn said_by(kind: udev::EventType, at: &Path, node: Option<&Path>, syspath: &Path
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct Bound {
+    /// Where it is in sysfs: what tells it from another HID device that
+    /// says the same `phys`, and one binding announced twice from two
+    /// such devices each announced once.
+    pub syspath: PathBuf,
     /// The driver that bound it: empty if it had let the device go again
     /// by the time udev was asked.
     pub driver: String,
@@ -186,6 +190,7 @@ fn bound(device: &udev::Device) -> io::Result<Bound> {
         raw => raw.and_then(|raw| raw.devnode().map(Path::to_path_buf)),
     };
     Ok(Bound {
+        syspath: device.syspath().to_path_buf(),
         driver: driver.unwrap_or_default().to_string(),
         raw,
         pads,

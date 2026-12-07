@@ -45,7 +45,24 @@
   - One thread carries all input, real-time where the system allows
   - Tens of microseconds from a real controller to the virtual one
 
-## 🎛️ Modes
+## 📸 Screenshots
+
+GUI and system tray follow your desktop's theme and accent color.
+
+| **Pads** — every controller and usage | **Pads** — in the light theme |
+|:---:|:---:|
+| ![Pads page showing a DualSense that the running couch profile has hidden](docs/screenshots/pads_pane.png) | ![Pads page in the light theme, on the assist's controller](docs/screenshots/pads_pane_light.png) |
+| **Profiles** — who plays which part | **Virtual controller** — what games see |
+| ![Profiles page on a running profile, with its Stop button and its two controllers](docs/screenshots/profiles_pane.png) | ![Pads page on the virtual DualSense a running profile makes](docs/screenshots/pads_pane_virtual.png) |
+| **Settings** — notifications and couch mode | **About** — component status and versions |
+| ![Settings page with a switch for each kind of notification](docs/screenshots/settings_pane.png) | ![About page listing the daemon, the hiding service, the tray, GUI and CLI](docs/screenshots/about_pane.png) |
+| **Tray menu** — start, stop and change a profile | **Tray tip** — what runs, at a glance |
+| ![Tray menu open on the running default profile, with its controllers, mode, rumble, gyro and visibility](docs/screenshots/system_tray_menu.png) | ![Tray icon with a green mark for a running profile, and its tip listing the default profile running and the couch profile ready](docs/screenshots/system_tray_hover.png) |
+
+
+## 🎛️ Presets
+
+Preset modes to simply and quickly create common assist profiles.
 
 <!-- ANCHOR: modes -->
 ### 🔀 mux
@@ -95,20 +112,6 @@ Split one controller into multiple virtual gamepads.
 <!-- ANCHOR_END: modes -->
 
 The modes combine: one controller in each hand, two players who swap places, one helper for two players. The [user guide](https://ctrlassist.readthedocs.io/) has each as a ready profile under Recipes.
-
-## 📸 Screenshots
-
-GUI and system tray follow your desktop's theme and accent color.
-
-| **Pads** — every controller and usage | **Pads** — in the light theme |
-|:---:|:---:|
-| ![Pads page showing a DualSense that the running couch profile has hidden](docs/screenshots/pads_pane.png) | ![Pads page in the light theme, on the assist's controller](docs/screenshots/pads_pane_light.png) |
-| **Profiles** — who plays which part | **Virtual controller** — what games see |
-| ![Profiles page on a running profile, with its Stop button and its two controllers](docs/screenshots/profiles_pane.png) | ![Pads page on the virtual DualSense a running profile makes](docs/screenshots/pads_pane_virtual.png) |
-| **Settings** — notifications and couch mode | **About** — component status and versions |
-| ![Settings page with a switch for each kind of notification](docs/screenshots/settings_pane.png) | ![About page listing the daemon, the hiding service, the tray, GUI and CLI](docs/screenshots/about_pane.png) |
-| **Tray menu** — start, stop and change a profile | **Tray tip** — what runs, at a glance |
-| ![Tray menu open on the running default profile, with its controllers, mode, rumble, gyro and visibility](docs/screenshots/system_tray_menu.png) | ![Tray icon with a green mark for a running profile, and its tip listing the default profile running and the couch profile ready](docs/screenshots/system_tray_hover.png) |
 
 ## 🏛️ Architecture
 

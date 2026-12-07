@@ -39,7 +39,7 @@ Controller assist: let several game controllers act as one, or one as several
 * `start` — Run a kept profile: its pads become its virtual pads
 * `stop` — Stop a setup: its virtual pads go
 * `update` — Have a running setup take up its profile as it is kept now
-* `select` — Have a node of a setup select another input or output
+* `select` — Have a node of a setup select another input or output. Nodes that follow one named switch select together, whichever is named
 * `reload` — Have the daemon read its files again, for edits made by hand, and bring the running setups up to them
 * `setups` — List the setups that exist, with their pads and virtual pads
 * `profile` — List, show, check, keep and delete profiles
@@ -160,7 +160,7 @@ Have a running setup take up its profile as it is kept now
 
 ## `ctrlassist select`
 
-Have a node of a setup select another input or output
+Have a node of a setup select another input or output. Nodes that follow one named switch select together, whichever is named
 
 **Usage:** `ctrlassist select <SETUP> <NODE> [CHOICE]`
 

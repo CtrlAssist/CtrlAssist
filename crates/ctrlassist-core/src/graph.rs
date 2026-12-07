@@ -1,6 +1,6 @@
 //! The graph: sources, nodes and sinks, validated once and then stepped.
 
-use crate::control::{AXES, BUTTONS, Control, Layout, PadState};
+use crate::control::{AXES, BUTTONS, ButtonBits, Control, Layout, PadState};
 use crate::demux::{Demux, DemuxConfig};
 use crate::ids::{NodeId, SinkId, SourceId, SourceSet};
 use crate::mux::{Mux, MuxConfig};
@@ -52,6 +52,26 @@ pub enum NodeSpec {
     Demux { input: Input, config: DemuxConfig },
 }
 
+/// A switch with a name of its own in a profile, and the nodes that
+/// follow it: they select together, by one selection the graph keeps.
+///
+/// Its button is read from the pads that are a follower's input
+/// directly, and is taken out of those pads wherever the graph reads
+/// them, so no node and no virtual pad sees it. The switch is raised
+/// when the button goes from up on every such pad to down on any: presses
+/// that overlap are one. The selection moves by one, around, and by
+/// nothing else: a follower whose selected pad is gone rests until the
+/// pad is back, where a node's own switch would move on.
+#[derive(Clone, PartialEq, Debug)]
+pub struct NamedSwitch {
+    /// The button that raises it, besides a client asking.
+    pub button: Control,
+    /// The nodes that follow it: muxes with the same number of inputs,
+    /// each handing over everything it has and with no switch of its
+    /// own.
+    pub followers: Vec<NodeId>,
+}
+
 /// A whole graph, as a profile describes it.
 #[derive(Clone, PartialEq, Debug)]
 pub struct GraphSpec {
@@ -59,6 +79,8 @@ pub struct GraphSpec {
     pub sources: Vec<SourceSpec>,
     /// The nodes, in any order.
     pub nodes: Vec<NodeSpec>,
+    /// The named switches.
+    pub switches: Vec<NamedSwitch>,
     /// What each virtual pad follows.
     pub sinks: Vec<Input>,
 }
@@ -81,6 +103,12 @@ pub enum GraphError {
     /// A deadzone that isn't `0 <= deadzone < 1`, or thresholds that
     /// aren't `0 < release <= engage <= 1`.
     BadThreshold,
+    /// A named switch whose button isn't a button, that no node follows
+    /// or that reads no pad; or a follower that doesn't exist, follows a
+    /// second switch, isn't a mux that hands over everything it has, has
+    /// a switch of its own or a gyro button that is the switch's, or has
+    /// another number of inputs than the rest.
+    BadSwitch,
 }
 
 impl std::fmt::Display for GraphError {
@@ -96,6 +124,9 @@ impl std::fmt::Display for GraphError {
             }
             Self::BadThreshold => {
                 "a deadzone is not 0 <= deadzone < 1, or thresholds are not 0 < release <= engage <= 1"
+            }
+            Self::BadSwitch => {
+                "a named switch has no button, no node that follows it or no pad to read it from, or a node that follows it is not a toggle that hands over everything, has a switch of its own, follows another, or has another number of inputs than the rest"
             }
         })
     }
@@ -123,6 +154,21 @@ enum Node {
     Demux(Demux),
 }
 
+/// A named switch as it runs.
+struct Shared {
+    /// Its button, as a mask.
+    bit: ButtonBits,
+    /// The pads it is read from.
+    pads: SourceSet,
+    /// How many choices each follower has.
+    choices: usize,
+    /// The choice every follower has selected.
+    selected: usize,
+    /// Whether the button was down on any of its pads at the last step.
+    down: bool,
+    followers: Vec<usize>,
+}
+
 /// A validated graph and its running state. Stepping it allocates nothing.
 pub struct Graph {
     sources: Vec<SourceSpec>,
@@ -130,6 +176,12 @@ pub struct Graph {
     present: Vec<bool>,
     nodes: Vec<Node>,
     inputs: Vec<Vec<Input>>,
+    switches: Vec<Shared>,
+    /// The named switch each node follows, if any.
+    follows: Vec<Option<usize>>,
+    /// Per pad, the buttons named switches read from it, which nothing
+    /// in the graph sees.
+    taken: Vec<ButtonBits>,
     /// Where each node's outputs start in `outputs`.
     offsets: Vec<usize>,
     /// Node indices in dependency order.
@@ -152,16 +204,22 @@ impl std::fmt::Debug for Graph {
     }
 }
 
-/// An input's state, and whether what feeds it is connected.
+/// An input's state, and whether what feeds it is connected. A pad is
+/// read without the buttons named switches take from it.
 fn resolve(
     input: Input,
     states: &[PadState],
     present: &[bool],
+    taken: &[ButtonBits],
     offsets: &[usize],
     outputs: &[PadState],
 ) -> (PadState, bool) {
     match input {
-        Input::Source(SourceId(source)) if present[source] => (states[source], true),
+        Input::Source(SourceId(source)) if present[source] => {
+            let mut state = states[source];
+            *state.buttons_mut() &= !taken[source];
+            (state, true)
+        }
         Input::Source(_) => (PadState::NEUTRAL, false),
         Input::Node(NodeId(node), output) => (outputs[offsets[node] + output], true),
     }
@@ -237,6 +295,59 @@ impl Graph {
             }
         }
 
+        // The named switches. Each follower is a mux whose every control
+        // is the selected input's, so that one whose selected pad is gone
+        // is at rest, and all of one switch's have as many inputs, so
+        // that its one selection is in range for each.
+        let mut follows = vec![None; spec.nodes.len()];
+        let mut taken = vec![0; spec.sources.len()];
+        let mut switches = Vec::with_capacity(spec.switches.len());
+        for (index, switch) in spec.switches.iter().enumerate() {
+            let Control::Button(button) = switch.button else {
+                return Err(GraphError::BadSwitch);
+            };
+            if !switch.button.is_valid() {
+                return Err(GraphError::BadSwitch);
+            }
+            let bit = (1 as ButtonBits) << button;
+            let mut pads = SourceSet::EMPTY;
+            let mut choices = None;
+            let mut followers = Vec::with_capacity(switch.followers.len());
+            for &NodeId(node) in &switch.followers {
+                let Some(NodeSpec::Mux { inputs, config }) = spec.nodes.get(node) else {
+                    return Err(GraphError::BadSwitch);
+                };
+                let own = config.switch.is_some()
+                    || config.gyro.is_some_and(|gyro| gyro.button == switch.button);
+                if follows[node].is_some()
+                    || own
+                    || !Mux::hands_over_everything(config)
+                    || *choices.get_or_insert(inputs.len()) != inputs.len()
+                {
+                    return Err(GraphError::BadSwitch);
+                }
+                follows[node] = Some(index);
+                followers.push(node);
+                for input in inputs {
+                    if let Input::Source(source) = *input {
+                        pads |= source.into();
+                        taken[source.0] |= bit;
+                    }
+                }
+            }
+            let (Some(choices), false) = (choices, pads.is_empty()) else {
+                return Err(GraphError::BadSwitch);
+            };
+            switches.push(Shared {
+                bit,
+                pads,
+                choices,
+                selected: 0,
+                down: false,
+                followers,
+            });
+        }
+
         // Dependency order: repeatedly take the nodes whose inputs are all
         // sources or nodes already taken. Anything left over is on a cycle.
         let mut order = Vec::with_capacity(spec.nodes.len());
@@ -269,8 +380,11 @@ impl Graph {
         let nodes = spec
             .nodes
             .into_iter()
-            .map(|node| match node {
-                NodeSpec::Mux { inputs, config } => Node::Mux(Mux::new(config, inputs.len())),
+            .zip(&follows)
+            .map(|(node, follows)| match node {
+                NodeSpec::Mux { inputs, config } => {
+                    Node::Mux(Mux::new(config, inputs.len(), follows.is_some()))
+                }
                 NodeSpec::Demux { config, .. } => Node::Demux(Demux::new(config)),
             })
             .collect();
@@ -281,6 +395,9 @@ impl Graph {
             sources: spec.sources,
             nodes,
             inputs,
+            switches,
+            follows,
+            taken,
             offsets,
             order,
             outputs: vec![PadState::NEUTRAL; total],
@@ -319,24 +436,37 @@ impl Graph {
         self.evaluate(emit);
     }
 
-    /// Raises a node's switch, as its button would. A node that doesn't
-    /// exist is ignored.
+    /// Raises a node's switch, as its button would: its own, or the
+    /// named switch it follows, and with it every node that follows that
+    /// one. A node that doesn't exist is ignored.
     pub fn switch(&mut self, node: NodeId, emit: &mut impl FnMut(Change)) {
-        match self.nodes.get_mut(node.0) {
-            Some(Node::Mux(mux)) => mux.switch(),
-            Some(Node::Demux(demux)) => demux.switch(),
-            None => return,
+        if let Some(switch) = self.followed(node) {
+            switch.selected = (switch.selected + 1) % switch.choices;
+        } else {
+            match self.nodes.get_mut(node.0) {
+                Some(Node::Mux(mux)) => mux.switch(),
+                Some(Node::Demux(demux)) => demux.switch(),
+                None => return,
+            }
         }
         self.evaluate(emit);
     }
 
     /// Selects a mux's input or a demux's output by index, as a client
-    /// asks. A repeated request, or one out of range, changes nothing.
+    /// asks. For a node that follows a named switch it is selected for
+    /// every node that follows it. A repeated request, or one out of
+    /// range, changes nothing.
     pub fn select(&mut self, node: NodeId, index: usize, emit: &mut impl FnMut(Change)) {
-        match self.nodes.get_mut(node.0) {
-            Some(Node::Mux(mux)) => mux.select(index),
-            Some(Node::Demux(demux)) => demux.select(index),
-            None => return,
+        if let Some(switch) = self.followed(node) {
+            if index < switch.choices {
+                switch.selected = index;
+            }
+        } else {
+            match self.nodes.get_mut(node.0) {
+                Some(Node::Mux(mux)) => mux.select(index),
+                Some(Node::Demux(demux)) => demux.select(index),
+                None => return,
+            }
         }
         self.evaluate(emit);
     }
@@ -357,6 +487,15 @@ impl Graph {
     #[must_use]
     pub fn sinks(&self) -> usize {
         self.sinks.len()
+    }
+
+    /// Which named switch a node follows, by its place among the
+    /// graph's: the nodes that have the same one select together. None
+    /// for a node with a switch of its own or none, and for a node that
+    /// doesn't exist.
+    #[must_use]
+    pub fn follows(&self, node: NodeId) -> Option<usize> {
+        *self.follows.get(node.0)?
     }
 
     /// Which input a mux has selected, or which output a demux has. None
@@ -387,12 +526,20 @@ impl Graph {
         })
     }
 
+    /// The named switch a node follows, if it does.
+    fn followed(&mut self, node: NodeId) -> Option<&mut Shared> {
+        let switch = (*self.follows.get(node.0)?)?;
+        self.switches.get_mut(switch)
+    }
+
     fn evaluate(&mut self, emit: &mut impl FnMut(Change)) {
         let Self {
             states,
             present,
             nodes,
             inputs,
+            switches,
+            taken,
             offsets,
             order,
             outputs,
@@ -401,12 +548,37 @@ impl Graph {
             sink_states,
             ..
         } = self;
+        // The named switches, before any node: each is raised when its
+        // button goes from up on every pad it reads to down on any, and
+        // its followers are given the selection, so that all of them
+        // step with the same one.
+        for switch in switches.iter_mut() {
+            let down =
+                states
+                    .iter()
+                    .zip(present.iter())
+                    .enumerate()
+                    .any(|(source, (state, present))| {
+                        *present
+                            && switch.pads.contains(SourceId(source))
+                            && state.buttons() & switch.bit != 0
+                    });
+            if down && !switch.down {
+                switch.selected = (switch.selected + 1) % switch.choices;
+            }
+            switch.down = down;
+            for &node in &switch.followers {
+                if let Node::Mux(mux) = &mut nodes[node] {
+                    mux.select(switch.selected);
+                }
+            }
+        }
         for &node in order.iter() {
             let mut gathered = [PadState::NEUTRAL; MAX_INPUTS];
             let count = inputs[node].len();
             let mut connected = 0u32;
             for (index, (slot, input)) in gathered.iter_mut().zip(&inputs[node]).enumerate() {
-                let (state, is_present) = resolve(*input, states, present, offsets, outputs);
+                let (state, is_present) = resolve(*input, states, present, taken, offsets, outputs);
                 *slot = state;
                 connected |= u32::from(is_present) << index;
             }
@@ -451,7 +623,7 @@ impl Graph {
             }
         }
         for (sink, input) in sinks.iter().enumerate() {
-            let (new, _) = resolve(*input, states, present, offsets, outputs);
+            let (new, _) = resolve(*input, states, present, taken, offsets, outputs);
             let old = &mut sink_states[sink];
             let changed = old.buttons() ^ new.buttons();
             for index in 0..BUTTONS {

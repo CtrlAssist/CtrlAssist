@@ -11,6 +11,7 @@
 
 - [GUI & Tray](./guide/gui-tray.md)
 - [Profiles](./guide/profiles.md)
+- [Recipes](./guide/recipes.md)
 
 # Help
 

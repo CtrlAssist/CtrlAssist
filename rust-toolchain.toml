@@ -3,6 +3,6 @@
 # rustup and the Nix devShell: flake.nix reads it via rust-overlay's
 # fromRustupToolchainFile. Bump deliberately.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rust-analyzer", "rust-src"]
 profile = "default"

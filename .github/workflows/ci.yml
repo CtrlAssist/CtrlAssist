@@ -86,8 +86,8 @@ jobs:
           tool: |
             just
             shellcheck@0.11.0
-            typos@1.52.0
-            zizmor@1.32.0
+            typos@1.52.2
+            zizmor@1.33.1
 
       # actionlint isn't in install-action's manifest, and it's a Go program,
       # not a crate, so the cargo-binstall fallback can't install it. Fetch
@@ -154,13 +154,13 @@ jobs:
         with:
           tool: |
             cargo-about@0.9.1
-            cargo-deny@0.20.2
+            cargo-deny@0.22.1
             cargo-llvm-cov
             cargo-nextest
-            cargo-shear@1.14.0
+            cargo-shear@1.14.1
             just
-            tombi@1.7.1
-            typos@1.52.0
+            tombi@1.11.3
+            typos@1.52.2
 
       - name: Cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

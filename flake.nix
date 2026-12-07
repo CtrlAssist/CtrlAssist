@@ -57,23 +57,6 @@
         # llvm-cov and llvm-profdata for cargo-llvm-cov, whose LLVM major
         # must match the pinned rustc's.
         llvmPkgs = pkgs.llvmPackages_23;
-        # tombi (TOML formatter, `just fmt`) pinned to the version CI
-        # installs (`tombi@1.7.1` in ci.yml), so local and CI formatting
-        # agree. Bump the two together.
-        tombiSrc = pkgs.fetchFromGitHub {
-          owner = "tombi-toml";
-          repo = "tombi";
-          tag = "v1.7.1";
-          hash = "sha256-eeBtmMrkDWOADw7FMLLD8hYq5WYg/aFyATtYIMFYFk0=";
-        };
-        tombi = pkgs.tombi.overrideAttrs {
-          version = "1.7.1";
-          src = tombiSrc;
-          cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
-            src = tombiSrc;
-            hash = "sha256-YJLhWIwB3Y8836Rq4ahRzBSnhp7bH8w2/oXfRVTOPXg=";
-          };
-        };
       in
       {
         # The oldest compiler the workspace supports, for `just msrv`: read
@@ -101,9 +84,8 @@
           udevRules = [ ./packaging/udev/72-ctrlassist-hide.rules ];
         };
 
-        # slint-lsp and slint-viewer at the workspace's Slint version,
-        # which nixpkgs' may trail.
-        packages.slint-lsp = pkgs.callPackage ./packaging/nix/slint-lsp.nix { };
+        # slint-viewer at the workspace's Slint version, which nixpkgs'
+        # trails.
         packages.slint-viewer = pkgs.callPackage ./packaging/nix/slint-viewer.nix { };
 
         # CtrlAssist as it is installed, in the smaller profile.
@@ -168,9 +150,8 @@
             actionlint
             # fetches the controller database snapshot (`just update-controller-db`)
             curl
-            # nixpkgs' cargo-llvm-cov fails its own test suite in the sandbox.
             cargo-deny
-            (pkgs.cargo-llvm-cov.overrideAttrs { doCheck = false; })
+            cargo-llvm-cov
             cargo-nextest
             cargo-shear
             # The distro packages (`just package-*`). cargo-auditable embeds
@@ -191,27 +172,7 @@
             # SBOM per shipped binary (`just sbom`), which `just sbom-check`
             # compares with what cargo-auditable embedded, read back by
             # rust-audit-info; jq and uuidgen (util-linux) shape them.
-            # CycloneDX re-published the 0.5.10 tag after nixpkgs hashed it;
-            # the trees differ only in upstream's own release tooling, so
-            # the tag's current hash is taken. Drop the override once
-            # nixpkgs carries it. TisVlay's workaround.
-            (
-              let
-                src = pkgs.fetchFromGitHub {
-                  owner = "CycloneDX";
-                  repo = "cyclonedx-rust-cargo";
-                  rev = "cargo-cyclonedx-0.5.10";
-                  hash = "sha256-Ne+oufpXfI19KwRjnBAPeSM65ja+5O26+Yl8e+DUsjM=";
-                };
-              in
-              pkgs.cargo-cyclonedx.overrideAttrs {
-                inherit src;
-                cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
-                  inherit src;
-                  hash = "sha256-aUfygtpGleCpuetyJHGHzs8J5VFkrk996ZqmTYgTwEk=";
-                };
-              }
-            )
+            cargo-cyclonedx
             rust-audit-info
             jq
             util-linux
@@ -249,10 +210,10 @@
             # sdl2-jstest: what an SDL game lists, for hardware checks of hiding
             sdl-jstest
             # The settings window's UI files: slint-lsp for the editor's
-            # completion and live preview, slint-viewer to check and
-            # render them without the app, both at the workspace's Slint
-            # version.
-            self.packages.${system}.slint-lsp
+            # completion and live preview, which is nixpkgs' and must be at
+            # least the workspace's Slint version, and slint-viewer to
+            # check and render them without the app, built at that version.
+            slint-lsp
             self.packages.${system}.slint-viewer
             # TOML formatter (`just fmt`; config in .config/tombi.toml)
             tombi

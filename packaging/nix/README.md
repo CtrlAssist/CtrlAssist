@@ -12,7 +12,7 @@ CtrlAssist's package derivation, its NixOS module, the virtual machine checks, a
 | [`crate.nix`](crate.nix) | One workspace crate's binaries as a package, for what the checks need before the full package, such as the test crate's `ctrlassist-fixture`. |
 | [`slint-runtime.nix`](slint-runtime.nix) | The libraries the window needs at run time beyond what the linker records, shared by the package's rpath and the dev shell. |
 | [`cargo-about.nix`](cargo-about.nix) | cargo-about pinned to the release that keeps the Slint crates' license text, for the dev shell and the package's own license bundle. |
-| [`slint-lsp.nix`](slint-lsp.nix), [`slint-viewer.nix`](slint-viewer.nix) | The dev shell's Slint language server and viewer, at the workspace's Slint version. |
+| [`slint-viewer.nix`](slint-viewer.nix) | The dev shell's Slint viewer, at the workspace's Slint version. The language server is nixpkgs'. |
 | `test-*.nix` | The virtual machine checks, one flake check each; what each asserts is in [docs/testing.md](../../docs/testing.md#virtual-machine-checks). |
 
 The units, the udev rule and the session bus file it installs are the distro packages' own, in [`../systemd/`](../systemd/) and [`../udev/`](../udev/), with `/usr/bin` pointed at the package; `--replace-fail` fails the build if one drifts from that.

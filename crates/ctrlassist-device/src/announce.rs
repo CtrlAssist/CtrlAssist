@@ -14,11 +14,13 @@
 
 use std::collections::VecDeque;
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd};
+use std::mem::MaybeUninit;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use evdev::uinput::{VirtualDevice, VirtualDeviceBuilder};
 use rustix::event::{PollFd, PollFlags, poll};
+use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
 
 use crate::hotplug::{self, Found, drain, readable};
 
@@ -143,6 +145,10 @@ fn said_by(kind: udev::EventType, at: &Path, node: Option<&Path>, syspath: &Path
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct Bound {
+    /// Where it is in sysfs: what tells it from another HID device that
+    /// says the same `phys`, and one binding announced twice from two
+    /// such devices each announced once.
+    pub syspath: PathBuf,
     /// The driver that bound it: empty if it had let the device go again
     /// by the time udev was asked.
     pub driver: String,
@@ -186,10 +192,51 @@ fn bound(device: &udev::Device) -> io::Result<Bound> {
         raw => raw.and_then(|raw| raw.devnode().map(Path::to_path_buf)),
     };
     Ok(Bound {
+        syspath: device.syspath().to_path_buf(),
         driver: driver.unwrap_or_default().to_string(),
         raw,
         pads,
     })
+}
+
+/// A watch for udev's daemon stopping while it is waited on: for its
+/// control socket going from its directory. udev's listener hears
+/// nothing of that, and a wait begun while the daemon ran would have no
+/// end once it had stopped with its sockets.
+struct Stopping {
+    inotify: OwnedFd,
+    control: PathBuf,
+}
+
+impl Stopping {
+    /// Watches `control`'s directory for it going. None where that can't
+    /// be watched, as with every watch the user may have in use: a wait
+    /// is then as it was, without end if the daemon stops under it, and
+    /// a pad is still made.
+    fn watch(control: &Path) -> Option<Self> {
+        let inotify = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).ok()?;
+        let flags = WatchFlags::DELETE
+            | WatchFlags::MOVED_FROM
+            | WatchFlags::DELETE_SELF
+            | WatchFlags::MOVE_SELF
+            | WatchFlags::ONLYDIR;
+        inotify::add_watch(&inotify, control.parent()?, flags).ok()?;
+        Some(Self {
+            inotify,
+            control: control.to_path_buf(),
+        })
+    }
+
+    /// Reads what the watch has, which may be of anything in the
+    /// directory, and fails with [`NotAnnounced::UdevNotRunning`] if the
+    /// control socket is no longer there.
+    fn check(&self) -> io::Result<()> {
+        let mut buffer = [MaybeUninit::uninit(); 1024];
+        let mut events = inotify::Reader::new(&self.inotify, &mut buffer);
+        // What the events say isn't read: the look after them is.
+        while let Ok(_event) = events.next() {}
+        runs_at(&self.control)
+    }
 }
 
 /// udev's announcements of what it has finished with, listened to from
@@ -201,6 +248,8 @@ pub struct Announcements {
     /// Whether announcements were lost: nothing more can be waited for
     /// once the bindings heard have been given.
     lost: bool,
+    /// The watch for udev's daemon stopping, where there could be one.
+    stopping: Option<Stopping>,
 }
 
 impl std::fmt::Debug for Announcements {
@@ -219,7 +268,15 @@ impl Announcements {
     /// [`NotAnnounced::UdevNotRunning`] as the error's source where its
     /// daemon isn't running.
     pub fn listen(subsystems: &[&str]) -> io::Result<Self> {
-        udev_running()?;
+        Self::listen_beside(subsystems, Path::new(CONTROL))
+    }
+
+    /// [`Self::listen`], with udev's control socket at `control`.
+    fn listen_beside(subsystems: &[&str], control: &Path) -> io::Result<Self> {
+        // Watched before it is looked for, so that its going between the
+        // two isn't missed.
+        let stopping = Stopping::watch(control);
+        runs_at(control)?;
         let mut builder = udev::MonitorBuilder::new()?;
         for subsystem in subsystems {
             builder = builder.match_subsystem(subsystem)?;
@@ -228,7 +285,27 @@ impl Announcements {
             socket: builder.listen()?,
             bindings: VecDeque::new(),
             lost: false,
+            stopping,
         })
+    }
+
+    /// The descriptor that is readable when udev's daemon may have
+    /// stopped: the watch's, or the listener's own where there is none,
+    /// which a wait polls already.
+    fn stopping_fd(&self) -> BorrowedFd<'_> {
+        match &self.stopping {
+            Some(stopping) => stopping.inotify.as_fd(),
+            None => self.socket.as_fd(),
+        }
+    }
+
+    /// Fails with [`NotAnnounced::UdevNotRunning`] if udev's daemon has
+    /// stopped since the listener began: nothing more will be announced.
+    fn still_running(&self) -> io::Result<()> {
+        match &self.stopping {
+            Some(stopping) => stopping.check(),
+            None => Ok(()),
+        }
     }
 
     /// Passes everything waiting to `each`, and returns when nothing is
@@ -260,7 +337,8 @@ impl Announcements {
     /// # Errors
     ///
     /// Fails, with a [`NotAnnounced`] as the error's source, if the pad
-    /// goes before udev has finished with it, or announcements are lost
+    /// goes before udev has finished with it, udev's daemon stops while
+    /// it is waited on, or announcements are lost
     /// before the pad's is heard; and if the listener can't be waited
     /// on.
     pub fn wait_for(&mut self, syspath: &Path) -> io::Result<PathBuf> {
@@ -284,8 +362,13 @@ impl Announcements {
                 Said::Nothing if lost => return Err(NotAnnounced::Lost.into()),
                 Said::Nothing => {}
             }
-            let mut fds = [PollFd::new(&self.socket, PollFlags::IN)];
+            let stopping = self.stopping_fd();
+            let mut fds = [
+                PollFd::new(&self.socket, PollFlags::IN),
+                PollFd::new(&stopping, PollFlags::IN),
+            ];
             poll(&mut fds, None)?;
+            self.still_running()?;
         }
     }
 
@@ -314,7 +397,9 @@ impl Announcements {
     /// lost: one waited for may have been among them, and would be
     /// waited for without end. Fails too if udev can't be asked what is
     /// under a device, a raw node under it isn't one udev has finished
-    /// with, or the listener can't be waited on.
+    /// with, or the listener can't be waited on; and, with
+    /// [`NotAnnounced::UdevNotRunning`] as the error's source, if udev's
+    /// daemon stops while it is waited on.
     pub fn wait_for_hid(
         &mut self,
         phys: &str,
@@ -325,6 +410,7 @@ impl Announcements {
                 socket,
                 bindings,
                 lost,
+                ..
             } = self;
             let mut failed = None;
             Self::read_from(socket, &mut |heard| match heard {
@@ -349,12 +435,18 @@ impl Announcements {
             if self.lost {
                 return Err(NotAnnounced::Lost.into());
             }
+            let stopping = self.stopping_fd();
             let mut fds = [
                 PollFd::new(&self.socket, PollFlags::IN),
                 PollFd::new(&meanwhile, PollFlags::IN),
+                PollFd::new(&stopping, PollFlags::IN),
             ];
             poll(&mut fds, None)?;
-            if !fds[1].revents().is_empty() {
+            // A maker's descriptor here is uhid's, which is never said to
+            // have hung up or failed: readable is an event to be read.
+            let asked = !fds[1].revents().is_empty();
+            self.still_running()?;
+            if asked {
                 return Ok(None);
             }
         }
@@ -417,6 +509,56 @@ mod tests {
             NotAnnounced::of(&io::Error::from(io::ErrorKind::NotFound)),
             None
         );
+    }
+
+    /// udev's daemon stopping while a pad is waited for ends the wait,
+    /// which would otherwise have no end: its control socket goes, and
+    /// the listener, which hears nothing of that, is watching for it.
+    #[test]
+    fn udev_stopping_under_a_wait_ends_it() {
+        use std::os::fd::AsFd as _;
+        let dir = std::env::temp_dir().join(format!(
+            "ctrlassist-announce-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let control = dir.join("control");
+        std::fs::write(&control, []).unwrap();
+        let mut listener = Announcements::listen_beside(&["hid", "input"], &control).unwrap();
+        assert!(listener.stopping.is_some(), "the directory can be watched");
+
+        // Something else in the directory going, as udev's queue file
+        // does each time it empties, ends no wait: the other side of
+        // this pair speaks, and the wait says so.
+        let other_file = dir.join("queue");
+        std::fs::write(&other_file, []).unwrap();
+        std::fs::remove_file(&other_file).unwrap();
+        let (quiet, mut other) = std::os::unix::net::UnixStream::pair().unwrap();
+        io::Write::write_all(&mut other, &[1]).unwrap();
+        assert_eq!(
+            listener
+                .wait_for_hid("no such phys", quiet.as_fd())
+                .unwrap(),
+            None
+        );
+
+        // The control socket going ends both kinds of wait.
+        std::fs::remove_file(&control).unwrap();
+        let (silent, _held) = std::os::unix::net::UnixStream::pair().unwrap();
+        let error = listener
+            .wait_for_hid("no such phys", silent.as_fd())
+            .unwrap_err();
+        assert_eq!(NotAnnounced::of(&error), Some(NotAnnounced::UdevNotRunning));
+        let error = listener
+            .wait_for(Path::new("/sys/devices/no-such-pad"))
+            .unwrap_err();
+        assert_eq!(NotAnnounced::of(&error), Some(NotAnnounced::UdevNotRunning));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // And a listener begun where it is already gone isn't begun.
+        let error = Announcements::listen_beside(&["hid"], &control).unwrap_err();
+        assert_eq!(NotAnnounced::of(&error), Some(NotAnnounced::UdevNotRunning));
     }
 
     #[test]

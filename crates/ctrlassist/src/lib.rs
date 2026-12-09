@@ -765,7 +765,8 @@ async fn call_while_there<R: Unary<Target = ()>>(
 #[non_exhaustive]
 pub struct StateWatcherConfig {
     /// How often the watcher emits [`StateEvent::FallbackPoll`], a
-    /// safety net for a missed change. Zero turns the poll off.
+    /// safety net for a missed change. Zero turns the poll off, as does
+    /// an interval longer than the clock can count ahead.
     pub fallback_poll_interval: Duration,
 }
 
@@ -845,10 +846,10 @@ impl StateWatcher {
             replay: replay.into(),
             daemon: Some(daemon),
             tray,
-            poll: (!every.is_zero()).then(|| Poll {
-                every,
-                next: tokio::time::Instant::now() + every,
-            }),
+            poll: tokio::time::Instant::now()
+                .checked_add(every)
+                .filter(|_| !every.is_zero())
+                .map(|next| Poll { every, next }),
         }
     }
 
@@ -923,9 +924,13 @@ impl StateWatcher {
 
     /// The poll fired: the next one is a whole interval from now, so a
     /// watcher that wasn't read for a while gets one, not a backlog.
+    /// Where the clock can't count that far ahead, it was the last.
     fn polled(&mut self) {
         if let Some(poll) = &mut self.poll {
-            poll.next = tokio::time::Instant::now() + poll.every;
+            match tokio::time::Instant::now().checked_add(poll.every) {
+                Some(next) => poll.next = next,
+                None => self.poll = None,
+            }
         }
     }
 }
@@ -1019,5 +1024,39 @@ mod tests {
         assert_eq!(watcher.try_next(), Some(StateEvent::FallbackPoll));
         assert_eq!(watcher.try_next(), None);
         assert_eq!(watcher.next().await, Some(StateEvent::FallbackPoll));
+    }
+
+    /// An interval longer than the clock can count ahead is the poll off,
+    /// as zero is, in a watcher that otherwise works as any other.
+    #[tokio::test]
+    async fn an_interval_too_long_to_count_is_the_poll_off() {
+        let (events, heard) = broadcast::channel(4);
+        let config = StateWatcherConfig {
+            fallback_poll_interval: Duration::MAX,
+        };
+        let mut watcher = StateWatcher::merging(Vec::new(), heard, None, &config);
+        assert_eq!(watcher.try_next(), None);
+        events.send(StateEvent::DaemonStateChanged).unwrap();
+        assert_eq!(watcher.next().await, Some(StateEvent::DaemonStateChanged));
+        drop(events);
+        assert_eq!(watcher.next().await, None);
+    }
+
+    /// A poll that fires when the clock can't count to the next is the
+    /// last.
+    #[tokio::test]
+    async fn a_poll_with_no_time_for_another_is_the_last() {
+        let (_events, heard) = broadcast::channel(4);
+        let mut watcher = StateWatcher {
+            replay: VecDeque::new(),
+            daemon: Some(heard),
+            tray: None,
+            poll: Some(Poll {
+                every: Duration::MAX,
+                next: tokio::time::Instant::now(),
+            }),
+        };
+        assert_eq!(watcher.try_next(), Some(StateEvent::FallbackPoll));
+        assert_eq!(watcher.try_next(), None);
     }
 }

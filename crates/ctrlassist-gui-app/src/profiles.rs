@@ -32,7 +32,7 @@ use crate::nav::NavHandles;
 use crate::status::Status;
 use crate::{
     AppWindow, ErrorState, Errors, ProfileFieldRow, ProfileOutputRow, ProfileRow, ProfileUseRow,
-    Profiles, on_ui,
+    Profiles, Setups, on_ui,
 };
 
 use ctrlassist_protocol::profile::{DEFAULT, PadRef};
@@ -720,11 +720,42 @@ pub struct Change {
     pub update: bool,
 }
 
-/// What the window asks of the daemon about a profile. Each is taken up
-/// on the lane of the profile it is asked of, after what was asked of
-/// that profile before, and beside what is asked of the others: a change
-/// queued can't land after the profile's delete and bring it back, nor
-/// after a rename and leave two.
+/// What the window asks of a setup: the one running a profile, by the
+/// profile's name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// Stop it.
+    Stop,
+    /// Take up its profile as it is kept now.
+    Update,
+    /// Have a node select a choice.
+    Select {
+        /// The node.
+        node: String,
+        /// The choice, by its name among the node's.
+        choice: String,
+    },
+}
+
+impl Ask {
+    /// What the pane says couldn't be done, when the daemon refuses it.
+    fn refused(&self) -> &'static str {
+        match self {
+            Self::Stop => "The setup couldn't be stopped",
+            Self::Update => "The setup couldn't be updated",
+            Self::Select { .. } => "Control couldn't be handed over",
+        }
+    }
+}
+
+/// What the window asks of the daemon about a profile, or of the setup
+/// running it. Each is taken up on the lane of the profile it is asked
+/// of, after what was asked of that profile before, and beside what is
+/// asked of the others: a change queued can't land after the profile's
+/// delete and bring it back, nor after a rename and leave two, and what
+/// is asked of a setup while a change of the window's is being taken up
+/// doesn't reach it in the middle of its restart, which the daemon
+/// refuses as busy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Op {
     /// Keep a change, and have a setup running the profile take it up.
@@ -746,6 +777,13 @@ pub enum Op {
     },
     /// Delete the profile.
     Delete(String),
+    /// Ask something of the setup running the profile.
+    Setup {
+        /// The profile, which is the setup's name.
+        name: String,
+        /// What is asked.
+        ask: Ask,
+    },
 }
 
 impl Op {
@@ -755,8 +793,15 @@ impl Op {
         match self {
             Self::Put(change) => &change.name,
             Self::Copy { to, .. } => to,
-            Self::Start(name) | Self::Delete(name) => name,
+            Self::Start(name) | Self::Delete(name) | Self::Setup { name, .. } => name,
         }
+    }
+
+    /// Whether the profile's row says the request is on its way. One
+    /// asked of the setup isn't said there: the row goes on saying how
+    /// the profile is, its setup's phase among it.
+    fn said_on_its_row(&self) -> bool {
+        !matches!(self, Self::Setup { .. })
     }
 
     /// Whether the change `self` is carried whole by `next`, asked of the
@@ -770,7 +815,8 @@ impl Op {
 /// Why a request didn't come to all it asked.
 #[derive(Debug)]
 enum Failed {
-    /// The daemon didn't do it: a change, a copy, a start or a delete.
+    /// The daemon didn't do it: a change, a copy, a start, a delete, or
+    /// what was asked of a setup.
     Put(ctrlassist::Error),
     /// A change was kept, and the setup running it didn't take it up.
     Update(ctrlassist::Error),
@@ -962,6 +1008,14 @@ async fn perform(
             daemon.delete_profile(&name).await.map_err(Failed::Put),
             None,
         ),
+        Op::Setup { name, ask } => {
+            let asked = match ask {
+                Ask::Stop => daemon.stop_setup(&name).await,
+                Ask::Update => daemon.update_setup(&name, true).await.map(|_| ()),
+                Ask::Select { node, choice } => daemon.select(&name, &node, Some(&choice)).await,
+            };
+            (asked.map_err(Failed::Put), None)
+        }
         // The new one first, so a failure leaves the old.
         Op::Copy {
             from,
@@ -1033,7 +1087,10 @@ fn pending(name: &str, more: bool) {
 /// Sends `op`, with the profiles it is about shown as having it on its
 /// way. A rename's delete, sent after it, is counted now.
 fn request(app: &AppWindow, writer: &Writer, op: Op) {
-    let mut about = vec![op.lane().to_string()];
+    let mut about = Vec::new();
+    if op.said_on_its_row() {
+        about.push(op.lane().to_string());
+    }
     if let Op::Copy {
         from, rename: true, ..
     } = &op
@@ -1055,10 +1112,23 @@ fn request(app: &AppWindow, writer: &Writer, op: Op) {
 /// What came of a request, on the window's thread: it is no longer on
 /// its way, and what it came to is said. A banner says a failure, and an
 /// outcome of the same kind clears it, and no other kind: a start that
-/// succeeds leaves another profile's warning standing.
+/// succeeds leaves another profile's warning standing. What was asked of
+/// a setup has the setups' one banner, which each such outcome sets or
+/// clears.
 fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
-    pending(op.lane(), false);
+    if op.said_on_its_row() {
+        pending(op.lane(), false);
+    }
     let outcome = match op {
+        Op::Setup { ask, .. } => {
+            let outcome = outcome.map_err(|failed| {
+                let (Failed::Put(error) | Failed::Update(error)) = failed;
+                (ask.refused(), error)
+            });
+            app.global::<Errors>()
+                .set_setups(crate::setups::banner(outcome));
+            return;
+        }
         Op::Put(change) => {
             done(app, &change.name, change.number, outcome);
             render(app);
@@ -1461,7 +1531,9 @@ pub fn bind_local(app: &AppWindow, nav: &NavHandles) {
 }
 
 /// Binds what the pane asks of the daemon to `writer`: a field set, a
-/// start, a delete, a copy and a rename, each on its profile's lane.
+/// start, a delete, a copy and a rename, and of the setup running a
+/// profile a stop, an update and a hand-over, each on its profile's
+/// lane.
 pub fn bind_edits(app: &AppWindow, writer: &Writer) {
     let profiles = app.global::<Profiles>();
     let (weak, client) = (app.as_weak(), writer.clone());
@@ -1522,6 +1594,33 @@ pub fn bind_edits(app: &AppWindow, writer: &Writer) {
     profiles.on_rename(move |source, name| {
         if let Some(app) = weak.upgrade() {
             copy(&app, &client, &source, &name, true);
+        }
+    });
+
+    // A setup is asked whether or not its profile is going: one whose
+    // profile was deleted runs on, and still has to be stopped.
+    let setups = app.global::<Setups>();
+    let ask = |app: &AppWindow, writer: &Writer, name: SharedString, ask: Ask| {
+        let name = name.to_string();
+        request(app, writer, Op::Setup { name, ask });
+    };
+    let (weak, client) = (app.as_weak(), writer.clone());
+    setups.on_stop(move |name| {
+        if let Some(app) = weak.upgrade() {
+            ask(&app, &client, name, Ask::Stop);
+        }
+    });
+    let (weak, client) = (app.as_weak(), writer.clone());
+    setups.on_update(move |name| {
+        if let Some(app) = weak.upgrade() {
+            ask(&app, &client, name, Ask::Update);
+        }
+    });
+    let (weak, client) = (app.as_weak(), writer.clone());
+    setups.on_select(move |name, node, choice| {
+        if let Some(app) = weak.upgrade() {
+            let (node, choice) = (node.to_string(), choice.to_string());
+            ask(&app, &client, name, Ask::Select { node, choice });
         }
     });
 }
@@ -1813,6 +1912,119 @@ mod tests {
         finished(&app, &ops[0], Ok(()));
         assert_eq!(word(&app, "den"), before);
         forget_held();
+    }
+
+    fn asked_of(name: &str, ask: Ask) -> Op {
+        Op::Setup {
+            name: name.to_string(),
+            ask,
+        }
+    }
+
+    /// A stop, a hand-over and an update asked while a change to the
+    /// profile is on its way wait for it on the profile's lane, so none
+    /// reaches a setup in the middle of taking the change up; another
+    /// profile's stop waits for nothing. None of them is said on the
+    /// profile's row, and what the daemon refuses has the setups' banner.
+    #[test]
+    fn what_is_asked_of_a_setup_waits_for_the_change_before_it() {
+        let (app, mut asked) = window();
+        let profiles = app.global::<Profiles>();
+        let setups = app.global::<Setups>();
+        let errors = app.global::<Errors>();
+        let before = word(&app, "den");
+        profiles.invoke_set_field("den".into(), "rumble".into(), "assist".into());
+        setups.invoke_stop("den".into());
+        setups.invoke_select("den".into(), "control".into(), "assist".into());
+        setups.invoke_update("den".into());
+        setups.invoke_stop("loft".into());
+        let ops = sent(&mut asked);
+        let select = Ask::Select {
+            node: "control".to_string(),
+            choice: "assist".to_string(),
+        };
+        assert!(matches!(&ops[0], Op::Put(change) if change.name == "den"));
+        assert_eq!(
+            ops[1..],
+            [
+                asked_of("den", Ask::Stop),
+                asked_of("den", select),
+                asked_of("den", Ask::Update),
+                asked_of("loft", Ask::Stop),
+            ]
+        );
+        assert_eq!(word(&app, "loft"), before, "a stop isn't said on the row");
+
+        let mut lanes = Lanes::default();
+        let mut started = Vec::new();
+        for op in ops.iter().cloned() {
+            let lane = op.lane().to_string();
+            started.extend(lanes.take(&lane, op));
+        }
+        assert_eq!(started, [ops[0].clone(), ops[4].clone()]);
+        // In the order asked, and none passed over as carried.
+        for next in &ops[1..4] {
+            assert_eq!(
+                lanes.done("den", Op::carried_by),
+                (Vec::new(), Some(next.clone()))
+            );
+        }
+
+        // The change lands, and the row says how the profile is though
+        // the stop is still to come.
+        finished(&app, &ops[0], Ok(()));
+        assert_eq!(word(&app, "den"), before);
+        finished(&app, &ops[1], Err(Failed::Put(refused_error())));
+        assert_eq!(errors.get_setups().title, "The setup couldn't be stopped");
+        assert_eq!(errors.get_profiles(), ErrorState::default());
+        assert_eq!(word(&app, "den"), before);
+        finished(&app, &ops[2], Ok(()));
+        assert_eq!(errors.get_setups(), ErrorState::default());
+
+        // A profile that is going has its setup stopped all the same,
+        // after its delete.
+        profiles.invoke_delete("den".into());
+        setups.invoke_stop("den".into());
+        assert_eq!(
+            sent(&mut asked),
+            [Op::Delete("den".into()), asked_of("den", Ask::Stop)]
+        );
+        forget_held();
+    }
+
+    /// Through the writer: a profile's stop is done only once the change
+    /// asked of that profile before it is, and another profile's beside
+    /// it.
+    #[tokio::test]
+    async fn a_stop_is_done_after_the_profile_s_change_and_beside_another_profile_s() {
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let (did, mut done) = mpsc::unbounded_channel();
+        let writer = Writer::spawn(slint::Weak::default(), {
+            let gate = Arc::clone(&gate);
+            move |op: Op| {
+                let (gate, did) = (Arc::clone(&gate), did.clone());
+                async move {
+                    if matches!(op, Op::Put(_)) {
+                        gate.notified().await;
+                    }
+                    let _ = did.send(op);
+                    (Ok(()), None)
+                }
+            }
+        });
+        let change = Op::Put(Change {
+            name: "den".to_string(),
+            number: 1,
+            toml: DEN.to_string(),
+            update: true,
+        });
+        assert!(writer.send(change.clone()));
+        assert!(writer.send(asked_of("den", Ask::Stop)));
+        assert!(writer.send(asked_of("loft", Ask::Stop)));
+        assert_eq!(done.recv().await, Some(asked_of("loft", Ask::Stop)));
+        gate.notify_one();
+        assert_eq!(done.recv().await, Some(change));
+        assert_eq!(done.recv().await, Some(asked_of("den", Ask::Stop)));
     }
 
     /// A start, a delete or a copy that lands clears only the banner of

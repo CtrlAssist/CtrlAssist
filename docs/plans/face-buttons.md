@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** built, steps 1 to 4; the whole gate passed on 2026-12-09. Checked by tests, against fake pads and the kernel's PlayStation driver; not yet played.
-- **Next action:** the maintainer's check on hardware, then the vetoes under [For review](#for-review), then retiring the plan.
-- **Owed on hardware:** the check under [On hardware](#on-hardware), by the maintainer, before the plan retires.
+- **Status:** built, steps 1 to 4; the whole gate passed on 2026-12-09. Checked by tests, against fake pads and the kernel's PlayStation driver; played once by the maintainer on 2026-12-09: an Xbox pad on USB and a DualSense in one setup with the generic identity, where the Xbox pad's X and Y now match the DualSense's square and triangle on the virtual pad.
+- **Next action:** the rest of the check on hardware (the single-pad runs, the Xbox and DualSense identities, and an Xbox pad on Bluetooth), then the vetoes under [For review](#for-review), then retiring the plan.
+- **Owed on hardware:** the rows of [On hardware](#on-hardware) not yet played, by the maintainer, before the plan retires.
 
 ## Goal
 

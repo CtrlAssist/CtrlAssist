@@ -1187,9 +1187,18 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
                 if *rename {
                     GOING.with_borrow_mut(|going| going.remove(from));
                     pending(from, false);
-                    // A selection that went to the new name with what
-                    // was held goes back with it.
-                    RENAMED.set(Some((to.clone(), from.clone())));
+                    // A selection that went ahead to the new name goes
+                    // back with what was held, and one still on the old
+                    // name waits for the new no longer. A selection
+                    // waiting on another profile's rename is left to it.
+                    let ahead = selected(app) == to.as_str();
+                    RENAMED.with_borrow_mut(|renamed| {
+                        if ahead {
+                            *renamed = Some((to.clone(), from.clone()));
+                        } else if renamed.as_ref().is_some_and(|(_, new)| new == to) {
+                            *renamed = None;
+                        }
+                    });
                 }
             }
             let what = if *rename { "renamed" } else { "duplicated" };
@@ -1396,7 +1405,11 @@ fn copy(app: &AppWindow, writer: &Writer, from: &str, to: &str, rename: bool) {
     });
     if rename {
         GOING.with_borrow_mut(|going| going.insert(from.to_string()));
-        RENAMED.set(Some((from.to_string(), to.to_string())));
+        // Only a selection on the profile follows it: one waiting on
+        // another profile's rename is left to that.
+        if selected(app) == from {
+            RENAMED.set(Some((from.to_string(), to.to_string())));
+        }
     }
     request(
         app,
@@ -1934,19 +1947,30 @@ mod tests {
         assert!(!following());
         finished(&app, &ops[0], Ok(()));
 
-        // A selection that has moved on stays where it went.
+        // Another profile's rename, asked and refused while the
+        // selection waits on its own, moves nothing and ends no wait.
         select(&app, "study");
         profiles.invoke_rename("study".into(), "nook".into());
+        profiles.invoke_rename("loft".into(), "attic".into());
+        assert!(following());
+        let ops = sent(&mut asked);
+        finished(&app, &ops[1], Err(Failed::Put(refused_error())));
+        assert_eq!(on(), "study");
+        keeps(&["loft", "nook", "study"]);
+        assert_eq!(on(), "nook");
+
+        // A selection that has moved on stays where it went.
+        profiles.invoke_rename("nook".into(), "shed".into());
         assert!(following());
         select(&app, "loft");
-        keeps(&["loft", "nook", "study"]);
+        keeps(&["loft", "nook", "shed", "study"]);
         assert_eq!(on(), "loft");
         assert!(!following());
 
         // An old name that goes before the new one has a row leaves
         // nothing selected, and no rename to move a later selection.
-        select(&app, "nook");
-        profiles.invoke_rename("nook".into(), "shed".into());
+        select(&app, "shed");
+        profiles.invoke_rename("shed".into(), "yard".into());
         keeps(&["loft"]);
         assert_eq!(on(), "");
         assert!(!following());

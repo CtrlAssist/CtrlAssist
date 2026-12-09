@@ -86,7 +86,7 @@ Slint's own scroll-into-view brings the focused item alone to the viewport's edg
 
 ## Help from the keyboard
 
-Each "i" is a `Focusable` stop of its row, the last one: Return or Space toggles its pin. Menu toggles the focused row's help without moving focus. Help pinned from the keyboard follows the row it was pinned from (`pinned-for-row`): it closes when focus leaves that row, on Escape, or when another pins. An icon-only button shows its tip when focus lingers on it, through the hover path, in both modes.
+Each "i" is a `Focusable` stop of its row, the last one: Return or Space toggles its pin. Menu toggles the focused row's help without moving focus. A row with no "i" in a card whose title has one passes Menu on to the title's. Help pinned from the keyboard follows the row it was pinned from (`pinned-for-row`): it closes when focus leaves that row, on Escape, or when another pins. An icon-only button shows its tip when focus lingers on it, through the hover path, in both modes. The whole of it is in [contextual-help.md](contextual-help.md).
 
 ## Dialogs
 

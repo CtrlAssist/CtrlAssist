@@ -2370,7 +2370,9 @@ export component ToneDot inherits Rectangle {
 }
 
 // A detail's row: a label in a fixed column, the control, and then the
-// row's "i" when it has help. The label may carry a second line, a dot
+// row's "i" when it has help. A row with none, in a card whose title has
+// one, names that title's row as its `section-row`, and Menu on the row
+// shows the card's help. The label may carry a second line, a dot
 // and a word for how the row's thing is, as a list row does under its
 // name; an optional helper line sits under the control. TisVlay's
 // `FormRow`, whose labels run to two lines the same way.
@@ -2389,6 +2391,15 @@ export component FormRow {
     out property <int> row-id;
     init => {
         root.row-id = Nav.next-row-id();
+    }
+    // The row of the "i" that answers for this row where it has none of
+    // its own; 0 for none.
+    in property <int> section-row;
+    property <int> menu-mirror: Help.menu-tick;
+    changed menu-mirror => {
+        if (root.help == "" && root.section-row != 0 && Help.menu-row == root.row-id) {
+            Help.menu-toggle(root.section-row);
+        }
     }
 
     HorizontalLayout {

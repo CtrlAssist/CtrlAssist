@@ -387,7 +387,9 @@ fn what_the_window_holds_shows_as_unfinished_until_it_is_a_profile() {
     );
 }
 
-fn app() -> AppWindow {
+/// The window on the Profiles pane, with what `known` has: `quick`
+/// running, a toggle, and `couch`, a preset that isn't.
+pub(crate) fn app() -> AppWindow {
     i_slint_backend_testing::init_no_event_loop();
     profiles::forget_held();
     let app = AppWindow::new().expect("the window builds on the testing backend");
@@ -961,7 +963,7 @@ fn picking_the_other_part_s_pad_changes_the_two_places() {
 
 /// By keys from the sidebar to the control of that id in the form of
 /// the profile selected; the window shown, as keys need.
-fn focus_by_keys(app: &AppWindow, id: &str) {
+pub(crate) fn focus_by_keys(app: &AppWindow, id: &str) {
     use slint::platform::Key;
     app.show().expect("the testing backend shows a window");
     app.invoke_focus_active_sidebar_item();

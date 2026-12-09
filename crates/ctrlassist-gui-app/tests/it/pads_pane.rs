@@ -171,7 +171,9 @@ fn rows_put_connected_pads_first_and_say_what_each_is() {
     assert_eq!(row.rumble, "No");
 }
 
-fn app() -> AppWindow {
+/// The window on the Pads pane, with the pads of `some_pads` and `quick`
+/// running.
+pub(crate) fn app() -> AppWindow {
     i_slint_backend_testing::init_no_event_loop();
     let app = AppWindow::new().expect("the window builds on the testing backend");
     let _ = nav::wire(&app);
@@ -484,7 +486,7 @@ fn an_empty_list_says_why() {
 
 /// By keys from the sidebar into the detail of the pad at `at`, then
 /// down to the control of that id.
-fn focus_by_keys(app: &AppWindow, at: i32, id: &str) {
+pub(crate) fn focus_by_keys(app: &AppWindow, at: i32, id: &str) {
     app.show().expect("the testing backend shows a window");
     app.invoke_focus_active_sidebar_item();
     settle();

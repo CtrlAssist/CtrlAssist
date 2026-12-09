@@ -60,7 +60,7 @@ docs/
                               # `just docs-gen`
   plans/                      # the plan in flight
   concerns/, ideas/           # one doc per item; each README.md is its index
-  gui/, kde/                  # the settings window's theme and key navigation, and
+  gui/, kde/                  # the settings window's theme, key navigation and help, and
                               # what KDE was seen to do when it is launched
 packaging/
   nix/                        # package.nix and module.nix (CtrlAssist as installed on

@@ -73,6 +73,8 @@ What no virtual machine has is checked by hand on real pads, through the real se
 
 `ctrlassist-gui/tests/theme_breeze.rs` reads `ui/theme.slint` as text and checks each fixed color token against the Breeze role it is taken from ([gui/theme-breeze.md](gui/theme-breeze.md)).
 
+`tests/it/contextual_help.rs` drives the help: each "i" in the tree with its text, a pin made and taken away by a click and by keys, and an icon's tip under resting focus ([gui/contextual-help.md](gui/contextual-help.md)).
+
 ### Required build setting
 
 Slint's compiler writes element ids into the generated code only when told to at build time, and without them `find_by_element_id` and `accessible_id()` silently find nothing, so a test looks as if the window were empty. `crates/ctrlassist-gui/build.rs` turns them on for every profile but the release-derived ones, so `just build`, a bare `cargo test`, rust-analyzer and CI all have them with no environment variable, and the packages ship without. The build script's setting overrides `SLINT_EMIT_DEBUG_INFO`.

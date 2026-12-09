@@ -577,7 +577,7 @@ component PadDetail inherits Rectangle {
                         wrap: word-wrap;
                     }
                     if root.pad.connected && !root.pad.is-virtual: FormRow {
-                        id-prefix: root.id-prefix;
+                        id-prefix: root.id-prefix + "pads-";
                         label: @tr("Visibility");
                         key: "visibility";
                         help: @tr("Whether games can see this pad beside a virtual one. The profile that is running with it decides, by its Visibility choice.");

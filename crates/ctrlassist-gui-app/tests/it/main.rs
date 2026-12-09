@@ -2,6 +2,7 @@
 //! suite (docs/testing.md).
 
 mod about_pane;
+mod contextual_help;
 mod navigation;
 mod pads_pane;
 mod profiles_pane;

@@ -463,13 +463,7 @@ component Card inherits VerticalLayout {
     in property <string> help;
     in property <string> id-prefix;
     in property <string> key;
-    // The "i" is a stop of a row of its own, a row to each card: Menu
-    // finds the "i" by its row. Taken whether or not the card has help
-    // now, since a card's help comes and goes with what its profile is.
-    property <int> help-row;
-    init => {
-        root.help-row = Nav.next-row-id();
-    }
+    in property <int> nav-row;
 
     spacing: Design.gap-stack;
 
@@ -491,7 +485,7 @@ component Card inherits VerticalLayout {
         if root.help != "": VerticalLayout {
             alignment: center;
             ContextualHelpButton {
-                nav-row: root.help-row;
+                nav-row: root.nav-row;
                 text: root.help;
                 accessible-id: root.id-prefix + "profiles-help-" + root.key;
             }
@@ -704,11 +698,13 @@ component ProfileDetail inherits Rectangle {
     property <int> action-row;
     property <int> discard-row;
     property <int> update-row;
+    property <int> caption-row;
     init => {
         root.header-row = Nav.next-row-id();
         root.action-row = Nav.next-row-id();
         root.discard-row = Nav.next-row-id();
         root.update-row = Nav.next-row-id();
+        root.caption-row = Nav.next-row-id();
     }
 
     background: Theme.surface-alt;
@@ -919,6 +915,7 @@ component ProfileDetail inherits Rectangle {
                     help: @tr("The pads this profile takes, each with whether it is connected. Picking the pad another part has swaps the two. The pencil opens the pad.");
                     id-prefix: root.id-prefix;
                     key: "inputs";
+                    nav-row: root.caption-row;
 
                     for field in root.profile.input-fields: FieldRow {
                         profile: root.profile.name;
@@ -984,6 +981,7 @@ component ProfileDetail inherits Rectangle {
                     help: @tr("The virtual pad games read in place of the real ones, and what it presents itself as: some games show its buttons by that, and a DualSense passes on lights and trigger effects. Changing it replaces the virtual pad, which a game sees as its controller reconnecting.");
                     id-prefix: root.id-prefix;
                     key: "outputs";
+                    nav-row: root.caption-row;
 
                     for field in root.profile.output-fields: FieldRow {
                         profile: root.profile.name;
@@ -1063,6 +1061,7 @@ component ProfileDetail inherits Rectangle {
                         : @tr("How the pads and the virtual pads are arranged. A change to any card applies at once, and to the profile as it runs; one that changes its virtual pad, or how its pads are hidden, restarts it. The tray's menu for this profile changes the same things.");
                     id-prefix: root.id-prefix;
                     key: "preset";
+                    nav-row: root.caption-row;
 
                     if root.profile.problem != "": Text {
                         text: root.profile.problem;

@@ -41,6 +41,7 @@ rustPlatform.buildRustPackage {
       ../../Cargo.lock
       ../../.cargo
       ../../crates
+      ../../packaging/freedesktop/io.github.ctrlassist.CtrlAssist.metainfo.xml
       ../../packaging/licensing
       ../../packaging/systemd
       ../../packaging/udev

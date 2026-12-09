@@ -24,7 +24,6 @@ Working space for in-progress plan docs. Which changes need one, and the steps f
 
 - [`tisvlay-template-overhaul.md`](tisvlay-template-overhaul.md) — the clean-slate rewrite on the TisVlay template: decisions, spikes and their exit criteria, then the build.
 - [`gui.md`](gui.md) — the settings window, on TisVlay's GUI: what is copied, the panes, and the build steps.
-- [`bluetooth-output.md`](bluetooth-output.md) — whole output reports for a DualSense on Bluetooth: lights and trigger effects, not rumble alone.
 - [`evdev-upstream.md`](evdev-upstream.md) — the fixes carried in `vendor/evdev` moved to a fork, pinned from there, and offered upstream one pull request each.
 - [`review.md`](review.md) — a workspace review before 0.5.0: every finding triaged by area, the hiding service without root, and the fix batches.
 

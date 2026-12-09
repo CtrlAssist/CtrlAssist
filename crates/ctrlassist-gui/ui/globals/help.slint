@@ -48,9 +48,9 @@ export global Help {
     out property <bool> shown: root.text != ""
         && (root.pinned || root.requester-hovered || root.bubble-hovered);
 
-    // Menu on a stop: the "i" of that stop's row toggles its help (a
-    // profile field row, which has none, passes the request on to its
-    // section's "i"). The buttons observe `menu-tick`.
+    // Menu on a stop: the "i" of that stop's row toggles its help. A
+    // row with no "i" (a profile's field row) has no help for Menu to
+    // toggle. The buttons observe `menu-tick`.
     in-out property <int> menu-row;
     in-out property <int> menu-tick;
     public function menu-toggle(row: int) {

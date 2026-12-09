@@ -411,9 +411,9 @@ export component AppWindow inherits Window {
         }
         return false;
     }
-    // A list step nobody served (no list stop has focus, or the wizard's
-    // last row was passed) steps the Tab order instead, a tick later
-    // for the same reason as the anchor fallback.
+    // A list step nobody served (no list stop has focus) steps the Tab
+    // order instead, a tick later for the same reason as the anchor
+    // fallback.
     property <int> list-step-mirror: Nav.list-step-tick;
     changed list-step-mirror => {
         list-step-fallback.running = true;

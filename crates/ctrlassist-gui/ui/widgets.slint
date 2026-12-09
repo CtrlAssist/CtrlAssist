@@ -518,9 +518,9 @@ export component ContextualHelpButton inherits Focusable {
     accessible-label: root.name;
     accessible-description: root.text;
 
-    // The row a pin was made from: this "i"'s own, or the field row
-    // that relayed Menu to its section's "i". The bubble follows that
-    // row.
+    // The row that had focus as a pin was made, this "i"'s own: by
+    // Return or a click on it, or by Menu on any stop of its row. The
+    // bubble follows that row.
     property <int> pinned-for-row;
     activated => {
         root.pinned-for-row = Nav.focus-row;
@@ -839,8 +839,8 @@ export component LineEditField inherits Rectangle {
     in property <string> placeholder-text;
     in-out property <string> text <=> field.text;
     in property <bool> enabled: true;
-    /// Optional font family (one family name, e.g. `Theme.mono-font`
-    /// for IP / MAC entry); empty is the default font.
+    /// Optional font family (one family name, e.g. `Theme.mono-font`);
+    /// empty is the default font.
     in property <string> font-family <=> field.font-family;
     in property <InputType> input-type <=> field.input-type;
     /// The detail row the field sits in (`Nav.next-row-id`); 0 for none.
@@ -923,8 +923,8 @@ export component LineEditField inherits Rectangle {
         }
     }
 
-    // The field's focus anchor, so a dialog Escape opens from it (the
-    // discard confirm) comes back to it; a focusable keeps its own.
+    // The field's focus anchor, so a dialog opened while it has focus
+    // comes back to it; a focusable keeps its own.
     property <int> anchor: -1;
     property <int> anchor-mirror: Nav.anchor-tick;
     changed anchor-mirror => {
@@ -1075,8 +1075,8 @@ export component InlineError inherits Rectangle {
     /// background tint and the leading glyph. Defaults to error
     /// since user-initiated-action failures are the dominant case.
     in property <string> tone: "error";
-    /// Headline (e.g. "Power-on failed"). Empty hides the message
-    /// entirely (the parent layout collapses).
+    /// Headline (e.g. "The setup couldn't be stopped"). Empty hides the
+    /// message entirely (the parent layout collapses).
     in property <string> title;
     /// Detail text (the underlying typed reason).
     in property <string> message;
@@ -1087,8 +1087,7 @@ export component InlineError inherits Rectangle {
     init => {
         root.row-id = Nav.next-row-id();
     }
-    /// Optional action label (e.g. "Retry", "Edit MAC"). Empty
-    /// hides the action button.
+    /// Optional action label. Empty hides the action button.
     in property <string> action-label;
     /// Whether to show the trailing close (×) button. Off only
     /// when the message is non-dismissable (e.g. a fatal pane
@@ -1250,12 +1249,12 @@ export component InlineError inherits Rectangle {
 // ThemedSpinBox — themed integer entry with up/down steppers.
 // =============================================================================
 //
-// The `ThemedSelect` equivalent for integer fields (profile idle
-// timeouts). Replaces the std Fluent `SpinBox`, which exposes no
-// `Theme.*` binding path and dims its chrome on unfocused windows —
-// so it can't be retinted, only replaced. Chrome mirrors `ThemedSelect`
-// (surface2 fill, accent focus ring, `size-input` height); width
-// behavior is `min-width: 0` + stretch, as the std one's.
+// The `ThemedSelect` equivalent for integer fields (a profile's number
+// field, couch mode's scale). Replaces the std Fluent `SpinBox`, which
+// exposes no `Theme.*` binding path and dims its chrome on unfocused
+// windows — so it can't be retinted, only replaced. Chrome mirrors
+// `ThemedSelect` (surface2 fill, accent focus ring, `size-input`
+// height); width behavior is `min-width: 0` + stretch, as the std one's.
 //
 // Value model:
 //   - `value` is the gated authoritative value pushed by Rust (bound to

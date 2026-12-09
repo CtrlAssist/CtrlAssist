@@ -24,6 +24,7 @@ use tracing::{info, warn};
 
 pub use desktop::{TrayOptions, run};
 
+use lanes::Settled;
 use notify::Notifier;
 use state::{Toast, View};
 use tray::{Action, PadTray};
@@ -159,19 +160,43 @@ fn catch_up(tray: &mut PadTray, daemon: &DaemonClient) -> Vec<Toast> {
     news
 }
 
+/// What an action from the menu failed at, to be said.
+#[derive(Debug)]
+struct Failure {
+    /// What to say.
+    toast: Toast,
+    /// Whether it was something asked of a setup: a start, a hand-over,
+    /// or taking up a change that was kept. A stop sent past the action
+    /// is then what it came to, and nothing is said.
+    of_the_setup: bool,
+}
+
+impl Failure {
+    /// What is said of it, `stopped` being whether a stop was sent past
+    /// the action while it was under way.
+    fn said(self, stopped: bool) -> Option<Toast> {
+        (!(stopped && self.of_the_setup)).then_some(self.toast)
+    }
+}
+
 /// What to say when something asked from the menu didn't happen.
-fn refused(what: String, error: &ctrlassist::Error) -> Toast {
-    Toast {
-        category: notify::Category::Refused,
-        summary: what,
-        body: error.to_string(),
-        icon: "dialog-error",
+fn refused(what: String, error: &ctrlassist::Error, of_the_setup: bool) -> Failure {
+    warn!(%error, what, "an action from the menu failed");
+    Failure {
+        toast: Toast {
+            category: notify::Category::Refused,
+            summary: what,
+            body: error.to_string(),
+            icon: "dialog-error",
+        },
+        of_the_setup,
     }
 }
 
 /// Does what the menu's clicks ask, as rpcs: each profile's and each
-/// pad's in turn, and beside the others'. One that fails is said as a
-/// notification: a menu has nowhere else to say it.
+/// pad's in turn, and beside the others', but for a stop, which is
+/// asked at once. One that fails is said as a notification: a menu has
+/// nowhere else to say it.
 pub(crate) async fn act(
     daemon: DaemonClient,
     clicked: mpsc::UnboundedReceiver<Action>,
@@ -216,41 +241,63 @@ pub(crate) async fn act(
             ControlFlow::Continue(())
         }
     };
-    let job = move |action: Action| {
-        let (daemon, notifier, config, handle) = (
-            daemon.clone(),
-            notifier.clone(),
-            config.clone(),
-            handle.clone(),
-        );
-        async move {
-            // Said as it is taken up, so that a click that led nowhere
-            // can be told from one that was never made. An aim isn't a
-            // click, and comes with every notch of the wheel.
-            if !matches!(action, Action::Aim(_)) {
-                info!(action = action.named(), "an action from the menu");
-            }
-            if let Some((what, Err(error))) =
+    let job = {
+        let (notifier, handle) = (notifier.clone(), handle.clone());
+        move |action: Action| {
+            let (daemon, notifier, config, handle) = (
+                daemon.clone(),
+                notifier.clone(),
+                config.clone(),
+                handle.clone(),
+            );
+            async move {
+                // Said as it is taken up, so that a click that led
+                // nowhere can be told from one that was never made. An
+                // aim isn't a click, and comes with every notch of the
+                // wheel.
+                if !matches!(action, Action::Aim(_)) {
+                    info!(action = action.named(), "an action from the menu");
+                }
                 perform(&daemon, &notifier, config, &handle, action).await
-            {
-                warn!(%error, what, "an action from the menu failed");
-                notifier.notify(refused(what, &error));
             }
         }
     };
-    lanes::dispatch(clicked, now, job).await;
+    let settled = move |settled: Settled<Option<Failure>>| match settled {
+        Settled::Done { came, stopped } => {
+            if let Some(toast) = came.and_then(|failure| failure.said(stopped)) {
+                notifier.notify(toast);
+            }
+        }
+        Settled::Ended(action) => {
+            info!(
+                action = action.named(),
+                "an action from the menu ended with the stop asked after it"
+            );
+            // A start that is never asked is never seen: it is marked
+            // as asked no longer.
+            if let Action::Start(name) = action {
+                let handle = handle.clone();
+                tokio::spawn(async move {
+                    handle
+                        .update(|tray| state::unmark(&mut tray.asked, &name, state::Mark::Start))
+                        .await;
+                });
+            }
+        }
+    };
+    lanes::dispatch(clicked, now, job, settled).await;
 }
 
 /// Does one action from a lane, and says what came of it that is news.
-/// What it asked and how that went, for one whose failure is said.
+/// What it failed at, for one whose failure is said.
 async fn perform(
     daemon: &DaemonClient,
     notifier: &Notifier,
     config: Option<std::path::PathBuf>,
     handle: &Handle,
     action: Action,
-) -> Option<(String, ctrlassist::Result<()>)> {
-    Some(match action {
+) -> Option<Failure> {
+    let (what, outcome, of_the_setup) = match action {
         // Kept, and nothing said of it.
         Action::Aim(name) => {
             if let Some(config) = &config {
@@ -261,12 +308,12 @@ async fn perform(
         Action::Start(name) => {
             let outcome = daemon.start_setup(&name).await;
             answered_mark(handle, daemon, notifier, &name, state::Mark::Start).await;
-            (format!("Couldn't start {name}"), outcome)
+            (format!("Couldn't start {name}"), outcome, true)
         }
         Action::Stop(name) => {
             let outcome = daemon.stop_setup(&name).await;
             answered_mark(handle, daemon, notifier, &name, state::Mark::Stop).await;
-            (format!("Couldn't stop {name}"), outcome)
+            (format!("Couldn't stop {name}"), outcome, true)
         }
         Action::Select {
             setup,
@@ -275,14 +322,17 @@ async fn perform(
         } => (
             format!("Couldn't hand {setup} over to {choice}"),
             daemon.select(&setup, &node, Some(&choice)).await,
+            true,
         ),
         Action::Identify(pad) => (
             "Couldn't buzz the pad".to_string(),
             daemon.identify_pad(&pad, BUZZ).await,
+            false,
         ),
         Action::Forget(pad) => (
             "Couldn't forget the pad".to_string(),
             daemon.forget_pad(&pad).await,
+            false,
         ),
         Action::Put { name, toml } => {
             // The daemon the change is asked of: one that comes after
@@ -323,17 +373,23 @@ async fn perform(
             }
             match outcome {
                 Ok(_) => return None,
-                Err(Unapplied::Refused(error)) => (format!("Couldn't change {name}"), Err(error)),
+                Err(Unapplied::Refused(error)) => {
+                    (format!("Couldn't change {name}"), Err(error), false)
+                }
                 Err(Unapplied::Untaken(error)) => {
                     warn!(%error, setup = name, "a change was kept but not taken");
-                    notifier.notify(state::untaken(&name, &error, running));
-                    return None;
+                    return Some(Failure {
+                        toast: state::untaken(&name, &error, running),
+                        of_the_setup: true,
+                    });
                 }
             }
         }
         // Taken up at once, never on a lane.
         Action::Settings | Action::Quit => return None,
-    })
+    };
+    let error = outcome.err()?;
+    Some(refused(what, &error, of_the_setup))
 }
 
 /// What came of a pick that was kept.
@@ -425,6 +481,26 @@ mod tests {
         paths: Paths,
         tray: Arc<Mutex<PadTray>>,
         toasts: mpsc::UnboundedReceiver<Toast>,
+    }
+
+    /// A start the tray's own stop ended isn't said to have failed, nor
+    /// a kept change the stopped setup didn't take up; a change that
+    /// wasn't kept is, whatever was stopped, and anything is when no
+    /// stop was sent past it.
+    #[test]
+    fn what_a_stop_sent_past_an_action_ended_is_not_said_as_a_failure() {
+        let error = ctrlassist::Error::Rpc {
+            code: ctrlassist::ErrorCode::SetupFailed,
+            message: "it was stopped as it started".to_string(),
+        };
+        let start = || refused("Couldn't start couch".to_string(), &error, true);
+        let change = || refused("Couldn't change couch".to_string(), &error, false);
+        assert!(start().said(true).is_none());
+        assert_eq!(start().said(false).unwrap().summary, "Couldn't start couch");
+        assert_eq!(
+            change().said(true).unwrap().summary,
+            "Couldn't change couch"
+        );
     }
 
     async fn start_daemon(paths: &Paths) -> Daemon {

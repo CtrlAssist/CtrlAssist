@@ -50,7 +50,9 @@ const BTN_DPAD_LEFT: u16 = 0x222;
 const BTN_DPAD_RIGHT: u16 = 0x223;
 
 /// The first positions past the gamepad's own, where a pad's other
-/// buttons and axes go, in the order of their codes.
+/// buttons and axes go, in the order of their codes. The buttons pass
+/// over the touchpad click's place, which is among them: a pad's other
+/// button is no touchpad.
 const FIRST_SPARE_BUTTON: u8 = 15;
 const FIRST_SPARE_AXIS: u8 = 6;
 
@@ -180,7 +182,7 @@ impl Mapping {
     /// The mapping for a pad with these key codes and absolute axes,
     /// under the kernel's gamepad layout. Codes beyond the gamepad's own
     /// take the spare positions in code order until those run out; the
-    /// rest are dropped.
+    /// rest are dropped. No such button takes the touchpad click's place.
     #[must_use]
     pub fn kernel(keys: &[u16], absolutes: &[(u16, AxisRange)]) -> Self {
         let has = |code: u16| absolutes.iter().any(|(axis, _)| *axis == code);
@@ -222,11 +224,17 @@ impl Mapping {
                 BTN_TL2 | BTN_TR2 if analog_triggers => Key::Unmapped,
                 BTN_TL2 => Key::To(Out::Trigger(index(gamepad::LEFT_TRIGGER))),
                 BTN_TR2 => Key::To(Out::Trigger(index(gamepad::RIGHT_TRIGGER))),
-                _ if usize::from(spare) < BUTTONS => {
-                    spare += 1;
-                    Key::To(Out::Button(spare - 1))
+                _ => {
+                    if spare == index(gamepad::TOUCHPAD) {
+                        spare += 1;
+                    }
+                    if usize::from(spare) < BUTTONS {
+                        spare += 1;
+                        Key::To(Out::Button(spare - 1))
+                    } else {
+                        Key::Unmapped
+                    }
                 }
-                _ => Key::Unmapped,
             };
         }
 
@@ -555,6 +563,23 @@ mod tests {
     }
 
     #[test]
+    fn other_buttons_skip_the_touchpad_s_place() {
+        // Seven buttons that aren't a gamepad's own, as a pad with back
+        // paddles has: the sixth would take the touchpad click's place.
+        let keys: Vec<u16> = (0x2c0..0x2c7).collect();
+        let mapping = Mapping::kernel(&keys, &[]);
+        let all: Vec<(u16, u16, i32)> = keys.iter().map(|code| (EV_KEY, *code, 1)).collect();
+        let state = after(&mapping, &all);
+        assert_eq!(state.get(gamepad::TOUCHPAD), 0.0);
+        for position in [15, 16, 17, 18, 19, 21, 22] {
+            assert_eq!(state.get(Control::Button(position)), 1.0, "{position}");
+        }
+        // The sixth is the first past it.
+        let sixth = after(&mapping, &[(EV_KEY, 0x2c5, 1)]);
+        assert_eq!(sixth, PadState::NEUTRAL.with(Control::Button(21), 1.0));
+    }
+
+    #[test]
     fn controls_beyond_the_capacity_are_dropped_not_wrapped() {
         // Enough codes that aren't a gamepad's own to overfill the spares.
         let keys: Vec<u16> = (0x100..0x130).chain(0x2c0..0x2e8).collect();
@@ -564,13 +589,15 @@ mod tests {
         all.extend(keys.iter().map(|code| (EV_KEY, *code, 1)));
         all.extend(absolutes.iter().map(|(code, _)| (EV_ABS, *code, 255)));
         let state = after(&mapping, &all);
-        // Every spare position is taken, and no gamepad position was.
+        // Every spare position is taken, and no gamepad position was,
+        // the touchpad click's among them.
         for index in 0..BUTTONS as u8 {
-            let expected = if index >= FIRST_SPARE_BUTTON {
-                1.0
-            } else {
-                0.0
-            };
+            let expected =
+                if index >= FIRST_SPARE_BUTTON && Control::Button(index) != gamepad::TOUCHPAD {
+                    1.0
+                } else {
+                    0.0
+                };
             assert_eq!(
                 state.get(Control::Button(index)),
                 expected,

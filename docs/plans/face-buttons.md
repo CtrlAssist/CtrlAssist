@@ -174,4 +174,4 @@ Not taken:
 
 ## Deviations
 
-None yet.
+- **Extra buttons pass over the touchpad click's place** (`fix(device)`, before step 1): a second finding of the same review, in `Mapping::kernel`'s arm for a pad's other buttons, which step 1 also edits. It is no part of this plan's rule.

@@ -34,7 +34,7 @@ Your choices are the profile: they are kept as you make them. [Profiles](../guid
 
 The same profile is in the tray's menu, for when you'd sooner not open a window.
 
-1. Click the CtrlAssist tray icon and open **default ✓**.
+1. Right-click the CtrlAssist tray icon and open **default ✓**.
 2. Pick the controllers under **Primary** and **Assist**, and how they combine under **Mode**.
 3. Click **Start**, at the top of the same menu. It appears once both controllers are picked.
 

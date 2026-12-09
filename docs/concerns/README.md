@@ -29,3 +29,4 @@ Things the design depends on that have not been observed, or risks accepted for 
 - [`virtual-dualsense-rumble-refused.md`](virtual-dualsense-rumble-refused.md) — where the tests run for a pull request, a virtual DualSense's node now and then takes no rumble, and why isn't known.
 - [`udev-sockets-without-its-service.md`](udev-sockets-without-its-service.md) — with udev's sockets there and its service unable to start, a pad made is waited for without end, udev's own library telling no better.
 - [`made-pad-readiness-unproven.md`](made-pad-readiness-unproven.md) — that a made pad's node can be opened at once was repeated 212 times on a runner with no refusal, short of the 735 it took to see one.
+- [`tray-clicks-unobserved.md`](tray-clicks-unobserved.md) — a left click on the tray's icon opening the window, and on GNOME's AppIndicator extension a double click, with the menu's left click waiting for it, were read from ksni and the hosts and never clicked.

@@ -503,9 +503,6 @@ fn item(entry: Entry) -> MenuItem<PadTray> {
 }
 
 impl Tray for PadTray {
-    // Left-click opens the menu, not just right-click.
-    const MENU_ON_ACTIVATE: bool = true;
-
     fn id(&self) -> String {
         "ctrlassist".into()
     }
@@ -527,7 +524,11 @@ impl Tray for PadTray {
     }
 
     /// A left click on the icon opens the settings window; the menu is
-    /// the right click's.
+    /// the right click's. Which click asks for this is the host's to
+    /// say, and Plasma's asks on the left one. A host that tells a click
+    /// from a double click, as GNOME's AppIndicator extension does, asks
+    /// on the double click, and opens the menu on a single one once its
+    /// wait for a second is over.
     fn activate(&mut self, _x: i32, _y: i32) {
         let _ = self.actions.send(Action::Settings);
     }
@@ -1183,7 +1184,10 @@ mod toolkit_tests {
             "{asked:?}"
         );
         assert!(asked.contains(&Action::Settings));
-        // A left click on the icon asks for the same.
+        // A left click on the icon asks for the same, and reaches the
+        // tray: the toolkit serves a host the call for it only where the
+        // left click isn't given to the menu.
+        const { assert!(!<PadTray as Tray>::MENU_ON_ACTIVATE) };
         Tray::activate(&mut tray, 0, 0);
         assert_eq!(clicked.try_recv(), Ok(Action::Settings));
         assert!(

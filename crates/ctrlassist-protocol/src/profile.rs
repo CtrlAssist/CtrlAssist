@@ -9,6 +9,13 @@
 //! A profile is a user's file and is checked as one. Every problem is
 //! reported with where it is, in the file's own terms.
 
+#![warn(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::string_slice,
+    clippy::cast_possible_truncation
+)]
+
 use std::collections::BTreeMap;
 
 use ctrlassist_core::{
@@ -692,8 +699,8 @@ impl Profile {
             .filter(|key| !table.contains_key(key))
             .collect();
         // With a pad of its own in each place, is it a profile?
-        for (at, key) in wanted.iter().enumerate() {
-            let stand_in = format!("model:0000:{:04x}", at + 1);
+        for (number, key) in (1_usize..).zip(&wanted) {
+            let stand_in = format!("model:0000:{number:04x}");
             table.insert(key.clone(), toml::Value::String(stand_in));
         }
         if wanted.is_empty() || Self::check(&table.to_string()).is_err() {
@@ -735,7 +742,7 @@ impl Profile {
                     .take(span.start)
                     .filter(|byte| **byte == b'\n')
                     .count()
-                    + 1
+                    .saturating_add(1)
             });
             ProfileError {
                 at: line.map_or(String::new(), |line| format!("line {line}")),
@@ -857,15 +864,17 @@ impl Profile {
                     ),
                 };
             }
-            if let Some(index) = node_names.iter().position(|node| node == name) {
-                let outputs = full.node[name].outputs.unwrap_or(1).max(1);
+            if let Some(index) = node_names.iter().position(|node| node == name)
+                && let Some(node) = full.node.get(name)
+            {
+                let outputs = node.outputs.unwrap_or(1).max(1);
                 let output = output.unwrap_or(0);
-                return if full.node[name].demux.is_some() && output >= outputs {
+                return if node.demux.is_some() && output >= outputs {
                     error(
                         at,
                         format!("`{name}` has {outputs} outputs, numbered from 0"),
                     )
-                } else if full.node[name].demux.is_none() && output > 0 {
+                } else if node.demux.is_none() && output > 0 {
                     error(at, format!("`{name}` is a mux, which has one output"))
                 } else {
                     Ok(Input::Node(NodeId(index), output))
@@ -936,14 +945,14 @@ impl Profile {
                 Some(named) => button(&format!("{at}.button"), named)?,
                 None => gamepad::MODE,
             };
-            let followers: Vec<usize> = full
+            let followers: Vec<(usize, &str)> = full
                 .node
-                .values()
+                .iter()
                 .enumerate()
-                .filter(|(_, node)| followed(node) == Some(index))
-                .map(|(node, _)| node)
+                .filter(|(_, (_, node))| followed(node) == Some(index))
+                .map(|(node, (name, _))| (node, name.as_str()))
                 .collect();
-            let Some(&first) = followers.first() else {
+            let Some(&(first, first_name)) = followers.first() else {
                 return error(
                     at,
                     format!(
@@ -951,25 +960,26 @@ impl Profile {
                     ),
                 );
             };
-            let inputs = |node: usize| match &nodes[node] {
-                NodeSpec::Mux { inputs, .. } => inputs.as_slice(),
-                NodeSpec::Demux { .. } => &[],
+            // A follower is a mux: a demux that named a switch was
+            // refused as the nodes were made.
+            let inputs = |node: usize| match nodes.get(node) {
+                Some(NodeSpec::Mux { inputs, .. }) => inputs.as_slice(),
+                Some(NodeSpec::Demux { .. }) | None => &[],
             };
-            if let Some(&odd) = followers
+            if let Some(&(_, odd)) = followers
                 .iter()
-                .find(|node| inputs(**node).len() != inputs(first).len())
+                .find(|(node, _)| inputs(*node).len() != inputs(first).len())
             {
                 return error(
-                    format!("node.{}.inputs", node_names[odd]),
+                    format!("node.{odd}.inputs"),
                     format!(
-                        "the nodes that follow `{name}` select together, so each needs as many inputs as `{}` has, which is {}",
-                        node_names[first],
+                        "the nodes that follow `{name}` select together, so each needs as many inputs as `{first_name}` has, which is {}",
                         inputs(first).len()
                     ),
                 );
             }
             let before = taken.len();
-            for &node in &followers {
+            for &(node, _) in &followers {
                 for input in inputs(node) {
                     if let Input::Source(source) = *input {
                         taken.push((source, pressed, name));
@@ -984,12 +994,15 @@ impl Profile {
             }
             switches.push(NamedSwitch {
                 button: pressed,
-                followers: followers.into_iter().map(NodeId).collect(),
+                followers: followers
+                    .into_iter()
+                    .map(|(node, _)| NodeId(node))
+                    .collect(),
             });
         }
         // A named switch's button is taken from its pads wherever they
         // are read, so a node's own button there would never be pressed.
-        for (node, spec) in nodes.iter().enumerate() {
+        for (node, spec) in node_names.iter().zip(&nodes) {
             let own: Vec<(Input, Control)> = match spec {
                 NodeSpec::Mux { inputs, config } => config
                     .switch
@@ -1014,11 +1027,15 @@ impl Profile {
                     Input::Source(*source) == input && *button == pressed
                 });
                 if let Some((source, _, switch)) = clash {
+                    #[expect(
+                        clippy::indexing_slicing,
+                        reason = "a source's number is its place among the profile's sources, and `sources` holds one of each"
+                    )]
+                    let pad = &sources[source.0].name;
                     return error(
-                        format!("node.{}", node_names[node]),
+                        format!("node.{node}"),
                         format!(
-                            "the switch `{switch}` takes this node's button from the pad `{}`, so it would never be pressed here: give one of the two another button",
-                            sources[source.0].name
+                            "the switch `{switch}` takes this node's button from the pad `{pad}`, so it would never be pressed here: give one of the two another button"
                         ),
                     );
                 }
@@ -1285,8 +1302,10 @@ fn mux(
         Some(Feedback::Inputs(names)) => {
             let mut mask = 0u32;
             for name in names {
-                mask |= 1u32
-                    .checked_shl(position("feedback", name)? as u32)
+                // An input past a mask's bits is no bit of it.
+                mask |= u32::try_from(position("feedback", name)?)
+                    .ok()
+                    .and_then(|input| 1u32.checked_shl(input))
                     .unwrap_or(0);
             }
             MuxFeedback::Inputs(mask)

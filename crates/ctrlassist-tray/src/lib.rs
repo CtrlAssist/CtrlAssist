@@ -284,6 +284,7 @@ async fn perform(
             // was seen meanwhile that wasn't the restart is said too.
             let (news, running) = handle
                 .update(|tray| {
+                    tray.put_answered(&name);
                     // The tray showed the pick as made. Refused, it
                     // shows what is kept again.
                     if refused {
@@ -749,6 +750,38 @@ mod tests {
         };
         assert!(menu.contains("Rumble: Primary only >"), "{menu}");
         assert!(menu.contains("Managed: On >"), "{menu}");
+    }
+
+    /// Picks that undo each other send a text twice, so only the daemon's
+    /// answers say when it keeps the last. Once they have, a change from
+    /// elsewhere to a text sent on the way is shown: it isn't taken for
+    /// a pick's own that the last is still to follow.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn picks_that_undo_each_other_are_settled_by_their_answers() {
+        let rig = rig().await;
+        rig.shows("Managed: Off >").await;
+        let off = {
+            let mut tray = rig.tray.lock().await;
+            tray.activate(pick("managed", "true"));
+            tray.activate(pick("managed", "false"));
+            let off = tray.view.profiles[0].toml.clone();
+            tray.activate(pick("managed", "true"));
+            off
+        };
+        // Each answer is taken with the tray's state held, so with none
+        // of the three awaited every one has been counted.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        while !rig.tray.lock().await.asked.is_empty() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the picks were never answered"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        rig.shows("Managed: On >").await;
+        let elsewhere = DaemonClient::connect(&rig.paths.socket).await.unwrap();
+        elsewhere.put_profile("default", &off).await.unwrap();
+        rig.shows("Managed: Off >").await;
     }
 
     /// A daemon that knows hundreds of pads is followed like any other:

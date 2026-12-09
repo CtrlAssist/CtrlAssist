@@ -98,6 +98,9 @@ pub struct PadTray {
     /// The profiles picked at whose picks the daemon hasn't all
     /// published yet.
     picked: BTreeMap<String, Picks>,
+    /// How many picks at each profile the daemon hasn't answered yet. It
+    /// takes a profile's in turn, so with none left it keeps the last.
+    unanswered: BTreeMap<String, usize>,
     /// What was asked of each setup from here and hasn't been seen
     /// done yet: it isn't news to the person who asked.
     pub asked: BTreeMap<String, Asked>,
@@ -144,6 +147,7 @@ impl PadTray {
 
             target: None,
             picked: BTreeMap::new(),
+            unanswered: BTreeMap::new(),
             asked: BTreeMap::new(),
             wheel: 0,
             turned: None,
@@ -159,17 +163,25 @@ impl PadTray {
         // publishes the last pick: a view read before it did would undo
         // the picks, and the next would be built on the profile without
         // them.
+        let unanswered = &self.unanswered;
         self.picked.retain(|name, picks| {
             let Some(kept) = view.profiles.iter_mut().find(|kept| kept.name == *name) else {
                 return false;
             };
-            let Some(last) = picks.sent.last() else {
+            let Some((last, earlier)) = picks.sent.split_last() else {
                 return false;
             };
-            // As the last pick left it, all has arrived. As it was, or
-            // as an earlier pick left it, the last is still to come.
-            // Anything else is someone else's change, which stands.
-            if kept.toml == *last || (kept.toml != picks.was && !picks.sent.contains(&kept.toml)) {
+            // As the last pick left it, all has arrived, unless that is
+            // also how it was or how an earlier pick left it, as after a
+            // pick that undoes another: then all has arrived only once
+            // every pick has been answered.
+            let arrived = kept.toml == *last
+                && (!unanswered.contains_key(name)
+                    || (*last != picks.was && !earlier.contains(last)));
+            // As it was, or as an earlier pick left it, the last is
+            // still to come. Anything else is someone else's change,
+            // which stands.
+            if arrived || (kept.toml != picks.was && !picks.sent.contains(&kept.toml)) {
                 return false;
             }
             kept.toml.clone_from(last);
@@ -212,6 +224,17 @@ impl PadTray {
                 profiles.insert(at, kept);
             }
             (None, None) => {}
+        }
+    }
+
+    /// Takes the daemon's answer to a pick at the profile `name`,
+    /// whatever it was: one fewer of them is still to be answered.
+    pub fn put_answered(&mut self, name: &str) {
+        if let Some(left) = self.unanswered.get_mut(name) {
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                self.unanswered.remove(name);
+            }
         }
     }
 
@@ -310,6 +333,7 @@ impl PadTray {
                     })
                     .sent
                     .push(toml.clone());
+                *self.unanswered.entry(profile.clone()).or_default() += 1;
                 kept.toml.clone_from(&toml);
                 kept.unset = ctrlassist_protocol::profile::Profile::unchosen(&toml);
                 // A setup that runs it, or comes to, may be restarted by
@@ -993,6 +1017,65 @@ mod tests {
         tray.see(elsewhere.clone());
         assert_eq!(tray.view.profiles[0].toml, elsewhere.profiles[0].toml);
         assert!(tray.picked.is_empty());
+    }
+
+    /// A pick that undoes the one before it sends the text the profile
+    /// had, or that an earlier pick gave it: seeing that text doesn't say
+    /// the daemon has published them all, only its answers do. Until
+    /// then one it publishes on the way isn't shown in the last one's
+    /// place.
+    #[test]
+    fn a_pick_that_undoes_another_is_shown_until_all_are_answered() {
+        let (actions, mut clicked) = mpsc::unbounded_channel();
+        let mut tray = PadTray::new(actions);
+        let kept = view(Some(Phase::Running), Hiding::Service);
+        let with = |toml: &str| {
+            let mut view = kept.clone();
+            view.profiles[0].toml = toml.to_string();
+            view
+        };
+        tray.see(kept.clone());
+        tray.activate(Command::set("couch", "managed", "true"));
+        let on = sent(clicked.try_recv());
+        tray.activate(Command::set("couch", "managed", "false"));
+        let off = sent(clicked.try_recv());
+        // The second pick's text is the profile's as it was kept.
+        assert_eq!(off, kept.profiles[0].toml);
+        // Neither published yet, then the first: the second stays shown.
+        tray.see(kept.clone());
+        tray.see(with(&on));
+        assert_eq!(tray.view.profiles[0].toml, off);
+        tray.put_answered("couch");
+        tray.see(with(&on));
+        assert_eq!(tray.view.profiles[0].toml, off);
+        // Both answered and the second published: settled, so a change
+        // from elsewhere to the first one's text stands.
+        tray.put_answered("couch");
+        tray.see(with(&off));
+        assert!(tray.picked.is_empty() && tray.unanswered.is_empty());
+        tray.see(with(&on));
+        assert_eq!(tray.view.profiles[0].toml, on);
+
+        // The same for a text an earlier pick sent: the first of the two
+        // published isn't the last, and the one between them isn't shown
+        // when it is published after.
+        tray.activate(Command::set("couch", "rumble", "assist"));
+        let last = sent(clicked.try_recv());
+        tray.activate(Command::set("couch", "managed", "false"));
+        let between = sent(clicked.try_recv());
+        tray.activate(Command::set("couch", "managed", "true"));
+        assert_eq!(sent(clicked.try_recv()), last);
+        tray.put_answered("couch");
+        tray.see(with(&last));
+        tray.see(with(&between));
+        assert_eq!(tray.view.profiles[0].toml, last);
+        tray.put_answered("couch");
+        tray.put_answered("couch");
+        tray.see(with(&last));
+        assert!(tray.picked.is_empty() && tray.unanswered.is_empty());
+        // An answer with no pick left to answer changes nothing.
+        tray.put_answered("couch");
+        assert!(tray.unanswered.is_empty());
     }
 
     /// A pick the daemon refused puts its own profile back as kept, and

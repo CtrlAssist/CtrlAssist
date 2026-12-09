@@ -1322,6 +1322,27 @@ fn a_served_switch_has_a_control_of_its_own() {
     assert_eq!(*asked.borrow(), ["couch lights true"]);
 }
 
+/// Menu on a card's "i" toggles that card's help and no other's: open
+/// with its own words, and closed by the next Menu.
+#[test]
+fn menu_on_a_card_s_help_toggles_that_card_s_alone() {
+    use slint::platform::Key;
+    let app = app();
+    app.global::<Profiles>().invoke_select("couch".into());
+    settle();
+    focus_by_keys(&app, "profiles-help-outputs");
+    let help = app.global::<ctrlassist_gui::Help>();
+    crate::support::press(&app, Key::Menu);
+    assert!(help.get_shown());
+    assert!(
+        help.get_text().starts_with("The virtual pad games read"),
+        "{}",
+        help.get_text()
+    );
+    crate::support::press(&app, Key::Menu);
+    assert!(!help.get_shown(), "{}", help.get_text());
+}
+
 /// A profile deleted while it runs leaves its setup running: the setup
 /// keeps a row, with its pads and virtual pads as it has them, and its
 /// Stop.

@@ -1727,3 +1727,61 @@ fn a_running_profile_s_row_in_the_sidebar_says_its_state_and_opens_it() {
     assert_eq!(label("den"), None);
     assert_eq!(label("nook"), None);
 }
+
+/// A running profile's row takes focus back when it is made again under
+/// focus, and only then. One that stopped with focus on its row takes
+/// none as it next runs, from wherever the keys have gone since.
+#[test]
+fn a_profile_that_stopped_under_focus_takes_none_as_it_runs_again() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+
+    use crate::support::press;
+
+    let app = app();
+    app.show().expect("the testing backend shows a window");
+    let kept: Vec<String> = known()
+        .profiles
+        .iter()
+        .map(|profile| profile.name.clone())
+        .collect();
+    let quick = known().setups.remove(0);
+    let attic = Setup {
+        name: "attic".to_string(),
+        ..quick.clone()
+    };
+    let both = [attic.clone(), quick];
+    setups::show(&app, setups::rows(&both, &kept));
+    settle();
+    let focus = || app.global::<Nav>().get_focus_id().to_string();
+    // Down the rail to its row, past the panes' items, each showing
+    // its pane: About is the last.
+    app.invoke_focus_active_sidebar_item();
+    settle();
+    for _ in 0..8 {
+        if focus() == "sidebar-status-quick" {
+            break;
+        }
+        press(&app, Key::DownArrow);
+    }
+    assert_eq!(focus(), "sidebar-status-quick");
+
+    // It stops, and its row goes with focus on it; the keys go on from
+    // the active pane's item.
+    setups::show(&app, setups::rows(&[attic], &kept));
+    for _ in 0..4 {
+        settle();
+    }
+    assert!(find_by_accessible_id(&app, "sidebar-status-quick").is_none());
+    app.invoke_focus_active_sidebar_item();
+    settle();
+    assert_eq!(focus(), "sidebar-about");
+
+    // It runs again: its row is back, and focus is where it was.
+    setups::show(&app, setups::rows(&both, &kept));
+    for _ in 0..4 {
+        settle();
+    }
+    assert!(find_by_accessible_id(&app, "sidebar-status-quick").is_some());
+    assert_eq!(focus(), "sidebar-about");
+}

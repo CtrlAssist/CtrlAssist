@@ -350,6 +350,8 @@ export component AppWindow inherits Window {
     property <int> status-stop: 0;
     // The profile whose row has focus. The rows are made again when a
     // setup comes or goes, and the one made for it takes focus back.
+    // It outlasts a row that went with its setup, so a row made for it
+    // also checks that it was the last stop focused.
     property <string> status-held;
     function focus-status(index: int) {
         if (index >= 0 && index < root.status-count) {
@@ -742,9 +744,14 @@ export component AppWindow inherits Window {
                                     tab-stop: index == min(root.status-stop, root.status-count - 1);
                                     // Made again while its profile's row
                                     // had focus: it takes it back, a tick
-                                    // later, when it can be found.
+                                    // later, when it can be found. Only
+                                    // while no other stop has had focus
+                                    // since (`Nav.focus-id`): a row that
+                                    // went with its setup couldn't say it
+                                    // lost focus, and its profile may run
+                                    // again long after.
                                     init => {
-                                        if (setup.name == root.status-held) {
+                                        if (setup.name == root.status-held && Nav.focus-id == self.accessible-id) {
                                             status-again.running = true;
                                         }
                                     }

@@ -932,10 +932,19 @@ fn make_sink(
     }
 }
 
+/// What the start `id` of the setup `setup` goes by in Steam's
+/// blacklist: a key of its own to each start. A start takes its entries
+/// out once what it made is dropped, which a later start of the same
+/// name doesn't wait for, and under the name alone that would take out
+/// the later start's.
+fn listing_key(setup: &str, id: SetupId) -> String {
+    format!("{setup}/{}", id.0)
+}
+
 /// The blocking part of a start.
 fn make(
     plan: Plan,
-    setup: &str,
+    (setup, id): (&str, SetupId),
     nodes: &[Option<Wanted>],
     database: &Database,
     asking: Asking<'_>,
@@ -1022,7 +1031,7 @@ fn make(
         (!made.contains(&model)).then(|| crate::blacklist::entry(model.0, model.1))
     });
     if let Ok(mut blacklist) = blacklist.lock() {
-        blacklist.set(setup, grabbed.collect());
+        blacklist.set(&listing_key(setup, id), grabbed.collect());
     }
     let nodes = sinks
         .iter()
@@ -1169,7 +1178,7 @@ impl Reactor {
         self.work.spawn_blocking(move || {
             let shows = drop_before(setup, shows);
             if let Ok(mut blacklist) = blacklist.lock() {
-                blacklist.set(&name, std::collections::BTreeSet::new());
+                blacklist.set(&listing_key(&name, id), std::collections::BTreeSet::new());
             }
             Done::Retired {
                 name,
@@ -1354,8 +1363,9 @@ impl Reactor {
         let pads: Vec<String> = slots.iter().filter_map(|slot| slot.pad.clone()).collect();
         self.setups.started += 1;
         let errand = Arc::new(Errand::default());
+        let id = SetupId(self.setups.started);
         let entry = Entry {
-            id: SetupId(self.setups.started),
+            id,
             phase: Phase::Starting,
             reason: None,
             slots,
@@ -1397,7 +1407,13 @@ impl Reactor {
                 || {
                     let asking = (&*hiding, &errand);
                     make(
-                        plan, &name, &nodes, &database, asking, &dualsense, &blacklist,
+                        plan,
+                        (&name, id),
+                        &nodes,
+                        &database,
+                        asking,
+                        &dualsense,
+                        &blacklist,
                     )
                 },
                 || Err(Unmade::new("starting it panicked")),
@@ -1522,7 +1538,8 @@ impl Reactor {
                 self.work.spawn_blocking(move || {
                     let shows = drop_before(leftover, shows);
                     if let Ok(mut blacklist) = blacklist.lock() {
-                        blacklist.set(&stopped, std::collections::BTreeSet::new());
+                        let key = listing_key(&stopped, setup);
+                        blacklist.set(&key, std::collections::BTreeSet::new());
                     }
                     Done::Retired {
                         name: stopped,
@@ -4832,5 +4849,57 @@ mod tests {
             .await;
         finish(&mut rig.reactor).await;
         assert!(updating.await.unwrap().is_err());
+    }
+
+    /// Gives the reactor a Steam of the test's own, with nothing in its
+    /// list, and says where its file is.
+    fn with_steam(rig: &mut Rig) -> PathBuf {
+        let steam = rig._dir.path().join("config.vdf");
+        let empty = "\"InstallConfigStore\"\n{\n\t\"controller_blacklist\"\t\t\"\"\n}\n";
+        std::fs::write(&steam, empty).unwrap();
+        let blacklist = Blacklist::open(vec![steam.clone()], rig._dir.path());
+        rig.reactor.blacklist = Arc::new(Mutex::new(blacklist));
+        steam
+    }
+
+    /// What Steam's file has in its list.
+    fn listed(steam: &Path) -> String {
+        let text = std::fs::read_to_string(steam).unwrap();
+        let line = text
+            .lines()
+            .find(|line| line.contains("controller_blacklist"))
+            .unwrap();
+        line.split('"').nth(3).unwrap().to_string()
+    }
+
+    /// A start takes its entries out of Steam's blacklist once what it
+    /// made is dropped, which a later start of the same name doesn't wait
+    /// for: the later one's entries are its own, and stay.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_s_end_leaves_a_later_start_s_entries_in_steam_s_blacklist() {
+        let mut rig = rig().await;
+        let steam = with_steam(&mut rig);
+        let list = |rig: &Rig, start: u32| {
+            let models = ["054c/09cc".to_string()].into();
+            let key = listing_key("couch", SetupId(start));
+            rig.reactor.blacklist.lock().unwrap().set(&key, models);
+        };
+        // A setup with a pad only grabbed, and the same started again,
+        // its pad grabbed, before the first is handed back and dropped.
+        follow(&mut rig.reactor, 7, Phase::Running);
+        list(&rig, 7);
+        list(&rig, 8);
+        rig.reactor
+            .reported(Report::Stopped(SetupId(7), handed_back()))
+            .await;
+        finish(&mut rig.reactor).await;
+        assert_eq!(listed(&steam), "054c/09cc", "the later start's");
+
+        follow(&mut rig.reactor, 8, Phase::Running);
+        rig.reactor
+            .reported(Report::Stopped(SetupId(8), handed_back()))
+            .await;
+        finish(&mut rig.reactor).await;
+        assert_eq!(listed(&steam), "", "taken out with the start it was for");
     }
 }

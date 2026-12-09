@@ -112,7 +112,8 @@ pub(crate) struct Blacklist {
     /// Steam's `config.vdf` files: one per way Steam is installed.
     configs: Vec<PathBuf>,
     record: PathBuf,
-    /// Each setup's entries.
+    /// Each start's entries, by a key of its own: a setup started again
+    /// is another start, whose entries an earlier one's end leaves be.
     wanted: BTreeMap<String, BTreeSet<String>>,
     /// The entries the daemon added to each file, and so may remove from
     /// it: an entry may be the user's own in one file and not another.
@@ -167,19 +168,20 @@ impl Blacklist {
         }
     }
 
-    /// Sets which models `setup` wants Steam to leave alone; none when
-    /// it has stopped. Once cleared, as the daemon stops, nothing is set:
-    /// a setup's work let go that ends later leaves Steam as it was left.
-    pub(crate) fn set(&mut self, setup: &str, models: BTreeSet<String>) {
+    /// Sets which models the start of a setup known as `start` wants
+    /// Steam to leave alone; none when it has stopped. Once cleared, as
+    /// the daemon stops, nothing is set: a setup's work let go that ends
+    /// later leaves Steam as it was left.
+    pub(crate) fn set(&mut self, start: &str, models: BTreeSet<String>) {
         if self.cleared {
             return;
         }
         if models.is_empty() {
-            if self.wanted.remove(setup).is_none() {
+            if self.wanted.remove(start).is_none() {
                 return;
             }
         } else {
-            self.wanted.insert(setup.to_string(), models);
+            self.wanted.insert(start.to_string(), models);
         }
         self.apply();
     }

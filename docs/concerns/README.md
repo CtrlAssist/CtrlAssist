@@ -7,7 +7,7 @@ Things the design depends on that have not been observed, or risks accepted for 
 - [`hiding-untested-drivers.md`](hiding-untested-drivers.md) — hiding by re-bind is unobserved for an Xbox pad over Bluetooth.
 - [`pad-marked-as-keyboard.md`](pad-marked-as-keyboard.md) — a pad with a keyboard's key on its own node, as a Stadia pad's volume keys or an Elite Series 2's keyboard collection over Bluetooth, is grabbed, not hidden; a share button, above the keyboard's keys, is hidden with its pad.
 - [`pad-identity-across-transports.md`](pad-identity-across-transports.md) — a pad's identifier is unverified across transports.
-- [`suspend-and-reconnect.md`](suspend-and-reconnect.md) — suspend, resume and a Bluetooth drop are untested.
+- [`suspend-and-reconnect.md`](suspend-and-reconnect.md) — a suspend and resume is untested, and a pad's reconnect was seen to hold and hide again with no game running.
 - [`realtime-refused.md`](realtime-refused.md) — without real-time scheduling the latency tail is not dependable under load.
 - [`slide-text-right-to-left.md`](slide-text-right-to-left.md) — a name too long for its place slides the wrong way in a right-to-left script.
 - [`identity-unverified-input.md`](identity-unverified-input.md) — virtual pad identities were detected, not played.
@@ -30,3 +30,5 @@ Things the design depends on that have not been observed, or risks accepted for 
 - [`udev-sockets-without-its-service.md`](udev-sockets-without-its-service.md) — with udev's sockets there and its service unable to start, a pad made is waited for without end, udev's own library telling no better.
 - [`made-pad-readiness-unproven.md`](made-pad-readiness-unproven.md) — that a made pad's node can be opened at once was repeated 212 times on a runner with no refusal, short of the 735 it took to see one.
 - [`dualsense-bluetooth-output-untried.md`](dualsense-bluetooth-output-untried.md) — a real DualSense paired to the machine over Bluetooth was never sent a game's lights and trigger effects; the report was seen to work through a game-streaming host's virtual pads alone, with no trigger effect.
+- [`hardware-checks-owed.md`](hardware-checks-owed.md) — checks on real pads with no run recorded: `identify`, each mode in a native and a Proton game, a trigger effect felt, grabbed pads beside a running Steam, the held notification, and the deb, rpm and Arch packages on a machine.
+- [`rewrite-decisions-unreviewed.md`](rewrite-decisions-unreviewed.md) — choices made while the rewrite was built that the maintainer has not reviewed, the profile format, a pad's key and the shipped DualSense descriptor among them.

@@ -52,9 +52,12 @@ jobs:
             printf 'code=true\npackaging=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Docs-only paths. Crate READMEs are not: they're doctests.
+          # Docs-only paths. Crate READMEs are not: they're doctests. Nor
+          # are the guide's recipe profiles, which the `recipes` tests of the
+          # protocol and the SDK compile in and hold to what the guide says.
           docs='^(docs/|\.claude/|README\.md$|LICENSE$|\.github/(CONTRIBUTING|SECURITY|pull_request_template)\.md$|\.github/ISSUE_TEMPLATE/)'
-          code=false; grep -qvE "$docs" <<< "$files" && code=true
+          tested='^docs/book/src/guide/recipes/'
+          code=false; { grep -qvE "$docs" <<< "$files" || grep -qE "$tested" <<< "$files"; } && code=true
           printf 'code=%s\n' "$code" >> "$GITHUB_OUTPUT"
           # What the packages are built from besides the crates' own code:
           # the recipes, what is packaged, the locked dependencies, the

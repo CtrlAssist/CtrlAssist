@@ -319,6 +319,12 @@ pub(crate) enum Waiting {
     Update(Updating),
 }
 
+/// What an update is refused with when its setup is stopped as it
+/// restarts: what the start it comes to is refused with when stopped.
+fn stopped_as_it_restarted() -> WireError {
+    WireError::refusal(ErrorCode::SetupFailed, STOPPED)
+}
+
 /// What an update by stopping and starting costs, and the start it comes
 /// to.
 const fn restarted(start: SetupId) -> rpc::Updated {
@@ -419,6 +425,9 @@ pub(crate) struct Setups {
     /// How many have been started, for the next one's [`SetupId`].
     started: u32,
     entries: BTreeMap<String, Entry>,
+    /// The setups an update stopped to start again, each gone and being
+    /// dropped: what the update is [owed](Owed) under, by name.
+    restarting: BTreeMap<String, Owing>,
 }
 
 impl Setups {
@@ -1227,7 +1236,11 @@ impl Reactor {
             rested_of(setup.pads().iter().flatten().map(|pad| &**pad)),
         );
         let blacklist = Arc::clone(&self.blacklist);
+        let restarts = matches!(waiting, Some(Waiting::Update(_)));
         let waiting = waiting.map(|waiting| self.owe(Owed::Wait(waiting)));
+        if let (true, Some(owing)) = (restarts, waiting) {
+            self.setups.restarting.insert(name.clone(), owing);
+        }
         self.work.spawn_blocking(move || {
             let shows = drop_before(setup, shows);
             blacklist.set(&listing_key(&name, id), std::collections::BTreeSet::new());
@@ -1659,9 +1672,34 @@ impl Reactor {
 
     async fn stop(&mut self, name: String, responder: Responder<setup::Stop>) {
         let Some(entry) = self.setups.entries.get_mut(&name) else {
-            return responder.err(&unknown(&name)).await;
+            // An update stopped it to start it again, and what it made is
+            // being dropped: the stop takes the update's place, so nothing
+            // is started once it is.
+            let restart = self
+                .setups
+                .restarting
+                .remove(&name)
+                .and_then(|owing| self.owed.get_mut(&owing));
+            return match restart {
+                Some(owed @ Owed::Wait(Waiting::Update(_))) => {
+                    let restart = std::mem::replace(owed, Owed::Wait(Waiting::Stop(responder)));
+                    if let Owed::Wait(Waiting::Update(updating)) = restart {
+                        updating.err(&stopped_as_it_restarted()).await;
+                    }
+                }
+                _ => responder.err(&unknown(&name)).await,
+            };
         };
         match entry.phase {
+            // An update is stopping it to start it again: the stop takes
+            // the update's place, so the setup is stopped and stays so,
+            // and the stop is answered once what it made is dropped.
+            _ if matches!(entry.stopping, Some(Waiting::Update(_))) => {
+                let restart = entry.stopping.replace(Waiting::Stop(responder));
+                if let Some(Waiting::Update(updating)) = restart {
+                    updating.err(&stopped_as_it_restarted()).await;
+                }
+            }
             // The input thread handed it back when it failed; the stop is
             // answered once what it made is dropped.
             Phase::Failed if entry.stopping.is_none() && entry.retiring => {
@@ -1697,7 +1735,7 @@ impl Reactor {
             _ => {
                 let refusal = WireError::refusal(
                     ErrorCode::SetupBusy,
-                    format!("the setup {name} is stopping or restarting; ask again once it has"),
+                    format!("the setup {name} is stopping; ask again once it has"),
                 );
                 responder.err(&refusal).await;
             }
@@ -2740,6 +2778,9 @@ impl Reactor {
                 shows,
             } => {
                 self.ask_shows(shows);
+                if waiting.is_some() && self.setups.restarting.get(&name) == waiting.as_ref() {
+                    self.setups.restarting.remove(&name);
+                }
                 let waiting = waiting
                     .and_then(|waiting| self.paid(waiting))
                     .and_then(|owed| match owed {
@@ -3601,6 +3642,104 @@ mod tests {
                 .is_err()
         );
         assert!(rig.reactor.buzz("nothing", pad, level, 100).is_err());
+    }
+
+    /// A stop asked while an update restarts a setup takes the update's
+    /// place: the update is refused as a start stopped as it started is,
+    /// the stop is answered once what the setup made is dropped, and
+    /// nothing is started again, whether the input thread still has the
+    /// setup, has handed it back to be dropped, or gave it up before the
+    /// update was asked.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_setup_stopped_as_it_restarts_stays_stopped() {
+        let stopped = |outcome: Result<rpc::Updated, RpcError>| {
+            let Err(RpcError::Service(refusal)) = outcome else {
+                unreachable!("expected a refusal, got {outcome:?}")
+            };
+            assert_eq!(refusal.code, ErrorCode::SetupFailed);
+            assert_eq!(refusal.message, STOPPED);
+        };
+        let mut rig = rig().await;
+        rig.reactor
+            .profiles
+            .put("couch", &format!("{PROFILE}identity = \"xbox\"\n"))
+            .unwrap();
+
+        // While the input thread still has it.
+        follow(&mut rig.reactor, 7, Phase::Running);
+        let updating = ask_update(&mut rig, true).await;
+        assert!(matches!(
+            rig.reactor.setups.entries["couch"].stopping,
+            Some(Waiting::Update(_))
+        ));
+        let stopping = ask(&mut rig, true).await;
+        stopped(updating.await.unwrap());
+        assert!(matches!(
+            rig.reactor.setups.entries["couch"].stopping,
+            Some(Waiting::Stop(_))
+        ));
+        assert!(!stopping.is_finished(), "answered once it is dropped");
+        // It is a stop like any other from here.
+        let second = ask(&mut rig, true).await;
+        assert_eq!(refusal(second.await.unwrap()).code, ErrorCode::SetupBusy);
+        rig.reactor
+            .reported(Report::Stopped(SetupId(7), handed_back()))
+            .await;
+        finish(&mut rig.reactor).await;
+        stopping.await.unwrap().unwrap();
+        assert!(rig.reactor.setups.setup("couch").is_none());
+        assert_eq!(rig.reactor.book.user(PRIMARY), None);
+
+        // Once it is handed back, as what it made is dropped.
+        follow(&mut rig.reactor, 8, Phase::Running);
+        let updating = ask_update(&mut rig, true).await;
+        rig.reactor
+            .reported(Report::Stopped(SetupId(8), handed_back()))
+            .await;
+        assert!(rig.reactor.setups.setup("couch").is_none());
+        let stopping = ask(&mut rig, true).await;
+        stopped(updating.await.unwrap());
+        // Nothing is left of it for a second stop.
+        let second = ask(&mut rig, true).await;
+        assert_eq!(refusal(second.await.unwrap()).code, ErrorCode::UnknownSetup);
+        finish(&mut rig.reactor).await;
+        stopping.await.unwrap().unwrap();
+        assert!(rig.reactor.setups.setup("couch").is_none());
+        assert!(rig.reactor.setups.restarting.is_empty());
+
+        // Failed before the update, which waits for what it made to be
+        // dropped.
+        follow(&mut rig.reactor, 9, Phase::Failed);
+        rig.reactor
+            .setups
+            .entries
+            .get_mut("couch")
+            .unwrap()
+            .retiring = true;
+        let updating = ask_update(&mut rig, true).await;
+        let stopping = ask(&mut rig, true).await;
+        stopped(updating.await.unwrap());
+        rig.reactor
+            .done(Done::Retired {
+                name: "couch".to_string(),
+                setup: SetupId(9),
+                waiting: None,
+                shows: Vec::new(),
+            })
+            .await;
+        stopping.await.unwrap().unwrap();
+        assert!(rig.reactor.setups.setup("couch").is_none());
+        assert!(rig.reactor.work.is_empty(), "nothing is started again");
+
+        // A start asked afterwards is a start like any other.
+        if !ctrlassist_test::can_make_pads("a_setup_stopped_as_it_restarts_stays_stopped") {
+            return;
+        }
+        let starting = ask(&mut rig, false).await;
+        finish(&mut rig.reactor).await;
+        starting.await.unwrap().unwrap();
+        let started = rig.reactor.setups.setup("couch").unwrap();
+        assert_eq!(started.phase, Phase::Held);
     }
 
     /// What a node selects between is said in the profile's own words: a

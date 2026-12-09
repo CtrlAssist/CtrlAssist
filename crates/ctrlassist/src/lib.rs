@@ -394,12 +394,14 @@ impl DaemonClient {
     /// has shown it, and a start that wants one waits for that within its
     /// own work. A setup that is still starting is
     /// stopped too: what its start waits on is given up, and the start
-    /// is refused with [`ErrorCode::SetupFailed`].
+    /// is refused with [`ErrorCode::SetupFailed`]. So is one an update
+    /// is restarting: it stays stopped, and the update is refused with
+    /// [`ErrorCode::SetupFailed`].
     ///
     /// # Errors
     ///
     /// Refused with [`ErrorCode::UnknownSetup`], or with
-    /// [`ErrorCode::SetupBusy`] while it is stopping or restarting; fails
+    /// [`ErrorCode::SetupBusy`] while another stop of it is under way; fails
     /// with [`Error::Gone`] if the daemon goes before it answers; and
     /// fails as any rpc can.
     pub async fn stop_setup(&self, name: &str) -> Result<()> {

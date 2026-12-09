@@ -53,6 +53,8 @@ docs/
   architecture.md             # the design, and what the platform was observed to do
   build.md                    # gates, toolchain, lint policy, dependency review triggers
   testing.md                  # the test layers, the fake pads, the VM checks
+  i18n.md                     # the settings window's translations: gettext, the template,
+                              # what a first language needs
   conventions.md              # code conventions (imported below)
   book/                       # the user guide, an mdBook; src/generated is written by
                               # `just docs-gen`
@@ -112,6 +114,10 @@ Anything beyond a small fix follows a plan in `docs/plans/` ([convention](../doc
 One word per thing, in code, docs and messages. The table is in [the architecture](../docs/architecture.md#terms). The ones most often got wrong: a physical controller is a *pad*, never a "controller" or "device" outside crate names; the system service that hides pads is the *hiding service*, and *assist* is the helping player's pad.
 
 @../docs/conventions.md
+
+## Translations
+
+The settings window is wired for gettext (`@tr()` in Slint, `gettext()` in its Rust); only English ships, and the tray isn't wired. After adding or changing a string the window shows, run `just i18n-extract` and commit the template with it: `just i18n-check`, a commit hook, fails on a stale one. A string with a value in it is `gettext("Foo: {0}").replace("{0}", &value)`, never `format!`, which xgettext can't read. [docs/i18n.md](../docs/i18n.md) has the rest.
 
 ## Tasks and commands (`just`)
 

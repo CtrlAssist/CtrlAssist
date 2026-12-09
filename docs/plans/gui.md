@@ -2,10 +2,10 @@
 
 ## State
 
-- **Status:** decisions settled with the maintainer on 2026-11-21; the build is under way. Build steps 1 to 9 and 12 are done, ten of the fourteen; 10, 11, 13 and 14 are not. From the first seven, the window opens with its sidebar and five empty panes, is steered by keys, with couch mode, follows the daemon, and its Reload asks the daemon to reread its files.
-- **Next action:** build steps 1 to 9 and 12 are done, the panes are rebuilt to the layout in "The panes, rethought", and the window is packaged and opened as TisVlay's is (build step 12), with its VM check. Building is paused for the maintainer to use the window; help, translations and the book follow. The daemon has no settings of its own: see "Rethought, 2026-11-22".
-- **Branch:** `feat/rewrite`, with the rewrite, pushed.
-- **Template:** TisVlay at `5ddc2c0d` (`crates/tisvlay-gui`, `crates/tisvlay-gui-app`, `crates/tisvlay-icons`, `docs/gui/`).
+- **Status:** decisions settled with the maintainer on 2026-11-21; the build is under way. Build steps 1 to 9, 11 and 12 are done, eleven of the fourteen; 10, 13 and 14 are not. Step 11, translations, is built on `feat/gui-translations` and waits for the maintainer's review: see "Translations" under For review.
+- **Next action:** the maintainer's review of `feat/gui-translations`, and a look at `just i18n-pseudo`'s pictures; then build step 10, contextual help, on top of it, so that the help's text is in the template with the rest. Of step 13, the guide's chapter for the window and its screenshots are in the tree already (`docs/book/src/guide/gui-tray.md`, from the user guide's pull request, #63), and `docs/gui/` has the theme and the key navigation; its note on contextual help comes with step 10. Step 14, the live view, still starts with its spike.
+- **Branch:** `feat/gui-translations`, from `main`, local. The steps before it were built on `feat/rewrite`, which is merged.
+- **Template:** TisVlay at `5ddc2c0d` (`crates/tisvlay-gui`, `crates/tisvlay-gui-app`, `crates/tisvlay-icons`, `docs/gui/`); translations after it at `aad69876`.
 
 ## Goal
 
@@ -368,8 +368,24 @@ Each is a commit or a few, with the gates run and the TisVlay commit named. Orde
   - **A pad's detail lists profiles that are Not set up,** and a pad named by its model is said by the pad a start would take.
   - **A profile's name cut short in its header shows whole on hover;** the header wasn't rendered at the minimum width to see how often that is.
   - **The monospace face is set,** looked up through fontique as TisVlay's window does.
+- **Translations** (build step 11, 2026-12-09, built without the maintainer at hand). The window's `.slint` strings were `@tr()` already and Slint's gettext feature was on; what was missing is what was built: the catalog bound as the window starts, the template, `just i18n-extract`, its check, and `docs/i18n.md`. Nothing in the packages changed: TisVlay's carry nothing for translations either, no catalog being compiled or installed, and the Nix package was built with the step in (`nix build .#default`). Each choice the maintainer didn't settle, with the other way:
+  - **The window's Rust words are `gettext()`,** asked for with this step, where the answer of 2026-11-22 left them in English. It is a commit of its own (`feat(gui): the window's own words go through gettext`); the other way is to revert it, and the template loses those strings at the next extract.
+  - **The check is CtrlAssist's own.** TisVlay has the extract recipe and no check of the template. `just i18n-check` is on `docs-gen-check`'s model: extract, then fail on a difference. The other way is none, as TisVlay.
+  - **The template has no creation date and no line numbers,** only each string's file, so that it is the same from the same sources and an edit that moves lines doesn't make it stale. TisVlay's has both. The other way keeps them and has the check ignore those lines.
+  - **CI doesn't run the check.** Its runner's gettext is from before xgettext could read Rust, so the `ci` job skips the hook and it runs at a commit. The other way is tools from the flake in CI, or a newer gettext installed there.
+  - **No `i18n-update` recipe,** which TisVlay has to merge the template into each language's file: there is no language to merge into. The other way is to copy it now.
+  - **`just i18n-pseudo` is new,** for the pseudo-locale run this step is verified by: it writes a catalog for a made-up locale `xx` into the source tree's `lang/`, where the window looks, ignored by git, and draws the guide's screenshots with it. The other way is the run by hand and no recipe.
+  - **The screenshot tool binds the catalog too,** so that recipe can use it; `just docs-screenshots` would follow the session's language once a catalog for it exists. The other way is a flag on the tool.
+  - **A banner's title is logged as it is shown,** so under a catalog the log's line would be translated, as nothing else in the log is. The other way is a message of the log's own.
+  - **"Games see the DualSense pad at event27 and the Xbox pad" is still put together from parts,** each translatable, with " and the " between. The other way is a sentence for each number of virtual pads.
+  - **What the pseudo-locale run showed** (seven pictures, off screen, each looked at): every label, title, status word, chip and sentence is translated. Left in English, none of them the window's to translate: names; a part's name as its profile writes it ("Primary", "Assist", "Virtual"); what the daemon serves (a mode's label, "Priority"); "Bluetooth" and "USB"; the brand. Two things have no room: the sidebar's "Settings", two characters longer, runs to the edge of its button, and "Has control" breaks over two lines in a card's label column. Neither was changed. The window itself was not opened, the machine's display being in use: only what the screenshots show was seen, so no dialog, toast, banner or help bubble.
 
 ## Deviations
+
+- **The window's Rust words are translatable,** where "Answered, 2026-11-22, after packaging" has translations as "the plumbing only … what Rust words left in English": the step was asked for with them wrapped. See "Translations" under For review.
+- **Build step 11 came before step 10,** as asked, so that the help's text is extracted with the rest; and on a branch of its own from `main`, the rewrite's branch being merged.
+- **Translations follow TisVlay as it stands at `aad69876`,** not the template commit: its window has moved to Slint 1.19 since, as this one has.
+- **The pseudo-locale run was made off screen,** through the screenshot tool, and not in an open window.
 
 - **A pad's detail has no DANGER ZONE:** Forget is a trash can at the end of its header's second line, as a profile's Delete is, with the same dialog before it. A card for one button was more than it wanted.
 - **Changed with the setups' status** (`setup-status.md`): CtrlAssist's icon is the theme's `applications-games`, for the window, the desktop entry, the About header and the glyph of a pad, where this plan has `input-gaming`; a list's rows are 52 high for 64; a profile's rename, duplicate, show and delete are at the end of the row under its name, and its mode is said there without a caption, Custom for one written by hand.

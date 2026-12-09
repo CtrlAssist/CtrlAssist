@@ -10,6 +10,7 @@ CtrlAssist lets several game controllers act as one, so a second person can help
 | A bug or a feature idea | [The issue forms](https://github.com/CtrlAssist/CtrlAssist/issues/new/choose) |
 | A security problem | [The security policy](/.github/SECURITY.md); please don't open a public issue |
 | A controller that is laid out wrong | An issue with `ctrlassist pads` and what is wrong; a line for `~/.config/ctrlassist/gamecontrollerdb.txt` fixes it locally meanwhile |
+| A translation of the settings window | [docs/i18n.md](/docs/i18n.md): the window is wired for one, and none exists yet |
 | A change bigger than a small fix | An issue first, so the approach is agreed before you plan it ([how changes land](#how-changes-land)) |
 
 ## Setup
@@ -54,7 +55,7 @@ Small fixes go straight to a PR. Anything that changes what the daemon and its c
 ## Before opening a PR
 
 - Run `prek run -a`. CI also checks the minimum Rust version, coverage and the book. For a docs-only change, `prek run -a --skip build --skip clippy --skip test --skip doc` is enough, plus `just docs-links` if you touched the book.
-- If you changed the command line, run `just docs-gen` and commit what it regenerates; CI fails on a stale reference.
+- If you changed the command line, run `just docs-gen` and commit what it regenerates; CI fails on a stale reference. If you changed a string the settings window shows, run `just i18n-extract` and commit the template it rewrites; the commit hook fails on a stale one.
 - Add tests for what you changed, where it applies. [docs/testing.md](/docs/testing.md) covers the layers, the fake pads and where new tests go.
 - The hiding service, which needs its own user and udev rule installed, is tested only in the virtual machine checks: `just vm hider` and `just vm daemon`.
 
@@ -74,6 +75,7 @@ Small fixes go straight to a PR. Anything that changes what the daemon and its c
 - [docs/architecture.md](/docs/architecture.md): the processes, the routing model, the input thread, hiding, the control plane, and what the platform was observed to do.
 - [docs/build.md](/docs/build.md): the gates, the lint policy and what CI runs.
 - [docs/testing.md](/docs/testing.md): test layers, the fake pads and the virtual machine checks.
+- [docs/i18n.md](/docs/i18n.md): how the settings window is made translatable, and what a first translation needs.
 - [packaging/README.md](/packaging/README.md): the packages, the licenses and releasing.
 - [docs/book/README.md](/docs/book/README.md): the rules for writing the user guide.
 - [docs/ideas/](/docs/ideas/README.md) and [docs/concerns/](/docs/concerns/README.md): deferred work and design concerns, each with an index. Good places to find something to pick up.

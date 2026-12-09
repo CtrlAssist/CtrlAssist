@@ -111,6 +111,13 @@ impl State {
             .collect()
     }
 
+    /// Whether a pad the service has, being shown or not, is `device`:
+    /// that enumeration of it, not another at the same place, as a pad
+    /// plugged into the port of one that is away can be.
+    fn has(&self, device: &Device) -> bool {
+        self.entries.iter().any(|entry| entry.pad.parent == *device)
+    }
+
     /// The device of every pad the service has but `token`'s, where it is
     /// still there: a pad that is away holds nothing at the place it had,
     /// which can be the port another is plugged into now.
@@ -394,11 +401,7 @@ fn marked(
     hide::may_request(&pad.parent)?;
     let token = {
         let mut state = shared.state();
-        if state
-            .entries
-            .iter()
-            .any(|entry| entry.pad.parent.path == pad.parent.path)
-        {
+        if state.has(&pad.parent) {
             return Err(Refusal::Busy);
         }
         let token = state.new_token();
@@ -975,6 +978,24 @@ mod tests {
             [2],
             "another connection's pad stays"
         );
+    }
+
+    /// A pad with no HID device is recorded by its USB interface, whose
+    /// place is its port's: one hidden there and unplugged since doesn't
+    /// make another pad plugged into that port already hidden.
+    #[test]
+    fn a_pad_away_leaves_another_in_its_port_to_be_hidden() {
+        let mut state = State::default();
+        let mut away = entry(1, 7, false);
+        away.pad.parent.enumeration = Some(1);
+        let was = away.pad.parent.clone();
+        state.entries.push(away);
+        assert!(state.has(&was), "the pad itself is already hidden");
+        let another = Device {
+            enumeration: Some(2),
+            ..was
+        };
+        assert!(!state.has(&another));
     }
 
     /// Looking for a pad that came back, only another pad still there

@@ -1382,8 +1382,7 @@ fn walking_a_detail_by_keys_scrolls_no_other_profile_s() {
     let top_of = |name: &str| {
         pane.invoke_select(name.into());
         settle();
-        find_by_accessible_id(&app, "profiles-help-status")
-            .map(|help| help.absolute_position().y)
+        find_by_accessible_id(&app, "profiles-help-status").map(|help| help.absolute_position().y)
     };
     let default_at = top_of("default");
     let couch_at = top_of("couch");

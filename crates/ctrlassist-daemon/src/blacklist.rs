@@ -3,8 +3,13 @@
 //! A grab silences a pad's event node, but Steam reads PlayStation pads
 //! some other way and still sees them. Steam can be told to leave a
 //! model of pad alone: `controller_blacklist` in its `config.vdf`, a
-//! list of `vendor/product` pairs it reads when it starts. So without
-//! the hiding service, a setup's pads are added there while it runs.
+//! list of `vendor/product` pairs it reads when it starts. So each pad a
+//! setup holds only grabbed, where its profile asks for it hidden, is
+//! listed there for as long as the setup holds it so: from its start, or
+//! from when the pad comes, until the pad is hidden or given up or the
+//! setup stops. Steam reads the list only as it starts, so a change is
+//! for the Steam started next, and the file is written only when what
+//! the setups want of it changes.
 //!
 //! The file is Steam's, not the daemon's. Only the one line is touched,
 //! only entries the daemon added are ever removed, and each is recorded
@@ -14,6 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -107,20 +113,40 @@ fn edited(
 }
 
 /// Steam's lists, and what the daemon has in them.
+///
+/// What the setups want of Steam and what Steam's files hold are kept
+/// apart. What is wanted is [noted](Self::want) at once, by whoever knows
+/// of it, in the order things happen. The files are [brought to
+/// it](Self::apply) by blocking work, which goes by what is wanted as it
+/// runs, not by what was when it was sent for: so work that runs late, or
+/// out of turn, still leaves the files as what is wanted now has them.
 #[derive(Debug)]
 pub(crate) struct Blacklist {
+    wanted: Mutex<Wanted>,
+    files: Mutex<Files>,
+}
+
+/// What the setups want Steam to leave alone.
+#[derive(Debug, Default)]
+struct Wanted {
+    /// Each start's entries, by a key of its own: a setup started again
+    /// is another start, whose entries an earlier one's end leaves be.
+    starts: BTreeMap<String, BTreeSet<String>>,
+    /// Whether it has been [cleared](Blacklist::clear), as the daemon
+    /// stops: nothing is wanted from then on, and work let go that still
+    /// runs changes nothing after.
+    cleared: bool,
+}
+
+/// Steam's files, and what the daemon has in each.
+#[derive(Debug)]
+struct Files {
     /// Steam's `config.vdf` files: one per way Steam is installed.
     configs: Vec<PathBuf>,
     record: PathBuf,
-    /// Each start's entries, by a key of its own: a setup started again
-    /// is another start, whose entries an earlier one's end leaves be.
-    wanted: BTreeMap<String, BTreeSet<String>>,
     /// The entries the daemon added to each file, and so may remove from
     /// it: an entry may be the user's own in one file and not another.
     added: BTreeMap<PathBuf, BTreeSet<String>>,
-    /// Whether it has been [cleared](Self::clear), as the daemon stops:
-    /// work let go that still runs changes nothing after.
-    cleared: bool,
 }
 
 impl Blacklist {
@@ -134,31 +160,98 @@ impl Blacklist {
             .filter(|record| record.schema == SCHEMA)
             .map(|record| record.added)
             .unwrap_or_default();
-        let mut blacklist = Self {
+        let mut files = Files {
             configs,
             record,
-            wanted: BTreeMap::new(),
             added: left,
-            cleared: false,
         };
-        if !blacklist.added.is_empty() {
-            info!(entries = ?blacklist.added, "entries an earlier daemon left in Steam's controller blacklist are taken out");
-            blacklist.apply();
+        if !files.added.is_empty() {
+            info!(entries = ?files.added, "entries an earlier daemon left in Steam's controller blacklist are taken out");
+            files.bring_to(&BTreeSet::new());
         }
-        blacklist
+        Self {
+            wanted: Mutex::default(),
+            files: Mutex::new(files),
+        }
     }
 
     /// No lists: for a daemon that leaves Steam's files alone.
     pub(crate) fn none() -> Self {
         Self {
-            configs: Vec::new(),
-            record: PathBuf::new(),
-            wanted: BTreeMap::new(),
-            added: BTreeMap::new(),
-            cleared: false,
+            wanted: Mutex::default(),
+            files: Mutex::new(Files {
+                configs: Vec::new(),
+                record: PathBuf::new(),
+                added: BTreeMap::new(),
+            }),
         }
     }
 
+    /// Notes which models the start of a setup known as `start` wants
+    /// Steam to leave alone, none when it has stopped, and says whether
+    /// that is another set than it wanted: then the files are to be
+    /// [brought to it](Self::apply). Nothing is read or written here, so
+    /// the reactor may call it. Once cleared, as the daemon stops, nothing
+    /// is wanted.
+    pub(crate) fn want(&self, start: &str, models: BTreeSet<String>) -> bool {
+        let Ok(mut wanted) = self.wanted.lock() else {
+            return false;
+        };
+        if wanted.cleared || wanted.starts.get(start).unwrap_or(&BTreeSet::new()) == &models {
+            return false;
+        }
+        if models.is_empty() {
+            wanted.starts.remove(start);
+        } else {
+            wanted.starts.insert(start.to_string(), models);
+        }
+        true
+    }
+
+    /// Makes Steam's files hold what the setups want as this runs, of the
+    /// daemon's own entries. It reads and writes files, so it is for
+    /// blocking work. Once cleared, as the daemon stops, it changes
+    /// nothing: a setup's work let go that ends later leaves Steam as it
+    /// was left.
+    pub(crate) fn apply(&self) {
+        // The files first, and held throughout: what is wanted is read
+        // with them held, so that of two of these the later to write goes
+        // by wants no older than the earlier's.
+        let Ok(mut files) = self.files.lock() else {
+            return;
+        };
+        let want: BTreeSet<String> = match self.wanted.lock() {
+            Ok(wanted) if !wanted.cleared => wanted.starts.values().flatten().cloned().collect(),
+            _ => return,
+        };
+        files.bring_to(&want);
+    }
+
+    /// Notes what the start known as `start` wants, as [`want`](Self::want)
+    /// does, and brings the files to it if that changed anything: for
+    /// blocking work that is to find Steam's files written once it is
+    /// through.
+    pub(crate) fn set(&self, start: &str, models: BTreeSet<String>) {
+        if self.want(start, models) {
+            self.apply();
+        }
+    }
+
+    /// Takes out everything the daemon added, as it stops, and takes no
+    /// change from then on.
+    pub(crate) fn clear(&self) {
+        let Ok(mut files) = self.files.lock() else {
+            return;
+        };
+        if let Ok(mut wanted) = self.wanted.lock() {
+            wanted.cleared = true;
+            wanted.starts.clear();
+        }
+        files.bring_to(&BTreeSet::new());
+    }
+}
+
+impl Files {
     /// Notes `entries` as the ones the daemon added to `config`.
     fn note(&mut self, config: &Path, entries: BTreeSet<String>) {
         if entries.is_empty() {
@@ -166,32 +259,6 @@ impl Blacklist {
         } else {
             self.added.insert(config.to_path_buf(), entries);
         }
-    }
-
-    /// Sets which models the start of a setup known as `start` wants
-    /// Steam to leave alone; none when it has stopped. Once cleared, as
-    /// the daemon stops, nothing is set: a setup's work let go that ends
-    /// later leaves Steam as it was left.
-    pub(crate) fn set(&mut self, start: &str, models: BTreeSet<String>) {
-        if self.cleared {
-            return;
-        }
-        if models.is_empty() {
-            if self.wanted.remove(start).is_none() {
-                return;
-            }
-        } else {
-            self.wanted.insert(start.to_string(), models);
-        }
-        self.apply();
-    }
-
-    /// Takes out everything the daemon added, as it stops, and takes no
-    /// change from then on.
-    pub(crate) fn clear(&mut self) {
-        self.cleared = true;
-        self.wanted.clear();
-        self.apply();
     }
 
     fn save(&self) {
@@ -207,16 +274,14 @@ impl Blacklist {
         }
     }
 
-    /// Makes Steam's files hold what the setups want, of the daemon's
-    /// own entries.
-    fn apply(&mut self) {
+    /// Makes Steam's files hold `want`, of the daemon's own entries.
+    fn bring_to(&mut self, want: &BTreeSet<String>) {
         if self.configs.is_empty() {
             return;
         }
-        let want: BTreeSet<String> = self.wanted.values().flatten().cloned().collect();
         for config in self.configs.clone() {
             let added = self.added.get(&config).cloned().unwrap_or_default();
-            let remove: BTreeSet<String> = added.difference(&want).cloned().collect();
+            let remove: BTreeSet<String> = added.difference(want).cloned().collect();
             let text = match fs::read_to_string(&config) {
                 Ok(text) => text,
                 // Gone, and what was added with it.
@@ -233,7 +298,7 @@ impl Blacklist {
             };
             // A file not shaped as Steam's is left alone, and what was
             // added to it stays the daemon's.
-            let Some((text, ours)) = edited(&text, &want, &remove) else {
+            let Some((text, ours)) = edited(&text, want, &remove) else {
                 continue;
             };
             let kept: BTreeSet<String> = added.difference(&remove).cloned().collect();
@@ -328,13 +393,46 @@ mod tests {
         assert_eq!(entry(0x54c, 0xce6), "054c/0ce6");
     }
 
+    /// What a start wants is noted at once, and Steam's files are
+    /// brought to it by work that may run late, or after the work of a
+    /// later change: it goes by what is wanted as it runs, so a start's
+    /// end isn't undone by work sent for before it. The same wanted
+    /// again is no change, and needs no work.
+    #[test]
+    fn work_that_runs_late_leaves_the_files_as_what_is_wanted_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.vdf");
+        fs::write(&config, STEAM).unwrap();
+        let blacklist = Blacklist::open(vec![config.clone()], dir.path());
+        assert!(blacklist.want("couch/1", set(&["054c/0ce6"])));
+        assert_eq!(list(&config), "", "noted, and nothing written yet");
+        assert!(!blacklist.want("couch/1", set(&["054c/0ce6"])));
+        // Another pad comes grabbed, and the setup stops, before the
+        // work sent for either has run: each then finds nothing wanted.
+        assert!(blacklist.want("couch/1", set(&["054c/09cc", "054c/0ce6"])));
+        assert!(blacklist.want("couch/1", set(&[])));
+        assert!(!blacklist.want("couch/1", set(&[])));
+        blacklist.apply();
+        blacklist.apply();
+        assert_eq!(list(&config), "");
+        // The setup's next start is another start, and wants its own.
+        assert!(blacklist.want("couch/2", set(&["054c/09cc"])));
+        blacklist.apply();
+        assert_eq!(list(&config), "054c/09cc");
+        blacklist.clear();
+        assert_eq!(list(&config), "");
+        assert!(!blacklist.want("couch/2", set(&["045e/02dd"])), "cleared");
+        blacklist.apply();
+        assert_eq!(list(&config), "");
+    }
+
     #[test]
     fn entries_follow_the_setups_and_only_the_daemon_s_own_are_taken_out() {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config.vdf");
         fs::write(&config, STEAM.replace("\t\t\"\"", "\t\t\"28de/1142\"")).unwrap();
         let missing = dir.path().join("flatpak/config.vdf");
-        let mut blacklist = Blacklist::open(vec![config.clone(), missing], dir.path());
+        let blacklist = Blacklist::open(vec![config.clone(), missing], dir.path());
         blacklist.set("couch", set(&["054c/0ce6", "28de/1142"]));
         blacklist.set("desk", set(&["054c/0ce6", "045e/02dd"]));
         assert_eq!(list(&config), "28de/1142,054c/0ce6,045e/02dd");
@@ -360,7 +458,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config.vdf");
         fs::write(&config, STEAM).unwrap();
-        let mut died = Blacklist::open(vec![config.clone()], dir.path());
+        let died = Blacklist::open(vec![config.clone()], dir.path());
         died.set("couch", set(&["054c/0ce6"]));
         assert_eq!(list(&config), "054c/0ce6");
         drop(died);
@@ -369,7 +467,7 @@ mod tests {
         fs::write(&config, text.replace("054c/0ce6", "054c/0ce6,28de/1142")).unwrap();
         let next = Blacklist::open(vec![config.clone()], dir.path());
         assert_eq!(list(&config), "28de/1142");
-        assert!(next.added.is_empty());
+        assert!(next.files.lock().unwrap().added.is_empty());
         let record = fs::read_to_string(dir.path().join("steam-blacklist.toml")).unwrap();
         assert_eq!(
             toml::from_str::<Record>(&record).unwrap().added,
@@ -384,14 +482,14 @@ mod tests {
         let _ = Blacklist::open(vec![config.clone()], dir.path());
         assert_eq!(list(&config), "28de/1142");
         // Without Steam there is nothing to do, and nothing goes wrong.
-        let mut gone = Blacklist::open(vec![dir.path().join("nowhere/config.vdf")], dir.path());
+        let gone = Blacklist::open(vec![dir.path().join("nowhere/config.vdf")], dir.path());
         gone.set("couch", set(&["054c/0ce6"]));
         gone.clear();
         // A daemon given no lists leaves no record either.
-        let mut none = Blacklist::none();
+        let none = Blacklist::none();
         none.set("couch", set(&["054c/0ce6"]));
         none.clear();
-        assert!(none.added.is_empty());
+        assert!(none.files.lock().unwrap().added.is_empty());
     }
 
     /// Steam may be installed twice, as a distribution installs it and
@@ -406,7 +504,7 @@ mod tests {
         fs::create_dir_all(flatpak.parent().unwrap()).unwrap();
         fs::write(&native, STEAM.replace("\t\t\"\"", "\t\t\"28de/1142\"")).unwrap();
         fs::write(&flatpak, STEAM).unwrap();
-        let mut blacklist = Blacklist::open(vec![native.clone(), flatpak.clone()], dir.path());
+        let blacklist = Blacklist::open(vec![native.clone(), flatpak.clone()], dir.path());
         blacklist.set("couch", set(&["28de/1142"]));
         assert_eq!(
             (list(&native), list(&flatpak)),
@@ -434,7 +532,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config.vdf");
         fs::write(&config, STEAM).unwrap();
-        let mut blacklist = Blacklist::open(vec![config.clone()], dir.path());
+        let blacklist = Blacklist::open(vec![config.clone()], dir.path());
         blacklist.set("couch", set(&["054c/0ce6"]));
         // Something sits where the new file is written before it takes
         // the old one's place.

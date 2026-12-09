@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use ctrlassist_core::{Graph, Input, Level, NodeId, NodeSpec, SourceId};
 use ctrlassist_device::{
@@ -53,6 +53,11 @@ struct Slot {
     again: bool,
     /// The hiding service's name for the pad, while it has it hidden.
     token: Option<Token>,
+    /// The pad's model as Steam's blacklist writes it, from when the
+    /// setup takes the pad only grabbed where its profile asks for it
+    /// hidden until the pad is hidden or given up: kept while the pad is
+    /// away, which is not given up. See [`listing`].
+    listed: Option<String>,
 }
 
 impl Slot {
@@ -65,6 +70,7 @@ impl Slot {
             returning: false,
             again: false,
             token: None,
+            listed: None,
         }
     }
 }
@@ -96,6 +102,10 @@ struct Entry {
     /// How its pads are kept from games, as its profile says: how each
     /// was taken, and how one that returns is taken again.
     hide: Hide,
+    /// The models its virtual pads present themselves as, by vendor and
+    /// product, once they are made: Steam is never told to leave one of
+    /// those alone.
+    presents: Vec<(u16, u16)>,
     /// Whether, failed, what it made is still being dropped: a stop or a
     /// start afresh waits for that, and not for its pads to be shown
     /// again, which a start that wants one waits for within its work.
@@ -472,6 +482,13 @@ pub(crate) struct Made {
     /// Which sources' pads were opened, by source number, and the hiding
     /// service's name for each it hid.
     pads: Vec<(bool, Option<Token>)>,
+    /// What Steam's blacklist has for each source's pad, by source
+    /// number, as [`listing`] has it: set already, for the start to be
+    /// answered with Steam's files written.
+    listed: Vec<Option<String>>,
+    /// The models the virtual pads present themselves as, by vendor and
+    /// product.
+    presents: Vec<(u16, u16)>,
 }
 
 /// Why a start's blocking work made nothing, and what of it is left to
@@ -632,6 +649,9 @@ pub(crate) enum Done {
     /// Something was dropped where dropping may block, and then these
     /// pads are to be shown again.
     Dropped(Vec<Show>),
+    /// Steam's blacklist was brought to what the setups want of it, as
+    /// the pads one holds grabbed changed.
+    Listed,
 }
 
 /// A pad the reactor has set about showing again, published as hidden
@@ -941,6 +961,20 @@ fn listing_key(setup: &str, id: SetupId) -> String {
     format!("{setup}/{}", id.0)
 }
 
+/// What Steam's blacklist is to have for `pad`, taken for a setup under
+/// `hide` with the hiding service's name for it `token`, if anything. A
+/// pad that is only grabbed is still Steam's to read some other way, so
+/// Steam is told to leave its model alone, unless a virtual pad of the
+/// setup is of that model too, as `presents` says: Steam goes by the
+/// numbers. That is for a pad that was to be hidden and couldn't be: a
+/// profile that asks for less than hiding is left with what it asks.
+fn listing(pad: &Pad, token: Option<Token>, hide: Hide, presents: &[(u16, u16)]) -> Option<String> {
+    let ids = pad.identifiers();
+    let model = (ids.vendor, ids.product);
+    let grabbed = hide == Hide::Full && token.is_none();
+    (grabbed && !presents.contains(&model)).then(|| crate::blacklist::entry(model.0, model.1))
+}
+
 /// The blocking part of a start.
 fn make(
     plan: Plan,
@@ -949,7 +983,7 @@ fn make(
     database: &Database,
     asking: Asking<'_>,
     dualsense: &(PathBuf, DualSenseData),
-    blacklist: &Mutex<Blacklist>,
+    blacklist: &Blacklist,
 ) -> Result<Made, Unmade> {
     let hide = plan.hide;
     let graph = Graph::build(plan.graph).map_err(|error| Unmade::new(error.to_string()))?;
@@ -1016,23 +1050,18 @@ fn make(
     if asking.1.has_ended() {
         return Err(undone(STOPPED.to_string(), &taken, pads));
     }
-    // A pad that is only grabbed is still Steam's to read some other
-    // way, so Steam is told to leave its model alone, unless a virtual
-    // pad of the setup is of that model too: Steam goes by the numbers.
-    // That is for a pad that was to be hidden and couldn't be: a
-    // profile that asks for less than hiding is left with what it asks.
-    let made: Vec<(u16, u16)> = sinks.iter().map(|sink| sink.identity().model()).collect();
-    let grabbed = pads.iter().zip(&taken).filter_map(|(pad, (_, token))| {
-        let ids = pad
-            .as_ref()
-            .filter(|_| hide == Hide::Full && token.is_none())?
-            .identifiers();
-        let model = (ids.vendor, ids.product);
-        (!made.contains(&model)).then(|| crate::blacklist::entry(model.0, model.1))
-    });
-    if let Ok(mut blacklist) = blacklist.lock() {
-        blacklist.set(&listing_key(setup, id), grabbed.collect());
-    }
+    let presents: Vec<(u16, u16)> = sinks.iter().map(|sink| sink.identity().model()).collect();
+    let listed: Vec<Option<String>> = pads
+        .iter()
+        .zip(&taken)
+        .map(|(pad, (_, token))| listing(pad.as_ref()?, *token, hide, &presents))
+        .collect();
+    // Written here, not once the reactor has the setup, so that whoever
+    // asked for the start is answered with Steam's files as they will be.
+    blacklist.set(
+        &listing_key(setup, id),
+        listed.iter().flatten().cloned().collect(),
+    );
     let nodes = sinks
         .iter()
         .map(|sink| sink.event_node().to_path_buf())
@@ -1041,6 +1070,8 @@ fn make(
         setup: Box::new(Setup::new(graph, pads, sinks)),
         nodes,
         pads: taken,
+        listed,
+        presents,
     })
 }
 
@@ -1177,9 +1208,7 @@ impl Reactor {
         let waiting = waiting.map(|waiting| self.owe(Owed::Wait(waiting)));
         self.work.spawn_blocking(move || {
             let shows = drop_before(setup, shows);
-            if let Ok(mut blacklist) = blacklist.lock() {
-                blacklist.set(&listing_key(&name, id), std::collections::BTreeSet::new());
-            }
+            blacklist.set(&listing_key(&name, id), std::collections::BTreeSet::new());
             Done::Retired {
                 name,
                 setup: id,
@@ -1385,6 +1414,7 @@ impl Reactor {
             toml: profile.toml,
             stale: false,
             hide: plan.hide,
+            presents: Vec::new(),
             retiring: false,
             errand: Arc::clone(&errand),
         };
@@ -1434,7 +1464,13 @@ impl Reactor {
         // Asked to stop as it started: what it made is let go, not run.
         let stopped = entry.stopping.is_some();
         let sent = outcome.map_err(|unmade| (unmade, None)).and_then(|made| {
-            let Made { setup, nodes, pads } = made;
+            let Made {
+                setup,
+                nodes,
+                pads,
+                listed,
+                presents,
+            } = made;
             let tokens = pads.iter().map(|(_, token)| *token).collect();
             if stopped {
                 let unmade = Unmade {
@@ -1445,7 +1481,7 @@ impl Reactor {
                 return Err((unmade, Some(Box::new(setup) as Box<dyn Send>)));
             }
             match send(&self.input, Command::Start(entry.id, setup)) {
-                Ok(()) => Ok((nodes, pads)),
+                Ok(()) => Ok((nodes, pads, listed, presents)),
                 Err(error) => {
                     let reason = format!("the input thread didn't take it: {error}");
                     let (command, rested) = match error {
@@ -1465,15 +1501,18 @@ impl Reactor {
             }
         });
         match sent {
-            Ok((nodes, pads)) => {
+            Ok((nodes, pads, listed, presents)) => {
                 let mut hidden = Vec::new();
-                for (slot, (present, token)) in entry.slots.iter_mut().zip(pads) {
+                let taken = pads.into_iter().zip(listed);
+                for (slot, ((present, token), listed)) in entry.slots.iter_mut().zip(taken) {
                     slot.present = present;
                     slot.token = token;
+                    slot.listed = listed;
                     if let (Some(pad), Some(_)) = (&slot.pad, token) {
                         hidden.push(pad.clone());
                     }
                 }
+                entry.presents = presents;
                 for (sink, node) in entry.sinks.iter_mut().zip(nodes) {
                     sink.node = Some(node.display().to_string());
                 }
@@ -1537,10 +1576,8 @@ impl Reactor {
                 let stopped = name.clone();
                 self.work.spawn_blocking(move || {
                     let shows = drop_before(leftover, shows);
-                    if let Ok(mut blacklist) = blacklist.lock() {
-                        let key = listing_key(&stopped, setup);
-                        blacklist.set(&key, std::collections::BTreeSet::new());
-                    }
+                    let key = listing_key(&stopped, setup);
+                    blacklist.set(&key, std::collections::BTreeSet::new());
                     Done::Retired {
                         name: stopped,
                         setup,
@@ -1841,13 +1878,15 @@ impl Reactor {
                 stopping,
                 nodes,
                 taking,
+                hide,
+                presents,
                 ..
             } = entry;
             let taking = taking.as_mut().filter(|taking| !taking.sent)?;
             let runs = matches!(phase, Phase::Running | Phase::Held) && stopping.is_none();
-            (runs && *id == setup).then_some((&*nodes, taking))
+            (runs && *id == setup).then_some((&*nodes, *hide, &*presents, taking))
         });
-        let Some((nodes, taking)) = ready else {
+        let Some((nodes, hide, presents, taking)) = ready else {
             // It stopped or failed while the pads were being opened, and
             // may run again by now as another start.
             let hidden = pads
@@ -1872,6 +1911,9 @@ impl Reactor {
                     let (pad, token) = pad.unzip();
                     slot.present = pad.is_some();
                     slot.token = token.flatten();
+                    slot.listed = pad
+                        .as_ref()
+                        .and_then(|pad| listing(pad, slot.token, hide, presents));
                     Place::Take(pad.map(Box::new))
                 }
             });
@@ -1975,6 +2017,7 @@ impl Reactor {
                 slot.present = has.present;
                 slot.returning = has.returning;
                 slot.token = has.token;
+                slot.listed.clone_from(&has.listed);
                 continue;
             }
             // A source still without a pad takes one that came meanwhile.
@@ -2025,11 +2068,20 @@ impl Reactor {
             self.publish_pad_logged(&pad).await;
         }
         self.publish_setup(&name).await;
+        // Steam is told of the pads the change brought only grabbed, and
+        // no longer of those it gave up, before the update is answered.
+        let relisting = self.relisting(&name);
         let responder = self.owe(Owed::Update(responder));
-        self.work.spawn_blocking(move || Done::Taken {
-            shows: drop_before(old, shows),
-            responder,
-            start,
+        self.work.spawn_blocking(move || {
+            let shows = drop_before(old, shows);
+            if let Some(blacklist) = relisting {
+                blacklist.apply();
+            }
+            Done::Taken {
+                shows,
+                responder,
+                start,
+            }
         });
         // A pad that isn't there may have come while the pads were
         // numbered by the old graph.
@@ -2331,9 +2383,13 @@ impl Reactor {
                 .iter()
                 .position(|slot| slot.pad.as_deref() == Some(id.as_str()))?;
             let taking = entry.taking.is_some();
-            Some((taking, source, entry.slots.get_mut(source)?))
+            // What Steam is to be told of it, as it was taken now.
+            let listed = pad
+                .as_deref()
+                .and_then(|pad| listing(pad, token, entry.hide, &entry.presents));
+            Some((taking, source, listed, entry.slots.get_mut(source)?))
         });
-        let Some((taking, source, slot)) = place else {
+        let Some((taking, source, listed, slot)) = place else {
             // The setup went, failed, or gave the pad up, while the pad
             // was being opened: the pad is let go, and shown again if it
             // was hidden afresh for this. Under the name it had, it was
@@ -2357,10 +2413,15 @@ impl Reactor {
         // the service was gone as it returned: said as it is.
         let changed = slot.token.is_some() != token.is_some();
         slot.token = token;
+        slot.listed = listed;
         if changed {
             self.book.set_hidden(&id, token.is_some());
             self.publish_pad_logged(&id).await;
         }
+        // And to Steam: a pad the setup started without, or had hidden,
+        // that is only grabbed now is one for Steam to leave alone, and
+        // one hidden now is that no more.
+        self.relist(&name);
         if taking {
             // The input thread is about to number the setup's pads anew:
             // this one is let go, and brought back once it has.
@@ -2389,6 +2450,46 @@ impl Reactor {
                 }
             }
         }
+    }
+
+    /// Notes what the setup `name` wants of Steam's blacklist now: the
+    /// models of the pads it holds only grabbed where its profile asks
+    /// for them hidden. Returns the blacklist if that is another set than
+    /// was wanted for it, for blocking work to bring Steam's files to;
+    /// none where nothing changed, so that a pad that only went and came
+    /// back has no file read or written. A setup that doesn't run has its
+    /// entries taken out as it is let go, and wants nothing here.
+    fn relisting(&self, name: &str) -> Option<Arc<Blacklist>> {
+        let entry = self.setups.entries.get(name)?;
+        if !matches!(entry.phase, Phase::Running | Phase::Held) {
+            return None;
+        }
+        let models = entry
+            .slots
+            .iter()
+            .filter_map(|slot| slot.listed.clone())
+            .collect();
+        self.blacklist
+            .want(&listing_key(name, entry.id), models)
+            .then(|| Arc::clone(&self.blacklist))
+    }
+
+    /// Brings Steam's blacklist to the pads the setup `name` holds only
+    /// grabbed, where they have changed since its start or since this was
+    /// last asked: a pad that came grabbed is added, and one that is
+    /// hidden now, or was given up, is taken out. What is wanted is noted
+    /// here, in the order things happen, and the files are written by
+    /// work that goes by what is wanted as it runs: so this, late, can't
+    /// put back what the setup's end took out. Steam reads the list only
+    /// as it starts, so this is for the Steam started next.
+    fn relist(&mut self, name: &str) {
+        let Some(blacklist) = self.relisting(name) else {
+            return;
+        };
+        self.work.spawn_blocking(move || {
+            blacklist.apply();
+            Done::Listed
+        });
     }
 
     /// Has each pad a running setup holds grabbed for want of the hiding
@@ -2487,8 +2588,12 @@ impl Reactor {
         let present = slot.present;
         if let Some(token) = token {
             slot.token = Some(token);
+            slot.listed = None;
             self.book.set_hidden(&id, true);
             self.publish_pad_logged(&id).await;
+            // Hidden, it is Steam's to leave alone no longer: there is
+            // nothing of it for Steam to read.
+            self.relist(&name);
         }
         // Lost to the re-bind already, or sent for meanwhile.
         if !present || again {
@@ -2622,6 +2727,8 @@ impl Reactor {
                 self.retired(name, setup, waiting).await;
             }
             Done::Dropped(shows) => self.ask_shows(shows),
+            // Nothing waits on it.
+            Done::Listed => {}
             Done::Copied(data) => {
                 self.copying = false;
                 match data {
@@ -2747,6 +2854,7 @@ impl Reactor {
                         let hidden = entry.slots.iter().filter_map(hidden_by).collect();
                         for slot in &mut entry.slots {
                             slot.token = None;
+                            slot.listed = None;
                         }
                         hidden
                     })
@@ -2985,6 +3093,7 @@ mod tests {
             toml: String::new(),
             stale: false,
             hide: plan.hide,
+            presents: Vec::new(),
             retiring: false,
             errand: Arc::default(),
         };
@@ -3883,6 +3992,8 @@ mod tests {
             setup: handed_back(),
             nodes: Vec::new(),
             pads: vec![(false, None); 2],
+            listed: vec![None; 2],
+            presents: Vec::new(),
         })
     }
 
@@ -4425,7 +4536,7 @@ mod tests {
     /// What a pad's writer leaving it at rest stands in for: shut until
     /// the test opens it.
     #[derive(Clone, Default)]
-    struct Gate(Arc<(Mutex<bool>, std::sync::Condvar)>);
+    struct Gate(Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>);
 
     impl Gate {
         fn rest(&self) -> Rest {
@@ -4858,7 +4969,7 @@ mod tests {
         let empty = "\"InstallConfigStore\"\n{\n\t\"controller_blacklist\"\t\t\"\"\n}\n";
         std::fs::write(&steam, empty).unwrap();
         let blacklist = Blacklist::open(vec![steam.clone()], rig._dir.path());
-        rig.reactor.blacklist = Arc::new(Mutex::new(blacklist));
+        rig.reactor.blacklist = Arc::new(blacklist);
         steam
     }
 
@@ -4882,7 +4993,7 @@ mod tests {
         let list = |rig: &Rig, start: u32| {
             let models = ["054c/09cc".to_string()].into();
             let key = listing_key("couch", SetupId(start));
-            rig.reactor.blacklist.lock().unwrap().set(&key, models);
+            rig.reactor.blacklist.set(&key, models);
         };
         // A setup with a pad only grabbed, and the same started again,
         // its pad grabbed, before the first is handed back and dropped.

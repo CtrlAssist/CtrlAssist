@@ -120,6 +120,28 @@ fn status_reports_no_daemon_as_a_failure_that_says_so() {
     assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
 }
 
+/// A socket path that isn't UTF-8 can't be asked, which is said either
+/// way: as JSON it is still the object and exit status 1.
+#[test]
+fn status_reports_a_socket_path_that_is_not_utf8_as_json_too() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let socket = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/ca-\xff/zenoh.sock"));
+    let plain = ctrlassist(socket, &["status"]);
+    assert_eq!(plain.status.code(), Some(1));
+    assert!(text(&plain.stderr).contains("isn't valid UTF-8"));
+    assert!(plain.stdout.is_empty());
+
+    let json = ctrlassist(socket, &["status", "--json"]);
+    assert_eq!(json.status.code(), Some(1), "{}", text(&json.stderr));
+    let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(found["alive"], false);
+    assert_eq!(found["socket"], socket.to_string_lossy().into_owned());
+    let error = found["error"].as_str().unwrap();
+    assert!(error.contains("isn't valid UTF-8"), "{error}");
+    assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
+}
+
 #[test]
 fn the_daemon_as_a_service_verb_runs_until_told_to_stop_and_stops_cleanly() {
     let (_dir, socket) = socket();

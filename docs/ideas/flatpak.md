@@ -5,3 +5,5 @@ A second-tier channel running the daemon and clients in a sandbox without the hi
 **Why deferred.** The first release is verified on NixOS only.
 
 **Would bring it in.** A maintainer or contributor on SteamOS or Bazzite.
+
+**Planned.** A plan is drafted and not yet approved: see [the plan](../plans/flatpak.md).

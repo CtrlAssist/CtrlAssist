@@ -214,6 +214,12 @@ async fn a_profile_runs_from_a_press_on_a_pad_to_the_virtual_pad() {
     daemon.stop().await;
 }
 
+/// Empties `watcher` of the events it holds, so that the next it gives
+/// was announced after this.
+fn emptied(watcher: &mut StateWatcher) {
+    while watcher.try_next().is_some() {}
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     const TEST: &str = "a_setup_is_held_while_a_pad_is_missing_and_takes_it_back";
@@ -224,7 +230,12 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
+    // Each change the setup goes through is announced: the watcher is
+    // emptied before one is brought about, and then hears of the setup.
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
+    let changed = StateEvent::SetupChanged {
+        setup: "couch".to_string(),
+    };
     client
         .put_profile("couch", &priority(0x7d01, 0x7d02))
         .await
@@ -232,8 +243,10 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
 
     // Started without its assist, it is held, waiting for a pad that
     // fits, and the primary plays alone.
+    emptied(&mut watcher);
     client.start_setup("couch").await.unwrap();
     let setup = in_phase(&client, "couch", Phase::Held).await;
+    next_matching(&mut watcher, |e| *e == changed).await;
     assert_eq!(setup.sources[0].pad, None);
     assert!(!setup.sources[0].present && setup.sources[1].present);
     let mut game = game(&setup).await;
@@ -243,8 +256,10 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     south_is(&mut game, false).await;
 
     // The assist connects: the setup takes it and runs.
+    emptied(&mut watcher);
     let mut assist = FakePad::new("Held Assist", VENDOR, 0x7d02).unwrap();
     let setup = in_phase(&client, "couch", Phase::Running).await;
+    next_matching(&mut watcher, |e| *e == changed).await;
     assert_eq!(
         setup.sources[0].pad.as_deref(),
         Some("model:1209:7d02:Held Assist")
@@ -253,8 +268,10 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     south_is(&mut game, true).await;
 
     // It leaves holding a button: held again, and the button is let go.
+    emptied(&mut watcher);
     drop(assist);
     let setup = in_phase(&client, "couch", Phase::Held).await;
+    next_matching(&mut watcher, |e| *e == changed).await;
     assert!(!setup.sources[0].present);
     assert_eq!(
         setup.sources[0].pad.as_deref(),
@@ -264,17 +281,13 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     south_is(&mut game, false).await;
 
     // It returns: the same virtual pad carries on.
+    emptied(&mut watcher);
     let mut assist = FakePad::new("Held Assist", VENDOR, 0x7d02).unwrap();
     let setup = in_phase(&client, "couch", Phase::Running).await;
+    next_matching(&mut watcher, |e| *e == changed).await;
     assert!(setup.sources.iter().all(|source| source.present));
     assist.south(true).unwrap();
     south_is(&mut game, true).await;
-
-    // Every change along the way was announced.
-    let changed = StateEvent::SetupChanged {
-        setup: "couch".to_string(),
-    };
-    next_matching(&mut watcher, |e| *e == changed).await;
 
     // A daemon that stops takes its setups and their virtual pads along.
     let phys = phys_of(Path::new(setup.sinks[0].node.as_deref().unwrap())).unwrap();

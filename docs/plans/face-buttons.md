@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** steps 1 to 3 built: the rule at both edges with its tests, the developer docs and the guide.
-- **Next action:** step 4, the whole gate.
+- **Status:** built, steps 1 to 4; the whole gate passed on 2026-12-09. Checked by tests, against fake pads and the kernel's PlayStation driver; not yet played.
+- **Next action:** the maintainer's check on hardware, then the vetoes under [For review](#for-review), then retiring the plan.
 - **Owed on hardware:** the check under [On hardware](#on-hardware), by the maintainer, before the plan retires.
 
 ## Goal

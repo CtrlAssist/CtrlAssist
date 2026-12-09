@@ -234,11 +234,16 @@ impl Client {
     fn reply(&self) -> Result<(Reply, Vec<OwnedFd>), Error> {
         let mut buffer = [0u8; Reply::SIZE];
         let (length, fds) = receive(self.socket.as_fd(), &mut buffer)?;
-        // Anything the service says, understood or not, says it admitted
-        // the connection; nothing at all is its end.
-        if length > 0 {
-            self.admitted.store(true, Ordering::Relaxed);
+        // Nothing at all is the connection's end, not an answer.
+        if length == 0 {
+            return Err(Error::Io(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the connection closed before a reply came",
+            )));
         }
+        // Anything the service says, understood or not, says it admitted
+        // the connection.
+        self.admitted.store(true, Ordering::Relaxed);
         let reply = buffer
             .get(..length)
             .and_then(Reply::decode)

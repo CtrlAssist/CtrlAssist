@@ -35,13 +35,7 @@ pub(crate) fn load(app: &AppWindow) {
     app.set_app_logo(load_color_icon(&["applications-games", "input-gaming"]));
 
     let icons = app.global::<Icons>();
-    icons.set_shutdown(load_symbolic_icon(&["system-shutdown"]));
     icons.set_edit(load_symbolic_icon(&["document-edit", "edit"]));
-    // `dialog-ok-apply` is the Breeze and Adwaita name for the check
-    // mark; `window-close` is the cross most themes agree on, where
-    // `dialog-cancel` is sometimes a colored stop sign.
-    icons.set_save(load_symbolic_icon(&["dialog-ok-apply", "dialog-ok"]));
-    icons.set_cancel(load_symbolic_icon(&["window-close", "dialog-cancel"]));
     icons.set_folder_open(load_symbolic_icon(&["document-open-folder", "folder-open"]));
     // The same icon the tray would use for the same action.
     icons.set_reload(load_symbolic_icon(&["view-refresh"]));

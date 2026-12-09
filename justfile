@@ -218,7 +218,7 @@ msrv:
 # Run one virtual machine check, such as `just vm platform`
 [group('ci')]
 vm name:
-    nix build .#checks.x86_64-linux.{{ name }} --print-build-logs
+    nix build ".#checks.$(nix eval --raw --impure --expr builtins.currentSystem).{{ name }}" --print-build-logs
 
 # --- Dev -----------------------------------------------------------------
 #

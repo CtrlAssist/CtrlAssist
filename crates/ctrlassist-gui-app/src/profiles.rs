@@ -641,19 +641,21 @@ fn render(app: &AppWindow) {
     profiles.set_selected_index(index);
 }
 
+/// Whether the profile `name`, as `known` has it kept, says `values`.
+fn kept_says(known: &Known, name: &str, values: &Values) -> bool {
+    known
+        .profiles
+        .iter()
+        .find(|profile| profile.name == name)
+        .and_then(|kept| form::from_toml(&known.fields, &kept.toml))
+        .as_ref()
+        == Some(values)
+}
+
 /// Takes in what the daemon says now. A change the window held that the
 /// kept profile now says too is held no longer.
 pub fn show(app: &AppWindow, known: Known) {
-    HELD.with_borrow_mut(|held| {
-        held.retain(|name, values| {
-            let kept = known
-                .profiles
-                .iter()
-                .find(|profile| profile.name == *name)
-                .and_then(|kept| form::from_toml(&known.fields, &kept.toml));
-            kept.as_ref() != Some(values)
-        });
-    });
+    HELD.with_borrow_mut(|held| held.retain(|name, values| !kept_says(&known, name, values)));
     KNOWN.set(known);
     render(app);
 }
@@ -1216,14 +1218,29 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
 /// What a change came to. Only the latest asked of a profile is said: an
 /// earlier one is carried whole by the later, whose outcome is the one
 /// that counts. A change the daemon didn't keep is dropped from what the
-/// window holds; one that was kept stays held until the daemon says it,
-/// as any is.
+/// window holds. One that was kept stays held until the daemon says it,
+/// as any is, unless the daemon has said it already: the window hears
+/// the daemon again only when something changes, and a put of what is
+/// kept already changes nothing, so what is held would stay, and stand
+/// in the way of every later change to the profile made elsewhere.
 fn done(app: &AppWindow, name: &str, number: u64, outcome: Result<(), Failed>) {
     let latest = ASKED.with_borrow(|asked| asked.get(name) == Some(&number));
     if !latest {
         return;
     }
     ASKED.with_borrow_mut(|asked| asked.remove(name));
+    if matches!(outcome, Ok(()) | Err(Failed::Update(_))) {
+        KNOWN.with_borrow(|known| {
+            HELD.with_borrow_mut(|held| {
+                if held
+                    .get(name)
+                    .is_some_and(|values| kept_says(known, name, values))
+                {
+                    held.remove(name);
+                }
+            });
+        });
+    }
     let errors = app.global::<Errors>();
     // The banner a change to this profile raised, and nothing else.
     let kind = format!("change:{name}");
@@ -2223,6 +2240,53 @@ mod tests {
         // Not a profile, whatever its pads.
         values.insert(form::PRESET.to_string(), "sideways".to_string());
         assert_eq!(change(&fields, "den", &values), None);
+    }
+
+    /// A change and then one back to what is kept: the second's put
+    /// changes nothing the daemon says, so no word of the daemon's
+    /// follows it to drop what the window holds. It is dropped as the
+    /// put is answered, and a change made elsewhere after that is shown.
+    #[test]
+    fn a_change_back_to_what_is_kept_is_held_no_longer_once_it_is_answered() {
+        let (app, mut asked) = window();
+        let profiles = app.global::<Profiles>();
+        let rumble = || {
+            profiles
+                .get_rows()
+                .iter()
+                .find(|row| row.name == "den")
+                .and_then(|row| {
+                    row.input_fields
+                        .iter()
+                        .chain(row.output_fields.iter())
+                        .chain(row.preset_fields.iter())
+                        .find(|field| field.key == "rumble")
+                })
+                .map(|field| field.value.to_string())
+                .unwrap_or_default()
+        };
+        let held = || HELD.with_borrow(|held| held.contains_key("den"));
+        assert_eq!(rumble(), "both");
+        profiles.invoke_set_field("den".into(), "rumble".into(), "assist".into());
+        profiles.invoke_set_field("den".into(), "rumble".into(), "both".into());
+        let ops = sent(&mut asked);
+        assert_eq!(ops.len(), 2, "{ops:?}");
+        // The first is carried by the second, which is still to come.
+        finished(&app, &ops[0], Ok(()));
+        assert!(held());
+        finished(&app, &ops[1], Ok(()));
+        assert!(!held());
+
+        // From the tray's menu, say.
+        let mut known = KNOWN.with_borrow(Clone::clone);
+        for kept in &mut known.profiles {
+            if kept.name == "den" {
+                kept.toml = format!("{DEN}rumble = \"primary\"\n");
+            }
+        }
+        show(&app, known);
+        assert_eq!(rumble(), "primary");
+        forget_held();
     }
 
     #[test]

@@ -591,6 +591,21 @@ fn a_held_change_goes_once_the_kept_profile_says_the_same() {
     let rows: Vec<ProfileRow> = pane.get_rows().iter().collect();
     assert!(!row(&rows, "den").unfinished);
     assert_eq!(field(row(&rows, "den"), "identity").value, "xbox");
+
+    // Kept as the window holds it, a draft goes by itself: it is its
+    // preset with each field at its default, which is how the preset's
+    // bare text reads. The row is then the kept profile's, its pads
+    // still to choose, and nothing of it is unfinished.
+    pane.invoke_create("loft".into());
+    let rows: Vec<ProfileRow> = pane.get_rows().iter().collect();
+    assert!(row(&rows, "loft").unfinished && !row(&rows, "loft").kept);
+    known_now.profiles.push(Profile {
+        unset: vec!["primary".to_string(), "assist".to_string()],
+        ..profile("loft", "mode = \"priority\"\n")
+    });
+    profiles::show(&app, known_now);
+    let rows: Vec<ProfileRow> = pane.get_rows().iter().collect();
+    assert!(row(&rows, "loft").kept && !row(&rows, "loft").unfinished);
 }
 
 #[test]

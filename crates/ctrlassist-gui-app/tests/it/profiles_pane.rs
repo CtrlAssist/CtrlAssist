@@ -817,6 +817,29 @@ fn a_step_through_the_history_closes_a_dropdown_s_open_list() {
     assert!(!select.get_open());
 }
 
+/// What an update costs is answered a while after it is asked. An
+/// answer that comes with the Profiles pane left, or a dialog the pane
+/// was left with, isn't shown when the pane is next made: the ask is
+/// dropped, to be made again.
+#[test]
+fn an_update_asked_before_the_pane_was_left_is_not_shown_on_the_way_back() {
+    let app = app();
+    app.show().expect("the testing backend shows a window");
+    settle();
+    assert!(find_by_accessible_id(&app, "profiles-new").is_some());
+    app.invoke_navigate(Pane::Settings);
+    settle();
+    assert!(find_by_accessible_id(&app, "profiles-new").is_none());
+    let running = app.global::<Setups>();
+    running.set_pending_update_cost("restart".into());
+    running.set_pending_update("quick".into());
+    app.invoke_navigate(Pane::Profiles);
+    settle();
+    assert!(find_by_accessible_id(&app, "profiles-new").is_some());
+    assert!(find_by_accessible_id(&app, "dialog-confirm").is_none());
+    assert_eq!(running.get_pending_update(), "");
+}
+
 /// A profile's pad and a pad's profile are a click apart, and back
 /// returns to each in turn: what the Setups pane's links did, between
 /// the two panes that are left.

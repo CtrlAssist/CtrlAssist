@@ -82,10 +82,14 @@ fn pad_label(pad: &Pad) -> String {
     label
 }
 
-/// Whether a profile's name for a pad means this pad: its id, or its
-/// bare address.
-fn names_pad(value: &str, pad: &Pad) -> bool {
-    value == pad.id || pad.id.strip_prefix("address:") == Some(value)
+/// The known pad a profile's name for a pad means, read as the daemon
+/// reads it: its id, its bare address, or either with its address or
+/// its numbers in capitals. Any pad of a model names no one pad.
+fn pad_named<'a>(value: &str, pads: &'a [Pad]) -> Option<&'a Pad> {
+    match crate::status::wanted(value, pads)? {
+        PadRef::Exact(id) => pads.iter().find(|pad| pad.id == id),
+        PadRef::Model(..) => None,
+    }
 }
 
 fn strings(items: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
@@ -135,7 +139,7 @@ fn field_row(
             });
             row.options = strings(sorted.iter().map(|pad| pad_label(pad)));
             row.option_values = strings(sorted.iter().map(|pad| pad.id.clone()));
-            let chosen = sorted.iter().find(|pad| names_pad(value, pad)).copied();
+            let chosen = pad_named(value, pads);
             match chosen {
                 Some(pad) => {
                     row.value_label = SharedString::from(pad_label(pad));
@@ -1338,7 +1342,7 @@ pub fn change_places(known: &Known, name: &str, values: &mut Values, key: &str, 
     if !is_pad(key) {
         return;
     }
-    let Some(picked) = known.pads.iter().find(|pad| names_pad(value, pad)) else {
+    let Some(picked) = pad_named(value, &known.pads) else {
         return;
     };
     let had = values.get(key).cloned();

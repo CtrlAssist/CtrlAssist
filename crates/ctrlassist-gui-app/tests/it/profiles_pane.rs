@@ -351,6 +351,33 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
     assert_eq!(broken.problem, "mode: no such preset");
 }
 
+/// A pad a profile names with its address or its numbers in capitals is
+/// the pad the daemon reads that as, so its field says that pad: its
+/// label in the dropdown, its id for the pencil, and its connection.
+#[test]
+fn a_pad_named_in_capitals_is_the_pad_the_daemon_reads_it_as() {
+    let mut known = known();
+    known.profiles.push(profile(
+        "loud",
+        "mode = \"priority\"\nprimary = \"0A:1B:2C:3D:4E:14\"\nassist = \"serial:045E:02DD:7EED821FFB17\"\n",
+    ));
+    let rows = profiles::rows(&known, &BTreeMap::new());
+    let loud = row(&rows, "loud");
+    let primary = field(loud, "primary");
+    assert_eq!(primary.value, "0A:1B:2C:3D:4E:14", "as it is written");
+    assert_eq!(primary.value_label, "DualSense · 4e:14");
+    assert_eq!(
+        (primary.pad.as_str(), primary.status_word.as_str()),
+        ("address:0a:1b:2c:3d:4e:14", "Connected")
+    );
+    let assist = field(loud, "assist");
+    assert_eq!(assist.value_label, "Xbox pad · FFB17 (not connected)");
+    assert_eq!(
+        (assist.pad.as_str(), assist.status_word.as_str()),
+        ("serial:045e:02dd:7EED821FFB17", "Disconnected")
+    );
+}
+
 #[test]
 fn what_the_window_holds_shows_as_unfinished_until_it_is_a_profile() {
     let fields = form::fields();

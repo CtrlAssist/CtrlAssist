@@ -3,6 +3,7 @@
 
 mod error;
 mod handshake;
+pub mod lanes;
 mod lifetime;
 mod mirror;
 

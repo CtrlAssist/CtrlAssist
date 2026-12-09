@@ -15,7 +15,6 @@ mod fonts;
 mod icon_theme;
 mod icons;
 pub mod keys;
-mod lanes;
 mod models;
 pub mod nav;
 pub mod pads;

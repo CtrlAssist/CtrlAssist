@@ -21,13 +21,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
+use ctrlassist::lanes::Lanes;
 use ctrlassist::{DaemonClient, Pad, Profile, Setup, SetupSource};
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tracing::warn;
 
-use crate::lanes::Lanes;
 use crate::nav::NavHandles;
 use crate::status::Status;
 use crate::{
@@ -773,10 +773,12 @@ impl Ask {
 /// running it. Each is taken up on the lane of the profile it is asked
 /// of, after what was asked of that profile before, and beside what is
 /// asked of the others: a change queued can't land after the profile's
-/// delete and bring it back, nor after a rename and leave two, and what
-/// is asked of a setup while a change of the window's is being taken up
-/// doesn't reach it in the middle of its restart, which the daemon
-/// refuses as busy.
+/// delete and bring it back, nor after a rename and leave two, and an
+/// update or a hand-over asked while a change of the window's is being
+/// taken up doesn't reach the setup in the middle of its restart, which
+/// the daemon refuses as busy. A stop alone waits for nothing: a start
+/// may not answer until it is stopped, so the stop goes to the daemon at
+/// once, past what is under way on its lane.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Op {
     /// Keep a change, and have a setup running the profile take it up.
@@ -823,6 +825,20 @@ impl Op {
     /// the profile is, its setup's phase among it.
     fn said_on_its_row(&self) -> bool {
         !matches!(self, Self::Setup { .. })
+    }
+
+    /// Whether it is a stop, which is sent past what is under way on its
+    /// lane.
+    fn stops(&self) -> bool {
+        matches!(self, Self::Setup { ask: Ask::Stop, .. })
+    }
+
+    /// Whether a stop sent past it while it waits leaves it nothing to
+    /// do: a start, or an update or a hand-over of the setup that is
+    /// being stopped. What is asked of the profile itself still waits: a
+    /// change is kept and a delete made, whatever runs.
+    fn ends_with_its_setup(&self) -> bool {
+        matches!(self, Self::Start(_) | Self::Setup { .. })
     }
 
     /// Whether the change `self` is carried whole by `next`, asked of the
@@ -941,9 +957,42 @@ impl Writer {
     }
 }
 
+/// Takes `op` onto its profile's lane: what is to be settled without
+/// being done, and `op` itself if it starts now. A stop starts now
+/// whatever is under way there, and ends what waited for the setup it
+/// stops; anything else waits its turn.
+fn enter(lanes: &mut Lanes<String, Op>, op: Op) -> (Vec<Op>, Option<Op>) {
+    let lane = op.lane().to_string();
+    if op.stops() {
+        lanes.cut(lane, op, Op::ends_with_its_setup)
+    } else {
+        (Vec::new(), lanes.take(lane, op))
+    }
+}
+
+/// What came of a request that a stop was sent past while it was under
+/// way, as far as it is said: a start the stop ended, and a change kept
+/// that the stopped setup didn't take up, came to what was asked for
+/// last, and aren't said to have failed.
+fn stopped(op: &Op, outcome: Result<(), Failed>) -> Result<(), Failed> {
+    match (op, outcome) {
+        (Op::Start(_), Err(_)) | (Op::Put(_), Err(Failed::Update(_))) => Ok(()),
+        (_, outcome) => outcome,
+    }
+}
+
+/// A request that waited is not to be done, a stop having been sent past
+/// it: it is no longer on its way, and nothing is said of it.
+fn dropped(app: &AppWindow, op: &Op) {
+    if op.said_on_its_row() {
+        pending(op.lane(), false);
+        render(app);
+    }
+}
+
 /// Does the requests as they come, each on its profile's lane: in turn
-/// there, and beside the others. Ends once nothing sends requests any
-/// more and every one sent is done.
+/// there, and beside the others, but for a stop, which is done at once.
+/// Ends once nothing sends requests any more and every one sent is done.
 async fn write<P, F>(
     mut asked: mpsc::UnboundedReceiver<Op>,
     app: slint::Weak<AppWindow>,
@@ -954,20 +1003,19 @@ async fn write<P, F>(
     P: Fn(Op) -> F + Sync,
     F: Future<Output = (Result<(), Failed>, Option<Op>)> + Send + 'static,
 {
-    let mut lanes: Lanes<Op> = Lanes::default();
-    let mut running: JoinSet<Option<Op>> = JoinSet::new();
+    type Ended = (Op, Result<(), Failed>, Option<Op>);
+    let mut lanes: Lanes<String, Op> = Lanes::default();
+    let mut running: JoinSet<Ended> = JoinSet::new();
     let mut on: BTreeMap<tokio::task::Id, String> = BTreeMap::new();
     let mut settled = 0;
     let mut open = true;
-    let start = |op: Op, running: &mut JoinSet<Option<Op>>, on: &mut BTreeMap<_, _>| {
+    let start = |op: Op, running: &mut JoinSet<Ended>, on: &mut BTreeMap<_, _>| {
         let lane = op.lane().to_string();
         let doing = perform(op.clone());
-        let app = app.clone();
         let id = running
             .spawn(async move {
                 let (outcome, then) = doing.await;
-                on_ui(&app, move |app| finished(&app, &op, outcome));
-                then
+                (op, outcome, then)
             })
             .id();
         on.insert(id, lane);
@@ -976,16 +1024,30 @@ async fn write<P, F>(
         tokio::select! {
             op = asked.recv(), if open => match op {
                 Some(op) => {
-                    let lane = op.lane().to_string();
-                    if let Some(op) = lanes.take(&lane, op) {
+                    let (ends, op) = enter(&mut lanes, op);
+                    if let Some(op) = op {
                         start(op, &mut running, &mut on);
+                    }
+                    for op in ends {
+                        on_ui(&app, move |app| dropped(&app, &op));
+                        settled += 1;
+                        let _ = settle.send(settled);
                     }
                 }
                 None => open = false,
             },
             Some(ended) = running.join_next_with_id() => {
                 let (id, then) = match ended {
-                    Ok(ended) => ended,
+                    Ok((id, (op, outcome, then))) => {
+                        // A stop sent past it is what it came to.
+                        let outcome = if !op.stops() && lanes.is_cut(&op.lane().to_string()) {
+                            stopped(&op, outcome)
+                        } else {
+                            outcome
+                        };
+                        on_ui(&app, move |app| finished(&app, &op, outcome));
+                        (id, then)
+                    }
                     Err(error) => {
                         warn!(%error, "a request about a profile ended early");
                         (error.id(), None)
@@ -995,8 +1057,7 @@ async fn write<P, F>(
                 // never sees all settled with it still to come.
                 if let Some(then) = then {
                     sent.fetch_add(1, Ordering::SeqCst);
-                    let lane = then.lane().to_string();
-                    if let Some(then) = lanes.take(&lane, then) {
+                    if let Some(then) = lanes.take(then.lane().to_string(), then) {
                         start(then, &mut running, &mut on);
                     }
                 }
@@ -1819,13 +1880,12 @@ mod tests {
         let mut lanes = Lanes::default();
         let mut started = Vec::new();
         for op in ops.iter().cloned().chain([Op::Start("loft".into())]) {
-            let lane = op.lane().to_string();
-            started.extend(lanes.take(&lane, op));
+            started.extend(enter(&mut lanes, op).1);
         }
         assert_eq!(started.len(), 2, "{started:?}");
         assert!(matches!(&started[1], Op::Start(name) if name == "loft"));
         assert_eq!(
-            lanes.done("den", Op::carried_by),
+            lanes.done(&"den".to_string(), Op::carried_by),
             (Vec::new(), Some(ops[1].clone()))
         );
         // Settled, the profile has nothing on its way and can be asked
@@ -2063,23 +2123,21 @@ mod tests {
         }
     }
 
-    /// A stop, a hand-over and an update asked while a change to the
-    /// profile is on its way wait for it on the profile's lane, so none
-    /// reaches a setup in the middle of taking the change up; another
-    /// profile's stop waits for nothing. None of them is said on the
-    /// profile's row, and what the daemon refuses has the setups' banner.
+    /// A hand-over and an update asked while a change to the profile is
+    /// on its way wait for it on the profile's lane, so neither reaches a
+    /// setup in the middle of taking the change up. Neither is said on
+    /// the profile's row, and what the daemon refuses has the setups'
+    /// banner.
     #[test]
-    fn what_is_asked_of_a_setup_waits_for_the_change_before_it() {
+    fn an_update_or_a_hand_over_waits_for_the_change_before_it() {
         let (app, mut asked) = window();
         let profiles = app.global::<Profiles>();
         let setups = app.global::<Setups>();
         let errors = app.global::<Errors>();
         let before = word(&app, "den");
         profiles.invoke_set_field("den".into(), "rumble".into(), "assist".into());
-        setups.invoke_stop("den".into());
         setups.invoke_select("den".into(), "control".into(), "assist".into());
         setups.invoke_update("den".into());
-        setups.invoke_stop("loft".into());
         let ops = sent(&mut asked);
         let select = Ask::Select {
             node: "control".to_string(),
@@ -2088,43 +2146,106 @@ mod tests {
         assert!(matches!(&ops[0], Op::Put(change) if change.name == "den"));
         assert_eq!(
             ops[1..],
-            [
-                asked_of("den", Ask::Stop),
-                asked_of("den", select),
-                asked_of("den", Ask::Update),
-                asked_of("loft", Ask::Stop),
-            ]
+            [asked_of("den", select), asked_of("den", Ask::Update)]
         );
-        assert_eq!(word(&app, "loft"), before, "a stop isn't said on the row");
 
         let mut lanes = Lanes::default();
         let mut started = Vec::new();
         for op in ops.iter().cloned() {
-            let lane = op.lane().to_string();
-            started.extend(lanes.take(&lane, op));
+            let (ends, op) = enter(&mut lanes, op);
+            assert!(ends.is_empty());
+            started.extend(op);
         }
-        assert_eq!(started, [ops[0].clone(), ops[4].clone()]);
+        assert_eq!(started, [ops[0].clone()]);
         // In the order asked, and none passed over as carried.
-        for next in &ops[1..4] {
+        for next in &ops[1..] {
             assert_eq!(
-                lanes.done("den", Op::carried_by),
+                lanes.done(&"den".to_string(), Op::carried_by),
                 (Vec::new(), Some(next.clone()))
             );
         }
 
         // The change lands, and the row says how the profile is though
-        // the stop is still to come.
+        // the hand-over is still to come.
         finished(&app, &ops[0], Ok(()));
         assert_eq!(word(&app, "den"), before);
         finished(&app, &ops[1], Err(Failed::Put(refused_error())));
-        assert_eq!(errors.get_setups().title, "The setup couldn't be stopped");
+        assert_eq!(errors.get_setups().title, "Control couldn't be handed over");
         assert_eq!(errors.get_profiles(), ErrorState::default());
         assert_eq!(word(&app, "den"), before);
         finished(&app, &ops[2], Ok(()));
         assert_eq!(errors.get_setups(), ErrorState::default());
+        forget_held();
+    }
 
-        // A profile that is going has its setup stopped all the same,
-        // after its delete.
+    /// A stop waits for nothing on its profile's lane: it starts beside
+    /// a change and a start still on their way. The start, the hand-over
+    /// and the update that waited end with the setup, done and said by
+    /// nobody; a change that waited is still put, once the stop and what
+    /// it passed are done. What the change under way then says of the
+    /// setup not taking it up isn't said, and what the daemon refuses of
+    /// the stop is.
+    #[test]
+    fn a_stop_goes_past_what_is_on_its_way_and_ends_what_waited_for_the_setup() {
+        let (app, mut asked) = window();
+        let profiles = app.global::<Profiles>();
+        let setups = app.global::<Setups>();
+        let errors = app.global::<Errors>();
+        let before = word(&app, "den");
+        profiles.invoke_set_field("den".into(), "rumble".into(), "assist".into());
+        profiles.invoke_start("den".into());
+        setups.invoke_select("den".into(), "control".into(), "assist".into());
+        profiles.invoke_set_field("den".into(), "rumble".into(), "primary".into());
+        setups.invoke_update("den".into());
+        setups.invoke_stop("den".into());
+        let ops = sent(&mut asked);
+        assert_eq!(ops.len(), 6, "{ops:?}");
+        assert!(matches!(&ops[3], Op::Put(change) if change.name == "den"));
+        assert_eq!(ops[5], asked_of("den", Ask::Stop));
+
+        let mut lanes = Lanes::default();
+        for op in ops[..5].iter().cloned() {
+            enter(&mut lanes, op);
+        }
+        let den = "den".to_string();
+        assert!(!lanes.is_cut(&den));
+        let (ends, stop) = enter(&mut lanes, ops[5].clone());
+        assert_eq!(stop, Some(ops[5].clone()), "started at once");
+        assert_eq!(ends, [ops[1].clone(), ops[2].clone(), ops[4].clone()]);
+        assert!(lanes.is_cut(&den));
+
+        // What ended is no longer on its way; the changes still are.
+        for op in &ends {
+            dropped(&app, op);
+        }
+        assert_eq!(word(&app, "den"), "Saving…");
+        // The change under way answers that the setup, stopped, didn't
+        // take it up: kept, and nothing said.
+        let untaken = stopped(&ops[0], Err(Failed::Update(refused_error())));
+        finished(&app, &ops[0], untaken);
+        assert_eq!(errors.get_profiles(), ErrorState::default());
+        assert_eq!(lanes.done(&den, Op::carried_by), (Vec::new(), None));
+        // The stop is refused, and said.
+        finished(&app, &ops[5], Err(Failed::Put(refused_error())));
+        assert_eq!(errors.get_setups().title, "The setup couldn't be stopped");
+        // Both done, the change that waited is put.
+        assert_eq!(
+            lanes.done(&den, Op::carried_by),
+            (Vec::new(), Some(ops[3].clone()))
+        );
+        assert!(!lanes.is_cut(&den));
+        finished(&app, &ops[3], Ok(()));
+        assert_eq!(word(&app, "den"), before);
+        assert_eq!(lanes.done(&den, Op::carried_by), (Vec::new(), None));
+        assert!(lanes.is_idle());
+
+        // A change the daemon didn't keep is said whatever was stopped,
+        // and a start a stop was sent past isn't said to have failed.
+        assert!(stopped(&ops[0], Err(Failed::Put(refused_error()))).is_err());
+        assert!(stopped(&ops[1], Err(Failed::Put(refused_error()))).is_ok());
+        assert!(stopped(&ops[2], Err(Failed::Put(refused_error()))).is_err());
+
+        // A profile that is going has its setup stopped all the same.
         profiles.invoke_delete("den".into());
         setups.invoke_stop("den".into());
         assert_eq!(
@@ -2134,11 +2255,13 @@ mod tests {
         forget_held();
     }
 
-    /// Through the writer: a profile's stop is done only once the change
-    /// asked of that profile before it is, and another profile's beside
-    /// it.
+    /// Through the writer: a stop reaches the daemon while the profile's
+    /// start hasn't answered, a hand-over that waited behind the start
+    /// is never done, and another profile's start waits for nothing. All
+    /// are settled once the start answers, the one never done among
+    /// them, so the window's close waits for nothing more.
     #[tokio::test]
-    async fn a_stop_is_done_after_the_profile_s_change_and_beside_another_profile_s() {
+    async fn a_stop_is_done_while_the_profile_s_start_has_not_answered() {
         let gate = Arc::new(tokio::sync::Notify::new());
         let (did, mut done) = mpsc::unbounded_channel();
         let writer = Writer::spawn(slint::Weak::default(), {
@@ -2146,7 +2269,7 @@ mod tests {
             move |op: Op| {
                 let (gate, did) = (Arc::clone(&gate), did.clone());
                 async move {
-                    if matches!(op, Op::Put(_)) {
+                    if op == Op::Start("den".to_string()) {
                         gate.notified().await;
                     }
                     let _ = did.send(op);
@@ -2154,19 +2277,25 @@ mod tests {
                 }
             }
         });
-        let change = Op::Put(Change {
-            name: "den".to_string(),
-            number: 1,
-            toml: DEN.to_string(),
-            update: true,
-        });
-        assert!(writer.send(change.clone()));
+        let select = Ask::Select {
+            node: "control".to_string(),
+            choice: "assist".to_string(),
+        };
+        assert!(writer.send(Op::Start("den".to_string())));
+        assert!(writer.send(asked_of("den", select)));
         assert!(writer.send(asked_of("den", Ask::Stop)));
-        assert!(writer.send(asked_of("loft", Ask::Stop)));
-        assert_eq!(done.recv().await, Some(asked_of("loft", Ask::Stop)));
-        gate.notify_one();
-        assert_eq!(done.recv().await, Some(change));
         assert_eq!(done.recv().await, Some(asked_of("den", Ask::Stop)));
+        assert!(writer.send(Op::Start("loft".to_string())));
+        assert_eq!(done.recv().await, Some(Op::Start("loft".to_string())));
+        // A start asked after the stop waits for the one the stop passed.
+        assert!(writer.send(Op::Start("den".to_string())));
+        assert!(!writer.flush(Duration::ZERO).await);
+        gate.notify_one();
+        assert_eq!(done.recv().await, Some(Op::Start("den".to_string())));
+        gate.notify_one();
+        assert_eq!(done.recv().await, Some(Op::Start("den".to_string())));
+        assert!(writer.flush(Duration::from_secs(5)).await);
+        assert!(done.try_recv().is_err(), "the hand-over was never done");
     }
 
     /// A start, a delete or a copy that lands clears only the banner of

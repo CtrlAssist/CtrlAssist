@@ -1242,9 +1242,23 @@ fn text_of(name: &str) -> Option<String> {
 
 /// Copies the profile `from` to the new profile `to`, as the window
 /// shows it; with `rename`, `from` goes once the copy is kept. What the
-/// window holds of `from` is held of `to`: moved, for a rename.
+/// window holds of `from` is held of `to`: moved, for a rename. A name
+/// that isn't free now is refused here with a banner: the dialog checked
+/// it as it was typed, a profile may have taken it since, and a put
+/// replaces whatever has the name. One taken after this check is still
+/// replaced, as the daemon has no put that only makes a profile.
 fn copy(app: &AppWindow, writer: &Writer, from: &str, to: &str, rename: bool) {
-    if GOING.with_borrow(|going| going.contains(from)) {
+    if to.is_empty() || GOING.with_borrow(|going| going.contains(from)) {
+        return;
+    }
+    let problem = name_problem(to);
+    if !problem.is_empty() {
+        let what = if rename { "renamed" } else { "duplicated" };
+        app.global::<Errors>().set_profiles(refused(
+            &format!("copy:{to}"),
+            &format!("The profile couldn't be {what}"),
+            &problem,
+        ));
         return;
     }
     let Some(toml) = text_of(from) else {
@@ -1714,6 +1728,56 @@ mod tests {
         assert!(GOING.with_borrow(BTreeSet::is_empty));
         finished(&app, &ops[0], Ok(()));
         assert_ne!(word(&app, "den"), "Saving…");
+        forget_held();
+    }
+
+    /// A copy or a rename to a name that a profile took while its
+    /// dialog stood open asks nothing of the daemon, whose put would
+    /// replace that profile, and says why.
+    #[test]
+    fn a_copy_to_a_name_taken_since_it_was_offered_replaces_nothing_and_says_why() {
+        let (app, mut asked) = window();
+        let profiles = app.global::<Profiles>();
+        let errors = app.global::<Errors>();
+        profiles.invoke_set_field("den".into(), "rumble".into(), "assist".into());
+        assert_eq!(sent(&mut asked).len(), 1, "the change itself");
+
+        profiles.invoke_duplicate("den".into(), "loft".into());
+        assert!(sent(&mut asked).is_empty());
+        let banner = errors.get_profiles();
+        assert_eq!(
+            (
+                banner.kind.as_str(),
+                banner.title.as_str(),
+                banner.message.as_str()
+            ),
+            (
+                "copy:loft",
+                "The profile couldn't be duplicated",
+                "A profile has that name already"
+            )
+        );
+
+        // A rename leaves the old one as it was: not going, and holding
+        // what it held.
+        profiles.invoke_rename("den".into(), "loft".into());
+        assert!(sent(&mut asked).is_empty());
+        assert_eq!(
+            errors.get_profiles().title,
+            "The profile couldn't be renamed"
+        );
+        assert!(GOING.with_borrow(BTreeSet::is_empty));
+        HELD.with_borrow(|held| {
+            assert!(held.contains_key("den"));
+            assert!(!held.contains_key("loft"));
+        });
+
+        // To its own name too, which would delete it once put.
+        profiles.invoke_rename("den".into(), "den".into());
+        // And to what isn't a name.
+        profiles.invoke_duplicate("den".into(), "Not A Name".into());
+        assert!(sent(&mut asked).is_empty());
+        assert_eq!(errors.get_profiles().kind, "copy:Not A Name");
         forget_held();
     }
 

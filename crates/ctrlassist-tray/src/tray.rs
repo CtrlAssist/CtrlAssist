@@ -371,9 +371,10 @@ impl PadTray {
     }
 
     /// Composes the tray's icons into `dir` from the desktop theme's
-    /// files: the pad with each state drawn into it. Without this, or
-    /// for a state whose icon couldn't be made, the icon is the theme's
-    /// pad alone.
+    /// files: the pad with each state drawn into it, and the pad alone.
+    /// A state whose icon couldn't be made is shown by the pad alone.
+    /// Without this, or where that couldn't be made either, the icon is
+    /// the theme's own pad.
     pub fn compose_icons(&mut self, dir: &std::path::Path) {
         self.icons = Icons::make(dir);
     }
@@ -572,13 +573,16 @@ impl Tray for PadTray {
         }
     }
 
-    /// The pad with the state drawn into it, or alone with nothing to
-    /// say, where that icon was made, and the theme's pad otherwise.
+    /// The pad with the state drawn into it where that icon was made.
+    /// With nothing to say, or for a state whose icon wasn't made, the
+    /// pad alone as it was made beside them, which looks as the pad in
+    /// the others does. The theme's own pad only where that wasn't made
+    /// either.
     fn icon_name(&self) -> String {
-        let made = match self.badge() {
-            Some(badge) => self.icons.name(badge),
-            None => self.icons.plain(),
-        };
+        let made = self
+            .badge()
+            .and_then(|badge| self.icons.name(badge))
+            .or_else(|| self.icons.plain());
         if let Some(name) = made {
             return name.to_string();
         }
@@ -805,11 +809,15 @@ mod tests {
         let plain = held.icon_name();
         assert!(!plain.starts_with("ctrlassist-"));
         // Made, it names the pad with the state in it wherever the
-        // theme had what that takes, and the pad alone for no state.
+        // theme had what that takes, the pad alone where it had the pad
+        // and not the state's glyph, and the pad alone for no state.
         let dir = tempfile::tempdir().unwrap();
         held.compose_icons(dir.path());
         if dir.path().join("ctrlassist-held.svg").exists() {
             assert_eq!(held.icon_name(), "ctrlassist-held");
+            assert_eq!(held.icon_theme_path(), dir.path().to_string_lossy());
+        } else if dir.path().join("ctrlassist-pad.svg").exists() {
+            assert_eq!(held.icon_name(), "ctrlassist-pad");
             assert_eq!(held.icon_theme_path(), dir.path().to_string_lossy());
         } else {
             assert_eq!(held.icon_name(), plain);
@@ -868,6 +876,59 @@ mod tests {
             menu::outline(&fresh.entries()).starts_with("- The CtrlAssist daemon isn't running\n")
         );
         assert_eq!(other.id(), "ctrlassist");
+    }
+
+    /// A state whose icon couldn't be made is shown by the pad alone as
+    /// it was made beside the others, so the pad looks the same in every
+    /// state: as from a theme with the pad and a glyph for a running
+    /// setup, and none for the other states. The theme's own pad is
+    /// named only where no pad was made at all.
+    #[test]
+    fn a_state_whose_icon_was_not_made_is_shown_by_the_pad_made_alone() {
+        const PAD: &[u8] = br##"<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><rect width="32" height="16" fill="#888"/></svg>"##;
+        const GLYPH: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="#2e3436" d="M2 2v12l12-6z"/></svg>"##;
+        let dir = tempfile::tempdir().unwrap();
+        let (pad, glyph) = (dir.path().join("pad.svg"), dir.path().join("glyph.svg"));
+        std::fs::write(&pad, PAD).unwrap();
+        std::fs::write(&glyph, GLYPH).unwrap();
+        let out = dir.path().join("icons");
+        let icons = Icons::from(&out, Some(&pad), |badge| {
+            (badge == Badge::Running).then(|| glyph.clone())
+        });
+        let named = |icons: &Icons, phase| {
+            let (mut tray, _clicked) = tray(phase);
+            tray.icons = icons.clone();
+            (tray.icon_name(), tray.icon_theme_path())
+        };
+        let made = out.to_string_lossy().into_owned();
+        for (phase, name) in [
+            (None, "ctrlassist-pad"),
+            (Some(Phase::Running), "ctrlassist-running"),
+            (Some(Phase::Held), "ctrlassist-pad"),
+            (Some(Phase::Failed), "ctrlassist-pad"),
+        ] {
+            assert_eq!(
+                named(&icons, phase),
+                (name.to_string(), made.clone()),
+                "{phase:?}"
+            );
+            assert!(out.join(format!("{name}.svg")).exists(), "{name}");
+        }
+        let (mut down, _clicked) = tray(None);
+        down.view.alive = false;
+        down.icons = icons;
+        assert_eq!(down.icon_name(), "ctrlassist-pad");
+
+        // With no pad to make any from, every state is the theme's own.
+        let none = Icons::from(&out, None, |_| Some(glyph.clone()));
+        let (theme, variant) = PadTray::glyph();
+        for phase in [None, Some(Phase::Running), Some(Phase::Held)] {
+            assert_eq!(
+                named(&none, phase),
+                (themed(theme, variant), String::new()),
+                "{phase:?}"
+            );
+        }
     }
 
     #[test]

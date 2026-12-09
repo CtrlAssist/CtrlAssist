@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** step 1 built: the rule at both edges, with its tests.
-- **Next action:** step 2.
+- **Status:** steps 1 and 2 built: the rule at both edges with its tests, and the developer docs.
+- **Next action:** step 3.
 - **Owed on hardware:** the check under [On hardware](#on-hardware), by the maintainer, before the plan retires.
 
 ## Goal

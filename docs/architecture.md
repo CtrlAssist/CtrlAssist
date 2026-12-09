@@ -25,6 +25,7 @@ This document describes the design and the reasons for it. [What the platform do
 | setup | A profile that is running. |
 | hide | Keep games from seeing a pad. |
 | identity | What a virtual pad presents itself as. |
+| by position, by label | The two ways a pad's driver, or a virtual pad, reports the two upper face buttons: the kernel's `BTN_NORTH` for the upper one, or its other name, `BTN_X`, for the one marked X, which on an Xbox pad is the left one. A pad state is by position. |
 | feedback | What flows from game to pad: rumble, LEDs, trigger effects. |
 | mirror | A pad's live state, published for a client to draw. |
 | daemon | The user service that owns pads, virtual pads, setups and profiles. |
@@ -229,9 +230,17 @@ A change to a running setup is live if the virtual pads are untouched (a thresho
 
 **Reading is level-based,** like the graph it feeds: the reader reports the pad's whole state after each report frame that changed it. A pad opened mid-press starts with what is held. When the kernel drops events because they weren't read in time, the pad's true state is fetched again, so a dropped release can't leave a button held.
 
-**Layout.** Xbox and PlayStation family pads get a standard layout from their kernel drivers: face buttons by position, sticks on X/Y and RX/RY, triggers on Z and RZ, the directional pad as a hat or as four buttons. A stick at rest reads exactly zero. A trigger that only clicks drives its axis fully, and a click reported beside an analog trigger is ignored. Without a stick on RX/RY, Z and RZ are read as the right stick. A pad's other buttons and axes take the spare positions of the pad state in the order of their codes, the buttons passing over the place of the touchpad's click, which is among them. For others the device crate applies SDL's controller database through its own parser of that format. The parser treats the database as untrusted input and has a never-panics property test: a line that doesn't parse is skipped and counted, a binding to a control the pad lacks is dropped, and the rest of the line is kept.
+**Layout.** Xbox and PlayStation family pads get a standard layout from their kernel drivers: sticks on X/Y and RX/RY, triggers on Z and RZ, the directional pad as a hat or as four buttons. A stick at rest reads exactly zero. A trigger that only clicks drives its axis fully, and a click reported beside an analog trigger is ignored. Without a stick on RX/RY, Z and RZ are read as the right stick. A pad's other buttons and axes take the spare positions of the pad state in the order of their codes, the buttons passing over the place of the touchpad's click, which is among them. For others the device crate applies SDL's controller database through its own parser of that format. The parser treats the database as untrusted input and has a never-panics property test: a line that doesn't parse is skipped and counted, a binding to a control the pad lacks is dropped, and the rest of the line is kept.
 
 A pinned snapshot of the community database's Linux entries is built in, and a file of the user's own in the same format is laid over it, so one pad can be fixed without waiting for a release. A pad is looked up by bus, vendor, product and version, then by any version on the same bus. A pad whose kernel driver is one of the gamepad drivers is never looked up: a database line for it describes some other driver's view of the pad. A pad that is neither is read as a gamepad.
+
+**Face buttons.** A pad state holds the four by where they sit: south, east, north, west. The drivers agree on south and east and not on the other two, for which the kernel has one key code under two names each: `BTN_NORTH` is `BTN_X`, and `BTN_WEST` is `BTN_Y`. A driver reports them by position, the code named north for the upper button, or by label, the code named X for the button marked X, which on an Xbox pad is the left one. So each gamepad driver is listed with which it does, in the device crate's layout module, beside the one function that pairs the face buttons' codes with controls, for the reader and the uinput writer alike:
+
+| By position | By label |
+|---|---|
+| `playstation`, `sony`, `nintendo` | `xpad`, `xpadneo`, `xone-gip-gamepad`, `hid-steam` |
+
+A pad in the database is by position already, the database naming buttons as an Xbox pad's sit. A pad of no listed driver with no line there is read by label: a pad made through uinput, which has no driver, or one under the generic HID driver that nobody has mapped. That is how games read such a pad ([what was read](#the-two-upper-face-buttons)), so a game sent it through a virtual pad gets what it would have got from the pad itself. The rule goes by the driver, which is what sends the codes, and not by the pad's vendor number. A driver is listed once someone has read which button it reports under each code; the kernel's `microsoft` driver, for an Xbox pad on Bluetooth, is not, because it leaves the buttons as the pad's firmware numbers them, and its pads are looked up in the database, which has their lines by firmware.
 
 **Identification.** A pad is known by the kernel's `uniq` value: the pad's own address. For PlayStation pads the kernel driver sets it from the pad's pairing report, so it is the same over USB and Bluetooth, and Steam keys its per-pad configuration by the same value. An Xbox One pad on USB reports no `uniq`, but its USB serial number is in udev's `ID_SERIAL_SHORT`, so that is the second choice. Failing both, by vendor and product plus port, then by name. A profile names a pad by this identifier when it must be that exact pad, or by model when any pad of that kind will do. udev's `ID_SERIAL` and `ID_PATH` are not identifiers by themselves: for a PlayStation pad the first is only the model name, the second is the port, and neither exists over Bluetooth.
 
@@ -368,7 +377,7 @@ A virtual pad's capabilities and identity are fixed when it is created. So a sin
 | Xbox family | uinput with the pad's IDs | SDL and Steam recognize the IDs by name. |
 | PlayStation family | uhid | SDL and Steam claim Sony's IDs for their hidraw driver and ignore an evdev node carrying them, so a uinput pad with those IDs is invisible to both. |
 
-A uinput virtual pad carries the gamepad's own controls (eleven buttons, two sticks, two triggers, a hat) and rumble, and is written level-based, as pads are read: the state it should hold, sent as the difference from what it holds. The generic identity reports the sample numbers 0.4.0's virtual pad did, which SDL and Steam are known to adopt.
+A uinput virtual pad carries the gamepad's own controls (eleven buttons, two sticks, two triggers, a hat) and rumble, and is written level-based, as pads are read: the state it should hold, sent as the difference from what it holds. Both uinput identities write the two upper face buttons by label, as an Xbox pad's driver does, which is how games read them; the PlayStation identity writes a report, and the kernel's driver reports it by position. The generic identity reports the sample numbers 0.4.0's virtual pad did, which SDL and Steam are known to adopt.
 
 uinput is the default kind because it gives rumble directly, needs no per-identity emulator, and has no side effects; uhid is used only where the consumer insists on a HID device.
 
@@ -640,6 +649,26 @@ Read from systemd's source, v255 to main, and the kernel's at v7.0, after a test
 - The uhid interface is a handful of fixed-layout events, written by hand here; the available binding crate needs libclang at build time.
 - A Bluetooth DualShock 4 appeared as a uhid device created by the Bluetooth daemon.
 - What identifies a pad differs by driver: a DualSense on USB and a DualShock 4 over Bluetooth each report their own address as `uniq`; an Xbox One pad on USB, under the `xpad` driver, reports an empty `uniq`, no HID device and no hidraw node, and a USB serial number through udev.
+
+### The two upper face buttons
+
+Read in the sources on 2026-12-09, not observed on pads. The first two rows agree with what an Xbox pad and a DualSense did side by side through the generic identity that day, the two buttons crossed between them.
+
+| Driver | `0x133` (`BTN_NORTH`, `BTN_X`) is | `0x134` (`BTN_WEST`, `BTN_Y`) is | Read in |
+|---|---|---|---|
+| `xpad` | X, the left button | Y, the upper | Linux `b83b037f`, `drivers/input/joystick/xpad.c`: `xpad_common_btn`, and each report handler |
+| `playstation` | triangle, the upper | square, the left | the same tree, `drivers/hid/hid-playstation.c`: the DualSense's and the DualShock 4's report parsers |
+| `sony` | triangle | square | the same tree, `drivers/hid/hid-sony.c`: the Sixaxis and DualShock 4 key maps |
+| `nintendo` | X, the upper | Y, the left | the same tree, `drivers/hid/hid-nintendo.c`: the Pro Controller's, the right Joy-Con's, the SNES pad's and the later tables. Its N64 and Genesis tables use the codes for buttons with no such place |
+| `hid-steam` | X, the left | Y, the upper | the same tree, `drivers/hid/hid-steam.c`: each of its three pads |
+| `xpadneo` | X | Y | xpadneo `853c3b80`, `hid-xpadneo/src/xpadneo/mappings.c` |
+| `xone-gip-gamepad` | X | Y | xone, dlundqvist's `80d3cfa5`, `driver/gamepad.c` |
+| `microsoft` | by firmware | by firmware | `drivers/hid/hid-microsoft.c` maps no pad buttons, and the HID core numbers them from the pad's report descriptor (`hid-input.c`). The database's lines for the newer firmwares have X on `0x133` and Y on `0x134`; its line for one older firmware has X, Y and the left bumper on `0x132`, `0x133` and `0x134` |
+
+- The kernel's `Documentation/input/gamepad.rst` asks drivers for position, whatever the labels.
+- SDL reads a pad it has no mapping for by label unless its vendor is Sony's: `x` from `BTN_X` and `y` from `BTN_Y`, and for Sony's vendor `x` from `BTN_WEST` and `y` from `BTN_NORTH` (`LINUX_JoystickGetGamepadMapping` in `src/joystick/linux/SDL_sysjoystick.c`, on `main` at `30736048` and `release-2.32.x` at `2e5b9a86`). Its built-in database has no line for either uinput identity's numbers, so both are read this way.
+- Wine's evdev backend orders a gamepad's buttons `BTN_A`, `BTN_B`, `BTN_X`, `BTN_Y` whatever the vendor (`dlls/winebus.sys/bus_udev.c`, at `00bebd7f`). What Steam Input does was not established.
+- No driver named `steam-deck` was found; the Deck's pad is bound by `hid-steam` in the tree read.
 
 ### A PlayStation pad's motion and touchpad
 

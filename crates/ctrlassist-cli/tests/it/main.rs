@@ -123,11 +123,19 @@ fn status_reports_no_daemon_as_a_failure_that_says_so() {
 #[test]
 fn the_daemon_as_a_service_verb_runs_until_told_to_stop_and_stops_cleanly() {
     let (_dir, socket) = socket();
+    // Every path the daemon would otherwise take from the user is given
+    // beside the socket, as `start` gives them, and `--test-pads` has it
+    // leave Steam's files alone: it reads no profile of the user's and
+    // asks nothing of an installed hiding service.
     let daemon = Command::new(env!("CARGO_BIN_EXE_ctrlassist"))
         .arg("--socket")
         .arg(&socket)
-        .args(["service", "daemon", "--state-dir"])
+        .args(["service", "daemon", "--test-pads", "--state-dir"])
         .arg(socket.with_file_name("state"))
+        .arg("--config-dir")
+        .arg(socket.with_file_name("config"))
+        .arg("--hider-socket")
+        .arg(socket.with_file_name("hider.sock"))
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
@@ -141,6 +149,9 @@ fn the_daemon_as_a_service_verb_runs_until_told_to_stop_and_stops_cleanly() {
         found = ctrlassist(&socket, &["status", "--json"]);
     }
     assert!(found.status.success(), "the daemon never came up");
+    // The profile it always keeps is where it was told to keep them.
+    let kept = socket.with_file_name("config").join("profiles");
+    assert!(kept.join("default.toml").is_file());
 
     // Asked to stop as systemd asks, it exits with status 0.
     let pid = daemon.id().to_string();

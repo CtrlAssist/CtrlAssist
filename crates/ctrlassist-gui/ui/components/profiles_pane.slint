@@ -1276,7 +1276,7 @@ export component ProfilesPane {
         }
     }
 
-    ConfirmDialog {
+    leave := ConfirmDialog {
         open: root.pending-leave != "";
         title: @tr("Unfinished profile");
         message: @tr("'{}' has a change that isn't a profile yet, so it hasn't been kept. Drop it?", root.pending-leave);
@@ -1285,8 +1285,11 @@ export component ProfilesPane {
             Profiles.discard(root.pending-leave);
             root.pending-leave = "";
         }
-        // Back to it, to finish it.
+        // Back to it, to finish it. Not to the opener: a row the keys
+        // stepped to opened this, and focus put back on a row selects
+        // it, which would leave the draft and ask again.
         cancelled => {
+            leave.forget-opener();
             Profiles.select(root.pending-leave);
             root.pending-leave = "";
         }

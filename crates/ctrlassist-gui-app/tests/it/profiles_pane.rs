@@ -1201,6 +1201,41 @@ fn leaving_an_unfinished_draft_asks_and_discarding_it_does_not() {
     assert_eq!(pane.get_selected_index(), -1);
 }
 
+/// Cancel goes back to a draft the keys stepped off: the row stepped
+/// to opened the dialog, and focus put back on that row would select it
+/// and ask again.
+#[test]
+fn cancelling_the_leave_goes_back_to_a_draft_the_keys_stepped_off() {
+    use slint::platform::Key;
+    let app = app();
+    app.show().expect("the testing backend shows a window");
+    let pane = app.global::<Profiles>();
+    let nav = app.global::<ctrlassist_gui::Nav>();
+    pane.invoke_create("den".into());
+    settle();
+    // Onto the draft's row, the one selected, and up off it.
+    app.invoke_focus_active_sidebar_item();
+    settle();
+    crate::support::press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-row-den");
+    crate::support::press(&app, Key::UpArrow);
+    settle();
+    assert!(find_by_accessible_id(&app, "dialog-confirm").is_some());
+    crate::support::press(&app, Key::Escape);
+    // Closing lands focus through a request and its fallback, each a
+    // timer of its own.
+    for _ in 0..4 {
+        settle();
+    }
+    let rows: Vec<ProfileRow> = pane.get_rows().iter().collect();
+    assert_eq!(
+        rows[usize::try_from(pane.get_selected_index()).unwrap()].name,
+        "den"
+    );
+    assert!(find_by_accessible_id(&app, "dialog-confirm").is_none());
+    assert_eq!(nav.get_focus_id(), "profiles-row-den");
+}
+
 /// Managed follows the profile as the daemon keeps it, after a toggle
 /// as before. Through the window's own path: a toggle is held and shown
 /// at once, says it is on its way and asks for the change; what the

@@ -1941,6 +1941,13 @@ export component ConfirmDialog inherits Rectangle {
             Nav.request-anchor(root.opener-anchor, root.opener-id, root.opener-column);
         }
     }
+    /// Close onto the opener's column instead of the opener: for a
+    /// caller whose close moves what that column should land on. No
+    /// stop holds this anchor, so the shell's fallback asks the column.
+    public function forget-opener() {
+        root.opener-anchor = -1;
+        root.opener-id = "";
+    }
     function cycle(forward: bool) {
         if (cancel-button.focused && forward && root.confirm-enabled) {
             confirm-button.focus();

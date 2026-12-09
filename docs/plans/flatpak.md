@@ -2,9 +2,11 @@
 
 ## State
 
-- **Status:** revised after three reviews (design, correctness, maintainability). The udev probe (step 2) was run on 2026-12-09 and its result is under [What the probe saw](#what-the-probe-saw): udev's events and record reach a libudev monitor in the real runtime with `--share=network` and `--filesystem=/run/udev:ro`, and with neither alone. Nothing of CtrlAssist has been built as a Flatpak yet.
-- **Next action:** the smallest slice to a locally built bundle, by the maintainer's answers of 2026-12-09.
-- **Tester:** the maintainer, on NixOS with Flatpak, as for 0.4.0's. Nobody with a Deck or Bazzite is named: what only that hardware can answer (step 1) stays open and doesn't block the bundle.
+- **Status:** revised after three reviews (design, correctness, maintainability), then answered in part by the maintainer on 2026-12-09: [What the maintainer decided](#what-the-maintainer-decided). The udev probe (step 2) was run that day and its result is under [What the probe saw](#what-the-probe-saw). Every other question is answered by the plan's own recommendation, for the maintainer's veto: [For review](#for-review). Nothing of CtrlAssist has been built as a Flatpak yet.
+- **Next action:** the smallest slice to a locally built bundle the maintainer installs and tries: steps 3 to 6 and the guide's section of step 8, as far as a local bundle needs them.
+- **Deferred, and not part of that slice:** CI's job and the release's bundle (step 7); Flathub; anything that starts the daemon or the tray at login (question 9); the metainfo's release list (question 18); the DualSense identity offered only where it can be made (step 3); what only a Deck or a Bazzite machine can show (step 1); and the plan's retirement (step 9).
+- **The manifest in this repository was written with an AI tool** (Claude), by the maintainer's decision of 2026-12-09, to get to a bundle that can be tried. Flathub's requirements forbid AI-generated or AI-assisted content in a manifest, disclosed or not, so this manifest is not eligible for a Flathub submission: one for Flathub would be written by hand.
+- **Tester:** the maintainer, on NixOS with Flatpak, as for 0.4.0's. Nobody with a Deck or Bazzite is named: what only that hardware can answer stays open under [Open questions](#open-questions) and doesn't block the bundle.
 
 ## After the review
 
@@ -49,7 +51,7 @@ The plan ends at a bundle that CI builds and runs in the real sandbox and that t
 
 ### What a player gets
 
-Reasoned from [the architecture's hiding mechanisms table](../architecture.md#hiding-mechanisms) and the findings below; none of it was seen on hardware. Step 1 replaces this table with what is seen.
+Reasoned from [the architecture's hiding mechanisms table](../architecture.md#hiding-mechanisms) and the findings below; none of it was seen on hardware. What is seen there, by whoever has it, replaces this table.
 
 | Where | Virtual pad | Real pads, to Steam and games | Started by |
 |---|---|---|---|
@@ -58,7 +60,7 @@ Reasoned from [the architecture's hiding mechanisms table](../architecture.md#hi
 | Steam Deck, Gaming Mode | The same; whether Steam sees it is issue #13 | The same, and Steam runs for the whole session, so the blacklist takes effect at the next session at the earliest | Unknown. A user unit probably; a desktop's autostart entry probably not (both recalled) |
 | Bazzite | The same | InputPlumber hides and remakes pads itself; what the daemon sees beside it is unknown. Layering the rpm gives the whole package instead | As a Deck |
 
-So it is a second-tier bundle, about 0.4.0's plus a window and a daemon apart from the tray, not parity with a package. Whether that is worth shipping is question 1.
+So it is a second-tier bundle, about 0.4.0's plus a window and a daemon apart from the tray, not parity with a package. The maintainer's answer to whether that is worth shipping is yes, as an experimental bundle.
 
 ## What was found
 
@@ -210,37 +212,58 @@ Proposed by the reviews and assumed by the Steps; the maintainer's to strike:
 - **CI is a job in `ci.yml`,** counted by `CI result`, not a workflow of its own.
 - **The manifest carries each permission with its reason,** and the guide and the architecture link to it and never list them again.
 
+## What the maintainer decided
+
+On 2026-12-09, each in the maintainer's own words or to their effect.
+
+- **Question 1, is a second-tier bundle worth shipping: yes,** as an experimental bundle on GitHub's releases, not on Flathub. *Was recommended: yes if a Deck shows Steam seeing the virtual pad.* The condition is dropped with the hardware-first step, below.
+- **Question 2, what goes ahead with no tester on a Deck: all of it, as far as a local bundle.** The tester is the maintainer, on NixOS, "like before": 0.4.0's Flatpak was tried there and worked, with Steam's blacklist as its hiding. So step 1 no longer comes first or stops anything: NixOS with Flatpak is what can be tried now, and the Deck's and Bazzite's questions stay open as a list for whoever has that hardware. *Design's position was nothing before step 1; maintainability's, the smallest slice as an experimental bundle, which is what was chosen.*
+- **The udev probe is run now,** at the maintainer's desk. It was, and it answers question 3: [What the probe saw](#what-the-probe-saw).
+- **The rest goes through to a local bundle without stopping,** each remaining question taking the plan's recommendation, recorded under [For review](#for-review) with its alternative, for the maintainer's veto. Where evidence changed a recommendation the entry says so.
+- **Question 15, who writes the manifest: an AI tool writes this one,** against the recommendation, which was the maintainer by hand. The cost is the one the recommendation named: this manifest can never be submitted to Flathub, and one for Flathub would be written by hand and kept beside it or in its place. [State](#state) and `packaging/README.md` say so.
+
+## For review
+
+Answered by recommendation on 2026-12-09, for the maintainer's veto. Each is the plan's own recommended answer unless it says the evidence changed it; the alternative is what a veto would choose. The questions as they were asked are in the history, at `66092db`.
+
+| Question | Answered | The alternative |
+|---|---|---|
+| 3. udev in the sandbox | The two permissions, `--share=network` and `--filesystem=/run/udev:ro`, and no second code path. By the probe: both are needed and with both it works | A second way of watching, as SDL's inotify on `/dev/input`, which would need its own answer to when a virtual pad's node may be handed out |
+| 4. The bubblewrap VM check | Not written. The probe was run by hand; the guard is CI's job in the real sandbox, deferred with step 7 | Written as a hand-run regression check, under the conditions the question listed |
+| 5. The window by the app ID's name | In every channel, as the step before the manifest, its own `feat!` commit so that it can be reverted alone | Only in the Flatpak, by a build-time switch; or everywhere, but only once the Flatpak is shown to work |
+| 6. The tray's well-known bus name | Given up in every channel, the condition being that a Plasma session shows the panel needs only the unique name: see the step's own entry under [Deviations](#deviations) for what was seen | Given up only where `/.flatpak-info` is, as 0.4.0 did |
+| 7. The default command | The window | The CLI as the command and the desktop entry starting the tray, as 0.4.0 |
+| 8. The tray's icons | A permission that makes the directory the host's own, with no new code | Pixels over D-Bus (`IconPixmap`), which needs no permission |
+| 9. What starts the daemon and the tray | By hand in this slice, and the guide says how. Two user units for the guide to give is the recommendation that stands for when this is built; it waits on what Gaming Mode runs | The Background portal with a verb that runs both; D-Bus activation; a unit the app writes |
+| 10. The host's rule | The guide, its text included from `packaging/udev/` and `packaging/modules-load/`; no script and no `org.freedesktop.Flatpak` permission | A script run once through `flatpak-spawn --host pkexec`, as Sunshine's |
+| 11. A hiding service on the host | An idea of its own, written when the plan retires; no `/run/ctrlassist` permission until it exists | The permission now, so that a service installed by hand is found |
+| 12. The runtime | `org.freedesktop.Platform` 26.08, which Flathub has and the probe ran in | 25.08, 0.4.0's branch; or the KDE runtime |
+| 13. Where the tools come from | The dev shell, where nixpkgs has them; the runtime, the Sdk and its Rust extension from Flathub as a declared exception. `flatpak-builder-lint` isn't run | Flathub's own builder, `org.flatpak.Builder`, for all of it, and the linter as a gate |
+| 14. Cargo sources | The generator, through `just flatpak-sources`, its output not committed | `cargo vendor` into a `type: dir` source; or the output committed, as 0.4.0 |
+| 16. The release's bundle | Deferred with step 7. The recommendation stands: built in `build-packages.yml`, attested and checksummed, x86_64 only, named experimental | Attached to a release by hand, unattested |
+| 17. The icon and the metainfo | Every channel: one desktop entry, one metainfo file, the app's own icon under the app ID | The Flatpak alone, with a desktop entry of its own that differs in `Icon=` |
+| 18. The metainfo's release list | Deferred: the metainfo carries no release list yet. The recommendation stands: `ctrlassist-docgen` writes it, with a check | Kept by hand at each release |
+| 19. The window in CI | Deferred with step 7; the recommendation stands: not opened there, and "open the window from the bundle" on the release checklist | A compositor on the runner |
+| 20. Notifications | The talk name, `org.freedesktop.Notifications` | The notification portal, which is new code in the tray |
+| 21. Real-time scheduling | Left refused, and said so | rtkit through the portal, on the terms `packaging/README.md` gives |
+
 ## Open questions
 
-Each to be answered in a few words. Where two reviews disagree, both positions are given.
+What only hardware can answer, for whoever has a Deck or a Bazzite machine. None of it blocks the bundle; each line is answered here with what was seen, by running the release's plain `ctrlassist` or the bundle.
 
-1. **Is a second-tier bundle worth shipping at all?** *Recommended: yes, as an experimental bundle, if step 1 shows Steam seeing the virtual pad on a Deck; no, if issue #13 reproduces with the plain binary.* 0.4.0's users had as much and it worked for them; [What a player gets](#what-a-player-gets) is the whole offer.
-2. **With no tester named, what goes ahead?** Design: nothing before step 1. Maintainability: the smallest slice ships as an experimental bundle, and step 1's questions are answered by whoever installs it. *Recommended: steps 2 and 3 now, and a call for a tester on issue #13; packaging waits for step 1.* Step 2 costs no code, step 3's rules are right in every channel, and the rest is a week of work that step 1 can make worthless.
-3. **udev in the sandbox: two permissions, or a second way of watching?** **Answered by the probe, 2026-12-09: the two permissions, `--share=network` and `--filesystem=/run/udev:ro`, and no second code path.** Events arrive with the first and a connected pad's record with the second; with either missing the daemon would see less than it needs. *Was recommended: the permissions, if step 2 shows events arrive.*
-4. **Is the bubblewrap VM check written at all?** Design: yes, after the probe, as the regression guard. Maintainability: it is a spike, run only when typed, with hand-copied arguments that go stale, to be deleted once CI asserts the same. *Recommended: not written; step 2 by hand, then the CI job in the real sandbox as the guard.* It can't see the one unknown left, a runtime's libudev against another release's udev, since inside and outside are one build in the VM. If kept: it runs as an ordinary user with `--unshare-user --disable-userns --unshare-pid`; binds the five `/sys` directories read-only over an empty root; plugs the pad in after the daemon starts; has a row in `docs/testing.md` saying it is hand-run; and records that it has no seccomp filter, no per-app runtime directory and the host's own libudev.
-5. **Does the window take the app ID's name in every channel, and when?** Maintainability: everywhere, early; a build-time switch is a standing fork. Design: not before the Flatpak is shown to work, since every channel pays. *Recommended: everywhere, as the step before the manifest, once question 1 is yes.* 0.5.0 shipped the old name, so each release that waits adds users whose pins and window rules the rename breaks.
-6. **Does the tray give up its well-known bus name in every channel?** *Recommended: yes, if a Plasma session shows the panel needs only the unique name; else only where `/.flatpak-info` is, as 0.4.0 did.* One path, which `just vm daemon` and `docs-tray-shots` then test.
-7. **Is the default command the window?** *Recommended: yes.* A desktop entry should open something, and Flathub refuses a command and a tray alone. The other way is 0.4.0's: the CLI as the command, the entry starting the tray.
-8. **The tray's icons: a shared directory, or pixels over D-Bus?** Maintainability: a permission, not code. Design: `IconPixmap`, which needs no `--filesystem=xdg-run/ctrlassist:create` and doesn't put the daemon's socket at the host's path. *Recommended: the permission, with the guide saying one channel to a machine.* No new code path; step 3 reads what a second daemon does at a socket already bound, and that answer may reverse this.
-9. **What starts the daemon and the tray?** To be answered after step 1. *Recommended: two user units the guide gives to copy, beside the rule already copied, with `ExecStart=flatpak run --command=ctrlassist …`; no code, and a start-at-login switch through the portal becomes an idea.* It needs no permission, restarts on failure, logs under a unit's name, and is likely the only thing that runs in Gaming Mode. The others: the Background portal with a new verb that runs both, which a user who answers No sees killed and which Gaming Mode may never run; D-Bus activation by an exported service file, at the cost of a bus name for the daemon; a unit the app writes itself, which is a lint error or Sunshine's sandbox escape.
-10. **How does a Flatpak user get the host's rule?** *Recommended: the guide; the uinput line only where Steam's rules are absent, and the uhid rule with the `hid-playstation` module as an opt-in that says what it brings, a virtual DualSense without motion. No script and no `org.freedesktop.Flatpak` permission.* The text is included from `packaging/udev/` and `packaging/modules-load/`, not copied.
-11. **A hiding service on the host for read-only systems: filed as an idea now?** *Recommended: yes, an idea of its own, and no `/run/ctrlassist` permission until it exists.* It is the only way back to hiding and a DualSense's motion for this audience, and a second channel to build and keep.
-12. **Which runtime?** *Recommended: `org.freedesktop.Platform` 26.08.* 0.4.0's family, current, and nothing needs Qt.
-13. **Where do the tools come from, and is the lint a gate?** *Recommended: `flatpak`, `flatpak-builder`, `appstream`, `desktop-file-utils` and the cargo generator from the dev shell; the runtime's download from Flathub and the runner's own Flatpak as exceptions declared in `docs/build.md`, as docker is for `package-test`; `flatpak-builder-lint` not run until Flathub.* The linter isn't in nixpkgs, and a gate with standing objections is red forever. Unverified: that a Flatpak from Nix can't start under Ubuntu's AppArmor limit, which is why the runner's own is proposed.
-14. **Cargo sources: the generator, or `cargo vendor`?** Maintainability: `cargo vendor` into a `type: dir` source would leave the Python generator out of the first slice (unverified). *Recommended: the generator, through `just flatpak-sources`, its output not committed.* It is read to handle the git pin, 0.4.0 used it, and Flathub needs it in the end. 0.4.0 committed the output and it went stale with every lockfile change.
-15. **Who writes the manifest?** *Recommended: the maintainer, by hand, from this plan's findings.* Flathub forbids AI-assisted content in a manifest, so one written with an LLM's help could never be submitted, and a second would be kept beside it.
-16. **The release: attested, and for which architectures?** *Recommended: built in `build-packages.yml`, attested, checksummed and checked by `just verify-assets` as every asset is; x86_64 only; named experimental in the release notes.* The Deck and Bazzite's handhelds are x86_64.
-17. **The app's own icon and a metainfo file: for the Flatpak alone, or every channel?** Design: the Flatpak alone, as the draft had it. Maintainability: every channel, or the desktop entry gains a third copy that differs in `Icon=`. *Recommended: every channel.* One desktop entry and one metainfo, and `docs/ideas/appstream-metainfo-and-icon.md` retires.
-18. **What writes the metainfo's release list?** *Recommended: `ctrlassist-docgen`, from the workspace version and the changelog, with a `-check` as `docs-gen-check` is.* release-plz doesn't write it, and a hand-copied date is forgotten.
-19. **Is the window opened in CI?** *Recommended: no; "open the window from the bundle" goes on the release checklist, said to be by hand.* The job starts the daemon and the CLI; a compositor on the runner is new machinery for one assertion.
-20. **Notifications by talk name or by the portal?** *Recommended: the talk name; the portal if Flathub's review asks.* The portal is new code in the tray for one channel.
-21. **Real-time scheduling in the Flatpak?** *Recommended: left refused, and said so, as on a stock machine.* rtkit's terms are why the packages don't use it.
+- Do `/dev/uinput` and `/dev/uhid` open on a Deck and on Bazzite, and by whose rule?
+- Does Steam see the virtual pad on a Deck, in Desktop Mode and in Gaming Mode (issue #13)?
+- Does a hand-written user unit start in Gaming Mode, and does an entry in `~/.config/autostart`?
+- What does Steam show for a grabbed Xbox pad and a grabbed DualSense there, and when does the blacklist take effect?
+- On Bazzite, what does the daemon see with InputPlumber on, and with it off?
+- Do files under `/etc` outlast a SteamOS update?
+- Do udev's events reach a Flatpak there as they did on NixOS? The probe is a few lines of C: [What the probe saw](#what-the-probe-saw).
 
 ## Steps
 
-Commit-sized, but for steps 1 and 2, which change only this plan. Steps 3 to 9 assume the recommendations; an answer that differs changes the step. A step that adds a check or a tool edits `docs/build.md` or `docs/testing.md` in the same commit.
+Commit-sized, but for steps 1 and 2, which change only this plan. Steps 3 to 9 assume the recommendations, as [For review](#for-review) now records them; a veto there changes the step. What of them this slice leaves out is under [State](#state). A step that adds a check or a tool edits `docs/build.md` or `docs/testing.md` in the same commit.
 
-1. **On hardware, before any packaging.** The tester runs the release's plain `ctrlassist`, with no hiding service, on a Deck in Desktop Mode, on a Deck in Gaming Mode from a hand-written user unit, and on Bazzite with InputPlumber on and off. Each line is answered in this plan with what was seen: whether `/dev/uinput` and `/dev/uhid` open, and by whose rule; whether Steam sees the virtual pad (issue #13); whether the user unit starts in Gaming Mode, and whether an entry in `~/.config/autostart` does; what Steam shows for a grabbed Xbox pad and a grabbed DualSense; when the blacklist takes effect; whether files under `/etc` outlast a SteamOS update. Nothing here can be verified from the maintainer's desk. **Stops for the maintainer** whatever it finds: question 1 is answered on it, and questions 9 and 10 after it.
+1. **On hardware.** *No longer first, and no longer a stop: by the maintainer's decision of 2026-12-09 it is the list under [Open questions](#open-questions), for whoever has the hardware.* The tester runs the release's plain `ctrlassist`, with no hiding service, on a Deck in Desktop Mode, on a Deck in Gaming Mode from a hand-written user unit, and on Bazzite with InputPlumber on and off. Each line is answered in this plan with what was seen: whether `/dev/uinput` and `/dev/uhid` open, and by whose rule; whether Steam sees the virtual pad (issue #13); whether the user unit starts in Gaming Mode, and whether an entry in `~/.config/autostart` does; what Steam shows for a grabbed Xbox pad and a grabbed DualSense; when the blacklist takes effect; whether files under `/etc` outlast a SteamOS update. Nothing here can be verified from the maintainer's desk. **Stops for the maintainer** whatever it finds: question 1 is answered on it, and questions 9 and 10 after it.
 2. **The udev probe, in the real runtime.** *Done on 2026-12-09, but for the `flatpak override` run and a second host: [What the probe saw](#what-the-probe-saw).* A spike: its findings are written here, and nothing else is committed. In `org.freedesktop.Sdk//26.08`, `flatpak run --device=all --share=network --filesystem=/run/udev:ro --command=sh`, a libudev monitor of a few lines is compiled and a pad plugged in on the host; then again without each permission, and once with the network share taken away by `flatpak override`. In each, what the monitor hears, what an enumeration reads of the pad's record, and what `/.flatpak-info`'s `[Context]` holds. The tester can run the same on a Deck, for a second host's udev. **Stops for the maintainer** if events don't arrive with both permissions: question 3 is then open again.
 3. **Rules that hold in a sandbox and out.** The daemon's candidates for a distribution's Steam gain `HOST_XDG_DATA_HOME` where set and `$HOME/.local/share`, beside the two it has. It offers the DualSense identity only where `/dev/uhid` opens and the PlayStation driver is loaded. One function in `ctrlassist-device` takes `/.flatpak-info`'s text and answers which permission udev needs is missing; the daemon reads the file once at start, and a setup's start is refused at once with that reason, a sibling of `NotAnnounced::UdevNotRunning`, where today it would hang or say udev isn't running. The tray takes the window's name from the one constant, and by question 6 gives up its well-known name. What a second daemon does at a socket already bound is read and written here. Verified by unit tests on fixture text and arguments, with none setting the process's environment; by `just vm daemon`; and by step 7 for the whole.
 4. **The window by the app ID's name.** The constant; the object path `/io/github/ctrlassist/Gui` and the interface `io.github.ctrlassist.Gui1` (`settings.rs`, `dbus.rs`); the desktop entry and its `StartupWMClass`; the bus service file; `packaging/nix/package.nix`; `crates/ctrlassist-cli/Cargo.toml`'s file list; `justfile`'s `package-test` list; `packaging/nix/test-gui.nix`; `docs/architecture.md`, `docs/kde/gui-application-activation.md`, `docs/plans/review.md`; and `docs/plans/gui.md`, which records the old name with its reason and is amended, not contradicted. The changelog notes it as breaking, with no alias, and the release notes say what an upgrade costs: pins, favorites and window rules keyed on the old entry are lost, and a tray still running from before finds no window until the next login. Verified by the window's and the tray's tests, `just package-test`, and `just vm gui`.
@@ -252,4 +275,6 @@ Commit-sized, but for steps 1 and 2, which change only this plan. Steps 3 to 9 a
 
 ## Deviations
 
-None yet.
+- **The hardware-first step isn't first** (2026-12-09). The revision put a Deck and a Bazzite machine ahead of any packaging, with a stop for the maintainer. The maintainer is the tester, on NixOS, so the slice to a local bundle goes ahead and the hardware's questions are a list under [Open questions](#open-questions).
+- **The manifest is written with an AI tool** (2026-12-09), where question 15 recommended the maintainer's hand. By the maintainer's decision, for a bundle to try; it costs this manifest its eligibility for Flathub, which [State](#state) says.
+- **Questions 4 to 21 were answered by recommendation, not by the maintainer** (2026-12-09), at the maintainer's instruction, and are listed under [For review](#for-review) for a veto.

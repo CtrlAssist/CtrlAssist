@@ -169,6 +169,9 @@ jobs:
 
       # The hooks the Test step doesn't repeat: it builds, lints and tests
       # under coverage itself. The workflow linters ran in the checks job.
+      # The translation template isn't checked here: the runner's gettext
+      # is from before xgettext could read Rust, so the hook runs only
+      # where the dev shell's is, at a commit.
       - name: Lint
         uses: j178/prek-action@7b101f8338a08d2bd6fdb3625e4e7692428763a3 # v3.1.1
         with:
@@ -177,6 +180,7 @@ jobs:
             --skip build
             --skip clippy
             --skip test
+            --skip i18n-check
             --skip actionlint
             --skip zizmor
 

@@ -36,3 +36,8 @@ result
 # cargo-cyclonedx output: `just sbom` moves the shipped binaries' SBOMs
 # to target/sbom/ and deletes the rest, but an interrupted run leaves them.
 /crates/*/*.cdx.json
+
+# The catalog `just i18n-pseudo` makes for its made-up language, and any
+# other compiled catalog: a `.mo` file is built from its `.po`.
+/crates/ctrlassist-gui/lang/xx/
+/crates/ctrlassist-gui/lang/**/*.mo

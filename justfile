@@ -99,7 +99,7 @@ zizmor:
 
 # Run every local gate
 [group('check')]
-check: deny shear typos actionlint zizmor licenses-html fmt build clippy doc test
+check: deny shear typos actionlint zizmor licenses-html i18n-check fmt build clippy doc test
 
 # --- CI ------------------------------------------------------------------
 #
@@ -320,6 +320,70 @@ licenses-html:
         --workspace --all-features --locked --fail \
         packaging/licensing/about.html.hbs \
         -o packaging/licensing/THIRD-PARTY-LICENSES.html
+
+# --- Translations -------------------------------------------------------
+#
+# One crate is translatable: `ctrlassist-gui`, the settings window. It
+# owns its gettext domain and the template, which Slint's `@tr("…")` in
+# the `.slint` files and `gettext("…")` in the code that drives them
+# share. The tray's words are not translated. Only English ships: what
+# a first translation needs is in docs/i18n.md.
+
+gui_lang_dir := "crates/ctrlassist-gui/lang"
+gui_pot := gui_lang_dir + "/ctrlassist-gui.pot"
+gui_domain := "ctrlassist-gui"
+
+# xgettext reads the Rust, slint-tr-extractor adds the `.slint` files'
+# strings to what it wrote, and msgcat rewrites the whole. The template
+# is made the same from the same sources, so that `i18n-check` can
+# compare it: the files are read in a fixed order, the creation date is
+# left out, and a string says which file it is from and not which line,
+# which every edit above it would move.
+#
+# Rewrite the settings window's translation template from its sources
+[group('check')]
+i18n-extract:
+    @mkdir -p {{ gui_lang_dir }}
+    xgettext --language=Rust --keyword=gettext --keyword=ngettext:1,2 \
+        --from-code=UTF-8 --force-po --package-name={{ gui_domain }} \
+        --copyright-holder='CtrlAssist contributors' \
+        --output={{ gui_pot }} \
+        $(find crates/ctrlassist-gui-app/src -name '*.rs' | LC_ALL=C sort)
+    slint-tr-extractor --join-existing --default-domain={{ gui_domain }} \
+        --package-name={{ gui_domain }} \
+        -o {{ gui_pot }} \
+        $(find crates/ctrlassist-gui/ui -name '*.slint' | LC_ALL=C sort)
+    sed --in-place \
+        -e '/^"POT-Creation-Date: /d' \
+        -e 's/charset=CHARSET/charset=UTF-8/' \
+        {{ gui_pot }}
+    msgcat --add-location=file --output-file={{ gui_pot }} {{ gui_pot }}
+    @echo "Wrote {{ gui_pot }}: review and commit."
+
+# Fail if the translation template is stale
+[group('check')]
+i18n-check: i18n-extract
+    git diff --exit-code -- {{ gui_pot }}
+    test -z "$(git ls-files --others --exclude-standard -- {{ gui_pot }})"
+
+# The catalog is every string of the template with its vowels accented
+# and brackets around it, for a locale named `xx` that is nobody's, kept
+# out of git. A string still in plain English in the pictures is one
+# that isn't translatable, and one cut short has no room to grow.
+# gettext looks at LANGUAGE under any locale but C and C.UTF-8, so the
+# session's own has to be another, as a desktop's is.
+#
+# Draw the settings window's screenshots in a made-up language
+[group('dev')]
+i18n-pseudo out="target/i18n-pseudo":
+    @mkdir -p {{ gui_lang_dir }}/xx/LC_MESSAGES
+    msgen {{ gui_pot }} \
+        | LC_ALL=C.UTF-8 msgfilter --keep-header sed \
+            -e 'y/aeiouAEIOU/áéíóúÁÉÍÓÚ/' -e '1s/^/[/' -e '$s/$/]/' \
+        | msgfmt --output-file={{ gui_lang_dir }}/xx/LC_MESSAGES/{{ gui_domain }}.mo -
+    LANGUAGE=xx cargo run --package ctrlassist-gui-app \
+        --features screenshots --bin ctrlassist-screenshots -- {{ out }}
+    @echo "Drew {{ out }}/ in the made-up language: look at each picture."
 
 # --- Docs ----------------------------------------------------------------
 #

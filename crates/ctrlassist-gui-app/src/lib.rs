@@ -57,6 +57,18 @@ pub fn load_icons(app: &AppWindow) {
     icons::load(app);
 }
 
+/// Binds the window's gettext catalog: for Slint's `@tr()` strings, through
+/// the crate that compiles them, and for this crate's `gettext()` calls,
+/// which read the process's default domain. Only English ships: with no
+/// catalog for the user's language, every string is its literal in the
+/// source.
+pub fn bind_catalog() {
+    init_translations();
+    if let Err(error) = gettextrs::textdomain(GETTEXT_DOMAIN) {
+        warn!(%error, "the gettext domain couldn't be selected: the window's own words stay in English");
+    }
+}
+
 /// The application id: the Wayland app id, and the name of the desktop
 /// entry that launches the window.
 pub const APP_ID: &str = "io.github.ctrlassist.Gui";
@@ -74,6 +86,7 @@ struct Args {
 /// this library crate directly.
 pub fn run() -> Result<()> {
     ctrlassist_daemon::logging::init("ctrlassist-gui", &["ctrlassist_gui=info", "slint=warn"])?;
+    bind_catalog();
 
     let args = Args::parse();
     let socket = args

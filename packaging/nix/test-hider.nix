@@ -1605,10 +1605,11 @@ pkgs.testers.runNixOSTest {
         assert told.startswith("ok"), told
         assert order(control, "restore").startswith("ok")
         # The closer never lingered in a close, and the main thread waits
-        # on the listener as well as the closings: a ppoll of two.
+        # on the listener as well as the closings: a ppoll of two, the call
+        # read by its number on the machine's architecture.
         closer = f"for task in /proc/{pid}/task/*; do if grep -qx closer $task/comm; then cat $task/stack; fi; done"
         assert machine.execute(f"{closer} | grep -q tcp_close")[0] != 0, machine.succeed(closer)
-        machine.wait_until_succeeds(f"test \"$(cut -d' ' -f1,3 /proc/{pid}/syscall)\" = '271 0x2'")
+        machine.wait_until_succeeds(f"test \"$(cut -d' ' -f1,3 /proc/{pid}/syscall)\" = '${if pkgs.stdenv.hostPlatform.isAarch64 then "73" else "271"} 0x2'")
         assert machine.succeed("systemctl show -p MainPID --value ctrlassist-hider.service").strip() == pid, "the service didn't restart"
         machine.succeed("systemctl stop past-flood flood")
         wait_restored()

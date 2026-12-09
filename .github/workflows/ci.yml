@@ -151,6 +151,9 @@ jobs:
       # Tools whose output can differ between releases (formatters, linters,
       # dictionaries, the license bundle) are pinned to the flake's versions
       # so local and CI agree; bump them together after a `nix flake update`.
+      # cargo-deny is the exception: 0.22.1 is the newest this release of the
+      # install action carries, where the flake has 0.22.2. Move it to the
+      # flake's when the action is bumped to one that carries it.
       # cargo-about is for the licenses-html hook the Lint step runs.
       - name: Setup
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11

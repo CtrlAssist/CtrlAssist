@@ -83,12 +83,20 @@ fn snapshot(daemon: &DaemonClient, lifetime: u64) -> View {
 
 /// Keeps the tray showing what the client mirrors, rebuilt on each of
 /// the client's events, and says what changed that is worth saying.
-pub(crate) async fn follow(daemon: DaemonClient, handle: Handle, notifier: Notifier) {
-    let mut watcher = StateWatcher::new(&daemon, None, StateWatcherConfig::default());
-    // Whether the daemon was there at the last look. Not known at the
-    // first, so a tray started without a daemon has nothing to say of it.
+/// `watching` is how the events are watched for: a fallback poll in it is
+/// a look like any other, with nothing heard.
+pub(crate) async fn follow(
+    daemon: DaemonClient,
+    handle: Handle,
+    notifier: Notifier,
+    watching: StateWatcherConfig,
+) {
+    let mut watcher = StateWatcher::new(&daemon, None, watching);
+    // Whether the daemon was there at the last look, from the look that
+    // first found it there. Until then nothing is known of it, however
+    // many looks found it absent, so the first coming of a daemon the
+    // tray started without is no news, and its going after that is.
     let mut was_alive: Option<bool> = None;
-    let mut started = false;
     // The daemon's lifetimes, counted by its coming: one that goes and
     // comes back between two looks is another all the same. A watcher
     // that falls more than its queue behind loses the events, and with
@@ -126,10 +134,9 @@ pub(crate) async fn follow(daemon: DaemonClient, handle: Handle, notifier: Notif
         for toast in news {
             notifier.notify(toast);
         }
-        if started {
+        if alive || was_alive.is_some() {
             was_alive = Some(alive);
         }
-        started = true;
         match watcher.next().await {
             None => return,
             Some(StateEvent::DaemonAppeared) => lifetime += 1,
@@ -431,6 +438,14 @@ mod tests {
 
     /// A rig whose daemon starts out remembering this many pads.
     async fn rig_remembering(pads: usize) -> Rig {
+        let (dir, paths) = place(pads);
+        let daemon = start_daemon(&paths).await;
+        tray_at(dir, paths, Some(daemon), StateWatcherConfig::default()).await
+    }
+
+    /// Where a daemon keeps its files and listens, in a directory of its
+    /// own, with this many pads remembered there.
+    fn place(pads: usize) -> (tempfile::TempDir, Paths) {
         let dir = tempfile::Builder::new()
             .prefix("ca")
             .tempdir_in("/tmp")
@@ -456,13 +471,28 @@ mod tests {
             test_pads: true,
             steam: Vec::new(),
         };
-        let daemon = start_daemon(&paths).await;
+        (dir, paths)
+    }
+
+    /// A tray at `paths`, where `daemon` listens or nothing does yet,
+    /// watching for the client's events as `watching` says.
+    async fn tray_at(
+        dir: tempfile::TempDir,
+        paths: Paths,
+        daemon: Option<Daemon>,
+        watching: StateWatcherConfig,
+    ) -> Rig {
         let client = DaemonClient::connect(&paths.socket).await.unwrap();
         let (actions, clicked) = mpsc::unbounded_channel();
         let (notifier, toasts) = Notifier::capturing(notify::NotificationSettings::default());
         let tray = Arc::new(Mutex::new(PadTray::new(actions)));
         let handle = Handle::Headless(Arc::clone(&tray));
-        tokio::spawn(follow(client.clone(), handle.clone(), notifier.clone()));
+        tokio::spawn(follow(
+            client.clone(),
+            handle.clone(),
+            notifier.clone(),
+            watching,
+        ));
         tokio::spawn(act(
             client,
             clicked,
@@ -473,7 +503,7 @@ mod tests {
         ));
         Rig {
             _dir: dir,
-            daemon: Some(daemon),
+            daemon,
             paths,
             tray,
             toasts,
@@ -743,6 +773,7 @@ mod tests {
             client,
             Handle::Headless(Arc::clone(&later)),
             notifier,
+            StateWatcherConfig::default(),
         ));
         let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
         let menu = loop {
@@ -758,6 +789,42 @@ mod tests {
         };
         assert!(menu.contains("Rumble: Primary only >"), "{menu}");
         assert!(menu.contains("Managed: On >"), "{menu}");
+    }
+
+    /// A tray that starts before the daemon says nothing of the daemon's
+    /// first coming, whatever it looked at while there was none: at the
+    /// watcher's poll here, set short. Once it has seen the daemon there,
+    /// the daemon's going and its coming back are said.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_daemon_s_first_coming_is_no_news_however_late_and_its_return_is() {
+        let (dir, paths) = place(0);
+        let mut watching = StateWatcherConfig::default();
+        watching.fallback_poll_interval = Duration::from_millis(10);
+        let mut rig = tray_at(dir, paths, None, watching).await;
+        rig.shows("The CtrlAssist daemon isn't running").await;
+        // Another look with no daemon still: a mark left on the view
+        // the tray holds is gone once it has taken the next.
+        rig.tray.lock().await.view.lifetime = u64::MAX;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        while rig.tray.lock().await.view.lifetime == u64::MAX {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the tray never looked again"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+
+        // The daemon comes, and goes: only its going is said.
+        rig.daemon = Some(start_daemon(&rig.paths).await);
+        rig.shows("default ✓").await;
+        rig.daemon.take().unwrap().stop().await;
+        let heard = rig.heard_until("daemon stopped").await;
+        assert!(
+            !heard.iter().any(|said| said.contains("daemon is back")),
+            "{heard:?}"
+        );
+        rig.daemon = Some(start_daemon(&rig.paths).await);
+        rig.told("daemon is back").await;
     }
 
     /// Picks that undo each other send a text twice, so only the daemon's

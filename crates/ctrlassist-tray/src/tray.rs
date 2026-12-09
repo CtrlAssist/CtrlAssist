@@ -1176,7 +1176,12 @@ mod toolkit_tests {
         assert!(asked.contains(&Action::Stop("couch".into())), "{asked:?}");
         assert!(asked.contains(&Action::Start("desk".into())), "{asked:?}");
         assert!(asked.contains(&Action::Identify("address:dualsense".into())));
-        assert!(asked.contains(&Action::Quit));
+        // Quit is in the menu of a build for development, and in no other.
+        assert_eq!(
+            asked.contains(&Action::Quit),
+            cfg!(debug_assertions),
+            "{asked:?}"
+        );
         assert!(asked.contains(&Action::Settings));
         // A left click on the icon asks for the same.
         Tray::activate(&mut tray, 0, 0);

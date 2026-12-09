@@ -778,6 +778,45 @@ fn toggle_carries_the_next_pads_motion_when_the_selected_one_goes() {
 }
 
 #[test]
+fn a_toggle_that_selects_nothing_carries_the_first_pads_contacts_as_its_motion() {
+    // A toggle with the rule of every kind replaced: only the touchpad's is
+    // still the toggle's, and there is no selection for it to follow.
+    let mut config = MuxConfig::new(Mode::Toggle, &Layout::gamepad());
+    for (_, rule) in &mut config.rules {
+        *rule = Rule::Owned;
+    }
+    config.ungrouped_buttons = Rule::Owned;
+    config.ungrouped_axes = Rule::Owned;
+    config.switch = None;
+    assert_eq!(config.touchpad, Rule::Switched);
+    let mut graph = mux_graph(config);
+    assert_eq!(graph.selected(NodeId(0)), None);
+
+    let primary = pad()
+        .with_motion(turning(30.0, 1))
+        .with_touchpad(finger(0.2, 0.3));
+    let assist = pad()
+        .with_motion(turning(-200.0, 9))
+        .with_touchpad(finger(0.9, 0.9));
+    step(&mut graph, PRIMARY, primary);
+    step(&mut graph, ASSIST, assist);
+    assert_eq!(graph.sink(SinkId(0)).touchpad(), primary.touchpad());
+
+    // The first pad gone, both rest: the second doesn't stand in.
+    graph.set_present(PRIMARY, false, &mut |_| {});
+    let sink = *graph.sink(SinkId(0));
+    assert_eq!(sink.motion(), Motion::STILL);
+    assert_eq!(sink.touchpad(), Touchpad::UNTOUCHED);
+
+    // And back, both are the first pad's again.
+    graph.set_present(PRIMARY, true, &mut |_| {});
+    step(&mut graph, PRIMARY, primary);
+    let sink = *graph.sink(SinkId(0));
+    assert_eq!(sink.motion(), primary.motion());
+    assert_eq!(sink.touchpad(), primary.touchpad());
+}
+
+#[test]
 fn the_touchpads_click_follows_the_modes_rule_for_buttons() {
     for mode in [Mode::Priority, Mode::Average] {
         let mut graph = mux(mode);

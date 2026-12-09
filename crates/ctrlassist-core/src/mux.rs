@@ -394,7 +394,7 @@ impl Mux {
 
         // The touchpad, whole from one input too.
         let from = match self.config.touchpad {
-            Rule::Switched => self.selected,
+            Rule::Switched => self.carrier(),
             Rule::Owned => inputs.iter().rposition(touching).unwrap_or(0),
             Rule::Largest | Rule::Blended if touching(&inputs[self.touched]) => self.touched,
             Rule::Largest | Rule::Blended => {

@@ -828,7 +828,11 @@ fn opened(wanted: &Wanted, database: &Database) -> Result<(OwnedFd, Pad), String
 /// profile asks: hidden by the hiding service, which hands back the
 /// only descriptor left open on it, or else grabbed; grabbed only; or
 /// left as it is. Returns the daemon's name for the pad if the service
-/// hid it. A setup stopped meanwhile takes nothing more.
+/// hid it. A setup stopped meanwhile takes nothing more. A pad whose
+/// node went from under the descriptor it was opened on is not taken:
+/// the pad is taken once it is back. Where that was the hiding service's
+/// doing, a hide it refused after re-binding the pad's driver, the pad
+/// is left grabbed for as long as the setup runs.
 fn take(
     wanted: &Wanted,
     database: &Database,
@@ -839,6 +843,7 @@ fn take(
     let node = wanted.node.as_path();
     let (fd, opened) = opened(wanted, database)?;
     // Holding the pad open is what shows the service it is ours to hide.
+    let mut refused = false;
     if hide == Hide::Full {
         match hiding.hide(errand, &wanted.id, fd.as_fd()) {
             Ok(Hidden { event, hold }) => {
@@ -853,6 +858,7 @@ fn take(
             Err(Unhidden::Ended) => return Err(STOPPED.to_string()),
             // Grabbed instead.
             Err(Unhidden::Not) => {}
+            Err(Unhidden::Refused) => refused = true,
         }
     }
     drop(fd);
@@ -860,6 +866,22 @@ fn take(
     if hide != Hide::None
         && let Err(error) = pad.grab()
     {
+        // The kernel answers for a node that was removed with ENODEV: a
+        // pad read from it would be lost the moment it was handed over.
+        if error.raw_os_error() == Some(rustix::io::Errno::NODEV.raw_os_error()) {
+            if refused {
+                // The service refused only after it had re-bound the
+                // pad's driver, and asked again as the pad returns would
+                // re-bind and refuse again, each time taking the pad from
+                // every program for a moment.
+                warn!(
+                    pad = wanted.id,
+                    "the hiding service refused a pad after re-binding its driver; the pad is grabbed for as long as its setup runs"
+                );
+                errand.leave_grabbed(&wanted.id);
+            }
+            return Err(format!("{} went as the pad was taken", node.display()));
+        }
         warn!(node = %node.display(), %error, "a pad couldn't be grabbed; games will see it beside the virtual pad");
     }
     Ok((pad, None))
@@ -5012,5 +5034,97 @@ mod tests {
             .await;
         finish(&mut rig.reactor).await;
         assert_eq!(listed(&steam), "", "taken out with the start it was for");
+    }
+
+    /// A hide the service refuses once it has re-bound the pad's driver
+    /// leaves the descriptor the hide was asked with dead. The pad isn't
+    /// taken on it, and the service isn't asked to hide the pad again for
+    /// that setup: taken once it is back, it is grabbed where it is now.
+    /// Asked each time, the service would re-bind and refuse without end,
+    /// the pad leaving and returning for every program. Another start of
+    /// the setup asks afresh. Needs a pad to open.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pad_whose_node_went_as_its_hide_was_refused_is_grabbed_from_then_on() {
+        const TEST: &str = "a_pad_whose_node_went_as_its_hide_was_refused_is_grabbed_from_then_on";
+        const NAME: &str = "Daemon Refused Pad";
+        let wanted = |fake: &ctrlassist_test::FakePad| {
+            let found = ctrlassist_device::connected()
+                .unwrap()
+                .into_iter()
+                .find(|found| found.node == fake.event_node())
+                .unwrap();
+            Wanted {
+                id: found.identifiers.id().to_string(),
+                node: found.node,
+            }
+        };
+        let Some((fake, held)) = a_pad(TEST, NAME) else {
+            return;
+        };
+        drop(held);
+        let dir = tempfile::Builder::new()
+            .prefix("ca")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let path = dir.path().join("hider.sock");
+        let script = Script {
+            hold_hides: true,
+            fail_hides: 1,
+            ..Script::default()
+        };
+        let hider = FakeHider::scripted(&path, script).unwrap();
+        let hiding = Arc::new(Hiding::new(&path));
+        let taken = |wanted: Wanted, errand: &Arc<Errand>| {
+            let (hiding, errand) = (Arc::clone(&hiding), Arc::clone(errand));
+            tokio::task::spawn_blocking(move || {
+                hiding.look();
+                take(
+                    &wanted,
+                    &Database::parse(""),
+                    (&hiding, &errand),
+                    Hide::Full,
+                )
+            })
+        };
+        let hides = || {
+            let hide = ctrlassist_test::Asked::Hide(String::new());
+            hider.asked().iter().filter(|asked| **asked == hide).count()
+        };
+
+        // The service has the hide, and re-binds: the node goes from
+        // under the descriptor the daemon opened, and then it refuses.
+        let errand = Arc::new(Errand::default());
+        let first = wanted(&fake);
+        let id = first.id.clone();
+        let taking = taken(first, &errand);
+        hider.wait_held();
+        drop(fake);
+        hider.let_go();
+        let untaken = taking.await.unwrap().map(|_| ()).unwrap_err();
+        assert!(untaken.contains("went as the pad was taken"), "{untaken}");
+
+        // Back on a node of its own, the pad is grabbed where it is, and
+        // the service hears nothing of it.
+        let (fake, held) = a_pad(TEST, NAME).unwrap();
+        drop(held);
+        let back = wanted(&fake);
+        assert_eq!(back.id, id, "the pad that went");
+        let (pad, token) = taken(back, &errand).await.unwrap().unwrap();
+        assert_eq!(token, None);
+        assert_eq!(hides(), 1, "asked once for this setup");
+        let mut bystander = open(fake.event_node())
+            .and_then(|fd| read(fd, fake.event_node(), &Database::parse("")))
+            .unwrap();
+        assert!(bystander.grab().is_err(), "the setup's pad holds the grab");
+        drop(pad);
+
+        // The setup started again is another errand, which asks afresh,
+        // of a service that hides the pad this time.
+        let (_pad, token) = taken(wanted(&fake), &Arc::new(Errand::default()))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(token.is_some(), "hidden");
+        assert_eq!(hides(), 2);
     }
 }

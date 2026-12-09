@@ -308,6 +308,21 @@ impl Updating {
             }
         }
     }
+
+    /// The setup `setup` was stopped as the update restarted it: a
+    /// client's update is refused, and a reload's has nothing gone wrong
+    /// to warn of, the stop being what the user asked.
+    async fn stopped(self, setup: &str) {
+        match self {
+            Self::Client(responder) => responder.err(&stopped_as_it_started()).await,
+            Self::Reload => {
+                info!(
+                    setup,
+                    "a setup was stopped as it restarted for its reloaded profile"
+                );
+            }
+        }
+    }
 }
 
 /// Who waits for a setup the input thread was asked to stop.
@@ -319,9 +334,9 @@ pub(crate) enum Waiting {
     Update(Updating),
 }
 
-/// What an update is refused with when its setup is stopped as it
-/// restarts: what the start it comes to is refused with when stopped.
-fn stopped_as_it_restarted() -> WireError {
+/// What a start is refused with when its setup is stopped as it starts,
+/// and an update when its setup is stopped as it restarts.
+fn stopped_as_it_started() -> WireError {
     WireError::refusal(ErrorCode::SetupFailed, STOPPED)
 }
 
@@ -500,11 +515,20 @@ pub(crate) struct Made {
     presents: Vec<(u16, u16)>,
 }
 
+/// Why a start made nothing.
+#[derive(Debug)]
+enum Why {
+    /// It was stopped first.
+    Stopped,
+    /// It failed, for the reason given.
+    Failed(String),
+}
+
 /// Why a start's blocking work made nothing, and what of it is left to
 /// undo: the pads it had the hiding service hide, which are shown again.
 #[derive(Debug)]
 pub(crate) struct Unmade {
-    reason: String,
+    why: Why,
     /// The hiding service's name for each pad it hid, by source number.
     tokens: Vec<Option<Token>>,
     /// What says when each pad it opened, dropped since, has been left at
@@ -513,9 +537,20 @@ pub(crate) struct Unmade {
 }
 
 impl Unmade {
+    /// A start that failed with nothing left to undo.
     fn new(reason: impl Into<String>) -> Self {
         Self {
-            reason: reason.into(),
+            why: Why::Failed(reason.into()),
+            tokens: Vec::new(),
+            rested: Vec::new(),
+        }
+    }
+
+    /// A start stopped with nothing left to undo.
+    #[cfg(test)]
+    fn stopped() -> Self {
+        Self {
+            why: Why::Stopped,
             tokens: Vec::new(),
             rested: Vec::new(),
         }
@@ -551,6 +586,14 @@ impl Asker {
             Self::Daemon => {
                 warn!(code = %refusal.code, reason = refusal.message, "a profile that starts by itself couldn't");
             }
+        }
+    }
+
+    /// The setup `setup` was stopped as it started.
+    async fn stopped(self, setup: &str) {
+        match self {
+            Self::Update(updating) => updating.stopped(setup).await,
+            asker @ (Self::Client(_) | Self::Daemon) => asker.err(&stopped_as_it_started()).await,
         }
     }
 }
@@ -1023,11 +1066,11 @@ fn make(
     // What a start that ends here leaves: its pads are let go here, and
     // shown again by the reactor, each once its writer has left it at
     // rest.
-    let undone = |reason: String, taken: &[(bool, Option<Token>)], pads: Vec<Option<Pad>>| {
+    let undone = |why: Why, taken: &[(bool, Option<Token>)], pads: Vec<Option<Pad>>| {
         let rested = rested_of(pads.iter().flatten());
         drop(pads);
         Unmade {
-            reason,
+            why,
             tokens: taken.iter().map(|(_, token)| *token).collect(),
             rested,
         }
@@ -1036,7 +1079,7 @@ fn make(
         // A setup stopped as it starts goes no further: what it has
         // taken is let go here.
         if asking.1.has_ended() {
-            return Err(undone(STOPPED.to_string(), &taken, pads));
+            return Err(undone(Why::Stopped, &taken, pads));
         }
         // A pad that went between being chosen and being taken is one
         // the setup starts without.
@@ -1058,7 +1101,7 @@ fn make(
         // Nor does one stopped as it makes its virtual pads, each of which
         // can wait on the kernel: what it made is dropped here.
         if asking.1.has_ended() {
-            return Err(undone(STOPPED.to_string(), &taken, pads));
+            return Err(undone(Why::Stopped, &taken, pads));
         }
         let made = caught(
             "making a virtual pad",
@@ -1074,12 +1117,12 @@ fn make(
                     sink.name,
                     sink.identity.as_str()
                 );
-                return Err(undone(reason, &taken, pads));
+                return Err(undone(Why::Failed(reason), &taken, pads));
             }
         }
     }
     if asking.1.has_ended() {
-        return Err(undone(STOPPED.to_string(), &taken, pads));
+        return Err(undone(Why::Stopped, &taken, pads));
     }
     let presents: Vec<(u16, u16)> = sinks.iter().map(|sink| sink.identity().model()).collect();
     let listed: Vec<Option<String>> = pads
@@ -1509,7 +1552,7 @@ impl Reactor {
             let tokens = pads.iter().map(|(_, token)| *token).collect();
             if stopped {
                 let unmade = Unmade {
-                    reason: STOPPED.to_string(),
+                    why: Why::Stopped,
                     tokens,
                     rested: rested_of(setup.pads().iter().flatten().map(|pad| &**pad)),
                 };
@@ -1527,7 +1570,7 @@ impl Reactor {
                         _ => (None, Vec::new()),
                     };
                     let unmade = Unmade {
-                        reason,
+                        why: Why::Failed(reason),
                         tokens,
                         rested,
                     };
@@ -1575,7 +1618,7 @@ impl Reactor {
             }
             Err((
                 Unmade {
-                    reason,
+                    why,
                     tokens,
                     rested,
                 },
@@ -1620,13 +1663,17 @@ impl Reactor {
                         shows,
                     }
                 });
-                if reason == STOPPED {
-                    info!(setup = name, "a setup was stopped as it started");
-                } else {
-                    warn!(setup = name, reason, "a setup couldn't start");
+                match why {
+                    Why::Stopped => {
+                        info!(setup = name, "a setup was stopped as it started");
+                        asker.stopped(&name).await;
+                    }
+                    Why::Failed(reason) => {
+                        warn!(setup = name, reason, "a setup couldn't start");
+                        let refusal = WireError::refusal(ErrorCode::SetupFailed, reason);
+                        asker.err(&refusal).await;
+                    }
                 }
-                let refusal = WireError::refusal(ErrorCode::SetupFailed, reason);
-                asker.err(&refusal).await;
             }
         }
     }
@@ -1684,7 +1731,7 @@ impl Reactor {
                 Some(owed @ Owed::Wait(Waiting::Update(_))) => {
                     let restart = std::mem::replace(owed, Owed::Wait(Waiting::Stop(responder)));
                     if let Owed::Wait(Waiting::Update(updating)) = restart {
-                        updating.err(&stopped_as_it_restarted()).await;
+                        updating.stopped(&name).await;
                     }
                 }
                 _ => responder.err(&unknown(&name)).await,
@@ -1697,7 +1744,7 @@ impl Reactor {
             _ if matches!(entry.stopping, Some(Waiting::Update(_))) => {
                 let restart = entry.stopping.replace(Waiting::Stop(responder));
                 if let Some(Waiting::Update(updating)) = restart {
-                    updating.err(&stopped_as_it_restarted()).await;
+                    updating.stopped(&name).await;
                 }
             }
             // The input thread handed it back when it failed; the stop is
@@ -3403,7 +3450,7 @@ mod tests {
             drop(hiding.hide(&errand, PRIMARY, pad.as_fd()));
             Done::Started {
                 name: "couch".to_string(),
-                outcome: Err(Unmade::new(STOPPED)),
+                outcome: Err(Unmade::stopped()),
                 asker,
             }
         });
@@ -4480,7 +4527,9 @@ mod tests {
             .done(Done::Started {
                 name: "couch".to_string(),
                 outcome: Err(Unmade {
-                    reason: "making the virtual pad `virtual` (dualsense): no uhid".to_string(),
+                    why: Why::Failed(
+                        "making the virtual pad `virtual` (dualsense): no uhid".to_string(),
+                    ),
                     tokens: vec![None, Some(token)],
                     rested: Vec::new(),
                 }),
@@ -5074,7 +5123,7 @@ mod tests {
             assert_eq!(hidden.map(|_| ()), Err(Unhidden::Ended), "given up");
             Done::Started {
                 name: "couch".to_string(),
-                outcome: Err(Unmade::new(STOPPED)),
+                outcome: Err(Unmade::stopped()),
                 asker,
             }
         });

@@ -904,6 +904,7 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::collections::BTreeSet;
 
     use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
@@ -968,11 +969,19 @@ mod tests {
         }
         let other = entry(2, 8, false);
         shared.state().entries.push(other);
+        // Asserted after the serving: a panic in it is contained, a failed
+        // assertion's among them.
+        let passed = Cell::new(None);
         connection(&shared, service.as_fd(), 7, refusing, || {
-            passes(&client).expect("an admitted connection passes descriptors as it is served");
+            passed.set(Some(passes(&client)));
             let _held = shared.state();
             panic!("a request went wrong");
         });
+        assert_eq!(
+            passed.take(),
+            Some(Ok(())),
+            "an admitted connection passes descriptors as it is served"
+        );
         assert_eq!(
             shared.state().owned_by(8),
             [2],

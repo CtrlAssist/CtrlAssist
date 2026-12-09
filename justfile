@@ -510,6 +510,18 @@ package-build:
 metainfo:
     appstreamcli validate --no-net packaging/freedesktop/io.github.ctrlassist.CtrlAssist.metainfo.xml
 
+# The Flatpak installs the entry with its `Icon=` line naming the app ID,
+# by the manifest's sed, so the entry is checked in that form too.
+#
+# Validate the settings window's desktop entry
+[group('package')]
+desktop-entry:
+    desktop-file-validate packaging/freedesktop/io.github.ctrlassist.CtrlAssist.desktop
+    mkdir -p target/desktop-entry
+    sed 's|^Icon=.*|Icon=io.github.ctrlassist.CtrlAssist|' packaging/freedesktop/io.github.ctrlassist.CtrlAssist.desktop \
+        > target/desktop-entry/io.github.ctrlassist.CtrlAssist.desktop
+    desktop-file-validate target/desktop-entry/io.github.ctrlassist.CtrlAssist.desktop
+
 # Built for the host on purpose: the packaged binary targets another
 # glibc and may not run here, while what it prints for registration names
 # only the shell and the command.

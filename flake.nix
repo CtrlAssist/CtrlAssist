@@ -152,6 +152,8 @@
             appstream
             # fetches the controller database snapshot (`just update-controller-db`)
             curl
+            # desktop-file-validate checks the desktop entry (`just desktop-entry`)
+            desktop-file-utils
             # The Flatpak (`just flatpak-*`): flatpak-builder builds the
             # manifest, flatpak adds the remote and writes the bundle,
             # and flatpak-builder-tools has flatpak-cargo-generator,

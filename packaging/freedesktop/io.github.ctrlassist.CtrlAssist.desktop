@@ -13,4 +13,4 @@ StartupNotify=true
 StartupWMClass=io.github.ctrlassist.CtrlAssist
 DBusActivatable=true
 SingleMainWindow=true
-Implements=org.freedesktop.Application;
+Implements=org.freedesktop.Application

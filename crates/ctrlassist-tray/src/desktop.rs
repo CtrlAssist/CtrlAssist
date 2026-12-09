@@ -118,7 +118,15 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     }
     // The profile last used before this start, if it was kept.
     tray.target = notify::load_target(&options.config);
-    let handle = match tray.assume_sni_available(true).spawn().await {
+    // Under the connection's own name, which the watcher is told, and no
+    // well-known one: a sandbox may not own a name outside its app's,
+    // and a panel needs none.
+    let handle = match tray
+        .disable_dbus_name(true)
+        .assume_sni_available(true)
+        .spawn()
+        .await
+    {
         Ok(handle) => Handle::Desktop(handle),
         Err(error) => {
             warn!(%error, "the tray icon can't be shown; nothing to do but wait");

@@ -266,10 +266,11 @@ impl Monitor {
     ///
     /// # Errors
     ///
-    /// Fails if udev can't be listened to; with
-    /// [`NotAnnounced::UdevNotRunning`](crate::NotAnnounced) as the error's source
-    /// where its daemon isn't running, udev's library hearing nothing
-    /// there and saying nothing of it.
+    /// Fails if udev can't be listened to; with a
+    /// [`NotAnnounced`](crate::NotAnnounced) that
+    /// [is of udev](crate::NotAnnounced::is_of_udev) as the error's
+    /// source where its daemon isn't running or can't be heard, udev's
+    /// library hearing nothing there and saying nothing of it.
     pub fn new() -> io::Result<Self> {
         crate::announce::udev_running()?;
         let socket = udev::MonitorBuilder::new()?

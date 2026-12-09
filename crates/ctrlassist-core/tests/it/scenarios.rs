@@ -2139,6 +2139,18 @@ fn a_named_switch_no_step_could_follow_is_refused() {
         })),
         bad
     );
+    let gyro = |button| {
+        refused(&|spec| {
+            config(spec, 0, &|config| {
+                config.gyro = Some(Switch {
+                    input: Some(0),
+                    button,
+                });
+            });
+        })
+    };
+    assert_eq!(gyro(MODE), bad);
+    assert_eq!(gyro(SELECT), None, "a gyro button of its own is taken");
     assert_eq!(
         refused(&|spec| config(spec, 0, &|config| config.touchpad = Rule::Owned)),
         bad

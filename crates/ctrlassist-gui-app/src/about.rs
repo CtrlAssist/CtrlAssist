@@ -216,10 +216,16 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
     let tray = Cells {
         version: parts.tray_version.clone(),
         health: parts.tray,
-        chip: match (online(parts.daemon), online(parts.tray)) {
-            (false, _) => "unknown".to_string(),
-            (true, false) => "offline".to_string(),
-            (true, true) => format!("v{}", parts.tray_version),
+        chip: match (
+            online(parts.daemon),
+            online(parts.tray),
+            parts.tray_version.as_str(),
+        ) {
+            (false, ..) => "unknown".to_string(),
+            (true, false, _) => "offline".to_string(),
+            // There, its release not read yet, as for the daemon itself.
+            (true, true, "") => "—".to_string(),
+            (true, true, version) => format!("v{version}"),
         },
         tip: match (online(parts.daemon), online(parts.tray)) {
             (false, _) => "Only the daemon can say, and it isn't running".to_string(),

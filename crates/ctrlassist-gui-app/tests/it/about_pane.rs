@@ -95,6 +95,15 @@ fn a_running_daemon_says_its_release_its_files_and_how_pads_are_hidden() {
     });
     assert_eq!(row(&unread, "daemon").chip, "—");
     assert!(row(&unread, "daemon").online);
+    // The tray's likewise, between its start and its release's check.
+    let unread = rows(&Parts {
+        tray_version: String::new(),
+        ..parts.clone()
+    });
+    let tray = row(&unread, "tray");
+    assert_eq!(tray.chip, "—");
+    assert_eq!(tray.tip, "Release not read yet");
+    assert!(tray.online);
 
     // The daemon just started and still looking for the hiding service:
     // said so plainly, in the neutral health, and not as absent.

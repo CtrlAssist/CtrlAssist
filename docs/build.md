@@ -23,6 +23,8 @@ Every project command is a `just` recipe, and each prek hook runs the recipe of 
 
 Build and clippy use the test profile, so the tests reuse what they compiled.
 
+`just metainfo` validates the metainfo file the packages ship, with `appstreamcli` from the dev shell. It isn't part of `just check` and has no hook yet: CI's `checks` job installs each tool by hand, and it joins both when that job is given this one.
+
 ## CI
 
 `ci.yml` runs on pushes to `main` and on pull requests, and dispatches through the same recipes, so a failure reproduces locally.

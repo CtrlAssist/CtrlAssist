@@ -148,6 +148,8 @@
           pkgs.mkShell {
           packages = with pkgs; [
             actionlint
+            # appstreamcli validates the metainfo (`just metainfo`)
+            appstream
             # fetches the controller database snapshot (`just update-controller-db`)
             curl
             cargo-deny

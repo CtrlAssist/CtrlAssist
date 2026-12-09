@@ -10,7 +10,7 @@ How CtrlAssist is put on a machine. After TisVlay's packaging, which has the lon
 ## What a package installs
 
 - `/usr/bin/ctrlassist`, which is the command, the daemon (`service daemon`) and the tray (`service tray`), and `/usr/bin/ctrlassist-hider`, the hiding service.
-- `/usr/bin/ctrlassist-gui`, the settings window, with its entry in the launcher ([`freedesktop/`](freedesktop/)) and a session bus service file by which the bus starts it: a second launch, and the tray's Settings, raise the window that is open. The Nix package writes the entry with nixpkgs' helper, so the two are kept the same by hand.
+- `/usr/bin/ctrlassist-gui`, the settings window, with its entry in the launcher ([`freedesktop/`](freedesktop/)) and a session bus service file by which the bus starts it: a second launch, and the tray's Settings, raise the window that is open. The Nix package writes the entry with nixpkgs' helper, so the two are kept the same by hand. Beside the entry, `io.github.ctrlassist.CtrlAssist.metainfo.xml`, which is what a software center shows of CtrlAssist; `just metainfo` validates it. It carries no release list yet, and the entry's icon is still a theme's.
 - The hiding service's socket and service as system units; the daemon and the tray as user units, enabled for every user and started at their next login.
 - The hiding service's own user and group, `ctrlassist-hider`, from a `sysusers.d` file ([`sysusers/`](sysusers/)); the NixOS module declares them itself. The service runs as that user with no capabilities.
 - A udev rule that gives uinput and uhid to the user at the seat, and a `modules-load.d` file that loads both, and the kernel's PlayStation driver, which a virtual DualSense is a pad of.

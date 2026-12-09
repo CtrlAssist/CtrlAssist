@@ -502,6 +502,14 @@ package-build:
         --target {{ _package_triple }}.{{ glibc_baseline }}
     ln -sfn {{ _package_triple }}/dist target/nfpm-dist
 
+# `--no-net` leaves the screenshots' URLs unfetched, so the check gives
+# the same answer before a release's tag is pushed as after.
+#
+# Validate the metainfo a software center reads
+[group('package')]
+metainfo:
+    appstreamcli validate --no-net packaging/freedesktop/io.github.ctrlassist.CtrlAssist.metainfo.xml
+
 # Built for the host on purpose: the packaged binary targets another
 # glibc and may not run here, while what it prints for registration names
 # only the shell and the command.
@@ -550,6 +558,7 @@ _package_checks := '''
     ctrlassist-gui --version
     for file in \
         /usr/share/applications/io.github.ctrlassist.CtrlAssist.desktop \
+        /usr/share/metainfo/io.github.ctrlassist.CtrlAssist.metainfo.xml \
         /usr/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service \
         /usr/lib/systemd/system/ctrlassist-hider.socket \
         /usr/lib/systemd/system/ctrlassist-hider.service \

@@ -140,6 +140,9 @@ rustPlatform.buildRustPackage {
     substituteInPlace $out/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service \
       --replace-fail 'Exec=/usr/bin/ctrlassist-gui' "Exec=$out/bin/ctrlassist-gui"
 
+    # What a software center shows of the window.
+    install -Dm0644 packaging/freedesktop/io.github.ctrlassist.CtrlAssist.metainfo.xml -t $out/share/metainfo/
+
     install -Dm0644 packaging/udev/70-ctrlassist.rules -t $out/lib/udev/rules.d/
     # The hiding service's rule runs chgrp, chmod and udevadm, named by
     # their /usr/bin paths for the other packages.

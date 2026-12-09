@@ -3,12 +3,16 @@
 //! asks of the daemon.
 //!
 //! Each change applies at once: a field set is a profile put, and a
-//! setup running that profile is updated. A change that doesn't make a
-//! profile the daemon would keep (a new profile with no pads picked
-//! yet, a preset swapped for one of other pads) can't be put, so the
-//! window holds it, shows the form as changed, and says what is
-//! missing; the next change that completes it is put. What the window
-//! holds is dropped once the kept profile says the same, or on Discard.
+//! setup running that profile is updated. A preset that lacks only its
+//! pads (a new profile after its first change, a preset swapped for one
+//! of other pads) is put too: the daemon keeps it as not set up, and no
+//! setup is asked to take it up. Two things are held and not put: a new
+//! profile's draft, until its first change, and a change that is wrong
+//! some other way than pads still to choose, until the next change that
+//! makes it something the daemon keeps. The window holds every change
+//! and shows it, saying what is missing from one that isn't a profile
+//! yet, until the kept profile says the same, the daemon refuses it, or
+//! Discard.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};

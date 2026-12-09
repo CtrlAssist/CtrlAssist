@@ -563,15 +563,19 @@ fn priority_and_average_carry_the_primarys_motion_whatever_the_assist_does() {
 
 #[test]
 fn an_assist_holding_the_engaging_button_has_the_motion_while_it_is_held() {
-    for mode in [Mode::Priority, Mode::Average] {
+    // A button in a group, and one in none.
+    let cases = [Mode::Priority, Mode::Average]
+        .into_iter()
+        .flat_map(|mode| [(mode, LEFT_BUMPER), (mode, TOUCHPAD)]);
+    for (mode, button) in cases {
         let mut config = MuxConfig::new(mode, &Layout::gamepad());
         config.gyro = Some(Switch {
             input: Some(1),
-            button: LEFT_BUMPER,
+            button,
         });
         let mut graph = mux_graph(config);
         let primary = pad()
-            .with(LEFT_BUMPER, 1.0)
+            .with(button, 1.0)
             .with_motion(turning(30.0, 1))
             .with_touchpad(finger(0.2, 0.3));
         let assist = pad().with_motion(turning(-200.0, 9));
@@ -580,18 +584,18 @@ fn an_assist_holding_the_engaging_button_has_the_motion_while_it_is_held() {
         let sink = *graph.sink(SinkId(0));
         assert_eq!(sink.motion(), primary.motion(), "{mode:?}: not held");
         assert_eq!(
-            sink.get(LEFT_BUMPER),
+            sink.get(button),
             1.0,
-            "{mode:?}: the primary's same button is its own"
+            "{mode:?}, {button:?}: the primary's same button is its own"
         );
 
         // Held: the assist's motion at once, both sensors, and the game
         // never sees the button.
         step(&mut graph, PRIMARY, pad().with_motion(turning(30.0, 2)));
-        step(&mut graph, ASSIST, assist.with(LEFT_BUMPER, 1.0));
+        step(&mut graph, ASSIST, assist.with(button, 1.0));
         let sink = *graph.sink(SinkId(0));
         assert_eq!(sink.motion(), assist.motion(), "{mode:?}: held");
-        assert_eq!(sink.get(LEFT_BUMPER), 0.0, "{mode:?}: taken out");
+        assert_eq!(sink.get(button), 0.0, "{mode:?}, {button:?}: taken out");
         // The touchpad stays where the mode has it.
         step(&mut graph, PRIMARY, primary.with_motion(turning(31.0, 3)));
         assert_eq!(graph.sink(SinkId(0)).touchpad(), finger(0.2, 0.3));

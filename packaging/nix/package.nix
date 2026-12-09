@@ -77,12 +77,12 @@ rustPlatform.buildRustPackage {
 
   # The window's entry in the launcher, as TisVlay's package makes its
   # own: by nixpkgs' helper, which checks it, and kept the same by hand
-  # as packaging/freedesktop/io.github.ctrlassist.Gui.desktop, which the
-  # deb and rpm ship. `exec` is bare: the package's bin is on the PATH a
-  # launcher searches.
+  # as packaging/freedesktop/io.github.ctrlassist.CtrlAssist.desktop,
+  # which the deb and rpm ship. `exec` is bare: the package's bin is on
+  # the PATH a launcher searches.
   desktopItems = [
     (makeDesktopItem {
-      name = "io.github.ctrlassist.Gui";
+      name = "io.github.ctrlassist.CtrlAssist";
       desktopName = "CtrlAssist";
       genericName = "Controller Assist";
       comment = "Several game controllers as one, or one as several";
@@ -101,7 +101,7 @@ rustPlatform.buildRustPackage {
         "copilot"
       ];
       startupNotify = true;
-      startupWMClass = "io.github.ctrlassist.Gui";
+      startupWMClass = "io.github.ctrlassist.CtrlAssist";
       dbusActivatable = true;
       singleMainWindow = true;
       implements = [ "org.freedesktop.Application" ];
@@ -136,8 +136,8 @@ rustPlatform.buildRustPackage {
 
     # How the session bus starts the window: a second launch, and the
     # tray, raise the one that is open.
-    install -Dm0644 packaging/systemd/io.github.ctrlassist.Gui.service -t $out/share/dbus-1/services/
-    substituteInPlace $out/share/dbus-1/services/io.github.ctrlassist.Gui.service \
+    install -Dm0644 packaging/systemd/io.github.ctrlassist.CtrlAssist.service -t $out/share/dbus-1/services/
+    substituteInPlace $out/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service \
       --replace-fail 'Exec=/usr/bin/ctrlassist-gui' "Exec=$out/bin/ctrlassist-gui"
 
     install -Dm0644 packaging/udev/70-ctrlassist.rules -t $out/lib/udev/rules.d/

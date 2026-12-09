@@ -57,9 +57,9 @@ pub fn load_icons(app: &AppWindow) {
     icons::load(app);
 }
 
-/// The application id: the Wayland app id, and the name of the desktop
-/// entry that launches the window.
-pub const APP_ID: &str = "io.github.ctrlassist.Gui";
+/// The app ID: the Wayland app id, the window's name on the session
+/// bus, and the name of the desktop entry that launches it.
+pub const APP_ID: &str = ctrlassist_protocol::APP_ID;
 
 #[derive(Parser, Debug)]
 #[command(name = "ctrlassist-gui", version, about)]

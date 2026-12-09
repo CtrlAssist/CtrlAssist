@@ -549,8 +549,8 @@ _package_checks := '''
     ctrlassist-hider check /dev/null | grep -q refused
     ctrlassist-gui --version
     for file in \
-        /usr/share/applications/io.github.ctrlassist.Gui.desktop \
-        /usr/share/dbus-1/services/io.github.ctrlassist.Gui.service \
+        /usr/share/applications/io.github.ctrlassist.CtrlAssist.desktop \
+        /usr/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service \
         /usr/lib/systemd/system/ctrlassist-hider.socket \
         /usr/lib/systemd/system/ctrlassist-hider.service \
         /usr/lib/systemd/user/ctrlassist-daemon.service \

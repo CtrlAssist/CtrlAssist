@@ -6,8 +6,8 @@
 
 When a user launches the GUI from any entry point:
 
-1. KIO's `DBusActivationRunner` (`kio/src/gui/dbusactivationrunner.cpp`) opens a D-Bus call to `org.freedesktop.Application.Activate` on `io.github.ctrlassist.Gui`.
-2. If the GUI isn't running, `dbus-daemon` auto-spawns it via the `.service` file at `share/dbus-1/services/io.github.ctrlassist.Gui.service` and queues the call.
+1. KIO's `DBusActivationRunner` (`kio/src/gui/dbusactivationrunner.cpp`) opens a D-Bus call to `org.freedesktop.Application.Activate` on `io.github.ctrlassist.CtrlAssist`.
+2. If the GUI isn't running, `dbus-daemon` auto-spawns it via the `.service` file at `share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service` and queues the call.
 3. The GUI process registers its `Application` interface, claims the bus name, and responds to the queued call (the order matters; see below).
 4. The `Activate` handler dispatches on window-existence state: cold-spawn (apply the activation token at window creation) or re-activation (pulse the taskbar).
 
@@ -68,7 +68,7 @@ This is compositor configuration, not a Slint or winit setting. The `request_use
 ## `gdbus` smoke-test caveat
 
 ```sh
-gdbus call --session --dest io.github.ctrlassist.Gui --object-path /io/github/ctrlassist/Gui \
+gdbus call --session --dest io.github.ctrlassist.CtrlAssist --object-path /io/github/ctrlassist/CtrlAssist \
     --method org.freedesktop.Application.Activate '{}'
 ```
 

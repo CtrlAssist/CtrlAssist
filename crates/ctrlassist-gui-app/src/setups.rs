@@ -3,6 +3,7 @@
 //! of the daemon.
 
 use ctrlassist::{DaemonClient, Setup};
+use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tracing::warn;
 
@@ -66,7 +67,7 @@ pub fn show(app: &AppWindow, mut rows: Vec<SetupRow>) {
 
 /// The pane's banner for something the daemon refused, or the empty
 /// one that clears it.
-fn banner(outcome: Result<(), (&str, ctrlassist::Error)>) -> ErrorState {
+fn banner(outcome: Result<(), (String, ctrlassist::Error)>) -> ErrorState {
     match outcome {
         Ok(()) => ErrorState::default(),
         Err((what, error)) => {
@@ -105,7 +106,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
             let outcome = client
                 .stop_setup(&name)
                 .await
-                .map_err(|error| ("The setup couldn't be stopped", error));
+                .map_err(|error| (gettext("The setup couldn't be stopped"), error));
             let banner = banner(outcome);
             on_ui(&weak, move |app| app.global::<Errors>().set_setups(banner));
         });
@@ -127,7 +128,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
                     setups.set_pending_update(SharedString::from(name));
                 }),
                 Err(error) => {
-                    let banner = banner(Err(("The setup can't be updated", error)));
+                    let banner = banner(Err((gettext("The setup can't be updated"), error)));
                     on_ui(&weak, move |app| app.global::<Errors>().set_setups(banner));
                 }
             }
@@ -142,7 +143,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
                 .update_setup(&name, true)
                 .await
                 .map(|_| ())
-                .map_err(|error| ("The setup couldn't be updated", error));
+                .map_err(|error| (gettext("The setup couldn't be updated"), error));
             let banner = banner(outcome);
             on_ui(&weak, move |app| app.global::<Errors>().set_setups(banner));
         });
@@ -156,7 +157,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
             let outcome = client
                 .select(&name, &node, Some(&choice))
                 .await
-                .map_err(|error| ("Control couldn't be handed over", error));
+                .map_err(|error| (gettext("Control couldn't be handed over"), error));
             let banner = banner(outcome);
             on_ui(&weak, move |app| app.global::<Errors>().set_setups(banner));
         });

@@ -15,6 +15,449 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Not running"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Release not read yet"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Same release as this window"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid "Runs {0}, this window {1}: compatible, only the patch release differs"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Being looked for"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid ""
+"Runs {0}, this window {1}: the two can't talk. Restart it or upgrade so they "
+"match"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "offline"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid ""
+"{0}. Without real-time scheduling, which the kernel refused it: latency "
+"under load isn't dependable"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "unknown"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Only the daemon can say, and it isn't running"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid ""
+"A setup's pads are only grabbed: a program that reads a pad some other way, "
+"as Steam reads a PlayStation pad, still sees it"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "looking…"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "The daemon has just started and is still looking for the hiding service"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "This window's release"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "not found"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "ctrlassist not found on PATH"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid "From a different install: {0}, this window {1}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Daemon"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Pads, setups and profiles."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Hiding"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Hides a setup's pads from games."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Tray"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Tray icon, menu and notifications."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "GUI"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Graphical interface for CtrlAssist."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "CLI"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Command-line interface for CtrlAssist."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid "Couldn't copy: {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid "Couldn't copy {0}: {1}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Copied to clipboard."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid "Copied {0}."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "diagnostic info"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+#, rust-format
+msgid "In {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Virtual"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Remembered"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Free"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Visible"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Hidden"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Grabbed"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Yes"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "No"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "The pad couldn't be buzzed"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "The pad couldn't be forgotten"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "{0} (not connected)"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "Any pad of model {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "{0} (not known)"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Not known"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Disconnected"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Connected"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid ""
+"Held: a pad it needs is missing. Its virtual pad stays, and the rest plays "
+"on."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "Failed: {0}. Stop it to clear it."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "it stopped working"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "{0} pad at {1}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "{0} pad"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "Games see the {0}."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid " and the "
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Starting."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Its pads are connected and free."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "It isn't a profile yet."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Choose its pads to start it."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "The daemon can't run it as it is written."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "A pad it names is missing, or in a profile that is running."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Custom"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Up to 32 lowercase letters, digits and hyphens"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "A profile has that name already"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "The profile couldn't be started"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "'{0}' couldn't be deleted"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "The profile couldn't be renamed"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "The profile couldn't be duplicated"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "The change to '{0}' couldn't be kept"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid ""
+"The change to '{0}' was kept, but the running profile couldn't take it up"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/settings.rs
+#, rust-format
+msgid ""
+"The tray couldn't write its settings file, so the switch is as it was: {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/settings.rs
+#, rust-format
+msgid "The tray didn't take that: {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/settings.rs
+msgid "The tray was asked to show one"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/settings.rs
+#, rust-format
+msgid "The tray didn't show one: {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/setups.rs
+msgid "The setup couldn't be stopped"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/setups.rs
+msgid "The setup can't be updated"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/setups.rs
+msgid "The setup couldn't be updated"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/setups.rs
+msgid "Control couldn't be handed over"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+msgid "The daemon is on another release"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+#, rust-format
+msgid ""
+"This window is {0} and the daemon is {1}, so nothing here can reach it. "
+"Restart the daemon, or this window, after an upgrade."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+msgid "Nothing changed on disk"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+#, rust-format
+msgid "{0} read again"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+#, rust-format
+msgid "{0} gone"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+#, rust-format
+msgid "{0} running updated"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+#, rust-format
+msgid "Profiles: {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+msgid "Some profiles can't be run as they are"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+#, rust-format
+msgid "{0}; the tray's settings read again"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+msgid "The tray couldn't reread its settings"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+msgid "The daemon couldn't reload"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Starting"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Running"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Held"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Failed"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Not set up"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Wrong"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Ready"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Waiting"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Unfinished"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Saving…"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Applying…"
+msgstr ""
+
 #: crates/ctrlassist-gui/ui/components/about_pane.slint
 msgctxt "ComponentRow"
 msgid "Config"

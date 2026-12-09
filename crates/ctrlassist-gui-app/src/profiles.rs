@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
 use ctrlassist::{DaemonClient, Pad, Profile, Setup, SetupSource};
+use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -77,7 +78,7 @@ fn pad_label(pad: &Pad) -> String {
         label.push_str(&format!(" · {tag}"));
     }
     if !pad.connected {
-        label.push_str(" (not connected)");
+        label = gettext("{0} (not connected)").replace("{0}", &label);
     }
     label
 }
@@ -146,10 +147,9 @@ fn field_row(
                 // dropdown, so that another can be picked in its place.
                 None if !value.is_empty() => {
                     let label = match PadRef::parse(value) {
-                        Some(PadRef::Model(vendor, product)) => {
-                            format!("Any pad of model {vendor:04x}:{product:04x}")
-                        }
-                        _ => format!("{} (not known)", crate::pads::tag_of(value)),
+                        Some(PadRef::Model(vendor, product)) => gettext("Any pad of model {0}")
+                            .replace("{0}", &format!("{vendor:04x}:{product:04x}")),
+                        _ => gettext("{0} (not known)").replace("{0}", &crate::pads::tag_of(value)),
                     };
                     row.value_label = SharedString::from(label);
                 }
@@ -186,11 +186,11 @@ fn field_row(
 /// know.
 fn connection(pad: Option<&Pad>, profile: &str) -> (String, &'static str) {
     match pad {
-        None => ("Not known".to_string(), "neutral"),
-        Some(pad) if !pad.connected => ("Disconnected".to_string(), "neutral"),
+        None => (gettext("Not known"), "neutral"),
+        Some(pad) if !pad.connected => (gettext("Disconnected"), "neutral"),
         Some(pad) => match pad.setup.as_deref() {
-            Some(other) if other != profile => (format!("In {other}"), "warn"),
-            _ => ("Connected".to_string(), "success"),
+            Some(other) if other != profile => (gettext("In {0}").replace("{0}", other), "warn"),
+            _ => (gettext("Connected"), "success"),
         },
     }
 }
@@ -209,13 +209,15 @@ fn in_card(fields: &[ProfileFieldRow], belongs: impl Fn(&str) -> bool) -> ModelR
 /// A line of how a running profile is, beside its Stop.
 fn setup_note(setup: &Setup) -> String {
     match setup.phase {
-        ctrlassist::Phase::Held => {
-            "Held: a pad it needs is missing. Its virtual pad stays, and the rest plays on."
-                .to_string()
-        }
-        ctrlassist::Phase::Failed => format!(
-            "Failed: {}. Stop it to clear it.",
-            setup.reason.as_deref().unwrap_or("it stopped working")
+        ctrlassist::Phase::Held => gettext(
+            "Held: a pad it needs is missing. Its virtual pad stays, and the rest plays on.",
+        ),
+        ctrlassist::Phase::Failed => gettext("Failed: {0}. Stop it to clear it.").replace(
+            "{0}",
+            &setup
+                .reason
+                .clone()
+                .unwrap_or_else(|| gettext("it stopped working")),
         ),
         ctrlassist::Phase::Running => {
             let sinks: Vec<String> = setup
@@ -224,15 +226,19 @@ fn setup_note(setup: &Setup) -> String {
                 .map(|sink| match &sink.node {
                     Some(node) => {
                         let node = node.rsplit('/').next().unwrap_or(node);
-                        format!("{} pad at {node}", crate::status::identity(&sink.identity))
+                        gettext("{0} pad at {1}")
+                            .replace("{0}", crate::status::identity(&sink.identity))
+                            .replace("{1}", node)
                     }
-                    None => format!("{} pad", crate::status::identity(&sink.identity)),
+                    None => {
+                        gettext("{0} pad").replace("{0}", crate::status::identity(&sink.identity))
+                    }
                 })
                 .collect();
             // "the", which suits every identity's name: "a Xbox pad" doesn't.
-            format!("Games see the {}.", sinks.join(" and the "))
+            gettext("Games see the {0}.").replace("{0}", &sinks.join(&gettext(" and the ")))
         }
-        _ => "Starting.".to_string(),
+        _ => gettext("Starting."),
     }
 }
 
@@ -306,7 +312,11 @@ fn output_row(
         } else {
             String::new()
         }),
-        word: SharedString::from(if made { "Connected" } else { "Disconnected" }),
+        word: SharedString::from(if made {
+            gettext("Connected")
+        } else {
+            gettext("Disconnected")
+        }),
         tone: SharedString::from(if made { "success" } else { "neutral" }),
         name: SharedString::from(crate::status::capitalized(sink)),
         // A row's own word, so with a capital.
@@ -428,13 +438,11 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
             };
             let note = match (setup, status) {
                 (Some(setup), _) => setup_note(setup),
-                (None, Status::Ready) => "Its pads are connected and free.".to_string(),
-                (None, Status::Unfinished) => "It isn't a profile yet.".to_string(),
-                (None, Status::NotSetUp) => "Choose its pads to start it.".to_string(),
-                (None, Status::Wrong) => "The daemon can't run it as it is written.".to_string(),
-                (None, _) => {
-                    "A pad it names is missing, or in a profile that is running.".to_string()
-                }
+                (None, Status::Ready) => gettext("Its pads are connected and free."),
+                (None, Status::Unfinished) => gettext("It isn't a profile yet."),
+                (None, Status::NotSetUp) => gettext("Choose its pads to start it."),
+                (None, Status::Wrong) => gettext("The daemon can't run it as it is written."),
+                (None, _) => gettext("A pad it names is missing, or in a profile that is running."),
             };
             // The pads it names and its virtual pads, each with where
             // it is while it runs; with no profile left, its setup's.
@@ -481,7 +489,7 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
             // The mode as the served field labels it.
             let mode_label = match &values {
                 None if gone => String::new(),
-                None => "Custom".to_string(),
+                None => gettext("Custom"),
                 Some(_) => known
                     .fields
                     .iter()
@@ -660,12 +668,12 @@ pub fn name_problem(name: &str) -> String {
         return String::new();
     }
     if !ctrlassist_protocol::profile::is_name(name) {
-        return "Up to 32 lowercase letters, digits and hyphens".to_string();
+        return gettext("Up to 32 lowercase letters, digits and hyphens");
     }
     let taken = KNOWN.with_borrow(|known| known.profiles.iter().any(|kept| kept.name == name))
         || HELD.with_borrow(|held| held.contains_key(name));
     if taken {
-        return "A profile has that name already".to_string();
+        return gettext("A profile has that name already");
     }
     String::new()
 }
@@ -1057,14 +1065,14 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
         }
         Op::Start(name) => (
             format!("start:{name}"),
-            "The profile couldn't be started".to_string(),
+            gettext("The profile couldn't be started"),
             outcome,
         ),
         Op::Delete(name) => {
             GOING.with_borrow_mut(|going| going.remove(name));
             (
                 format!("delete:{name}"),
-                format!("'{name}' couldn't be deleted"),
+                gettext("'{0}' couldn't be deleted").replace("{0}", name),
                 outcome,
             )
         }
@@ -1085,10 +1093,13 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
                     pending(from, false);
                 }
             }
-            let what = if *rename { "renamed" } else { "duplicated" };
             (
                 format!("copy:{to}"),
-                format!("The profile couldn't be {what}"),
+                if *rename {
+                    gettext("The profile couldn't be renamed")
+                } else {
+                    gettext("The profile couldn't be duplicated")
+                },
                 outcome,
             )
         }
@@ -1134,7 +1145,7 @@ fn done(app: &AppWindow, name: &str, number: u64, outcome: Result<(), Failed>) {
             render(app);
             refused(
                 &kind,
-                &format!("The change to '{name}' couldn't be kept"),
+                &gettext("The change to '{0}' couldn't be kept").replace("{0}", name),
                 &error,
             )
         }
@@ -1142,9 +1153,10 @@ fn done(app: &AppWindow, name: &str, number: u64, outcome: Result<(), Failed>) {
             tone: SharedString::from("warn"),
             ..refused(
                 &kind,
-                &format!(
-                    "The change to '{name}' was kept, but the running profile couldn't take it up"
-                ),
+                &gettext(
+                    "The change to '{0}' was kept, but the running profile couldn't take it up",
+                )
+                .replace("{0}", name),
                 &error,
             )
         },

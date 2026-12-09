@@ -690,10 +690,11 @@ fn values_of(name: &str) -> Option<Values> {
         })
 }
 
-/// The pane's banner for something the daemon refused, of the `kind`
-/// that raised it: a later outcome of that kind clears it, and no other.
+/// The pane's banner for something the daemon refused, or the window
+/// before asking it, of the `kind` that raised it: a later outcome of
+/// that kind clears it, and no other.
 fn refused(kind: &str, what: &str, error: &dyn std::fmt::Display) -> ErrorState {
-    warn!(%error, "{what}");
+    warn!(%error, what, "a request about a profile failed");
     ErrorState {
         kind: SharedString::from(kind),
         tone: SharedString::from("error"),

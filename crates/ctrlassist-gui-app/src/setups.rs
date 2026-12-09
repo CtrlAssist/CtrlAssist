@@ -70,7 +70,7 @@ fn banner(outcome: Result<(), (&str, ctrlassist::Error)>) -> ErrorState {
     match outcome {
         Ok(()) => ErrorState::default(),
         Err((what, error)) => {
-            warn!(%error, "{what}");
+            warn!(%error, what, "a request about a setup failed");
             ErrorState {
                 kind: SharedString::from("setups"),
                 tone: SharedString::from("error"),

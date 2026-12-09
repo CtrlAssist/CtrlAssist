@@ -363,7 +363,7 @@ async fn probe_cli_version() -> Option<String> {
 
 fn open(what: &str, url: &str) {
     if let Err(error) = webbrowser::open(url) {
-        warn!(%error, url, "couldn't open {what}");
+        warn!(%error, url, what, "couldn't open a link");
     }
 }
 

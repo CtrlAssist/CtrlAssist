@@ -1367,6 +1367,36 @@ fn down_from_discard_is_the_update_under_it() {
     );
 }
 
+/// Walking one profile's detail by keys scrolls that detail alone.
+/// Every profile has a detail at the same place, one of them shown:
+/// another's is at its top when it is next shown.
+#[test]
+fn walking_a_detail_by_keys_scrolls_no_other_profile_s() {
+    let app = app();
+    // Short enough that a detail scrolls.
+    app.window()
+        .set_size(slint::LogicalSize::new(1000.0, 480.0));
+    let pane = app.global::<Profiles>();
+    // Where the first card's "i" of the profile shown is, if it is in
+    // view at all.
+    let top_of = |name: &str| {
+        pane.invoke_select(name.into());
+        settle();
+        find_by_accessible_id(&app, "profiles-help-status")
+            .map(|help| help.absolute_position().y)
+    };
+    let default_at = top_of("default");
+    let couch_at = top_of("couch");
+    assert!(default_at.is_some() && couch_at.is_some());
+    focus_by_keys(&app, "profiles-help-preset");
+    assert_ne!(
+        top_of("couch"),
+        couch_at,
+        "the walk scrolled the detail it was in"
+    );
+    assert_eq!(top_of("default"), default_at);
+}
+
 /// A profile deleted while it runs leaves its setup running: the setup
 /// keeps a row, with its pads and virtual pads as it has them, and its
 /// Stop.

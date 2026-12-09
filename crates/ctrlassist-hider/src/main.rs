@@ -111,6 +111,17 @@ impl State {
             .collect()
     }
 
+    /// The device of every pad the service has but `token`'s, where it is
+    /// still there: a pad that is away holds nothing at the place it had,
+    /// which can be the port another is plugged into now.
+    fn taken_from(&self, token: u32) -> Vec<PathBuf> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.token != token && entry.pad.parent.is_there())
+            .map(|entry| entry.pad.parent.path.clone())
+            .collect()
+    }
+
     /// The token of every pad connection `owner` has, being shown or not.
     /// Only the connection's own thread, and the threads it waits for,
     /// show its pads, so once it is done with them one still being shown
@@ -427,14 +438,10 @@ fn reopen(shared: &Shared, owner: u64, user: Option<u32>, token: u32) -> Result<
     let seats = seats_in_front(user);
     let (parent, ordinal) = {
         let mut state = shared.state();
-        // Every other hidden pad's device: this one's may be at the same
-        // place, enumerated afresh.
-        let taken: Vec<PathBuf> = state
-            .entries
-            .iter()
-            .filter(|entry| entry.token != token)
-            .map(|entry| entry.pad.parent.path.clone())
-            .collect();
+        // Every other hidden pad's device that is still there. This one's
+        // own isn't among them: it may be at the same place, enumerated
+        // afresh.
+        let taken = state.taken_from(token);
         let entry = state
             .entries
             .iter_mut()
@@ -968,6 +975,29 @@ mod tests {
             [2],
             "another connection's pad stays"
         );
+    }
+
+    /// Looking for a pad that came back, only another pad still there
+    /// holds its device against it: one that is away, unplugged or with
+    /// another enumeration in its port now, holds nothing.
+    #[test]
+    fn a_pad_away_leaves_its_place_to_one_that_came_back() {
+        // Devices every machine has, standing in for pads'.
+        let there =
+            Device::at(Path::new("/sys/devices/virtual/mem/null")).expect("/dev/null has a device");
+        let mut state = State::default();
+        let mut here = entry(1, 7, false);
+        here.pad.parent = there.clone();
+        state.entries.push(here);
+        let mut replaced = entry(2, 7, false);
+        replaced.pad.parent = Device {
+            path: PathBuf::from("/sys/devices/virtual/mem/zero"),
+            enumeration: Some(1),
+        };
+        state.entries.push(replaced);
+        state.entries.push(entry(3, 8, false));
+        assert_eq!(state.taken_from(3), [there.path]);
+        assert_eq!(state.taken_from(1), Vec::<PathBuf>::new());
     }
 
     /// Once a connection's thread is done serving it, a pad of it still

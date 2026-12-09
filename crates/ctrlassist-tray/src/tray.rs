@@ -89,7 +89,8 @@ pub struct PadTray {
     /// The icon with each state drawn into it, where they were made.
     icons: Icons,
     /// Whether a view has been taken yet: until one has, nothing is
-    /// known of the daemon, and nothing is said of it.
+    /// known of the daemon, and nothing is said of it but that it is
+    /// being read.
     heard: bool,
 
     /// The profile last started, stopped or scrolled to: what a middle
@@ -377,9 +378,17 @@ impl PadTray {
         self.icons = Icons::make(dir);
     }
 
-    /// The menu as it stands, as plain data.
+    /// The menu as it stands, as plain data. Before the first view is
+    /// taken it is the menu of a daemon still being read.
     #[must_use]
     pub fn entries(&self) -> Vec<Entry> {
+        if !self.heard {
+            let reading = View {
+                alive: true,
+                ..View::default()
+            };
+            return menu::menu(&reading);
+        }
         menu::menu(&self.view)
     }
 
@@ -548,7 +557,9 @@ impl Tray for PadTray {
     }
 
     fn title(&self) -> String {
-        if !self.view.alive {
+        if !self.heard {
+            "CtrlAssist".into()
+        } else if !self.view.alive {
             "CtrlAssist [daemon not running]".into()
         } else if self.view.mismatch.is_some() {
             "CtrlAssist [version mismatch]".into()
@@ -593,9 +604,15 @@ impl Tray for PadTray {
     }
 
     fn tool_tip(&self) -> ToolTip {
+        // Nothing is said of a daemon nothing is known of yet.
+        let description = if self.heard {
+            tip::description(&self.view, self.aimed())
+        } else {
+            String::new()
+        };
         ToolTip {
             title: "CtrlAssist".into(),
-            description: tip::description(&self.view, self.aimed()),
+            description,
             icon_name: themed(menu::icon::PAD, Variant::Color),
             ..Default::default()
         }
@@ -826,16 +843,29 @@ mod tests {
         assert_eq!(gone.badge(), Some(Badge::Unavailable));
         assert!(matches!(gone.status(), ksni::Status::Active));
         // Before the first view is taken nothing is known of the daemon,
-        // and nothing is said of it: no mark comes and goes as the tray
-        // starts.
+        // and nothing is said of it but that it is being read: no mark
+        // comes and goes as the tray starts, and no word that it isn't
+        // running.
         let (actions, _clicked) = mpsc::unbounded_channel();
         let mut fresh = PadTray::new(actions);
         assert_eq!(fresh.badge(), None);
         assert!(matches!(fresh.status(), ksni::Status::Passive));
         assert!(!fresh.icon_name().starts_with("ctrlassist-"));
+        assert_eq!(fresh.title(), "CtrlAssist");
+        assert_eq!(fresh.tool_tip().description, "");
+        assert!(
+            menu::outline(&fresh.entries()).starts_with("- Reading from the daemon…\n"),
+            "{:?}",
+            fresh.entries()
+        );
         fresh.see(View::default());
         assert_eq!(fresh.badge(), Some(Badge::Unavailable));
         assert!(matches!(fresh.status(), ksni::Status::Active));
+        assert_eq!(fresh.title(), "CtrlAssist [daemon not running]");
+        assert_eq!(fresh.tool_tip().description, "The daemon isn't running");
+        assert!(
+            menu::outline(&fresh.entries()).starts_with("- The CtrlAssist daemon isn't running\n")
+        );
         assert_eq!(other.id(), "ctrlassist");
     }
 
@@ -1136,7 +1166,7 @@ mod toolkit_tests {
     fn the_tray_s_items_do_what_the_menu_s_entries_say() {
         let (actions, mut clicked) = mpsc::unbounded_channel();
         let mut tray = PadTray::new(actions);
-        tray.view = view(Some(Phase::Running), Hiding::Service);
+        tray.see(view(Some(Phase::Running), Hiding::Service));
         let items = tray.menu();
         click_all(&items, &mut tray);
         let mut asked = Vec::new();

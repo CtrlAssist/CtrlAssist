@@ -702,10 +702,12 @@ component ProfileDetail inherits Rectangle {
 
     property <int> header-row;
     property <int> action-row;
+    property <int> discard-row;
     property <int> update-row;
     init => {
         root.header-row = Nav.next-row-id();
         root.action-row = Nav.next-row-id();
+        root.discard-row = Nav.next-row-id();
         root.update-row = Nav.next-row-id();
     }
 
@@ -830,7 +832,7 @@ component ProfileDetail inherits Rectangle {
                     if root.profile.unfinished: HorizontalLayout {
                         spacing: Design.gap-row;
                         ThemedButton {
-                            nav-row: root.update-row;
+                            nav-row: root.discard-row;
                             text: root.profile.kept ? @tr("Discard change") : @tr("Discard");
                             accessible-id: root.id-prefix + "profiles-discard";
                             clicked => { Profiles.discard(root.profile.name); }

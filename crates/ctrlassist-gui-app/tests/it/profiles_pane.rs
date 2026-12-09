@@ -1343,6 +1343,30 @@ fn menu_on_a_card_s_help_toggles_that_card_s_alone() {
     assert!(!help.get_shown(), "{}", help.get_text());
 }
 
+/// A running profile with a change to take up and another the window
+/// still holds has Discard and, under it, Update…: Down goes from the
+/// one to the other.
+#[test]
+fn down_from_discard_is_the_update_under_it() {
+    use slint::platform::Key;
+    let app = app();
+    let (writer, _asked) = profiles::Writer::detached();
+    profiles::bind_edits(&app, &writer);
+    let pane = app.global::<Profiles>();
+    pane.invoke_select("quick".into());
+    settle();
+    // Its setup is stale already; a preset that needs a pad it hasn't
+    // been given is unfinished as well.
+    pane.invoke_set_field("quick".into(), "mode".into(), "unicast".into());
+    settle();
+    focus_by_keys(&app, "profiles-discard");
+    crate::support::press(&app, Key::DownArrow);
+    assert_eq!(
+        app.global::<ctrlassist_gui::Nav>().get_focus_id(),
+        "profiles-update"
+    );
+}
+
 /// A profile deleted while it runs leaves its setup running: the setup
 /// keeps a row, with its pads and virtual pads as it has them, and its
 /// Stop.

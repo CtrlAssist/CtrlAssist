@@ -1981,7 +1981,10 @@ impl Reactor {
         let start = entry.id;
         entry.slots = slots;
         entry.toml = toml;
-        entry.stale = false;
+        // The text it took is the one kept when the change was asked:
+        // its profile may have been put again since, or deleted.
+        let kept = self.profiles.profile(&name).map(|profile| profile.toml);
+        entry.stale = kept.as_deref() != Some(entry.toml.as_str());
         for (sink, name) in entry.sinks.iter_mut().zip(sinks) {
             sink.name = name;
         }
@@ -3627,6 +3630,56 @@ mod tests {
             })
             .await;
         finish(&mut rig.reactor).await;
+    }
+
+    /// A change is of the profile's text as it was kept when the change
+    /// was asked. A profile put again, or deleted, before the input
+    /// thread has the graph is another than the setup comes to run, and
+    /// the setup says so.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_profile_put_again_while_a_change_is_taken_is_not_the_one_the_setup_runs() {
+        /// The input thread has `couch`'s new graph, and the update is
+        /// answered.
+        async fn graph_taken(rig: &mut Rig, updating: Asked<rpc::Updated>) {
+            rig.reactor
+                .reported(Report::GraphTaken {
+                    setup: SetupId(7),
+                    old: graph_of(PROFILE),
+                })
+                .await;
+            finish(&mut rig.reactor).await;
+            updating.await.unwrap().unwrap();
+        }
+        let stale = |rig: &Rig| rig.reactor.setups.setup("couch").unwrap().stale;
+        let mut rig = rig().await;
+        follow(&mut rig.reactor, 7, Phase::Held);
+        rig.reactor.profiles.put("couch", TOGGLE).unwrap();
+        rig.reactor.profile_changed("couch").await;
+        assert!(stale(&rig));
+
+        // Put again once the change is asked.
+        let updating = ask_update(&mut rig, true).await;
+        let later = format!("{TOGGLE}managed = true\n");
+        rig.reactor.profiles.put("couch", &later).unwrap();
+        rig.reactor.profile_changed("couch").await;
+        graph_taken(&mut rig, updating).await;
+        assert_eq!(rig.reactor.setups.entries["couch"].toml, TOGGLE);
+        assert!(stale(&rig), "the kept profile is another than it took");
+
+        // With nothing put meanwhile, it runs what is kept.
+        let updating = ask_update(&mut rig, true).await;
+        graph_taken(&mut rig, updating).await;
+        assert_eq!(rig.reactor.setups.entries["couch"].toml, later);
+        assert!(!stale(&rig), "it runs the kept profile again");
+
+        // Deleted once the change is asked.
+        rig.reactor.profiles.put("couch", TOGGLE).unwrap();
+        rig.reactor.profile_changed("couch").await;
+        let updating = ask_update(&mut rig, true).await;
+        rig.reactor.profiles.delete("couch").unwrap();
+        rig.reactor.profile_changed("couch").await;
+        graph_taken(&mut rig, updating).await;
+        assert!(stale(&rig), "the profile it took is no longer kept");
     }
 
     #[tokio::test(flavor = "multi_thread")]

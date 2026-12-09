@@ -23,7 +23,7 @@ Every project command is a `just` recipe, and each prek hook runs the recipe of 
 
 Build and clippy use the test profile, so the tests reuse what they compiled.
 
-`just metainfo` validates the metainfo file the packages ship, with `appstreamcli` from the dev shell. It isn't part of `just check` and has no hook yet: CI's `checks` job installs each tool by hand, and it joins both when that job is given this one.
+`just metainfo` validates the metainfo file the packages and the Flatpak ship, with `appstreamcli` from the dev shell. It isn't part of `just check` and has no hook yet: CI's `checks` job installs each tool by hand, and it joins both when that job is given this one.
 
 `just flatpak-sources`, `flatpak-build` and `flatpak-bundle` build the Flatpak from `packaging/flatpak/`, under `target/flatpak/`. Their tools are the dev shell's. What they build with is not: the runtime, the Sdk and its Rust extension come from Flathub into the user's own Flatpak installation, as `just package-test` takes its distributions' images from docker. No CI job runs them yet.
 

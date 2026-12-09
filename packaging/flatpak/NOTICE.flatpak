@@ -1,0 +1,17 @@
+CtrlAssist's Flatpak carries one picture that CtrlAssist's packages don't:
+its icon in the launcher, io.github.ctrlassist.CtrlAssist.svg, which is
+the `applications-games` icon of KDE's Breeze icon theme, release 6.32.0,
+unchanged but for its name
+(https://invent.kde.org/frameworks/breeze-icons, at
+icons/categories/32/applications-games.svg).
+
+Copyright (C) 2014 Uri Herrera <uri_herrera@nitrux.in> and others
+
+The Breeze icon theme is free software, distributed under the GNU Lesser
+General Public License, version 3 or (at your option) any later version
+(LGPL-3.0-or-later). Its own statement of that, and the license's text,
+are in breeze-icons.COPYING-ICONS, installed with CtrlAssist's LICENSE
+under share/licenses/io.github.ctrlassist.CtrlAssist. The icon is an SVG
+file, which is its source.
+
+Everything else in the Flatpak is as NOTICE, beside this file, says.

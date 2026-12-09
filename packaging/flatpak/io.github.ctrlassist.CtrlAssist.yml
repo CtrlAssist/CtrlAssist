@@ -76,17 +76,26 @@ modules:
       # service isn't built.
       - cargo --offline build --locked --profile dist --package ctrlassist-cli --package ctrlassist-gui-app
       - install -Dm0755 -t ${FLATPAK_DEST}/bin target/dist/ctrlassist target/dist/ctrlassist-gui
-      # The packages' desktop entry, with a theme's icon, which the
-      # launcher outside the sandbox draws from its own theme. The
-      # packages' metainfo isn't installed: composing it wants an icon
-      # of the app's own, exported under the app ID, and there is none.
+      # The packages' desktop entry and metainfo. A Flatpak exports an
+      # icon only under the app ID, and the metainfo can't be composed
+      # without one, so this copy of the entry names the app ID where
+      # the packages' names the theme's pad, and the picture is that pad
+      # as KDE's Breeze theme draws it.
       - install -Dm0644 -t ${FLATPAK_DEST}/share/applications packaging/freedesktop/io.github.ctrlassist.CtrlAssist.desktop
+      - sed -i 's|^Icon=.*|Icon=io.github.ctrlassist.CtrlAssist|' ${FLATPAK_DEST}/share/applications/io.github.ctrlassist.CtrlAssist.desktop
+      - install -Dm0644 breeze-icons/applications-games.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/io.github.ctrlassist.CtrlAssist.svg
+      - install -Dm0644 -t ${FLATPAK_DEST}/share/metainfo packaging/freedesktop/io.github.ctrlassist.CtrlAssist.metainfo.xml
       # The session bus starts the window from this file, for the tray's
       # Settings and a second launch. It names the packages' path.
       - install -Dm0644 -t ${FLATPAK_DEST}/share/dbus-1/services packaging/systemd/io.github.ctrlassist.CtrlAssist.service
       - sed -i 's|^Exec=/usr/bin/|Exec=/app/bin/|' ${FLATPAK_DEST}/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service
       - install -Dm0644 -t ${FLATPAK_DEST}/share/doc/ctrlassist packaging/licensing/NOTICE packaging/licensing/THIRD-PARTY-LICENSES.html
       - install -Dm0644 -t ${FLATPAK_DEST}/share/licenses/io.github.ctrlassist.CtrlAssist LICENSE
+      # The icon's notice beside the project's own, and its license as
+      # Breeze's own file: the copyright, what the LGPL means for
+      # artwork, and the license's text.
+      - install -Dm0644 -t ${FLATPAK_DEST}/share/doc/ctrlassist packaging/flatpak/NOTICE.flatpak
+      - install -Dm0644 breeze-icons/COPYING-ICONS ${FLATPAK_DEST}/share/licenses/io.github.ctrlassist.CtrlAssist/breeze-icons.COPYING-ICONS
     sources:
       # Every crate in Cargo.lock, written by `just flatpak-sources` and
       # not kept in the repository.
@@ -100,3 +109,15 @@ modules:
           - .direnv
           - result
           - docs/book/book
+      # The app's icon: the color `applications-games` of KDE's Breeze
+      # icons at the largest size it is drawn in, and the license file of
+      # the same release (LGPL-3.0-or-later). Fetched with the crates,
+      # ahead of the build; neither is kept in the repository.
+      - type: file
+        url: https://invent.kde.org/frameworks/breeze-icons/-/raw/v6.32.0/icons/categories/32/applications-games.svg
+        sha256: 1d909c324297b81e0cb7e9157b5e84dc06065a132759dcaf816017ca8a9b46dc
+        dest: breeze-icons
+      - type: file
+        url: https://invent.kde.org/frameworks/breeze-icons/-/raw/v6.32.0/COPYING-ICONS
+        sha256: 38db4d88ea3a691d6a43bf016339b55eb8b367dd7e4cb39bd8cfaa36779a6e77
+        dest: breeze-icons

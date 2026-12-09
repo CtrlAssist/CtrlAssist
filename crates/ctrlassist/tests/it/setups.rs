@@ -570,8 +570,6 @@ async fn with_the_hiding_service_a_setup_s_pads_are_hidden_reopened_and_restored
     .await;
 }
 
-/// The one node of `setup` that selects: what it selects between, and
-/// which is selected.
 /// A profile may ask for less than hiding, with the hiding service
 /// there to be asked: only a grab, or nothing, so that a game reads the
 /// pad beside the virtual one. Neither has the service or Steam told
@@ -641,6 +639,8 @@ async fn a_profile_that_asks_for_less_than_hiding_is_left_with_what_it_asks() {
     daemon.stop().await;
 }
 
+/// The one node of `setup` that selects: what it selects between, and
+/// which is selected.
 fn selecting(setup: &Setup) -> (Vec<&str>, usize) {
     assert_eq!(setup.nodes.len(), 1, "{:?}", setup.nodes);
     let node = &setup.nodes[0];

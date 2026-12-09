@@ -1785,3 +1785,66 @@ fn a_profile_that_stopped_under_focus_takes_none_as_it_runs_again() {
     assert!(find_by_accessible_id(&app, "sidebar-status-quick").is_some());
     assert_eq!(focus(), "sidebar-about");
 }
+
+/// A profile renamed from its detail by keys stays the one shown, under
+/// its new name, as the daemon keeps that name and drops the old. The
+/// detail that had focus goes with the old name, so the next key finds
+/// nothing focused and lands in the detail of the new one, not on the
+/// list.
+#[test]
+fn a_profile_renamed_by_keys_stays_shown_under_its_new_name() {
+    use slint::platform::Key;
+    let app = app();
+    let (writer, mut asked) = profiles::Writer::detached();
+    profiles::bind_edits(&app, &writer);
+    app.global::<Profiles>().invoke_select("couch".into());
+    settle();
+    let nav = app.global::<ctrlassist_gui::Nav>();
+    let shown = |app: &AppWindow| {
+        find_by_accessible_id(app, "profiles-name")
+            .and_then(|name| name.accessible_label())
+            .unwrap_or_default()
+            .to_string()
+    };
+
+    // Into the detail and up to the header's Rename, then a new name.
+    app.show().expect("the testing backend shows a window");
+    app.invoke_focus_active_sidebar_item();
+    settle();
+    crate::support::press(&app, Key::RightArrow);
+    crate::support::press(&app, Key::RightArrow);
+    crate::support::press(&app, Key::UpArrow);
+    crate::support::press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-rename");
+    crate::support::press(&app, Key::Return);
+    for letter in ["d", "e", "n"] {
+        crate::support::press_text(&app, letter.into());
+    }
+    activate_shown(&app, "dialog-confirm");
+    assert!(
+        matches!(asked.try_recv(), Ok(profiles::Op::Copy { from, to, rename: true, .. })
+            if from == "couch" && to == "den")
+    );
+    assert_eq!(shown(&app), "couch", "until the new name is kept");
+
+    // Kept under the new name, and then the old one gone.
+    let mut now = known();
+    now.profiles.push(profile("den", COUCH));
+    profiles::show(&app, now.clone());
+    settle();
+    assert_eq!(shown(&app), "den");
+    now.profiles.retain(|profile| profile.name != "couch");
+    profiles::show(&app, now);
+    settle();
+    assert_eq!(shown(&app), "den");
+    assert_eq!(nav.get_column(), 2, "the list didn't take the keys back");
+
+    let seen = keys::key_seen(&app);
+    crate::support::press(&app, Key::DownArrow);
+    assert!(keys::recover_if_unhandled(&app, seen));
+    for _ in 0..4 {
+        settle();
+    }
+    assert_eq!(nav.get_focus_id(), "profiles-start");
+    assert_eq!(shown(&app), "den");
+}

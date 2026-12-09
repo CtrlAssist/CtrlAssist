@@ -565,8 +565,26 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
         .collect()
 }
 
+/// The profile the selection is on once `rows` are shown, having been
+/// on `was`: the same, or the name a rename gave it, once that name has
+/// a row. A rename is remembered only while the selection waits on the
+/// name it had and that name has a row: one the selection has left isn't
+/// followed, and none is left over to move a later selection.
+fn selection_after(was: &str, rows: &[ProfileRow]) -> String {
+    let has = |name: &str| rows.iter().any(|row| row.name == name);
+    RENAMED.with_borrow_mut(|renamed| match renamed.take() {
+        Some((from, to)) if from == was && has(&to) => to,
+        Some((from, to)) if from == was && has(&from) => {
+            *renamed = Some((from, to));
+            was.to_string()
+        }
+        _ => was.to_string(),
+    })
+}
+
 /// Makes the rows from what is known and what is held, and puts them
-/// on the window, the selection staying on its profile.
+/// on the window, the selection staying on its profile: under its new
+/// name, for one that was renamed.
 fn render(app: &AppWindow) {
     let mut rows = KNOWN.with_borrow(|known| HELD.with_borrow(|held| rows(known, held)));
     // A profile with something on its way says so, in place of how it
@@ -610,10 +628,11 @@ fn render(app: &AppWindow) {
                 });
         }
     }
+    let now = selection_after(&was, &rows);
     let index = rows
         .iter()
-        .position(|row| row.name == was)
-        .filter(|_| !was.is_empty())
+        .position(|row| row.name == now)
+        .filter(|_| !now.is_empty())
         .and_then(|at| i32::try_from(at).ok())
         .unwrap_or(-1);
     let running = rows.iter().filter(|row| row.setup_index >= 0).count();
@@ -843,6 +862,10 @@ thread_local! {
     /// The profiles asked to go, by a delete or a rename, that haven't
     /// gone yet: nothing more is asked of them.
     static GOING: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+    /// The rename the selection is to follow: the name it is on, and
+    /// the name it moves to once that one has a row. See
+    /// [`selection_after`].
+    static RENAMED: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
 /// Where the window's requests about profiles go: one lane for each
@@ -1162,6 +1185,9 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
                 if *rename {
                     GOING.with_borrow_mut(|going| going.remove(from));
                     pending(from, false);
+                    // A selection that went to the new name with what
+                    // was held goes back with it.
+                    RENAMED.set(Some((to.clone(), from.clone())));
                 }
             }
             let what = if *rename { "renamed" } else { "duplicated" };
@@ -1317,7 +1343,9 @@ fn text_of(name: &str) -> Option<String> {
 
 /// Copies the profile `from` to the new profile `to`, as the window
 /// shows it; with `rename`, `from` goes once the copy is kept. What the
-/// window holds of `from` is held of `to`: moved, for a rename. A name
+/// window holds of `from` is held of `to`: moved, for a rename, which a
+/// selection on `from` follows to `to` as soon as `to` has a row: at
+/// once where something is held of it, and else once it is kept. A name
 /// that isn't free now is refused here with a banner: the dialog checked
 /// it as it was typed, a profile may have taken it since, and a put
 /// replaces whatever has the name. One taken after this check is still
@@ -1351,6 +1379,7 @@ fn copy(app: &AppWindow, writer: &Writer, from: &str, to: &str, rename: bool) {
     });
     if rename {
         GOING.with_borrow_mut(|going| going.insert(from.to_string()));
+        RENAMED.set(Some((from.to_string(), to.to_string())));
     }
     request(
         app,
@@ -1666,6 +1695,7 @@ pub fn forget_held() {
     ASKED.with_borrow_mut(BTreeMap::clear);
     PENDING.with_borrow_mut(BTreeMap::clear);
     GOING.with_borrow_mut(BTreeSet::clear);
+    RENAMED.set(None);
     KNOWN.set(Known::default());
 }
 
@@ -1832,6 +1862,77 @@ mod tests {
         assert!(GOING.with_borrow(BTreeSet::is_empty));
         finished(&app, &ops[0], Ok(()));
         assert_ne!(word(&app, "den"), "Saving…");
+        forget_held();
+    }
+
+    /// The selection follows a rename to the new name as soon as that
+    /// name has a row: once it is kept, or at once where the window
+    /// holds something of the profile. It goes back when the daemon
+    /// refuses the rename, and a selection that has moved elsewhere is
+    /// left where it is.
+    #[test]
+    fn the_selection_follows_a_rename_to_the_new_name() {
+        let (app, mut asked) = window();
+        let profiles = app.global::<Profiles>();
+        let keeps = |names: &[&str]| {
+            let mut known = KNOWN.with_borrow(Clone::clone);
+            known.profiles = names
+                .iter()
+                .map(|name| Profile {
+                    name: (*name).to_string(),
+                    toml: DEN.to_string(),
+                    unset: Vec::new(),
+                    problem: None,
+                })
+                .collect();
+            show(&app, known);
+        };
+        let on = || selected(&app).to_string();
+        let following = || RENAMED.with_borrow(Option::is_some);
+
+        // Nothing held of it: the new name has no row until it is kept,
+        // and the old one goes after that.
+        select(&app, "den");
+        profiles.invoke_rename("den".into(), "study".into());
+        assert_eq!(on(), "den");
+        keeps(&["den", "loft", "study"]);
+        assert_eq!(on(), "study");
+        assert!(!following());
+        keeps(&["loft", "study"]);
+        assert_eq!(on(), "study");
+        let ops = sent(&mut asked);
+        finished(&app, &ops[0], Ok(()));
+        finished(&app, &Op::Delete("den".into()), Ok(()));
+        assert_eq!(on(), "study");
+
+        // Something held of it: the new name has a row at once. Refused,
+        // the selection goes back with what was held.
+        profiles.invoke_set_field("loft".into(), "rumble".into(), "assist".into());
+        select(&app, "loft");
+        profiles.invoke_rename("loft".into(), "attic".into());
+        assert_eq!(on(), "attic");
+        let ops = sent(&mut asked);
+        finished(&app, &ops[1], Err(Failed::Put(refused_error())));
+        assert_eq!(on(), "loft");
+        assert!(!following());
+        finished(&app, &ops[0], Ok(()));
+
+        // A selection that has moved on stays where it went.
+        select(&app, "study");
+        profiles.invoke_rename("study".into(), "nook".into());
+        assert!(following());
+        select(&app, "loft");
+        keeps(&["loft", "nook", "study"]);
+        assert_eq!(on(), "loft");
+        assert!(!following());
+
+        // An old name that goes before the new one has a row leaves
+        // nothing selected, and no rename to move a later selection.
+        select(&app, "nook");
+        profiles.invoke_rename("nook".into(), "shed".into());
+        keeps(&["loft"]);
+        assert_eq!(on(), "");
+        assert!(!following());
         forget_held();
     }
 

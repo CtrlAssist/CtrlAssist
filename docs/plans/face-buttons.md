@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** reviewed; nothing built.
-- **Next action:** step 1.
+- **Status:** step 1 built: the rule at both edges, with its tests.
+- **Next action:** step 2.
 - **Owed on hardware:** the check under [On hardware](#on-hardware), by the maintainer, before the plan retires.
 
 ## Goal
@@ -175,3 +175,5 @@ Not taken:
 ## Deviations
 
 - **Extra buttons pass over the touchpad click's place** (`fix(device)`, before step 1): a second finding of the same review, in `Mapping::kernel`'s arm for a pad's other buttons, which step 1 also edits. It is no part of this plan's rule.
+- **Step 1's check by reverting an edge was run in a scratch copy of the tree,** with a build of its own, and not by editing this one. The writer left by position fails the raw-code test and the round trip; the reader's default left by position fails those and the fake pad's test; `xpad` listed by position fails the database's witness; `playstation` listed by label fails that and both virtual DualSense tests.
+- **The sink's module doc is unchanged:** what the uinput identities write is said on the table of their face buttons, where it is decided.

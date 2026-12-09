@@ -607,6 +607,49 @@ package-test: package-all
     # resolved from.
     try archlinux:latest "sed -i '/^NoExtract/d' /etc/pacman.conf && pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm /dist/ctrlassist-*.pkg.tar.zst >/dev/null"
 
+# The Flatpak: the window, the daemon, the tray and the command as one
+# app, from packaging/flatpak/. Everything it makes is under
+# target/flatpak/. The runtime, the Sdk and its Rust extension are
+# installed from Flathub into the user's own Flatpak installation, some
+# gigabytes the first time: the one thing here the dev shell doesn't
+# carry (docs/build.md).
+flatpak_id := "io.github.ctrlassist.CtrlAssist"
+flatpak_dir := "target/flatpak"
+flatpak_bundle := flatpak_dir / "ctrlassist-" + arch() + ".flatpak"
+
+# The build has no network, so every crate in Cargo.lock becomes a source
+# the manifest names, the evdev fork's commit among them. The file isn't
+# kept in the repository: it follows the lockfile.
+#
+# Write the Flatpak build's list of crate sources from Cargo.lock
+[group('package')]
+flatpak-sources:
+    mkdir -p {{ flatpak_dir }}
+    flatpak-cargo-generator Cargo.lock -o {{ flatpak_dir }}/cargo-sources.json
+
+# The license bundle is written first, since the build can't write it
+# and the manifest refuses to go on without it. `--disable-rofiles-fuse`:
+# the dev shell's fusermount isn't setuid, and the build doesn't need
+# the cache it guards.
+#
+# Build the Flatpak into a local repository
+[group('package')]
+flatpak-build: licenses-html flatpak-sources
+    flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
+        --state-dir={{ flatpak_dir }}/state --repo={{ flatpak_dir }}/repo \
+        {{ flatpak_dir }}/app packaging/flatpak/{{ flatpak_id }}.yml
+
+# The one file a release would carry. `flatpak install --user` takes it,
+# and finds the runtime at Flathub by the address written into it.
+#
+# Write the Flatpak as a bundle, one file to install
+[group('package')]
+flatpak-bundle: flatpak-build
+    flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+        {{ flatpak_dir }}/repo {{ flatpak_bundle }} {{ flatpak_id }}
+    @echo "{{ flatpak_bundle }}"
+
 sbom_dir := "target/sbom"
 
 # CycloneDX 1.5 JSON, with licenses and checksums, written to target/sbom/

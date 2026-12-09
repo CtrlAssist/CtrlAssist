@@ -152,6 +152,13 @@
             appstream
             # fetches the controller database snapshot (`just update-controller-db`)
             curl
+            # The Flatpak (`just flatpak-*`): flatpak-builder builds the
+            # manifest, flatpak adds the remote and writes the bundle,
+            # and flatpak-builder-tools has flatpak-cargo-generator,
+            # which turns Cargo.lock into the build's sources.
+            flatpak
+            flatpak-builder
+            flatpak-builder-tools
             cargo-deny
             cargo-llvm-cov
             cargo-nextest

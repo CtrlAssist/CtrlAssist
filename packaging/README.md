@@ -5,6 +5,7 @@ How CtrlAssist is put on a machine. After TisVlay's packaging, which has the lon
 | Channel | Where | What it is |
 |---|---|---|
 | NixOS | [`nix/package.nix`](nix/package.nix), [`nix/module.nix`](nix/module.nix) | The flake's `packages.default`, `overlays.default` and `nixosModules.default`. `services.ctrlassist.enable = true` is the whole installation. [`nix/README.md`](nix/README.md) has how it builds. |
+| Flatpak, experimental | [`flatpak/`](flatpak/) | A bundle built by `just flatpak-bundle`: the window, the daemon, the tray and the command, without the hiding service. Not on Flathub. [Flatpak](#flatpak) has what it is and isn't. |
 | deb, rpm, Arch | `[package.metadata.nfpm]` in [`crates/ctrlassist-cli/Cargo.toml`](../crates/ctrlassist-cli/Cargo.toml) | One package per format from the same list of contents, by `just package-deb`, `package-rpm`, `package-archlinux` or `package-all`. |
 
 ## What a package installs
@@ -50,6 +51,18 @@ The drop-in is the narrowest that works, user services only, priority 10 only, w
 ## Trying a package
 
 `just package-test` installs each package with its distribution's own package manager in a clean container (Debian 13, Ubuntu 24.04 as the oldest glibc covered, Fedora, Arch) and checks that the command runs there, reports no daemon, completes its own words, that the hiding service runs and refuses what isn't a pad, and that every shipped file is in place. It needs docker. The containers have no systemd, so the units are checked for being there, not for starting; the NixOS VM check `daemon` starts them.
+
+## Flatpak
+
+An experimental second channel, for machines where a package can't be installed. [The plan](../docs/plans/flatpak.md) has what was found, what was tried and what wasn't; the user guide's Installation page has how it is installed and started.
+
+**The manifest, [`flatpak/io.github.ctrlassist.CtrlAssist.yml`](flatpak/io.github.ctrlassist.CtrlAssist.yml), was written with an AI tool.** Flathub's requirements forbid AI-generated or AI-assisted content in a manifest, disclosed or not, so this manifest is not eligible for a Flathub submission. One for Flathub would be written by hand.
+
+- **What it is.** One app, `io.github.ctrlassist.CtrlAssist`, on `org.freedesktop.Platform`. Its command is the settings window; the daemon, the tray and the CLI are `flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist` with `service daemon`, `service tray` or a verb. Every instance shares the app's own runtime directory, so they meet at the daemon's socket there, which nothing outside the sandbox sees.
+- **What it asks for** is in the manifest, each permission with its reason, and nowhere else.
+- **What it can't install:** the hiding service, so a profile's controllers are grabbed and listed in Steam's blacklist, as on any machine without the service; the udev rule and the modules, which the host must already have; user units, so nothing starts it at login or restarts it; the real-time drop-in; completions. It installs the packages' desktop entry and bus service file, `NOTICE` and the license bundle, and not the metainfo, which can't be composed without an icon of the app's own.
+- **How it is built.** `just flatpak-sources` writes the build's crate sources from `Cargo.lock` with `flatpak-cargo-generator`; `just flatpak-build` writes the license bundle, then runs `flatpak-builder`, which builds `ctrlassist-cli` and `ctrlassist-gui-app` offline on the `dist` profile with the Sdk's `rust-stable` extension; `just flatpak-bundle` writes `target/flatpak/ctrlassist-<arch>.flatpak`. The tools are the dev shell's; the runtime and the Sdk are installed from Flathub into the user's own installation. Nothing in CI builds it yet, and no release carries it.
+- **Trying it:** `flatpak install --user target/flatpak/ctrlassist-x86_64.flatpak`, then as the guide says. `flatpak uninstall --user io.github.ctrlassist.CtrlAssist` removes it, and `--delete-data` with it what it kept under `~/.var/app/`.
 
 ## Licenses
 

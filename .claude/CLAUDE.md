@@ -68,7 +68,9 @@ packaging/
   systemd/                    # the hiding service's socket and service units, the
                               # daemon's and the tray's user units, and the session
                               # bus service file that starts the settings window
-  freedesktop/                # the settings window's desktop entry
+  freedesktop/                # the settings window's desktop entry and its metainfo
+  flatpak/                    # the Flatpak's manifest: the window, the daemon, the tray
+                              # and the command as one app, experimental
   udev/                       # the rule that gives the seat user uinput and uhid
   scripts/, modules-load/     # what the deb, rpm and Arch packages run at install and
                               # removal, and the modules they have loaded at boot

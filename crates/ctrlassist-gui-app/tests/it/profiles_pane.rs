@@ -792,6 +792,31 @@ fn a_dropdown_opens_on_its_current_choice_every_time() {
     }
 }
 
+/// A step through the history closes a dropdown's open list. The
+/// mouse's Back button steps it whatever has the keys, and the page
+/// left takes the dropdown with it: the list would stay over the next
+/// page, its picks going nowhere.
+#[test]
+fn a_step_through_the_history_closes_a_dropdown_s_open_list() {
+    use ctrlassist_gui::Select;
+    use slint::platform::Key;
+    let app = app();
+    // Somewhere to go back to.
+    app.invoke_navigate(Pane::Settings);
+    app.invoke_navigate(Pane::Profiles);
+    settle();
+    app.global::<Profiles>().invoke_select("couch".into());
+    settle();
+    focus_by_keys(&app, "profiles-field-primary");
+    crate::support::press(&app, Key::Return);
+    let select = app.global::<Select>();
+    assert!(select.get_open());
+    app.invoke_nav_back();
+    settle();
+    assert_eq!(app.get_active_pane(), Pane::Settings);
+    assert!(!select.get_open());
+}
+
 /// A profile's pad and a pad's profile are a click apart, and back
 /// returns to each in turn: what the Setups pane's links did, between
 /// the two panes that are left.

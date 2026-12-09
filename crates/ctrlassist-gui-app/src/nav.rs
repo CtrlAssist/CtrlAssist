@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, SharedString};
 
-use crate::{AppWindow, Nav, Pane};
+use crate::{AppWindow, Nav, Pane, Select};
 
 /// The master/detail selection captured alongside a pane.
 #[derive(Clone, PartialEq)]
@@ -200,8 +200,13 @@ pub fn wire(app: &AppWindow) -> NavHandles {
     }));
 
     // Set the pane and restore its selection. The sole writer of
-    // `active-pane`; never touches history (callers own that).
+    // `active-pane`; never touches history (callers own that). A
+    // dropdown's open list is closed first: the mouse's buttons step the
+    // history while one is open, and the page left takes the dropdown
+    // with it (another pane, or the same one with another detail
+    // shown), which would leave the list up with no dropdown to pick for.
     let apply: ApplyFn = Rc::new(move |app: &AppWindow, pane: Pane, sel: &NavSel| {
+        app.global::<Select>().invoke_close();
         app.set_active_pane(pane);
         match sel {
             NavSel::None => {}

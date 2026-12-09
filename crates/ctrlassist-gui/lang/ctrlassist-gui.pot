@@ -595,12 +595,12 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
 msgid ""
-"What the chips above say. Connected or Disconnected: whether it is plugged "
-"in or paired now. In couch, or In with another profile's name: that running "
-"profile is using it. Free: connected, and no running profile is using it. "
-"Remembered: seen before and away now; a profile can still name it. Virtual: "
-"made by a running profile for games to read. Identify buzzes the pad, to "
-"tell which one it is."
+"What the chips above say. Connected or Disconnected: whether this controller "
+"is plugged in or paired now. In couch, or In with another profile's name: "
+"that running profile is using it. Free: connected, and no running profile is "
+"using it. Remembered: seen before and away now; a profile can still name it. "
+"Virtual: a virtual controller, made by a running profile for games to read. "
+"Identify buzzes the controller for a moment, so you can tell two apart."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
@@ -644,8 +644,10 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
 msgid ""
-"Whether games can see this pad beside a virtual one. The profile that is "
-"running with it decides, by its Visibility choice."
+"Whether games can see this controller beside the virtual one: Hidden, "
+"Grabbed, which a program that reads controllers another way still sees, or "
+"Visible. The profile that is running with it decides, by its Visibility "
+"choice."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
@@ -656,9 +658,9 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
 msgid ""
-"Every profile that names this pad, the part it plays there, and how the "
-"profile is. The pencil opens the profile, where it is started, stopped and "
-"changed."
+"Every profile that names this controller, the part it plays there, and how "
+"the profile is. The pencil opens the profile, where it is started, stopped "
+"and changed."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
@@ -679,8 +681,9 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
 msgid ""
-"What tells this pad from others. A profile names a pad by its ID, for this "
-"pad and no other, or by its model, for any pad of that kind."
+"What tells this controller from others, with a button to copy each. A "
+"profile names a controller by its Pad ID, for this one and no other, or by "
+"its Model, for any of that kind."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
@@ -859,12 +862,12 @@ msgstr ""
 msgctxt "ProfileDetail"
 msgid ""
 "How the profile is, as its header says. Starting: on its way to running. "
-"Running: started, with its virtual pad there. Held: a pad it uses has left, "
-"and it waits for it. Failed: it stopped working, and Stop clears it. Ready: "
-"its pads are connected and free. Waiting: a pad it names is away or in use. "
-"Not set up: its pads are still to choose. Unfinished: a change made here "
-"isn't a profile yet, so it isn't kept. Wrong: the daemon can't run it as it "
-"is written."
+"Running: started, with its virtual controller there. Held: a controller it "
+"uses has left, and it waits for it. Failed: it stopped working, and Stop "
+"clears it. Ready: its controllers are connected and free. Waiting: a "
+"controller it names is away or in use. Not set up: its controllers are still "
+"to choose. Unfinished: a change made here isn't a profile yet, so it isn't "
+"kept. Wrong: the daemon can't run it as it is written."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
@@ -885,7 +888,7 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfileDetail"
 msgid ""
-"The daemon starts a managed profile whenever every pad it names is "
+"The daemon starts a managed profile whenever every controller it names is "
 "connected. Unmanaged, it is started by hand."
 msgstr ""
 
@@ -928,7 +931,9 @@ msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfileDetail"
-msgid "Who is playing now. The switch button on a pad hands over too."
+msgid ""
+"Who is playing now. Pick another to hand over; the profile's switch button "
+"on a controller hands over too."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
@@ -939,8 +944,10 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfileDetail"
 msgid ""
-"The pads this profile takes, each with whether it is connected. Picking the "
-"pad another part has swaps the two. The pencil opens the pad."
+"The controllers that take part, each with whether it is connected. One that "
+"isn't connected is marked so and can still be picked: the profile waits for "
+"it. Picking the controller another part has swaps the two. The pencil shows "
+"the controller on the Pads page."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
@@ -966,10 +973,11 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfileDetail"
 msgid ""
-"The virtual pad games read in place of the real ones, and what it presents "
-"itself as: some games show its buttons by that, and a DualSense passes on "
-"lights and trigger effects. Changing it replaces the virtual pad, which a "
-"game sees as its controller reconnecting."
+"The virtual controller games read in place of the real ones, and what it "
+"presents itself as: some games show its buttons by that, and a DualSense "
+"passes on lights and trigger effects. Changing it replaces the virtual "
+"controller, which a game sees as its controller reconnecting. The pencil "
+"shows it on the Pads page while it exists."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
@@ -990,10 +998,12 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfileDetail"
 msgid ""
-"How the pads and the virtual pads are arranged. A change to any card applies "
-"at once, and to the profile as it runs; one that changes its virtual pad, or "
-"how its pads are hidden, restarts it. The tray's menu for this profile "
-"changes the same things."
+"How the controllers are combined: the mode, and what the mode leaves to "
+"choose, such as who feels rumble and how the real controllers are kept from "
+"games. A change to any card is kept at once, and a running profile takes it "
+"up at once; one that changes its virtual controller, or how its controllers "
+"are hidden, restarts it. The tray's menu for this profile changes the same "
+"things."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
@@ -1234,8 +1244,9 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/settings_pane.slint
 msgctxt "SettingsPane"
 msgid ""
-"For using this window from across the room, on a TV, with a remote or a pad. "
-"It changes this window only: not the tray, and not what a profile does."
+"For using this window from across the room, on a TV, with a remote or a "
+"gamepad. It changes this window only: not the tray, and not what a profile "
+"does."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/settings_pane.slint

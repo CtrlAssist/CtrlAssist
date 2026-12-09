@@ -326,3 +326,32 @@ fn an_icon_button_shows_its_tip_once_focus_has_rested_on_it() {
     press(&app, Key::DownArrow);
     assert!(!help.get_shown(), "focus moving on hides it");
 }
+
+/// Menu in a text field, which has no help, shows nothing and opens no
+/// menu of the field's own: the shell takes the key, and the field
+/// keeps focus and takes what is typed next.
+#[test]
+fn menu_in_a_text_field_shows_nothing_and_typing_goes_on() {
+    let app = on_a_profile("couch");
+    app.show().expect("the testing backend shows a window");
+    crate::support::activate_shown(&app, "profiles-duplicate");
+    let name = || {
+        find_by_accessible_id(&app, "dialog-name")
+            .and_then(|field| field.accessible_value())
+            .unwrap_or_default()
+    };
+    // The offered name is selected whole, so the first letter typed
+    // takes its place.
+    crate::support::press_text(&app, SharedString::from("x"));
+    assert_eq!(name(), "x");
+    let seen = ctrlassist_gui::keys::key_seen(&app);
+    press(&app, Key::Menu);
+    assert_eq!(
+        ctrlassist_gui::keys::key_seen(&app),
+        seen + 1,
+        "the shell saw the Menu key"
+    );
+    assert!(!app.global::<Help>().get_shown());
+    crate::support::press_text(&app, SharedString::from("y"));
+    assert_eq!(name(), "xy", "typing went on in the field");
+}

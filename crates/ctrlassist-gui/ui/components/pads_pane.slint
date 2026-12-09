@@ -534,7 +534,7 @@ component PadDetail inherits Rectangle {
                 // leads a TV's, with a line of state beside it.
                 Group {
                     title: @tr("STATUS");
-                    help: @tr("What the chips above say. Connected or Disconnected: whether it is plugged in or paired now. In couch, or In with another profile's name: that running profile is using it. Free: connected, and no running profile is using it. Remembered: seen before and away now; a profile can still name it. Virtual: made by a running profile for games to read. Identify buzzes the pad, to tell which one it is.");
+                    help: @tr("What the chips above say. Connected or Disconnected: whether this controller is plugged in or paired now. In couch, or In with another profile's name: that running profile is using it. Free: connected, and no running profile is using it. Remembered: seen before and away now; a profile can still name it. Virtual: a virtual controller, made by a running profile for games to read. Identify buzzes the controller for a moment, so you can tell two apart.");
                     help-id: root.id-prefix + "pads-help-status";
 
                     // As tall in a pad's card as in a profile's, whether
@@ -580,7 +580,7 @@ component PadDetail inherits Rectangle {
                         id-prefix: root.id-prefix + "pads-";
                         label: @tr("Visibility");
                         key: "visibility";
-                        help: @tr("Whether games can see this pad beside a virtual one. The profile that is running with it decides, by its Visibility choice.");
+                        help: @tr("Whether games can see this controller beside the virtual one: Hidden, Grabbed, which a program that reads controllers another way still sees, or Visible. The profile that is running with it decides, by its Visibility choice.");
                         VerticalLayout {
                             horizontal-stretch: 1;
                             alignment: center;
@@ -601,7 +601,7 @@ component PadDetail inherits Rectangle {
                 // profile's.
                 Group {
                     title: @tr("PROFILES");
-                    help: @tr("Every profile that names this pad, the part it plays there, and how the profile is. The pencil opens the profile, where it is started, stopped and changed.");
+                    help: @tr("Every profile that names this controller, the part it plays there, and how the profile is. The pencil opens the profile, where it is started, stopped and changed.");
                     help-id: root.id-prefix + "pads-help-profiles";
 
                     if root.pad.profiles.length == 0: Text {
@@ -667,7 +667,7 @@ component PadDetail inherits Rectangle {
                 // -- INFO --
                 Group {
                     title: @tr("INFO");
-                    help: @tr("What tells this pad from others. A profile names a pad by its ID, for this pad and no other, or by its model, for any pad of that kind.");
+                    help: @tr("What tells this controller from others, with a button to copy each. A profile names a controller by its Pad ID, for this one and no other, or by its Model, for any of that kind.");
                     help-id: root.id-prefix + "pads-help-info";
                     if !root.pad.is-virtual: LabeledRow {
                         label: @tr("Pad ID");

@@ -751,7 +751,7 @@ component ProfileDetail inherits Rectangle {
                 // an update to take, its pads, who has control.
                 Group {
                     title: @tr("STATUS");
-                    help: @tr("How the profile is, as its header says. Starting: on its way to running. Running: started, with its virtual pad there. Held: a pad it uses has left, and it waits for it. Failed: it stopped working, and Stop clears it. Ready: its pads are connected and free. Waiting: a pad it names is away or in use. Not set up: its pads are still to choose. Unfinished: a change made here isn't a profile yet, so it isn't kept. Wrong: the daemon can't run it as it is written.");
+                    help: @tr("How the profile is, as its header says. Starting: on its way to running. Running: started, with its virtual controller there. Held: a controller it uses has left, and it waits for it. Failed: it stopped working, and Stop clears it. Ready: its controllers are connected and free. Waiting: a controller it names is away or in use. Not set up: its controllers are still to choose. Unfinished: a change made here isn't a profile yet, so it isn't kept. Wrong: the daemon can't run it as it is written.");
                     help-id: root.id-prefix + "profiles-help-status";
 
                     // As tall in a pad's card as in a profile's, whether
@@ -805,7 +805,7 @@ component ProfileDetail inherits Rectangle {
                         id-prefix: root.id-prefix + "profiles-";
                         label: @tr("Managed");
                         key: "managed";
-                        help: @tr("The daemon starts a managed profile whenever every pad it names is connected. Unmanaged, it is started by hand.");
+                        help: @tr("The daemon starts a managed profile whenever every controller it names is connected. Unmanaged, it is started by hand.");
                         HorizontalLayout {
                             horizontal-stretch: 1;
                             spacing: 10px;
@@ -893,7 +893,7 @@ component ProfileDetail inherits Rectangle {
                             label: root.setup.nodes.length == 1 ? @tr("Has control") : node.name;
                             key: "node-" + node.name;
                             label-width: Design.width-label-col;
-                            help: @tr("Who is playing now. The switch button on a pad hands over too.");
+                            help: @tr("Who is playing now. Pick another to hand over; the profile's switch button on a controller hands over too.");
                             ThemedSelect {
                                 horizontal-stretch: 1;
                                 accessible-label: node-row.label;
@@ -920,7 +920,7 @@ component ProfileDetail inherits Rectangle {
                 // names.
                 Card {
                     title: @tr("INPUTS");
-                    help: @tr("The pads this profile takes, each with whether it is connected. Picking the pad another part has swaps the two. The pencil opens the pad.");
+                    help: @tr("The controllers that take part, each with whether it is connected. One that isn't connected is marked so and can still be picked: the profile waits for it. Picking the controller another part has swaps the two. The pencil shows the controller on the Pads page.");
                     id-prefix: root.id-prefix;
                     key: "inputs";
                     nav-row: root.inputs-row;
@@ -988,7 +988,7 @@ component ProfileDetail inherits Rectangle {
                 // on the first.
                 Card {
                     title: @tr("OUTPUTS");
-                    help: @tr("The virtual pad games read in place of the real ones, and what it presents itself as: some games show its buttons by that, and a DualSense passes on lights and trigger effects. Changing it replaces the virtual pad, which a game sees as its controller reconnecting.");
+                    help: @tr("The virtual controller games read in place of the real ones, and what it presents itself as: some games show its buttons by that, and a DualSense passes on lights and trigger effects. Changing it replaces the virtual controller, which a game sees as its controller reconnecting. The pencil shows it on the Pads page while it exists.");
                     id-prefix: root.id-prefix;
                     key: "outputs";
                     nav-row: root.outputs-row;
@@ -1070,7 +1070,7 @@ component ProfileDetail inherits Rectangle {
                 Card {
                     title: root.profile.kind == "preset" ? @tr("PRESET") : @tr("PROFILE");
                     help: root.profile.kind != "preset" ? ""
-                        : @tr("How the pads and the virtual pads are arranged. A change to any card applies at once, and to the profile as it runs; one that changes its virtual pad, or how its pads are hidden, restarts it. The tray's menu for this profile changes the same things.");
+                        : @tr("How the controllers are combined: the mode, and what the mode leaves to choose, such as who feels rumble and how the real controllers are kept from games. A change to any card is kept at once, and a running profile takes it up at once; one that changes its virtual controller, or how its controllers are hidden, restarts it. The tray's menu for this profile changes the same things.");
                     id-prefix: root.id-prefix;
                     key: "preset";
                     nav-row: root.preset-row;

@@ -19,6 +19,8 @@ One on a group's title says what the group is about, and one at the end of a row
 
 A row of a profile's INPUTS, OUTPUTS and PRESET cards has no "i" of its own: its card's says it, and Menu on the row shows the card's (the row names the title's row as its `section-row`, and passes the request on). Each card's title is a row of its own for that, so one card's "i" doesn't answer for another's. A row with a sentence beside it or under its label (Identify, each Settings row) has none either, and neither has About's LICENSE or a profile written by hand, whose card says in a sentence what it is. The controls are the source of truth: grep `help:` and `tip:` in `ui/`.
 
+An "i"'s text is written for someone who has never seen the project, in the user guide's words: "controller" and "virtual controller", with the window's own labels where it names one (the Pads page, Pad ID). The labels, the tips and the sentences beside a control say "pad", as the rest of the window does.
+
 ## How it is built
 
 The bubble can't be a child of its trigger: a detail lives in a clipping `ScrollView`, and the bubble is placed against the window's or the scroll view's bounds. So it is drawn **once at the window's root**, fed by a global.
@@ -65,4 +67,4 @@ Slint's `Tooltip` and `PopupWindow` both fail an anchored, wrapped bubble that a
 
 ## Tests
 
-`crates/ctrlassist-gui-app/tests/it/contextual_help.rs`: every "i" the table above lists is in the tree with its text as its description; a click pins and a second unpins; Return on an "i" pins until focus leaves its row; Menu toggles a row's help without moving focus, and on a card's row shows that card's and no other's; Escape closes a bubble before anything else; an icon-only button shows its tip once focus has rested on it. The hover timer under a real pointer and the bubble's placement are looked at by hand: the testing backend has no pointer timing and no pixels.
+`crates/ctrlassist-gui-app/tests/it/contextual_help.rs`: every "i" the table above lists is in the tree with its text as its description; a click pins and a second unpins; Return on an "i" pins until focus leaves its row; Menu toggles a row's help without moving focus, and on a card's row shows that card's and no other's; Escape closes a bubble before anything else; an icon-only button shows its tip once focus has rested on it; Menu in a text field shows nothing and the field goes on taking what is typed. The hover timer under a real pointer and the bubble's placement are looked at by hand: the testing backend has no pointer timing and no pixels.

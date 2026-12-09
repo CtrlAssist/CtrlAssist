@@ -301,10 +301,14 @@ impl Mux {
     }
 
     /// Selects an input by index, as a client asks or as the named switch
-    /// this mux follows has it. Does nothing if it is out of range, so a
-    /// repeated or stale request is harmless.
+    /// this mux follows has it. Does nothing if it is out of range, or if
+    /// the input was gone at the last step: the next step would move the
+    /// selection on from it, to an input nobody asked for. So a repeated
+    /// or stale request is harmless. A named switch's selection is taken
+    /// as it is, gone or not, so that the nodes that follow it never come
+    /// apart.
     pub(crate) fn select(&mut self, input: usize) {
-        if input < self.inputs {
+        if input < self.inputs && (self.follows || self.present & (1 << input) != 0) {
             self.selected = input;
         }
     }

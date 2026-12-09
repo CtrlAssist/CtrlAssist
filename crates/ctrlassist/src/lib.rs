@@ -444,7 +444,9 @@ impl DaemonClient {
     /// move to the next, as the node's switch button would. Returns once
     /// the daemon has passed the request on; the setup's state says when
     /// the node has moved, and selecting what is selected already changes
-    /// nothing.
+    /// nothing. Nor does selecting a mux's input whose pad isn't
+    /// connected, unless the mux follows a named switch: the request is
+    /// passed on all the same, and the selection stays where it was.
     ///
     /// # Errors
     ///

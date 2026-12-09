@@ -1901,6 +1901,45 @@ fn a_client_selects_an_input_by_name_so_a_repeat_is_harmless() {
 }
 
 #[test]
+fn a_client_selecting_a_pad_that_is_gone_leaves_the_selection_where_it_was() {
+    let (first, gone, third) = (SourceId(0), SourceId(1), SourceId(2));
+    let mut graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
+        sources: vec![source(), source(), source()],
+        nodes: vec![NodeSpec::Mux {
+            inputs: vec![
+                Input::Source(first),
+                Input::Source(gone),
+                Input::Source(third),
+            ],
+            config: MuxConfig::new(Mode::Toggle, &Layout::gamepad()),
+        }],
+        sinks: vec![Input::Node(NodeId(0), 0)],
+    })
+    .unwrap();
+    step(&mut graph, first, pad().with(SOUTH, 1.0));
+    step(&mut graph, third, pad().with(EAST, 1.0));
+    graph.set_present(gone, false, &mut |_| {});
+    let mut changes = 0;
+    graph.select(NodeId(0), 1, &mut |_| changes += 1);
+    assert_eq!(
+        graph.selected(NodeId(0)),
+        Some(0),
+        "not on the pad that is gone, nor on the one after it"
+    );
+    assert_eq!(graph.sink(SinkId(0)).get(SOUTH), 1.0);
+    assert_eq!(changes, 0, "nothing moved, so nothing is reported");
+
+    // A pad that is there is selected as ever, and the one that was gone
+    // once it is back.
+    graph.select(NodeId(0), 2, &mut |_| {});
+    assert_eq!(graph.selected(NodeId(0)), Some(2));
+    graph.set_present(gone, true, &mut |_| {});
+    graph.select(NodeId(0), 1, &mut |_| {});
+    assert_eq!(graph.selected(NodeId(0)), Some(1));
+}
+
+#[test]
 fn a_mux_takes_more_than_two_pads() {
     let layout = Layout::gamepad();
     let mut graph = Graph::build(GraphSpec {

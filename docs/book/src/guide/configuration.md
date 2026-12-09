@@ -147,7 +147,7 @@ ctrlassist select couch mux assist   # by name
 ctrlassist select couch mux          # the next one
 ```
 
-`ctrlassist setups` shows each such node with its choices, the current one in brackets.
+`ctrlassist setups` shows each such node with its choices, the current one in brackets. A toggle isn't handed to a controller that isn't connected: naming one changes nothing, unless the toggle follows a `[switch.<name>]` table, which waits for a controller that is away.
 
 ## Where profiles live
 

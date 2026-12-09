@@ -329,9 +329,10 @@ impl DaemonClient {
     ///
     /// # Errors
     ///
-    /// Refused with [`ErrorCode::UnknownProfile`]; fails with
-    /// [`Error::Gone`] if the daemon goes before it answers; and fails as
-    /// any rpc can.
+    /// Refused with [`ErrorCode::UnknownProfile`], or with
+    /// [`ErrorCode::ProfileReserved`] for the default profile, which is
+    /// always kept; fails with [`Error::Gone`] if the daemon goes before
+    /// it answers; and fails as any rpc can.
     pub async fn delete_profile(&self, name: &str) -> Result<()> {
         let request = rpc::ProfileRequest {
             name: name.to_string(),
@@ -675,7 +676,9 @@ impl TrayClient {
     ///
     /// # Errors
     ///
-    /// Fails as any rpc can.
+    /// Refused with [`ErrorCode::SettingsUnwritable`] when the settings
+    /// file can't be written, the switches then left as they were and
+    /// the message saying which file and why; and fails as any rpc can.
     pub async fn update_notification_settings(
         &self,
         patch: NotificationSettingsPatch,

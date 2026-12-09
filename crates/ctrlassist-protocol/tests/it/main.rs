@@ -204,6 +204,17 @@ fn a_switch_is_a_button_by_name_on_any_input_or_one_or_none() {
         "node.m.switch.input"
     );
     assert_eq!(node("switch = true").unwrap_err().at, "node.m.switch");
+    // A key the table doesn't have is refused where it is, as in any
+    // other table.
+    let error = node("switch = { button = \"start\", input = \"a\", hold = true }").unwrap_err();
+    assert_eq!(error.at, "line 8");
+    assert!(error.problem.contains("unknown field `hold`"), "{error}");
+    let error = node("switch = 5").unwrap_err();
+    assert_eq!(error.at, "line 8");
+    assert!(
+        error.problem.contains("a table of `button` and `input`"),
+        "{error}"
+    );
 }
 
 #[test]

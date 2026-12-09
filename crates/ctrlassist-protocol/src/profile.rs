@@ -374,8 +374,7 @@ pub enum FeedbackName {
 }
 
 /// What switches a node.
-#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
-#[serde(untagged)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SwitchSpec {
     /// `false`: no button; only a client can switch it.
     Off(bool),
@@ -388,6 +387,51 @@ pub enum SwitchSpec {
         /// The input whose button it is.
         input: String,
     },
+}
+
+// Read by hand, by which form the value has. A derived untagged read
+// tries each form in turn and says only that none matched; this one
+// names a table's stray key, as every other table's read does.
+impl<'de> Deserialize<'de> for SwitchSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        /// The table form.
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields, rename_all = "kebab-case")]
+        struct On {
+            button: String,
+            input: String,
+        }
+
+        struct Forms;
+
+        impl<'de> serde::de::Visitor<'de> for Forms {
+            type Value = SwitchSpec;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter
+                    .write_str("the name of a button or of a named switch, `false`, or a table of `button` and `input`")
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, off: bool) -> Result<Self::Value, E> {
+                Ok(SwitchSpec::Off(off))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, button: &str) -> Result<Self::Value, E> {
+                Ok(SwitchSpec::Button(button.to_string()))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                table: A,
+            ) -> Result<Self::Value, A::Error> {
+                let On { button, input } =
+                    On::deserialize(serde::de::value::MapAccessDeserializer::new(table))?;
+                Ok(SwitchSpec::On { button, input })
+            }
+        }
+
+        deserializer.deserialize_any(Forms)
+    }
 }
 
 /// A virtual pad in the full form.

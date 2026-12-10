@@ -67,6 +67,8 @@ The four face buttons are named by where they sit, not by what is printed on the
 | `north` | Y | triangle | X |
 | `west` | X | square | Y |
 
+A [Steam Controller](./steam-controller.md)'s four are marked and placed as an Xbox controller's.
+
 ## Naming a controller
 
 `ctrlassist pads` prints what each controller is called, in its `ID` column. A profile can name one three ways:

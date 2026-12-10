@@ -532,6 +532,31 @@ msgctxt "AboutPane"
 msgid "Open third-party notices"
 msgstr ""
 
+#: crates/ctrlassist-gui/ui/components/live_pad.slint
+msgctxt "LivePad"
+msgid "What this pad is doing now"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/live_pad.slint
+msgctxt "LivePad"
+msgid "Touchpad"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/live_pad.slint
+msgctxt "LivePad"
+msgid "Motion sensors"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/live_pad.slint
+msgctxt "LivePad"
+msgid "Gyroscope"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/live_pad.slint
+msgctxt "LivePad"
+msgid "Accelerometer"
+msgstr ""
+
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadList"
 msgid "CONNECTED · {}/{}"
@@ -648,6 +673,36 @@ msgid ""
 "Grabbed, which a program that reads controllers another way still sees, or "
 "Visible. The profile that is running with it decides, by its Visibility "
 "choice."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "LIVE"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid ""
+"What this controller is doing now: its sticks, triggers and buttons, and its "
+"motion sensors and touchpad where it has them. A virtual controller shows "
+"what games are given. Only a controller that a running profile is using can "
+"be shown, so start a profile with this one to see it here. Nothing here can "
+"be pressed."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Shown once {} has made this pad."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Start a profile with this pad to see what it does."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Waiting for this pad's state."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint

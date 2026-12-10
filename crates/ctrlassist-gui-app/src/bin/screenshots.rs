@@ -16,17 +16,20 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use clap::Parser;
 use ctrlassist::{
-    Hiding, Identity, NotificationSettings, Pad, Phase, Profile, Setup, SetupNode, SetupSink,
-    SetupSource,
+    Hiding, Identity, Mirror, MirrorButton, MirrorContact, MirrorMotion, NotificationSettings, Pad,
+    Phase, Profile, Setup, SetupNode, SetupSink, SetupSource,
 };
 use ctrlassist_gui::state::Snapshot;
-use ctrlassist_gui::{AppWindow, Pads, Pane, Profiles, Theme};
+use ctrlassist_gui::{AppWindow, Live, Pads, Pane, Profiles, Theme, live};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle as _, Model as _};
 
 /// The size the window opens at, in its own pixels.
 const SIZE: (f32, f32) = (720.0, 480.0);
+/// The size of a screenshot that shows a pad's whole detail, which the
+/// window at its opening size scrolls.
+const TALL: (f32, f32) = (720.0, 780.0);
 /// How many pixels of the picture to each of the window's.
 const SCALE: f32 = 2.0;
 /// How many times Slint's timers and animations are stepped before a
@@ -98,6 +101,8 @@ struct Shot {
     scheme: Scheme,
     accent: Accent,
     view: View,
+    /// Whether the window is as tall as a pad's whole detail.
+    tall: bool,
 }
 
 /// The accents are those of TisVlay's screenshots, so the two projects'
@@ -109,42 +114,56 @@ const SHOTS: &[Shot] = &[
         scheme: Scheme::Dark,
         accent: BLUE,
         view: View::Pad(DUALSENSE_NAME),
+        tall: false,
     },
     Shot {
         file: "pads_pane_light.png",
         scheme: Scheme::Light,
         accent: BLUE,
         view: View::Pad(XBOX_NAME),
+        tall: false,
     },
     Shot {
         file: "pads_pane_virtual.png",
         scheme: Scheme::Dark,
         accent: LAVENDER,
         view: View::VirtualPad,
+        tall: false,
+    },
+    Shot {
+        file: "pads_pane_live.png",
+        scheme: Scheme::Dark,
+        accent: BLUE,
+        view: View::Pad(DUALSENSE_NAME),
+        tall: true,
     },
     Shot {
         file: "profiles_pane.png",
         scheme: Scheme::Dark,
         accent: GREEN,
         view: View::Profile("couch"),
+        tall: false,
     },
     Shot {
         file: "profiles_pane_running.png",
         scheme: Scheme::Dark,
         accent: LAVENDER,
         view: View::Profile("handoff"),
+        tall: false,
     },
     Shot {
         file: "settings_pane.png",
         scheme: Scheme::Dark,
         accent: RED,
         view: View::Settings,
+        tall: false,
     },
     Shot {
         file: "about_pane.png",
         scheme: Scheme::Dark,
         accent: BLUE,
         view: View::About,
+        tall: false,
     },
 ];
 
@@ -317,6 +336,44 @@ fn made_up() -> Snapshot {
     }
 }
 
+/// What a pad in someone's hands holds at one moment: a stick pushed, a
+/// trigger half pulled, two buttons down; and with `sensed`, a pad that
+/// is tilted and turning, with a finger on its touchpad.
+fn held(sensed: bool) -> Mirror {
+    Mirror {
+        left: [0.62, -0.48],
+        right: [-0.2, 0.3],
+        triggers: [0.0, 0.55],
+        buttons: vec![MirrorButton::South, MirrorButton::DpadRight],
+        motion: sensed.then_some(MirrorMotion {
+            gyro: [42.0, -128.0, 15.0],
+            accel: [0.31, 0.92, -0.18],
+        }),
+        touchpad: sensed.then_some([
+            MirrorContact {
+                down: true,
+                x: 0.3,
+                y: 0.6,
+            },
+            MirrorContact::default(),
+        ]),
+    }
+}
+
+/// Has the pad shown drawn as it is held, as the window does once the
+/// daemon says what the pad holds: a pad that passes as a PlayStation
+/// pad with its sensors and touchpad, any other without.
+fn hold(app: &AppWindow) {
+    let pads = app.global::<Pads>();
+    let shown = usize::try_from(pads.get_selected_index())
+        .ok()
+        .and_then(|at| pads.get_rows().row_data(at));
+    if let Some(row) = shown {
+        app.global::<Live>().set_pad(row.id.clone());
+        live::draw(app, &row.id, &held(row.maker == "sony"));
+    }
+}
+
 /// Tells Slint which scheme the desktop has. A backend does this for a
 /// window on screen; a platform made here has no public way to, so it is
 /// done through Slint's own context, at the release the workspace pins.
@@ -352,12 +409,14 @@ fn show(app: &AppWindow, view: View) -> Result<()> {
             })?;
             app.set_active_pane(Pane::Pads);
             pads.set_selected_index(at);
+            hold(app);
         }
         View::VirtualPad => {
             let pads = app.global::<Pads>();
             let at = place(&pads.get_rows(), "virtual pad", |row| row.is_virtual)?;
             app.set_active_pane(Pane::Pads);
             pads.set_selected_index(at);
+            hold(app);
         }
         View::Profile(name) => {
             let profiles = app.global::<Profiles>();
@@ -385,6 +444,9 @@ fn capture(app: &AppWindow, window: &MinimalSoftwareWindow, shot: &Shot, out: &P
     let (red, green, blue) = shot.accent;
     app.global::<Theme>()
         .set_accent(slint::Color::from_rgb_u8(red, green, blue));
+    let (width, height) = if shot.tall { TALL } else { SIZE };
+    app.window()
+        .set_size(slint::LogicalSize::new(width, height));
     show(app, shot.view)?;
     settle(window);
     let pixels = app

@@ -19,6 +19,8 @@ import { Health, ServiceHealth } from "../globals/health.slint";
 import { Errors } from "../globals/errors.slint";
 import { Nav } from "../globals/nav.slint";
 import { Pads, PadRow } from "../globals/pads.slint";
+import { Live } from "../globals/live.slint";
+import { LivePad } from "live_pad.slint";
 
 component PadListRow inherits ListRow {
     in property <PadRow> pad;
@@ -476,6 +478,11 @@ component PadDetail inherits Rectangle {
     in property <bool> daemon-available;
     callback request-forget();
 
+    // Whether the daemon reads this pad, which it does for a pad a
+    // running profile has; and whether what it reads is here to draw.
+    property <bool> live: root.pad.connected && root.pad.setup != "";
+    property <bool> live-shown: root.live && root.visible && Live.pad == root.pad.id && Live.has-state;
+
     // A column request for the detail lands on its first stop.
     in property <int> focus-tick;
     changed focus-tick => {
@@ -592,6 +599,37 @@ component PadDetail inherits Rectangle {
                                 accessible-id: root.id-prefix + "pads-visibility";
                             }
                         }
+                    }
+                }
+
+                // -- LIVE --
+                //
+                // What the pad holds now, drawn. Only a pad a running
+                // profile has is read by the daemon, so any other says
+                // how to have it shown. Nothing here takes a key or the
+                // pointer: its one stop is the group's "i".
+                Group {
+                    title: @tr("LIVE");
+                    help: @tr("What this controller is doing now: its sticks, triggers and buttons, and its motion sensors and touchpad where it has them. A virtual controller shows what games are given. Only a controller that a running profile is using can be shown, so start a profile with this one to see it here. Nothing here can be pressed.");
+                    help-id: root.id-prefix + "pads-help-live";
+
+                    if !root.live: Text {
+                        text: root.pad.is-virtual ? @tr("Shown once {} has made this pad.", root.pad.setup) : @tr("Start a profile with this pad to see what it does.");
+                        color: Theme.text-dim;
+                        font-size: Design.font-helper;
+                        wrap: word-wrap;
+                        accessible-id: root.id-prefix + "pads-live-hint";
+                    }
+                    if root.live && !root.live-shown: Text {
+                        text: @tr("Waiting for this pad's state.");
+                        color: Theme.text-dim;
+                        font-size: Design.font-helper;
+                        wrap: word-wrap;
+                        accessible-id: root.id-prefix + "pads-live-waiting";
+                    }
+                    if root.live-shown: LivePad {
+                        state: Live.state;
+                        id-prefix: root.id-prefix;
                     }
                 }
 

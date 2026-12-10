@@ -15,6 +15,7 @@ mod fonts;
 mod icon_theme;
 mod icons;
 pub mod keys;
+pub mod live;
 mod models;
 pub mod nav;
 pub mod pads;
@@ -203,6 +204,7 @@ pub fn run() -> Result<()> {
     settings::wire(&app, tray.as_ref());
     about::wire(&app, &daemon);
     pads::wire(&app, &daemon, &nav);
+    live::wire(&app, &daemon);
     setups::bind_links(&app, &nav);
     setups::wire(&app, &daemon);
     let profile_writer = profiles::wire(&app, &daemon, &nav);

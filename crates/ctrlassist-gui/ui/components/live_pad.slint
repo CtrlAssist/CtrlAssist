@@ -1,0 +1,211 @@
+// A pad drawn as it is held now: sticks, triggers and buttons, and its
+// touchpad and motion sensors where it has them. Only to look at: it
+// takes no pointer, no key and no focus.
+
+import { Theme } from "../theme.slint";
+import { Design } from "../design.slint";
+import { LiveState } from "../globals/live.slint";
+
+// A button: lit while held.
+component Lamp inherits Rectangle {
+    in property <bool> held;
+    background: root.held ? Theme.accent : Theme.chip;
+    border-width: Design.border-thin;
+    border-color: root.held ? Theme.accent : Theme.border-strong;
+}
+
+// A stick: a ring, and a dot where the stick is; the ring lit while the
+// stick is pressed.
+component Stick inherits Rectangle {
+    in property <float> across;
+    in property <float> along;
+    in property <bool> pressed;
+    width: 44px;
+    height: 44px;
+    border-radius: self.width / 2;
+    background: Theme.chip;
+    border-width: root.pressed ? 2px : Design.border-thin;
+    border-color: root.pressed ? Theme.accent : Theme.border-strong;
+    Rectangle {
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        x: (parent.width - self.width) / 2 + clamp(root.across, -1, 1) * 15px;
+        y: (parent.height - self.height) / 2 + clamp(root.along, -1, 1) * 15px;
+        background: root.across != 0 || root.along != 0 ? Theme.accent : Theme.text-dim;
+    }
+}
+
+// A trigger: a bar that fills as it is pulled.
+component Trigger inherits Rectangle {
+    in property <float> pulled;
+    // Whether it fills from its right end, as the right trigger does.
+    in property <bool> from-right;
+    width: 72px;
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.border;
+    Rectangle {
+        width: clamp(root.pulled, 0, 1) * parent.width;
+        x: root.from-right ? parent.width - self.width : 0;
+        height: parent.height;
+        border-radius: 3px;
+        background: Theme.accent;
+    }
+}
+
+// One sensor axis: its letter, and a bar that grows from its middle
+// toward the side the reading is on.
+component AxisBar inherits HorizontalLayout {
+    in property <string> axis;
+    // The reading, as a part of the range drawn: -1 to 1.
+    in property <float> reading;
+    property <float> part: clamp(root.reading, -1, 1);
+    spacing: Design.gap-form;
+    Text {
+        text: root.axis;
+        color: Theme.text-dim;
+        font-size: Design.font-mini;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        width: 56px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.border;
+                Rectangle {
+                    width: abs(root.part) * parent.width / 2;
+                    x: root.part < 0 ? parent.width / 2 - self.width : parent.width / 2;
+                    height: parent.height;
+                    background: Theme.accent;
+                }
+                Rectangle {
+                    x: parent.width / 2;
+                    width: 1px;
+                    height: parent.height;
+                    background: Theme.text-dim;
+                }
+            }
+        }
+    }
+}
+
+component SensorRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <float> x-reading;
+    in property <float> y-reading;
+    in property <float> z-reading;
+    spacing: Design.gap-meta;
+    alignment: space-between;
+    // As wide as the longer of the two labels, so the bars of the two
+    // rows stand under each other.
+    Text {
+        width: 96px;
+        text: root.label;
+        color: Theme.text-dim;
+        font-size: Design.font-helper;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    AxisBar { axis: "X"; reading: root.x-reading; }
+    AxisBar { axis: "Y"; reading: root.y-reading; }
+    AxisBar { axis: "Z"; reading: root.z-reading; }
+}
+
+export component LivePad inherits VerticalLayout {
+    in property <LiveState> state;
+    in property <string> id-prefix;
+    // The fastest turning drawn, in degrees a second, and the strongest
+    // pull, in g: a reading beyond either fills its bar.
+    property <float> gyro-range: 360;
+    property <float> accel-range: 2;
+    spacing: Design.gap-block;
+
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: 296px;
+            height: 128px;
+            accessible-role: AccessibleRole.image;
+            accessible-label: @tr("What this pad is doing now");
+            accessible-id: root.id-prefix + "pads-live-pad";
+
+            // The left hand: trigger, shoulder, stick, and the
+            // directional pad under it.
+            Trigger { x: 8px; y: 0px; pulled: root.state.left-trigger; }
+            Lamp { x: 8px; y: 10px; width: 72px; height: 8px; border-radius: 4px; held: root.state.left-bumper; }
+            Stick { x: 22px; y: 26px; across: root.state.left-x; along: root.state.left-y; pressed: root.state.left-thumb; }
+            Lamp { x: 39px; y: 84px; width: 10px; height: 12px; border-radius: 2px; held: root.state.dpad-up; }
+            Lamp { x: 39px; y: 108px; width: 10px; height: 12px; border-radius: 2px; held: root.state.dpad-down; }
+            Lamp { x: 25px; y: 97px; width: 12px; height: 10px; border-radius: 2px; held: root.state.dpad-left; }
+            Lamp { x: 51px; y: 97px; width: 12px; height: 10px; border-radius: 2px; held: root.state.dpad-right; }
+
+            // The middle: the two small buttons with the maker's
+            // between them, and the touchpad of a pad that has one.
+            Lamp { x: 116px; y: 30px; width: 16px; height: 8px; border-radius: 4px; held: root.state.select; }
+            Lamp { x: 142px; y: 28px; width: 12px; height: 12px; border-radius: 6px; held: root.state.mode; }
+            Lamp { x: 164px; y: 30px; width: 16px; height: 8px; border-radius: 4px; held: root.state.start; }
+            if root.state.has-touchpad: Rectangle {
+                x: 98px;
+                y: 52px;
+                width: 100px;
+                height: 52px;
+                border-radius: Design.radius-card;
+                background: Theme.chip;
+                border-width: root.state.touchpad-click ? 2px : Design.border-thin;
+                border-color: root.state.touchpad-click ? Theme.accent : Theme.border-strong;
+                accessible-role: AccessibleRole.image;
+                accessible-label: @tr("Touchpad");
+                accessible-id: root.id-prefix + "pads-live-touchpad";
+                if root.state.touch-1: Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    x: 4px + clamp(root.state.touch-1-x, 0, 1) * (parent.width - 16px);
+                    y: 4px + clamp(root.state.touch-1-y, 0, 1) * (parent.height - 16px);
+                    background: Theme.accent;
+                }
+                if root.state.touch-2: Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    x: 4px + clamp(root.state.touch-2-x, 0, 1) * (parent.width - 16px);
+                    y: 4px + clamp(root.state.touch-2-y, 0, 1) * (parent.height - 16px);
+                    background: Theme.accent;
+                }
+            }
+
+            // The right hand: trigger, shoulder, the four face buttons
+            // by where they sit, and the stick under them.
+            Trigger { x: 216px; y: 0px; pulled: root.state.right-trigger; from-right: true; }
+            Lamp { x: 216px; y: 10px; width: 72px; height: 8px; border-radius: 4px; held: root.state.right-bumper; }
+            Lamp { x: 246px; y: 26px; width: 12px; height: 12px; border-radius: 6px; held: root.state.north; }
+            Lamp { x: 246px; y: 54px; width: 12px; height: 12px; border-radius: 6px; held: root.state.south; }
+            Lamp { x: 232px; y: 40px; width: 12px; height: 12px; border-radius: 6px; held: root.state.west; }
+            Lamp { x: 260px; y: 40px; width: 12px; height: 12px; border-radius: 6px; held: root.state.east; }
+            Stick { x: 230px; y: 80px; across: root.state.right-x; along: root.state.right-y; pressed: root.state.right-thumb; }
+        }
+    }
+
+    if root.state.has-motion: VerticalLayout {
+        spacing: Design.gap-tight;
+        accessible-role: AccessibleRole.groupbox;
+        accessible-label: @tr("Motion sensors");
+        accessible-id: root.id-prefix + "pads-live-motion";
+        SensorRow {
+            label: @tr("Gyroscope");
+            x-reading: root.state.gyro-x / root.gyro-range;
+            y-reading: root.state.gyro-y / root.gyro-range;
+            z-reading: root.state.gyro-z / root.gyro-range;
+        }
+        SensorRow {
+            label: @tr("Accelerometer");
+            x-reading: root.state.accel-x / root.accel-range;
+            y-reading: root.state.accel-y / root.accel-range;
+            z-reading: root.state.accel-z / root.accel-range;
+        }
+    }
+}

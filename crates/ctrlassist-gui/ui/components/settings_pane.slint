@@ -80,8 +80,9 @@ export component SettingsPane inherits Rectangle {
         }
 
         // With no tray the switches below stay in view, disabled, as
-        // they were last known.
-        if !Tray.available: InlineError {
+        // they were last known. That there is none is said only once
+        // it is known.
+        if !Tray.available && !Tray.loading: InlineError {
             accessible-id: "settings-tray-offline";
             tone: "warn";
             title: @tr("The tray isn't running");

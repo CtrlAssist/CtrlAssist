@@ -156,22 +156,26 @@ fn release_tip(health: ServiceHealth, theirs: &str) -> String {
 /// this window and the command line, in that order.
 #[must_use]
 pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
-    let online = |health: ServiceHealth| health != ServiceHealth::Offline;
+    // Known to run: a part still being looked for is neither this nor
+    // offline.
+    let running =
+        |health: ServiceHealth| !matches!(health, ServiceHealth::Offline | ServiceHealth::Looking);
     let daemon = Cells {
-        version: match (online(parts.daemon), parts.daemon_version.as_str()) {
+        version: match (running(parts.daemon), parts.daemon_version.as_str()) {
             (false, _) => String::new(),
             (true, "") => "—".to_string(),
             (true, version) => version.to_string(),
         },
         health: parts.daemon,
-        chip: match (online(parts.daemon), parts.daemon_version.as_str()) {
-            (false, _) => gettext("offline"),
-            (true, "") => "—".to_string(),
-            (true, version) => format!("v{version}"),
+        chip: match (parts.daemon, parts.daemon_version.as_str()) {
+            (ServiceHealth::Offline, _) => gettext("offline"),
+            (ServiceHealth::Looking, _) => gettext("looking…"),
+            (_, "") => "—".to_string(),
+            (_, version) => format!("v{version}"),
         },
         // A row's description is one line; what the kernel refused is
         // said where the chip is asked about.
-        tip: if online(parts.daemon) && !parts.daemon_realtime {
+        tip: if running(parts.daemon) && !parts.daemon_realtime {
             gettext("{0}. Without real-time scheduling, which the kernel refused it: latency under load isn't dependable")
                 .replace("{0}", &release_tip(parts.daemon, &parts.daemon_version))
         } else {
@@ -181,32 +185,32 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
     };
     // The hiding service is the daemon's to report, being its only
     // client, and has no files of the user's.
-    let (chip, tip) = match (
-        online(parts.daemon),
-        parts.hider,
-        parts.hider_version.as_str(),
-    ) {
-        (false, _, _) => (
+    let (chip, tip) = match (parts.daemon, parts.hider, parts.hider_version.as_str()) {
+        (ServiceHealth::Offline, _, _) => (
             gettext("unknown"),
             gettext("Only the daemon can say, and it isn't running"),
         ),
-        (true, ServiceHealth::Offline, _) => (
+        (ServiceHealth::Looking, _, _) => (
+            gettext("looking…"),
+            gettext("Only the daemon can say, and it is still being looked for"),
+        ),
+        (_, ServiceHealth::Offline, _) => (
             gettext("offline"),
             gettext(
                 "A setup's pads are only grabbed: a program that reads a pad some other way, as Steam reads a PlayStation pad, still sees it",
             ),
         ),
-        (true, ServiceHealth::Looking, _) => (
+        (_, ServiceHealth::Looking, _) => (
             gettext("looking…"),
             gettext("The daemon has just started and is still looking for the hiding service"),
         ),
         // A daemon finds the service there only once it has said its
         // release, so none is from a daemon that doesn't pass it on:
         // not read, as for the daemon itself.
-        (true, ServiceHealth::Ok | ServiceHealth::Skew | ServiceHealth::Incompatible, "") => {
+        (_, ServiceHealth::Ok | ServiceHealth::Skew | ServiceHealth::Incompatible, "") => {
             ("—".to_string(), release_tip(parts.hider, ""))
         }
-        (true, ServiceHealth::Ok | ServiceHealth::Skew | ServiceHealth::Incompatible, version) => {
+        (_, ServiceHealth::Ok | ServiceHealth::Skew | ServiceHealth::Incompatible, version) => {
             (format!("v{version}"), release_tip(parts.hider, version))
         }
     };
@@ -221,20 +225,17 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
     let tray = Cells {
         version: parts.tray_version.clone(),
         health: parts.tray,
-        chip: match (
-            online(parts.daemon),
-            online(parts.tray),
-            parts.tray_version.as_str(),
-        ) {
-            (false, ..) => gettext("unknown"),
-            (true, false, _) => gettext("offline"),
+        chip: match (parts.daemon, parts.tray, parts.tray_version.as_str()) {
+            (ServiceHealth::Offline, ..) => gettext("unknown"),
+            (_, ServiceHealth::Looking, _) => gettext("looking…"),
+            (_, ServiceHealth::Offline, _) => gettext("offline"),
             // There, its release not read yet, as for the daemon itself.
-            (true, true, "") => "—".to_string(),
-            (true, true, version) => format!("v{version}"),
+            (_, _, "") => "—".to_string(),
+            (_, _, version) => format!("v{version}"),
         },
-        tip: match (online(parts.daemon), online(parts.tray)) {
-            (false, _) => gettext("Only the daemon can say, and it isn't running"),
-            (true, _) => release_tip(parts.tray, &parts.tray_version),
+        tip: match parts.daemon {
+            ServiceHealth::Offline => gettext("Only the daemon can say, and it isn't running"),
+            _ => release_tip(parts.tray, &parts.tray_version),
         },
         config_path: parts.tray_config.clone(),
     };

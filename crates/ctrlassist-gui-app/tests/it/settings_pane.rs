@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use ctrlassist::{ErrorCode, NotificationSettings, NotificationSettingsPatch};
 use ctrlassist_gui::settings::{not_set, patch, shown};
-use ctrlassist_gui::state::Snapshot;
+use ctrlassist_gui::state::{Presence, Snapshot};
 use ctrlassist_gui::{AppWindow, Pane, Tray};
 use slint::ComponentHandle;
 
@@ -113,6 +113,23 @@ fn a_switch_the_tray_could_not_write_says_so_and_where() {
 #[test]
 fn the_switches_follow_the_tray_and_wait_for_one() {
     let app = app();
+    // As the window opens it isn't known whether a tray runs: the
+    // switches wait, and nothing says there is none.
+    assert!(find_by_accessible_id(&app, "settings-tray-offline").is_none());
+    for id in SWITCHES {
+        assert_eq!(switch_is(&app, id), (true, false), "{id}");
+    }
+    Snapshot {
+        presence: Presence::Unknown,
+        tray_presence: Presence::Unknown,
+        ..Snapshot::default()
+    }
+    .show(&app);
+    settle();
+    assert!(find_by_accessible_id(&app, "settings-tray-offline").is_none());
+    // Known to be none.
+    Snapshot::default().show(&app);
+    settle();
     assert!(find_by_accessible_id(&app, "settings-tray-offline").is_some());
     for id in SWITCHES {
         assert_eq!(switch_is(&app, id), (true, false), "{id}");
@@ -121,8 +138,8 @@ fn the_switches_follow_the_tray_and_wait_for_one() {
     assert_eq!(test.accessible_enabled(), Some(false));
 
     Snapshot {
-        available: true,
-        tray_available: true,
+        presence: Presence::Up,
+        tray_presence: Presence::Up,
         tray_config: "/somewhere/tray.toml".to_string(),
         notifications: Some(NotificationSettings {
             pad_connection: false,
@@ -163,8 +180,8 @@ fn the_switches_follow_the_tray_and_wait_for_one() {
 fn a_switch_and_the_test_button_ask_the_tray() {
     let app = app();
     Snapshot {
-        available: true,
-        tray_available: true,
+        presence: Presence::Up,
+        tray_presence: Presence::Up,
         notifications: Some(NotificationSettings::default()),
         ..Snapshot::default()
     }
@@ -210,8 +227,8 @@ fn a_switch_shows_the_tray_s_setting_and_not_what_was_asked() {
     let app = app();
     let tray_says = |setup_started: bool| {
         Snapshot {
-            available: true,
-            tray_available: true,
+            presence: Presence::Up,
+            tray_presence: Presence::Up,
             notifications: Some(NotificationSettings {
                 setup_started,
                 ..NotificationSettings::default()

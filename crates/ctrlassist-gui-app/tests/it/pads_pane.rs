@@ -179,6 +179,7 @@ pub(crate) fn app() -> AppWindow {
     let _ = nav::wire(&app);
     keys::bind_key_router(&app);
     app.set_daemon_available(true);
+    app.set_daemon_loading(false);
     show(&app, rows(&some_pads(), &[quick()], &profiles(), &[]));
     app
 }
@@ -480,7 +481,10 @@ fn an_empty_list_says_why() {
     assert_eq!(said(&app), "No pads known. Plug one in.");
     app.set_daemon_loading(true);
     assert_eq!(said(&app), "Loading");
+    // Not found yet: loading still, and not offline until that is known.
     app.set_daemon_available(false);
+    assert_eq!(said(&app), "Loading");
+    app.set_daemon_loading(false);
     assert_eq!(said(&app), "Daemon offline");
 }
 

@@ -19,11 +19,55 @@ use tracing::{debug, warn};
 use crate::toast::show_toast;
 use crate::{AppWindow, ErrorState, Errors, ServiceHealth, on_ui};
 
+/// Whether a service runs, as far as its client can tell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Presence {
+    /// The client hasn't found out yet: it reads as not available
+    /// before it has looked.
+    Unknown,
+    /// Not running.
+    #[default]
+    Away,
+    /// Its liveliness token is up.
+    Up,
+}
+
+impl Presence {
+    /// A client's reading. Read `known` before `available`: a service
+    /// found between the two reads then reads as up.
+    #[must_use]
+    pub const fn read(known: bool, available: bool) -> Self {
+        match (available, known) {
+            (true, _) => Self::Up,
+            (false, true) => Self::Away,
+            (false, false) => Self::Unknown,
+        }
+    }
+
+    /// Whether the service is there.
+    #[must_use]
+    pub fn is_up(self) -> bool {
+        self == Self::Up
+    }
+
+    /// Whether what the service publishes isn't known yet: it hasn't
+    /// been found yet, or it is up and `hydrated` says not all of it
+    /// has arrived.
+    #[must_use]
+    pub const fn is_loading(self, hydrated: bool) -> bool {
+        match self {
+            Self::Unknown => true,
+            Self::Up => !hydrated,
+            Self::Away => false,
+        }
+    }
+}
+
 /// What the window shows of the daemon, read at one moment.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
-    /// The daemon is there.
-    pub available: bool,
+    /// Whether the daemon is there.
+    pub presence: Presence,
     /// All it publishes has arrived, so an empty list means empty.
     pub hydrated: bool,
     /// Its release, once it has said.
@@ -39,8 +83,9 @@ pub struct Snapshot {
     pub config: String,
     /// Whether its input thread has real-time scheduling.
     pub realtime: bool,
-    /// A tray is there, serving its settings through the daemon.
-    pub tray_available: bool,
+    /// Whether a tray is there, serving its settings through the daemon.
+    /// Away for a window with no client for one.
+    pub tray_presence: Presence,
     /// The tray's release, once it has said.
     pub tray: Option<String>,
     /// The file the tray keeps its settings in, once it has said.
@@ -64,9 +109,16 @@ impl Snapshot {
     /// follows one.
     #[must_use]
     pub fn read(daemon: &DaemonClient, tray: Option<&TrayClient>) -> Self {
+        // Known first, so that the two reads agree.
+        let known = daemon.is_presence_known();
+        let presence = Presence::read(known, daemon.is_available());
+        let tray_presence = tray.map_or(Presence::Away, |tray| {
+            let known = tray.is_presence_known();
+            Presence::read(known, tray.is_available())
+        });
         let state = daemon.daemon_state().ok().flatten();
         Self {
-            available: daemon.is_available(),
+            presence,
             hydrated: daemon.is_hydrated(),
             version: daemon.service_info().map(|info| info.version),
             hiding: state.as_ref().map(|state| state.hiding),
@@ -76,7 +128,7 @@ impl Snapshot {
                 .map(|state| state.config.clone())
                 .unwrap_or_default(),
             realtime: state.as_ref().is_some_and(|state| state.realtime),
-            tray_available: tray.is_some_and(TrayClient::is_available),
+            tray_presence,
             tray: tray
                 .and_then(TrayClient::service_info)
                 .map(|info| info.version),
@@ -94,27 +146,31 @@ impl Snapshot {
     }
 
     /// The daemon's health: whether it runs, and whether this window
-    /// can talk to it.
+    /// can talk to it; being looked for until that is known.
     #[must_use]
     pub fn daemon_health(&self) -> ServiceHealth {
-        health(self.available, self.version.as_deref())
+        health(self.presence, self.version.as_deref())
     }
 
     /// The hiding service's health, as the daemon finds it: absent with
     /// no daemon to ask, while the daemon hasn't said, and where pads
-    /// are only grabbed; being looked for while the daemon, just
-    /// started, is still looking for it; and judged by its release where
-    /// it says one.
+    /// are only grabbed; being looked for while the daemon is, and while
+    /// the daemon, just started, is still looking for it; and judged by
+    /// its release where it says one.
     #[must_use]
     pub fn hider_health(&self) -> ServiceHealth {
-        match (self.available, self.hiding) {
-            (true, Some(Hiding::Service)) => health(true, self.hider.as_deref()),
-            (true, Some(Hiding::Looking)) => ServiceHealth::Looking,
-            (true, Some(Hiding::Grab) | None) | (false, _) => ServiceHealth::Offline,
+        match (self.presence, self.hiding) {
+            (Presence::Up, Some(Hiding::Service)) => health(Presence::Up, self.hider.as_deref()),
+            (Presence::Unknown, _) | (Presence::Up, Some(Hiding::Looking)) => {
+                ServiceHealth::Looking
+            }
+            (Presence::Up, Some(Hiding::Grab) | None) | (Presence::Away, _) => {
+                ServiceHealth::Offline
+            }
             // A mechanism from a later release, which this window can't
             // tell the service's health by. The protocol marks the enum
             // non-exhaustive, so this arm can't be left out.
-            (true, Some(_)) => ServiceHealth::Offline,
+            (Presence::Up, Some(_)) => ServiceHealth::Offline,
         }
     }
 
@@ -122,13 +178,14 @@ impl Snapshot {
     /// absent with no daemon running.
     #[must_use]
     pub fn tray_health(&self) -> ServiceHealth {
-        health(self.tray_available, self.tray.as_deref())
+        health(self.tray_presence, self.tray.as_deref())
     }
 
-    /// Puts the snapshot on the window.
+    /// Puts the snapshot on the window. A service whose presence its
+    /// client doesn't know yet is loading, never offline.
     pub fn show(&self, app: &AppWindow) {
-        app.set_daemon_available(self.available);
-        app.set_daemon_loading(self.available && !self.hydrated);
+        app.set_daemon_available(self.presence.is_up());
+        app.set_daemon_loading(self.presence.is_loading(self.hydrated));
         app.set_daemon_health(self.daemon_health());
         app.set_hider_health(self.hider_health());
         app.set_hider_version(SharedString::from(self.hider.clone().unwrap_or_default()));
@@ -138,7 +195,8 @@ impl Snapshot {
         app.set_tray_health(self.tray_health());
         app.set_tray_version(SharedString::from(self.tray.clone().unwrap_or_default()));
         let tray = app.global::<crate::Tray>();
-        tray.set_available(self.tray_available);
+        tray.set_available(self.tray_presence.is_up());
+        tray.set_loading(self.tray_presence == Presence::Unknown);
         // With no tray the pane goes on showing what was last known.
         if let Some(settings) = self.notifications {
             tray.set_notifications(crate::settings::shown(settings));
@@ -190,16 +248,18 @@ impl Snapshot {
 }
 
 /// A service's health from whether it runs and the release it reports:
+/// being looked for until its client knows whether it runs, then
 /// unusable on another release line, usable with a note on another
 /// patch release, and taken as fine until it has said.
 #[must_use]
-pub fn health(available: bool, version: Option<&str>) -> ServiceHealth {
-    match version {
-        _ if !available => ServiceHealth::Offline,
-        None => ServiceHealth::Ok,
-        Some(theirs) if !compatible(VERSION, theirs) => ServiceHealth::Incompatible,
-        Some(theirs) if theirs != VERSION => ServiceHealth::Skew,
-        Some(_) => ServiceHealth::Ok,
+pub fn health(presence: Presence, version: Option<&str>) -> ServiceHealth {
+    match (presence, version) {
+        (Presence::Unknown, _) => ServiceHealth::Looking,
+        (Presence::Away, _) => ServiceHealth::Offline,
+        (Presence::Up, None) => ServiceHealth::Ok,
+        (Presence::Up, Some(theirs)) if !compatible(VERSION, theirs) => ServiceHealth::Incompatible,
+        (Presence::Up, Some(theirs)) if theirs != VERSION => ServiceHealth::Skew,
+        (Presence::Up, Some(_)) => ServiceHealth::Ok,
     }
 }
 
@@ -210,15 +270,35 @@ pub(crate) async fn follow(
     tray: Option<TrayClient>,
     app: slint::Weak<AppWindow>,
 ) {
+    watch(daemon, tray, move |snapshot| {
+        on_ui(&app, move |app| snapshot.show(&app));
+    })
+    .await;
+}
+
+/// Reads the clients' mirrors for as long as they live, handing `show`
+/// each snapshot that differs from the last: one read per drained burst
+/// of events, and one when each service's presence becomes known.
+pub async fn watch(daemon: DaemonClient, tray: Option<TrayClient>, mut show: impl FnMut(Snapshot)) {
     let mut watcher = StateWatcher::new(&daemon, tray.as_ref(), StateWatcherConfig::default());
     let mut shown = None;
     // A preset's fields, asked once of each daemon that comes.
     let mut fields: Vec<Field> = Vec::new();
+    // The answer that a service isn't there comes with no event, and
+    // the window shows that service as loading until it does.
+    let mut daemon_answer = std::pin::pin!(daemon.presence_known());
+    let mut tray_answer = std::pin::pin!(async {
+        match &tray {
+            Some(tray) => tray.presence_known().await,
+            None => std::future::pending().await,
+        }
+    });
+    let (mut daemon_asked, mut tray_asked) = (true, true);
     loop {
         // One read for a burst of events.
         while watcher.try_next().is_some() {}
         let mut snapshot = Snapshot::read(&daemon, tray.as_ref());
-        if !snapshot.available {
+        if !snapshot.presence.is_up() {
             fields.clear();
         } else if fields.is_empty() {
             match daemon.preset_form().await {
@@ -230,10 +310,16 @@ pub(crate) async fn follow(
         if shown.as_ref() != Some(&snapshot) {
             debug!(?snapshot, "the daemon's state changed");
             shown = Some(snapshot.clone());
-            on_ui(&app, move |app| snapshot.show(&app));
+            show(snapshot);
         }
-        if watcher.next().await.is_none() {
-            return;
+        tokio::select! {
+            event = watcher.next() => {
+                if event.is_none() {
+                    return;
+                }
+            }
+            () = &mut daemon_answer, if daemon_asked => daemon_asked = false,
+            () = &mut tray_answer, if tray_asked => tray_asked = false,
         }
     }
 }

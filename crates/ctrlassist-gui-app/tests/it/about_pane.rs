@@ -3,7 +3,7 @@
 
 use ctrlassist::Hiding;
 use ctrlassist_gui::about::{Parts, refresh, rows};
-use ctrlassist_gui::state::Snapshot;
+use ctrlassist_gui::state::{Presence, Snapshot};
 use ctrlassist_gui::{AboutComponentRow, AppWindow, Pane, ServiceHealth};
 use ctrlassist_protocol::VERSION;
 
@@ -118,6 +118,42 @@ fn a_running_daemon_says_its_release_its_files_and_how_pads_are_hidden() {
     assert!(hider.tip.contains("still looking for the hiding service"));
     assert!(!hider.tip.contains("only grabbed"));
 
+    // A daemon this window hasn't found yet: neither it nor what only
+    // it can say of is said to be absent, and nothing is said of the
+    // scheduling of a daemon that may not be there.
+    let unfound = rows(&Parts {
+        daemon: ServiceHealth::Looking,
+        daemon_version: String::new(),
+        daemon_realtime: false,
+        hider: ServiceHealth::Looking,
+        hider_version: String::new(),
+        tray: ServiceHealth::Looking,
+        tray_version: String::new(),
+        ..parts.clone()
+    });
+    for name in ["daemon", "hider", "tray"] {
+        let part = row(&unfound, name);
+        assert_eq!(part.health, ServiceHealth::Looking, "{name}");
+        assert_eq!(part.chip, "looking…", "{name}");
+        assert_eq!(part.version, "", "{name}");
+    }
+    assert_eq!(row(&unfound, "daemon").tip, "Being looked for");
+    assert_eq!(row(&unfound, "tray").tip, "Being looked for");
+    assert_eq!(
+        row(&unfound, "hider").tip,
+        "Only the daemon can say, and it is still being looked for"
+    );
+    // A daemon found at its socket with no tray on it, before the
+    // window has the daemon's state: the tray isn't running.
+    let no_tray = rows(&Parts {
+        daemon: ServiceHealth::Looking,
+        tray: ServiceHealth::Offline,
+        tray_version: String::new(),
+        ..parts.clone()
+    });
+    assert_eq!(row(&no_tray, "tray").chip, "offline");
+    assert_eq!(row(&no_tray, "tray").tip, "Not running");
+
     // Pads only grabbed, no real-time scheduling, another install's
     // command on PATH, and a daemon this window can't talk to.
     let worse = rows(&Parts {
@@ -167,14 +203,14 @@ fn the_pane_shows_the_rows_the_window_holds() {
 
     // A snapshot of the daemon reaches the rows.
     Snapshot {
-        available: true,
+        presence: Presence::Up,
         hydrated: true,
         version: Some(VERSION.to_string()),
         hiding: Some(Hiding::Service),
         hider: Some(VERSION.to_string()),
         config: "/somewhere".to_string(),
         realtime: true,
-        tray_available: true,
+        tray_presence: Presence::Up,
         tray: Some(VERSION.to_string()),
         ..Snapshot::default()
     }
@@ -208,7 +244,7 @@ fn the_rows_are_made_again_in_place() {
     refresh(&app);
     let before = app.get_about_components();
     Snapshot {
-        available: true,
+        presence: Presence::Up,
         config: "/somewhere".to_string(),
         ..Snapshot::default()
     }

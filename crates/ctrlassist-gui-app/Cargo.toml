@@ -60,6 +60,8 @@ zbus = { workspace = true }
 [dev-dependencies]
 # Pinned with slint: its API has no semver promise.
 i-slint-backend-testing = "=1.19.1"
+# A stand-in for the tray: its liveliness token, declared as a tray does.
+zenoh = { workspace = true }
 
 [lints]
 workspace = true

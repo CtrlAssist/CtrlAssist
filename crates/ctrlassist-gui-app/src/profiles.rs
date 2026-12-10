@@ -768,11 +768,11 @@ pub enum Ask {
 
 impl Ask {
     /// What the pane says couldn't be done, when the daemon refuses it.
-    fn refused(&self) -> &'static str {
+    fn refused(&self) -> String {
         match self {
-            Self::Stop => "The setup couldn't be stopped",
-            Self::Update => "The setup couldn't be updated",
-            Self::Select { .. } => "Control couldn't be handed over",
+            Self::Stop => gettext("The setup couldn't be stopped"),
+            Self::Update => gettext("The setup couldn't be updated"),
+            Self::Select { .. } => gettext("Control couldn't be handed over"),
         }
     }
 }
@@ -1455,12 +1455,13 @@ fn copy(app: &AppWindow, writer: &Writer, from: &str, to: &str, rename: bool) {
     }
     let problem = name_problem(to);
     if !problem.is_empty() {
-        let what = if rename { "renamed" } else { "duplicated" };
-        app.global::<Errors>().set_profiles(refused(
-            &format!("copy:{to}"),
-            &format!("The profile couldn't be {what}"),
-            &problem,
-        ));
+        let title = if rename {
+            gettext("The profile couldn't be renamed")
+        } else {
+            gettext("The profile couldn't be duplicated")
+        };
+        app.global::<Errors>()
+            .set_profiles(refused(&format!("copy:{to}"), &title, &problem));
         return;
     }
     let Some(toml) = text_of(from) else {

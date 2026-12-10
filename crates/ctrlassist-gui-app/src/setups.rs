@@ -69,7 +69,7 @@ pub fn show(app: &AppWindow, mut rows: Vec<SetupRow>) {
 
 /// The pane's banner for something the daemon refused of a setup, or
 /// the empty one that clears it.
-pub(crate) fn banner(outcome: Result<(), (&str, ctrlassist::Error)>) -> ErrorState {
+pub(crate) fn banner(outcome: Result<(), (String, ctrlassist::Error)>) -> ErrorState {
     match outcome {
         Ok(()) => ErrorState::default(),
         Err((what, error)) => {
@@ -116,7 +116,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
                     setups.set_pending_update(SharedString::from(name));
                 }),
                 Err(error) => {
-                    let banner = banner(Err((&gettext("The setup can't be updated"), error)));
+                    let banner = banner(Err((gettext("The setup can't be updated"), error)));
                     on_ui(&weak, move |app| app.global::<Errors>().set_setups(banner));
                 }
             }

@@ -31,7 +31,10 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 
 - [`survive-daemon-restart.md`](survive-daemon-restart.md) — keeping virtual pads across a daemon restart.
 - [`inputplumber.md`](inputplumber.md) — cooperating with InputPlumber.
-- [`flatpak.md`](flatpak.md) — a Flatpak and Flathub.
+- [`flatpak.md`](flatpak.md) — what the experimental Flatpak leaves out, and why it is on the releases only.
+- [`flatpak-run-in-ci.md`](flatpak-run-in-ci.md) — the Flatpak's bundle installed and run in CI, where it is only built, and the wait that needs finding first.
+- [`flatpak-start-at-login.md`](flatpak-start-at-login.md) — the Flatpak's daemon and tray started at login: user units the guide gives, the Background portal, or D-Bus activation.
+- [`flatpak-host-hiding-service.md`](flatpak-host-hiding-service.md) — the Flatpak's daemon shown a hiding service installed on the host.
 - [`virtual-pad-permissions.md`](virtual-pad-permissions.md) — access to virtual pads for other users or sandboxes.
 - [`appstream-metainfo-and-icon.md`](appstream-metainfo-and-icon.md) — a release list for the metainfo a software center reads, and an icon of CtrlAssist's own, where the Flatpak has Breeze's pad and the packages the theme's.
 - [`runtime-crate.md`](runtime-crate.md) — a crate for the paths, durable write and logging the tray and the window take from the daemon crate.

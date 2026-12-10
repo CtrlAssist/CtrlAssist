@@ -660,6 +660,7 @@ mod tests {
     use super::*;
     use crate::dualsense::{calibration, count, first_report, gyro_counts};
     use ctrlassist_core::{PadState, gamepad};
+    use proptest::prelude::*;
 
     /// The calibration report of the DualSense the spike was run with,
     /// as it read it off the pad: biases of 4, 15 and -5 counts.
@@ -1207,5 +1208,38 @@ mod tests {
             sum += take(time, &[]).0.interval_us();
         }
         assert_eq!(sum, 16);
+    }
+
+    proptest! {
+        /// No report a pad sends, of any length or content, can make
+        /// reading it panic: its sample, the touches before its newest,
+        /// its calibration, and what a sample comes to under one.
+        #[test]
+        fn nothing_a_report_says_can_panic(
+            mut report in prop::collection::vec(any::<u8>(), 0..BLUETOOTH_SIZE + 2),
+            shaped in prop::option::of((
+                prop::sample::select(vec![INPUT_REPORT, BLUETOOTH_REPORT, DS4_BLUETOOTH_REPORT]),
+                prop::sample::select(vec![INPUT_SIZE, BLUETOOTH_SIZE]),
+            )),
+            last in any::<u32>(),
+        ) {
+            if let Some((number, size)) = shaped {
+                report.resize(size, 0xff);
+                report[0] = number;
+            }
+            for make in [
+                Make::DualSense,
+                Make::DualShock4 { bluetooth: false },
+                Make::DualShock4 { bluetooth: true },
+            ] {
+                let _ = make.earlier(&report);
+                let calibration = make.calibrated(&report);
+                if let Some(sample) = make.parse(&report, super::LIFTED) {
+                    let _ = calibration.apply(&sample);
+                    let _ = sample.touchpad(make.touchpad());
+                    let _ = make.elapsed(last, sample.time);
+                }
+            }
+        }
     }
 }

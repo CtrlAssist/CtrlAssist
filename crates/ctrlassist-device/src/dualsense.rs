@@ -1513,6 +1513,7 @@ pub(crate) fn first_report(state: &PadState) -> [u8; INPUT_SIZE] {
 mod tests {
     use super::*;
     use ctrlassist_core::Motion;
+    use proptest::prelude::*;
 
     /// The shipped data is whole, and declares the reports the emulator
     /// and the kernel's driver exchange.
@@ -2382,5 +2383,33 @@ mod tests {
         let lights = usb.driver_lights(Some(&device));
         std::fs::remove_dir_all(&device).unwrap();
         assert_eq!(lights.color, Some([255, 0, 1]));
+    }
+
+    proptest! {
+        /// No event uhid hands over, of any length or content, can make
+        /// reading what it asks panic, and no output report a game
+        /// sends can make keeping its settings panic.
+        #[test]
+        fn nothing_a_uhid_event_says_can_panic(
+            mut event in prop::collection::vec(any::<u8>(), 0..80),
+            shaped in prop::option::of((
+                prop::sample::select(vec![UHID_STOP, UHID_OUTPUT, UHID_GET_REPORT, UHID_SET_REPORT]),
+                any::<u16>(),
+            )),
+            output in any::<[u8; OUTPUT_SIZE]>(),
+        ) {
+            if let Some((kind, size)) = shaped {
+                event.resize(UHID_EVENT, 0);
+                event[..4].copy_from_slice(&kind.to_ne_bytes());
+                event[4 + UHID_DATA..][..2].copy_from_slice(&size.to_ne_bytes());
+            }
+            let _ = asked(&event);
+            let _ = rumble_of(&event);
+            let mut settings = Settings::NONE;
+            settings.take(&output);
+            let mut marked = output;
+            marked[0] = OUTPUT_REPORT;
+            settings.take(&marked);
+        }
     }
 }

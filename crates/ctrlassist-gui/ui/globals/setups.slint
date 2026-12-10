@@ -27,7 +27,8 @@ export global Setups {
     in property <[SetupRow]> rows;
     // An update waiting on its dialog: the setup, and what Rust found
     // it would cost ("seamless" or "restart"). Rust sets them once it
-    // has asked the daemon; the dialog clears them.
+    // has asked the daemon; the dialog clears them, and the Profiles
+    // pane as it is made.
     in-out property <string> pending-update;
     in-out property <string> pending-update-cost;
 

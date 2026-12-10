@@ -335,6 +335,9 @@ component FieldRow inherits Rectangle {
     in property <ProfileFieldRow> field;
     in property <bool> enabled;
     in property <string> id-prefix;
+    // The row of its card's title, whose "i" says what this row is
+    // about.
+    in property <int> section-row;
     // Narrower than TisVlay's profile rows: these end in up to two
     // slots, and the labels are short.
     property <length> label-col: Design.width-label-col-profile - 30px;
@@ -358,6 +361,7 @@ component FieldRow inherits Rectangle {
 
         row := FormRow {
             id-prefix: root.id-prefix + "profiles-";
+            section-row: root.section-row;
             label: root.field.label;
             key: root.field.key;
             label-width: root.label-col;
@@ -696,13 +700,22 @@ component ProfileDetail inherits Rectangle {
 
     property <int> header-row;
     property <int> action-row;
+    property <int> discard-row;
     property <int> update-row;
-    property <int> caption-row;
+    // Each card's title is a row of its own, for its "i": Menu on a
+    // row of the card asks for that row's, so one card's "i" mustn't
+    // answer for another's.
+    property <int> inputs-row;
+    property <int> outputs-row;
+    property <int> preset-row;
     init => {
         root.header-row = Nav.next-row-id();
         root.action-row = Nav.next-row-id();
+        root.discard-row = Nav.next-row-id();
         root.update-row = Nav.next-row-id();
-        root.caption-row = Nav.next-row-id();
+        root.inputs-row = Nav.next-row-id();
+        root.outputs-row = Nav.next-row-id();
+        root.preset-row = Nav.next-row-id();
     }
 
     background: Theme.surface-alt;
@@ -723,6 +736,7 @@ component ProfileDetail inherits Rectangle {
 
         HelpScrollView {
             vertical-stretch: 1;
+            shown: root.visible;
             content-width: self.visible-width;
             VerticalLayout {
                 width: 100%;
@@ -740,7 +754,7 @@ component ProfileDetail inherits Rectangle {
                 // an update to take, its pads, who has control.
                 Group {
                     title: @tr("STATUS");
-                    help: @tr("How the profile is, as its header says. Starting: on its way to running. Running: started, with its virtual pad there. Held: a pad it uses has left, and it waits for it. Failed: it stopped working, and Stop clears it. Ready: its pads are connected and free. Waiting: a pad it names is away or in use. Not set up: its pads are still to choose. Unfinished: a change made here isn't a profile yet, so it isn't kept. Wrong: the daemon can't run it as it is written.");
+                    help: @tr("How the profile is, as its header says. Starting: on its way to running. Running: started, with its virtual controller there. Held: a controller it uses has left, and it waits for it. Failed: it stopped working, and Stop clears it. Ready: its controllers are connected and free. Waiting: a controller it names is away or in use. Not set up: its controllers are still to choose. Unfinished: a change made here isn't a profile yet, so it isn't kept. Wrong: the daemon can't run it as it is written.");
                     help-id: root.id-prefix + "profiles-help-status";
 
                     // As tall in a pad's card as in a profile's, whether
@@ -791,10 +805,10 @@ component ProfileDetail inherits Rectangle {
                     // hand says it in its file; one that is gone has
                     // nothing to say it.
                     if root.profile.kind != "gone": managed-row := FormRow {
-                        id-prefix: root.id-prefix;
+                        id-prefix: root.id-prefix + "profiles-";
                         label: @tr("Managed");
                         key: "managed";
-                        help: @tr("The daemon starts a managed profile whenever every pad it names is connected. Unmanaged, it is started by hand.");
+                        help: @tr("The daemon starts a managed profile whenever every controller it names is connected. Unmanaged, it is started by hand.");
                         HorizontalLayout {
                             horizontal-stretch: 1;
                             spacing: 10px;
@@ -826,7 +840,7 @@ component ProfileDetail inherits Rectangle {
                     if root.profile.unfinished: HorizontalLayout {
                         spacing: Design.gap-row;
                         ThemedButton {
-                            nav-row: root.update-row;
+                            nav-row: root.discard-row;
                             text: root.profile.kept ? @tr("Discard change") : @tr("Discard");
                             accessible-id: root.id-prefix + "profiles-discard";
                             clicked => { Profiles.discard(root.profile.name); }
@@ -878,11 +892,11 @@ component ProfileDetail inherits Rectangle {
                     if root.live && root.setup.nodes.length > 0: VerticalLayout {
                         spacing: Design.gap-block;
                         for node in root.setup.nodes: node-row := FormRow {
-                            id-prefix: root.id-prefix;
+                            id-prefix: root.id-prefix + "profiles-";
                             label: root.setup.nodes.length == 1 ? @tr("Has control") : node.name;
                             key: "node-" + node.name;
                             label-width: Design.width-label-col;
-                            help: @tr("Who is playing now. The switch button on a pad hands over too.");
+                            help: @tr("Who is playing now. Pick another to hand over; the profile's switch button on a controller hands over too.");
                             ThemedSelect {
                                 horizontal-stretch: 1;
                                 accessible-label: node-row.label;
@@ -909,13 +923,14 @@ component ProfileDetail inherits Rectangle {
                 // names.
                 Card {
                     title: @tr("INPUTS");
-                    help: @tr("The pads this profile takes, each with whether it is connected. Picking the pad another part has swaps the two. The pencil opens the pad.");
+                    help: @tr("The controllers that take part, each with whether it is connected. One that isn't connected is marked so and can still be picked: the profile waits for it. Picking the controller another part has swaps the two. The pencil shows the controller on the Pads page.");
                     id-prefix: root.id-prefix;
                     key: "inputs";
-                    nav-row: root.caption-row;
+                    nav-row: root.inputs-row;
 
                     for field in root.profile.input-fields: FieldRow {
                         profile: root.profile.name;
+                        section-row: root.inputs-row;
                         field: field;
                         enabled: root.daemon-available;
                         id-prefix: root.id-prefix;
@@ -932,6 +947,7 @@ component ProfileDetail inherits Rectangle {
                             spacing: Design.gap-form;
                             use-row := FormRow {
                                 id-prefix: root.id-prefix + "profiles-";
+                                section-row: root.inputs-row;
                                 label: use.part;
                                 key: "use-" + use.part;
                                 label-width: root.label-col;
@@ -975,13 +991,14 @@ component ProfileDetail inherits Rectangle {
                 // on the first.
                 Card {
                     title: @tr("OUTPUTS");
-                    help: @tr("The virtual pad games read in place of the real ones, and what it presents itself as: some games show its buttons by that, and a DualSense passes on lights and trigger effects. Changing it replaces the virtual pad, which a game sees as its controller reconnecting.");
+                    help: @tr("The virtual controller games read in place of the real ones, and what it presents itself as: some games show its buttons by that, and a DualSense passes on lights and trigger effects. Changing it replaces the virtual controller, which a game sees as its controller reconnecting. The pencil shows it on the Pads page while it exists.");
                     id-prefix: root.id-prefix;
                     key: "outputs";
-                    nav-row: root.caption-row;
+                    nav-row: root.outputs-row;
 
                     for field in root.profile.output-fields: FieldRow {
                         profile: root.profile.name;
+                        section-row: root.outputs-row;
                         field: field;
                         enabled: root.daemon-available;
                         id-prefix: root.id-prefix;
@@ -996,6 +1013,7 @@ component ProfileDetail inherits Rectangle {
                         property <bool> chooses: i == 0 && root.profile.identity-field.key != "";
 
                         id-prefix: root.id-prefix + "profiles-";
+                        section-row: root.outputs-row;
                         label: output.name;
                         key: "output-" + output.name;
                         label-width: root.label-col;
@@ -1055,10 +1073,10 @@ component ProfileDetail inherits Rectangle {
                 Card {
                     title: root.profile.kind == "preset" ? @tr("PRESET") : @tr("PROFILE");
                     help: root.profile.kind != "preset" ? ""
-                        : @tr("How the pads and the virtual pads are arranged. A change to any card applies at once, and to the profile as it runs; one that changes its virtual pad, or how its pads are hidden, restarts it. The tray's menu for this profile changes the same things.");
+                        : @tr("How the controllers are combined: the mode, and what the mode leaves to choose, such as who feels rumble and how the real controllers are kept from games. A change to any card is kept at once, and a running profile takes it up at once; one that changes its virtual controller, or how its controllers are hidden, restarts it. The tray's menu for this profile changes the same things.");
                     id-prefix: root.id-prefix;
                     key: "preset";
-                    nav-row: root.caption-row;
+                    nav-row: root.preset-row;
 
                     if root.profile.problem != "": Text {
                         text: root.profile.problem;
@@ -1069,6 +1087,7 @@ component ProfileDetail inherits Rectangle {
                     }
                     for field in root.profile.preset-fields: FieldRow {
                         profile: root.profile.name;
+                        section-row: root.preset-row;
                         field: field;
                         enabled: root.daemon-available;
                         id-prefix: root.id-prefix;
@@ -1103,6 +1122,15 @@ export component ProfilesPane {
     in property <ServiceHealth> daemon-health;
 
     property <string> pending-delete: "";
+
+    // An update's ask outlives the pane it was made in: its answer can
+    // come after the pane was left, and the mouse's Back button leaves
+    // the pane with the dialog up. A dialog open as it is made takes no
+    // focus and isn't modal to the keys, and the cost it would say is
+    // from then, so the ask is dropped, to be made again.
+    init => {
+        Setups.pending-update = "";
+    }
 
     // The name dialog: "new", "duplicate" or "rename", and what of.
     property <string> naming: "";
@@ -1245,7 +1273,9 @@ export component ProfilesPane {
 
 
     // What an update costs is asked of the daemon as the button is
-    // pressed, and said here before it is done.
+    // pressed, and said here before it is done. The ask is the
+    // window's, not this pane's (`init` drops one left from a pane
+    // before this one).
     ConfirmDialog {
         open: Setups.pending-update != "";
         title: @tr("Update profile");
@@ -1276,7 +1306,7 @@ export component ProfilesPane {
         }
     }
 
-    ConfirmDialog {
+    leave := ConfirmDialog {
         open: root.pending-leave != "";
         title: @tr("Unfinished profile");
         message: @tr("'{}' has a change that isn't a profile yet, so it hasn't been kept. Drop it?", root.pending-leave);
@@ -1285,8 +1315,11 @@ export component ProfilesPane {
             Profiles.discard(root.pending-leave);
             root.pending-leave = "";
         }
-        // Back to it, to finish it.
+        // Back to it, to finish it. Not to the opener: a row the keys
+        // stepped to opened this, and focus put back on a row selects
+        // it, which would leave the draft and ask again.
         cancelled => {
+            leave.forget-opener();
             Profiles.select(root.pending-leave);
             root.pending-leave = "";
         }

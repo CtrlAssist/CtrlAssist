@@ -8,9 +8,10 @@
 //! own is drawn by the desktop from its vector, as sharp as any icon.
 //!
 //! The pad alone is written the same way, for when there is no state to
-//! say. Named in the theme, it is the file a desktop picks for its
-//! panel's size, and Breeze's small one is a line drawing where the one
-//! the states are drawn into is in color.
+//! say, and for a state whose own icon couldn't be made. Named in the
+//! theme, it is the file a desktop picks for its panel's size, and
+//! Breeze's small one is a line drawing where the one the states are
+//! drawn into is in color.
 //!
 //! Nothing is rendered here. Each theme file is read by usvg, which
 //! takes what a theme may ship (compressed files, colors said by a
@@ -267,8 +268,8 @@ impl Icons {
     /// Composes an icon for each badge from the desktop theme's files
     /// into `dir`, which is made if it isn't there, for this user alone.
     /// A badge whose glyph the theme hasn't, or whose file can't be
-    /// joined or written, is left out, and the tray shows the plain pad
-    /// for it.
+    /// joined or written, is left out, and the tray shows the pad alone
+    /// for it, as made here beside them.
     ///
     /// A theme with the pad in symbolic form alone gets none: a desktop
     /// draws that in its panel's own color, light on a dark panel, and
@@ -282,7 +283,7 @@ impl Icons {
             if symbolic {
                 debug!(
                     pad = %path.display(),
-                    "the theme has the pad in symbolic form alone, so the tray's icon is the plain pad in every state"
+                    "the theme has the pad in symbolic form alone, so the tray's icon is the theme's own pad in every state"
                 );
             }
             !symbolic
@@ -293,7 +294,11 @@ impl Icons {
     }
 
     /// As [`make`](Self::make), from the pad's file and each glyph's.
-    fn from(dir: &Path, pad: Option<&Path>, glyph: impl Fn(Badge) -> Option<PathBuf>) -> Self {
+    pub(crate) fn from(
+        dir: &Path,
+        pad: Option<&Path>,
+        glyph: impl Fn(Badge) -> Option<PathBuf>,
+    ) -> Self {
         // Whole, since a desktop reads the path from where it is itself.
         let dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
         let mut icons = Self {
@@ -303,7 +308,7 @@ impl Icons {
         };
         let Some(pad) = pad.and_then(|path| std::fs::read(path).ok()) else {
             debug!(
-                "the theme has no pad to draw a state into, so the tray's icon is the plain pad"
+                "the theme has no pad to draw a state into, so the tray's icon is the theme's own pad"
             );
             return icons;
         };
@@ -330,7 +335,7 @@ impl Icons {
         // desktop picks the file for its panel's size, which in Breeze
         // is a line drawing where the one the states are drawn into is
         // in color, and the icon would change its looks as a setup
-        // starts.
+        // starts, or comes to a state whose icon wasn't made.
         let plain = write(PLAIN, alone(&pad));
         if !plain {
             debug!("the pad alone couldn't be made, and is the theme's own");
@@ -343,7 +348,7 @@ impl Icons {
             if !written {
                 debug!(
                     badge = badge.name(),
-                    "this state's icon couldn't be made, and is the plain pad"
+                    "this state's icon couldn't be made, and is the pad alone"
                 );
             }
             if let Some(made) = icons.made.get_mut(badge.place()) {

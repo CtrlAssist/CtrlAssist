@@ -54,6 +54,11 @@ pub struct Script {
     pub refuse: usize,
     /// Holds each hide, and answers it with the pad hidden.
     pub hold_hides: bool,
+    /// How many of the first hides it refuses as failed, each once it
+    /// has held it if hides are held: as the real service refuses a hide
+    /// it couldn't finish, having re-bound the pad's driver by then,
+    /// which a test does for it by taking the pad's node away meanwhile.
+    pub fail_hides: usize,
     /// How many of the first restores it holds.
     pub hold_restores: usize,
     /// How many of the first reopens and openings of a hidden pad's raw
@@ -66,7 +71,8 @@ pub struct Script {
 struct Progress {
     /// How many requests it has refused.
     refused: usize,
-    /// How many restores, and how many opens, it has been asked.
+    /// How many hides, restores and opens it has been asked.
+    hides: usize,
     restores: usize,
     opens: usize,
     /// How many requests it holds now.
@@ -242,13 +248,22 @@ fn serve_scripted(connection: &OwnedFd, asked: &Mutex<Vec<Asked>>, hold: &Hold) 
             Request::Hide => {
                 note(Asked::Hide(String::new()));
                 hold.hold(script.hold_hides);
-                tokens += 1;
-                // The pad's descriptor goes back, as the real service
-                // passes the new node's.
-                let fd = fds.swap_remove(0);
-                let answered = answer(done(Token(tokens)), &[fd.as_fd()]);
-                hidden.insert(tokens, fd);
-                answered
+                let hides = {
+                    let mut state = hold.state();
+                    state.hides += 1;
+                    state.hides
+                };
+                if hides <= script.fail_hides {
+                    answer(Reply::refused(Refusal::Failed), &[])
+                } else {
+                    tokens += 1;
+                    // The pad's descriptor goes back, as the real service
+                    // passes the new node's.
+                    let fd = fds.swap_remove(0);
+                    let answered = answer(done(Token(tokens)), &[fd.as_fd()]);
+                    hidden.insert(tokens, fd);
+                    answered
+                }
             }
             Request::Restore(token) => match hidden.remove(&token.0) {
                 Some(_) => {

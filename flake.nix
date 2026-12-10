@@ -179,6 +179,13 @@
             cargo-zigbuild
             zig
             nfpm
+            # The settings window's translation template (`just
+            # i18n-extract`): xgettext reads the Rust `gettext()` calls,
+            # slint-tr-extractor the `@tr()` strings of the `.slint`
+            # files, and msgcat makes one template of the two. msgen,
+            # msgfilter and msgfmt make the catalog of `just i18n-pseudo`.
+            gettext
+            slint-tr-extractor
             # The release's supply-chain checks. cargo-cyclonedx writes one
             # SBOM per shipped binary (`just sbom`), which `just sbom-check`
             # compares with what cargo-auditable embedded, read back by

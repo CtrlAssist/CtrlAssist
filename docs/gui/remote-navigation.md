@@ -67,6 +67,7 @@ Every transition names where focus lands:
 | Transition | Focus lands on |
 |---|---|
 | Dialog closes | Its opener; the selected list row or active sidebar item if the opener is gone (a forgotten pad, a deleted profile) |
+| Cancel on the "Unfinished profile" dialog | The opener's column, where the draft is selected again: its row in the list, its first stop in the detail. Not the opener itself, which a step along the list makes the row stepped to, and focus on a row selects it (`ConfirmDialog.forget-opener`) |
 | Field reset | That row's control |
 | Return or Right on a sidebar item | The pane's selected row, or its first stop |
 | Return or Right on a list row | The detail's first stop |
@@ -86,7 +87,7 @@ Slint's own scroll-into-view brings the focused item alone to the viewport's edg
 
 ## Help from the keyboard
 
-Each "i" is a `Focusable` stop of its row, the last one: Return or Space toggles its pin. Menu toggles the focused row's help without moving focus. Help pinned from the keyboard follows the row it was pinned from (`pinned-for-row`): it closes when focus leaves that row, on Escape, or when another pins. An icon-only button shows its tip when focus lingers on it, through the hover path, in both modes.
+Each "i" is a `Focusable` stop of its row, the last one: Return or Space toggles its pin. Menu toggles the focused row's help without moving focus. A row with no "i" in a card whose title has one passes Menu on to the title's. Help pinned from the keyboard follows the row it was pinned from (`pinned-for-row`): it closes when focus leaves that row, on Escape, or when another pins. An icon-only button shows its tip when focus lingers on it, through the hover path, in both modes. The whole of it is in [contextual-help.md](contextual-help.md).
 
 ## Dialogs
 

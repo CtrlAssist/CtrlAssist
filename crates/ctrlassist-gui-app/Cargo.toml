@@ -43,6 +43,7 @@ ctrlassist-icons = { workspace = true }
 ctrlassist-protocol = { workspace = true }
 fontique = { workspace = true }
 futures-util = { workspace = true }
+gettext-rs = { workspace = true }
 i-slint-core = { workspace = true, optional = true }
 png = { workspace = true, optional = true }
 serde = { workspace = true }

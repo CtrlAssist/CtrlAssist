@@ -386,10 +386,11 @@ pkgs.testers.runNixOSTest {
         assert heard == [heard[0], "overran"], heard
 
     with subtest("a connected DualSense is copied through the service, and virtual ones are made from it"):
+        # Nothing is copied before one is connected.
+        machine.succeed("su -l alice -c 'test ! -e ~/.local/state/ctrlassist/identities'")
         # A stand-in for a real one: a pad of the kernel's PlayStation
         # driver with an address a real pad could have.
         machine.succeed("systemd-run --unit pad-ds ctrlassist-fixture fake-dualsense --real --pulse 20")
-        machine.succeed("su -l alice -c 'test ! -e ~/.local/state/ctrlassist/identities'")
         machine.wait_until_succeeds("su -l alice -c 'test -s ~/.local/state/ctrlassist/identities/dualsense.toml'")
         # The copy is of the stand-in, whose descriptor isn't the shipped one.
         machine.succeed("su -l alice -c 'grep -q ^descriptor.*0600ff0901a101 ~/.local/state/ctrlassist/identities/dualsense.toml'")

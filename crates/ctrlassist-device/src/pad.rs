@@ -10,7 +10,7 @@ use evdev::{Device, EventType, FFEffectCode};
 use rustix::fs::fstat;
 
 use crate::database::Database;
-use crate::layout::{AxisRange, Mapping};
+use crate::layout::{AxisRange, Convention, Mapping};
 use crate::motion;
 
 /// Why a pad couldn't be opened or read.
@@ -155,22 +155,6 @@ fn nonempty(text: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Kernel drivers that present the gamepad layout themselves: the Xbox
-/// and PlayStation families, and the others written to the kernel's
-/// gamepad convention. A database line for one of their pads describes
-/// some other driver's view of it, and is not used.
-const GAMEPAD_DRIVERS: [&str; 9] = [
-    "xpad",
-    "xpadneo",
-    "xone-gip-gamepad",
-    "microsoft",
-    "playstation",
-    "sony",
-    "nintendo",
-    "hid-steam",
-    "steam-deck",
-];
-
 /// Why a pad is sent no rumble.
 #[derive(Debug)]
 enum NoEffect {
@@ -234,7 +218,9 @@ impl std::fmt::Debug for Pad {
 
 impl Pad {
     /// Takes over a descriptor open on a pad's event node, and reads what
-    /// the pad holds now. The mapping is the kernel's gamepad layout.
+    /// the pad holds now. The mapping is the kernel's gamepad layout,
+    /// with the two upper face buttons as the pad's driver reports them,
+    /// or by label for a pad of no gamepad driver.
     ///
     /// # Errors
     ///
@@ -266,7 +252,9 @@ impl Pad {
 
         let id = device.input_id();
         let identifiers = Identifiers {
-            name: device.name().unwrap_or_default().to_string(),
+            // Trimmed, as it is when read without opening the pad: a pad
+            // known only by its model is known by this.
+            name: device.name().unwrap_or_default().trim().to_string(),
             bus: id.bus_type().0,
             vendor: id.vendor(),
             product: id.product(),
@@ -296,16 +284,20 @@ impl Pad {
                     .collect()
             })
             .unwrap_or_default();
-        // A pad whose driver presents the gamepad layout is read as the
-        // driver presents it. Any other pad takes its layout from the
-        // database if it is there, and is read as a gamepad if it isn't.
-        let mapping = database
-            .filter(|_| {
-                !driver(device_number)
-                    .is_some_and(|driver| GAMEPAD_DRIVERS.contains(&driver.as_str()))
-            })
-            .and_then(|database| database.mapping(&identifiers, &keys, &absolutes))
-            .unwrap_or_else(|| Mapping::kernel(&keys, &absolutes));
+        // A pad whose driver presents the gamepad layout is read as that
+        // driver presents it, its upper face buttons included. Any other
+        // pad takes its layout from the database if it is there, and is
+        // read as a gamepad that reports those two as games take them if
+        // it isn't.
+        let listed = driver(device_number)
+            .as_deref()
+            .and_then(Convention::of_driver);
+        let mapping = match listed {
+            Some(convention) => Mapping::kernel(convention, &keys, &absolutes),
+            None => database
+                .and_then(|database| database.mapping(&identifiers, &keys, &absolutes))
+                .unwrap_or_else(|| Mapping::kernel(Convention::UNLISTED, &keys, &absolutes)),
+        };
 
         // What is held at this moment: a pad can be opened mid-press.
         let mut state = PadState::NEUTRAL;

@@ -52,9 +52,12 @@ jobs:
             printf 'code=true\npackaging=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Docs-only paths. Crate READMEs are not: they're doctests.
+          # Docs-only paths. Crate READMEs are not: they're doctests. Nor
+          # are the guide's recipe profiles, which the `recipes` tests of the
+          # protocol and the SDK compile in and hold to what the guide says.
           docs='^(docs/|\.claude/|README\.md$|LICENSE$|\.github/(CONTRIBUTING|SECURITY|pull_request_template)\.md$|\.github/ISSUE_TEMPLATE/)'
-          code=false; grep -qvE "$docs" <<< "$files" && code=true
+          tested='^docs/book/src/guide/recipes/'
+          code=false; { grep -qvE "$docs" <<< "$files" || grep -qE "$tested" <<< "$files"; } && code=true
           printf 'code=%s\n' "$code" >> "$GITHUB_OUTPUT"
           # What the packages are built from besides the crates' own code:
           # the recipes, what is packaged, the locked dependencies, the
@@ -148,6 +151,9 @@ jobs:
       # Tools whose output can differ between releases (formatters, linters,
       # dictionaries, the license bundle) are pinned to the flake's versions
       # so local and CI agree; bump them together after a `nix flake update`.
+      # cargo-deny is the exception: 0.22.1 is the newest this release of the
+      # install action carries, where the flake has 0.22.2. Move it to the
+      # flake's when the action is bumped to one that carries it.
       # cargo-about is for the licenses-html hook the Lint step runs.
       - name: Setup
         uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
@@ -169,6 +175,9 @@ jobs:
 
       # The hooks the Test step doesn't repeat: it builds, lints and tests
       # under coverage itself. The workflow linters ran in the checks job.
+      # The translation template isn't checked here: the runner's gettext
+      # is from before xgettext could read Rust, so the hook runs only
+      # where the dev shell's is, at a commit.
       - name: Lint
         uses: j178/prek-action@7b101f8338a08d2bd6fdb3625e4e7692428763a3 # v3.1.1
         with:
@@ -177,6 +186,7 @@ jobs:
             --skip build
             --skip clippy
             --skip test
+            --skip i18n-check
             --skip actionlint
             --skip zizmor
 

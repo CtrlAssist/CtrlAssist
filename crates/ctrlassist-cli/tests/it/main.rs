@@ -120,14 +120,44 @@ fn status_reports_no_daemon_as_a_failure_that_says_so() {
     assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
 }
 
+/// A socket path that isn't UTF-8 can't be asked, which is said either
+/// way: as JSON it is still the object and exit status 1.
+#[test]
+fn status_reports_a_socket_path_that_is_not_utf8_as_json_too() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let socket = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/ca-\xff/zenoh.sock"));
+    let plain = ctrlassist(socket, &["status"]);
+    assert_eq!(plain.status.code(), Some(1));
+    assert!(text(&plain.stderr).contains("isn't valid UTF-8"));
+    assert!(plain.stdout.is_empty());
+
+    let json = ctrlassist(socket, &["status", "--json"]);
+    assert_eq!(json.status.code(), Some(1), "{}", text(&json.stderr));
+    let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(found["alive"], false);
+    assert_eq!(found["socket"], socket.to_string_lossy().into_owned());
+    let error = found["error"].as_str().unwrap();
+    assert!(error.contains("isn't valid UTF-8"), "{error}");
+    assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
+}
+
 #[test]
 fn the_daemon_as_a_service_verb_runs_until_told_to_stop_and_stops_cleanly() {
     let (_dir, socket) = socket();
+    // Every path the daemon would otherwise take from the user is given
+    // beside the socket, as `start` gives them, and `--test-pads` has it
+    // leave Steam's files alone: it reads no profile of the user's and
+    // asks nothing of an installed hiding service.
     let daemon = Command::new(env!("CARGO_BIN_EXE_ctrlassist"))
         .arg("--socket")
         .arg(&socket)
-        .args(["service", "daemon", "--state-dir"])
+        .args(["service", "daemon", "--test-pads", "--state-dir"])
         .arg(socket.with_file_name("state"))
+        .arg("--config-dir")
+        .arg(socket.with_file_name("config"))
+        .arg("--hider-socket")
+        .arg(socket.with_file_name("hider.sock"))
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
@@ -141,6 +171,9 @@ fn the_daemon_as_a_service_verb_runs_until_told_to_stop_and_stops_cleanly() {
         found = ctrlassist(&socket, &["status", "--json"]);
     }
     assert!(found.status.success(), "the daemon never came up");
+    // The profile it always keeps is where it was told to keep them.
+    let kept = socket.with_file_name("config").join("profiles");
+    assert!(kept.join("default.toml").is_file());
 
     // Asked to stop as systemd asks, it exits with status 0.
     let pid = daemon.id().to_string();

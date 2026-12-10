@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use ctrlassist_core::{Control, Effect, FeedbackError, Level, PadState, gamepad};
 
 use crate::dualsense::{self, DualSenseData, Emulator};
+use crate::layout::Convention;
 use evdev::uinput::VirtualDevice;
 use evdev::{
     AbsInfo, AbsoluteAxisCode, AttributeSet, BusType, EventSummary, EventType, FFEffectCode,
@@ -148,11 +149,15 @@ pub enum Request {
     },
 }
 
-const BUTTONS: [(KeyCode, Control); 11] = [
-    (KeyCode::BTN_SOUTH, gamepad::SOUTH),
-    (KeyCode::BTN_EAST, gamepad::EAST),
-    (KeyCode::BTN_NORTH, gamepad::NORTH),
-    (KeyCode::BTN_WEST, gamepad::WEST),
+/// The face buttons of a virtual pad made through uinput, each a key
+/// code and where the button sits. Both such identities report the two
+/// upper ones by label, as an Xbox pad's driver does: it is how games
+/// read a pad they are told nothing more of, and the Xbox identity's
+/// numbers besides.
+const FACE: [(u16, Control); 4] = Convention::ByLabel.face();
+
+/// Its other buttons.
+const BUTTONS: [(KeyCode, Control); 7] = [
     (KeyCode::BTN_TL, gamepad::LEFT_BUMPER),
     (KeyCode::BTN_TR, gamepad::RIGHT_BUMPER),
     (KeyCode::BTN_SELECT, gamepad::SELECT),
@@ -161,6 +166,13 @@ const BUTTONS: [(KeyCode, Control); 11] = [
     (KeyCode::BTN_THUMBL, gamepad::LEFT_THUMB),
     (KeyCode::BTN_THUMBR, gamepad::RIGHT_THUMB),
 ];
+
+/// Every button of a virtual pad made through uinput.
+fn buttons() -> impl Iterator<Item = (KeyCode, Control)> {
+    FACE.into_iter()
+        .map(|(code, control)| (KeyCode::new(code), control))
+        .chain(BUTTONS)
+}
 
 const STICKS: [(AbsoluteAxisCode, Control); 4] = [
     (AbsoluteAxisCode::ABS_X, gamepad::LEFT_X),
@@ -222,7 +234,7 @@ struct Uinput {
 
 impl Uinput {
     fn create(identity: Identity) -> io::Result<Self> {
-        let keys = AttributeSet::from_iter(BUTTONS.iter().map(|(key, _)| *key));
+        let keys = AttributeSet::from_iter(buttons().map(|(key, _)| key));
         // The process and a count tell virtual pads apart in the marker.
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -265,7 +277,7 @@ impl Uinput {
 
     fn write(&mut self, state: &PadState) -> io::Result<()> {
         self.scratch.clear();
-        for (key, control) in BUTTONS {
+        for (key, control) in buttons() {
             let (now, was) = (state.get(control), self.held.get(control));
             if now != was {
                 self.scratch.push(InputEvent::new(

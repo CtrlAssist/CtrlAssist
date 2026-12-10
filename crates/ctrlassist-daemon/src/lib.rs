@@ -143,7 +143,7 @@ impl Paths {
 pub struct Daemon {
     /// What the daemon has in Steam's controller blacklist, taken out
     /// as it stops.
-    blacklist: Arc<std::sync::Mutex<Blacklist>>,
+    blacklist: Arc<Blacklist>,
     // Declared in the order a daemon dropped without being stopped tears
     // them down: the token first, so a client sees the daemon gone
     // before what it served goes. One that is stopped answers what it
@@ -363,7 +363,7 @@ impl Daemon {
         let blacklist = tokio::task::spawn_blocking(move || Blacklist::open(steam, &state))
             .await
             .context("reading what was left in Steam's controller blacklist")?;
-        let blacklist = Arc::new(std::sync::Mutex::new(blacklist));
+        let blacklist = Arc::new(blacklist);
         reactor.blacklist = Arc::clone(&blacklist);
 
         // What games ask of the virtual pads and what the pads are told
@@ -502,9 +502,7 @@ impl Daemon {
             drop(socket_watch);
             drop(input);
             // Nothing runs any more: Steam is left as it was found.
-            if let Ok(mut blacklist) = blacklist.lock() {
-                blacklist.clear();
-            }
+            blacklist.clear();
         })
         .await;
         info!("the daemon has stopped");

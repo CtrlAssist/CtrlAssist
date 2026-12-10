@@ -233,12 +233,6 @@ jobs:
       - name: Nix
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
-      # flatpak-builder builds inside bubblewrap, which makes a user
-      # namespace. Ubuntu's AppArmor refuses one to a program that has no
-      # profile of its own, as the flake's bubblewrap has none.
-      - name: Let bubblewrap make a user namespace
-        run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
-
       - name: Bundle
         run: nix develop .#flatpak --command just flatpak-bundle
 

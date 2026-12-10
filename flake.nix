@@ -57,6 +57,23 @@
         # llvm-cov and llvm-profdata for cargo-llvm-cov, whose LLVM major
         # must match the pinned rustc's.
         llvmPkgs = pkgs.llvmPackages_23;
+        # Writes the third-party license bundle (`just licenses-html`).
+        # The pinned one, which keeps the Slint crates' license text.
+        cargoAbout = pkgs.callPackage ./packaging/nix/cargo-about.nix { };
+        # The Flatpak (`just flatpak-*`): flatpak-builder builds the
+        # manifest, flatpak adds the remote and writes the bundle, and
+        # flatpak-builder-tools has flatpak-cargo-generator, which turns
+        # Cargo.lock into the build's sources. appstreamcli, which also
+        # validates the metainfo (`just metainfo`), is what flatpak-builder
+        # composes the Flatpak's metainfo with. git fetches the one crate
+        # that is pinned by commit, for the generator and for the build.
+        flatpakTools = with pkgs; [
+          appstream
+          flatpak
+          flatpak-builder
+          flatpak-builder-tools
+          git
+        ];
       in
       {
         # The oldest compiler the workspace supports, for `just msrv`: read
@@ -125,6 +142,19 @@
           module = self.nixosModules.default;
         };
 
+        # What `just flatpak-bundle` calls and nothing else, for the jobs
+        # that build the bundle: the default shell builds tools from
+        # source that they have no use for. cargo is for cargo-about,
+        # which writes the license bundle the Flatpak installs; the build
+        # itself uses the Flatpak Sdk's compiler.
+        devShells.flatpak = pkgs.mkShell {
+          packages = flatpakTools ++ [
+            cargoAbout
+            pkgs.just
+            rust
+          ];
+        };
+
         # Every tool a `just` recipe or prek hook calls comes from here, so
         # the checks run the same for everyone. A tool joins this list in
         # the commit that first uses it.
@@ -148,19 +178,10 @@
           pkgs.mkShell {
           packages = with pkgs; [
             actionlint
-            # appstreamcli validates the metainfo (`just metainfo`)
-            appstream
             # fetches the controller database snapshot (`just update-controller-db`)
             curl
             # desktop-file-validate checks the desktop entry (`just desktop-entry`)
             desktop-file-utils
-            # The Flatpak (`just flatpak-*`): flatpak-builder builds the
-            # manifest, flatpak adds the remote and writes the bundle,
-            # and flatpak-builder-tools has flatpak-cargo-generator,
-            # which turns Cargo.lock into the build's sources.
-            flatpak
-            flatpak-builder
-            flatpak-builder-tools
             cargo-deny
             cargo-llvm-cov
             cargo-nextest
@@ -172,9 +193,7 @@
             # interpreter, as a plain build from this shell would. nfpm is
             # the packager cargo-nfpm calls.
             cargo-auditable
-            # Writes the third-party license bundle (`just licenses-html`).
-            # The pinned one, which keeps the Slint crates' license text.
-            (pkgs.callPackage ./packaging/nix/cargo-about.nix { })
+            cargoAbout
             cargoNfpm
             cargo-zigbuild
             zig
@@ -239,6 +258,7 @@
             udev
             zizmor
           ]
+          ++ flatpakTools
           ++ slintRuntimeLibs;
 
           LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath slintRuntimeLibs;

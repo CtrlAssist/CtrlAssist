@@ -14,6 +14,8 @@ use std::os::fd::AsFd as _;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 
+use ctrlassist_core::gamepad::{NORTH, WEST};
+use ctrlassist_device::Pad;
 use ctrlassist_test::{
     ChargeState, FakeSteamController, GAMEPAD, MOTION, Received, StateReport, SteamBattery,
     SteamButton, SteamState, SteamTransport, WIRELESS_GAMEPAD, can_make_steam_pads, can_open,
@@ -251,6 +253,30 @@ fn the_driver_reads_the_fake_s_state_as_its_layout_says() {
     assert_eq!(axis(AbsoluteAxisCode::ABS_RX), 16);
     assert_eq!(axis(AbsoluteAxisCode::ABS_RZ), 32);
     assert_eq!(axis(AbsoluteAxisCode::ABS_RY), 48);
+
+    // The driver reports the two upper face buttons by label: the code
+    // the kernel's header calls `BTN_X` for the button marked X, which
+    // is the left one, and `BTN_Y` for Y, the upper. The codes are
+    // written as numbers here, and a pad read through the driver has
+    // each button where it sits.
+    for (button, code, control, other) in [
+        (SteamButton::West, 0x133, WEST, NORTH),
+        (SteamButton::North, 0x134, NORTH, WEST),
+    ] {
+        fake.send_state(&SteamState::default().with(button), StateReport::Full)
+            .unwrap();
+        let upper: Vec<u16> = gamepad_device
+            .get_key_state()
+            .unwrap()
+            .iter()
+            .map(KeyCode::code)
+            .filter(|held| [0x133, 0x134].contains(held))
+            .collect();
+        assert_eq!(upper, [code], "{button:?}");
+        let pad = Pad::from_fd(File::open(&gamepad.event).unwrap().into()).unwrap();
+        assert_eq!(pad.state().get(control), 1.0, "{button:?}");
+        assert_eq!(pad.state().get(other), 0.0, "{button:?}");
+    }
 }
 
 /// Reads what the raw node has, until `count` reports have come or a

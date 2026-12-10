@@ -1007,3 +1007,39 @@ fn a_virtual_steam_controller_is_one_to_the_kernel_s_driver() {
         })
     );
 }
+
+/// A virtual Steam Controller's report has the two upper face buttons as
+/// a real one's does, by where they sit: the bit of X, its left button,
+/// for the west one, and the bit of Y for the north. The bits are written
+/// as numbers here. Skipped as the test above is.
+#[test]
+fn a_virtual_steam_controller_s_upper_face_buttons_are_its_x_and_y() {
+    use std::io::Read as _;
+
+    const TEST: &str = "a_virtual_steam_controller_s_upper_face_buttons_are_its_x_and_y";
+    if !ctrlassist_test::can_make_steam_pads(TEST) {
+        return;
+    }
+    let mut sink = VirtualPad::steam_controller(
+        "FAVIRTTEST002",
+        ctrlassist_device::STEAM_CONTROLLER_FIRMWARE,
+    )
+    .unwrap();
+    let node = sink.event_node().to_path_buf();
+    if !ctrlassist_test::can_open_raw(TEST, &node, false) {
+        return;
+    }
+    let mut raw = File::open(&node).unwrap();
+    let mut buttons = || {
+        let mut report = [0u8; 64];
+        let read = raw.read(&mut report).unwrap();
+        assert_eq!((read, report[0]), (54, 0x42), "{report:?}");
+        u32::from_le_bytes([report[2], report[3], report[4], report[5]])
+    };
+    for (control, bit) in [(gamepad::WEST, 0x4), (gamepad::NORTH, 0x8)] {
+        sink.write(&PadState::NEUTRAL.with(control, 1.0)).unwrap();
+        assert_eq!(buttons(), bit, "{control:?}");
+        sink.write(&PadState::NEUTRAL).unwrap();
+        assert_eq!(buttons(), 0, "{control:?} let go");
+    }
+}

@@ -363,11 +363,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # gettext's msgfmt compiles the tray's translations (`just
+      # i18n-compile`).
       - name: Libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libudev-dev libsystemd-dev libfontconfig1-dev pkg-config uuid-runtime
+            libudev-dev libsystemd-dev libfontconfig1-dev pkg-config uuid-runtime \
+            gettext
 
       - name: Toolchain
         run: rustup show

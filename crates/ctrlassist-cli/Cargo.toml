@@ -58,6 +58,10 @@ contents = [
     { src = "packaging/completions/ctrlassist.bash", dst = "/usr/share/bash-completion/completions/ctrlassist" },
     { src = "packaging/completions/ctrlassist.zsh", dst = "/usr/share/zsh/site-functions/_ctrlassist" },
     { src = "packaging/completions/ctrlassist.fish", dst = "/usr/share/fish/vendor_completions.d/ctrlassist.fish" },
+    # The tray's translations, compiled by `just i18n-compile` (a package-*
+    # prerequisite): one catalog per language in the tree, and an empty
+    # directory while there is none.
+    { src = "target/share/locale", dst = "/usr/share/locale", type = "tree" },
 ]
 
 [package.metadata.nfpm.scripts]

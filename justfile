@@ -637,7 +637,7 @@ _package_triple := package_arch + "-unknown-linux-gnu"
 # baseline. Which crates are built comes from `default-members` in the
 # root Cargo.toml. cargo-auditable embeds each binary's dependency list.
 [private]
-package-build:
+package-build: i18n-compile
     cargo auditable zigbuild --profile dist \
         --target {{ _package_triple }}.{{ glibc_baseline }}
     ln -sfn {{ _package_triple }}/dist target/nfpm-dist

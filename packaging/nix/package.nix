@@ -9,6 +9,7 @@
   pkg-config,
   udev,
   installShellFiles,
+  gettext,
   copyDesktopItems,
   makeDesktopItem,
   cargo-about,
@@ -71,6 +72,8 @@ rustPlatform.buildRustPackage {
     copyDesktopItems
     # Provides installShellCompletion, used in postInstall.
     installShellFiles
+    # msgfmt, which compiles the tray's translations in postInstall.
+    gettext
   ];
   # libudev, and libsystemd for the hiding service's session check; and
   # the window's run-time libraries, some of which it also links.
@@ -167,6 +170,18 @@ rustPlatform.buildRustPackage {
       --bash <(COMPLETE=bash $out/bin/ctrlassist) \
       --zsh <(COMPLETE=zsh $out/bin/ctrlassist) \
       --fish <(COMPLETE=fish $out/bin/ctrlassist)
+
+    # The tray's translations, where it looks for them: share/locale under
+    # its own prefix, there with no language in the tree too. The loop is
+    # `just i18n-compile`'s, which the sandbox can't run; a catalog that
+    # doesn't pass the check fails the build.
+    mkdir -p $out/share/locale
+    for po in crates/ctrlassist-tray/lang/*/LC_MESSAGES/ctrlassist-tray.po; do
+      [ -f "$po" ] || continue
+      messages="$out/share/locale/$(basename "$(dirname "$(dirname "$po")")")/LC_MESSAGES"
+      mkdir -p "$messages"
+      msgfmt --check -o "$messages/ctrlassist-tray.mo" "$po"
+    done
   '';
 
   # The libraries the window loads by name go on its rpath by hand, and

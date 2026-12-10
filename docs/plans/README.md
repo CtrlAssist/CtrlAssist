@@ -22,7 +22,7 @@ Working space for in-progress plan docs. Which changes need one, and the steps f
 
 ## Active plans
 
-- [`gui.md`](gui.md) — the settings window, on TisVlay's GUI: what is copied, the panes, and the build steps. All are built but the last, the live view of a pad.
+- [`gui.md`](gui.md) — the settings window, on TisVlay's GUI: what is copied, the panes, and the build steps. All are built, the last, the live view of a pad, in review; the looks owed on a screen hold the plan open.
 - [`evdev-upstream.md`](evdev-upstream.md) — the fixes carried in `vendor/evdev` moved to a fork, pinned from there, and offered upstream one pull request each.
 - [`review.md`](review.md) — the workspace review made before 0.5.0, which is released: every finding triaged by area, the hiding service without root, and the fix batches. Every finding is ticked; what it leaves to the maintainer is in its State.
 - [`face-buttons.md`](face-buttons.md) — the two upper face buttons by position for every pad family: which drivers report them by label, and the conversion at both edges.

@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** decisions settled with the maintainer on 2026-11-21; the build is under way. Build steps 1 to 13 are done, thirteen of the fourteen; 14, the live view of a pad, is not. Steps 11 and 10, translations and contextual help, were built in that order on `feat/gui-translations` and on `feat/gui-help` on top of it, and are merged to `main` since 2026-12-10, as pull requests #87 and #88, with the choices listed under "Translations" and "Contextual help", For review, as built. Step 13 was never built as a step: the guide's chapter for the window and its screenshots came with the user guide (`docs/book/src/guide/gui-tray.md`, pull request #63), `docs/gui/` had its notes on the theme and the key navigation from the rewrite, and its note on contextual help came with step 10.
-- **Next action:** the maintainer's review of step 14's spike, run on 2026-12-10 without the maintainer at hand: its finding and what it leaves open are under "Spike: a pad's state out of the input thread". Nothing of the live view is built or designed, and none of what the spike leaves open is decided. Still owed from steps 11 and 10, and not recorded here as done: a look at `just i18n-pseudo`'s pictures, and a look at the window itself, which neither step opened: a help bubble on screen, by pointer and by keys.
+- **Status:** decisions settled with the maintainer on 2026-11-21, and on 2026-12-10 for the live view. All fourteen build steps are built: 1 to 13 are merged, and 14, the live view of a pad, is on its branch as a draft pull request. Steps 11 and 10, translations and contextual help, were built in that order on `feat/gui-translations` and on `feat/gui-help` on top of it, and are merged to `main` since 2026-12-10, as pull requests #87 and #88, with the choices listed under "Translations" and "Contextual help", For review, as built. Step 13 was never built as a step: the guide's chapter for the window and its screenshots came with the user guide (`docs/book/src/guide/gui-tray.md`, pull request #63), `docs/gui/` had its notes on the theme and the key navigation from the rewrite, and its note on contextual help came with step 10.
+- **Next action:** the maintainer's review of step 14, built on 2026-12-10 without the maintainer at hand on the decisions recorded under "Spike: a pad's state out of the input thread": its choices are under "The live view", For review. Then the looks nothing here could take, and then retiring this plan, which nothing else holds open. Owed on a screen: the LIVE group with a pad in hand, a real DualSense's sensors and touchpad among it; and from steps 11 and 10, not recorded here as done, a look at `just i18n-pseudo`'s pictures, and a look at the window itself, which neither step opened: a help bubble on screen, by pointer and by keys.
 - **Branch:** `feat/gui-live-view`, from `main`, for step 14. Every step before it is merged: steps 11 and 10 from their own branches, and the ones before them from `feat/rewrite`.
 - **Template:** TisVlay at `5ddc2c0d` (`crates/tisvlay-gui`, `crates/tisvlay-gui-app`, `crates/tisvlay-icons`, `docs/gui/`); translations after it at `aad69876`.
 
@@ -296,7 +296,7 @@ Not given one: a virtual pad's and a remembered pad's DANGER ZONE, About's LICEN
 
 **Question.** Open question 1: what must be shown before the live view is designed. A pad's state sampled at a display's rate, only while a client asks, from a copy the input thread writes without waiting; and a client never able to slow that thread.
 
-**Method.** `spikes/mirror`, run on 2026-12-10 with zenoh 1.10.2, four times over. It makes no pad and opens no window. A thread stands in for the input thread, stepping the bench's graph 1,000 times a second and offering a state after each step; a zenoh session as the daemon's is, a router on a Unix socket, stands in for the daemon; and each client is the program run again as a child on a connect-only peer link, so that it can be stopped or killed. A state is 128 bytes (`PadState`'s size) and the time it was offered. The machine was doing other work throughout, its load between 4 and 38 on 32 threads, and nothing in the spike asks for real-time scheduling, which the input thread does: the times are of an ordinary thread on a busy machine, and each is given as the range over the four runs.
+**Method.** `spikes/mirror`, deleted once the mirror was built on its answer (it is in git history, last at `7cb64ae`), run on 2026-12-10 with zenoh 1.10.2, four times over. It makes no pad and opens no window. A thread stands in for the input thread, stepping the bench's graph 1,000 times a second and offering a state after each step; a zenoh session as the daemon's is, a router on a Unix socket, stands in for the daemon; and each client is the program run again as a child on a connect-only peer link, so that it can be stopped or killed. A state is 128 bytes (`PadState`'s size) and the time it was offered. The machine was doing other work throughout, its load between 4 and 38 on 32 threads, and nothing in the spike asks for real-time scheduling, which the input thread does: the times are of an ordinary thread on a busy machine, and each is given as the range over the four runs.
 
 **What offering a state costs the thread that offers it,** in nanoseconds, over 5,000 frames at 1,000 a second:
 
@@ -366,6 +366,19 @@ The daemon's stand-in grew by at most 120 kB while the client was stopped.
 
 **Proposed,** for the maintainer to take or change: a mailbox for each pad of a running setup, put by the input thread while a flag is on; the flag from the matching status of that pad's publisher; a publisher that drops, never blocks; and no state through the input thread's report queue. The pace and the rest of the list above are the maintainer's.
 
+**Decided, 2026-12-10,** by the maintainer on what the spike left open, and built as step 14:
+
+- **The daemon sets the pace:** the latest state 60 times a second while the key is subscribed, and nothing otherwise. It is the one new time constant, allowed as a display's rate, named once (`FRAME` in the daemon's `mirror.rs`).
+- **The input thread puts every frame's state while the flag is on,** with no compare.
+- **JSON,** by a type of the protocol crate's, on a key family declared with the others; the architecture's paragraph and row on the mirror rewritten with it.
+- **Only a pad a running setup has can be viewed.** Any other says to start a profile with it; the daemon opening a free pad for the view is [an idea](../ideas/live-view-of-a-free-pad.md).
+- **A virtual pad is viewed too,** by the name `identify` takes, `virtual:<setup>/<name>`: what a game is given.
+- **Drawn:** sticks, triggers and buttons, and the motion sensors and the touchpad of a pad that has them, in a LIVE group of the pad's detail on the Pads page, a virtual pad's as a real one's; sent only while that detail is open.
+- **The window takes the states by a stream of the SDK's own,** kept at the newest, into a global of its own.
+- **The publisher drops and never blocks,** with no cache.
+- **The words stay split** as they are: labels say "pad", an "i" says "controller".
+- **The spike is deleted** by the commit that built on it (it is in git history, last at `7cb64ae`).
+
 ## Steps
 
 Each is a commit or a few, with the gates run and the TisVlay commit named. Order may change as the open questions are answered.
@@ -383,7 +396,7 @@ Each is a commit or a few, with the gates run and the TisVlay commit named. Orde
 11. `feat(gui): translations` — the domain, the `.pot`, the extract recipe and its gate. Verified: the gate; a pseudo-locale run.
 12. `feat(gui): activation and packaging` — the desktop file, D-Bus activation, the tray's entry if wanted, the Nix package and module, the other packages' file lists, a VM check that the window opens. Verified: the VM check; the copied activation tests.
 13. `docs(book): the window` — a guide chapter with screenshots, and `docs/gui/`.
-14. Spike, then `feat: a live view of a pad`.
+14. Spike, then `feat: a live view of a pad`. Built as `feat(device)`: a view for each pad and virtual pad of a setup, then `feat(protocol)`: a pad's mirror, with the daemon's publishing and the SDK's stream, then `feat(gui)`: the LIVE group. Verified: the input path timed with its pads watched; tests on each; the window's by its element tree and off-screen pictures.
 
 ## For review
 
@@ -464,6 +477,25 @@ Each is a commit or a few, with the gates run and the TisVlay commit named. Orde
   - **Two of TisVlay's tests were not carried over:** the one of a tip under focus that a click on a profile placed, which wasn't tried here, and those of its pairing wizard and config editor. Its test of Menu in a text field is carried, on the name dialog's field.
   - **Not seen:** a bubble on screen. The tests read the `Help` global and the element tree; where a bubble is drawn, how the longest text wraps (a profile's STATUS, some ninety words), and the delay under a real pointer are for eyes on the window.
   - **The guide says two things of the window that the window doesn't do,** found while writing the text from it and left as they are: that a controller that is unplugged or busy "can't be picked" on the Profiles page, where the dropdown lists it, marked, and takes the pick; and that a running profile "goes on as it was" after a change until **Update…**, where the window has the running profile take a change up at once, and Update is for a profile changed elsewhere. Both are in `docs/book/src/guide/gui-tray.md` and `profiles.md`; the tray's half of the same page has it right.
+- **The live view** (build step 14, 2026-12-10, built without the maintainer at hand, on the decisions under the spike). Each choice the maintainer didn't settle, with the other way:
+  - **The thread puts after each frame and after each other piece of its handling,** so that a pad that has gone, a selection moved, a start and a graph taken show without a frame; a frame's state is so put twice, some tens of nanoseconds. The other way is after frames alone, and a view that is stale until its pad next moves.
+  - **A view just watched is filled by a command, `Look`,** since a pad that is held still sends no frame. The other way is a put at every handling whether watched or not, which is the cost the flag is there to spare.
+  - **A setup has a view for every source a graph may have,** 32, and one for each virtual pad, made with the setup: a graph taken as the setup runs then needs none made, and the thread turns every pad's flag off as it takes one, the pads being numbered anew. A pad's mirror is withdrawn from the moment the graph is sent until the thread has taken it. The other way is views that come with each graph.
+  - **Motion and the touchpad are drawn by whether they are read, the two together:** a pad's when the daemon has its raw node, which it has for a DualSense or a DualShock 4 the hiding service hid; a virtual pad's when it passes as a DualSense. So a DualSense that is only grabbed shows neither. Sticks, triggers and the sixteen buttons are drawn for every pad, whatever it has: a pad with no analog triggers shows two bars that fill at once. The other way is each control's presence, from the pad's layout, in the payload.
+  - **The payload names what it carries:** `left`, `right`, `triggers`, the buttons held by name, and `motion` and `touchpad` where they are read. A pad's buttons and axes beyond a gamepad's, and its sensors' count and interval, aren't carried. The other way is the pad state's own bits and sixteen axes.
+  - **A subscribed pad is published every frame whether or not it changed,** so that a second client, which no cache serves, is given the pad's state within a frame. The other way is on change, and a query for the first state.
+  - **The SDK's stream is `DaemonClient::mirror_pad`,** giving a `PadMirror` with `newest()` and `changed()`. The other way is a callback, or events on the state watcher.
+  - **The shell says which pad is followed:** the one selected while the Pads page shows and a running profile has it. A window that is minimized or covered still follows it. The other way is to stop while the window isn't seen, which wants the compositor's word for that.
+  - **The drawn pad is one shape for every maker,** the left stick over the directional pad and the face buttons over the right stick, with no letters on a button, since which is which differs by maker. The gyroscope's bars are full at 360 degrees a second and the accelerometer's at 2 g. The other way is a shape for each maker.
+  - **LIVE sits under STATUS,** over PROFILES and INFO, so that it shows at the window's opening height. The other way is last.
+  - **A pad that isn't connected says the same as a free one,** "Start a profile with this pad to see what it does." The other way is a sentence of its own, or no group.
+  - **The guide's pictures of the Pads page were made again,** and one added, taller, of a pad drawn as it is held (`pads_pane_live.png`); the screenshot tool draws a made-up state for the pad it shows. The pictures of the other pages are as they were.
+  - **The bench has `--watched`,** and `just bench-watched` beside `just bench`. The other way is a flag of `bench`'s recipe.
+  - **The pad writer's mailbox is a module of its own,** generic over its size, which the views share; and `PadState` gives and takes its words, for a mailbox to hold one.
+  - **No command reads a mirror.** The other way is a `ctrlassist` verb that prints a pad's state, which [the watch idea](../ideas/cli-watch.md) would hold.
+  - **The input path was timed with its pads watched on a busy machine,** which is all there was: seven runs each way, idle and with every CPU busy, and watched can't be told from unwatched in what the runs vary by (the figures are in the architecture, under "A pad's state beside the input thread"). One watched run, at a load of 68, lost 14 of 10,000 frames between the fake pad and the bench's reader, and no other did. `just bench` and `just bench-watched` on a quiet machine are owed.
+  - **Not seen:** the group on a screen, with a pad in hand. The tests read the window's element tree and its `Live` global, the pictures are of made-up states, and the SDK's test drives fake pads through a real daemon. Whether a stick's dot keeps up with the hand, how the bars read as a pad is turned, and a DualSense's touchpad and sensors drawn from the pad itself are for eyes on the window.
+  - **The test of a client that stops reading holds one subscriber's callback and counts another's frames** for two seconds: it shows that the daemon's publish doesn't wait on the first, and doesn't fill the first's socket, which the spike did with a stopped process.
 
 ## Deviations
 
@@ -478,3 +510,5 @@ Each is a commit or a few, with the gates run and the TisVlay commit named. Orde
 - **Build step 10 was mostly built before it was reached:** the overlay came with the shell, and the text with "Help in the gaps". What the step added is under "Contextual help", For review.
 - **Build step 13 has no commit of its own:** its parts came with the user guide, the rewrite and step 10, as the State says.
 - **The help's text departs from the Terms table's "pad" on purpose,** in the "i"s only, for the guide's "controller".
+- **This plan isn't retired with its last step,** as the convention has a plan's last commit do: the looks the State lists are owed, and the choices under For review are unanswered. Retiring it is one commit once they are.
+- **Step 14's spike was written up and then built on in one pull request,** where the working rule is to stop for the maintainer's review at a spike's finding: the review was of the finding as reported, and its decisions came back the same day.

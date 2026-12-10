@@ -19,7 +19,7 @@ Every project command is a `just` recipe, and each prek hook runs the recipe of 
 | `just actionlint` | The workflows: syntax, expressions, and shellcheck over their `run:` lines |
 | `just zizmor` | The workflows and Dependabot config for security problems |
 | `just licenses-html` | The third-party license bundle the packages ship can be written: it fails on a crate whose license `packaging/licensing/about.toml` doesn't accept |
-| `just i18n-check` | The settings window's translation template, `crates/ctrlassist-gui/lang/ctrlassist-gui.pot`, is what `just i18n-extract` writes from the sources now ([i18n.md](i18n.md))
+| `just i18n-check` | The translation templates, `crates/ctrlassist-gui/lang/ctrlassist-gui.pot` for the settings window and `crates/ctrlassist-tray/lang/ctrlassist-tray.pot` for the tray, are what `just i18n-extract` writes from the sources now ([i18n.md](i18n.md))
 | `just check` | All of the above |
 
 Build and clippy use the test profile, so the tests reuse what they compiled.
@@ -43,7 +43,7 @@ Build and clippy use the test profile, so the tests reuse what they compiled.
 | `CI result` | Passes only if the others passed; the one check a branch ruleset requires | |
 
 - **Drafts run only `checks`, and docs-only changes `checks` and `docs`;** marking a pull request ready starts the rest. Docs-only means `docs/`, `.claude/`, the README, the license, and the contributing guide, security policy, pull request template and issue forms under `.github/`. The guide's recipe profiles under `docs/book/src/guide/recipes/` are the exception: the `recipes` tests of the protocol and the SDK compile them in, so a change to one runs the rest too.
-- **The translation template isn't checked in CI.** `just i18n-check` needs an xgettext that reads Rust, which the runner's gettext predates, so the `ci` job skips its hook and the check runs where the dev shell is: at a commit, through prek. Run it in CI once the runner's gettext has caught up, or the job takes its tools from the flake.
+- **The translation templates aren't checked in CI.** `just i18n-check` needs an xgettext that reads Rust, which the runner's gettext predates, so the `ci` job skips its hook and the check runs where the dev shell is: at a commit, through prek. Run it in CI once the runner's gettext has caught up, or the job takes its tools from the flake. A tray message that its template lacks fails the tray's own test there all the same ([testing.md](testing.md#the-trays-translations)), for which the `ci` job installs gettext and generates the `en_US.UTF-8` locale; the `packages` job installs gettext to compile the tray's catalogs.
 - **Tools whose output can change between releases are pinned to the dev shell's versions** in the workflows (typos, zizmor, shellcheck, actionlint, cargo-about, cargo-deny, cargo-shear, tombi, lychee, mdbook and the packaging tools), so local and CI agree. Bump them together after a `nix flake update`. cargo-deny is one release behind the dev shell's for now, at the newest the pinned install action carries, as the comment at its pin in `ci.yml` says.
 - **One instrumented build.** `just test-ci` routes clippy, nextest and the doc tests through cargo-llvm-cov's environment, so they share a target directory instead of compiling twice.
 - **Coverage is also sent to Codecov,** for its trend and a pull request's diff annotations. The upload authenticates with GitHub's OIDC token, so no secret is stored, and an upload that fails warns and never fails CI: the floor is the gate.

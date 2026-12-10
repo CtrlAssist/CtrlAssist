@@ -18,6 +18,7 @@ How CtrlAssist is put on a machine. After TisVlay's packaging, which has the lon
 - The hiding service's udev rule, `72-ctrlassist-hide.rules`, which is all the power the service has: it hides the nodes of pads named by marker files in the service's runtime directory, gives the service's group the `uevent` file of each pad's HID device or USB interface and re-binds a pad's driver when the service writes a marked event there, and gives the group PlayStation pads' raw nodes. It runs `chgrp`, `chmod` and `udevadm` from `/usr/bin`, which the Nix package points at the store. The [architecture](../docs/architecture.md#hiding) has why.
 - A drop-in on `user@.service` that lets users' services ask for real-time scheduling up to priority 10, which the daemon's input thread does. It reaches no login shell. Removing the file turns it off; [Real-time scheduling](#real-time-scheduling) has what was measured and why this way.
 - Completions for bash, zsh and fish.
+- The tray's translations, under `/usr/share/locale`: a catalog for each language in the tree, of which there is none yet ([Translations](#translations)).
 - `NOTICE`, which carries the bundled controller database's license, and `THIRD-PARTY-LICENSES.html`, the license of every crate built in, under `/usr/share/doc/ctrlassist/`.
 
 The scripts in [`scripts/`](scripts/) run at install, upgrade and removal:
@@ -64,6 +65,17 @@ An experimental second channel, for machines where a package can't be installed.
 - **Its icon.** A Flatpak exports an icon only under the app ID, and its metainfo can't be composed without one. So the Flatpak, and only it, carries a picture: the `applications-games` of KDE's Breeze icons, which the manifest fetches at a pinned release and installs under the app ID, and its copy of the desktop entry names that where the packages' names the theme's. [Licenses](#licenses) has its notice.
 - **How it is built.** `just flatpak-sources` writes the build's crate sources from `Cargo.lock` with `flatpak-cargo-generator`; `just flatpak-build` writes the license bundle, then runs `flatpak-builder`, which builds `ctrlassist-cli` and `ctrlassist-gui-app` offline on the `dist` profile with the Sdk's `rust-stable` extension; `just flatpak-bundle` writes `target/flatpak/ctrlassist-<arch>.flatpak`. The tools are the dev shell's; the runtime and the Sdk are installed from Flathub into the user's own installation. Nothing in CI builds it yet, and no release carries it.
 - **Trying it:** `flatpak install --user target/flatpak/ctrlassist-x86_64.flatpak`, then as the guide says. `flatpak uninstall --user io.github.ctrlassist.CtrlAssist` removes it, and `--delete-data` with it what it kept under `~/.var/app/`.
+
+## Translations
+
+The tray reads its catalogs from `share/locale` under its binary's prefix ([docs/i18n.md](../docs/i18n.md#the-trays-domain)), so each channel installs them there.
+
+- **deb, rpm, Arch.** `just i18n-compile`, a prerequisite of `package-build`, compiles each of the tray's `.po` files under `target/share/locale`, and the `contents` entry ships that directory as a tree at `/usr/share/locale`.
+- **Nix.** `postInstall` runs the same loop into `$out/share/locale`, as it writes the shell completions itself: the sandbox has no `just`.
+- **Flatpak.** The manifest runs the loop into `/app/share/locale`, with the Sdk's `msgfmt`. flatpak-builder moves each language from there into the app's `.Locale` extension and leaves a link in its place, so an installation carries the languages its machine is set to.
+- **A catalog that fails `msgfmt --check` fails the build** in each. The check for a translation that drops a `{0}` needs a gettext that knows Rust's format strings: the dev shell's and nixpkgs' do, and one that doesn't compiles the catalog without it.
+- **With no language in the tree** the directory is all a package carries of this, so nothing checks an installed catalog yet: `just package-test` and the virtual machine checks have no file to look for until a language lands ([docs/ideas/translation-followups.md](../docs/ideas/translation-followups.md)).
+- **The window's catalogs aren't packaged:** it doesn't read installed ones yet ([docs/i18n.md](../docs/i18n.md#the-first-translation)).
 
 ## Licenses
 

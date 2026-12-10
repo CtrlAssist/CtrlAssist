@@ -489,18 +489,30 @@ pkgs.testers.runNixOSTest {
         assert "ID_INPUT_TOUCHPAD_INTEGRATION=external" in touch_properties, touch_properties
         EV_ABS, EV_MSC, EV_KEY = 3, 4, 1
 
-        def evtest(*units, changes=0):
-            """Reads the virtual pad's motion and touchpad nodes afresh, as the kernel's driver makes them of its reports, until enough has come: 24 frames of the motion node, and `changes` of them that move it."""
+        def evtest(*units, changes=0, clicks=0):
+            """Reads the virtual pad's motion and touchpad nodes afresh, as the kernel's driver makes them of its reports, until enough has come: 24 frames of the motion node, `changes` of them that move it, and `clicks` frames of the touchpad's that press or release its click."""
             for unit, node in zip(units, (motion_node, touch_node)):
                 machine.succeed(f"systemctl stop {unit} || true; systemctl reset-failed {unit} || true")
                 machine.succeed(f"systemd-run --unit {unit} stdbuf -oL ${pkgs.evtest}/bin/evtest {node}")
             machine.wait_until_succeeds(f"test $(journalctl -u {units[0]} -o cat | grep -c SYN_REPORT) -ge 24")
             machine.wait_until_succeeds(f"test $(journalctl -u {units[0]} -o cat | grep -c '(ABS_RX), value') -ge {changes}")
+            machine.wait_until_succeeds(
+                f"journalctl -u {units[1]} -o cat | awk '/BTN_LEFT., value/ {{ click = 1 }} /SYN_REPORT/ {{ frames += click; click = 0 }} END {{ exit !(frames >= {clicks}) }}'"
+            )
+
+        def selects(choice):
+            """Waits for the setup's mux to have selected `choice`. A selection is answered as it is asked of the input thread, and published once that has made it."""
+
+            def made(_last):
+                found = [node for node in setup("motion").get("nodes", []) if node["name"] == "mux"]
+                return bool(found) and found[0]["choices"][found[0]["selected"]] == choice
+
+            retry(made)
 
         def journal(unit):
             # Only this run of the unit.
             invocation = machine.succeed(f"systemctl show -p InvocationID --value {unit}").strip()
-            return machine.succeed(f"journalctl -o cat _SYSTEMD_INVOCATION_ID={invocation}").splitlines()
+            return machine.succeed(f"journalctl --sync && journalctl -o cat _SYSTEMD_INVOCATION_ID={invocation}").splitlines()
 
         def read_frames(unit):
             """What evtest read, frame by frame: each a list of (type, code, value), by number."""
@@ -583,7 +595,7 @@ pkgs.testers.runNixOSTest {
             assert set(places) == {(1439, 1079), (1919, 809)}, places
 
         # Priority: the primary's motion and touchpad, never the assist's.
-        evtest("motion-a", "touch-a", changes=12)
+        evtest("motion-a", "touch-a", changes=12, clicks=6)
         seen, now = readings("motion-a")
         assert len(seen) >= 12 and set(seen) == {"pressed", "released"}, seen
         assert all(a != b for a, b in zip(seen, seen[1:])), seen
@@ -595,7 +607,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed("printf '%s\\n' 'assist-gyro = \"south\"' >> /tmp/motion.toml")
         cli("profile", "put", "/tmp/motion.toml")
         assert "applied without" in cli("update", "motion")
-        evtest("motion-g", "touch-g")
+        evtest("motion-g", "touch-g", clicks=6)
         seen, now = readings("motion-g")
         assert "still" in seen and {"pressed", "released"} & set(seen), seen
         assert set(seen) <= {"pressed", "released", "still"}, seen
@@ -611,6 +623,7 @@ pkgs.testers.runNixOSTest {
         command = as_alice("ctrlassist setups --json")
         machine.wait_until_succeeds(f"{command} | grep -q '\"choices\":\\[\"primary\",\"assist\"\\]'")
         cli("select", "motion", "mux", "assist")
+        selects("assist")
         evtest("motion-b", "touch-b")
         seen, now = readings("motion-b")
         assert set(seen) <= {"still"} and now == "still", (seen, now)
@@ -618,7 +631,8 @@ pkgs.testers.runNixOSTest {
             assert all(value < 0 for kind, code, value in frame if (kind, code) == (EV_ABS, 57)), frame
             assert all(value == 0 for kind, code, value in frame if (kind, code) == (EV_KEY, 272)), frame
         cli("select", "motion", "mux", "primary")
-        evtest("motion-c", "touch-c")
+        selects("primary")
+        evtest("motion-c", "touch-c", changes=2)
         seen, now = readings("motion-c")
         assert {"pressed", "released"} <= set(seen) and now != "still", (seen, now)
         assert set(seen) <= {"pressed", "released", "still"}, seen

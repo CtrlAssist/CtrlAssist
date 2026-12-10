@@ -143,6 +143,7 @@ pkgs.testers.runNixOSTest {
         return machine.succeed("journalctl --sync && journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat")
 
     HID, PLAIN, VIRTUAL = "Fixture Fake HID Pad", "Fixture Fake Pad", "CtrlAssist Virtual Pad"
+    BACK = "a pad is back from a re-bind of its driver"
 
     machine.wait_for_file("/run/user/1000/wayland-0.lock")
     machine.wait_for_unit("sockets.target")
@@ -326,8 +327,8 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl stop hole1 hole2")
         machine.wait_until_succeeds("test $(ctrlassist-fixture pads | grep -cF 'Fixture Hole') = 0")
         machine.succeed("udevadm settle")
-        retry(lambda _last: known()[HID]["connected"] and not known()["Fixture Hole 2"]["connected"])
-        BACK = "a pad is back from a re-bind of its driver"
+        # Each hole's going is said before what is said is counted.
+        retry(lambda _last: known()[HID]["connected"] and not any(pad["connected"] for name, pad in known().items() if name.startswith("Fixture Hole")))
 
         def said():
             journal = daemon_journal()
@@ -344,6 +345,15 @@ pkgs.testers.runNixOSTest {
         cli("stop", "couch")
         retry(lambda _last: not known()[HID]["hidden"])
         machine.succeed("udevadm settle")
+        # The watch is another listener of udev's, and has what udev sent
+        # only once it has read it: it is stopped once it has written the
+        # second re-bind's arrival, the last of what is looked for.
+        machine.wait_until_succeeds(
+            "awk -v at=" + shlex.quote(anchor) + " '"
+            '$1 == "rebinding" && $2 == at { asked++; back = 0 } '
+            '$1 == "arrived" && $4 == "anchor=" at { back = 1 } '
+            "END { exit !(asked >= 2 && back) }' /tmp/watch"
+        )
         machine.succeed("systemctl stop watch")
         heard = machine.succeed("cat /tmp/watch").splitlines()[1:]
         # The pad's own: the requests on its HID device, the arrivals
@@ -384,7 +394,7 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("grep -qx watching /tmp/overrun")
         machine.succeed("systemctl kill --signal=SIGSTOP overrun")
         wait_stopped(machine.succeed("systemctl show -p MainPID --value overrun").strip())
-        first =nodes()[HID]["event"][0]
+        first = nodes()[HID]["event"][0]
         machine.succeed(f"udevadm trigger --settle --action=change /sys/class/input/{first.split('/')[-1]}")
         machine.succeed("udevadm trigger --settle --action=change --subsystem-match=input")
         machine.succeed("systemctl kill --signal=SIGCONT overrun")

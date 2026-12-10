@@ -16,6 +16,7 @@ use ctrlassist::{Hiding, Pad, Phase, Profile, Setup};
 use ctrlassist_protocol::profile::{DEFAULT, PadRef};
 use ctrlassist_protocol::rpc;
 
+use crate::i18n::gettext;
 use crate::state::View;
 
 /// What activating an entry asks for.
@@ -186,6 +187,15 @@ fn sub(icon: Icon, label: impl Into<String>, entries: Vec<Entry>) -> Entry {
     }
 }
 
+/// A name with what it stands at after it, as a row or a line of the
+/// tooltip says the two.
+pub(crate) fn pair(name: &str, value: &str) -> String {
+    // Translators: a name and what it stands at, as in "Rumble: Both" or "Primary: DualSense"
+    gettext("{0}: {1}")
+        .replace("{0}", name)
+        .replace("{1}", value)
+}
+
 /// A name as a row says it: `primary` as "Primary".
 pub(crate) fn capitalized(name: &str) -> String {
     let mut letters = name.chars();
@@ -223,7 +233,7 @@ fn control_entries(setup: &Setup, entries: &mut Vec<Entry>) {
         // One node needs no name, and of several each is called by its
         // own, as the window has them.
         let label = if setup.nodes.len() == 1 {
-            "Has control".to_string()
+            gettext("Has control")
         } else {
             node.name.clone()
         };
@@ -263,41 +273,40 @@ fn control_entries(setup: &Setup, entries: &mut Vec<Entry>) {
 /// no form can show.
 fn part_entries(view: &View, setup: &Setup, entries: &mut Vec<Entry>) {
     for source in &setup.sources {
-        let pad = match (&source.pad, source.present) {
-            (Some(pad), true) => short(view.pad_name(pad)),
-            (Some(pad), false) => format!("{} (disconnected)", short(view.pad_name(pad))),
-            (None, _) => "waiting for a pad that fits".to_string(),
+        let part = capitalized(&source.name);
+        let label = match (&source.pad, source.present) {
+            (Some(pad), true) => pair(&part, &short(view.pad_name(pad))),
+            (Some(pad), false) => gettext("{0}: {1} (disconnected)")
+                .replace("{0}", &part)
+                .replace("{1}", &short(view.pad_name(pad))),
+            (None, _) => gettext("{0}: waiting for a pad that fits").replace("{0}", &part),
         };
-        entries.push(said(
-            icon::PAD,
-            format!("{}: {pad}", capitalized(&source.name)),
-        ));
+        entries.push(said(icon::PAD, label));
     }
     for sink in &setup.sinks {
-        let made = if sink.node.is_some() {
-            ""
+        let part = capitalized(&sink.name);
+        let name = short(&virtual_name(view, &sink.identity));
+        let label = if sink.node.is_some() {
+            pair(&part, &name)
         } else {
-            " (not made)"
+            gettext("{0}: {1} (not made)")
+                .replace("{0}", &part)
+                .replace("{1}", &name)
         };
-        entries.push(said(
-            icon::PAD,
-            format!(
-                "{}: {}{made}",
-                capitalized(&sink.name),
-                short(&virtual_name(view, &sink.identity))
-            ),
-        ));
+        entries.push(said(icon::PAD, label));
     }
 }
 
-/// A setup's phase as the window says it, with the icon for it.
-pub(crate) fn phase_label(phase: Phase) -> (&'static str, Icon) {
-    match phase {
-        Phase::Running => ("Running", icon::START),
-        Phase::Held => ("Held", icon::HELD),
-        Phase::Failed => ("Failed", icon::FAILED),
-        _ => ("Starting", icon::STARTING),
-    }
+/// The profile shown as `shown` with the phase of the setup that runs
+/// it, as the window says the phase, and the icon for it.
+fn phase_row(shown: &str, phase: Phase) -> (String, Icon) {
+    let (row, icon) = match phase {
+        Phase::Running => (gettext("{0} (Running)"), icon::START),
+        Phase::Held => (gettext("{0} (Held)"), icon::HELD),
+        Phase::Failed => (gettext("{0} (Failed)"), icon::FAILED),
+        _ => (gettext("{0} (Starting)"), icon::STARTING),
+    };
+    (row.replace("{0}", shown), icon)
 }
 
 /// What a profile's value for a pad field names: a pad by its id as it
@@ -466,12 +475,25 @@ fn pad_entry(view: &View, name: &str, values: &Values, field: &Field) -> Entry {
         .iter()
         .map(|pad| {
             let (enabled, label) = match (pad.connected, pad.setup.as_deref()) {
-                (false, _) => (false, format!("{} (disconnected)", pad.name)),
-                (true, Some(setup)) if setup != name => {
-                    (false, format!("{} (in {setup})", pad.name))
-                }
+                (false, _) => (
+                    false,
+                    gettext("{0} (disconnected)").replace("{0}", &pad.name),
+                ),
+                (true, Some(setup)) if setup != name => (
+                    false,
+                    // Translators: a pad's name, then the profile that has the pad while it runs
+                    gettext("{0} (in {1})")
+                        .replace("{0}", &pad.name)
+                        .replace("{1}", setup),
+                ),
                 (true, _) => match moves(pad) {
-                    Some(part) => (true, format!("{} (swap with {part})", pad.name)),
+                    Some(part) => (
+                        true,
+                        // Translators: a pad's name, then the part of the profile it would change places with
+                        gettext("{0} (swap with {1})")
+                            .replace("{0}", &pad.name)
+                            .replace("{1}", &part),
+                    ),
                     None => (true, pad.name.clone()),
                 },
             };
@@ -487,16 +509,14 @@ fn pad_entry(view: &View, name: &str, values: &Values, field: &Field) -> Entry {
     // Cut short on the profile's own menu, where a long name widens
     // every row; the pads to pick from, under it, are named in full.
     let label = match (meant, picked) {
-        (Some(pad), _) if !pad.connected => format!("{} (disconnected)", short(&pad.name)),
-        (Some(pad), _) => short(&pad.name),
-        (None, Some(value)) => short(value),
-        (None, None) => "not chosen".to_string(),
+        (Some(pad), _) if !pad.connected => gettext("{0}: {1} (disconnected)")
+            .replace("{0}", &field.label)
+            .replace("{1}", &short(&pad.name)),
+        (Some(pad), _) => pair(&field.label, &short(&pad.name)),
+        (None, Some(value)) => pair(&field.label, &short(value)),
+        (None, None) => gettext("{0}: not chosen").replace("{0}", &field.label),
     };
-    sub(
-        icon::PAD,
-        format!("{}: {label}", field.label),
-        vec![Entry::Radio { choices, selected }],
-    )
+    sub(icon::PAD, label, vec![Entry::Radio { choices, selected }])
 }
 
 /// A field of choices: each by its label, with the one it stands at.
@@ -551,7 +571,7 @@ fn choice_entry(
         "identity" => icon::IDENTITY,
         _ => icon::NONE,
     };
-    sub(icon, format!("{}: {label}", field.label), entries)
+    sub(icon, pair(&field.label, label), entries)
 }
 
 /// A number in a range: each it may be, with the one it stands at.
@@ -562,7 +582,7 @@ fn number_entry(name: &str, values: &Values, field: &Field, min: u32, max: u32) 
     let numbers: Vec<String> = (min..=max).map(|number| number.to_string()).collect();
     sub(
         icon::NONE,
-        format!("{}: {stands_at}", field.label),
+        pair(&field.label, stands_at),
         vec![Entry::Radio {
             selected: numbers.iter().position(|number| number == stands_at),
             choices: numbers
@@ -583,8 +603,8 @@ fn number_entry(name: &str, values: &Values, field: &Field, min: u32, max: u32) 
 /// opened to tell.
 fn switch_entry(name: &str, values: &Values, field: &Field) -> Entry {
     let on = values.get(&field.key).unwrap_or(&field.default) == "true";
-    let choice = |label: &str, value: &str| Choice {
-        label: label.to_string(),
+    let choice = |label: String, value: &str| Choice {
+        label,
         enabled: true,
         command: Command::set(name, &field.key, value),
     };
@@ -592,11 +612,19 @@ fn switch_entry(name: &str, values: &Values, field: &Field) -> Entry {
         "managed" => icon::MANAGED,
         _ => icon::NONE,
     };
+    let label = if on {
+        gettext("{0}: On")
+    } else {
+        gettext("{0}: Off")
+    };
     sub(
         icon,
-        format!("{}: {}", field.label, if on { "On" } else { "Off" }),
+        label.replace("{0}", &field.label),
         vec![Entry::Radio {
-            choices: vec![choice("On", "true"), choice("Off", "false")],
+            choices: vec![
+                choice(gettext("On"), "true"),
+                choice(gettext("Off"), "false"),
+            ],
             selected: Some(usize::from(!on)),
         }],
     )
@@ -655,15 +683,18 @@ fn profile_entry(view: &View, name: &str) -> Entry {
     let mut entries = Vec::new();
     let (label, icon) = match (setup, profile) {
         (Some(setup), _) => {
-            let (word, icon) = phase_label(setup.phase);
-            entries.push(action(icon::STOP, "Stop", Command::Stop(name.to_string())));
+            entries.push(action(
+                icon::STOP,
+                gettext("Stop"),
+                Command::Stop(name.to_string()),
+            ));
             if let Some(reason) = &setup.reason {
                 entries.push(Entry::Separator);
                 entries.push(said(icon::NONE, reason.clone()));
             } else {
                 control_entries(setup, &mut entries);
             }
-            (format!("{shown} ({word})"), icon)
+            phase_row(&shown, setup.phase)
         }
         (
             None,
@@ -672,17 +703,24 @@ fn profile_entry(view: &View, name: &str) -> Entry {
                 ..
             }),
         ) => {
-            entries.push(said(icon::NONE, format!("Can't run: {problem}")));
-            (format!("{shown} (Wrong)"), icon::WRONG)
+            // What is wrong with it is the daemon's own text.
+            entries.push(said(
+                icon::NONE,
+                gettext("Can't run: {0}").replace("{0}", &problem.to_string()),
+            ));
+            (gettext("{0} (Wrong)").replace("{0}", &shown), icon::WRONG)
         }
         (None, Some(profile)) if !profile.unset.is_empty() => {
-            entries.push(said(icon::START, "Choose its pads to start"));
-            (format!("{shown} (Not set up)"), icon::STOP)
+            entries.push(said(icon::START, gettext("Choose its pads to start")));
+            (
+                gettext("{0} (Not set up)").replace("{0}", &shown),
+                icon::STOP,
+            )
         }
         (None, _) => {
             entries.push(action(
                 icon::START,
-                "Start",
+                gettext("Start"),
                 Command::Start(name.to_string()),
             ));
             (shown, icon::STOP)
@@ -719,36 +757,39 @@ pub fn listed(view: &View) -> Vec<&str> {
 
 fn pad_entries(view: &View) -> Vec<Entry> {
     if view.pads.is_empty() {
-        return vec![said(icon::NONE, "No pads are known")];
+        return vec![said(icon::NONE, gettext("No pads are known"))];
     }
     let mut pads: Vec<Entry> = view
         .pads
         .iter()
         .map(|pad| {
-            let state = match (&pad.setup, pad.connected) {
-                (Some(setup), _) => format!(" (in {setup})"),
-                (None, false) => " (remembered)".to_string(),
-                (None, true) => String::new(),
+            let label = match (&pad.setup, pad.connected) {
+                (Some(setup), _) => gettext("{0} (in {1})")
+                    .replace("{0}", &pad.name)
+                    .replace("{1}", setup),
+                // Translators: the name of a pad that is known and not connected
+                (None, false) => gettext("{0} (remembered)").replace("{0}", &pad.name),
+                (None, true) => pad.name.clone(),
             };
             let mut entries = vec![said(icon::NONE, pad.id.clone())];
             if pad.connected {
                 entries.push(if pad.rumble == Some(false) {
-                    said(icon::NONE, "No rumble to buzz with")
+                    said(icon::NONE, gettext("No rumble to buzz with"))
                 } else {
                     action(
                         icon::RUMBLE,
-                        "Identify (buzz)",
+                        gettext("Identify (buzz)"),
                         Command::Identify(pad.id.clone()),
                     )
                 });
             } else if pad.setup.is_none() {
                 entries.push(action(
                     icon::FORGET,
-                    "Forget",
+                    gettext("Forget"),
                     Command::Forget(pad.id.clone()),
                 ));
             }
-            sub(icon::PAD, format!("{}{state}", pad.name), entries)
+            sub(icon::PAD, label, entries)
         })
         .collect();
     // The virtual pads that exist follow the real ones, as in the
@@ -761,12 +802,14 @@ fn pad_entries(view: &View) -> Vec<Entry> {
             let node = sink.node.as_deref()?;
             Some(sub(
                 icon::PAD,
-                format!("{} (in {})", virtual_name(view, &sink.identity), setup.name),
+                gettext("{0} (in {1})")
+                    .replace("{0}", &virtual_name(view, &sink.identity))
+                    .replace("{1}", &setup.name),
                 vec![
                     said(icon::NONE, node),
                     action(
                         icon::RUMBLE,
-                        "Identify (buzz)",
+                        gettext("Identify (buzz)"),
                         Command::Identify(rpc::virtual_pad(&setup.name, &sink.name)),
                     ),
                 ],
@@ -793,14 +836,17 @@ pub fn menu(view: &View) -> Vec<Entry> {
 }
 
 /// The menu, with Quit at its end or without.
-fn whole(view: &View, quit: bool) -> Vec<Entry> {
+pub(crate) fn whole(view: &View, quit: bool) -> Vec<Entry> {
     let mut entries = Vec::new();
     if !view.alive {
-        entries.push(said(icon::FAILED, "The CtrlAssist daemon isn't running"));
+        entries.push(said(
+            icon::FAILED,
+            gettext("The CtrlAssist daemon isn't running"),
+        ));
     } else if let Some(theirs) = &view.mismatch {
         entries.push(said(icon::WRONG, mismatch_text(theirs)));
     } else if !view.hydrated {
-        entries.push(said(icon::STARTING, "Reading from the daemon…"));
+        entries.push(said(icon::STARTING, gettext("Reading from the daemon…")));
     } else {
         for name in listed(view) {
             entries.push(profile_entry(view, name));
@@ -811,42 +857,51 @@ fn whole(view: &View, quit: bool) -> Vec<Entry> {
         let connected = view.pads.iter().filter(|pad| pad.connected).count();
         entries.push(sub(
             icon::PAD,
-            format!("Pads ({connected}/{} connected)", view.pads.len()),
+            gettext("Pads ({0}/{1} connected)")
+                .replace("{0}", &connected.to_string())
+                .replace("{1}", &view.pads.len().to_string()),
             pad_entries(view),
         ));
         if let Some(daemon) = &view.daemon {
             entries.push(Entry::Separator);
             entries.push(said(
                 icon::STATUS,
-                format!(
-                    "Hiding: {} · Real-time: {}",
-                    hiding_text(daemon.hiding),
-                    if daemon.realtime { "yes" } else { "no" }
-                ),
+                status_text(daemon.hiding, daemon.realtime),
             ));
         }
     }
     entries.push(Entry::Separator);
     // There whatever the daemon is doing: the window says more about a
     // daemon that isn't running than the menu can.
-    entries.push(action(icon::SETTINGS, "Settings", Command::Settings));
+    entries.push(action(
+        icon::SETTINGS,
+        gettext("Settings"),
+        Command::Settings,
+    ));
     if quit {
-        entries.push(action(icon::QUIT, "Quit tray", Command::Quit));
+        entries.push(action(icon::QUIT, gettext("Quit tray"), Command::Quit));
     }
     entries
 }
 
-/// How the menu says the daemon hides a setup's pads: by the mechanism's
-/// name, or, while the daemon has just started and hasn't heard from the
-/// hiding service yet, that it is looking for it.
+/// The menu's line on the daemon: how it hides a setup's pads, by the
+/// mechanism's name, or, while the daemon has just started and hasn't
+/// heard from the hiding service yet, that it is looking for it; and
+/// whether its input thread runs in real time. The line is one message
+/// for each case.
 #[must_use]
-pub fn hiding_text(hiding: Hiding) -> &'static str {
-    match hiding {
-        Hiding::Service | Hiding::Grab => hiding.as_str(),
-        Hiding::Looking => "looking for the service…",
+pub fn status_text(hiding: Hiding, realtime: bool) -> String {
+    match (hiding, realtime) {
+        (Hiding::Service, true) => gettext("Hiding: service · Real-time: yes"),
+        (Hiding::Service, false) => gettext("Hiding: service · Real-time: no"),
+        (Hiding::Grab, true) => gettext("Hiding: grab · Real-time: yes"),
+        (Hiding::Grab, false) => gettext("Hiding: grab · Real-time: no"),
+        (Hiding::Looking, true) => gettext("Hiding: looking for the service… · Real-time: yes"),
+        (Hiding::Looking, false) => gettext("Hiding: looking for the service… · Real-time: no"),
         // A mechanism from a later release, by its name. The protocol
-        // marks the enum non-exhaustive, so this arm can't be left out.
-        _ => hiding.as_str(),
+        // marks the enum non-exhaustive, so these arms can't be left out.
+        (_, true) => gettext("Hiding: {0} · Real-time: yes").replace("{0}", hiding.as_str()),
+        (_, false) => gettext("Hiding: {0} · Real-time: no").replace("{0}", hiding.as_str()),
     }
 }
 
@@ -854,10 +909,9 @@ pub fn hiding_text(hiding: Hiding) -> &'static str {
 /// which this tray can't talk to.
 #[must_use]
 pub fn mismatch_text(theirs: &str) -> String {
-    format!(
-        "Version mismatch: daemon {theirs}, tray {}. Restart the daemon or the tray so they match.",
-        ctrlassist_protocol::VERSION
-    )
+    gettext("Version mismatch: daemon {0}, tray {1}. Restart the daemon or the tray so they match.")
+        .replace("{0}", theirs)
+        .replace("{1}", ctrlassist_protocol::VERSION)
 }
 
 /// The menu as an indented outline, one entry a line: `(o)` and `( )`

@@ -1279,6 +1279,7 @@ dependencies = [
  "ctrlassist-icons",
  "ctrlassist-protocol",
  "ctrlassist-test",
+ "gettext-rs",
  "ksni",
  "notify-rust",
  "serde",

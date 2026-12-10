@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use ctrlassist::form::Field;
 use ctrlassist::{DaemonState, Hiding, Identity, Pad, Phase, Profile, Setup};
 
+use crate::i18n::gettext;
 use crate::notify::Category;
 
 /// One snapshot of what the daemon publishes.
@@ -147,15 +148,15 @@ impl View {
                         .collect();
                     news.push(toast(
                         Category::SetupTrouble,
-                        format!("{name} is held"),
+                        gettext("{0} is held").replace("{0}", name),
                         held_body(setup, &missing),
                         WARNING,
                     ));
                 }
                 (Some(Phase::Held), Phase::Running) => news.push(toast(
                     Category::SetupTrouble,
-                    format!("{name} is running again"),
-                    "Its pad is back and has taken its place.",
+                    gettext("{0} is running again").replace("{0}", name),
+                    gettext("Its pad is back and has taken its place."),
                     GOOD,
                 )),
                 // Failed, where it was there before: as the same start
@@ -193,8 +194,8 @@ impl View {
             }
             let said = vec![toast(
                 Category::SetupStarted,
-                format!("{} stopped", setup.name),
-                "Its virtual pad is gone and its pads are visible to games again.",
+                gettext("{0} stopped").replace("{0}", &setup.name),
+                gettext("Its virtual pad is gone and its pads are visible to games again."),
                 GOOD,
             )];
             let entry = asked.entry(setup.name.clone()).or_default();
@@ -228,14 +229,14 @@ impl View {
             news.push(if pad.connected {
                 toast(
                     Category::PadConnection,
-                    format!("{} connected", pad.name),
+                    gettext("{0} connected").replace("{0}", &pad.name),
                     "",
                     GOOD,
                 )
             } else {
                 toast(
                     Category::PadConnection,
-                    format!("{} disconnected", pad.name),
+                    gettext("{0} disconnected").replace("{0}", &pad.name),
                     "",
                     WARNING,
                 )
@@ -276,18 +277,20 @@ impl View {
         if restart {
             return vec![toast(
                 Category::SetupStarted,
-                format!("{name} restarted"),
-                "It was started again with a new virtual pad: a game saw its controller disconnect and another connect.",
+                gettext("{0} restarted").replace("{0}", name),
+                gettext(
+                    "It was started again with a new virtual pad: a game saw its controller disconnect and another connect.",
+                ),
                 GOOD,
             )];
         }
         let mut news = vec![toast(
             Category::SetupStarted,
-            format!("{name} started"),
+            gettext("{0} started").replace("{0}", name),
             if setup.phase == Phase::Held {
-                "Its virtual pad is there; a pad it needs isn't connected yet."
+                gettext("Its virtual pad is there; a pad it needs isn't connected yet.")
             } else {
-                "Games see its virtual pad in place of the pads it uses."
+                gettext("Games see its virtual pad in place of the pads it uses.")
             },
             GOOD,
         )];
@@ -304,8 +307,11 @@ impl View {
         if !silent.is_empty() {
             news.push(toast(
                 Category::SetupTrouble,
-                format!("{name}: no rumble on {}", silent.join(" or ")),
-                "What a game rumbles won't be felt there.",
+                // Translators: a profile's name, then the pads that can't rumble
+                gettext("{0}: no rumble on {1}")
+                    .replace("{0}", name)
+                    .replace("{1}", &any_of(&silent)),
+                gettext("What a game rumbles won't be felt there."),
                 WARNING,
             ));
         }
@@ -313,34 +319,70 @@ impl View {
     }
 }
 
-/// What a held setup's notification says: the pads that left, by name,
-/// that its virtual pads stay, and whether the pads still there play on
-/// or the setup waits for the ones that left.
-fn held_body(setup: &Setup, missing: &[&str]) -> String {
-    let stay = if setup.sinks.len() == 1 {
-        "The virtual pad stays"
-    } else {
-        "The virtual pads stay"
-    };
-    let present = setup.sources.iter().filter(|source| source.present).count();
-    let rest = match (present, missing.len()) {
-        (0, 1) => " until it is back",
-        (0, _) => " until they are back",
-        (1, _) => ", and the other pad plays on",
-        _ => ", and the other pads play on",
-    };
-    format!("{} disconnected. {stay}{rest}.", missing.join(" and "))
+/// `names` as one phrase, each joined to the ones before it by `pair`,
+/// a message with a place for either side.
+fn joined(names: &[&str], pair: impl Fn() -> String) -> String {
+    let mut names = names.iter();
+    let first = names.next().map(ToString::to_string).unwrap_or_default();
+    names.fold(first, |before, name| {
+        pair().replace("{0}", &before).replace("{1}", name)
+    })
 }
 
-/// What a failed setup's notification says.
+/// `names` as all of them: "A and B".
+fn all_of(names: &[&str]) -> String {
+    // Translators: two names, or more names and one more, of pads that all left
+    joined(names, || gettext("{0} and {1}"))
+}
+
+/// `names` as any one of them: "A or B".
+fn any_of(names: &[&str]) -> String {
+    // Translators: two names, or more names and one more, of pads that each lack something
+    joined(names, || gettext("{0} or {1}"))
+}
+
+/// What a held setup's notification says: the pads that left, by name,
+/// that its virtual pads stay, and whether the pads still there play on
+/// or the setup waits for the ones that left. Each case is a sentence
+/// of its own, so that a translation orders its words as it needs.
+fn held_body(setup: &Setup, missing: &[&str]) -> String {
+    let one_stays = setup.sinks.len() == 1;
+    let present = setup.sources.iter().filter(|source| source.present).count();
+    let said = match (one_stays, present, missing.len()) {
+        (true, 0, 1) => gettext("{0} disconnected. The virtual pad stays until it is back."),
+        (true, 0, _) => gettext("{0} disconnected. The virtual pad stays until they are back."),
+        (true, 1, _) => {
+            gettext("{0} disconnected. The virtual pad stays, and the other pad plays on.")
+        }
+        (true, ..) => {
+            gettext("{0} disconnected. The virtual pad stays, and the other pads play on.")
+        }
+        (false, 0, 1) => gettext("{0} disconnected. The virtual pads stay until it is back."),
+        (false, 0, _) => gettext("{0} disconnected. The virtual pads stay until they are back."),
+        (false, 1, _) => {
+            gettext("{0} disconnected. The virtual pads stay, and the other pad plays on.")
+        }
+        (false, ..) => {
+            gettext("{0} disconnected. The virtual pads stay, and the other pads play on.")
+        }
+    };
+    said.replace("{0}", &all_of(missing))
+}
+
+/// What a failed setup's notification says. The reason is the daemon's
+/// own text.
 fn failed_news(setup: &Setup) -> Toast {
+    let body = match &setup.reason {
+        Some(reason) => gettext("{0}. Its pads are visible to games again; stop it to clear it.")
+            .replace("{0}", reason),
+        None => {
+            gettext("It stopped working. Its pads are visible to games again; stop it to clear it.")
+        }
+    };
     toast(
         Category::SetupTrouble,
-        format!("{} failed", setup.name),
-        format!(
-            "{}. Its pads are visible to games again; stop it to clear it.",
-            setup.reason.as_deref().unwrap_or("It stopped working")
-        ),
+        gettext("{0} failed").replace("{0}", &setup.name),
+        body,
         ERROR,
     )
 }
@@ -350,8 +392,10 @@ fn failed_news(setup: &Setup) -> Toast {
 fn grabbed_news(name: &str) -> Toast {
     toast(
         Category::SetupTrouble,
-        format!("{name}: its pads are grabbed, not hidden"),
-        "The hiding service isn't there. A program that reads a pad some other way, as Steam reads a PlayStation pad, still sees it beside the virtual pad.",
+        gettext("{0}: its pads are grabbed, not hidden").replace("{0}", name),
+        gettext(
+            "The hiding service isn't there. A program that reads a pad some other way, as Steam reads a PlayStation pad, still sees it beside the virtual pad.",
+        ),
         WARNING,
     )
 }
@@ -574,8 +618,10 @@ fn guessed(held: &[Seen]) -> (Option<usize>, Option<usize>) {
 pub fn restarted(name: &str) -> Toast {
     toast(
         Category::SetupStarted,
-        format!("{name} restarted"),
-        "That change needed a new virtual pad: a game saw its controller disconnect and another connect.",
+        gettext("{0} restarted").replace("{0}", name),
+        gettext(
+            "That change needed a new virtual pad: a game saw its controller disconnect and another connect.",
+        ),
         GOOD,
     )
 }
@@ -585,15 +631,19 @@ pub fn restarted(name: &str) -> Toast {
 /// restart that couldn't start again leaves it stopped.
 #[must_use]
 pub fn untaken(name: &str, error: &dyn std::fmt::Display, running: bool) -> Toast {
-    let stopped = if running {
-        String::new()
-    } else {
-        format!("\n{name} is stopped; starting it runs the profile as kept.")
-    };
+    // The error is the daemon's own text.
+    let mut body = gettext("The change is kept, but couldn't be applied: {0}")
+        .replace("{0}", &error.to_string());
+    if !running {
+        body.push('\n');
+        body.push_str(
+            &gettext("{0} is stopped; starting it runs the profile as kept.").replace("{0}", name),
+        );
+    }
     toast(
         Category::Refused,
-        format!("Couldn't apply the change to {name}"),
-        format!("The change is kept, but couldn't be applied: {error}{stopped}"),
+        gettext("Couldn't apply the change to {0}").replace("{0}", name),
+        body,
         ERROR,
     )
 }
@@ -607,18 +657,18 @@ pub fn daemon_news(was: Option<bool>, alive: bool, had_setups: bool) -> Option<T
     match (was?, alive) {
         (true, false) => Some(toast(
             Category::SetupTrouble,
-            "The CtrlAssist daemon stopped".to_string(),
+            gettext("The CtrlAssist daemon stopped"),
             if had_setups {
-                "Its virtual pads are gone and the pads are visible to games again."
+                gettext("Its virtual pads are gone and the pads are visible to games again.")
             } else {
-                ""
+                String::new()
             },
             ERROR,
         )),
         (false, true) => Some(toast(
             Category::SetupTrouble,
-            "The CtrlAssist daemon is back".to_string(),
-            "Managed profiles start again by themselves.",
+            gettext("The CtrlAssist daemon is back"),
+            gettext("Managed profiles start again by themselves."),
             GOOD,
         )),
         _ => None,

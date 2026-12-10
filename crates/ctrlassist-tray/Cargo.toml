@@ -16,6 +16,7 @@ ctrlassist = { workspace = true }
 ctrlassist-daemon = { workspace = true }
 ctrlassist-icons = { workspace = true }
 ctrlassist-protocol = { workspace = true }
+gettext-rs = { workspace = true }
 ksni = { workspace = true }
 notify-rust = { workspace = true }
 serde = { workspace = true }

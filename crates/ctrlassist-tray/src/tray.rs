@@ -1,6 +1,5 @@
 //! The ksni tray: it renders the menu model and funnels every click into
-//! an [`Action`] over a channel. The async side owns the rpcs. Strings
-//! are English literals: the tray isn't translated yet.
+//! an [`Action`] over a channel. The async side owns the rpcs.
 
 use ctrlassist::Phase;
 use ctrlassist::form;
@@ -14,6 +13,7 @@ use tokio::sync::mpsc;
 use tracing::info;
 
 use crate::badge::{Badge, Icons};
+use crate::i18n::gettext;
 use crate::menu::{self, Command, Entry};
 
 use crate::state::{Asked, View};
@@ -567,16 +567,21 @@ impl Tray for PadTray {
         ksni::Category::Hardware
     }
 
+    /// The brand alone is no message; with a state after it, the whole
+    /// is one.
     fn title(&self) -> String {
         if !self.heard {
             "CtrlAssist".into()
         } else if !self.view.alive {
-            "CtrlAssist [daemon not running]".into()
+            gettext("CtrlAssist [daemon not running]")
         } else if self.view.mismatch.is_some() {
-            "CtrlAssist [version mismatch]".into()
+            gettext("CtrlAssist [version mismatch]")
         } else {
             match self.worst() {
-                Some(phase) => format!("CtrlAssist [{}]", phase.as_str()),
+                Some(Phase::Failed) => gettext("CtrlAssist [failed]"),
+                Some(Phase::Held) => gettext("CtrlAssist [held]"),
+                Some(Phase::Running) => gettext("CtrlAssist [running]"),
+                Some(_) => gettext("CtrlAssist [starting]"),
                 None => "CtrlAssist".into(),
             }
         }

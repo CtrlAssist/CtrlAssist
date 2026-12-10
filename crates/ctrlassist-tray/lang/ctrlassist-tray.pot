@@ -1,0 +1,533 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR CtrlAssist contributors
+# This file is distributed under the same license as the ctrlassist-tray package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: ctrlassist-tray\n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: crates/ctrlassist-tray/src/i18n.rs crates/ctrlassist-tray/src/menu.rs
+msgid "Settings"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/i18n.rs crates/ctrlassist-tray/src/menu.rs
+msgid "Stop"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/lib.rs
+msgid "Couldn't open CtrlAssist's settings"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/lib.rs
+#, rust-format
+msgid "Couldn't start {0}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/lib.rs
+#, rust-format
+msgid "Couldn't stop {0}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/lib.rs
+#, rust-format
+msgid "Couldn't hand {0} over to {1}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/lib.rs
+msgid "Couldn't buzz the pad"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/lib.rs
+msgid "Couldn't forget the pad"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/lib.rs
+#, rust-format
+msgid "Couldn't change {0}"
+msgstr ""
+
+#. Translators: a name and what it stands at, as in "Rumble: Both" or "Primary: DualSense"
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0}: {1}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Has control"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0}: {1} (disconnected)"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0}: waiting for a pad that fits"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0}: {1} (not made)"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0} (Running)"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0} (Held)"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0} (Failed)"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0} (Starting)"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0} (disconnected)"
+msgstr ""
+
+#. Translators: a pad's name, then the profile that has the pad while it runs
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0} (in {1})"
+msgstr ""
+
+#. Translators: a pad's name, then the part of the profile it would change places with
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0} (swap with {1})"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0}: not chosen"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0}: On"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0}: Off"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "On"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Off"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "Can't run: {0}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0} (Wrong)"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Choose its pads to start"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0} (Not set up)"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Start"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "No pads are known"
+msgstr ""
+
+#. Translators: the name of a pad that is known and not connected
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "{0} (remembered)"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "No rumble to buzz with"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Identify (buzz)"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Forget"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "The CtrlAssist daemon isn't running"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Reading from the daemon…"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "Pads ({0}/{1} connected)"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Quit tray"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Hiding: service · Real-time: yes"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Hiding: service · Real-time: no"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Hiding: grab · Real-time: yes"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Hiding: grab · Real-time: no"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Hiding: looking for the service… · Real-time: yes"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+msgid "Hiding: looking for the service… · Real-time: no"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "Hiding: {0} · Real-time: yes"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "Hiding: {0} · Real-time: no"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
+#, rust-format
+msgid "Version mismatch: daemon {0}, tray {1}. Restart the daemon or the tray so they match."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/notify.rs
+msgid "Test notification"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/notify.rs
+msgid "CtrlAssist's notifications are working."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/settings.rs
+#, rust-format
+msgid "connecting to the session bus: {0}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/settings.rs
+#, rust-format
+msgid "addressing the window on the session bus: {0}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/settings.rs
+#, rust-format
+msgid "asking the session bus for the window; is ctrlassist-gui installed?: {0}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} is held"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} is running again"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "Its pad is back and has taken its place."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} stopped"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "Its virtual pad is gone and its pads are visible to games again."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} connected"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} disconnected"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} restarted"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "It was started again with a new virtual pad: a game saw its controller disconnect and another connect."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} started"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "Its virtual pad is there; a pad it needs isn't connected yet."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "Games see its virtual pad in place of the pads it uses."
+msgstr ""
+
+#. Translators: a profile's name, then the pads that can't rumble
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0}: no rumble on {1}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "What a game rumbles won't be felt there."
+msgstr ""
+
+#. Translators: two names, or more names and one more, of pads that all left
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} and {1}"
+msgstr ""
+
+#. Translators: two names, or more names and one more, of pads that each lack something
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} or {1}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} disconnected. The virtual pad stays until it is back."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} disconnected. The virtual pad stays until they are back."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} disconnected. The virtual pad stays, and the other pad plays on."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} disconnected. The virtual pad stays, and the other pads play on."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} disconnected. The virtual pads stay until it is back."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} disconnected. The virtual pads stay until they are back."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} disconnected. The virtual pads stay, and the other pad plays on."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} disconnected. The virtual pads stay, and the other pads play on."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0}. Its pads are visible to games again; stop it to clear it."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "It stopped working. Its pads are visible to games again; stop it to clear it."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} failed"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0}: its pads are grabbed, not hidden"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "The hiding service isn't there. A program that reads a pad some other way, as Steam reads a PlayStation pad, still sees it beside the virtual pad."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "That change needed a new virtual pad: a game saw its controller disconnect and another connect."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "The change is kept, but couldn't be applied: {0}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0} is stopped; starting it runs the profile as kept."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "Couldn't apply the change to {0}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "The CtrlAssist daemon stopped"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "Its virtual pads are gone and the pads are visible to games again."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "The CtrlAssist daemon is back"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "Managed profiles start again by themselves."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0}: Running"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0}: Running · {1}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0}: Held"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0}: Held · {1}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0}: Failed"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0}: Failed · {1}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0}: Starting"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0}: Starting · {1}"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0}: disconnected"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0}: not made"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+msgid "The daemon isn't running"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+msgid "Nothing is running"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0} of {1} pads connected"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tip.rs
+#, rust-format
+msgid "{0}: Ready"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tray.rs
+msgid "CtrlAssist [daemon not running]"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tray.rs
+msgid "CtrlAssist [version mismatch]"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tray.rs
+msgid "CtrlAssist [failed]"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tray.rs
+msgid "CtrlAssist [held]"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tray.rs
+msgid "CtrlAssist [running]"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/tray.rs
+msgid "CtrlAssist [starting]"
+msgstr ""

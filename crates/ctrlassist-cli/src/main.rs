@@ -5,6 +5,11 @@
 //! `main` ends a run whose reader has gone quietly, and says an error
 //! with its control characters made printable.
 
+#![expect(
+    unsafe_code,
+    reason = "`service tray` must start before any thread exists"
+)]
+
 mod pads;
 mod profiles;
 mod setups;
@@ -61,7 +66,9 @@ fn run() -> Result<()> {
         }
         Command::Service(Service::Tray(mut args)) => {
             args.socket = args.socket.or(cli.socket);
-            return ctrlassist_tray::service::main(args);
+            // SAFETY: neither completion nor argument parsing starts a
+            // thread, so this is the process's only one.
+            return unsafe { ctrlassist_tray::service::main(args) };
         }
         command => command,
     };

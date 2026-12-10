@@ -237,13 +237,15 @@ async fn a_profile_is_made_changed_and_deleted_from_the_keys() {
         .await;
     tui.press(KeyCode::Down);
     tui.press(KeyCode::Enter);
+    // Shown as picked at once, and kept by the daemon after.
     tui.shows("│› Mode         Average").await;
-    assert!(
+    eventually("the pick was never kept", || {
         client
             .profile("den")
             .unwrap()
             .is_some_and(|profile| profile.toml.contains("mode = \"average\""))
-    );
+    })
+    .await;
 
     // Deleted from its last row, after a yes.
     for _ in 0..40 {

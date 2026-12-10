@@ -1,5 +1,6 @@
 //! CtrlAssist's terminal interface. It draws what the SDK client mirrors
-//! of the daemon, and every pick is an rpc: it holds nothing of its own.
+//! of the daemon, and every pick is an rpc: it holds nothing of its own
+//! but the changes it asked for that the daemon hasn't published yet.
 //!
 //! Three parts, as the tray is built: [`view`] is what the client
 //! mirrors at one moment; [`app`] is the interface's own state, moved by
@@ -18,6 +19,7 @@ use std::time::Duration;
 use anyhow::Result;
 use crossterm::event::{Event, EventStream, KeyEventKind};
 use ctrlassist::form::Field;
+use ctrlassist::picks::Picks;
 use ctrlassist::{DaemonClient, StateWatcher, StateWatcherConfig};
 use futures_util::{Stream, StreamExt};
 use ratatui::Terminal;
@@ -26,7 +28,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 
 use app::{App, Request};
-use lanes::Asking;
+use lanes::{Answered, Asking};
 use view::View;
 
 /// How long Identify buzzes a pad: the command's own default.
@@ -157,6 +159,67 @@ async fn perform(daemon: DaemonClient, request: Request) -> Answer {
     }
 }
 
+/// What the daemon keeps as the interface shows it: each profile with a
+/// change of the interface's own that the daemon hasn't published yet
+/// as that change leaves it, so that the next is built on it.
+fn seen(picks: &mut Picks, mut view: View) -> View {
+    picks.show(&mut view.profiles);
+    view
+}
+
+/// Takes up what a key asked for, by `perform`, on its lane. A change
+/// to a profile is held, and shown as made from the next view on.
+fn ask<F>(
+    asking: &mut Asking<Answer>,
+    picks: &mut Picks,
+    view: &View,
+    request: Request,
+    perform: impl FnOnce(Request) -> F,
+) where
+    F: Future<Output = Answer> + Send + 'static,
+{
+    if let Request::Put { name, toml } = &request {
+        // A profile being made has nothing to hold over: its change is
+        // counted until answered, as any is.
+        let was = view.profile(name).map_or("", |kept| kept.toml.as_str());
+        picks.pick(name, was, toml);
+    }
+    asking.ask(request, perform);
+}
+
+/// Takes the daemon's answer to something asked.
+fn answer(picks: &mut Picks, app: &mut App, view: &View, answered: Answered<Answer>) {
+    let Answered {
+        request,
+        came,
+        stopped,
+    } = answered;
+    if let Request::Put { name, .. } = &request {
+        picks.answered(name);
+        // The change was shown as made. Refused, the profile is shown
+        // as the daemon keeps it again.
+        if matches!(came, Answer::Refused(_)) {
+            picks.release(name);
+        }
+    }
+    match came {
+        Answer::Done(Some(said)) => app.say(said),
+        // A start that a stop was sent past is refused, as the stop
+        // asked.
+        Answer::Refused(_) if stopped => {}
+        Answer::Refused(why) => {
+            // The cursor went ahead to a new name that isn't coming.
+            if let Request::Rename { from, to, .. } = &request {
+                app.unrenamed(from, to);
+            }
+            app.refuse(why);
+        }
+        Answer::Both(why) => app.refuse(why),
+        Answer::Cost { setup, disruptive } => app.costed(view, &setup, disruptive),
+        Answer::Done(None) => {}
+    }
+}
+
 /// Draws what `daemon` mirrors on `terminal` and takes `keys` until the
 /// person leaves or the keys end. Each thing asked of the daemon is
 /// asked beside the loop, so a slow answer never holds up a key: what
@@ -184,6 +247,7 @@ where
     // with which asking it answers, by its count.
     let (served, mut serves) = mpsc::unbounded_channel::<(u64, Result<Vec<Field>, String>)>();
     let mut asking = Asking::new();
+    let mut picks = Picks::default();
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
     let mut app = App::default();
@@ -207,7 +271,7 @@ where
                 let _ = served.send((asked, fields));
             });
         }
-        let view = View::of(&daemon, fields.served());
+        let view = seen(&mut picks, View::of(&daemon, fields.served()));
         app.settle(&view);
         terminal.draw(|frame| draw::draw(frame, &view, &app))?;
         tokio::select! {
@@ -221,7 +285,9 @@ where
                             if request == Request::Reload && matches!(fields, Fields::Refused) {
                                 fields = Fields::Unasked;
                             }
-                            asking.ask(request, |request| perform(daemon.clone(), request));
+                            ask(&mut asking, &mut picks, &view, request, |request| {
+                                perform(daemon.clone(), request)
+                            });
                         }
                         None => {}
                     }
@@ -237,23 +303,7 @@ where
                 }
             }
             Some(answered) = asking.answered(|request| perform(daemon.clone(), request)) => {
-                match answered.came {
-                    Answer::Done(Some(said)) => app.say(said),
-                    // A start that a stop was sent past is refused, as
-                    // the stop asked.
-                    Answer::Refused(_) if answered.stopped => {}
-                    Answer::Refused(why) => {
-                        // The cursor went ahead to a new name that isn't
-                        // coming.
-                        if let Request::Rename { from, to, .. } = &answered.request {
-                            app.unrenamed(from, to);
-                        }
-                        app.refuse(why);
-                    }
-                    Answer::Both(why) => app.refuse(why),
-                    Answer::Cost { setup, disruptive } => app.costed(&view, &setup, disruptive),
-                    Answer::Done(None) => {}
-                }
+                answer(&mut picks, &mut app, &view, answered);
             }
             Some(served) = serves.recv() => match served {
                 (answers, _) if answers != asked => {}
@@ -291,4 +341,223 @@ pub async fn run(socket: &Path) -> Result<()> {
     let outcome = follow(&mut terminal, daemon, EventStream::new()).await;
     ratatui::try_restore()?;
     outcome
+}
+
+#[cfg(test)]
+mod tests {
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
+
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ctrlassist::Profile;
+    use tokio::sync::{Notify, Semaphore};
+
+    use super::*;
+    use crate::app::{Focus, Row};
+
+    /// A daemon that keeps `couch`: it takes each change once it is
+    /// let, keeps it or refuses it, and never answers a start until it
+    /// is let go.
+    struct Fake {
+        kept: Mutex<Vec<Profile>>,
+        /// One permit for each change it may answer.
+        changes: Semaphore,
+        refuses: bool,
+        start: Notify,
+    }
+
+    impl Fake {
+        fn new(refuses: bool) -> Arc<Self> {
+            Arc::new(Self {
+                kept: Mutex::new(view::tests::view(None).profiles),
+                changes: Semaphore::new(0),
+                refuses,
+                start: Notify::new(),
+            })
+        }
+
+        /// What it publishes now, as the interface shows it.
+        fn seen(&self, picks: &mut Picks) -> View {
+            let mut view = view::tests::view(None);
+            view.profiles.clone_from(&self.kept.lock().unwrap());
+            seen(picks, view)
+        }
+
+        /// The text it keeps `couch` as.
+        fn couch(&self) -> String {
+            let kept = self.kept.lock().unwrap();
+            let couch = kept.iter().find(|profile| profile.name == "couch");
+            couch.unwrap().toml.clone()
+        }
+    }
+
+    type Performed = Pin<Box<dyn Future<Output = Answer> + Send>>;
+
+    fn performer(fake: &Arc<Fake>) -> impl Fn(Request) -> Performed {
+        let fake = Arc::clone(fake);
+        move |request| {
+            let fake = Arc::clone(&fake);
+            Box::pin(async move {
+                match request {
+                    Request::Put { name, toml } => {
+                        fake.changes.acquire().await.unwrap().forget();
+                        if fake.refuses {
+                            return Answer::Refused(format!("couldn't keep {name}"));
+                        }
+                        let mut kept = fake.kept.lock().unwrap();
+                        let profile = kept.iter_mut().find(|profile| profile.name == name);
+                        profile.unwrap().toml = toml;
+                        Answer::Done(None)
+                    }
+                    Request::Start(name) => {
+                        fake.start.notified().await;
+                        Answer::Refused(format!("couldn't start {name}"))
+                    }
+                    _ => Answer::Done(None),
+                }
+            })
+        }
+    }
+
+    /// The interface at `couch`, with the daemon it asks.
+    struct Rig {
+        fake: Arc<Fake>,
+        asking: Asking<Answer>,
+        picks: Picks,
+        app: App,
+    }
+
+    impl Rig {
+        fn new(refuses: bool) -> Self {
+            Self {
+                fake: Fake::new(refuses),
+                asking: Asking::new(),
+                picks: Picks::default(),
+                app: App {
+                    profile: Some("couch".to_string()),
+                    focus: Focus::Detail,
+                    ..App::default()
+                },
+            }
+        }
+
+        fn seen(&mut self) -> View {
+            self.fake.seen(&mut self.picks)
+        }
+
+        fn ask(&mut self, request: Request) {
+            let view = self.seen();
+            let perform = performer(&self.fake);
+            ask(&mut self.asking, &mut self.picks, &view, request, perform);
+        }
+
+        /// Presses `keys` on the row of the field `key`, over what is
+        /// seen now, and asks for what they ask.
+        fn press(&mut self, key: &str, keys: &[KeyCode]) {
+            self.app.on = Some(Row::Field(key.to_string()));
+            for code in keys {
+                let view = self.seen();
+                let key = KeyEvent::new(*code, KeyModifiers::NONE);
+                if let Some(request) = self.app.on_key(&view, key) {
+                    self.ask(request);
+                }
+            }
+        }
+
+        /// Takes the next answer, and gives what was asked.
+        async fn answered(&mut self) -> Request {
+            let perform = performer(&self.fake);
+            let answered = self.asking.answered(perform).await.unwrap();
+            let request = answered.request.clone();
+            let view = self.seen();
+            answer(&mut self.picks, &mut self.app, &view, answered);
+            request
+        }
+
+        /// The text `couch` is shown as.
+        fn shown(&mut self) -> String {
+            self.seen().profile("couch").unwrap().toml.clone()
+        }
+    }
+
+    const DUALSENSE: &str = "identity = \"dualsense\"\n";
+    const MANAGED: &str = "managed = true\n";
+
+    /// A second pick keyed before the daemon has published the first is
+    /// built on the first, and both are kept.
+    #[tokio::test]
+    async fn two_picks_inside_one_round_trip_both_land() {
+        let mut rig = Rig::new(false);
+        let was = rig.fake.couch();
+        rig.press("identity", &[KeyCode::Enter, KeyCode::Down, KeyCode::Enter]);
+        // Shown as made, the daemon keeping it as it was.
+        assert!(rig.shown().contains(DUALSENSE));
+        assert_eq!(rig.fake.couch(), was);
+        rig.press("managed", &[KeyCode::Enter]);
+        let shown = rig.shown();
+        assert!(
+            shown.contains(DUALSENSE) && shown.contains(MANAGED),
+            "{shown}"
+        );
+
+        // The first is kept and published: the second is still shown.
+        rig.fake.changes.add_permits(1);
+        rig.answered().await;
+        assert!(!rig.fake.couch().contains(MANAGED));
+        assert_eq!(rig.shown(), shown);
+        rig.fake.changes.add_permits(1);
+        rig.answered().await;
+        assert_eq!(rig.fake.couch(), shown);
+        assert_eq!(rig.shown(), shown);
+        assert!(rig.picks.is_empty() && rig.picks.all_answered());
+        assert_eq!(rig.app.message, None);
+    }
+
+    /// A change the daemon refuses is said, and the profile is shown as
+    /// the daemon keeps it again.
+    #[tokio::test]
+    async fn a_refused_change_is_no_longer_shown() {
+        let mut rig = Rig::new(true);
+        let was = rig.fake.couch();
+        rig.press("managed", &[KeyCode::Enter]);
+        assert!(rig.shown().contains(MANAGED));
+        rig.fake.changes.add_permits(1);
+        rig.answered().await;
+        assert_eq!(rig.shown(), was);
+        assert!(rig.picks.is_empty() && rig.picks.all_answered());
+        assert!(rig.app.message.as_ref().is_some_and(|said| said.error));
+    }
+
+    /// Picks that wait behind a start are shown, and are still shown and
+    /// then kept when a stop is sent past the start.
+    #[tokio::test]
+    async fn a_stop_leaves_the_picks_that_waited_held_and_then_kept() {
+        let mut rig = Rig::new(false);
+        let was = rig.fake.couch();
+        rig.ask(Request::Start("couch".to_string()));
+        rig.press("identity", &[KeyCode::Enter, KeyCode::Down, KeyCode::Enter]);
+        rig.press("managed", &[KeyCode::Enter]);
+        let shown = rig.shown();
+        assert!(
+            shown.contains(DUALSENSE) && shown.contains(MANAGED),
+            "{shown}"
+        );
+        rig.fake.changes.add_permits(2);
+
+        rig.ask(Request::Stop("couch".to_string()));
+        assert_eq!(rig.answered().await, Request::Stop("couch".to_string()));
+        // Neither change is asked until the start has answered.
+        assert_eq!(rig.fake.couch(), was);
+        assert_eq!(rig.shown(), shown);
+
+        // The start the stop ended isn't said as refused.
+        rig.fake.start.notify_one();
+        assert_eq!(rig.answered().await, Request::Start("couch".to_string()));
+        assert_eq!(rig.app.message, None);
+        rig.answered().await;
+        rig.answered().await;
+        assert_eq!(rig.fake.couch(), shown);
+        assert_eq!(rig.shown(), shown);
+        assert!(rig.picks.is_empty() && rig.picks.all_answered());
+    }
 }

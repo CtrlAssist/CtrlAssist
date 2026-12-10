@@ -1156,31 +1156,37 @@ fn take(
         }
     }
     drop(fd);
+    // A pad whose node went from under the descriptor it was opened on
+    // would be lost the moment it was handed over.
+    let went = || {
+        if refused {
+            // The service refused only after it had re-bound the pad's
+            // driver, and asked again as the pad returns would re-bind
+            // and refuse again, each time taking the pad from every
+            // program for a moment.
+            warn!(
+                pad = wanted.id,
+                "the hiding service refused a pad after re-binding its driver; the pad is grabbed for as long as its setup runs"
+            );
+            errand.leave_grabbed(&wanted.id);
+        }
+        Untaken::Missing(format!("{} went as the pad was taken", node.display()))
+    };
     if steam {
+        // Held by its raw node and never grabbed, so its node's going is
+        // asked of the descriptor.
+        if ctrlassist_device::event_node_gone(opened.as_fd()) {
+            return Err(went());
+        }
         return hold_raw(opened, &wanted.id, hide, holds, RawFrom::Path).map(|pad| (pad, None));
     }
     let mut pad = opened;
     if hide != Hide::None
         && let Err(error) = pad.grab()
     {
-        // The kernel answers for a node that was removed with ENODEV: a
-        // pad read from it would be lost the moment it was handed over.
+        // The kernel answers for a node that was removed with ENODEV.
         if error.raw_os_error() == Some(rustix::io::Errno::NODEV.raw_os_error()) {
-            if refused {
-                // The service refused only after it had re-bound the
-                // pad's driver, and asked again as the pad returns would
-                // re-bind and refuse again, each time taking the pad from
-                // every program for a moment.
-                warn!(
-                    pad = wanted.id,
-                    "the hiding service refused a pad after re-binding its driver; the pad is grabbed for as long as its setup runs"
-                );
-                errand.leave_grabbed(&wanted.id);
-            }
-            return Err(Untaken::Missing(format!(
-                "{} went as the pad was taken",
-                node.display()
-            )));
+            return Err(went());
         }
         warn!(node = %node.display(), %error, "a pad couldn't be grabbed; games will see it beside the virtual pad");
     }
@@ -5989,5 +5995,103 @@ mod tests {
             .unwrap();
         assert!(token.is_some(), "hidden");
         assert_eq!(hides(), 2);
+    }
+
+    /// A Steam Controller is held by its raw node and never grabbed, so
+    /// no grab says its node went as its hide was refused: the descriptor
+    /// says so itself. It isn't taken on the dead node, and back on a new
+    /// one it is held without the service being asked again. Needs a
+    /// kernel that knows the pad, and its nodes this user's to open.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_steam_controller_whose_node_went_as_its_hide_was_refused_is_not_asked_for_again() {
+        use ctrlassist_test::{FakeSteamController, may_open_once_udev_is_done};
+        const TEST: &str =
+            "a_steam_controller_whose_node_went_as_its_hide_was_refused_is_not_asked_for_again";
+        if !ctrlassist_test::can_make_steam_pads(TEST) {
+            return;
+        }
+        let wanted = |fake: &FakeSteamController| {
+            let node = fake.gamepad().expect("the driver makes the gamepad").event;
+            let raw = fake.raw_node().expect("the driver makes a raw node");
+            let ours =
+                may_open_once_udev_is_done(&node, false) && may_open_once_udev_is_done(&raw, true);
+            ours.then(|| {
+                let pad = open(&node)
+                    .and_then(|fd| read(fd, &node, &Database::parse("")))
+                    .unwrap();
+                assert!(pad.identifiers().is_steam_controller());
+                Wanted {
+                    id: pad.identifiers().id().to_string(),
+                    node,
+                }
+            })
+        };
+        let fake = FakeSteamController::new().unwrap();
+        let serial = fake.serial().to_string();
+        let Some(first) = wanted(&fake) else {
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
+                "SKIPPED {TEST}: the fake's nodes aren't this user's to open here"
+            );
+            return;
+        };
+        let dir = tempfile::Builder::new()
+            .prefix("ca")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let path = dir.path().join("hider.sock");
+        let script = Script {
+            hold_hides: true,
+            fail_hides: 1,
+            ..Script::default()
+        };
+        let hider = FakeHider::scripted(&path, script).unwrap();
+        let hiding = Arc::new(Hiding::new(&path));
+        let taken = |wanted: Wanted, errand: &Arc<Errand>| {
+            let (hiding, errand) = (Arc::clone(&hiding), Arc::clone(errand));
+            tokio::task::spawn_blocking(move || {
+                hiding.look();
+                let holds = Holds::new(tokio::sync::mpsc::unbounded_channel().0);
+                take(
+                    &wanted,
+                    &Database::parse(""),
+                    ((&hiding, &errand), &holds),
+                    Hide::Full,
+                )
+            })
+        };
+        let hides = || {
+            let hide = ctrlassist_test::Asked::Hide(String::new());
+            hider.asked().iter().filter(|asked| **asked == hide).count()
+        };
+
+        // The service has the hide, and re-binds: the node goes from
+        // under the descriptor the daemon opened, and then it refuses.
+        let errand = Arc::new(Errand::default());
+        let id = first.id.clone();
+        let taking = taken(first, &errand);
+        hider.wait_held();
+        drop(fake);
+        hider.let_go();
+        let untaken = taking.await.unwrap().map(|_| ()).unwrap_err();
+        assert!(
+            untaken.why().contains("went as the pad was taken"),
+            "{untaken:?}"
+        );
+
+        // Back on nodes of its own, the pad is held by its raw node, and
+        // the service hears nothing of it.
+        let fake = FakeSteamController::builder()
+            .same_pad_as(&serial)
+            .build()
+            .unwrap();
+        let back = wanted(&fake).expect("its nodes were this user's to open before");
+        assert_eq!(back.id, id, "the pad that went");
+        let (pad, token) = taken(back, &errand).await.unwrap().unwrap();
+        assert_eq!(token, None);
+        assert_eq!(hides(), 1, "asked once for this setup");
+        assert!(fake.inputs_gone(), "held by its raw node");
+        drop(pad);
     }
 }

@@ -15,7 +15,6 @@ mod fonts;
 mod icon_theme;
 mod icons;
 pub mod keys;
-mod lanes;
 mod models;
 pub mod nav;
 pub mod pads;
@@ -241,8 +240,6 @@ pub fn run() -> Result<()> {
     let prefs = std::rc::Rc::new(std::cell::Cell::new(couch_prefs));
     // One writer, so a held arrow's run of scale changes lands in order
     // and the exit below can wait for the last one.
-    app.global::<Couch>()
-        .set_config_path(gui_config_path.display().to_string().into());
     let writer = std::rc::Rc::new(couch::PrefsWriter::spawn(gui_config_path, couch_prefs));
     {
         let couch = app.global::<Couch>();

@@ -25,8 +25,8 @@ pub struct Token(pub u32);
 pub enum Refusal {
     /// The caller isn't the user with the session in front on a seat.
     NotPermitted,
-    /// The descriptor isn't on a pad's event node, or it is on something
-    /// that is also a keyboard or a mouse.
+    /// The descriptor isn't on a pad's event node, or the node it is on
+    /// is itself also a keyboard or a pointer.
     NotAPad,
     /// The pad is already hidden.
     Busy,
@@ -39,8 +39,9 @@ pub enum Refusal {
     /// The request wasn't understood.
     BadRequest,
     /// The pad isn't of a kind the service can do that for: one with no
-    /// driver to re-bind, which it can't hide, or one whose raw node it
-    /// doesn't open.
+    /// driver to re-bind, which it can't hide; one whose device has a
+    /// keyboard or a pointer among its inputs, which it neither hides nor
+    /// opens the raw node of; or one whose raw node it doesn't open.
     Unsupported,
 }
 

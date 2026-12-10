@@ -111,6 +111,24 @@ impl State {
             .collect()
     }
 
+    /// Whether a pad the service has, being shown or not, is `device`:
+    /// that enumeration of it, not another at the same place, as a pad
+    /// plugged into the port of one that is away can be.
+    fn has(&self, device: &Device) -> bool {
+        self.entries.iter().any(|entry| entry.pad.parent == *device)
+    }
+
+    /// The device of every pad the service has but `token`'s, where it is
+    /// still there: a pad that is away holds nothing at the place it had,
+    /// which can be the port another is plugged into now.
+    fn taken_from(&self, token: u32) -> Vec<PathBuf> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.token != token && entry.pad.parent.is_there())
+            .map(|entry| entry.pad.parent.path.clone())
+            .collect()
+    }
+
     /// The token of every pad connection `owner` has, being shown or not.
     /// Only the connection's own thread, and the threads it waits for,
     /// show its pads, so once it is done with them one still being shown
@@ -383,11 +401,7 @@ fn marked(
     hide::may_request(&pad.parent)?;
     let token = {
         let mut state = shared.state();
-        if state
-            .entries
-            .iter()
-            .any(|entry| entry.pad.parent.path == pad.parent.path)
-        {
+        if state.has(&pad.parent) {
             return Err(Refusal::Busy);
         }
         let token = state.new_token();
@@ -427,14 +441,10 @@ fn reopen(shared: &Shared, owner: u64, user: Option<u32>, token: u32) -> Result<
     let seats = seats_in_front(user);
     let (parent, ordinal) = {
         let mut state = shared.state();
-        // Every other hidden pad's device: this one's may be at the same
-        // place, enumerated afresh.
-        let taken: Vec<PathBuf> = state
-            .entries
-            .iter()
-            .filter(|entry| entry.token != token)
-            .map(|entry| entry.pad.parent.path.clone())
-            .collect();
+        // Every other hidden pad's device that is still there. This one's
+        // own isn't among them: it may be at the same place, enumerated
+        // afresh.
+        let taken = state.taken_from(token);
         let entry = state
             .entries
             .iter_mut()
@@ -894,6 +904,7 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::collections::BTreeSet;
 
     use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
@@ -958,16 +969,65 @@ mod tests {
         }
         let other = entry(2, 8, false);
         shared.state().entries.push(other);
+        // Asserted after the serving: a panic in it is contained, a failed
+        // assertion's among them.
+        let passed = Cell::new(None);
         connection(&shared, service.as_fd(), 7, refusing, || {
-            passes(&client).expect("an admitted connection passes descriptors as it is served");
+            passed.set(Some(passes(&client)));
             let _held = shared.state();
             panic!("a request went wrong");
         });
+        assert_eq!(
+            passed.take(),
+            Some(Ok(())),
+            "an admitted connection passes descriptors as it is served"
+        );
         assert_eq!(
             shared.state().owned_by(8),
             [2],
             "another connection's pad stays"
         );
+    }
+
+    /// A pad with no HID device is recorded by its USB interface, whose
+    /// place is its port's: one hidden there and unplugged since doesn't
+    /// make another pad plugged into that port already hidden.
+    #[test]
+    fn a_pad_away_leaves_another_in_its_port_to_be_hidden() {
+        let mut state = State::default();
+        let mut away = entry(1, 7, false);
+        away.pad.parent.enumeration = Some(1);
+        let was = away.pad.parent.clone();
+        state.entries.push(away);
+        assert!(state.has(&was), "the pad itself is already hidden");
+        let another = Device {
+            enumeration: Some(2),
+            ..was
+        };
+        assert!(!state.has(&another));
+    }
+
+    /// Looking for a pad that came back, only another pad still there
+    /// holds its device against it: one that is away, unplugged or with
+    /// another enumeration in its port now, holds nothing.
+    #[test]
+    fn a_pad_away_leaves_its_place_to_one_that_came_back() {
+        // Devices every machine has, standing in for pads'.
+        let there =
+            Device::at(Path::new("/sys/devices/virtual/mem/null")).expect("/dev/null has a device");
+        let mut state = State::default();
+        let mut here = entry(1, 7, false);
+        here.pad.parent = there.clone();
+        state.entries.push(here);
+        let mut replaced = entry(2, 7, false);
+        replaced.pad.parent = Device {
+            path: PathBuf::from("/sys/devices/virtual/mem/zero"),
+            enumeration: Some(1),
+        };
+        state.entries.push(replaced);
+        state.entries.push(entry(3, 8, false));
+        assert_eq!(state.taken_from(3), [there.path]);
+        assert_eq!(state.taken_from(1), Vec::<PathBuf>::new());
     }
 
     /// Once a connection's thread is done serving it, a pad of it still

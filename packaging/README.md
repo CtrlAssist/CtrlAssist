@@ -72,4 +72,4 @@ Workflows after TisVlay's, without its crates.io phase: nothing here is publishe
 
 `audit.yml` checks the dependencies against the RustSec advisory database weekly and whenever the lockfile changes (`just audit`). `pr-title.yml` holds pull request titles, and the commits of a plan-driven one, to Conventional Commits, which is what release-plz reads. `test-report.yml` turns CI's test results into a check run.
 
-None of this has run: a real run needs the repository in the `CtrlAssist` organization, which the signer's identity names. The workflows pass `actionlint` and `zizmor`, and `just sbom-check` passes locally.
+The workflows pass `actionlint` and `zizmor`, and `just sbom-check` passes locally.

@@ -12,6 +12,13 @@ use evdev::{
 /// A gamepad made through uinput: the standard buttons, two sticks, two
 /// triggers and a hat.
 ///
+/// It has no driver, so it is read as games read such a pad: its two
+/// upper face buttons by label, as an Xbox pad's driver reports them.
+/// [`x`](Self::x) is then its west button and [`y`](Self::y) its north.
+/// A pad that reports them by position is a
+/// [`FakeDualSense`](crate::FakeDualSense), which the kernel's
+/// PlayStation driver presents.
+///
 /// It has no HID device behind it, so no hidraw node and no driver to
 /// re-bind. Dropping it removes it, as unplugging a pad would.
 pub struct FakePad {
@@ -137,6 +144,28 @@ impl FakePad {
             KeyCode::BTN_SOUTH.0,
             i32::from(pressed),
         )])
+    }
+
+    /// Presses or releases the button the kernel's header calls `BTN_X`,
+    /// which it also calls `BTN_NORTH`, as one report frame.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel refuses the write.
+    pub fn x(&mut self, pressed: bool) -> io::Result<()> {
+        self.device
+            .emit(&[InputEvent::new(EventType::KEY.0, 0x133, i32::from(pressed))])
+    }
+
+    /// Presses or releases the button the kernel's header calls `BTN_Y`,
+    /// which it also calls `BTN_WEST`, as one report frame.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel refuses the write.
+    pub fn y(&mut self, pressed: bool) -> io::Result<()> {
+        self.device
+            .emit(&[InputEvent::new(EventType::KEY.0, 0x134, i32::from(pressed))])
     }
 
     /// Moves the left stick's X axis, as one report frame.

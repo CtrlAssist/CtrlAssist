@@ -351,6 +351,33 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
     assert_eq!(broken.problem, "mode: no such preset");
 }
 
+/// A pad a profile names with its address or its numbers in capitals is
+/// the pad the daemon reads that as, so its field says that pad: its
+/// label in the dropdown, its id for the pencil, and its connection.
+#[test]
+fn a_pad_named_in_capitals_is_the_pad_the_daemon_reads_it_as() {
+    let mut known = known();
+    known.profiles.push(profile(
+        "loud",
+        "mode = \"priority\"\nprimary = \"0A:1B:2C:3D:4E:14\"\nassist = \"serial:045E:02DD:7EED821FFB17\"\n",
+    ));
+    let rows = profiles::rows(&known, &BTreeMap::new());
+    let loud = row(&rows, "loud");
+    let primary = field(loud, "primary");
+    assert_eq!(primary.value, "0A:1B:2C:3D:4E:14", "as it is written");
+    assert_eq!(primary.value_label, "DualSense · 4e:14");
+    assert_eq!(
+        (primary.pad.as_str(), primary.status_word.as_str()),
+        ("address:0a:1b:2c:3d:4e:14", "Connected")
+    );
+    let assist = field(loud, "assist");
+    assert_eq!(assist.value_label, "Xbox pad · FFB17 (not connected)");
+    assert_eq!(
+        (assist.pad.as_str(), assist.status_word.as_str()),
+        ("serial:045e:02dd:7EED821FFB17", "Disconnected")
+    );
+}
+
 #[test]
 fn what_the_window_holds_shows_as_unfinished_until_it_is_a_profile() {
     let fields = form::fields();
@@ -564,6 +591,21 @@ fn a_held_change_goes_once_the_kept_profile_says_the_same() {
     let rows: Vec<ProfileRow> = pane.get_rows().iter().collect();
     assert!(!row(&rows, "den").unfinished);
     assert_eq!(field(row(&rows, "den"), "identity").value, "xbox");
+
+    // Kept as the window holds it, a draft goes by itself: it is its
+    // preset with each field at its default, which is how the preset's
+    // bare text reads. The row is then the kept profile's, its pads
+    // still to choose, and nothing of it is unfinished.
+    pane.invoke_create("loft".into());
+    let rows: Vec<ProfileRow> = pane.get_rows().iter().collect();
+    assert!(row(&rows, "loft").unfinished && !row(&rows, "loft").kept);
+    known_now.profiles.push(Profile {
+        unset: vec!["primary".to_string(), "assist".to_string()],
+        ..profile("loft", "mode = \"priority\"\n")
+    });
+    profiles::show(&app, known_now);
+    let rows: Vec<ProfileRow> = pane.get_rows().iter().collect();
+    assert!(row(&rows, "loft").kept && !row(&rows, "loft").unfinished);
 }
 
 #[test]
@@ -748,6 +790,54 @@ fn a_dropdown_opens_on_its_current_choice_every_time() {
         crate::support::press(&app, Key::Escape);
         assert!(!select.get_open());
     }
+}
+
+/// A step through the history closes a dropdown's open list. The
+/// mouse's Back button steps it whatever has the keys, and the page
+/// left takes the dropdown with it: the list would stay over the next
+/// page, its picks going nowhere.
+#[test]
+fn a_step_through_the_history_closes_a_dropdown_s_open_list() {
+    use ctrlassist_gui::Select;
+    use slint::platform::Key;
+    let app = app();
+    // Somewhere to go back to.
+    app.invoke_navigate(Pane::Settings);
+    app.invoke_navigate(Pane::Profiles);
+    settle();
+    app.global::<Profiles>().invoke_select("couch".into());
+    settle();
+    focus_by_keys(&app, "profiles-field-primary");
+    crate::support::press(&app, Key::Return);
+    let select = app.global::<Select>();
+    assert!(select.get_open());
+    app.invoke_nav_back();
+    settle();
+    assert_eq!(app.get_active_pane(), Pane::Settings);
+    assert!(!select.get_open());
+}
+
+/// What an update costs is answered a while after it is asked. An
+/// answer that comes with the Profiles pane left, or a dialog the pane
+/// was left with, isn't shown when the pane is next made: the ask is
+/// dropped, to be made again.
+#[test]
+fn an_update_asked_before_the_pane_was_left_is_not_shown_on_the_way_back() {
+    let app = app();
+    app.show().expect("the testing backend shows a window");
+    settle();
+    assert!(find_by_accessible_id(&app, "profiles-new").is_some());
+    app.invoke_navigate(Pane::Settings);
+    settle();
+    assert!(find_by_accessible_id(&app, "profiles-new").is_none());
+    let running = app.global::<Setups>();
+    running.set_pending_update_cost("restart".into());
+    running.set_pending_update("quick".into());
+    app.invoke_navigate(Pane::Profiles);
+    settle();
+    assert!(find_by_accessible_id(&app, "profiles-new").is_some());
+    assert!(find_by_accessible_id(&app, "dialog-confirm").is_none());
+    assert_eq!(running.get_pending_update(), "");
 }
 
 /// A profile's pad and a pad's profile are a click apart, and back
@@ -1159,6 +1249,41 @@ fn leaving_an_unfinished_draft_asks_and_discarding_it_does_not() {
     assert_eq!(pane.get_selected_index(), -1);
 }
 
+/// Cancel goes back to a draft the keys stepped off: the row stepped
+/// to opened the dialog, and focus put back on that row would select it
+/// and ask again.
+#[test]
+fn cancelling_the_leave_goes_back_to_a_draft_the_keys_stepped_off() {
+    use slint::platform::Key;
+    let app = app();
+    app.show().expect("the testing backend shows a window");
+    let pane = app.global::<Profiles>();
+    let nav = app.global::<ctrlassist_gui::Nav>();
+    pane.invoke_create("den".into());
+    settle();
+    // Onto the draft's row, the one selected, and up off it.
+    app.invoke_focus_active_sidebar_item();
+    settle();
+    crate::support::press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-row-den");
+    crate::support::press(&app, Key::UpArrow);
+    settle();
+    assert!(find_by_accessible_id(&app, "dialog-confirm").is_some());
+    crate::support::press(&app, Key::Escape);
+    // Closing lands focus through a request and its fallback, each a
+    // timer of its own.
+    for _ in 0..4 {
+        settle();
+    }
+    let rows: Vec<ProfileRow> = pane.get_rows().iter().collect();
+    assert_eq!(
+        rows[usize::try_from(pane.get_selected_index()).unwrap()].name,
+        "den"
+    );
+    assert!(find_by_accessible_id(&app, "dialog-confirm").is_none());
+    assert_eq!(nav.get_focus_id(), "profiles-row-den");
+}
+
 /// Managed follows the profile as the daemon keeps it, after a toggle
 /// as before. Through the window's own path: a toggle is held and shown
 /// at once, says it is on its way and asks for the change; what the
@@ -1243,6 +1368,59 @@ fn a_served_switch_has_a_control_of_its_own() {
     assert_eq!(switch.accessible_checked(), Some(false));
     activate_shown(&app, "profiles-field-lights");
     assert_eq!(*asked.borrow(), ["couch lights true"]);
+}
+
+/// A running profile with a change to take up and another the window
+/// still holds has Discard and, under it, Update…: Down goes from the
+/// one to the other.
+#[test]
+fn down_from_discard_is_the_update_under_it() {
+    use slint::platform::Key;
+    let app = app();
+    let (writer, _asked) = profiles::Writer::detached();
+    profiles::bind_edits(&app, &writer);
+    let pane = app.global::<Profiles>();
+    pane.invoke_select("quick".into());
+    settle();
+    // Its setup is stale already; a preset that needs a pad it hasn't
+    // been given is unfinished as well.
+    pane.invoke_set_field("quick".into(), "mode".into(), "unicast".into());
+    settle();
+    focus_by_keys(&app, "profiles-discard");
+    crate::support::press(&app, Key::DownArrow);
+    assert_eq!(
+        app.global::<ctrlassist_gui::Nav>().get_focus_id(),
+        "profiles-update"
+    );
+}
+
+/// Walking one profile's detail by keys scrolls that detail alone.
+/// Every profile has a detail at the same place, one of them shown:
+/// another's is at its top when it is next shown.
+#[test]
+fn walking_a_detail_by_keys_scrolls_no_other_profile_s() {
+    let app = app();
+    // Short enough that a detail scrolls.
+    app.window()
+        .set_size(slint::LogicalSize::new(1000.0, 480.0));
+    let pane = app.global::<Profiles>();
+    // Where the first card's "i" of the profile shown is, if it is in
+    // view at all.
+    let top_of = |name: &str| {
+        pane.invoke_select(name.into());
+        settle();
+        find_by_accessible_id(&app, "profiles-help-status").map(|help| help.absolute_position().y)
+    };
+    let default_at = top_of("default");
+    let couch_at = top_of("couch");
+    assert!(default_at.is_some() && couch_at.is_some());
+    focus_by_keys(&app, "profiles-help-preset");
+    assert_ne!(
+        top_of("couch"),
+        couch_at,
+        "the walk scrolled the detail it was in"
+    );
+    assert_eq!(top_of("default"), default_at);
 }
 
 /// A profile deleted while it runs leaves its setup running: the setup
@@ -1527,4 +1705,125 @@ fn a_running_profile_s_row_in_the_sidebar_says_its_state_and_opens_it() {
     settle();
     assert_eq!(label("den"), None);
     assert_eq!(label("nook"), None);
+}
+
+/// A running profile's row takes focus back when it is made again under
+/// focus, and only then. One that stopped with focus on its row takes
+/// none as it next runs, from wherever the keys have gone since.
+#[test]
+fn a_profile_that_stopped_under_focus_takes_none_as_it_runs_again() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+
+    use crate::support::press;
+
+    let app = app();
+    app.show().expect("the testing backend shows a window");
+    let kept: Vec<String> = known()
+        .profiles
+        .iter()
+        .map(|profile| profile.name.clone())
+        .collect();
+    let quick = known().setups.remove(0);
+    let attic = Setup {
+        name: "attic".to_string(),
+        ..quick.clone()
+    };
+    let both = [attic.clone(), quick];
+    setups::show(&app, setups::rows(&both, &kept));
+    settle();
+    let focus = || app.global::<Nav>().get_focus_id().to_string();
+    // Down the rail to its row, past the panes' items, each showing
+    // its pane: About is the last.
+    app.invoke_focus_active_sidebar_item();
+    settle();
+    for _ in 0..8 {
+        if focus() == "sidebar-status-quick" {
+            break;
+        }
+        press(&app, Key::DownArrow);
+    }
+    assert_eq!(focus(), "sidebar-status-quick");
+
+    // It stops, and its row goes with focus on it; the keys go on from
+    // the active pane's item.
+    setups::show(&app, setups::rows(&[attic], &kept));
+    for _ in 0..4 {
+        settle();
+    }
+    assert!(find_by_accessible_id(&app, "sidebar-status-quick").is_none());
+    app.invoke_focus_active_sidebar_item();
+    settle();
+    assert_eq!(focus(), "sidebar-about");
+
+    // It runs again: its row is back, and focus is where it was.
+    setups::show(&app, setups::rows(&both, &kept));
+    for _ in 0..4 {
+        settle();
+    }
+    assert!(find_by_accessible_id(&app, "sidebar-status-quick").is_some());
+    assert_eq!(focus(), "sidebar-about");
+}
+
+/// A profile renamed from its detail by keys stays the one shown, under
+/// its new name, as the daemon keeps that name and drops the old. The
+/// detail that had focus goes with the old name, so the next key finds
+/// nothing focused and lands in the detail of the new one, not on the
+/// list.
+#[test]
+fn a_profile_renamed_by_keys_stays_shown_under_its_new_name() {
+    use slint::platform::Key;
+    let app = app();
+    let (writer, mut asked) = profiles::Writer::detached();
+    profiles::bind_edits(&app, &writer);
+    app.global::<Profiles>().invoke_select("couch".into());
+    settle();
+    let nav = app.global::<ctrlassist_gui::Nav>();
+    let shown = |app: &AppWindow| {
+        find_by_accessible_id(app, "profiles-name")
+            .and_then(|name| name.accessible_label())
+            .unwrap_or_default()
+            .to_string()
+    };
+
+    // Into the detail and up to the header's Rename, then a new name.
+    app.show().expect("the testing backend shows a window");
+    app.invoke_focus_active_sidebar_item();
+    settle();
+    crate::support::press(&app, Key::RightArrow);
+    crate::support::press(&app, Key::RightArrow);
+    crate::support::press(&app, Key::UpArrow);
+    crate::support::press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-rename");
+    crate::support::press(&app, Key::Return);
+    for letter in ["d", "e", "n"] {
+        crate::support::press_text(&app, letter.into());
+    }
+    activate_shown(&app, "dialog-confirm");
+    assert!(
+        matches!(asked.try_recv(), Ok(profiles::Op::Copy { from, to, rename: true, .. })
+            if from == "couch" && to == "den")
+    );
+    assert_eq!(shown(&app), "couch", "until the new name is kept");
+
+    // Kept under the new name, and then the old one gone.
+    let mut now = known();
+    now.profiles.push(profile("den", COUCH));
+    profiles::show(&app, now.clone());
+    settle();
+    assert_eq!(shown(&app), "den");
+    now.profiles.retain(|profile| profile.name != "couch");
+    profiles::show(&app, now);
+    settle();
+    assert_eq!(shown(&app), "den");
+    assert_eq!(nav.get_column(), 2, "the list didn't take the keys back");
+
+    let seen = keys::key_seen(&app);
+    crate::support::press(&app, Key::DownArrow);
+    assert!(keys::recover_if_unhandled(&app, seen));
+    for _ in 0..4 {
+        settle();
+    }
+    assert_eq!(nav.get_focus_id(), "profiles-start");
+    assert_eq!(shown(&app), "den");
 }

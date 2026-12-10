@@ -378,8 +378,8 @@ export component ThemedSelect inherits Rectangle {
         }
     }
 
-    // The select's focus anchor, so a dialog opened from it (Escape in
-    // a dirty config edit) comes back to it; a focusable keeps its own.
+    // The select's focus anchor, so a dialog opened while it has focus
+    // comes back to it; a focusable keeps its own.
     property <int> anchor: -1;
     property <int> anchor-mirror: Nav.anchor-tick;
     changed anchor-mirror => {

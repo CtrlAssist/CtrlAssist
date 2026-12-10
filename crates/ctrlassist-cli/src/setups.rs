@@ -1,5 +1,5 @@
-//! `start`, `stop` and `setups`: running a kept profile, and what is
-//! running.
+//! `start`, `stop`, `update`, `select`, `reload` and `setups`: running a
+//! kept profile, changing what runs, and what is running.
 
 use std::io::{self, Write};
 use std::path::Path;

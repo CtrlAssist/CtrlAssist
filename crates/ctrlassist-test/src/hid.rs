@@ -62,6 +62,10 @@ impl FakeHidPad {
     /// Creates the pad. `uniq` is the address it reports, which is how a
     /// real pad is told from another of the same model.
     ///
+    /// Returns as soon as the kernel has been handed the device, before
+    /// udev has announced its nodes: a caller waits for [`crate::pads`] to
+    /// list it.
+    ///
     /// # Errors
     ///
     /// Fails if uhid can't be opened or the kernel refuses the pad.

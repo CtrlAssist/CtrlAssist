@@ -75,7 +75,7 @@ One workspace, one shared version.
 |---|---|
 | `ctrlassist-core` | Controls, pad state, groups, layouts; the mux and demux nodes; the graph; the feedback router. No device, async or serialization code, and no dependencies. |
 | `ctrlassist-protocol` | The key space, wire payloads, the rpc table, the profile schema, typed wire errors, session configuration. |
-| `ctrlassist` | The client SDK: a daemon client, a state watcher, and the lanes a client asks on. |
+| `ctrlassist` | The client SDK: a daemon client, a state watcher, the lanes a client asks on, and the picks it holds until the daemon publishes them. |
 | `ctrlassist-device` | Everything that touches the kernel: pads from descriptors, uinput and uhid virtual pads, the controller database, hotplug, the input thread, and the grab that is the unprivileged hiding fallback. |
 | `ctrlassist-hider` | The hiding service: a library holding its wire types and its client, which the daemon uses, and the service's binary. |
 | `ctrlassist-daemon` | The control side: profile store, setup lifecycle, the zenoh bridge. A library that the CLI's `service daemon` verb runs. |

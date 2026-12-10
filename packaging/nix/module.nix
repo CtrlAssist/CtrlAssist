@@ -78,10 +78,9 @@ in
       example = "debug";
       description = ''
         Log level for each user's daemon and tray, given to them as the
-        `RUST_LOG` environment variable. Unset, each logs at its own
-        defaults, which say less of the libraries they use than of
-        themselves; a level set here replaces those defaults for
-        everything. For a finer filter (`"debug,zenoh=warn"`), set
+        `RUST_LOG` environment variable. Unset, each logs `info` and up
+        from CtrlAssist's own crates and less from the libraries they
+        use; a level set here replaces those defaults for everything. For a finer filter (`"debug,zenoh=warn"`), set
         `RUST_LOG` in a drop-in instead. The hiding service takes no
         level.
       '';

@@ -14,8 +14,8 @@
 //! worth nothing to a client that comes later.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use ctrlassist_core::{SinkId, SourceId};
@@ -23,6 +23,7 @@ use ctrlassist_device::{Command, InputThread, SetupId, View, Views};
 use ctrlassist_protocol::payload;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use tracing::{debug, warn};
 use zenoh::Session;
@@ -79,28 +80,54 @@ impl Mirror {
     }
 }
 
-/// The mirrors of every running setup. Dropping it ends them.
+/// The mirrors of every running setup, published by a task of their
+/// own. The task ends once this is [ended](Self::end) or dropped.
 #[derive(Debug)]
 pub(crate) struct Mirrors {
-    changes: UnboundedSender<(String, Option<Mirrored>)>,
+    changes: Option<UnboundedSender<(String, Option<Mirrored>)>>,
+    task: Option<JoinHandle<()>>,
     published: Arc<AtomicU64>,
 }
 
 impl Mirrors {
     /// Starts the task that publishes them, on `session`, with `input`
-    /// to ask for a look at a pad just watched.
-    pub(crate) fn new(session: Session, input: Arc<InputThread>) -> Self {
+    /// to ask for a look at a pad just watched. The task has no hold on
+    /// the input thread: whoever stops the daemon drops it last, on a
+    /// thread that may wait for it to end.
+    pub(crate) fn new(session: Session, input: &Arc<InputThread>) -> Self {
         let (changes, changed) = unbounded_channel();
         let published = Arc::new(AtomicU64::new(0));
-        tokio::spawn(run(session, input, changed, Arc::clone(&published)));
-        Self { changes, published }
+        let run = run(
+            session,
+            Arc::downgrade(input),
+            changed,
+            Arc::clone(&published),
+        );
+        Self {
+            changes: Some(changes),
+            task: Some(tokio::spawn(run)),
+            published,
+        }
+    }
+
+    /// Ends the task, and waits until it has: its publishers are
+    /// withdrawn and every view is unwatched by then.
+    pub(crate) async fn end(&mut self) {
+        drop(self.changes.take());
+        if let Some(task) = self.task.take()
+            && let Err(error) = task.await
+        {
+            warn!(%error, "the mirrors' task panicked");
+        }
     }
 
     /// Says what the setup `name` has to mirror now, or with `None`
     /// that it has nothing: it isn't running, or has gone.
     pub(crate) fn set(&self, name: &str, mirrored: Option<Mirrored>) {
-        // The task ends only with this.
-        let _ = self.changes.send((name.to_string(), mirrored));
+        // Refused only by a task that has ended, as the daemon stops.
+        if let Some(changes) = &self.changes {
+            let _ = changes.send((name.to_string(), mirrored));
+        }
     }
 
     /// How many states have been published, over every key.
@@ -112,7 +139,7 @@ impl Mirrors {
 
 async fn run(
     session: Session,
-    input: Arc<InputThread>,
+    input: Weak<InputThread>,
     mut changed: UnboundedReceiver<(String, Option<Mirrored>)>,
     published: Arc<AtomicU64>,
 ) {
@@ -143,7 +170,7 @@ async fn run(
 /// Has the input thread leave the states of the mirrors asked for, and
 /// of no other, and look at once at each setup that has one: its pad
 /// may be doing nothing.
-fn watch(mirrors: &BTreeMap<String, Mirror>, input: &InputThread) {
+fn watch(mirrors: &BTreeMap<String, Mirror>, input: &Weak<InputThread>) {
     let mut look: Vec<SetupId> = Vec::new();
     for mirror in mirrors.values() {
         let asked = mirror.asked();
@@ -154,6 +181,10 @@ fn watch(mirrors: &BTreeMap<String, Mirror>, input: &InputThread) {
             look.push(mirror.id);
         }
     }
+    // Gone only as the daemon stops.
+    let Some(input) = input.upgrade() else {
+        return;
+    };
     for id in look {
         // Refused by a full queue or a thread that has stopped: the
         // pad's next frame leaves its state all the same.
@@ -277,6 +308,9 @@ mod tests {
 
     struct Rig {
         _dir: TempDir,
+        // Held so the input thread runs, and its reports have somewhere
+        // to go.
+        _input: (Arc<InputThread>, mpsc::Receiver<ctrlassist_device::Report>),
         socket: std::path::PathBuf,
         mirrors: Mirrors,
         views: Arc<Views>,
@@ -296,8 +330,9 @@ mod tests {
         let session = zenoh::open(bootstrap::router_config(&socket).unwrap())
             .await
             .unwrap();
-        let (input, _reports) = InputThread::spawn().unwrap();
-        let mirrors = Mirrors::new(session, Arc::new(input));
+        let (input, reports) = InputThread::spawn().unwrap();
+        let input = Arc::new(input);
+        let mirrors = Mirrors::new(session, &input);
         let views = Arc::new(Views::new(1));
         let held = Seen {
             state: PadState::NEUTRAL.with(gamepad::SOUTH, 1.0),
@@ -318,6 +353,7 @@ mod tests {
         );
         Rig {
             _dir: dir,
+            _input: (input, reports),
             socket,
             mirrors,
             views,

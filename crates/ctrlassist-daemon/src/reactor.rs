@@ -185,7 +185,7 @@ impl Reactor {
         hiding: Hiding,
         copied: Copied,
     ) -> Self {
-        let mirrors = Mirrors::new(session.clone(), Arc::clone(&input));
+        let mirrors = Mirrors::new(session.clone(), &input);
         Self {
             session,
             book,
@@ -780,6 +780,10 @@ impl Reactor {
             setup,
         } = &rpcs;
         self.wind_down(&[daemon, pad, profile, setup]).await;
+        // Before the reactor is done, so that nothing of the mirrors
+        // outlives it: whoever stops the daemon closes the session and
+        // stops the input thread next.
+        self.mirrors.end().await;
     }
 
     /// Ends the reactor's work, waiting on nothing: every rpc it holds,

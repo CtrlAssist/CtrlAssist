@@ -150,8 +150,12 @@ pkgs.testers.runNixOSTest {
         """The pad is back from as many re-binds since the last stop: the last thing the daemon hears of a re-bind, so what it took the re-bind's events for has been said by then."""
         retry(lambda _last: since_stop().count(BACK) >= times)
 
+    def returns():
+        return daemon_journal().count(RETURNED)
+
     HID, PLAIN, VIRTUAL = "Fixture Fake HID Pad", "Fixture Fake Pad", "CtrlAssist Virtual Pad"
     BACK = "a pad is back from a re-bind of its driver"
+    RETURNED = "a pad returned to its setup"
 
     machine.wait_for_file("/run/user/1000/wayland-0.lock")
     machine.wait_for_unit("sockets.target")
@@ -252,10 +256,14 @@ pkgs.testers.runNixOSTest {
         assert len(frames) == 6, out
 
     with subtest("a hidden pad that reconnects is never visible, and goes back into its setup"):
+        returned = returns()
         machine.succeed("systemctl restart pad-hid")
         machine.wait_until_succeeds("ctrlassist-fixture pads | grep -c 'Fixture Fake HID Pad'")
         machine.succeed("udevadm settle")
         assert not alice_can_open(HID, "event") and not alice_can_open(HID, "js")
+        # Running as it was before the daemon heard the pad go, too: it
+        # is running again once the pad has returned to it.
+        retry(lambda _last: returns() > returned)
         phase_is("running")
         assert all(source["present"] for source in setup()["sources"]), setup()
         assert known()[HID]["hidden"]
@@ -704,8 +712,7 @@ pkgs.testers.runNixOSTest {
         assert service_said(REFUSES)
         socket, pid = socket_invocation(), machine.succeed("systemctl show -p MainPID --value ctrlassist-hider.service").strip()
         assert known()[HID]["hidden"] and markers()
-        RETURNED = "a pad returned to its setup"
-        returned = daemon_journal().count(RETURNED)
+        returned = returns()
         machine.succeed(f"{BASE}/specialisation/takes/bin/switch-to-configuration test")
         assert socket_invocation() != socket, "the socket wasn't restarted"
         # The service was stopped with the socket, and started again with
@@ -718,15 +725,12 @@ pkgs.testers.runNixOSTest {
         # into its setup as it came back: hidden again if the socket was
         # listening by then, and if not grabbed until it is, and hidden
         # then.
-        machine.wait_until_succeeds(f"[ $(journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat | grep -c '{RETURNED}') -gt {returned} ]")
+        retry(lambda _last: returns() > returned)
         retry(lambda _last: known()[HID]["hidden"])
         machine.succeed("udevadm settle")
         phase_is("running")
         assert not alice_can_open(HID, "event") and not alice_can_open(HID, "js")
         assert grabbed(PLAIN) and not known()[PLAIN]["hidden"]
-
-    def returns():
-        return daemon_journal().count(RETURNED)
 
     def back_hidden(start):
         """The setup's pad with a driver comes back hidden, the setup the same start throughout, running, and the pad the service refuses still grabbed."""
@@ -747,7 +751,7 @@ pkgs.testers.runNixOSTest {
         # the socket again only later: the service's stop shows the pad,
         # and the daemon, finding no service, grabs it as it comes back.
         machine.succeed("systemctl stop ctrlassist-hider.socket ctrlassist-hider.service")
-        machine.wait_until_succeeds(f"[ $(journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat | grep -c '{RETURNED}') -gt {returned} ]")
+        retry(lambda _last: returns() > returned)
         machine.succeed("udevadm settle")
         phase_is("running")
         assert not known()[HID]["hidden"] and grabbed(HID), known()[HID]

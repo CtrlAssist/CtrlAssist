@@ -19,12 +19,14 @@ Every project command is a `just` recipe, and each prek hook runs the recipe of 
 | `just actionlint` | The workflows: syntax, expressions, and shellcheck over their `run:` lines |
 | `just zizmor` | The workflows and Dependabot config for security problems |
 | `just licenses-html` | The third-party license bundle the packages ship can be written: it fails on a crate whose license `packaging/licensing/about.toml` doesn't accept |
-| `just i18n-check` | The settings window's translation template, `crates/ctrlassist-gui/lang/ctrlassist-gui.pot`, is what `just i18n-extract` writes from the sources now ([i18n.md](i18n.md))
+| `just i18n-check` | The settings window's translation template, `crates/ctrlassist-gui/lang/ctrlassist-gui.pot`, is what `just i18n-extract` writes from the sources now ([i18n.md](i18n.md)) |
+| `just metainfo` | The metainfo file the packages and the Flatpak ship is valid AppStream, by `appstreamcli` |
+| `just desktop-entry` | The settings window's desktop entry is valid, by `desktop-file-validate`: as the packages ship it, and with the `Icon=` line the Flatpak's copy has |
 | `just check` | All of the above |
 
 Build and clippy use the test profile, so the tests reuse what they compiled.
 
-`just metainfo` validates the metainfo file the packages and the Flatpak ship, with `appstreamcli` from the dev shell, and `just desktop-entry` the settings window's desktop entry, with `desktop-file-validate`: as the packages ship it, and with the `Icon=` line the Flatpak's copy has. Neither is part of `just check` or has a hook yet: CI's `checks` job installs each tool by hand, and each joins both when that job is given its tool.
+`just metainfo` and `just desktop-entry` run as hooks when the file each reads or the justfile changes, and in CI's `checks` job on every change. That job installs `appstream` and `desktop-file-utils` from the runner's distribution, so their releases aren't pinned to the dev shell's, and an older one may check less: the dev shell's is the stricter of the two.
 
 `just flatpak-sources`, `flatpak-build` and `flatpak-bundle` build the Flatpak from `packaging/flatpak/`, under `target/flatpak/`. Their tools are the dev shell's. What they build with is not: the runtime, the Sdk and its Rust extension come from Flathub into the user's own Flatpak installation, as `just package-test` takes its distributions' images from docker. No CI job runs them yet.
 
@@ -34,7 +36,7 @@ Build and clippy use the test profile, so the tests reuse what they compiled.
 
 | Job | Runs | Locally |
 |---|---|---|
-| `checks` | File checks, spelling and the workflow linters; on every run, drafts included | `prek run -a` |
+| `checks` | File checks, spelling, the workflow linters and the validation of the metainfo and the desktop entry; on every run, drafts included | `prek run -a` |
 | `changes` | Decides whether the change touches code or only docs, and whether it touches what the packages are built from | |
 | `ci` | Formatting and docs hooks, then clippy and the tests under one coverage-instrumented build | `just test-ci` |
 | `msrv` | The workspace builds on its oldest supported compiler | `just msrv` |

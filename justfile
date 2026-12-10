@@ -99,7 +99,7 @@ zizmor:
 
 # Run every local gate
 [group('check')]
-check: deny shear typos actionlint zizmor licenses-html i18n-check fmt build clippy doc test
+check: deny shear typos actionlint zizmor metainfo desktop-entry licenses-html i18n-check fmt build clippy doc test
 
 # --- CI ------------------------------------------------------------------
 #

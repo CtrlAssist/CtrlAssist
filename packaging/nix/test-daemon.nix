@@ -489,8 +489,11 @@ pkgs.testers.runNixOSTest {
         assert "ID_INPUT_TOUCHPAD_INTEGRATION=external" in touch_properties, touch_properties
         EV_ABS, EV_MSC, EV_KEY = 3, 4, 1
 
+        # The journal's name for each run of evtest, by its unit.
+        runs = {}
+
         def evtest(*units, changes=0, clicks=0):
-            """Reads the virtual pad's motion and touchpad nodes afresh, as the kernel's driver makes them of its reports, until enough has come: 24 frames of the motion node, `changes` of them that move it, and `clicks` frames of the touchpad's that press or release its click."""
+            """Reads the virtual pad's motion and touchpad nodes afresh, as the kernel's driver makes them of its reports, and stops reading once enough has come: 24 frames of the motion node, `changes` of them that move it, and `clicks` frames of the touchpad's that press or release its click."""
             for unit, node in zip(units, (motion_node, touch_node)):
                 machine.succeed(f"systemctl stop {unit} || true; systemctl reset-failed {unit} || true")
                 machine.succeed(f"systemd-run --unit {unit} stdbuf -oL ${pkgs.evtest}/bin/evtest {node}")
@@ -499,6 +502,13 @@ pkgs.testers.runNixOSTest {
             machine.wait_until_succeeds(
                 f"journalctl -u {units[1]} -o cat | awk '/BTN_LEFT., value/ {{ click = 1 }} /SYN_REPORT/ {{ frames += click; click = 0 }} END {{ exit !(frames >= {clicks}) }}'"
             )
+            # Stopped once that has come, so that what is read of them ends
+            # there: an evtest left running writes faster than the journal
+            # and the console take it under load, until it is so far behind
+            # the node that the kernel drops what it hasn't read.
+            for unit in units:
+                runs[unit] = machine.succeed(f"systemctl show -p InvocationID --value {unit}").strip()
+            machine.succeed("systemctl stop " + " ".join(units))
 
         def selects(choice):
             """Waits for the setup's mux to have selected `choice`. A selection is answered as it is asked of the input thread, and published once that has made it."""
@@ -510,9 +520,9 @@ pkgs.testers.runNixOSTest {
             retry(made)
 
         def journal(unit):
-            # Only this run of the unit.
-            invocation = machine.succeed(f"systemctl show -p InvocationID --value {unit}").strip()
-            return machine.succeed(f"journalctl --sync && journalctl -o cat _SYSTEMD_INVOCATION_ID={invocation}").splitlines()
+            # Only this run of the unit, which has ended: all of it, once
+            # journald has taken it in.
+            return machine.succeed(f"journalctl --sync && journalctl -o cat _SYSTEMD_INVOCATION_ID={runs[unit]}").splitlines()
 
         def read_frames(unit):
             """What evtest read, frame by frame: each a list of (type, code, value), by number."""
@@ -637,7 +647,6 @@ pkgs.testers.runNixOSTest {
         assert {"pressed", "released"} <= set(seen) and now != "still", (seen, now)
         assert set(seen) <= {"pressed", "released", "still"}, seen
 
-        machine.succeed("systemctl stop motion-a touch-a motion-g touch-g motion-b touch-b motion-c touch-c")
         cli("stop", "motion")
         assert setup("motion") is None
         machine.succeed("systemctl stop ds-primary ds-assist")

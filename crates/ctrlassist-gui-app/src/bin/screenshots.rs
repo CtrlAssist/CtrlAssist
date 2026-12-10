@@ -406,6 +406,9 @@ fn capture(app: &AppWindow, window: &MinimalSoftwareWindow, shot: &Shot, out: &P
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    // As the window does at its start, so that the pictures can be drawn
+    // in another language (`just i18n-pseudo`).
+    ctrlassist_gui::bind_catalog();
     std::fs::create_dir_all(&args.out)
         .with_context(|| format!("couldn't make {}", args.out.display()))?;
 

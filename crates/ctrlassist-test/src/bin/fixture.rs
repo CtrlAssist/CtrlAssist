@@ -97,7 +97,7 @@ enum Command {
     Pads,
     /// Ask the hiding service to hide the pad at `node`, then hold the
     /// connection and take orders from files in `control`: `reopen`,
-    /// `restore` or `count` appearing there is carried out, and the
+    /// `restore`, `raw` or `count` appearing there is carried out, and the
     /// outcome written beside it as `<order>.done`.
     Hide {
         node: PathBuf,

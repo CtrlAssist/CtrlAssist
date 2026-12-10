@@ -48,9 +48,9 @@ export global Help {
     out property <bool> shown: root.text != ""
         && (root.pinned || root.requester-hovered || root.bubble-hovered);
 
-    // Menu on a stop: the "i" of that stop's row toggles its help (a
-    // profile field row, which has none, passes the request on to its
-    // section's "i"). The buttons observe `menu-tick`.
+    // Menu on a stop: the "i" of that stop's row toggles its help. A
+    // row with no "i" (a profile's field row) has no help for Menu to
+    // toggle. The buttons observe `menu-tick`.
     in-out property <int> menu-row;
     in-out property <int> menu-tick;
     public function menu-toggle(row: int) {
@@ -355,13 +355,22 @@ export component HelpScrollView inherits ScrollView {
         Help.reposition-tick += 1;
     }
 
+    /// Whether this view is the one on screen. A pane that makes a
+    /// detail for every row stacks their views at one place and shows
+    /// one: each passes its detail's `visible`, so a stop focused in
+    /// the detail shown scrolls no hidden one.
+    in property <bool> shown: true;
+
     // Keep a margin around the focused stop (`Nav.reveal`), on top of
     // Slint's own edge-to-edge reveal of the item. Only for a stop
-    // inside this view's area: the one detail view at a time, not a
-    // list's. Reading `absolute-position` here, in a change handler,
-    // never forces it during layout.
+    // inside this view's area, and only in the view shown there: a
+    // detail's, not a list's. Reading `absolute-position` here, in a
+    // change handler, never forces it during layout.
     property <int> reveal-mirror: Nav.reveal-tick;
     changed reveal-mirror => {
+        if (!root.shown) {
+            return;
+        }
         if (Nav.reveal-x < self.absolute-position.x
             || Nav.reveal-x >= self.absolute-position.x + self.width) {
             return;

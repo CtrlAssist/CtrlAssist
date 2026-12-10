@@ -217,6 +217,96 @@ fn what_is_written_reads_back_the_same_on_every_gamepad_control() {
             [PadState::NEUTRAL.with(gamepad::SOUTH, 1.0)],
             "{identity:?}"
         );
+
+        // The two upper face buttons apart: written together, one read
+        // as the other would go unseen.
+        sink.write(&PadState::NEUTRAL).unwrap();
+        let frames = read_until(&mut reader, |frames| !frames.is_empty());
+        assert_eq!(frames, [PadState::NEUTRAL], "{identity:?}");
+        for control in [gamepad::NORTH, gamepad::WEST] {
+            let alone = PadState::NEUTRAL.with(control, 1.0);
+            sink.write(&alone).unwrap();
+            let frames = read_until(&mut reader, |frames| !frames.is_empty());
+            assert_eq!(frames, [alone], "{identity:?}");
+            sink.write(&PadState::NEUTRAL).unwrap();
+            let frames = read_until(&mut reader, |frames| !frames.is_empty());
+            assert_eq!(frames, [PadState::NEUTRAL], "{identity:?}");
+        }
+    }
+}
+
+/// The key codes held on a pad's node, as the kernel says them to any
+/// program that asks: what a game reads, with no table of this
+/// workspace's in between.
+fn held_keys(game: &Device) -> Vec<u16> {
+    game.get_key_state()
+        .unwrap()
+        .iter()
+        .map(evdev::KeyCode::code)
+        .collect()
+}
+
+/// A game reads a virtual pad made through uinput as it reads an Xbox
+/// pad: the code the kernel calls `BTN_X` for the west button, and
+/// `BTN_Y` for the north one.
+#[test]
+fn a_uinput_virtual_pad_s_upper_face_buttons_are_written_by_label() {
+    if !can_make_pads("a_uinput_virtual_pad_s_upper_face_buttons_are_written_by_label") {
+        return;
+    }
+    for identity in [Identity::Generic, Identity::Xbox] {
+        let (mut sink, mut reader) = pair(identity);
+        let game = game_opens(sink.event_node());
+        for (control, code) in [(gamepad::WEST, 0x133), (gamepad::NORTH, 0x134)] {
+            let alone = PadState::NEUTRAL.with(control, 1.0);
+            sink.write(&alone).unwrap();
+            assert_eq!(held_keys(&game), [code], "{identity:?}, {control:?}");
+            // And read back as the one button, the other at rest.
+            let frames = read_until(&mut reader, |frames| !frames.is_empty());
+            assert_eq!(frames, [alone], "{identity:?}, {control:?}");
+            sink.write(&PadState::NEUTRAL).unwrap();
+            assert_eq!(held_keys(&game), [0u16; 0], "{identity:?}, {control:?}");
+            let frames = read_until(&mut reader, |frames| !frames.is_empty());
+            assert_eq!(frames, [PadState::NEUTRAL], "{identity:?}, {control:?}");
+        }
+    }
+}
+
+/// A virtual DualSense's report is turned into key codes by the kernel's
+/// PlayStation driver, by position: `BTN_NORTH` for the north button and
+/// `BTN_WEST` for the west one, which is how the pad is read back.
+#[test]
+fn a_virtual_dualsense_s_upper_face_buttons_are_reported_by_position() {
+    const TEST: &str = "a_virtual_dualsense_s_upper_face_buttons_are_reported_by_position";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let data = ctrlassist_test::synthetic_dualsense(true);
+    let address = ctrlassist_device::own_address(0x7e_5703);
+    let mut sink = VirtualPad::dualsense(&data, address).unwrap();
+    let game = game_opens(sink.event_node());
+    let fd: OwnedFd = File::open(sink.event_node()).unwrap().into();
+    let mut reader = Pad::from_fd(fd).unwrap();
+    for (control, other, code) in [
+        (gamepad::NORTH, gamepad::WEST, 0x133),
+        (gamepad::WEST, gamepad::NORTH, 0x134),
+    ] {
+        sink.write(&PadState::NEUTRAL.with(control, 1.0)).unwrap();
+        let frames = read_until(&mut reader, |frames| {
+            frames.last().is_some_and(|state| state.get(control) > 0.0)
+        });
+        let read = frames.last().unwrap();
+        assert!(read.get(control) > 0.0, "{control:?} in {frames:?}");
+        assert!(read.get(other) <= 0.0, "{other:?} in {read:?}");
+        assert_eq!(held_keys(&game), [code], "{control:?}");
+        sink.write(&PadState::NEUTRAL).unwrap();
+        let frames = read_until(&mut reader, |frames| {
+            frames.last().is_some_and(|state| state.get(control) <= 0.0)
+        });
+        assert!(
+            frames.last().is_some_and(|state| state.get(control) <= 0.0),
+            "{control:?} let go: {frames:?}"
+        );
     }
 }
 

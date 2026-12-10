@@ -75,6 +75,39 @@ fn user_directory(variable: &str, fallback: &str) -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
+/// Where Steam's configuration may be, for a user whose home is `home`,
+/// each place once: under the data directory this process was given
+/// (`XDG_DATA_HOME`) and the one the user's session has, which differ
+/// where the daemon runs in a Flatpak, whose own data directory Flatpak
+/// names in the first and the session's, if the session set one, in
+/// `HOST_XDG_DATA_HOME`; under the home directory, which is where the
+/// session's is when it set none; and where Steam's own Flatpak keeps
+/// it.
+fn steam_configs(
+    home: Option<&Path>,
+    data_home: Option<&Path>,
+    host_data_home: Option<&Path>,
+) -> Vec<PathBuf> {
+    let config = "Steam/config/config.vdf";
+    let under_home = |directory: &str| home.map(|home| home.join(directory));
+    let mut configs = Vec::new();
+    for data in [
+        data_home.map(Path::to_path_buf),
+        host_data_home.map(Path::to_path_buf),
+        under_home(".local/share"),
+        under_home(".var/app/com.valvesoftware.Steam/.local/share"),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let config = data.join(config);
+        if !configs.contains(&config) {
+            configs.push(config);
+        }
+    }
+    configs
+}
+
 impl Paths {
     /// The paths a daemon uses when it isn't given any: the socket in the
     /// user's runtime directory; `$XDG_STATE_HOME/ctrlassist`, or
@@ -89,11 +122,16 @@ impl Paths {
             config: user_directory("XDG_CONFIG_HOME", ".config").join("ctrlassist"),
             hider: PathBuf::from(ctrlassist_hider::SOCKET_PATH),
             steam: {
-                let data = user_directory("XDG_DATA_HOME", ".local/share");
-                let config = "Steam/config/config.vdf";
-                // As installed by a distribution, and as a Flatpak.
-                let flatpak = ".var/app/com.valvesoftware.Steam/.local/share";
-                vec![data.join(config), user_directory("", flatpak).join(config)]
+                let absolute = |variable: &str| {
+                    std::env::var_os(variable)
+                        .map(PathBuf::from)
+                        .filter(|path| path.is_absolute())
+                };
+                steam_configs(
+                    absolute("HOME").as_deref(),
+                    absolute("XDG_DATA_HOME").as_deref(),
+                    absolute("HOST_XDG_DATA_HOME").as_deref(),
+                )
             },
             test_pads: false,
         }
@@ -105,7 +143,7 @@ impl Paths {
 pub struct Daemon {
     /// What the daemon has in Steam's controller blacklist, taken out
     /// as it stops.
-    blacklist: Arc<std::sync::Mutex<Blacklist>>,
+    blacklist: Arc<Blacklist>,
     // Declared in the order a daemon dropped without being stopped tears
     // them down: the token first, so a client sees the daemon gone
     // before what it served goes. One that is stopped answers what it
@@ -279,18 +317,19 @@ impl Daemon {
         let started = tokio::task::spawn_blocking(move || Watch::start(changes))
             .await
             .context("starting the hotplug watch")?;
-        // Without udev no pad is announced, none can be opened and none
-        // can be made, and nothing here changes that: the daemon runs all
-        // the same, for what it can still be asked, and says so.
+        // Without udev, or in a sandbox that keeps udev from being heard,
+        // no pad is announced, none can be opened and none can be made,
+        // and nothing here changes that: the daemon runs all the same,
+        // for what it can still be asked, and says so.
         let (watch, now) = match started {
             Ok((watch, now)) => (Some(watch), now),
             Err(error)
                 if ctrlassist_device::NotAnnounced::of(&error)
-                    == Some(ctrlassist_device::NotAnnounced::UdevNotRunning) =>
+                    .is_some_and(ctrlassist_device::NotAnnounced::is_of_udev) =>
             {
                 warn!(
                     %error,
-                    "no pad will be seen and no setup can start until the daemon is started again with udev running"
+                    "no pad will be seen and no setup can start until the daemon is started again where udev runs and can be heard"
                 );
                 (None, Vec::new())
             }
@@ -324,7 +363,7 @@ impl Daemon {
         let blacklist = tokio::task::spawn_blocking(move || Blacklist::open(steam, &state))
             .await
             .context("reading what was left in Steam's controller blacklist")?;
-        let blacklist = Arc::new(std::sync::Mutex::new(blacklist));
+        let blacklist = Arc::new(blacklist);
         reactor.blacklist = Arc::clone(&blacklist);
 
         // What games ask of the virtual pads and what the pads are told
@@ -463,9 +502,7 @@ impl Daemon {
             drop(socket_watch);
             drop(input);
             // Nothing runs any more: Steam is left as it was found.
-            if let Ok(mut blacklist) = blacklist.lock() {
-                blacklist.clear();
-            }
+            blacklist.clear();
         })
         .await;
         info!("the daemon has stopped");
@@ -479,6 +516,55 @@ mod tests {
     use ctrlassist_protocol::profile::Profile;
 
     use super::*;
+
+    #[test]
+    fn steam_is_looked_for_in_the_session_s_directories_and_in_its_flatpak_s() {
+        let home = Path::new("/home/sam");
+        let own = "/home/sam/.local/share/Steam/config/config.vdf";
+        let flatpak =
+            "/home/sam/.var/app/com.valvesoftware.Steam/.local/share/Steam/config/config.vdf";
+        let paths = |configs: Vec<PathBuf>| -> Vec<String> {
+            configs
+                .iter()
+                .map(|config| config.display().to_string())
+                .collect()
+        };
+        // A session that sets nothing, and one that names the default.
+        assert_eq!(paths(steam_configs(Some(home), None, None)), [own, flatpak]);
+        let default = Path::new("/home/sam/.local/share");
+        assert_eq!(
+            paths(steam_configs(Some(home), Some(default), None)),
+            [own, flatpak]
+        );
+        // A session with a data directory of its own.
+        let data = Path::new("/data/sam");
+        assert_eq!(
+            paths(steam_configs(Some(home), Some(data), None)),
+            ["/data/sam/Steam/config/config.vdf", own, flatpak]
+        );
+        // In a Flatpak: the app's own data directory, where no Steam is,
+        // then the session's, which Flatpak names only if the session
+        // set one.
+        let app = Path::new("/home/sam/.var/app/io.github.ctrlassist.CtrlAssist/data");
+        assert_eq!(
+            paths(steam_configs(Some(home), Some(app), Some(data))),
+            [
+                "/home/sam/.var/app/io.github.ctrlassist.CtrlAssist/data/Steam/config/config.vdf",
+                "/data/sam/Steam/config/config.vdf",
+                own,
+                flatpak
+            ]
+        );
+        assert_eq!(
+            paths(steam_configs(Some(home), Some(app), None)),
+            [
+                "/home/sam/.var/app/io.github.ctrlassist.CtrlAssist/data/Steam/config/config.vdf",
+                own,
+                flatpak
+            ]
+        );
+        assert!(steam_configs(None, None, None).is_empty());
+    }
 
     fn tapped() -> Report {
         Report::Tapped {

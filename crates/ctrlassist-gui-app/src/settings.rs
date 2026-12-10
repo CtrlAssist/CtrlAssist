@@ -4,6 +4,7 @@
 //! of couch mode.
 
 use ctrlassist::{ErrorCode, NotificationSettings, NotificationSettingsPatch, TrayClient};
+use gettextrs::gettext;
 use slint::ComponentHandle;
 use tracing::warn;
 
@@ -46,10 +47,9 @@ pub fn not_set(error: &ctrlassist::Error) -> String {
         ctrlassist::Error::Rpc {
             code: ErrorCode::SettingsUnwritable,
             message,
-        } => format!(
-            "The tray couldn't write its settings file, so the switch is as it was: {message}"
-        ),
-        _ => format!("The tray didn't take that: {error}"),
+        } => gettext("The tray couldn't write its settings file, so the switch is as it was: {0}")
+            .replace("{0}", message),
+        _ => gettext("The tray didn't take that: {0}").replace("{0}", &error.to_string()),
     }
 }
 
@@ -82,10 +82,14 @@ pub(crate) fn wire(app: &AppWindow, tray: Option<&TrayClient>) {
         let (weak, client) = (weak.clone(), client.clone());
         tokio::spawn(async move {
             match client.send_test_notification().await {
-                Ok(()) => show_toast(weak, "The tray was asked to show one"),
+                Ok(()) => show_toast(weak, &gettext("The tray was asked to show one")),
                 Err(error) => {
                     warn!(%error, "the test notification wasn't sent");
-                    show_toast(weak, &format!("The tray didn't show one: {error}"));
+                    show_toast(
+                        weak,
+                        &gettext("The tray didn't show one: {0}")
+                            .replace("{0}", &error.to_string()),
+                    );
                 }
             }
         });

@@ -12,6 +12,7 @@ use ctrlassist::{
     StateWatcherConfig, TrayClient,
 };
 use ctrlassist_protocol::{VERSION, compatible};
+use gettextrs::gettext;
 use slint::{ComponentHandle, SharedString};
 use tracing::{debug, warn};
 
@@ -174,10 +175,12 @@ impl Snapshot {
             (Some(theirs), ServiceHealth::Incompatible) => ErrorState {
                 kind: SharedString::from("version"),
                 tone: SharedString::from("error"),
-                title: SharedString::from("The daemon is on another release"),
-                message: SharedString::from(format!(
-                    "This window is {VERSION} and the daemon is {theirs}, so nothing here can reach it. Restart the daemon, or this window, after an upgrade."
-                )),
+                title: SharedString::from(gettext("The daemon is on another release")),
+                message: SharedString::from(
+                    gettext("This window is {0} and the daemon is {1}, so nothing here can reach it. Restart the daemon, or this window, after an upgrade.")
+                        .replace("{0}", VERSION)
+                        .replace("{1}", theirs),
+                ),
                 action_label: SharedString::default(),
             },
             _ => ErrorState::default(),
@@ -241,19 +244,21 @@ pub fn reload_summary(reloaded: &ctrlassist::Reloaded) -> String {
     let read = reloaded.changed.len();
     let gone = reloaded.removed.len();
     if read == 0 && gone == 0 {
-        return "Nothing changed on disk".to_string();
+        return gettext("Nothing changed on disk");
     }
     let mut parts = Vec::new();
     if read > 0 {
-        parts.push(format!("{read} read again"));
+        parts.push(gettext("{0} read again").replace("{0}", &read.to_string()));
     }
     if gone > 0 {
-        parts.push(format!("{gone} gone"));
+        parts.push(gettext("{0} gone").replace("{0}", &gone.to_string()));
     }
     if !reloaded.updating.is_empty() {
-        parts.push(format!("{} running updated", reloaded.updating.len()));
+        parts.push(
+            gettext("{0} running updated").replace("{0}", &reloaded.updating.len().to_string()),
+        );
     }
-    format!("Profiles: {}", parts.join(", "))
+    gettext("Profiles: {0}").replace("{0}", &parts.join(", "))
 }
 
 /// The reload banner for profiles a reload found wrong, one per line as
@@ -274,7 +279,7 @@ pub fn reload_banner(reloaded: &ctrlassist::Reloaded) -> ErrorState {
     ErrorState {
         kind: SharedString::from("reload"),
         tone: SharedString::from("error"),
-        title: SharedString::from("Some profiles can't be run as they are"),
+        title: SharedString::from(gettext("Some profiles can't be run as they are")),
         message: SharedString::from(lines.join("\n")),
         action_label: SharedString::default(),
     }
@@ -297,7 +302,8 @@ pub(crate) fn wire_reload(app: &AppWindow, daemon: &DaemonClient, tray: Option<&
                 Ok(reloaded) => {
                     let mut summary = reload_summary(&reloaded);
                     if matches!(tray, Some(Ok(report)) if report.changed) {
-                        summary.push_str("; the tray's settings read again");
+                        summary =
+                            gettext("{0}; the tray's settings read again").replace("{0}", &summary);
                     }
                     show_toast(weak.clone(), &summary);
                     let mut banner = reload_banner(&reloaded);
@@ -310,7 +316,9 @@ pub(crate) fn wire_reload(app: &AppWindow, daemon: &DaemonClient, tray: Option<&
                         banner = ErrorState {
                             kind: SharedString::from("reload"),
                             tone: SharedString::from("warn"),
-                            title: SharedString::from("The tray couldn't reread its settings"),
+                            title: SharedString::from(gettext(
+                                "The tray couldn't reread its settings",
+                            )),
                             message: SharedString::from(error.to_string()),
                             action_label: SharedString::default(),
                         };
@@ -322,7 +330,7 @@ pub(crate) fn wire_reload(app: &AppWindow, daemon: &DaemonClient, tray: Option<&
                     let banner = ErrorState {
                         kind: SharedString::from("reload"),
                         tone: SharedString::from("error"),
-                        title: SharedString::from("The daemon couldn't reload"),
+                        title: SharedString::from(gettext("The daemon couldn't reload")),
                         message: SharedString::from(error.to_string()),
                         action_label: SharedString::default(),
                     };

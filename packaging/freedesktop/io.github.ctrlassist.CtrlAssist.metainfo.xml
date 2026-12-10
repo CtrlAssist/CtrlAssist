@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ctrlassist.CtrlAssist</id>
+  <name>CtrlAssist</name>
+  <summary>Several game controllers as one, or one as several</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="io.github.ctrlassist">
+    <name>CtrlAssist</name>
+  </developer>
+  <description>
+    <p>CtrlAssist lets several game controllers act as one virtual controller, or one as several, so a second person can help someone play. A parent takes over the hard part of a level, a friend covers the camera, or one player holds a controller in each hand. Games see a single ordinary controller and need no support of their own.</p>
+    <p>A profile says which controllers take part and how they are combined: one has priority over the other, the two are blended, or a button hands control from one to the other. Profiles are made and started from the settings window, the system tray or the command line, and a virtual controller can present itself as a generic one, an Xbox one or a DualSense.</p>
+  </description>
+  <launchable type="desktop-id">io.github.ctrlassist.CtrlAssist.desktop</launchable>
+  <url type="homepage">https://github.com/CtrlAssist/CtrlAssist</url>
+  <url type="bugtracker">https://github.com/CtrlAssist/CtrlAssist/issues</url>
+  <url type="help">https://ctrlassist.readthedocs.io/</url>
+  <url type="vcs-browser">https://github.com/CtrlAssist/CtrlAssist</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Settings</category>
+    <category>HardwareSettings</category>
+  </categories>
+  <keywords>
+    <keyword>gamepad</keyword>
+    <keyword>controller</keyword>
+    <keyword>joystick</keyword>
+    <keyword>assist</keyword>
+    <keyword>copilot</keyword>
+  </keywords>
+  <provides>
+    <binary>ctrlassist</binary>
+    <binary>ctrlassist-gui</binary>
+  </provides>
+  <supports>
+    <control>gamepad</control>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The controllers CtrlAssist sees</caption>
+      <image>https://github.com/CtrlAssist/CtrlAssist/raw/main/docs/screenshots/pads_pane.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A profile, running</caption>
+      <image>https://github.com/CtrlAssist/CtrlAssist/raw/main/docs/screenshots/profiles_pane_running.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The tray's menu</caption>
+      <image>https://github.com/CtrlAssist/CtrlAssist/raw/main/docs/screenshots/system_tray_menu.png</image>
+    </screenshot>
+  </screenshots>
+</component>

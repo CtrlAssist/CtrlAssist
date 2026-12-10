@@ -1204,6 +1204,7 @@ dependencies = [
  "ctrlassist-protocol",
  "fontique",
  "futures-util",
+ "gettext-rs",
  "i-slint-backend-testing",
  "i-slint-core",
  "png",

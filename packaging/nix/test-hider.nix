@@ -581,7 +581,7 @@ let
                 waited.read()
             peer.close()
             print("hung up", flush=True)
-        case ["stop-then-hide", path, node, hid, go]:
+        case ["stop-then-hide", path, node, hid, go, held]:
             peer = admitted(path)
             fd = os.open(node, os.O_RDONLY)
             pass_hide(peer, fd)
@@ -599,6 +599,9 @@ let
                     break
                 told.append(str(data[0]))
             peer.close()
+            # Whether udev was still held, with the pad's nodes not taken,
+            # when the service said the pad was shown.
+            shown = "early" if os.path.exists(held) else "after"
             # Hidden again, on its node as it is now.
             [event] = glob.glob(f"/sys/bus/hid/devices/{hid}/input/input*/event*")
             fd = os.open("/dev/input/" + os.path.basename(event), os.O_RDONLY)
@@ -606,16 +609,21 @@ let
             pass_hide(peer, fd)
             os.close(fd)
             data, fds, _, _ = socket.recv_fds(peer, 6, 2)
-            # The pad reports every 20 ms: a live descriptor has something
-            # to read by now, and one the pad's re-bind cut off fails.
-            time.sleep(1)
-            try:
-                live = len(os.read(fds[0], 4096)) > 0
-            except BlockingIOError:
-                live = True
-            except OSError:
-                live = False
-            print(f"hide={','.join(told)} again={data[0]} live={live}", flush=True)
+            again = data[0] if data else "closed"
+            if fds:
+                # The pad reports every 20 ms: a live descriptor has
+                # something to read by now, and one the pad's re-bind cut
+                # off fails.
+                time.sleep(1)
+                try:
+                    live = len(os.read(fds[0], 4096)) > 0
+                except BlockingIOError:
+                    live = True
+                except OSError:
+                    live = False
+            else:
+                live = "none"
+            print(f"hide={','.join(told)} shown={shown} again={again} live={live}", flush=True)
         case ["restore-then-stop", path, node, go]:
             peer = admitted(path)
             fd = os.open(node, os.O_RDONLY)
@@ -756,6 +764,15 @@ pkgs.testers.runNixOSTest {
       # later event of the device, a re-bind request among them, waits.
       (pkgs.writeTextDir "lib/udev/rules.d/99-test-hold-early.rules" ''
         ACTION=="change", SUBSYSTEM=="hid", ENV{SYNTH_ARG_TESTHOLD}=="1", RUN+="${pkgs.coreutils}/bin/cat /run/hold-early"
+      '')
+      # Holds udev on a HID device's binding while /run/hold-bind is a FIFO
+      # nobody has written to. udev takes a binding once it has taken
+      # every node the driver made as it bound, and before anything of
+      # the device after it: of two re-binds asked back to back, held on
+      # the first's binding it has taken the nodes the first made, which
+      # the second removed, and not yet their removal.
+      (pkgs.writeTextDir "lib/udev/rules.d/99-test-hold-bind.rules" ''
+        ACTION=="bind", SUBSYSTEM=="hid", TEST=="/run/hold-bind", RUN+="${pkgs.coreutils}/bin/cat /run/hold-bind"
       '')
     ];
     # Four ports, each its own bus, for the pads made as USB gadgets and
@@ -1605,10 +1622,11 @@ pkgs.testers.runNixOSTest {
         assert told.startswith("ok"), told
         assert order(control, "restore").startswith("ok")
         # The closer never lingered in a close, and the main thread waits
-        # on the listener as well as the closings: a ppoll of two.
+        # on the listener as well as the closings: a ppoll of two, the call
+        # read by its number on the machine's architecture.
         closer = f"for task in /proc/{pid}/task/*; do if grep -qx closer $task/comm; then cat $task/stack; fi; done"
         assert machine.execute(f"{closer} | grep -q tcp_close")[0] != 0, machine.succeed(closer)
-        machine.wait_until_succeeds(f"test \"$(cut -d' ' -f1,3 /proc/{pid}/syscall)\" = '271 0x2'")
+        machine.wait_until_succeeds(f"test \"$(cut -d' ' -f1,3 /proc/{pid}/syscall)\" = '${if pkgs.stdenv.hostPlatform.isAarch64 then "73" else "271"} 0x2'")
         assert machine.succeed("systemctl show -p MainPID --value ctrlassist-hider.service").strip() == pid, "the service didn't restart"
         machine.succeed("systemctl stop past-flood flood")
         wait_restored()
@@ -1749,14 +1767,14 @@ pkgs.testers.runNixOSTest {
         # after the first, and closes its end once it has; a hide right
         # after is done on its own re-bind, and passes back a descriptor
         # that still reads.
-        machine.succeed("mkfifo -m 0600 /run/hold-early && mkfifo -m 0666 /run/go")
+        machine.succeed("mkfifo -m 0600 /run/hold-early /run/hold-bind && mkfifo -m 0666 /run/go")
         machine.succeed(f"echo \"change $(cat /proc/sys/kernel/random/uuid) TESTHOLD=1\" > /sys/bus/hid/devices/{hid}/uevent")
         machine.wait_until_succeeds("pgrep -f '/bin/cat /run/hold-early$'")
         machine.succeed("systemd-run --unit seen-rebind hider-probe uevent SYNTH_ARG_CTRLASSIST=rebind")
         machine.wait_until_succeeds("journalctl -u seen-rebind -o cat | grep -q listening")
         before = input_number()
         node = pads()[uniq]["event"][0]
-        machine.succeed(f"systemd-run --unit stop-early --uid alice hider-probe stop-then-hide {SOCKET} {node} {hid} /run/go")
+        machine.succeed(f"systemd-run --unit stop-early --uid alice hider-probe stop-then-hide {SOCKET} {node} {hid} /run/go /run/hold-bind")
         # The service has asked; udev hasn't taken it.
         machine.wait_until_fails("systemctl is-active seen-rebind")
         assert input_number() == before, "udev is held before the re-bind"
@@ -1767,17 +1785,26 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(f"test -z \"$(ls -A {MARKERS})\"")
         assert input_number() == before, "udev is still held"
         machine.succeed("echo > /run/hold-early && rm /run/hold-early /run/go")
-        machine.wait_until_succeeds("journalctl -u stop-early -o cat | grep -q live=")
+        # Both re-binds have run, and udev is held on the first's binding:
+        # it has taken the nodes the first made, gone since, and what it
+        # wrote of each is read as the record of the node the second made
+        # in its place, which it hasn't come to. The service isn't done
+        # with showing the pad until udev is.
+        machine.wait_until_succeeds("pgrep -f '/bin/cat /run/hold-bind$'")
+        assert input_number() == before + 2, "udev is held after both re-binds"
+        machine.succeed("mv /run/hold-bind /run/held-bind && echo > /run/held-bind && rm /run/held-bind")
+        machine.wait_until_succeeds("journalctl -u stop-early -o cat | grep -q live= || systemctl is-failed stop-early")
         told = machine.succeed("journalctl -u stop-early -o cat | grep live=").strip()
+        # The hide given up is refused as not carried out, and the pad is
+        # said to be shown only once udev is let go; the hide after is
+        # done.
+        assert told == "hide=6 shown=after again=0 live=True", told
         # One for the hide given up and one for showing it again, one for
         # the hide after, and one for showing that again as the client
         # ended, which is after it said.
         machine.wait_until_succeeds(f"[ $(ls /sys/bus/hid/devices/{hid}/input | tr -dc 0-9) -ge {before + 4} ]")
         wait_restored()
         print(f"a hide given up before udev took its re-bind, then hidden again: {told}; the pad's input went from input{before} to input{input_number()}")
-        # The hide given up is refused as not carried out; the one after
-        # is done.
-        assert told == "hide=6 again=0 live=True", told
         assert input_number() - before == 4
         assert alice_can_open(uniq)
         machine.succeed("systemctl stop pad-held")

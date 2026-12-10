@@ -214,6 +214,12 @@ async fn a_profile_runs_from_a_press_on_a_pad_to_the_virtual_pad() {
     daemon.stop().await;
 }
 
+/// Empties `watcher` of the events it holds, so that the next it gives
+/// was announced after this.
+fn emptied(watcher: &mut StateWatcher) {
+    while watcher.try_next().is_some() {}
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     const TEST: &str = "a_setup_is_held_while_a_pad_is_missing_and_takes_it_back";
@@ -224,7 +230,12 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
+    // Each change the setup goes through is announced: the watcher is
+    // emptied before one is brought about, and then hears of the setup.
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
+    let changed = StateEvent::SetupChanged {
+        setup: "couch".to_string(),
+    };
     client
         .put_profile("couch", &priority(0x7d01, 0x7d02))
         .await
@@ -232,8 +243,10 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
 
     // Started without its assist, it is held, waiting for a pad that
     // fits, and the primary plays alone.
+    emptied(&mut watcher);
     client.start_setup("couch").await.unwrap();
     let setup = in_phase(&client, "couch", Phase::Held).await;
+    next_matching(&mut watcher, |e| *e == changed).await;
     assert_eq!(setup.sources[0].pad, None);
     assert!(!setup.sources[0].present && setup.sources[1].present);
     let mut game = game(&setup).await;
@@ -243,8 +256,10 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     south_is(&mut game, false).await;
 
     // The assist connects: the setup takes it and runs.
+    emptied(&mut watcher);
     let mut assist = FakePad::new("Held Assist", VENDOR, 0x7d02).unwrap();
     let setup = in_phase(&client, "couch", Phase::Running).await;
+    next_matching(&mut watcher, |e| *e == changed).await;
     assert_eq!(
         setup.sources[0].pad.as_deref(),
         Some("model:1209:7d02:Held Assist")
@@ -253,8 +268,10 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     south_is(&mut game, true).await;
 
     // It leaves holding a button: held again, and the button is let go.
+    emptied(&mut watcher);
     drop(assist);
     let setup = in_phase(&client, "couch", Phase::Held).await;
+    next_matching(&mut watcher, |e| *e == changed).await;
     assert!(!setup.sources[0].present);
     assert_eq!(
         setup.sources[0].pad.as_deref(),
@@ -264,17 +281,13 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     south_is(&mut game, false).await;
 
     // It returns: the same virtual pad carries on.
+    emptied(&mut watcher);
     let mut assist = FakePad::new("Held Assist", VENDOR, 0x7d02).unwrap();
     let setup = in_phase(&client, "couch", Phase::Running).await;
+    next_matching(&mut watcher, |e| *e == changed).await;
     assert!(setup.sources.iter().all(|source| source.present));
     assist.south(true).unwrap();
     south_is(&mut game, true).await;
-
-    // Every change along the way was announced.
-    let changed = StateEvent::SetupChanged {
-        setup: "couch".to_string(),
-    };
-    next_matching(&mut watcher, |e| *e == changed).await;
 
     // A daemon that stops takes its setups and their virtual pads along.
     let phys = phys_of(Path::new(setup.sinks[0].node.as_deref().unwrap())).unwrap();
@@ -410,6 +423,82 @@ async fn without_the_hiding_service_a_setup_s_pads_are_grabbed() {
         std::fs::read_to_string(&steam).unwrap(),
         listing("28de/1142")
     );
+}
+
+/// Steam's blacklist follows the pads a running setup holds only
+/// grabbed, not only those it started with: a pad that comes later is
+/// added, one a change gives up is taken out and the one it brings
+/// added, and each is taken out once the hiding service, there now,
+/// has it hidden.
+#[tokio::test(flavor = "multi_thread")]
+async fn steam_s_blacklist_follows_the_pads_a_running_setup_holds_grabbed() {
+    const TEST: &str = "steam_s_blacklist_follows_the_pads_a_running_setup_holds_grabbed";
+    if !can_make_pads(TEST) {
+        return;
+    }
+    let _primary = FakePad::new("Listed Primary", VENDOR, 0x7f21).unwrap();
+    let _third = FakePad::new("Listed Third", VENDOR, 0x7f23).unwrap();
+    let (_dir, socket) = socket();
+    let steam = socket.with_file_name("config.vdf");
+    let listing = |list: &str| {
+        format!("\"InstallConfigStore\"\n{{\n\t\"controller_blacklist\"\t\t\"{list}\"\n}}\n")
+    };
+    let listed = || std::fs::read_to_string(&steam).unwrap();
+    std::fs::write(&steam, listing("")).unwrap();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    hiding_is(&client, ctrlassist::Hiding::Grab).await;
+    client
+        .put_profile("couch", &priority(0x7f21, 0x7f22))
+        .await
+        .unwrap();
+
+    // Started without its assist: Steam is told of the pad it has.
+    client.start_setup("couch").await.unwrap();
+    in_phase(&client, "couch", Phase::Held).await;
+    assert_eq!(listed(), listing("1209/7f21"));
+
+    // The assist connects and is grabbed: Steam is told of it too.
+    let assist = FakePad::new("Listed Assist", VENDOR, 0x7f22).unwrap();
+    in_phase(&client, "couch", Phase::Running).await;
+    eventually(
+        "Steam was never told of a pad that came later",
+        async || listed() == listing("1209/7f21,1209/7f22"),
+    )
+    .await;
+
+    // Away, it is waited for, and Steam's file is left as it is: by the
+    // time the setup says it is held, anything written would have been.
+    drop(assist);
+    in_phase(&client, "couch", Phase::Held).await;
+    assert_eq!(listed(), listing("1209/7f21,1209/7f22"));
+
+    // Another pad as the assist, taken as the setup runs: by the time
+    // the update is answered Steam is told of it, and no longer of the
+    // one given up.
+    client
+        .put_profile("couch", &priority(0x7f21, 0x7f23))
+        .await
+        .unwrap();
+    assert!(!client.update_setup("couch", true).await.unwrap().disruptive);
+    assert_eq!(listed(), listing("1209/7f21,1209/7f23"));
+
+    // The hiding service comes: each pad grabbed for want of it is
+    // hidden, and is Steam's to leave alone no more.
+    let _hider = ctrlassist_test::FakeHider::listen(&socket.with_file_name("hider.sock")).unwrap();
+    eventually("a pad hidden since stayed in Steam's list", async || {
+        listed() == listing("")
+    })
+    .await;
+    assert!(
+        client
+            .list_pads()
+            .unwrap()
+            .iter()
+            .all(|pad| { pad.setup.is_none() || pad.hidden })
+    );
+    daemon.stop().await;
+    assert_eq!(listed(), listing(""));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -570,8 +659,6 @@ async fn with_the_hiding_service_a_setup_s_pads_are_hidden_reopened_and_restored
     .await;
 }
 
-/// The one node of `setup` that selects: what it selects between, and
-/// which is selected.
 /// A profile may ask for less than hiding, with the hiding service
 /// there to be asked: only a grab, or nothing, so that a game reads the
 /// pad beside the virtual one. Neither has the service or Steam told
@@ -641,6 +728,8 @@ async fn a_profile_that_asks_for_less_than_hiding_is_left_with_what_it_asks() {
     daemon.stop().await;
 }
 
+/// The one node of `setup` that selects: what it selects between, and
+/// which is selected.
 fn selecting(setup: &Setup) -> (Vec<&str>, usize) {
     assert_eq!(setup.nodes.len(), 1, "{:?}", setup.nodes);
     let node = &setup.nodes[0];

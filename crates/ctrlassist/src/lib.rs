@@ -3,6 +3,7 @@
 
 mod error;
 mod handshake;
+pub mod lanes;
 mod lifetime;
 mod mirror;
 
@@ -329,9 +330,10 @@ impl DaemonClient {
     ///
     /// # Errors
     ///
-    /// Refused with [`ErrorCode::UnknownProfile`]; fails with
-    /// [`Error::Gone`] if the daemon goes before it answers; and fails as
-    /// any rpc can.
+    /// Refused with [`ErrorCode::UnknownProfile`], or with
+    /// [`ErrorCode::ProfileReserved`] for the default profile, which is
+    /// always kept; fails with [`Error::Gone`] if the daemon goes before
+    /// it answers; and fails as any rpc can.
     pub async fn delete_profile(&self, name: &str) -> Result<()> {
         let request = rpc::ProfileRequest {
             name: name.to_string(),
@@ -392,12 +394,14 @@ impl DaemonClient {
     /// has shown it, and a start that wants one waits for that within its
     /// own work. A setup that is still starting is
     /// stopped too: what its start waits on is given up, and the start
-    /// is refused with [`ErrorCode::SetupFailed`].
+    /// is refused with [`ErrorCode::SetupFailed`]. So is one an update
+    /// is restarting: it stays stopped, and the update is refused with
+    /// [`ErrorCode::SetupFailed`].
     ///
     /// # Errors
     ///
     /// Refused with [`ErrorCode::UnknownSetup`], or with
-    /// [`ErrorCode::SetupBusy`] while it is stopping or restarting; fails
+    /// [`ErrorCode::SetupBusy`] while another stop of it is under way; fails
     /// with [`Error::Gone`] if the daemon goes before it answers; and
     /// fails as any rpc can.
     pub async fn stop_setup(&self, name: &str) -> Result<()> {
@@ -443,7 +447,9 @@ impl DaemonClient {
     /// move to the next, as the node's switch button would. Returns once
     /// the daemon has passed the request on; the setup's state says when
     /// the node has moved, and selecting what is selected already changes
-    /// nothing.
+    /// nothing. Nor does selecting a mux's input whose pad isn't
+    /// connected, unless the mux follows a named switch: the request is
+    /// passed on all the same, and the selection stays where it was.
     ///
     /// # Errors
     ///
@@ -675,7 +681,9 @@ impl TrayClient {
     ///
     /// # Errors
     ///
-    /// Fails as any rpc can.
+    /// Refused with [`ErrorCode::SettingsUnwritable`] when the settings
+    /// file can't be written, the switches then left as they were and
+    /// the message saying which file and why; and fails as any rpc can.
     pub async fn update_notification_settings(
         &self,
         patch: NotificationSettingsPatch,
@@ -765,7 +773,8 @@ async fn call_while_there<R: Unary<Target = ()>>(
 #[non_exhaustive]
 pub struct StateWatcherConfig {
     /// How often the watcher emits [`StateEvent::FallbackPoll`], a
-    /// safety net for a missed change. Zero turns the poll off.
+    /// safety net for a missed change. Zero turns the poll off, as does
+    /// an interval longer than the clock can count ahead.
     pub fallback_poll_interval: Duration,
 }
 
@@ -845,10 +854,10 @@ impl StateWatcher {
             replay: replay.into(),
             daemon: Some(daemon),
             tray,
-            poll: (!every.is_zero()).then(|| Poll {
-                every,
-                next: tokio::time::Instant::now() + every,
-            }),
+            poll: tokio::time::Instant::now()
+                .checked_add(every)
+                .filter(|_| !every.is_zero())
+                .map(|next| Poll { every, next }),
         }
     }
 
@@ -923,9 +932,13 @@ impl StateWatcher {
 
     /// The poll fired: the next one is a whole interval from now, so a
     /// watcher that wasn't read for a while gets one, not a backlog.
+    /// Where the clock can't count that far ahead, it was the last.
     fn polled(&mut self) {
         if let Some(poll) = &mut self.poll {
-            poll.next = tokio::time::Instant::now() + poll.every;
+            match tokio::time::Instant::now().checked_add(poll.every) {
+                Some(next) => poll.next = next,
+                None => self.poll = None,
+            }
         }
     }
 }
@@ -1019,5 +1032,39 @@ mod tests {
         assert_eq!(watcher.try_next(), Some(StateEvent::FallbackPoll));
         assert_eq!(watcher.try_next(), None);
         assert_eq!(watcher.next().await, Some(StateEvent::FallbackPoll));
+    }
+
+    /// An interval longer than the clock can count ahead is the poll off,
+    /// as zero is, in a watcher that otherwise works as any other.
+    #[tokio::test]
+    async fn an_interval_too_long_to_count_is_the_poll_off() {
+        let (events, heard) = broadcast::channel(4);
+        let config = StateWatcherConfig {
+            fallback_poll_interval: Duration::MAX,
+        };
+        let mut watcher = StateWatcher::merging(Vec::new(), heard, None, &config);
+        assert_eq!(watcher.try_next(), None);
+        events.send(StateEvent::DaemonStateChanged).unwrap();
+        assert_eq!(watcher.next().await, Some(StateEvent::DaemonStateChanged));
+        drop(events);
+        assert_eq!(watcher.next().await, None);
+    }
+
+    /// A poll that fires when the clock can't count to the next is the
+    /// last.
+    #[tokio::test]
+    async fn a_poll_with_no_time_for_another_is_the_last() {
+        let (_events, heard) = broadcast::channel(4);
+        let mut watcher = StateWatcher {
+            replay: VecDeque::new(),
+            daemon: Some(heard),
+            tray: None,
+            poll: Some(Poll {
+                every: Duration::MAX,
+                next: tokio::time::Instant::now(),
+            }),
+        };
+        assert_eq!(watcher.try_next(), Some(StateEvent::FallbackPoll));
+        assert_eq!(watcher.try_next(), None);
     }
 }

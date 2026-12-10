@@ -7,7 +7,7 @@ It runs on the runner itself, not in a builder container: a container has a netw
 **Why deferred.** Three things weren't known, and none could be tried without installing and running a bundle:
 
 - **What the recipe waits on for the daemon to be up.** `ctrlassist status` answers at once whether or not a daemon is there, so a recipe has no wait of the command's own to use, and a sleep or a retry count is a time limit the project doesn't add. The daemon's socket appearing, or a verb that waits for a daemon, would be the event.
-- **Whether the runner's Flatpak runs the manifest's runtime,** and whether Ubuntu's AppArmor lets its bubblewrap start: the build job uses the flake's Flatpak and bubblewrap, which says nothing of the distribution's.
+- **Whether the runner's Flatpak runs the manifest's runtime,** and whether Ubuntu's AppArmor lets its bubblewrap start: the build job turns the user-namespace limit off for the flake's bubblewrap, which says nothing of the distribution's.
 - **Whether the window can be opened there.** It needs a Wayland compositor on the runner; without one, "open the window from the bundle" stays a line on the release checklist.
 
 **Would bring it in.** A Flatpak-only regression that a build didn't catch; or the wait above found for another reason, such as a `status --wait`.

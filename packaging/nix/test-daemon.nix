@@ -128,7 +128,8 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(as_alice("ctrlassist status"))
 
     def daemon_journal():
-        return machine.succeed("journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat")
+        """What the daemon has logged so far. journald takes a line in some time after it was logged; asked to sync, it has every line logged before it was asked."""
+        return machine.succeed("journalctl --sync && journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat")
 
     HID, PLAIN, VIRTUAL = "Fixture Fake HID Pad", "Fixture Fake Pad", "CtrlAssist Virtual Pad"
 
@@ -655,7 +656,7 @@ pkgs.testers.runNixOSTest {
         """Whether the hiding service, as it runs now, has said `text` since it started."""
         invocation = machine.succeed("systemctl show -p InvocationID --value ctrlassist-hider.service").strip()
         assert invocation, "the service isn't running"
-        said = machine.succeed(f"journalctl -o cat _SYSTEMD_INVOCATION_ID={invocation}")
+        said = machine.succeed(f"journalctl --sync && journalctl -o cat _SYSTEMD_INVOCATION_ID={invocation}")
         return text in said
 
     TAKES = "the listener took descriptors although the socket unit refuses them"
@@ -675,7 +676,8 @@ pkgs.testers.runNixOSTest {
         # it, on the listener as the unit now makes it.
         machine.wait_until_succeeds("systemctl is-active ctrlassist-hider.service")
         assert machine.succeed("systemctl show -p MainPID --value ctrlassist-hider.service").strip() != pid
-        assert service_said(TAKES)
+        # Said as it starts, which a unit that is active may not have got to.
+        retry(lambda _last: service_said(TAKES))
         # Its stop showed the pad again, and the daemon took the pad back
         # into its setup as it came back: hidden again if the socket was
         # listening by then, and if not grabbed until it is, and hidden

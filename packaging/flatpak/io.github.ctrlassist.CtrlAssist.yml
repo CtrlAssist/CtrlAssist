@@ -1,0 +1,123 @@
+# CtrlAssist as a Flatpak: the settings window, the daemon, the tray and
+# the command in one app, without the hiding service, which a Flatpak
+# can't install. `just flatpak-build` builds it and `just flatpak-bundle`
+# writes the one file to install; packaging/README.md has the rest.
+#
+# This file was written with an AI tool. Flathub's requirements keep
+# AI-generated or AI-assisted content out of a manifest, so it is not
+# eligible for a Flathub submission: one for Flathub would be written by
+# hand.
+id: io.github.ctrlassist.CtrlAssist
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  # cargo and rustc, which the Sdk itself doesn't carry.
+  - org.freedesktop.Sdk.Extension.rust-stable
+# The settings window. The daemon and the tray are the same app's
+# `ctrlassist service daemon` and `ctrlassist service tray`, each started
+# with `flatpak run --command=ctrlassist`.
+command: ctrlassist-gui
+
+# What the sandbox is given, each with what needs it. This list is the
+# one place the permissions are written down with their reasons.
+finish-args:
+  # Pads are read from /dev/input and raw HID nodes, and virtual pads
+  # are made through /dev/uinput and /dev/uhid. `--device=input` shows
+  # /dev/input alone, and nothing narrower than `all` has the other two.
+  - --device=all
+  # udev announces a pad to the host's network namespace alone, so the
+  # daemon's listener hears nothing without it, and the daemon then
+  # refuses to start a profile. Nothing here opens a network socket.
+  - --share=network
+  # What udev knows of each pad, which is how one already connected is
+  # told from a keyboard, and where its daemon is looked for.
+  - --filesystem=/run/udev:ro
+  # The settings window, which draws through Wayland alone.
+  - --socket=wayland
+  # The tray's icon is registered with the panel's watcher.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # The tray's notifications.
+  - --talk-name=org.freedesktop.Notifications
+  # The window shows a profile's file in the file manager.
+  - --talk-name=org.freedesktop.FileManager1
+  # The tray writes the icons it composes here and names the directory
+  # to the panel, which reads them from outside the sandbox. Only this
+  # directory is the host's: the daemon's socket beside it stays the
+  # app's own.
+  - --filesystem=xdg-run/ctrlassist/tray-icons:create
+  # The name of the icon theme a Plasma session has chosen, for the
+  # window's and the tray's icons.
+  - --filesystem=xdg-config/kdeglobals:ro
+  # Steam's controller blacklist, where the daemon lists the pads a
+  # running profile takes, of a Steam installed by the distribution and
+  # of Steam's own Flatpak. One that isn't there is skipped.
+  - --filesystem=~/.local/share/Steam/config
+  - --filesystem=~/.var/app/com.valvesoftware.Steam/.local/share/Steam/config
+
+modules:
+  - name: ctrlassist
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        # Where cargo-sources.json puts the crates and the configuration
+        # that points cargo at them: the build has no network.
+        CARGO_HOME: /run/build/ctrlassist/cargo
+        CARGO_NET_OFFLINE: 'true'
+    build-commands:
+      # The window embeds the third-party license bundle, and builds with
+      # a page that says it is missing where it wasn't written. That
+      # isn't shipped: `just flatpak-build` writes the bundle first.
+      - test -s packaging/licensing/THIRD-PARTY-LICENSES.html
+      - cargo --offline fetch --locked
+      # The command and the window by name, as the packages build them:
+      # the `dist` profile and each crate's default features. The hiding
+      # service isn't built.
+      - cargo --offline build --locked --profile dist --package ctrlassist-cli --package ctrlassist-gui-app
+      - install -Dm0755 -t ${FLATPAK_DEST}/bin target/dist/ctrlassist target/dist/ctrlassist-gui
+      # The packages' desktop entry and metainfo. A Flatpak exports an
+      # icon only under the app ID, and the metainfo can't be composed
+      # without one, so this copy of the entry names the app ID where
+      # the packages' names the theme's pad, and the picture is that pad
+      # as KDE's Breeze theme draws it.
+      - install -Dm0644 -t ${FLATPAK_DEST}/share/applications packaging/freedesktop/io.github.ctrlassist.CtrlAssist.desktop
+      - sed -i 's|^Icon=.*|Icon=io.github.ctrlassist.CtrlAssist|' ${FLATPAK_DEST}/share/applications/io.github.ctrlassist.CtrlAssist.desktop
+      - install -Dm0644 breeze-icons/applications-games.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/io.github.ctrlassist.CtrlAssist.svg
+      - install -Dm0644 -t ${FLATPAK_DEST}/share/metainfo packaging/freedesktop/io.github.ctrlassist.CtrlAssist.metainfo.xml
+      # The session bus starts the window from this file, for the tray's
+      # Settings and a second launch. It names the packages' path.
+      - install -Dm0644 -t ${FLATPAK_DEST}/share/dbus-1/services packaging/systemd/io.github.ctrlassist.CtrlAssist.service
+      - sed -i 's|^Exec=/usr/bin/|Exec=/app/bin/|' ${FLATPAK_DEST}/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service
+      - install -Dm0644 -t ${FLATPAK_DEST}/share/doc/ctrlassist packaging/licensing/NOTICE packaging/licensing/THIRD-PARTY-LICENSES.html
+      - install -Dm0644 -t ${FLATPAK_DEST}/share/licenses/io.github.ctrlassist.CtrlAssist LICENSE
+      # The icon's notice beside the project's own, and its license as
+      # Breeze's own file: the copyright, what the LGPL means for
+      # artwork, and the license's text.
+      - install -Dm0644 -t ${FLATPAK_DEST}/share/doc/ctrlassist packaging/flatpak/NOTICE.flatpak
+      - install -Dm0644 breeze-icons/COPYING-ICONS ${FLATPAK_DEST}/share/licenses/io.github.ctrlassist.CtrlAssist/breeze-icons.COPYING-ICONS
+    sources:
+      # Every crate in Cargo.lock, written by `just flatpak-sources` and
+      # not kept in the repository.
+      - ../../target/flatpak/cargo-sources.json
+      # This tree as it stands, the generated license bundle included.
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - .git
+          - .direnv
+          - result
+          - docs/book/book
+      # The app's icon: the color `applications-games` of KDE's Breeze
+      # icons at the largest size it is drawn in, and the license file of
+      # the same release (LGPL-3.0-or-later). Fetched with the crates,
+      # ahead of the build; neither is kept in the repository.
+      - type: file
+        url: https://invent.kde.org/frameworks/breeze-icons/-/raw/v6.32.0/icons/categories/32/applications-games.svg
+        sha256: 1d909c324297b81e0cb7e9157b5e84dc06065a132759dcaf816017ca8a9b46dc
+        dest: breeze-icons
+      - type: file
+        url: https://invent.kde.org/frameworks/breeze-icons/-/raw/v6.32.0/COPYING-ICONS
+        sha256: 38db4d88ea3a691d6a43bf016339b55eb8b367dd7e4cb39bd8cfaa36779a6e77
+        dest: breeze-icons

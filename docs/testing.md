@@ -28,15 +28,15 @@ How the workspace is tested and where a new test goes. The approach is TisVlay's
 
 | Fake | Made through | Has | Stands in for |
 |---|---|---|---|
-| `FakePad` | uinput | An event node and a js node; buttons, two sticks, two triggers, a hat | Any evdev gamepad; a pad with no HID driver |
+| `FakePad` | uinput | An event node and a js node; buttons, two sticks, two triggers, a hat | A gamepad with no driver, as another program's virtual pad is, whose two upper face buttons are read [by label](architecture.md#pads): its `x` is its west button and its `y` its north; a pad with no HID driver to re-bind |
 | `RumblePad` | uinput | An event node; two buttons, a stick, and rumble motors that note what they were told; its maker can stop answering, as a hung program does | A pad a buzz or a game's rumble must reach, or one another program makes that has hung |
 | `FakeHider` | a socket | The hiding service's protocol, hiding nothing: it hands back the pad's node and notes what it was asked | The hiding service, for what the daemon asks of it and when |
-| `synthetic_dualsense` | nothing | A report descriptor of the test crate's own that declares the reports the kernel's PlayStation driver exchanges, by number and size, and a firmware report for either rumble layout | A connected DualSense's copied data, none of which is in the repository: the driver binds a virtual pad made from it as it does one made from the real thing |
+| `synthetic_dualsense` | nothing | A report descriptor of the test crate's own that declares the reports the kernel's PlayStation driver exchanges, by number and size, and a firmware report for either rumble layout | A connected DualSense's copied data, none of which is in the repository: the driver binds a virtual pad made from it as it does one made from the real thing, and reports its face buttons by position |
 | `FakeHidPad` | uhid | Those, plus a HID device with a driver bound, a hidraw node and an address | A PlayStation pad, any Bluetooth pad, anything whose driver is re-bound or whose hidraw node is read |
 
 Every fake pad is marked as the tests': one made through uinput or uhid by where it says it is plugged (`ctrlassist/test/…`), and `FakeDualSense`, whose driver carries no such string to its input devices, by an address that starts `02:ca:7e:`. A daemon takes a marked pad for a pad to play with only when asked to (`--test-pads`, or `CTRLASSIST_TEST_PADS` set), which the tests' own daemons, the bench and the virtual machine checks do. So the suite can run beside a daemon in use, the dev stack's or an installed one, without filling its list of pads or starting its profiles. Other programs still see them: a running Steam adopts each one.
 
-A fake pad is returned once udev has finished with it, as a virtual pad is ([why](architecture.md#a-made-pads-node)): its maker listens to udev before it makes the pad and waits for udev's announcement of it, so a test opens the pad's nodes at once and waits for nothing in between. No test runs `udevadm settle`, which waits for nothing when it isn't root. Without udev's daemon no pad is made, so the checks below ask for it as well.
+A fake pad is returned once udev has finished with it, as a virtual pad is ([why](architecture.md#a-made-pads-node)): its maker listens to udev before it makes the pad and waits for udev's announcement of it, so a test opens the pad's nodes at once and waits for nothing in between. `FakeHidPad` is the one that isn't: it is returned as soon as the kernel has been handed it, and only the fixture makes one, whose callers wait for `pads` to list it. No test runs `udevadm settle`, which waits for nothing when it isn't root. Without udev's daemon no pad is made, so the checks below ask for it as well.
 
 A clean machine opens neither interface to an ordinary user, so a test that needs one checks `can_make_pads()`, `uinput_available()` or `uhid_available()` and skips where it is missing, writing a `SKIPPED` line that says why. A test that needs a pad's raw node asks `can_open_raw()` the same way, a machine's own rules deciding who may open one. With `CTRLASSIST_REQUIRE_FAKE_PADS` set it fails instead; CI sets it, after opening uinput, uhid, the event nodes and the raw nodes on its runner and loading the PlayStation driver a fake DualSense is bound by. The virtual machine checks run as root and never skip.
 
@@ -72,6 +72,8 @@ What no virtual machine has is checked by hand on real pads, through the real se
 `ctrlassist-gui-app/tests/it` makes an `AppWindow` against synthetic models and queries its element tree through `i-slint-backend-testing`'s `ElementHandle`. The tests call `init_no_event_loop()`, so many `#[test]` functions share a binary with no daemon, no wire and no event loop: they answer "does the window show the right thing for this state, and do the keys go where they should?". One test, `a_snapshot_reads_a_live_daemon_and_its_going`, starts a real daemon and input thread instead, and reads the window's state from it.
 
 `ctrlassist-gui/tests/theme_breeze.rs` reads `ui/theme.slint` as text and checks each fixed color token against the Breeze role it is taken from ([gui/theme-breeze.md](gui/theme-breeze.md)).
+
+`tests/it/contextual_help.rs` drives the help: each "i" in the tree with its text, a pin made and taken away by a click and by keys, and an icon's tip under resting focus ([gui/contextual-help.md](gui/contextual-help.md)).
 
 ### Required build setting
 

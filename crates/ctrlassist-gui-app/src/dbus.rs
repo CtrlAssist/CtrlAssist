@@ -1,9 +1,9 @@
 //! D-Bus surface for the GUI binary.
 //!
-//! Two interfaces are served at `/io/github/ctrlassist/Gui` on the user bus
-//! under the well-known name `io.github.ctrlassist.Gui`:
+//! Two interfaces are served at `/io/github/ctrlassist/CtrlAssist` on the user bus
+//! under the well-known name `io.github.ctrlassist.CtrlAssist`:
 //!
-//! - `io.github.ctrlassist.Gui1` — version + config_path introspection,
+//! - `io.github.ctrlassist.CtrlAssist1` — version + config_path introspection,
 //!   as the daemon's and the tray's `info` rpcs say theirs, so external
 //!   tooling can ask each part the same way.
 //! - `org.freedesktop.Application` — single-instance activation per
@@ -36,7 +36,7 @@ use zbus::zvariant::{OwnedValue, Value};
 use crate::AppWindow;
 
 pub(crate) const GUI_BUS_NAME: &str = crate::APP_ID;
-const GUI_OBJECT_PATH: &str = "/io/github/ctrlassist/Gui";
+const GUI_OBJECT_PATH: &str = ctrlassist_protocol::APP_OBJECT_PATH;
 const APPLICATION_INTERFACE: &str = "org.freedesktop.Application";
 
 /// Result of attempting to claim the GUI's well-known bus name.
@@ -61,9 +61,9 @@ pub(crate) enum ClaimResult {
     Unanswered(anyhow::Error),
 }
 
-/// Connect to the user bus, register the `Gui1` and
+/// Connect to the user bus, register the `CtrlAssist1` and
 /// `org.freedesktop.Application` interfaces, *then* claim
-/// `io.github.ctrlassist.Gui` with `DO_NOT_QUEUE` semantics.
+/// `io.github.ctrlassist.CtrlAssist` with `DO_NOT_QUEUE` semantics.
 ///
 /// **Order matters.** KDE's KIO launcher (`DBusActivationRunner`
 /// in `kio/src/gui/dbusactivationrunner.cpp`) calls
@@ -116,7 +116,7 @@ async fn claim_on_connection(
         .object_server()
         .at(GUI_OBJECT_PATH, gui_service)
         .await
-        .context("Failed to serve Gui1 interface")?;
+        .context("Failed to serve CtrlAssist1 interface")?;
     connection
         .object_server()
         .at(GUI_OBJECT_PATH, app_service)
@@ -130,7 +130,9 @@ async fn claim_on_connection(
     {
         Ok(reply) => reply,
         Err(zbus::Error::NameTaken) => RequestNameReply::Exists,
-        Err(error) => return Err(error).context("Failed to request io.github.ctrlassist.Gui"),
+        Err(error) => {
+            return Err(error).context("Failed to request io.github.ctrlassist.CtrlAssist");
+        }
     };
 
     match reply {
@@ -191,7 +193,7 @@ async fn proxy_activate(connection: &zbus::Connection) -> Result<()> {
 }
 
 // ----------------------------------------------------------------
-// io.github.ctrlassist.Gui1 — the window's release and file, as the
+// io.github.ctrlassist.CtrlAssist1 — the window's release and file, as the
 // daemon's and the tray's `info` rpcs say theirs.
 // ----------------------------------------------------------------
 
@@ -205,7 +207,7 @@ impl GuiService {
     }
 }
 
-#[interface(name = "io.github.ctrlassist.Gui1")]
+#[interface(name = "io.github.ctrlassist.CtrlAssist1")]
 impl GuiService {
     /// Compile-time version of the running GUI binary.
     #[zbus(property(emits_changed_signal = "const"))]

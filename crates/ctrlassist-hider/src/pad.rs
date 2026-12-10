@@ -707,6 +707,22 @@ pub(crate) fn raw_node(parent: &Path) -> Result<PathBuf, Refusal> {
 /// sysfs. The kernel numbers input devices afresh each time, so one made
 /// by a re-bind is never at a place one before it was.
 pub(crate) fn inputs_under(parent: &Path) -> Vec<PathBuf> {
+    inputs(parent)
+        .into_iter()
+        .map(|input| input.syspath().to_path_buf())
+        .collect()
+}
+
+/// Whether udev has taken every input device under `parent` the kernel
+/// has now: each has a record. udev keeps an input device's record by its
+/// name, which the kernel never gives twice, so the record is of that
+/// input device and of no earlier one.
+pub(crate) fn inputs_taken(parent: &Path) -> bool {
+    inputs(parent).iter().all(udev::Device::is_initialized)
+}
+
+/// The input devices under `parent`, without their nodes.
+fn inputs(parent: &Path) -> Vec<udev::Device> {
     children(parent, "input")
         .unwrap_or_default()
         .into_iter()
@@ -716,7 +732,6 @@ pub(crate) fn inputs_under(parent: &Path) -> Vec<PathBuf> {
                 .to_str()
                 .is_some_and(|name| name.starts_with("input"))
         })
-        .map(|input| input.syspath().to_path_buf())
         .collect()
 }
 
@@ -740,6 +755,13 @@ pub(crate) fn has_driver(parent: &Path) -> bool {
 /// in microseconds), the programs its rules run included. A node udev
 /// last finished with before then is one it hasn't seen since it was
 /// made again.
+///
+/// udev keeps a node's record by its device number, which the kernel
+/// gives again to the node made in its place, so the record read here can
+/// be one udev wrote for a node since removed: it takes the events of a
+/// node that has gone all the same, and writes a record as it does. Only
+/// once udev has [taken the input devices](inputs_taken) there now is the
+/// record this node's.
 pub(crate) fn finished_since(node: &udev::Device, since: u64) -> bool {
     node.is_initialized()
         && property(node, "ID_PROCESSING") != Some("1")

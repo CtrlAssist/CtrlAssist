@@ -23,12 +23,13 @@ contents = [
     # target/nfpm-dist links to the packaged triple's dist/ (`just
     # package-build` sets it).
     { src = "target/nfpm-dist/ctrlassist-hider", dst = "/usr/bin/ctrlassist-hider" },
-    # The settings window, its entry in the launcher, and the session
-    # bus's way of starting it, by which a second launch and the tray
-    # raise the window that is open.
+    # The settings window, its entry in the launcher, what a software
+    # center shows of it, and the session bus's way of starting it, by
+    # which a second launch and the tray raise the window that is open.
     { src = "target/nfpm-dist/ctrlassist-gui", dst = "/usr/bin/ctrlassist-gui" },
-    { src = "packaging/freedesktop/io.github.ctrlassist.Gui.desktop", dst = "/usr/share/applications/io.github.ctrlassist.Gui.desktop" },
-    { src = "packaging/systemd/io.github.ctrlassist.Gui.service", dst = "/usr/share/dbus-1/services/io.github.ctrlassist.Gui.service" },
+    { src = "packaging/freedesktop/io.github.ctrlassist.CtrlAssist.desktop", dst = "/usr/share/applications/io.github.ctrlassist.CtrlAssist.desktop" },
+    { src = "packaging/freedesktop/io.github.ctrlassist.CtrlAssist.metainfo.xml", dst = "/usr/share/metainfo/io.github.ctrlassist.CtrlAssist.metainfo.xml" },
+    { src = "packaging/systemd/io.github.ctrlassist.CtrlAssist.service", dst = "/usr/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service" },
     # The hiding service: a user of its own with no capabilities, started
     # on demand from its socket, and the rule that gives its group what it
     # hides pads with.

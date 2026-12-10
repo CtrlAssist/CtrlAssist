@@ -103,7 +103,9 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
             "{}",
             json!({
                 "alive": alive,
-                "socket": socket,
+                // A path that isn't UTF-8 has no JSON string of its own;
+                // `error` then says that it isn't.
+                "socket": socket.to_string_lossy(),
                 "release": release,
                 "compatible": is_compatible,
                 "error": error,

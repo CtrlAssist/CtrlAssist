@@ -1,12 +1,13 @@
 //! The lanes the menu's clicks are taken up on: what a click asks of one
 //! profile or one pad waits for what was asked of it before, and for
 //! nothing else, so that an answer that takes long holds up nothing but
-//! what has to come after it.
+//! what has to come after it. A stop waits for nothing: a start may not
+//! answer until it is stopped.
 
-use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
+use ctrlassist::lanes::Lanes;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tracing::warn;
@@ -19,8 +20,8 @@ use crate::tray::Action;
 /// profile's nor a click that asks nothing of the daemon.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Lane {
-    /// A profile's, and its setup's: started, stopped, changed and
-    /// handed over in the order asked.
+    /// A profile's, and its setup's: started, changed and handed over
+    /// in the order asked, and stopped at once.
     Profile(String),
     /// A pad's: buzzed and forgotten in the order asked.
     Pad(String),
@@ -42,57 +43,56 @@ impl Action {
             Self::Settings | Self::Quit => None,
         }
     }
-}
 
-/// The lanes with something under way, each with what waits behind it.
-#[derive(Debug, Default)]
-pub(crate) struct Lanes {
-    busy: BTreeMap<Lane, VecDeque<Action>>,
-}
-
-impl Lanes {
-    /// Takes `action` onto `lane`: handed back to be started now when
-    /// nothing is under way there, and queued behind what is otherwise.
-    pub(crate) fn take(&mut self, lane: Lane, action: Action) -> Option<Action> {
-        match self.busy.entry(lane) {
-            Entry::Occupied(mut waiting) => {
-                waiting.get_mut().push_back(action);
-                None
-            }
-            Entry::Vacant(idle) => {
-                idle.insert(VecDeque::new());
-                Some(action)
-            }
-        }
+    /// Whether it is a stop, which is sent past what is under way on its
+    /// lane.
+    fn stops(&self) -> bool {
+        matches!(self, Self::Stop(_))
     }
 
-    /// What was under way on `lane` is done: the next to start there, or
-    /// none, the lane then being idle.
-    pub(crate) fn done(&mut self, lane: &Lane) -> Option<Action> {
-        let waiting = self.busy.get_mut(lane)?;
-        let next = waiting.pop_front();
-        if next.is_none() {
-            self.busy.remove(lane);
-        }
-        next
+    /// Whether a stop sent past it while it waits leaves it nothing to
+    /// do: a start, or a hand-over of the setup that is being stopped. A
+    /// pick still waits: it is kept, whatever runs.
+    fn ends_with_its_setup(&self) -> bool {
+        matches!(self, Self::Start(_) | Self::Select { .. })
     }
+}
+
+/// What became of a click that had a lane.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Settled<R> {
+    /// It was done, and came to this.
+    Done {
+        /// What its job answered.
+        came: R,
+        /// Whether a stop was sent past it while it was under way: what
+        /// it then failed at was what the stop asked for.
+        stopped: bool,
+    },
+    /// It waited, and a stop sent past it left it nothing to do.
+    Ended(Action),
 }
 
 /// Takes the clicks up as they come: one with no lane at once, by `now`,
 /// which says whether to go on; any other by `job`, on its lane, after
 /// what was asked there before it and beside what is under way on the
-/// others. Ends when `now` says to or the clicks end, dropping what is
-/// under way.
-pub(crate) async fn dispatch<F>(
+/// others. A stop is the exception: it is taken up at once, beside what
+/// is under way on its lane, and ends the starts and hand-overs that
+/// waited there. `settled` is told what became of each. Ends when `now`
+/// says to or the clicks end, dropping what is under way.
+pub(crate) async fn dispatch<F, R>(
     mut clicked: mpsc::UnboundedReceiver<Action>,
     mut now: impl FnMut(Action) -> ControlFlow<()>,
     job: impl Fn(Action) -> F,
+    mut settled: impl FnMut(Settled<R>),
 ) where
-    F: Future<Output = ()> + Send + 'static,
+    F: Future<Output = R> + Send + 'static,
+    R: Send + 'static,
 {
-    let mut lanes = Lanes::default();
+    let mut lanes: Lanes<Lane, Action> = Lanes::default();
     let mut running = JoinSet::new();
-    let mut on: BTreeMap<tokio::task::Id, Lane> = BTreeMap::new();
+    // The lane each is under way on, and whether it is a stop.
+    let mut on: BTreeMap<tokio::task::Id, (Lane, bool)> = BTreeMap::new();
     loop {
         tokio::select! {
             action = clicked.recv() => {
@@ -105,22 +105,37 @@ pub(crate) async fn dispatch<F>(
                     }
                     continue;
                 };
-                if let Some(action) = lanes.take(lane.clone(), action) {
-                    on.insert(running.spawn(job(action)).id(), lane);
+                let stops = action.stops();
+                let (ends, action) = if stops {
+                    lanes.cut(lane.clone(), action, Action::ends_with_its_setup)
+                } else {
+                    (Vec::new(), lanes.take(lane.clone(), action))
+                };
+                if let Some(action) = action {
+                    on.insert(running.spawn(job(action)).id(), (lane, stops));
+                }
+                for action in ends {
+                    settled(Settled::Ended(action));
                 }
             }
             Some(finished) = running.join_next_with_id() => {
-                let id = match finished {
-                    Ok((id, ())) => id,
+                let (id, came) = match finished {
+                    Ok((id, came)) => (id, Some(came)),
                     Err(error) => {
                         warn!(%error, "an action from the menu ended early");
-                        error.id()
+                        (error.id(), None)
                     }
                 };
-                if let Some(lane) = on.remove(&id)
-                    && let Some(next) = lanes.done(&lane)
-                {
-                    on.insert(running.spawn(job(next)).id(), lane);
+                let Some((lane, stops)) = on.remove(&id) else {
+                    continue;
+                };
+                if let Some(came) = came {
+                    let stopped = !stops && lanes.is_cut(&lane);
+                    settled(Settled::Done { came, stopped });
+                }
+                if let (_, Some(next)) = lanes.done(&lane, |_, _| false) {
+                    let stops = next.stops();
+                    on.insert(running.spawn(job(next)).id(), (lane, stops));
                 }
             }
         }
@@ -172,34 +187,23 @@ mod tests {
         assert_eq!(Action::Settings.lane(), None);
     }
 
-    /// On one lane each action waits for the one before; the others
-    /// don't wait for it.
-    #[test]
-    fn a_lane_keeps_its_order_and_holds_no_other() {
-        let mut lanes = Lanes::default();
-        let couch = Lane::Profile("couch".to_string());
-        let desk = Lane::Profile("desk".to_string());
-        assert_eq!(lanes.take(couch.clone(), put("couch")), Some(put("couch")));
-        assert_eq!(lanes.take(couch.clone(), start("couch")), None);
-        assert_eq!(lanes.take(couch.clone(), put("couch")), None);
-        assert_eq!(lanes.take(desk.clone(), start("desk")), Some(start("desk")));
-        assert_eq!(lanes.done(&couch), Some(start("couch")));
-        assert_eq!(lanes.done(&couch), Some(put("couch")));
-        assert_eq!(lanes.done(&couch), None);
-        // Idle again: the next is started at once.
-        assert_eq!(
-            lanes.take(couch.clone(), start("couch")),
-            Some(start("couch"))
-        );
-        assert_eq!(lanes.done(&desk), None);
-        assert_eq!(lanes.done(&desk), None, "nothing under way there");
+    fn select(setup: &str) -> Action {
+        Action::Select {
+            setup: setup.to_string(),
+            node: "mux".to_string(),
+            choice: "assist".to_string(),
+        }
     }
 
-    /// A start that is never answered holds the picks and the stop after
-    /// it on its profile, and nothing else: another profile's start,
-    /// aiming, opening the window and quitting all go on.
+    /// A start that is never answered holds the pick after it on its
+    /// profile, and nothing else: another profile's start, aiming,
+    /// opening the window and quitting all go on. Nor does it hold the
+    /// profile's stop, which is done while the start still waits, and
+    /// ends the hand-over and the second start that waited behind it,
+    /// done by nobody. The start, answered after, is said to have had a
+    /// stop sent past it, and the stop and what came after aren't.
     #[tokio::test]
-    async fn a_start_never_answered_holds_only_what_comes_after_it_on_its_profile() {
+    async fn a_start_never_answered_holds_what_comes_after_it_on_its_profile_but_a_stop() {
         let (clicks, clicked) = mpsc::unbounded_channel();
         let done: Arc<Mutex<Vec<String>>> = Arc::default();
         let now_seen: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -220,6 +224,7 @@ mod tests {
                     }
                     done.lock().unwrap().push(action.named());
                     let _ = all_done.send(());
+                    action.named()
                 }
             }
         };
@@ -234,10 +239,17 @@ mod tests {
                 }
             }
         };
-        let dispatcher = tokio::spawn(dispatch(clicked, now, job));
+        let settled: Arc<Mutex<Vec<Settled<String>>>> = Arc::default();
+        let settle = {
+            let settled = Arc::clone(&settled);
+            move |what| settled.lock().unwrap().push(what)
+        };
+        let dispatcher = tokio::spawn(dispatch(clicked, now, job, settle));
         for action in [
             start("couch"),
             put("couch"),
+            select("couch"),
+            start("couch"),
             Action::Stop("couch".into()),
             start("desk"),
             Action::Aim("desk".into()),
@@ -246,27 +258,49 @@ mod tests {
         ] {
             clicks.send(action).unwrap();
         }
-        // Three are done while couch's start waits.
-        for _ in 0..3 {
+        // Four are done while couch's start waits, its stop among them.
+        for _ in 0..4 {
             finished.recv().await.unwrap();
         }
         let mut seen = done.lock().unwrap().clone();
         seen.sort();
-        assert_eq!(seen, ["aim at desk", "identify pad", "start desk"]);
+        assert_eq!(
+            seen,
+            ["aim at desk", "identify pad", "start desk", "stop couch"]
+        );
         assert_eq!(*now_seen.lock().unwrap(), ["open the settings window"]);
-        // Answered: what came after it on couch, in order.
+        // Answered: the pick that waited, after the start and the stop.
         answer.send(()).unwrap();
-        for _ in 0..3 {
+        for _ in 0..2 {
             finished.recv().await.unwrap();
         }
         assert_eq!(
-            done.lock().unwrap()[3..],
-            ["start couch", "keep couch as picked", "stop couch"]
+            done.lock().unwrap()[4..],
+            ["start couch", "keep couch as picked"]
         );
         // Quit ends it, with nothing under way.
         clicks.send(Action::Quit).unwrap();
         dispatcher.await.unwrap();
         assert_eq!(now_seen.lock().unwrap().last().unwrap(), "quit");
+        assert_eq!(done.lock().unwrap().len(), 6, "no more was done");
+        let settled = settled.lock().unwrap();
+        assert_eq!(
+            settled[..2],
+            [
+                Settled::Ended(select("couch")),
+                Settled::Ended(start("couch"))
+            ]
+        );
+        let stopped = |named: &str| {
+            settled.iter().find_map(|settled| match settled {
+                Settled::Done { came, stopped } if came == named => Some(*stopped),
+                _ => None,
+            })
+        };
+        assert_eq!(stopped("start couch"), Some(true));
+        assert_eq!(stopped("stop couch"), Some(false));
+        assert_eq!(stopped("keep couch as picked"), Some(false));
+        assert_eq!(stopped("start desk"), Some(false));
     }
 
     /// Quit is taken up while a start is still unanswered, which is
@@ -282,7 +316,7 @@ mod tests {
                 ControlFlow::Continue(())
             }
         };
-        let dispatcher = tokio::spawn(dispatch(clicked, now, job));
+        let dispatcher = tokio::spawn(dispatch(clicked, now, job, |_| {}));
         clicks.send(start("couch")).unwrap();
         clicks.send(Action::Quit).unwrap();
         dispatcher.await.unwrap();

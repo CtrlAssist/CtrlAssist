@@ -407,3 +407,30 @@ fn a_pad_the_database_does_not_know_is_read_as_a_gamepad() {
     let frames = read_until(&mut pad, |frames| !frames.is_empty());
     assert_eq!(frames, [PadState::NEUTRAL.with(gamepad::SOUTH, 1.0)]);
 }
+
+/// A pad made through uinput has no driver, and is read as games read
+/// such a pad, whether or not a database was asked first: the button
+/// the kernel calls `BTN_X` is its west one, and `BTN_Y` its north.
+#[test]
+fn a_pad_of_no_driver_has_its_upper_face_buttons_read_by_label() {
+    let Some(mut fake) = fake("a_pad_of_no_driver_has_its_upper_face_buttons_read_by_label") else {
+        return;
+    };
+    let database = ctrlassist_device::Database::bundled();
+    let node: OwnedFd = File::open(fake.event_node()).unwrap().into();
+    let mut pads = [open(&fake), Pad::with_database(node, &database).unwrap()];
+    let mut read = |what: &str, expected: PadState| {
+        for pad in &mut pads {
+            let frames = read_until(pad, |frames| !frames.is_empty());
+            assert_eq!(frames, [expected], "{what}");
+        }
+    };
+    fake.x(true).unwrap();
+    read("X alone", PadState::NEUTRAL.with(gamepad::WEST, 1.0));
+    fake.x(false).unwrap();
+    read("X let go", PadState::NEUTRAL);
+    fake.y(true).unwrap();
+    read("Y alone", PadState::NEUTRAL.with(gamepad::NORTH, 1.0));
+    fake.y(false).unwrap();
+    read("Y let go", PadState::NEUTRAL);
+}

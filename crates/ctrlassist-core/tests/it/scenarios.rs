@@ -563,15 +563,19 @@ fn priority_and_average_carry_the_primarys_motion_whatever_the_assist_does() {
 
 #[test]
 fn an_assist_holding_the_engaging_button_has_the_motion_while_it_is_held() {
-    for mode in [Mode::Priority, Mode::Average] {
+    // A button in a group, and one in none.
+    let cases = [Mode::Priority, Mode::Average]
+        .into_iter()
+        .flat_map(|mode| [(mode, LEFT_BUMPER), (mode, TOUCHPAD)]);
+    for (mode, button) in cases {
         let mut config = MuxConfig::new(mode, &Layout::gamepad());
         config.gyro = Some(Switch {
             input: Some(1),
-            button: LEFT_BUMPER,
+            button,
         });
         let mut graph = mux_graph(config);
         let primary = pad()
-            .with(LEFT_BUMPER, 1.0)
+            .with(button, 1.0)
             .with_motion(turning(30.0, 1))
             .with_touchpad(finger(0.2, 0.3));
         let assist = pad().with_motion(turning(-200.0, 9));
@@ -580,18 +584,18 @@ fn an_assist_holding_the_engaging_button_has_the_motion_while_it_is_held() {
         let sink = *graph.sink(SinkId(0));
         assert_eq!(sink.motion(), primary.motion(), "{mode:?}: not held");
         assert_eq!(
-            sink.get(LEFT_BUMPER),
+            sink.get(button),
             1.0,
-            "{mode:?}: the primary's same button is its own"
+            "{mode:?}, {button:?}: the primary's same button is its own"
         );
 
         // Held: the assist's motion at once, both sensors, and the game
         // never sees the button.
         step(&mut graph, PRIMARY, pad().with_motion(turning(30.0, 2)));
-        step(&mut graph, ASSIST, assist.with(LEFT_BUMPER, 1.0));
+        step(&mut graph, ASSIST, assist.with(button, 1.0));
         let sink = *graph.sink(SinkId(0));
         assert_eq!(sink.motion(), assist.motion(), "{mode:?}: held");
-        assert_eq!(sink.get(LEFT_BUMPER), 0.0, "{mode:?}: taken out");
+        assert_eq!(sink.get(button), 0.0, "{mode:?}, {button:?}: taken out");
         // The touchpad stays where the mode has it.
         step(&mut graph, PRIMARY, primary.with_motion(turning(31.0, 3)));
         assert_eq!(graph.sink(SinkId(0)).touchpad(), finger(0.2, 0.3));
@@ -771,6 +775,45 @@ fn toggle_carries_the_next_pads_motion_when_the_selected_one_goes() {
     graph.set_present(PRIMARY, false, &mut |_| {});
     assert_eq!(graph.selected(NodeId(0)), Some(1));
     assert_eq!(graph.sink(SinkId(0)).motion(), assist.motion());
+}
+
+#[test]
+fn a_toggle_that_selects_nothing_carries_the_first_pads_contacts_as_its_motion() {
+    // A toggle with the rule of every kind replaced: only the touchpad's is
+    // still the toggle's, and there is no selection for it to follow.
+    let mut config = MuxConfig::new(Mode::Toggle, &Layout::gamepad());
+    for (_, rule) in &mut config.rules {
+        *rule = Rule::Owned;
+    }
+    config.ungrouped_buttons = Rule::Owned;
+    config.ungrouped_axes = Rule::Owned;
+    config.switch = None;
+    assert_eq!(config.touchpad, Rule::Switched);
+    let mut graph = mux_graph(config);
+    assert_eq!(graph.selected(NodeId(0)), None);
+
+    let primary = pad()
+        .with_motion(turning(30.0, 1))
+        .with_touchpad(finger(0.2, 0.3));
+    let assist = pad()
+        .with_motion(turning(-200.0, 9))
+        .with_touchpad(finger(0.9, 0.9));
+    step(&mut graph, PRIMARY, primary);
+    step(&mut graph, ASSIST, assist);
+    assert_eq!(graph.sink(SinkId(0)).touchpad(), primary.touchpad());
+
+    // The first pad gone, both rest: the second doesn't stand in.
+    graph.set_present(PRIMARY, false, &mut |_| {});
+    let sink = *graph.sink(SinkId(0));
+    assert_eq!(sink.motion(), Motion::STILL);
+    assert_eq!(sink.touchpad(), Touchpad::UNTOUCHED);
+
+    // And back, both are the first pad's again.
+    graph.set_present(PRIMARY, true, &mut |_| {});
+    step(&mut graph, PRIMARY, primary);
+    let sink = *graph.sink(SinkId(0));
+    assert_eq!(sink.motion(), primary.motion());
+    assert_eq!(sink.touchpad(), primary.touchpad());
 }
 
 #[test]
@@ -1858,6 +1901,45 @@ fn a_client_selects_an_input_by_name_so_a_repeat_is_harmless() {
 }
 
 #[test]
+fn a_client_selecting_a_pad_that_is_gone_leaves_the_selection_where_it_was() {
+    let (first, gone, third) = (SourceId(0), SourceId(1), SourceId(2));
+    let mut graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
+        sources: vec![source(), source(), source()],
+        nodes: vec![NodeSpec::Mux {
+            inputs: vec![
+                Input::Source(first),
+                Input::Source(gone),
+                Input::Source(third),
+            ],
+            config: MuxConfig::new(Mode::Toggle, &Layout::gamepad()),
+        }],
+        sinks: vec![Input::Node(NodeId(0), 0)],
+    })
+    .unwrap();
+    step(&mut graph, first, pad().with(SOUTH, 1.0));
+    step(&mut graph, third, pad().with(EAST, 1.0));
+    graph.set_present(gone, false, &mut |_| {});
+    let mut changes = 0;
+    graph.select(NodeId(0), 1, &mut |_| changes += 1);
+    assert_eq!(
+        graph.selected(NodeId(0)),
+        Some(0),
+        "not on the pad that is gone, nor on the one after it"
+    );
+    assert_eq!(graph.sink(SinkId(0)).get(SOUTH), 1.0);
+    assert_eq!(changes, 0, "nothing moved, so nothing is reported");
+
+    // A pad that is there is selected as ever, and the one that was gone
+    // once it is back.
+    graph.select(NodeId(0), 2, &mut |_| {});
+    assert_eq!(graph.selected(NodeId(0)), Some(2));
+    graph.set_present(gone, true, &mut |_| {});
+    graph.select(NodeId(0), 1, &mut |_| {});
+    assert_eq!(graph.selected(NodeId(0)), Some(1));
+}
+
+#[test]
 fn a_mux_takes_more_than_two_pads() {
     let layout = Layout::gamepad();
     let mut graph = Graph::build(GraphSpec {
@@ -2096,6 +2178,18 @@ fn a_named_switch_no_step_could_follow_is_refused() {
         })),
         bad
     );
+    let gyro = |button| {
+        refused(&|spec| {
+            config(spec, 0, &|config| {
+                config.gyro = Some(Switch {
+                    input: Some(0),
+                    button,
+                });
+            });
+        })
+    };
+    assert_eq!(gyro(MODE), bad);
+    assert_eq!(gyro(SELECT), None, "a gyro button of its own is taken");
     assert_eq!(
         refused(&|spec| config(spec, 0, &|config| config.touchpad = Rule::Owned)),
         bad

@@ -1,0 +1,1429 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR CtrlAssist contributors
+# This file is distributed under the same license as the ctrlassist-gui package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: ctrlassist-gui\n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Not running"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Release not read yet"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Same release as this window"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid "Runs {0}, this window {1}: compatible, only the patch release differs"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Being looked for"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid ""
+"Runs {0}, this window {1}: the two can't talk. Restart it or upgrade so they "
+"match"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "offline"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid ""
+"{0}. Without real-time scheduling, which the kernel refused it: latency "
+"under load isn't dependable"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "unknown"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Only the daemon can say, and it isn't running"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid ""
+"A setup's pads are only grabbed: a program that reads a pad some other way, "
+"as Steam reads a PlayStation pad, still sees it"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "looking…"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "The daemon has just started and is still looking for the hiding service"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "This window's release"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "not found"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "ctrlassist not found on PATH"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid "From a different install: {0}, this window {1}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Daemon"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Pads, setups and profiles."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Hiding"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Hides a setup's pads from games."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Tray"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Tray icon, menu and notifications."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "GUI"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Graphical interface for CtrlAssist."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "CLI"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Command-line interface for CtrlAssist."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid "Couldn't copy: {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid "Couldn't copy {0}: {1}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "Copied to clipboard."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+#, rust-format
+msgid "Copied {0}."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/about.rs
+msgid "diagnostic info"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+#, rust-format
+msgid "In {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Virtual"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Remembered"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Free"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Visible"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Hidden"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Grabbed"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "Yes"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "No"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "The pad couldn't be buzzed"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
+msgid "The pad couldn't be forgotten"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "{0} (not connected)"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "Any pad of model {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "{0} (not known)"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Not known"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Disconnected"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Connected"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid ""
+"Held: a pad it needs is missing. Its virtual pad stays, and the rest plays "
+"on."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "Failed: {0}. Stop it to clear it."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "it stopped working"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "{0} pad at {1}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "{0} pad"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "Games see the {0}."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid " and the "
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Starting."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Its pads are connected and free."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "It isn't a profile yet."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Choose its pads to start it."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "The daemon can't run it as it is written."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "A pad it names is missing, or in a profile that is running."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Custom"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Up to 32 lowercase letters, digits and hyphens"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "A profile has that name already"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "The setup couldn't be stopped"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "The setup couldn't be updated"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Control couldn't be handed over"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "The profile couldn't be started"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "'{0}' couldn't be deleted"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "The profile couldn't be renamed"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "The profile couldn't be duplicated"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "The change to '{0}' couldn't be kept"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid ""
+"The change to '{0}' was kept, but the running profile couldn't take it up"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/settings.rs
+#, rust-format
+msgid ""
+"The tray couldn't write its settings file, so the switch is as it was: {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/settings.rs
+#, rust-format
+msgid "The tray didn't take that: {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/settings.rs
+msgid "The tray was asked to show one"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/settings.rs
+#, rust-format
+msgid "The tray didn't show one: {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/setups.rs
+msgid "The setup can't be updated"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+msgid "The daemon is on another release"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+#, rust-format
+msgid ""
+"This window is {0} and the daemon is {1}, so nothing here can reach it. "
+"Restart the daemon, or this window, after an upgrade."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+msgid "Nothing changed on disk"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+#, rust-format
+msgid "{0} read again"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+#, rust-format
+msgid "{0} gone"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+#, rust-format
+msgid "{0} running updated"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+#, rust-format
+msgid "Profiles: {0}"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+msgid "Some profiles can't be run as they are"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+#, rust-format
+msgid "{0}; the tray's settings read again"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+msgid "The tray couldn't reread its settings"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/state.rs
+msgid "The daemon couldn't reload"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Starting"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Running"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Held"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Failed"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Not set up"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Wrong"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Ready"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Waiting"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Unfinished"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Saving…"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/status.rs
+msgid "Applying…"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "ComponentRow"
+msgid "Config"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "ComponentRow"
+msgid "Open component config"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "AboutPane"
+msgid "Open CtrlAssist's repository"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "AboutPane"
+msgid "Controller assist for Linux."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "AboutPane"
+msgid "Open release notes"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "AboutPane"
+msgid "Diagnostics"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "AboutPane"
+msgid "Copy diagnostics to clipboard"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "AboutPane"
+msgid "Report issue"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "AboutPane"
+msgid "Open issue tracker"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "AboutPane"
+msgid "COMPONENTS"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "AboutPane"
+msgid ""
+"The parts of CtrlAssist and the release each one runs. A chip that isn't "
+"green says that part runs another release than this window: restart it, or "
+"the one left over from before an upgrade. The folder button opens where a "
+"part keeps its files."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "AboutPane"
+msgid "LICENSE"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "AboutPane"
+msgid "View third-party notices"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/about_pane.slint
+msgctxt "AboutPane"
+msgid "Open third-party notices"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadList"
+msgid "CONNECTED · {}/{}"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadList"
+msgid "Daemon offline"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadList"
+msgid "Pads hidden: version mismatch"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadList"
+msgid "Loading"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadList"
+msgid "No pads known. Plug one in."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadList"
+msgid "VIRTUAL · {}"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetailHeader"
+msgid "Forget pad"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetailHeader"
+msgid "A connected pad can't be forgotten"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetailHeader"
+msgid "Connected"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetailHeader"
+msgid "Disconnected"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetailHeader"
+msgid "Virtual"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "STATUS"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid ""
+"What the chips above say. Connected or Disconnected: whether this controller "
+"is plugged in or paired now. In couch, or In with another profile's name: "
+"that running profile is using it. Free: connected, and no running profile is "
+"using it. Remembered: seen before and away now; a profile can still name it. "
+"Virtual: a virtual controller, made by a running profile for games to read. "
+"Identify buzzes the controller for a moment, so you can tell two apart."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Identify"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid ""
+"Rumbles this pad as a game would, so the pads behind it buzz as {} sends it "
+"on."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Remembered from when it was last connected."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "This pad has no rumble to buzz with."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Buzzes this pad, so you can tell which it is."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid ""
+"Made by {} while it runs. Games read this pad in place of the pads behind it."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Visibility"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid ""
+"Whether games can see this controller beside the virtual one: Hidden, "
+"Grabbed, which a program that reads controllers another way still sees, or "
+"Visible. The profile that is running with it decides, by its Visibility "
+"choice."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "PROFILES"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid ""
+"Every profile that names this controller, the part it plays there, and how "
+"the profile is. The pencil opens the profile, where it is started, stopped "
+"and changed."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "No profile names this pad. Pick it in a profile to use it."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Open {}"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "INFO"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid ""
+"What tells this controller from others, with a button to copy each. A "
+"profile names a controller by its Pad ID, for this one and no other, or by "
+"its Model, for any of that kind."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Pad ID"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Identity"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Model"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Connection"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Rumble"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Node"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Address"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadsPane"
+msgid "Pick a pad to see what it is and what has it."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadsPane"
+msgid "Forget pad"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadsPane"
+msgid ""
+"Stop remembering '{}'? A profile that names it will wait for a pad that "
+"never comes, until the pad is plugged in again."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadsPane"
+msgid "Forget"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileListRow"
+msgid "{}, default profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileList"
+msgid "RUNNING · {}/{}"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileList"
+msgid "New profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileList"
+msgid "Daemon offline"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileList"
+msgid "Profiles hidden: version mismatch"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileList"
+msgid "Loading"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileList"
+msgid "No profiles yet. Make one with +."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileList"
+msgid "NOT RUNNING · {}"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "FieldRow"
+msgid "Show {}"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "FieldRow"
+msgid "Show this pad"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "FieldRow"
+msgid "Reset {} to its default"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "FieldRow"
+msgid "Reset to the default"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
+msgid "Mode: {}"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
+msgid "Rename profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
+msgid "The default profile keeps its name"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
+msgid "Stop it to rename it"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
+msgid "Duplicate profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
+msgid "Show its file"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
+msgid "Delete profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
+msgid "The default profile is always kept"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
+msgid "Managed"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
+msgid "Unmanaged"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "STATUS"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid ""
+"How the profile is, as its header says. Starting: on its way to running. "
+"Running: started, with its virtual controller there. Held: a controller it "
+"uses has left, and it waits for it. Failed: it stopped working, and Stop "
+"clears it. Ready: its controllers are connected and free. Waiting: a "
+"controller it names is away or in use. Not set up: its controllers are still "
+"to choose. Unfinished: a change made here isn't a profile yet, so it isn't "
+"kept. Wrong: the daemon can't run it as it is written."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "Stop"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "Start"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "Managed"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid ""
+"The daemon starts a managed profile whenever every controller it names is "
+"connected. Unmanaged, it is started by hand."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "Set in its file."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "Discard change"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "Discard"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "Update…"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid ""
+"The profile has changed since it started. Update says what taking it up "
+"costs."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "Its profile is no longer kept. It runs as it was until it is stopped."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "Has control"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid ""
+"Who is playing now. Pick another to hand over; the profile's switch button "
+"on a controller hands over too."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "INPUTS"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid ""
+"The controllers that take part, each with whether it is connected. One that "
+"isn't connected is marked so and can still be picked: the profile waits for "
+"it. Picking the controller another part has swaps the two. The pencil shows "
+"the controller on the Pads page."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "The pads it names can't be told while something is wrong with it."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "Show {}"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "Show this pad"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "OUTPUTS"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid ""
+"The virtual controller games read in place of the real ones, and what it "
+"presents itself as: some games show its buttons by that, and a DualSense "
+"passes on lights and trigger effects. Changing it replaces the virtual "
+"controller, which a game sees as its controller reconnecting. The pencil "
+"shows it on the Pads page while it exists."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "Its virtual pads can't be told while something is wrong with it."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "PRESET"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid "PROFILE"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid ""
+"How the controllers are combined: the mode, and what the mode leaves to "
+"choose, such as who feels rumble and how the real controllers are kept from "
+"games. A change to any card is kept at once, and a running profile takes it "
+"up at once; one that changes its virtual controller, or how its controllers "
+"are hidden, restarts it. The tray's menu for this profile changes the same "
+"things."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid ""
+"This profile is written by hand, with its own sources, nodes and sinks. "
+"Change it in its file, then Reload."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetail"
+msgid ""
+"This profile was deleted, or its file removed, while it ran. What runs is "
+"what it said when it started, until it is stopped; its pads and virtual pads "
+"above are the setup's."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "A profile says which pads become which virtual pads, and how."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Pick a profile to change it or start it."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Update profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid ""
+"Taking up the change to '{}' restarts it: a game sees its virtual pad "
+"disconnect and another connect."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid ""
+"Taking up the change to '{}' is applied as it runs: a game notices nothing."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Restart"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Update"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Delete profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid ""
+"Delete '{}'? A setup running it carries on as it is until it is stopped."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Delete"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Unfinished profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid ""
+"'{}' has a change that isn't a profile yet, so it hasn't been kept. Drop it?"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Drop it"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Duplicate profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Rename profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "New profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "A name of lowercase letters, digits and hyphens."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "couch"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Duplicate"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Rename"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Create"
+msgstr ""
+
+#. The couch-mode preference's choices, in the order of `mode-index`.
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "Follow the session"
+msgstr ""
+
+#. The couch-mode preference's choices, in the order of `mode-index`.
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "On"
+msgstr ""
+
+#. The couch-mode preference's choices, in the order of `mode-index`.
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "Off"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "Settings"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "The tray isn't running"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid ""
+"These are the tray's settings. Start it, with the daemon running, to change "
+"them."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "NOTIFY ME WHEN"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid ""
+"Desktop notifications, sent by the tray: they need it running, and are kept "
+"with it. What you start or stop from the tray itself isn't announced, since "
+"you can see it there."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "A setup starts or stops"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "Each time a profile is started or stopped, by you or by itself."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "Something is wrong"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid ""
+"A setup is held for a missing pad, or failed; its pads are only grabbed, or "
+"one can't rumble; the daemon stopped."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "A pad connects or leaves"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid ""
+"For a pad no setup is using. A setup says so itself when one of its pads "
+"leaves."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "The tray couldn't do what was asked"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid ""
+"Something picked in the tray's menu that the daemon refused, with its reason."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid ""
+"Show one now, whatever the switches say, to see that your desktop shows "
+"notifications at all."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "Send a test notification"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "COUCH MODE"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid ""
+"For using this window from across the room, on a TV, with a remote or a "
+"gamepad. It changes this window only: not the tray, and not what a profile "
+"does."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "Couch mode"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid ""
+"Maximized and scaled up, with the keys arranged for a remote or a pad. "
+"Following the session turns it on under a TV shell such as Plasma Bigscreen."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "Scale"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid ""
+"On top of the display's own scale, in percent. Larger for a farther couch or "
+"a smaller screen."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "StatusItem"
+msgid "{}: failed"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "StatusItem"
+msgid "{}: held, waiting for a pad"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "StatusItem"
+msgid "{}: starting"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "StatusItem"
+msgid "{}: running"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "AppWindow"
+msgid "Pads"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "AppWindow"
+msgid "Profiles"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "AppWindow"
+msgid "Settings"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "AppWindow"
+msgid "About"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "AppWindow"
+msgid "Reload config files"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "AppWindow"
+msgid "Reload"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "AppWindow"
+msgid ""
+"Reread the daemon's profiles and the tray's settings from disk — applies "
+"edits made outside the app."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "AppWindow"
+msgid "Daemon"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "AppWindow"
+msgid "Hiding"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/main.slint
+msgctxt "AppWindow"
+msgid "Tray"
+msgstr ""
+
+#. can't hover still hears it.
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "ContextualHelpButton"
+msgid "Show help"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "LineEditField"
+msgid "Undo"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "LineEditField"
+msgid "Redo"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "LineEditField"
+msgid "Cut"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "LineEditField"
+msgid "Copy"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "LineEditField"
+msgid "Paste"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "LineEditField"
+msgid "Select All"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "InlineError"
+msgid "Dismiss"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "ThemedSpinBox"
+msgid "Increase"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "ThemedSpinBox"
+msgid "Decrease"
+msgstr ""
+
+#. the universal verb makes for a useful screen-reader phrase.
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "CopyBtn"
+msgid "Copy {}"
+msgstr ""
+
+#. the universal verb makes for a useful screen-reader phrase.
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "CopyBtn"
+msgid "Copy"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "ConfirmDialog"
+msgid "OK"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "ConfirmDialog"
+msgid "Cancel"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "NameInputDialog"
+msgid "Create"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/widgets.slint
+msgctxt "NameInputDialog"
+msgid "Cancel"
+msgstr ""

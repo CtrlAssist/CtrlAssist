@@ -15,7 +15,6 @@ mod fonts;
 mod icon_theme;
 mod icons;
 pub mod keys;
-mod lanes;
 mod models;
 pub mod nav;
 pub mod pads;
@@ -57,9 +56,21 @@ pub fn load_icons(app: &AppWindow) {
     icons::load(app);
 }
 
-/// The application id: the Wayland app id, and the name of the desktop
-/// entry that launches the window.
-pub const APP_ID: &str = "io.github.ctrlassist.Gui";
+/// Binds the window's gettext catalog: for Slint's `@tr()` strings, through
+/// the crate that compiles them, and for this crate's `gettext()` calls,
+/// which read the process's default domain. Only English ships: with no
+/// catalog for the user's language, every string is its literal in the
+/// source.
+pub fn bind_catalog() {
+    init_translations();
+    if let Err(error) = gettextrs::textdomain(GETTEXT_DOMAIN) {
+        warn!(%error, "the gettext domain couldn't be selected: the window's own words stay in English");
+    }
+}
+
+/// The app ID: the Wayland app id, the window's name on the session
+/// bus, and the name of the desktop entry that launches it.
+pub const APP_ID: &str = ctrlassist_protocol::APP_ID;
 
 #[derive(Parser, Debug)]
 #[command(name = "ctrlassist-gui", version, about)]
@@ -74,6 +85,7 @@ struct Args {
 /// this library crate directly.
 pub fn run() -> Result<()> {
     ctrlassist_daemon::logging::init("ctrlassist-gui", &["ctrlassist_gui=info", "slint=warn"])?;
+    bind_catalog();
 
     let args = Args::parse();
     let socket = args
@@ -228,8 +240,6 @@ pub fn run() -> Result<()> {
     let prefs = std::rc::Rc::new(std::cell::Cell::new(couch_prefs));
     // One writer, so a held arrow's run of scale changes lands in order
     // and the exit below can wait for the last one.
-    app.global::<Couch>()
-        .set_config_path(gui_config_path.display().to_string().into());
     let writer = std::rc::Rc::new(couch::PrefsWriter::spawn(gui_config_path, couch_prefs));
     {
         let couch = app.global::<Couch>();

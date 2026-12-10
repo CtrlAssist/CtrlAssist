@@ -89,7 +89,8 @@ pub struct PadTray {
     /// The icon with each state drawn into it, where they were made.
     icons: Icons,
     /// Whether a view has been taken yet: until one has, nothing is
-    /// known of the daemon, and nothing is said of it.
+    /// known of the daemon, and nothing is said of it but that it is
+    /// being read.
     heard: bool,
 
     /// The profile last started, stopped or scrolled to: what a middle
@@ -98,6 +99,9 @@ pub struct PadTray {
     /// The profiles picked at whose picks the daemon hasn't all
     /// published yet.
     picked: BTreeMap<String, Picks>,
+    /// How many picks at each profile the daemon hasn't answered yet. It
+    /// takes a profile's in turn, so with none left it keeps the last.
+    unanswered: BTreeMap<String, usize>,
     /// What was asked of each setup from here and hasn't been seen
     /// done yet: it isn't news to the person who asked.
     pub asked: BTreeMap<String, Asked>,
@@ -144,6 +148,7 @@ impl PadTray {
 
             target: None,
             picked: BTreeMap::new(),
+            unanswered: BTreeMap::new(),
             asked: BTreeMap::new(),
             wheel: 0,
             turned: None,
@@ -159,17 +164,25 @@ impl PadTray {
         // publishes the last pick: a view read before it did would undo
         // the picks, and the next would be built on the profile without
         // them.
+        let unanswered = &self.unanswered;
         self.picked.retain(|name, picks| {
             let Some(kept) = view.profiles.iter_mut().find(|kept| kept.name == *name) else {
                 return false;
             };
-            let Some(last) = picks.sent.last() else {
+            let Some((last, earlier)) = picks.sent.split_last() else {
                 return false;
             };
-            // As the last pick left it, all has arrived. As it was, or
-            // as an earlier pick left it, the last is still to come.
-            // Anything else is someone else's change, which stands.
-            if kept.toml == *last || (kept.toml != picks.was && !picks.sent.contains(&kept.toml)) {
+            // As the last pick left it, all has arrived, unless that is
+            // also how it was or how an earlier pick left it, as after a
+            // pick that undoes another: then all has arrived only once
+            // every pick has been answered.
+            let arrived = kept.toml == *last
+                && (!unanswered.contains_key(name)
+                    || (*last != picks.was && !earlier.contains(last)));
+            // As it was, or as an earlier pick left it, the last is
+            // still to come. Anything else is someone else's change,
+            // which stands.
+            if arrived || (kept.toml != picks.was && !picks.sent.contains(&kept.toml)) {
                 return false;
             }
             kept.toml.clone_from(last);
@@ -212,6 +225,17 @@ impl PadTray {
                 profiles.insert(at, kept);
             }
             (None, None) => {}
+        }
+    }
+
+    /// Takes the daemon's answer to a pick at the profile `name`,
+    /// whatever it was: one fewer of them is still to be answered.
+    pub fn put_answered(&mut self, name: &str) {
+        if let Some(left) = self.unanswered.get_mut(name) {
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                self.unanswered.remove(name);
+            }
         }
     }
 
@@ -310,6 +334,7 @@ impl PadTray {
                     })
                     .sent
                     .push(toml.clone());
+                *self.unanswered.entry(profile.clone()).or_default() += 1;
                 kept.toml.clone_from(&toml);
                 kept.unset = ctrlassist_protocol::profile::Profile::unchosen(&toml);
                 // A setup that runs it, or comes to, may be restarted by
@@ -346,16 +371,25 @@ impl PadTray {
     }
 
     /// Composes the tray's icons into `dir` from the desktop theme's
-    /// files: the pad with each state drawn into it. Without this, or
-    /// for a state whose icon couldn't be made, the icon is the theme's
-    /// pad alone.
+    /// files: the pad with each state drawn into it, and the pad alone.
+    /// A state whose icon couldn't be made is shown by the pad alone.
+    /// Without this, or where that couldn't be made either, the icon is
+    /// the theme's own pad.
     pub fn compose_icons(&mut self, dir: &std::path::Path) {
         self.icons = Icons::make(dir);
     }
 
-    /// The menu as it stands, as plain data.
+    /// The menu as it stands, as plain data. Before the first view is
+    /// taken it is the menu of a daemon still being read.
     #[must_use]
     pub fn entries(&self) -> Vec<Entry> {
+        if !self.heard {
+            let reading = View {
+                alive: true,
+                ..View::default()
+            };
+            return menu::menu(&reading);
+        }
         menu::menu(&self.view)
     }
 
@@ -470,9 +504,6 @@ fn item(entry: Entry) -> MenuItem<PadTray> {
 }
 
 impl Tray for PadTray {
-    // Left-click opens the menu, not just right-click.
-    const MENU_ON_ACTIVATE: bool = true;
-
     fn id(&self) -> String {
         "ctrlassist".into()
     }
@@ -494,7 +525,11 @@ impl Tray for PadTray {
     }
 
     /// A left click on the icon opens the settings window; the menu is
-    /// the right click's.
+    /// the right click's. Which click asks for this is the host's to
+    /// say, and Plasma's asks on the left one. A host that tells a click
+    /// from a double click, as GNOME's AppIndicator extension does, asks
+    /// on the double click, and opens the menu on a single one once its
+    /// wait for a second is over.
     fn activate(&mut self, _x: i32, _y: i32) {
         let _ = self.actions.send(Action::Settings);
     }
@@ -524,7 +559,9 @@ impl Tray for PadTray {
     }
 
     fn title(&self) -> String {
-        if !self.view.alive {
+        if !self.heard {
+            "CtrlAssist".into()
+        } else if !self.view.alive {
             "CtrlAssist [daemon not running]".into()
         } else if self.view.mismatch.is_some() {
             "CtrlAssist [version mismatch]".into()
@@ -536,13 +573,16 @@ impl Tray for PadTray {
         }
     }
 
-    /// The pad with the state drawn into it, or alone with nothing to
-    /// say, where that icon was made, and the theme's pad otherwise.
+    /// The pad with the state drawn into it where that icon was made.
+    /// With nothing to say, or for a state whose icon wasn't made, the
+    /// pad alone as it was made beside them, which looks as the pad in
+    /// the others does. The theme's own pad only where that wasn't made
+    /// either.
     fn icon_name(&self) -> String {
-        let made = match self.badge() {
-            Some(badge) => self.icons.name(badge),
-            None => self.icons.plain(),
-        };
+        let made = self
+            .badge()
+            .and_then(|badge| self.icons.name(badge))
+            .or_else(|| self.icons.plain());
         if let Some(name) = made {
             return name.to_string();
         }
@@ -569,9 +609,15 @@ impl Tray for PadTray {
     }
 
     fn tool_tip(&self) -> ToolTip {
+        // Nothing is said of a daemon nothing is known of yet.
+        let description = if self.heard {
+            tip::description(&self.view, self.aimed())
+        } else {
+            String::new()
+        };
         ToolTip {
             title: "CtrlAssist".into(),
-            description: tip::description(&self.view, self.aimed()),
+            description,
             icon_name: themed(menu::icon::PAD, Variant::Color),
             ..Default::default()
         }
@@ -763,11 +809,15 @@ mod tests {
         let plain = held.icon_name();
         assert!(!plain.starts_with("ctrlassist-"));
         // Made, it names the pad with the state in it wherever the
-        // theme had what that takes, and the pad alone for no state.
+        // theme had what that takes, the pad alone where it had the pad
+        // and not the state's glyph, and the pad alone for no state.
         let dir = tempfile::tempdir().unwrap();
         held.compose_icons(dir.path());
         if dir.path().join("ctrlassist-held.svg").exists() {
             assert_eq!(held.icon_name(), "ctrlassist-held");
+            assert_eq!(held.icon_theme_path(), dir.path().to_string_lossy());
+        } else if dir.path().join("ctrlassist-pad.svg").exists() {
+            assert_eq!(held.icon_name(), "ctrlassist-pad");
             assert_eq!(held.icon_theme_path(), dir.path().to_string_lossy());
         } else {
             assert_eq!(held.icon_name(), plain);
@@ -802,17 +852,83 @@ mod tests {
         assert_eq!(gone.badge(), Some(Badge::Unavailable));
         assert!(matches!(gone.status(), ksni::Status::Active));
         // Before the first view is taken nothing is known of the daemon,
-        // and nothing is said of it: no mark comes and goes as the tray
-        // starts.
+        // and nothing is said of it but that it is being read: no mark
+        // comes and goes as the tray starts, and no word that it isn't
+        // running.
         let (actions, _clicked) = mpsc::unbounded_channel();
         let mut fresh = PadTray::new(actions);
         assert_eq!(fresh.badge(), None);
         assert!(matches!(fresh.status(), ksni::Status::Passive));
         assert!(!fresh.icon_name().starts_with("ctrlassist-"));
+        assert_eq!(fresh.title(), "CtrlAssist");
+        assert_eq!(fresh.tool_tip().description, "");
+        assert!(
+            menu::outline(&fresh.entries()).starts_with("- Reading from the daemon…\n"),
+            "{:?}",
+            fresh.entries()
+        );
         fresh.see(View::default());
         assert_eq!(fresh.badge(), Some(Badge::Unavailable));
         assert!(matches!(fresh.status(), ksni::Status::Active));
+        assert_eq!(fresh.title(), "CtrlAssist [daemon not running]");
+        assert_eq!(fresh.tool_tip().description, "The daemon isn't running");
+        assert!(
+            menu::outline(&fresh.entries()).starts_with("- The CtrlAssist daemon isn't running\n")
+        );
         assert_eq!(other.id(), "ctrlassist");
+    }
+
+    /// A state whose icon couldn't be made is shown by the pad alone as
+    /// it was made beside the others, so the pad looks the same in every
+    /// state: as from a theme with the pad and a glyph for a running
+    /// setup, and none for the other states. The theme's own pad is
+    /// named only where no pad was made at all.
+    #[test]
+    fn a_state_whose_icon_was_not_made_is_shown_by_the_pad_made_alone() {
+        const PAD: &[u8] = br##"<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><rect width="32" height="16" fill="#888"/></svg>"##;
+        const GLYPH: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="#2e3436" d="M2 2v12l12-6z"/></svg>"##;
+        let dir = tempfile::tempdir().unwrap();
+        let (pad, glyph) = (dir.path().join("pad.svg"), dir.path().join("glyph.svg"));
+        std::fs::write(&pad, PAD).unwrap();
+        std::fs::write(&glyph, GLYPH).unwrap();
+        let out = dir.path().join("icons");
+        let icons = Icons::from(&out, Some(&pad), |badge| {
+            (badge == Badge::Running).then(|| glyph.clone())
+        });
+        let named = |icons: &Icons, phase| {
+            let (mut tray, _clicked) = tray(phase);
+            tray.icons = icons.clone();
+            (tray.icon_name(), tray.icon_theme_path())
+        };
+        let made = out.to_string_lossy().into_owned();
+        for (phase, name) in [
+            (None, "ctrlassist-pad"),
+            (Some(Phase::Running), "ctrlassist-running"),
+            (Some(Phase::Held), "ctrlassist-pad"),
+            (Some(Phase::Failed), "ctrlassist-pad"),
+        ] {
+            assert_eq!(
+                named(&icons, phase),
+                (name.to_string(), made.clone()),
+                "{phase:?}"
+            );
+            assert!(out.join(format!("{name}.svg")).exists(), "{name}");
+        }
+        let (mut down, _clicked) = tray(None);
+        down.view.alive = false;
+        down.icons = icons;
+        assert_eq!(down.icon_name(), "ctrlassist-pad");
+
+        // With no pad to make any from, every state is the theme's own.
+        let none = Icons::from(&out, None, |_| Some(glyph.clone()));
+        let (theme, variant) = PadTray::glyph();
+        for phase in [None, Some(Phase::Running), Some(Phase::Held)] {
+            assert_eq!(
+                named(&none, phase),
+                (themed(theme, variant), String::new()),
+                "{phase:?}"
+            );
+        }
     }
 
     #[test]
@@ -995,6 +1111,65 @@ mod tests {
         assert!(tray.picked.is_empty());
     }
 
+    /// A pick that undoes the one before it sends the text the profile
+    /// had, or that an earlier pick gave it: seeing that text doesn't say
+    /// the daemon has published them all, only its answers do. Until
+    /// then one it publishes on the way isn't shown in the last one's
+    /// place.
+    #[test]
+    fn a_pick_that_undoes_another_is_shown_until_all_are_answered() {
+        let (actions, mut clicked) = mpsc::unbounded_channel();
+        let mut tray = PadTray::new(actions);
+        let kept = view(Some(Phase::Running), Hiding::Service);
+        let with = |toml: &str| {
+            let mut view = kept.clone();
+            view.profiles[0].toml = toml.to_string();
+            view
+        };
+        tray.see(kept.clone());
+        tray.activate(Command::set("couch", "managed", "true"));
+        let on = sent(clicked.try_recv());
+        tray.activate(Command::set("couch", "managed", "false"));
+        let off = sent(clicked.try_recv());
+        // The second pick's text is the profile's as it was kept.
+        assert_eq!(off, kept.profiles[0].toml);
+        // Neither published yet, then the first: the second stays shown.
+        tray.see(kept.clone());
+        tray.see(with(&on));
+        assert_eq!(tray.view.profiles[0].toml, off);
+        tray.put_answered("couch");
+        tray.see(with(&on));
+        assert_eq!(tray.view.profiles[0].toml, off);
+        // Both answered and the second published: settled, so a change
+        // from elsewhere to the first one's text stands.
+        tray.put_answered("couch");
+        tray.see(with(&off));
+        assert!(tray.picked.is_empty() && tray.unanswered.is_empty());
+        tray.see(with(&on));
+        assert_eq!(tray.view.profiles[0].toml, on);
+
+        // The same for a text an earlier pick sent: the first of the two
+        // published isn't the last, and the one between them isn't shown
+        // when it is published after.
+        tray.activate(Command::set("couch", "rumble", "assist"));
+        let last = sent(clicked.try_recv());
+        tray.activate(Command::set("couch", "managed", "false"));
+        let between = sent(clicked.try_recv());
+        tray.activate(Command::set("couch", "managed", "true"));
+        assert_eq!(sent(clicked.try_recv()), last);
+        tray.put_answered("couch");
+        tray.see(with(&last));
+        tray.see(with(&between));
+        assert_eq!(tray.view.profiles[0].toml, last);
+        tray.put_answered("couch");
+        tray.put_answered("couch");
+        tray.see(with(&last));
+        assert!(tray.picked.is_empty() && tray.unanswered.is_empty());
+        // An answer with no pick left to answer changes nothing.
+        tray.put_answered("couch");
+        assert!(tray.unanswered.is_empty());
+    }
+
     /// A pick the daemon refused puts its own profile back as kept, and
     /// leaves the picks at other profiles shown.
     #[test]
@@ -1053,7 +1228,7 @@ mod toolkit_tests {
     fn the_tray_s_items_do_what_the_menu_s_entries_say() {
         let (actions, mut clicked) = mpsc::unbounded_channel();
         let mut tray = PadTray::new(actions);
-        tray.view = view(Some(Phase::Running), Hiding::Service);
+        tray.see(view(Some(Phase::Running), Hiding::Service));
         let items = tray.menu();
         click_all(&items, &mut tray);
         let mut asked = Vec::new();
@@ -1063,9 +1238,17 @@ mod toolkit_tests {
         assert!(asked.contains(&Action::Stop("couch".into())), "{asked:?}");
         assert!(asked.contains(&Action::Start("desk".into())), "{asked:?}");
         assert!(asked.contains(&Action::Identify("address:dualsense".into())));
-        assert!(asked.contains(&Action::Quit));
+        // Quit is in the menu of a build for development, and in no other.
+        assert_eq!(
+            asked.contains(&Action::Quit),
+            cfg!(debug_assertions),
+            "{asked:?}"
+        );
         assert!(asked.contains(&Action::Settings));
-        // A left click on the icon asks for the same.
+        // A left click on the icon asks for the same, and reaches the
+        // tray: the toolkit serves a host the call for it only where the
+        // left click isn't given to the menu.
+        const { assert!(!<PadTray as Tray>::MENU_ON_ACTIVATE) };
         Tray::activate(&mut tray, 0, 0);
         assert_eq!(clicked.try_recv(), Ok(Action::Settings));
         assert!(

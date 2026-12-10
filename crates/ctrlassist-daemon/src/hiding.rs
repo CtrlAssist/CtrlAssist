@@ -37,7 +37,11 @@
 //!
 //! A pad a hide found the service absent for is noted as grabbed for
 //! want of it, until a hide of it is answered: once the service is
-//! there again, the setup that holds it has it hidden.
+//! there again, the setup that holds it has it hidden. A pad the
+//! service refused is asked of it again when the pad next returns, but
+//! for one it refused after re-binding the pad's driver: that one is
+//! left grabbed for the rest of its setup's errand, as each return of
+//! it would be the service's own doing, and each asked a re-bind more.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -72,6 +76,10 @@ pub(crate) struct Errand {
     /// beside its reply, to be given up without hanging up. None where it
     /// couldn't be made, and then a request is hung up on instead.
     wake: Option<OwnedFd>,
+    /// The pads the service isn't asked to hide again for this errand,
+    /// as [`leave_grabbed`](Self::leave_grabbed) has it: each is grabbed
+    /// from then on, for as long as the errand's setup runs.
+    left_grabbed: Mutex<BTreeSet<String>>,
 }
 
 impl Default for Errand {
@@ -84,6 +92,7 @@ impl Default for Errand {
         Self {
             ended: AtomicBool::new(false),
             wake,
+            left_grabbed: Mutex::default(),
         }
     }
 }
@@ -92,6 +101,30 @@ impl Errand {
     /// Whether it has been ended: what it asks from now on isn't asked.
     pub(crate) fn has_ended(&self) -> bool {
         self.ended.load(Ordering::Relaxed)
+    }
+
+    /// Has the service asked to hide `pad` no more for this errand: for
+    /// a pad it refused to hide whose descriptor, the one the hide was
+    /// asked with, was found dead after. The service then refused only
+    /// once it had re-bound the pad's driver, which took the pad's node
+    /// away, and re-bound it again to show the pad. Asked again as the
+    /// pad returned, it would do the same, the pad leaving and returning
+    /// for every program each time, without end. A refusal that leaves
+    /// the descriptor alive is asked again when the pad next returns.
+    pub(crate) fn leave_grabbed(&self, pad: &str) {
+        self.left_grabbed
+            .lock()
+            .expect("nothing panics while an errand's pads left grabbed are held")
+            .insert(pad.to_string());
+    }
+
+    /// Whether `pad` is [left grabbed](Self::leave_grabbed) for this
+    /// errand.
+    fn leaves_grabbed(&self, pad: &str) -> bool {
+        self.left_grabbed
+            .lock()
+            .expect("nothing panics while an errand's pads left grabbed are held")
+            .contains(pad)
     }
 
     fn end(&self) {
@@ -400,8 +433,13 @@ pub(crate) struct Hidden {
 pub(crate) enum Unhidden {
     /// The errand it was asked for ended first.
     Ended,
-    /// The service isn't there, or refused: the pad is to be grabbed.
+    /// The service isn't there, or its connection broke: the pad is to
+    /// be grabbed, and is noted as grabbed for want of the service.
     Not,
+    /// The service refused, or refused the pad once in a way that has it
+    /// [left grabbed](Errand::leave_grabbed) for the errand: the pad is
+    /// to be grabbed.
+    Refused,
 }
 
 /// A connection being made by [`Connector`], for a request that waits.
@@ -997,13 +1035,22 @@ impl Hiding {
     /// is busy being shown again, for that: the service holds the pad
     /// until its re-bind is done, and would refuse it as busy meanwhile.
     /// A pad not hidden as the service isn't there, or its connection
-    /// broke, is noted as grabbed for want of it.
+    /// broke, is noted as grabbed for want of it. A pad the errand
+    /// [leaves grabbed](Errand::leave_grabbed) is refused without the
+    /// service being asked.
     pub(crate) fn hide(
         &self,
         errand: &Arc<Errand>,
         pad: &str,
         fd: BorrowedFd<'_>,
     ) -> Result<Hidden, Unhidden> {
+        if errand.leaves_grabbed(pad) {
+            debug!(
+                pad,
+                "a pad left grabbed for its setup isn't asked of the hiding service"
+            );
+            return Err(Unhidden::Refused);
+        }
         self.wait_for(errand, pad)?;
         // Nothing was asked of a service that isn't there or refused to
         // say its release.
@@ -1015,8 +1062,13 @@ impl Hiding {
             Err(Unasked::Ended) => return Err(Unhidden::Ended),
             Err(unasked) => {
                 // Grabbed for want of the service, or as it refused.
-                self.wanting(pad, matches!(unasked, Unasked::NotThere));
-                return Err(Unhidden::Not);
+                let absent = matches!(unasked, Unasked::NotThere);
+                self.wanting(pad, absent);
+                return Err(if absent {
+                    Unhidden::Not
+                } else {
+                    Unhidden::Refused
+                });
             }
         };
         let mut state = self.state();
@@ -1336,7 +1388,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(hide("refused"), Err(Unhidden::Not));
+        assert_eq!(hide("refused"), Err(Unhidden::Refused));
         assert_eq!(
             hiding.mechanism(),
             payload::Hiding::Grab,

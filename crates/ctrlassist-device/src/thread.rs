@@ -1508,8 +1508,9 @@ impl State {
     }
 
     /// Tells what a setup's nodes now select, where it isn't what was
-    /// last told: a step changes one node's at most, and a start each
-    /// node's once. With no room to tell one, it is told after a report
+    /// last told: a step changes one node's, or with a named switch
+    /// that of every node that follows it, and a start each node's once.
+    /// With no room to tell one, it is told after a report
     /// is read; beyond [`SWITCHED`], at the thread's next wake, which
     /// this then makes. A panic while looking takes the setup down.
     fn tell_selections(&mut self, slot: usize) {
@@ -1998,8 +1999,8 @@ mod tests {
         assert_eq!(selected(&rig.read()), nodes - SWITCHED);
     }
 
-    /// With nothing read, commands wait for room rather than have their
-    /// reports dropped, and are taken in order once there is some.
+    /// A start the thread never took, sent before it was stopped, comes
+    /// back as stopped after the setups that were running.
     #[test]
     fn a_start_still_waiting_when_the_thread_is_stopped_is_handed_back() {
         let mut rig = rig();
@@ -2017,6 +2018,8 @@ mod tests {
         ));
     }
 
+    /// With nothing read, commands wait for room rather than have their
+    /// reports dropped, and are taken in order once there is some.
     #[test]
     fn commands_wait_for_room_and_none_of_their_reports_is_lost() {
         let mut rig = rig();

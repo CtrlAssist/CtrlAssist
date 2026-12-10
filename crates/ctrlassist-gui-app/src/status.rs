@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use ctrlassist::{Pad, Phase, Profile, Setup};
 use ctrlassist_protocol::profile::{PadRef, Plan};
+use gettextrs::gettext;
 
 /// How a profile is. Logic goes by this, and only [`word`](Self::word)
 /// is shown, so a translated word can't change what the window does.
@@ -40,19 +41,19 @@ pub enum Status {
 impl Status {
     /// The word a person reads.
     #[must_use]
-    pub fn word(self) -> &'static str {
+    pub fn word(self) -> String {
         match self {
-            Self::Starting => "Starting",
-            Self::Running => "Running",
-            Self::Held => "Held",
-            Self::Failed => "Failed",
-            Self::NotSetUp => "Not set up",
-            Self::Wrong => "Wrong",
-            Self::Ready => "Ready",
-            Self::Waiting => "Waiting",
-            Self::Unfinished => "Unfinished",
-            Self::Saving => "Saving…",
-            Self::Applying => "Applying…",
+            Self::Starting => gettext("Starting"),
+            Self::Running => gettext("Running"),
+            Self::Held => gettext("Held"),
+            Self::Failed => gettext("Failed"),
+            Self::NotSetUp => gettext("Not set up"),
+            Self::Wrong => gettext("Wrong"),
+            Self::Ready => gettext("Ready"),
+            Self::Waiting => gettext("Waiting"),
+            Self::Unfinished => gettext("Unfinished"),
+            Self::Saving => gettext("Saving…"),
+            Self::Applying => gettext("Applying…"),
         }
     }
 

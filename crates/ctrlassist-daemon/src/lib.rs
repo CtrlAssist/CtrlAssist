@@ -12,6 +12,7 @@ mod hider_socket;
 mod hiding;
 mod hotplug;
 pub mod logging;
+mod mirror;
 mod profiles;
 mod reactor;
 pub mod service;

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use ctrlassist_core::{Graph, Input, Level, NodeId, NodeSpec, SourceId};
 use ctrlassist_device::{
     Command, Database, DualSenseData, Found, InputThread, NewGraph, Pad, Place, Report, Rested,
-    SendError, Setup, SetupId, VirtualPad, Writes, own_address,
+    SendError, Setup, SetupId, Views, VirtualPad, Writes, own_address,
 };
 use ctrlassist_protocol::endpoint::setup;
 use ctrlassist_protocol::error::{ErrorCode, WireError};
@@ -31,6 +31,7 @@ use crate::blacklist::Blacklist;
 use crate::book::Book;
 use crate::device_identity;
 use crate::hiding::{Errand, Hidden, Hiding, Reading, Token, Unhidden};
+use crate::mirror::{Mirrored, Of};
 use crate::reactor::Reactor;
 
 /// One of a setup's pads.
@@ -110,6 +111,9 @@ struct Entry {
     /// start afresh waits for that, and not for its pads to be shown
     /// again, which a start that wants one waits for within its work.
     retiring: bool,
+    /// What each of its pads and virtual pads holds, for the mirrors,
+    /// once the input thread has been sent the setup.
+    views: Option<Arc<Views>>,
     /// Its requests to the hiding service, ended as it stops or fails.
     errand: Arc<Errand>,
 }
@@ -1347,7 +1351,38 @@ impl Reactor {
         }
     }
 
+    /// Says which of the setup `name`'s pads and virtual pads a client can
+    /// watch now: each pad the input thread holds for it, by the pad's
+    /// id, and each virtual pad, by its name as `identify` takes it. None
+    /// before the input thread has the setup or once it has failed; and
+    /// no pad while the input thread is taking a graph that numbers them
+    /// anew, until it has said so.
+    fn mirror_setup(&self, name: &str) {
+        let mirrored = self.setups.entries.get(name).and_then(|entry| {
+            let views = entry.views.as_ref()?;
+            if !matches!(entry.phase, Phase::Running | Phase::Held) {
+                return None;
+            }
+            let renumbering = entry.taking.as_ref().is_some_and(|taking| taking.sent);
+            let pads = entry.slots.iter().enumerate().filter_map(|(source, slot)| {
+                let pad = slot.pad.as_ref().filter(|_| slot.present && !renumbering)?;
+                Some((keys::mirror(&keys::pad_id(pad)), Of::Source(source)))
+            });
+            let sinks = entry.sinks.iter().enumerate().map(|(sink, made)| {
+                let id = rpc::virtual_pad(name, &made.name);
+                (keys::mirror(&keys::pad_id(&id)), Of::Sink(sink))
+            });
+            Some(Mirrored {
+                id: entry.id,
+                views: Arc::clone(views),
+                keys: pads.chain(sinks).collect(),
+            })
+        });
+        self.mirrors.set(name, mirrored);
+    }
+
     async fn publish_setup(&mut self, name: &str) {
+        self.mirror_setup(name);
         let outcome = match self.setups.setup(name) {
             Some(setup) => self.publish(keys::setup(name), &setup).await,
             None => {
@@ -1494,6 +1529,7 @@ impl Reactor {
             hide: plan.hide,
             presents: Vec::new(),
             retiring: false,
+            views: None,
             errand: Arc::clone(&errand),
         };
         self.setups.entries.insert(name.clone(), entry);
@@ -1558,8 +1594,9 @@ impl Reactor {
                 };
                 return Err((unmade, Some(Box::new(setup) as Box<dyn Send>)));
             }
+            let views = setup.views();
             match send(&self.input, Command::Start(entry.id, setup)) {
-                Ok(()) => Ok((nodes, pads, listed, presents)),
+                Ok(()) => Ok((nodes, pads, listed, presents, views)),
                 Err(error) => {
                     let reason = format!("the input thread didn't take it: {error}");
                     let (command, rested) = match error {
@@ -1579,7 +1616,8 @@ impl Reactor {
             }
         });
         match sent {
-            Ok((nodes, pads, listed, presents)) => {
+            Ok((nodes, pads, listed, presents, views)) => {
+                entry.views = Some(views);
                 let mut hidden = Vec::new();
                 let taken = pads.into_iter().zip(listed);
                 for (slot, ((present, token), listed)) in entry.slots.iter_mut().zip(taken) {
@@ -2027,7 +2065,10 @@ impl Reactor {
         }
         let graph = Box::new(NewGraph::new(graph, carry(nodes, &taking.nodes), places));
         match send(&self.input, Command::NewGraph { setup, graph }) {
-            Ok(()) => taking.sent = true,
+            Ok(()) => {
+                taking.sent = true;
+                self.mirror_setup(&name);
+            }
             Err(error) => {
                 let refusal = WireError::internal(format!(
                     "the input thread didn't take the request: {error}"
@@ -3205,6 +3246,7 @@ mod tests {
             hide: plan.hide,
             presents: Vec::new(),
             retiring: false,
+            views: None,
             errand: Arc::default(),
         };
         reactor.setups.entries.insert("couch".to_string(), entry);

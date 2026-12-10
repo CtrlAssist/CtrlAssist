@@ -35,6 +35,7 @@ use crate::copied::Copied;
 use crate::device_identity;
 use crate::hiding::Hiding;
 use crate::hotplug::Seen;
+use crate::mirror::Mirrors;
 use crate::profiles::Profiles;
 use crate::setups::{Done, Owed, Owing, Setups, caught};
 use crate::store::Store;
@@ -90,6 +91,8 @@ pub(crate) struct Reactor {
     pub(crate) work: JoinSet<Done>,
     /// One cached publisher per key published now.
     publishers: BTreeMap<String, AdvancedPublisher<'static>>,
+    /// The running setups' pads and virtual pads, for a client to draw.
+    pub(crate) mirrors: Mirrors,
     /// The buzzes under way; each ends itself.
     buzzes: JoinSet<()>,
     /// What has been copied from a connected pad for a virtual pad to
@@ -182,12 +185,14 @@ impl Reactor {
         hiding: Hiding,
         copied: Copied,
     ) -> Self {
+        let mirrors = Mirrors::new(session.clone(), Arc::clone(&input));
         Self {
             session,
             book,
             store,
             profiles,
             setups: Setups::default(),
+            mirrors,
             input,
             database: Arc::new(database),
             hiding: Arc::new(hiding),

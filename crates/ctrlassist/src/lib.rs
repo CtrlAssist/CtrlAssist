@@ -6,6 +6,7 @@ mod handshake;
 pub mod lanes;
 mod lifetime;
 mod mirror;
+mod view;
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -21,8 +22,8 @@ use ctrlassist_protocol::endpoint::{Unary, daemon, pad, profile, setup, tray};
 pub use ctrlassist_protocol::error::ErrorCode;
 pub use ctrlassist_protocol::form;
 pub use ctrlassist_protocol::payload::{
-    Daemon as DaemonState, Hiding, Identity, Pad, Phase, Problem, Profile, Setup, SetupNode,
-    SetupSink, SetupSource,
+    Daemon as DaemonState, Hiding, Identity, Mirror, MirrorButton, MirrorContact, MirrorMotion,
+    Pad, Phase, Problem, Profile, Setup, SetupNode, SetupSink, SetupSource,
 };
 use ctrlassist_protocol::rpc;
 pub use ctrlassist_protocol::rpc::{
@@ -31,6 +32,7 @@ pub use ctrlassist_protocol::rpc::{
 pub use error::{BoxError, Error, Result, Service};
 use tokio::sync::broadcast;
 use tracing::warn;
+pub use view::PadMirror;
 
 use handshake::Handshake;
 use lifetime::LifetimeMirror;
@@ -490,6 +492,21 @@ impl DaemonClient {
             millis: u32::try_from(duration.as_millis()).unwrap_or(u32::MAX),
         };
         self.call::<pad::Identify>(&request).await.map(|_| ())
+    }
+
+    /// Watch what a pad holds: its sticks, triggers and buttons, and its
+    /// motion sensors and touchpad where the daemon reads them. `pad` is
+    /// the id of a pad a running setup has, or `virtual:<setup>/<name>`
+    /// for one of a setup's virtual pads, which is what a game is given.
+    /// The daemon publishes the pad's state while the [`PadMirror`] is
+    /// kept and stops when it is dropped. A pad no running setup has is
+    /// read by nobody: its mirror stays empty, or as it last was.
+    ///
+    /// # Errors
+    ///
+    /// Fails only with [`Error::Transport`].
+    pub async fn mirror_pad(&self, pad: &str) -> Result<PadMirror> {
+        PadMirror::subscribe(&self.session, pad).await
     }
 
     /// Stop remembering a pad that isn't connected. `pad` names it as for

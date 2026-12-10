@@ -39,6 +39,9 @@ enum Answer {
     Done(Option<String>),
     /// Not done, and why.
     Refused(String),
+    /// A rename whose new name is kept and whose old one couldn't be
+    /// deleted, and why.
+    Both(String),
     /// What taking a setup's changed profile up would cost.
     Cost {
         /// The setup.
@@ -144,10 +147,9 @@ async fn perform(daemon: DaemonClient, request: Request) -> Answer {
             }
             match daemon.delete_profile(&from).await {
                 Ok(()) => Answer::Done(Some(format!("{from} is now {to}"))),
-                Err(error) => refused(
-                    format!("{to} is kept, but {from} couldn't be deleted"),
-                    &error,
-                ),
+                Err(error) => Answer::Both(format!(
+                    "{to} is kept, but {from} couldn't be deleted: {error}"
+                )),
             }
         }
         // The loop leaves before it asks for this.
@@ -240,7 +242,15 @@ where
                     // A start that a stop was sent past is refused, as
                     // the stop asked.
                     Answer::Refused(_) if answered.stopped => {}
-                    Answer::Refused(why) => app.refuse(why),
+                    Answer::Refused(why) => {
+                        // The cursor went ahead to a new name that isn't
+                        // coming.
+                        if let Request::Rename { from, to, .. } = &answered.request {
+                            app.unrenamed(from, to);
+                        }
+                        app.refuse(why);
+                    }
+                    Answer::Both(why) => app.refuse(why),
                     Answer::Cost { setup, disruptive } => app.costed(&view, &setup, disruptive),
                     Answer::Done(None) => {}
                 }

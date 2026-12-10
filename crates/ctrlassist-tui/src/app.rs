@@ -353,6 +353,17 @@ impl App {
         }
     }
 
+    /// Puts the Profiles page's cursor back on `from`, whose rename to
+    /// `to` the daemon refused: the cursor had gone ahead to wait for a
+    /// name that isn't coming. One moved elsewhere since is left where
+    /// it is.
+    pub fn unrenamed(&mut self, from: &str, to: &str) {
+        if self.expecting && self.profile.as_deref() == Some(to) {
+            self.profile = Some(from.to_string());
+            self.expecting = false;
+        }
+    }
+
     /// The cursor's place among a profile's `rows`: on the row it was
     /// put on, or where it stood when that row is gone.
     #[must_use]
@@ -1298,6 +1309,44 @@ mod tests {
             typed(&mut app, &view, &[Enter]),
             [Request::Delete("graph".to_string())]
         );
+    }
+
+    /// The cursor goes ahead to a rename's new name, and back to the old
+    /// one if the daemon refuses the rename, unless it was moved since.
+    #[test]
+    fn a_refused_rename_puts_the_cursor_back_on_the_old_name() {
+        let view = view(None);
+        let rows = profile_rows(&view, view.profile("graph").unwrap());
+        let renaming = || {
+            let mut app = App {
+                profile: Some("graph".to_string()),
+                focus: Focus::Detail,
+                row: rows.iter().position(|row| *row == Row::Rename).unwrap(),
+                ..App::default()
+            };
+            let mut keys = vec![Enter];
+            keys.extend(chars("-two"));
+            keys.push(Enter);
+            assert_eq!(typed(&mut app, &view, &keys).len(), 1);
+            assert_eq!(app.profile.as_deref(), Some("graph-two"));
+            app
+        };
+        let mut app = renaming();
+        app.unrenamed("graph", "graph-two");
+        app.settle(&view);
+        assert_eq!(
+            (app.profile.as_deref(), app.expecting),
+            (Some("graph"), false)
+        );
+
+        // Moved to another profile before the refusal came, it stays.
+        let mut app = renaming();
+        typed(&mut app, &view, &[Up]);
+        let moved_to = app.profile.clone();
+        assert_ne!(moved_to.as_deref(), Some("graph-two"));
+        app.unrenamed("graph", "graph-two");
+        app.settle(&view);
+        assert_eq!(app.profile, moved_to);
     }
 
     #[test]

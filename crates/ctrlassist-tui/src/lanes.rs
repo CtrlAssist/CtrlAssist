@@ -47,15 +47,17 @@ impl Request {
 /// Where one request under way is, and what it is.
 #[derive(Debug)]
 struct UnderWay {
-    /// Its lane.
-    lane: String,
-    /// Whether it is a start.
-    starts: bool,
+    /// Its lane, if it has one.
+    lane: Option<String>,
+    /// The request.
+    request: Request,
 }
 
 /// What came of a request.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Answered<A> {
+    /// What was asked.
+    pub(crate) request: Request,
     /// What the daemon answered.
     pub(crate) came: A,
     /// Whether it is a start that a stop was sent past while it was
@@ -69,7 +71,7 @@ pub(crate) struct Answered<A> {
 pub(crate) struct Asking<A> {
     lanes: Lanes<String, Request>,
     running: JoinSet<A>,
-    /// What each task under way on a lane is.
+    /// What each task under way is.
     on: BTreeMap<Id, UnderWay>,
 }
 
@@ -82,16 +84,17 @@ impl<A: Send + 'static> Asking<A> {
         }
     }
 
-    /// Starts `request` on `lane`, by `perform`.
-    fn start<F>(&mut self, lane: String, request: Request, perform: impl FnOnce(Request) -> F)
-    where
+    /// Starts `request`, which is on `lane` if on any, by `perform`.
+    fn start<F>(
+        &mut self,
+        lane: Option<String>,
+        request: Request,
+        perform: impl FnOnce(Request) -> F,
+    ) where
         F: Future<Output = A> + Send + 'static,
     {
-        let under_way = UnderWay {
-            lane,
-            starts: matches!(request, Request::Start(_)),
-        };
-        let id = self.running.spawn(perform(request)).id();
+        let id = self.running.spawn(perform(request.clone())).id();
+        let under_way = UnderWay { lane, request };
         self.on.insert(id, under_way);
     }
 
@@ -105,7 +108,7 @@ impl<A: Send + 'static> Asking<A> {
         F: Future<Output = A> + Send + 'static,
     {
         let Some(lane) = request.lane().map(str::to_string) else {
-            self.running.spawn(perform(request));
+            self.start(None, request, perform);
             return;
         };
         // What a stop ends was for the setup being stopped, and is asked
@@ -117,7 +120,7 @@ impl<A: Send + 'static> Asking<A> {
             (Vec::new(), self.lanes.take(lane.clone(), request))
         };
         if let Some(request) = request {
-            self.start(lane, request, perform);
+            self.start(Some(lane), request, perform);
         }
     }
 
@@ -136,15 +139,22 @@ impl<A: Send + 'static> Asking<A> {
                 // One that ended early still gives its lane up.
                 Err(error) => (error.id(), None),
             };
+            let Some(was) = self.on.remove(&id) else {
+                continue;
+            };
             let mut stopped = false;
-            if let Some(was) = self.on.remove(&id) {
-                stopped = was.starts && self.lanes.is_cut(&was.lane);
-                if let (_, Some(next)) = self.lanes.done(&was.lane, |_, _| false) {
-                    self.start(was.lane, next, &perform);
+            if let Some(lane) = was.lane {
+                stopped = matches!(was.request, Request::Start(_)) && self.lanes.is_cut(&lane);
+                if let (_, Some(next)) = self.lanes.done(&lane, |_, _| false) {
+                    self.start(Some(lane), next, &perform);
                 }
             }
             if let Some(came) = came {
-                return Some(Answered { came, stopped });
+                return Some(Answered {
+                    request: was.request,
+                    came,
+                    stopped,
+                });
             }
         }
     }

@@ -88,9 +88,10 @@ pub struct PadTray {
 
     /// The icon with each state drawn into it, where they were made.
     icons: Icons,
-    /// Whether a view has been taken yet: until one has, nothing is
-    /// known of the daemon, and nothing is said of it but that it is
-    /// being read.
+    /// Whether the daemon's presence is known: until it is, nothing is
+    /// said of the daemon but that it is being read. A client that has
+    /// just started reads no daemon before it has looked, so a view
+    /// with no daemon in it doesn't say.
     heard: bool,
 
     /// The profile last started, stopped or scrolled to: what a middle
@@ -156,10 +157,18 @@ impl PadTray {
         }
     }
 
-    /// Takes a new view. A setup that came or went since the last is the
-    /// profile last used, whoever started or stopped it.
-    pub fn see(&mut self, mut view: View) {
+    /// Marks the daemon's presence as known: from here on a view with no
+    /// daemon in it is of a daemon that isn't running.
+    pub const fn hear(&mut self) {
         self.heard = true;
+    }
+
+    /// Takes a new view. A setup that came or went since the last is the
+    /// profile last used, whoever started or stopped it. A view with the
+    /// daemon in it makes the daemon's presence known; one without says
+    /// nothing of it until [`Self::hear`].
+    pub fn see(&mut self, mut view: View) {
+        self.heard |= view.alive;
         // A profile picked at here is shown as picked until the daemon
         // publishes the last pick: a view read before it did would undo
         // the picks, and the next would be built on the profile without
@@ -379,8 +388,8 @@ impl PadTray {
         self.icons = Icons::make(dir);
     }
 
-    /// The menu as it stands, as plain data. Before the first view is
-    /// taken it is the menu of a daemon still being read.
+    /// The menu as it stands, as plain data. Before the daemon's
+    /// presence is known it is the menu of a daemon still being read.
     #[must_use]
     pub fn entries(&self) -> Vec<Entry> {
         if !self.heard {
@@ -400,7 +409,7 @@ impl PadTray {
     }
 
     /// Whether the daemon is known to be away, or another release: not
-    /// before the first view is taken, when nothing is known of it yet.
+    /// before its presence is known.
     fn unavailable(&self) -> bool {
         self.heard && (!self.view.alive || self.view.mismatch.is_some())
     }
@@ -851,10 +860,11 @@ mod tests {
         gone.view.alive = false;
         assert_eq!(gone.badge(), Some(Badge::Unavailable));
         assert!(matches!(gone.status(), ksni::Status::Active));
-        // Before the first view is taken nothing is known of the daemon,
-        // and nothing is said of it but that it is being read: no mark
-        // comes and goes as the tray starts, and no word that it isn't
-        // running.
+        // Before the daemon's presence is known nothing is said of it but
+        // that it is being read: no mark comes and goes as the tray
+        // starts, and no word that it isn't running. A view with no
+        // daemon in it, as a client that hasn't found one yet gives,
+        // changes nothing.
         let (actions, _clicked) = mpsc::unbounded_channel();
         let mut fresh = PadTray::new(actions);
         assert_eq!(fresh.badge(), None);
@@ -868,6 +878,10 @@ mod tests {
             fresh.entries()
         );
         fresh.see(View::default());
+        assert_eq!(fresh.badge(), None);
+        assert_eq!(fresh.title(), "CtrlAssist");
+        assert!(menu::outline(&fresh.entries()).starts_with("- Reading from the daemon…\n"));
+        fresh.hear();
         assert_eq!(fresh.badge(), Some(Badge::Unavailable));
         assert!(matches!(fresh.status(), ksni::Status::Active));
         assert_eq!(fresh.title(), "CtrlAssist [daemon not running]");

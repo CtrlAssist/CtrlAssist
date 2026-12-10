@@ -142,6 +142,14 @@ pkgs.testers.runNixOSTest {
         """What the daemon has logged so far. journald takes a line in some time after it was logged; asked to sync, it has every line logged before it was asked."""
         return machine.succeed("journalctl --sync && journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat")
 
+    def since_stop():
+        """What the daemon has said since it last stopped a setup, which it says before it answers the stop."""
+        return daemon_journal().split("a setup stopped")[-1]
+
+    def wait_back(times=1):
+        """The pad is back from as many re-binds since the last stop: the last thing the daemon hears of a re-bind, so what it took the re-bind's events for has been said by then."""
+        retry(lambda _last: since_stop().count(BACK) >= times)
+
     HID, PLAIN, VIRTUAL = "Fixture Fake HID Pad", "Fixture Fake Pad", "CtrlAssist Virtual Pad"
     BACK = "a pad is back from a re-bind of its driver"
 
@@ -195,6 +203,8 @@ pkgs.testers.runNixOSTest {
         machine.succeed(as_alice("systemctl --user is-active ctrlassist-tray.service"))
 
     with subtest("the daemon finds the hiding service and the pads"):
+        # It looks for the service off the way to being up.
+        retry(lambda _last: "the hiding service is there" in daemon_journal())
         journal = daemon_journal()
         assert "the hiding service isn't there" not in journal, journal
         pads = known()
@@ -301,11 +311,8 @@ pkgs.testers.runNixOSTest {
         # Shown again, the pad with a driver went and came back as the
         # driver was re-bound. It never left, as far as anyone is told:
         # it comes back, and nothing says it went, nor that it connected.
-        machine.wait_until_succeeds(
-            "journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat | tac | sed '/a setup stopped/q' | grep -q 'a pad is back from a re-bind of its driver'"
-        )
-        since_stop = daemon_journal().split("a setup stopped")[-1]
-        assert "a pad disconnected" not in since_stop and "a pad connected" not in since_stop, since_stop
+        wait_back()
+        assert "a pad disconnected" not in since_stop() and "a pad connected" not in since_stop(), since_stop()
         assert known()[HID]["connected"] and known()[PLAIN]["connected"], known()
 
     with subtest("udev sends a re-bind the service asks on before the removals it causes, as the daemon hears them"):
@@ -646,11 +653,11 @@ pkgs.testers.runNixOSTest {
         # Showing its pads again re-binds their drivers, so they go and
         # come back: that is not a pad plugged in, and starts nothing.
         cli("stop", "couch")
-        machine.succeed("udevadm settle")
-        machine.wait_until_succeeds('test -z "$(ls -A /run/ctrlassist/hide)"')
-        machine.succeed("udevadm settle")
+        # Nothing was started by the pad's return once the daemon has
+        # said it is back, which udev being idle doesn't say.
+        wait_back()
         assert setup() is None, setup()
-        assert "a profile starts by itself" not in daemon_journal().split("a setup stopped")[-1]
+        assert "a profile starts by itself" not in since_stop(), since_stop()
         cli("start", "couch")
         phase_is("running")
 
@@ -667,17 +674,16 @@ pkgs.testers.runNixOSTest {
         hid = machine.succeed(f"basename $(readlink -f /sys/class/input/{node.split('/')[-1]}/device/device)").strip()
         machine.succeed(f"echo -n {hid} > /sys/bus/hid/devices/{hid}/driver/unbind")
         retry(lambda _last: not known()[HID]["connected"])
-        since_stop = daemon_journal().split("a setup stopped")[-1]
-        assert since_stop.count("a pad disconnected") == 1, since_stop
+        assert since_stop().count("a pad disconnected") == 1, since_stop()
         machine.succeed(f"echo -n {hid} > /sys/bus/hid/drivers_probe")
         phase_is("running")
         assert known()[HID]["connected"] and known()[HID]["hidden"], known()
         # The start hid the pad, a re-bind of the service's own: not
-        # published as the pad leaving.
-        machine.succeed("udevadm settle")
-        since_stop = daemon_journal().split("a setup stopped")[-1]
-        assert since_stop.count("a pad disconnected") == 1, since_stop
-        assert "a profile starts by itself" in since_stop, since_stop
+        # published as the pad leaving, once it is back from that one
+        # too, after the stop's.
+        wait_back(times=2)
+        assert since_stop().count("a pad disconnected") == 1, since_stop()
+        assert "a profile starts by itself" in since_stop(), since_stop()
 
     def socket_invocation():
         return machine.succeed("systemctl show -p InvocationID --value ctrlassist-hider.socket").strip()
@@ -750,8 +756,9 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl start ctrlassist-hider.socket")
         back_hidden(start)
         # Hidden through a re-bind of the service's own, as a hide at a
-        # start is: the pad never said to have left or come.
-        machine.succeed("udevadm settle")
+        # start is: the pad never said to have left or come, once it is
+        # back from that one, after the one that showed it.
+        retry(lambda _last: said()[BACK] >= before[BACK] + 2)
         now = said()
         assert now["a pad connected"] == before["a pad connected"] and now["a pad disconnected"] == before["a pad disconnected"], (before, now)
 
@@ -772,7 +779,7 @@ pkgs.testers.runNixOSTest {
         before = said()
         machine.succeed("systemctl start ctrlassist-hider.socket")
         back_hidden(start)
-        machine.succeed("udevadm settle")
+        retry(lambda _last: said()[BACK] > before[BACK])
         now = said()
         assert now["a pad connected"] == before["a pad connected"] and now["a pad disconnected"] == before["a pad disconnected"], (before, now)
 

@@ -111,9 +111,20 @@ pkgs.testers.runNixOSTest {
         machine.succeed("test ! -e /run/udev/rules.d || test -z \"$(ls -A /run/udev/rules.d)\"")
 
     def wait_restored():
+        """The hiding service has shown the pad it hid again. It deletes the markers before it asks the re-bind, so their going says only that it has begun: the pad is shown once the node the re-bind made is the seat user's to open."""
         machine.wait_until_succeeds('test -z "$(ls -A /run/ctrlassist/hide)"')
+
+        def shown(_last):
+            found = nodes(as_user="alice").get(HID, {})
+            return "event" in found and found["event"][1] == "open"
+
+        retry(shown)
         machine.succeed("udevadm settle")
         no_runtime_rules()
+
+    def wait_stopped(pid):
+        """A process sent SIGSTOP has stopped, which it does some time after the signal was sent."""
+        machine.wait_until_succeeds(f"grep -q '^State:[[:space:]]*T' /proc/{pid}/status")
 
     def grabbed(name):
         """Whether the seat user, who may open the pad, reads nothing from it: the daemon has it grabbed."""
@@ -372,7 +383,8 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemd-run --unit overrun -p StandardOutput=file:/tmp/overrun ctrlassist-fixture watch --receive-buffer 1")
         machine.wait_until_succeeds("grep -qx watching /tmp/overrun")
         machine.succeed("systemctl kill --signal=SIGSTOP overrun")
-        first = nodes()[HID]["event"][0]
+        wait_stopped(machine.succeed("systemctl show -p MainPID --value overrun").strip())
+        first =nodes()[HID]["event"][0]
         machine.succeed(f"udevadm trigger --settle --action=change /sys/class/input/{first.split('/')[-1]}")
         machine.succeed("udevadm trigger --settle --action=change --subsystem-match=input")
         machine.succeed("systemctl kill --signal=SIGCONT overrun")
@@ -599,12 +611,20 @@ pkgs.testers.runNixOSTest {
         cli("profile", "put", "/tmp/couch.toml")
         phase_is("running")
         assert not alice_can_open(HID) and grabbed(PLAIN)
-        machine.succeed(as_alice("systemctl --user kill --signal=KILL ctrlassist-daemon.service"))
-        # The hiding service restores at once; the unit brings the daemon
-        # back only after its restart delay, so there is time to look.
+        # The hiding service restores at once, and the unit brings the
+        # daemon back after its restart delay, which starts the profile
+        # and hides the pads again. So the user's service manager is
+        # stopped for the look: it learns of the daemon's end, and counts
+        # the delay from there, once it is continued.
+        manager = machine.succeed("systemctl show -p MainPID --value user@1000.service").strip()
+        daemon = machine.succeed(as_alice("systemctl --user show -p MainPID --value ctrlassist-daemon.service")).strip()
+        machine.succeed(f"kill -STOP {manager}")
+        wait_stopped(manager)
+        machine.succeed(f"kill -KILL {daemon}")
         wait_restored()
         assert alice_can_open(HID) and alice_can_open(PLAIN) and not grabbed(PLAIN)
         assert VIRTUAL not in nodes()
+        machine.succeed(f"kill -CONT {manager}")
 
     with subtest("the unit restarts the daemon, which starts the profile by itself"):
         daemon_is_up()

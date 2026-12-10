@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** decisions settled with the maintainer on 2026-11-21; the build is under way. Build steps 1 to 13 are done, thirteen of the fourteen; 14, the live view of a pad, is not. Steps 11 and 10, translations and contextual help, were built in that order on `feat/gui-translations` and on `feat/gui-help` on top of it, and are merged to `main` since 2026-12-10, as pull requests #87 and #88, with the choices listed under "Translations" and "Contextual help", For review, as built. Step 13 was never built as a step: the guide's chapter for the window and its screenshots came with the user guide (`docs/book/src/guide/gui-tray.md`, pull request #63), `docs/gui/` had its notes on the theme and the key navigation from the rewrite, and its note on contextual help came with step 10.
-- **Next action:** step 14, which starts with its spike. Still owed from steps 11 and 10, and not recorded here as done: a look at `just i18n-pseudo`'s pictures, and a look at the window itself, which neither step opened: a help bubble on screen, by pointer and by keys.
+- **Next action:** the maintainer's review of step 14's spike, run on 2026-12-10 without the maintainer at hand: its finding and what it leaves open are under "Spike: a pad's state out of the input thread". Nothing of the live view is built or designed, and none of what the spike leaves open is decided. Still owed from steps 11 and 10, and not recorded here as done: a look at `just i18n-pseudo`'s pictures, and a look at the window itself, which neither step opened: a help bubble on screen, by pointer and by keys.
 - **Branch:** `feat/gui-live-view`, from `main`, for step 14. Every step before it is merged: steps 11 and 10 from their own branches, and the ones before them from `feat/rewrite`.
 - **Template:** TisVlay at `5ddc2c0d` (`crates/tisvlay-gui`, `crates/tisvlay-gui-app`, `crates/tisvlay-icons`, `docs/gui/`); translations after it at `aad69876`.
 
@@ -118,7 +118,7 @@ Identify from the Pads pane buzzed the maintainer's DualSense, which a running s
 
 ## Open questions
 
-1. **The live view's spike**: what it must show before the step is designed (sampling at a display rate, only while a client asks, from a copy the input thread writes without waiting).
+1. **The live view's spike**: what it must show before the step is designed (sampling at a display rate, only while a client asks, from a copy the input thread writes without waiting). *Run on 2026-12-10: "Spike: a pad's state out of the input thread". What it leaves open is listed there.*
 2. **The license bundle,** which TisVlay pins a cargo-about release for because of Slint's license files.
 
 ## Spike: serving from one client to another
@@ -291,6 +291,80 @@ Found while building it, for review:
 Not given one: a virtual pad's and a remembered pad's DANGER ZONE, About's LICENSE, and the rows that have a sentence beside them already.
 
 **To carry to TisVlay,** noted here and not done there: its architecture note and zenoh audit say a serving leaf needs a client-mode link *into a router*, where the link alone decides; and its tray's supervised retry loop could give way to the hub's presence token as the event, which its tray's first session already sees. Beside these, the SDK's 256-deep queue fix.
+
+## Spike: a pad's state out of the input thread
+
+**Question.** Open question 1: what must be shown before the live view is designed. A pad's state sampled at a display's rate, only while a client asks, from a copy the input thread writes without waiting; and a client never able to slow that thread.
+
+**Method.** `spikes/mirror`, run on 2026-12-10 with zenoh 1.10.2, four times over. It makes no pad and opens no window. A thread stands in for the input thread, stepping the bench's graph 1,000 times a second and offering a state after each step; a zenoh session as the daemon's is, a router on a Unix socket, stands in for the daemon; and each client is the program run again as a child on a connect-only peer link, so that it can be stopped or killed. A state is 128 bytes (`PadState`'s size) and the time it was offered. The machine was doing other work throughout, its load between 4 and 38 on 32 threads, and nothing in the spike asks for real-time scheduling, which the input thread does: the times are of an ordinary thread on a busy machine, and each is given as the range over the four runs.
+
+**What offering a state costs the thread that offers it,** in nanoseconds, over 5,000 frames at 1,000 a second:
+
+| The offer | p50 | p99 | worst |
+|---|---|---|---|
+| nothing, the clock read twice | 18–39 | 128–305 | 357–996 |
+| a flag read and found off | 18–36 | 140–362 | 476–994 |
+| a put into a one-slot mailbox, read by a sampler 60 times a second | 34–40 | 156–541 | 391–870 |
+| the same put, and a wake of the thread that takes it on | 931–7,480 | 3,104–581,947 | 13,738–4,029,859 |
+
+The mailbox is the device crate's, for a pad's output (`output.rs`), widened to a pad state: a sequence count and atomic words, a put with no loop, no lock and no system call. Flat out, 20 million puts took 5.0 to 7.3 ns each against a reader that never stopped looking, and no state was read torn in any run. The graph's step beside it took 0.7 to 2.8 µs at the median here.
+
+**Whether the daemon can tell that a client asks.** A publisher's matching status, read through its listener, the same in every run:
+
+| After | The pad's key is asked for | Another pad's | Until the listener said so |
+|---|---|---|---|
+| nothing | no | no | |
+| a client subscribes the pad's key | yes | no | 2.4–11.0 ms |
+| a second subscribes every pad's (`mirror/*`) | yes | yes | 2.1–4.3 ms |
+| the first undeclares | yes | yes | |
+| the second is stopped (`SIGSTOP`), two seconds on | yes | yes | |
+| the second is killed | no | no | 0.9–4.6 ms |
+| a third subscribes, then closes its session | yes, then no | no | 1.7–7.8 ms, then 0.0–3.0 ms |
+
+**What reaches a client, and what it costs,** with one pad at 1,000 frames a second and one client for five seconds. CPU is what every thread of a process spent in those five seconds; the daemon's stand-in spent 14 to 27 ms with nobody asking.
+
+| How the states are paced | Reach the client, a second | As old as, p50 | Daemon's CPU | Client's CPU |
+|---|---|---|---|---|
+| the latest each time the last publish has returned | 698–1,000 | 36–111 µs | 162–307 ms | 145–286 ms |
+| the latest 60 times a second, by a clock of the daemon's | 60 | 548–772 µs | 30–64 ms | 17–30 ms |
+| the latest when the client asks, 60 times a second by its own clock | 60 | 667–846 µs | 47–99 ms | 46–95 ms |
+
+A publish returned in 4 to 38 µs at the median. A reply took 327 to 553 µs to come back at the median, and 1.3 to 12.2 ms at the 99th percentile. A state went as its 136 bytes or as JSON of 405 to 427 bytes, which every other payload of the protocol is: the two cost the same within what the runs vary by.
+
+**What a client that stops reading does.** Two clients on one pad's key for nine seconds, one of them stopped from the third second to the sixth:
+
+| Paced | Congestion control | The longest publish | The other client's longest wait | The stopped client is then handed |
+|---|---|---|---|---|
+| each time the last publish has returned | drop (zenoh's default) | 1.1–3.9 ms | 1.2–18 ms | 314–318 states up to 3.0 s old, then the live ones |
+| each time the last publish has returned | block | 2.65–2.69 s | 2.65–2.69 s | 315 states up to 3.0 s old |
+| 60 times a second | drop | 0.09–2.8 ms | 17–21 ms | 174 states up to 3.0 s old |
+| 60 times a second | block | 0.16–0.75 ms | 17–21 ms | 174 states up to 3.0 s old |
+
+The daemon's stand-in grew by at most 120 kB while the client was stopped.
+
+**Finding.**
+
+- **A copy the input thread never waits on is a put into a mailbox, and costs some 20 ns a frame.** That is the most the put took over reading the clock at the median, with no worse a tail, against a step of the graph that takes 0.24 to 0.5 µs by the architecture's own measure. Nothing a reader does reaches the thread that puts: a put has no loop and takes no lock, and a reader that finds one under way looks again.
+- **A wake for each state is what costs.** Waking the thread that takes a state on is a system call, 1 to 7 µs at the median and milliseconds at worst on a busy machine without real-time scheduling. So a state should not go out as a report on the input thread's queue, which wakes its reader at each send: whatever takes states on should come for them by its own clock or its client's.
+- **The flag is one atomic read, and its cost can't be told from none.**
+- **The daemon can tell that a client asks, by the key, with no request and no timer.** A publisher's matching status turns on within milliseconds of a subscriber on a connect-only peer link, by the pad or for every pad, and off as the last one undeclares, closes its session or dies. A client that is stopped still asks: nothing says it has stopped reading.
+- **Publishing the latest state each time the last publish has returned is not pacing.** A publish returns once the sample is queued, in microseconds, not once the client has taken it, so every frame went out: up to 1,000 states a second to a client that draws 60, at several times the CPU on both sides. The architecture's paragraph on the mirror says the cost then follows what the subscriber takes; it follows the pad's rate. That paragraph and its row of the key table also read as built, and nothing of them is: `ctrlassist-protocol` has no such key and the device crate offers no state.
+- **At a display's rate the cost is small either way.** The daemon publishing 60 times a second cost it 10 to 50 ms of CPU in five seconds over nobody asking, and the client about 25 ms; the client asking 60 times a second cost the daemon somewhat more and the client about three times as much, and a state reached the client 0.5 to 0.8 ms old at the median either way.
+- **A client can't slow the input thread, but it can stop the mirror for every other client if the publisher blocks.** Under zenoh's block the publish waited 2.7 s on the stopped client, and so did the other client. Under drop, the default, which the daemon's state publishers leave as it is, the publish never waited more than a few milliseconds and the other client saw nothing.
+- **A client that stops and reads again is handed old states first:** some hundreds, up to as old as its stop, whatever the pacing or the congestion control. A view must draw the newest of what it is handed and not each in turn.
+
+**What it leaves open.** None of these is decided, and the spike doesn't choose among them:
+
+- Who sets the pace: the daemon, 60 times a second by a clock of its own, which is a new time constant; or the client, asking as it draws, which needs none in the daemon but then needs another way to say that it has stopped asking, since a queryable has no matching status. A token of the client's, which the daemon sees, would be one; that wasn't tried here.
+- Whether the input thread puts every frame's state while the flag is on, as tried, or only what changed.
+- JSON, as every other payload is, or the state's bytes. The spike found no difference in cost at these rates.
+- Which pads can be viewed. The input thread reads only the pads of running setups. A pad no setup has is read by nobody: viewing one means the daemon opening it for the view, or the window reading it itself, which it can only for a pad that isn't hidden.
+- Whether a virtual pad is viewed too: what a game is given, beside what each pad does. The graph holds each virtual pad's state already.
+- What the view draws, and where in the window: sticks, triggers and buttons; motion and the touchpad; who has control.
+- How the window takes the states: its panes are set from one read of the SDK's whole mirror for each burst of events, which is not a path for 60 states a second.
+- Not shown by the spike: the real input thread with the mailbox in it, under `just bench`; real-time scheduling; more than one pad or two clients; a stop longer than three seconds; anything drawn.
+
+**Proposed,** for the maintainer to take or change: a mailbox for each pad of a running setup, put by the input thread while a flag is on; the flag from the matching status of that pad's publisher; a publisher that drops, never blocks; and no state through the input thread's report queue. The pace and the rest of the list above are the maintainer's.
 
 ## Steps
 

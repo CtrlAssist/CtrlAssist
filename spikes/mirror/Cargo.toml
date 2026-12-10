@@ -1,0 +1,25 @@
+# A spike: how a pad's state can leave the input thread for a client to
+# draw, without the thread ever waiting, only while a client asks, and at
+# a rate a display can use. Thrown away once the answer is built on. Its
+# own workspace, so it shares nothing with the project but the two crates
+# it measures against.
+[package]
+name = "spike-mirror"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+ctrlassist-core = { path = "../../crates/ctrlassist-core" }
+ctrlassist-protocol = { path = "../../crates/ctrlassist-protocol" }
+rustix = { version = "1.1", features = ["process", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+zenoh = { version = "1.10", default-features = false, features = ["transport_unixsock-stream"] }
+
+[lints.clippy]
+unwrap_used = "warn"

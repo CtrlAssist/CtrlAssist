@@ -1118,8 +1118,8 @@ fn a_dropdown_in_a_virtual_pad_s_row_lives_through_a_daemon_change() {
     crate::support::press(&app, Key::Escape);
 }
 
-/// A dropdown made anew while its list is open, its profile's detail
-/// rebuilt, still takes the pick: it is routed by the control's key, the
+/// A dropdown made anew while its list is open, its card's rows made
+/// again, still takes the pick: it is routed by the control's key, the
 /// same for the one made in its place, not by the button that opened it.
 #[test]
 fn a_pick_lands_on_a_dropdown_made_anew_while_its_list_was_open() {
@@ -1129,19 +1129,23 @@ fn a_pick_lands_on_a_dropdown_made_anew_while_its_list_was_open() {
     let asked = record_set_field(&app);
     app.global::<Profiles>().invoke_select("couch".into());
     settle();
-    focus_by_keys(&app, "profiles-field-identity");
+    focus_by_keys(&app, "profiles-field-hide");
+    let opener = find_by_accessible_id(&app, "profiles-field-hide").unwrap();
     crate::support::press(&app, Key::Return);
     let select = app.global::<Select>();
     assert!(select.get_open());
-    // The profile goes and comes back: its row and its detail, and the
-    // dropdown in it, are made anew.
-    let mut without = known();
-    without.profiles.retain(|profile| profile.name != "couch");
-    profiles::show(&app, without);
+    // The profile is given another preset from elsewhere: the card has
+    // other rows, and those it keeps are made anew with it.
+    let mut now = known();
+    let couch = now
+        .profiles
+        .iter_mut()
+        .find(|profile| profile.name == "couch")
+        .unwrap();
+    couch.toml = COUCH.replace("priority", "toggle");
+    profiles::show(&app, now);
     settle();
-    profiles::show(&app, known());
-    app.global::<Profiles>().invoke_select("couch".into());
-    settle();
+    assert!(!opener.is_valid(), "the dropdown is another one now");
     assert!(select.get_open());
     let values: Vec<String> = select
         .get_values()
@@ -1150,11 +1154,11 @@ fn a_pick_lands_on_a_dropdown_made_anew_while_its_list_was_open() {
         .collect();
     let at = values
         .iter()
-        .position(|value| value == "dualsense")
-        .expect("an identity to pick");
+        .position(|value| value == "none")
+        .expect("another way to hide to pick");
     select.invoke_pick(i32::try_from(at).unwrap());
     settle();
-    assert_eq!(*asked.borrow(), ["couch identity dualsense"]);
+    assert_eq!(*asked.borrow(), ["couch hide none"]);
 }
 
 /// A pad list puts connected pads first, so it may change order while
@@ -1903,4 +1907,56 @@ fn hovering_a_long_dropdown_list_moves_its_cursor_and_not_the_list() {
         "the keys scrolled the list to their cursor"
     );
     crate::support::press(&app, Key::Escape);
+}
+
+/// A dropdown's list is drawn over the window, outside its button, and
+/// the button closes it. A button that goes away under its open list,
+/// its profile deleted from elsewhere, takes the list with it: nothing
+/// is left to pick for.
+#[test]
+fn a_dropdown_whose_profile_is_removed_closes_its_open_list() {
+    use ctrlassist_gui::Select;
+    use slint::platform::Key;
+    let app = app();
+    let asked = record_set_field(&app);
+    app.global::<Profiles>().invoke_select("couch".into());
+    settle();
+    focus_by_keys(&app, "profiles-field-identity");
+    crate::support::press(&app, Key::Return);
+    let select = app.global::<Select>();
+    assert!(select.get_open());
+
+    let mut without = known();
+    without.profiles.retain(|profile| profile.name != "couch");
+    profiles::show(&app, without);
+    for _ in 0..4 {
+        settle();
+    }
+    assert!(!select.get_open(), "the list went with its dropdown");
+    assert!(asked.borrow().is_empty());
+}
+
+/// The same when the daemon goes, and every profile with it.
+#[test]
+fn a_dropdown_closes_its_open_list_as_the_daemon_goes() {
+    use ctrlassist_gui::Select;
+    use slint::platform::Key;
+    let app = app();
+    let asked = record_set_field(&app);
+    app.global::<Profiles>().invoke_select("couch".into());
+    settle();
+    focus_by_keys(&app, "profiles-field-identity");
+    crate::support::press(&app, Key::Return);
+    let select = app.global::<Select>();
+    assert!(select.get_open());
+
+    app.set_daemon_available(false);
+    setups::show(&app, setups::rows(&[], &[]));
+    profiles::show(&app, Known::default());
+    for _ in 0..4 {
+        settle();
+    }
+    assert_eq!(app.global::<Profiles>().get_rows().row_count(), 0);
+    assert!(!select.get_open(), "the list went with its dropdown");
+    assert!(asked.borrow().is_empty());
 }

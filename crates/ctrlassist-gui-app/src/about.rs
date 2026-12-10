@@ -243,7 +243,9 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         health: ServiceHealth::Ok,
         chip: format!("v{GUI_VERSION}"),
         tip: gettext("This window's release"),
-        config_path: crate::couch::default_config_path().display().to_string(),
+        config_path: crate::couch::default_config_path()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default(),
     };
     // The command never talks to the window; both ship in one package,
     // so another release means the one on PATH is another install's.
@@ -283,8 +285,7 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
             gettext("Hiding"),
             // Not on the session: the daemon reaches it at its socket,
             // and it keeps no files of the user's.
-            ctrlassist_daemon::Paths::default_for_user()
-                .hider
+            ctrlassist_daemon::default_hider_socket()
                 .display()
                 .to_string(),
             gettext("Hides a setup's pads from games."),

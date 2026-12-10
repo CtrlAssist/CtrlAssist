@@ -14,8 +14,9 @@ use std::time::Duration;
 
 use ctrlassist_protocol::bootstrap;
 /// The socket a client connects to when it isn't given one: the daemon's,
-/// in the user's runtime directory.
-pub use ctrlassist_protocol::bootstrap::default_socket_path;
+/// in the user's runtime directory, and the error for a user who has
+/// none.
+pub use ctrlassist_protocol::bootstrap::{NoRuntimeDirectory, default_socket_path};
 use ctrlassist_protocol::caller::Caller;
 use ctrlassist_protocol::endpoint::{Unary, daemon, pad, profile, setup, tray};
 pub use ctrlassist_protocol::error::ErrorCode;

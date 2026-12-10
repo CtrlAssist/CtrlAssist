@@ -147,16 +147,6 @@ async fn a_daemon_that_cannot_make_its_socket_s_directory_says_so() {
     );
 }
 
-#[test]
-fn a_daemon_given_no_paths_uses_the_user_s_runtime_and_state_directories() {
-    let paths = Paths::default_for_user();
-    assert!(paths.socket.ends_with("ctrlassist/zenoh.sock"));
-    assert!(paths.state.ends_with("ctrlassist"));
-    assert_ne!(paths.socket.parent(), Some(paths.state.as_path()));
-    assert!(paths.config.ends_with("ctrlassist"));
-    assert_ne!(paths.config, paths.state);
-}
-
 /// The user's own controller database is laid over the built-in one, and
 /// one that can't be read doesn't keep the daemon from starting.
 #[tokio::test(flavor = "multi_thread")]

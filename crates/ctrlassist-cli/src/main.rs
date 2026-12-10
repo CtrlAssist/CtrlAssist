@@ -65,9 +65,17 @@ fn run() -> Result<()> {
         }
         command => command,
     };
-    let socket = cli
-        .socket
-        .unwrap_or_else(ctrlassist_protocol::bootstrap::default_socket_path);
+    let socket = ctrlassist_daemon::given_or(
+        cli.socket,
+        ctrlassist_protocol::bootstrap::default_socket_path,
+        "--socket",
+    );
+    let socket = match (socket, &command) {
+        (Ok(socket), _) => socket,
+        // The one verb whose answer is an object whatever it found.
+        (Err(error), Command::Status { json: true }) => return status::no_socket(&error),
+        (Err(error), _) => return Err(error),
+    };
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?

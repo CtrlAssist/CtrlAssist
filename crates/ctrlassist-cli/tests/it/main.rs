@@ -807,3 +807,196 @@ async fn reload_says_what_the_daemon_found_changed_in_its_files() {
     assert_eq!(text(&gone.stdout), "den: gone\n");
     daemon.stop().await;
 }
+
+/// Runs the built `ctrlassist` binary with no socket named, in an
+/// environment changed by `environment`, failing the test rather than
+/// hanging it if the command doesn't end. A tray that started would find
+/// no session bus: nothing here reaches the desktop the tests run on.
+fn ctrlassist_in(environment: impl FnOnce(&mut Command), arguments: &[&str]) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ctrlassist"));
+    command
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/bus")
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    environment(&mut command);
+    let mut child = command.spawn().unwrap();
+    let deadline = Instant::now() + std::time::Duration::from_secs(30);
+    while child.try_wait().unwrap().is_none() {
+        let late = Instant::now() > deadline;
+        if late {
+            let _ = child.kill();
+        }
+        assert!(!late, "`ctrlassist {}` never ended", arguments.join(" "));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    child.wait_with_output().unwrap()
+}
+
+/// The values of `XDG_RUNTIME_DIR` that name no runtime directory: not
+/// set, empty, and a path that isn't absolute.
+const NO_RUNTIME_DIRECTORY: [Option<&str>; 3] = [None, Some(""), Some("run/user/1000")];
+
+fn runtime_directory(value: Option<&str>) -> impl FnOnce(&mut Command) {
+    move |command| {
+        match value {
+            Some(value) => command.env("XDG_RUNTIME_DIR", value),
+            None => command.env_remove("XDG_RUNTIME_DIR"),
+        };
+    }
+}
+
+/// With no runtime directory there is no socket of the user's own, and
+/// no shared directory stands in for one: the daemon and the tray refuse
+/// to start and a verb refuses to ask, each saying the directory is
+/// missing and naming the flag to pass.
+#[test]
+fn without_a_runtime_directory_nothing_runs_unless_told_its_socket() {
+    let (dir, _) = socket();
+    let at = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
+    let (state, config, hider, tray) =
+        (at("state"), at("config"), at("hider.sock"), at("tray.toml"));
+    let commands: [&[&str]; 5] = [
+        &[
+            "service",
+            "daemon",
+            "--test-pads",
+            "--state-dir",
+            &state,
+            "--config-dir",
+            &config,
+            "--hider-socket",
+            &hider,
+        ],
+        &["service", "tray", "--config", &tray],
+        &["pads"],
+        &["status"],
+        &["profile", "list"],
+    ];
+    for value in NO_RUNTIME_DIRECTORY {
+        for arguments in commands {
+            let output = ctrlassist_in(runtime_directory(value), arguments);
+            let said = text(&output.stderr);
+            assert_eq!(
+                output.status.code(),
+                Some(1),
+                "{arguments:?} with {value:?}: {said}"
+            );
+            assert_eq!(
+                said,
+                "Error: XDG_RUNTIME_DIR isn't set to an absolute path, so there is no default socket: pass --socket\n",
+                "{arguments:?} with {value:?}"
+            );
+            assert!(output.stdout.is_empty(), "{arguments:?} with {value:?}");
+        }
+    }
+    // Nothing was made for the daemon or the tray on the way.
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+/// `status --json` answers with its object whatever it found, the lack
+/// of a socket to ask on included.
+#[test]
+fn status_as_json_says_there_is_no_socket_without_a_runtime_directory() {
+    for value in NO_RUNTIME_DIRECTORY {
+        let output = ctrlassist_in(runtime_directory(value), &["status", "--json"]);
+        assert_eq!(output.status.code(), Some(1), "{value:?}");
+        assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+        let found: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            found,
+            serde_json::json!({
+                "alive": false,
+                "socket": null,
+                "release": null,
+                "compatible": null,
+                "error": "XDG_RUNTIME_DIR isn't set to an absolute path, so there is no default socket: pass --socket",
+            }),
+            "{value:?}"
+        );
+    }
+}
+
+/// Completion can't be told a socket, so without a runtime directory it
+/// offers no names from a daemon, and neither fails nor holds the prompt.
+#[test]
+fn the_shell_is_offered_no_names_without_a_runtime_directory() {
+    for value in NO_RUNTIME_DIRECTORY {
+        for words in [&["start", ""][..], &["identify", ""], &["stop", ""]] {
+            let mut arguments = vec!["--", "ctrlassist"];
+            arguments.extend(words);
+            let output = ctrlassist_in(
+                |command| {
+                    command.env("COMPLETE", "fish");
+                    runtime_directory(value)(command);
+                },
+                &arguments,
+            );
+            assert!(output.status.success(), "{}", text(&output.stderr));
+            assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+            // The flags a word may be are offered all the same.
+            let offered = text(&output.stdout);
+            let names: Vec<&str> = offered
+                .lines()
+                .filter(|line| !line.starts_with("--"))
+                .collect();
+            assert!(names.is_empty(), "{words:?} with {value:?}: {names:?}");
+        }
+    }
+}
+
+/// A daemon and a tray told their socket still need the user's own
+/// directories for what they keep, unless told those too: with no home
+/// to find them under, each refuses, naming the flag.
+#[test]
+fn without_a_home_the_daemon_and_the_tray_must_be_told_where_to_keep_their_files() {
+    let (dir, socket) = socket();
+    let socket = socket.to_str().unwrap();
+    let at = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
+    let (state, hider) = (at("state"), at("hider.sock"));
+    let homeless = |command: &mut Command| {
+        command
+            .env_remove("HOME")
+            .env_remove("XDG_STATE_HOME")
+            .env_remove("XDG_CONFIG_HOME");
+    };
+    let cases: [(&[&str], &str); 3] = [
+        (
+            &[
+                "--socket",
+                socket,
+                "service",
+                "daemon",
+                "--test-pads",
+                "--hider-socket",
+                &hider,
+            ],
+            "Error: neither XDG_STATE_HOME nor HOME is set to an absolute path, so there is no default state directory: pass --state-dir\n",
+        ),
+        (
+            &[
+                "--socket",
+                socket,
+                "service",
+                "daemon",
+                "--test-pads",
+                "--hider-socket",
+                &hider,
+                "--state-dir",
+                &state,
+            ],
+            "Error: neither XDG_CONFIG_HOME nor HOME is set to an absolute path, so there is no default configuration directory: pass --config-dir\n",
+        ),
+        (
+            &["--socket", socket, "service", "tray"],
+            "Error: neither XDG_CONFIG_HOME nor HOME is set to an absolute path, so there is no default configuration directory: pass --config\n",
+        ),
+    ];
+    for (arguments, refusal) in cases {
+        let output = ctrlassist_in(homeless, arguments);
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}");
+        assert_eq!(text(&output.stderr), refusal, "{arguments:?}");
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}

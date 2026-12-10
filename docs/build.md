@@ -86,7 +86,7 @@ Every gate recipe denies warnings by exporting `CARGO_BUILD_WARNINGS=deny` (carg
 
 ### Parsers of outside input
 
-Code that handles bytes or text from outside the process (a controller database, a HID report, a profile file, a line of sysfs) carries a module-level profile: `#![warn]` of `indexing_slicing`, `arithmetic_side_effects`, `string_slice` and `cast_possible_truncation`. Each site is then a checked access, a typed refusal, or a reasoned `#[expect]` stating the bound. An entry point that parses raw input also gets a "never panics on arbitrary input" property test.
+Code that handles bytes or text from outside the process (a controller database, a HID report, a profile file, a line of sysfs) carries a module-level profile: `#![warn]` of `indexing_slicing`, `arithmetic_side_effects`, `string_slice` and `cast_possible_truncation`. Each site is then a checked access, a typed refusal, or a reasoned `#[expect]` stating the bound. An entry point that parses raw input also gets a "never panics on arbitrary input" property test. The module's own tests are outside the profile: `.config/clippy.toml` lets them index, and their module carries a reasoned `#[allow]` for whichever of the other three they trip.
 
 This matters more here than in most programs: a panic on the input thread takes every virtual pad with it.
 

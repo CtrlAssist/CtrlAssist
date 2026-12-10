@@ -23,6 +23,13 @@
 //! (`HIDAPI_DriverPS4_LoadOfficialCalibrationData` in
 //! `SDL_hidapi_ps4.c`).
 
+#![warn(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::string_slice,
+    clippy::cast_possible_truncation
+)]
+
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
@@ -103,6 +110,10 @@ impl Make {
     /// touchpad read since its last report and before what the report
     /// leaves it at, a finger put down and lifted between two reports
     /// among it. A DualSense's report has one reading of its touchpad.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "counts the places of `earlier` that were filled, of which there are three"
+    )]
     fn earlier(self, report: &[u8]) -> ([[[u8; 4]; Touchpad::CONTACTS]; 3], usize) {
         let mut earlier = [LIFTED; 3];
         let mut count = 0;
@@ -195,6 +206,10 @@ impl Sample {
     /// (0x31, 78 bytes), its number at 0. Any other report, the short one
     /// a pad on Bluetooth sends before its driver switches it to the full
     /// one among them, is none.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "every place is a constant of the report's layout and at most 7 more, nowhere near the end of a usize; each is then read with `get`"
+    )]
     fn parse(report: &[u8]) -> Option<Self> {
         // The body, with each place where it is in the USB report.
         let body = match (report.first(), report.len()) {
@@ -227,6 +242,10 @@ impl Sample {
     /// short one a pad on Bluetooth sends before its driver switches it
     /// to the full one among them, is none. The contacts are those of
     /// the newest touch report in it, and `kept` when it has none.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "every place is a constant of the report's layout and one more, nowhere near the end of a usize; each is then read with `get`"
+    )]
     fn parse_dualshock4(report: &[u8], kept: [[u8; 4]; Touchpad::CONTACTS]) -> Option<Self> {
         let (body, touches) = dualshock4_body(report)?;
         let byte = |at: usize| body.get(at).copied();
@@ -267,6 +286,10 @@ fn dualshock4_body(report: &[u8]) -> Option<(&[u8], usize)> {
 }
 
 /// The two contacts of one of a DualShock 4's touch reports.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "`index` is under the four touch reports `dualshock4_body` allows, so every place is under 100; each is then read with `get`"
+)]
 fn dualshock4_touch(body: &[u8], index: usize) -> Option<[[u8; 4]; Touchpad::CONTACTS]> {
     // Past the touch report's own time.
     let at = DS4_TOUCH + DS4_TOUCH_SIZE * index + 1;
@@ -373,6 +396,14 @@ impl Calibration {
     /// off nominal, which takes in an axis whose two points are its bias,
     /// which SDL leaves with a scale of nothing, and a zero range, whose
     /// scale is infinite.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "the places are constants under 34, and the sums are in i32 of a few values each read as an i16, as SDL's are in int"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`from_fn` gives an axis under 3, which is how many each array holds"
+    )]
     fn of_dualshock4(report: &[u8], bluetooth: bool) -> Self {
         if report.len() < CALIBRATION_LEAST {
             return Self::DS4_NOMINAL;
@@ -434,6 +465,14 @@ impl Calibration {
     /// is nothing. So is one whose scale is no number at all, a zero
     /// speed over a zero range, which SDL's check lets through, and would
     /// hand a game as no number.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "the places are constants under 34, and the sums are in i32 of a few values each read as an i16, as SDL's are in int"
+    )]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`from_fn` gives an axis under 3, which is how many each array holds"
+    )]
     pub(crate) fn of(report: &[u8]) -> Self {
         if report.len() < CALIBRATION_LEAST {
             return Self::NOMINAL;
@@ -488,6 +527,10 @@ impl Calibration {
 
     /// The turning in degrees a second and the acceleration in g that
     /// `sample`'s counts stand for.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`from_fn` gives an axis under 3, which is how many each array holds"
+    )]
     fn apply(&self, sample: &Sample) -> ([f32; 3], [f32; 3]) {
         let each = |axes: &[Axis; 3], counts: &[i16; 3]| {
             std::array::from_fn(|axis| axes[axis].value(counts[axis]))
@@ -617,6 +660,10 @@ impl Reader {
         let interval_us = match self.last {
             None => 0,
             Some(last) => {
+                #[expect(
+                    clippy::arithmetic_side_effects,
+                    reason = "`elapsed` is under 2³² ticks and the carry under 3, in a u64"
+                )]
                 let ticks = self.make.elapsed(last, sample.time) + self.carry;
                 self.carry = ticks % 3;
                 // Under 2³² ticks and a carry, so under 2³² microseconds.
@@ -656,6 +703,12 @@ impl AsFd for Reader {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::string_slice,
+    clippy::cast_possible_truncation,
+    reason = "test code: its numbers are its own, and a wrong one fails the test"
+)]
 mod tests {
     use super::*;
     use crate::dualsense::{calibration, count, first_report, gyro_counts};

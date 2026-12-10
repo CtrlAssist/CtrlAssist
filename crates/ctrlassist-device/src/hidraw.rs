@@ -4,6 +4,12 @@
     unsafe_code,
     reason = "the hidraw requests have no safe wrapper in the crates used here"
 )]
+#![warn(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::string_slice,
+    clippy::cast_possible_truncation
+)]
 
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd};
@@ -67,6 +73,10 @@ pub(crate) fn descriptor(hidraw: BorrowedFd<'_>) -> io::Result<Vec<u8>> {
     let result = unsafe { libc::ioctl(hidraw.as_raw_fd(), number as _, &raw mut size) };
     checked(result)?;
     let size = usize::try_from(size).unwrap_or(0).min(DESCRIPTOR_MAX);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the line above holds the size to DESCRIPTOR_MAX, which is 4096"
+    )]
     let mut descriptor = Descriptor {
         size: size as u32,
         value: [0; DESCRIPTOR_MAX],
@@ -83,7 +93,9 @@ pub(crate) fn descriptor(hidraw: BorrowedFd<'_>) -> io::Result<Vec<u8>> {
 /// The device's feature report `id`, which is `size` bytes with its id.
 pub(crate) fn feature(hidraw: BorrowedFd<'_>, id: u8, size: usize) -> io::Result<Vec<u8>> {
     let mut report = vec![0u8; size.max(1)];
-    report[0] = id;
+    if let Some(first) = report.first_mut() {
+        *first = id;
+    }
     let number = request(READ | WRITE, 0x07, report.len());
     // SAFETY: HIDIOCGFEATURE reads the report's id from the first byte
     // and writes at most the length encoded in the request, which is the

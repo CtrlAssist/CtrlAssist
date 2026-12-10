@@ -223,11 +223,13 @@ vm name:
 # --- Dev -----------------------------------------------------------------
 #
 # Run the stack from the build tree. The socket is the installed daemon's
-# own unless CTRLASSIST_SOCKET names another, so a dev daemon and an
-# installed one don't run side by side by accident.
+# own, in the user's runtime directory, unless CTRLASSIST_SOCKET names
+# another, so a dev daemon and an installed one don't run side by side by
+# accident. With neither a runtime directory nor CTRLASSIST_SOCKET, each
+# of these refuses to start.
 
-runtime_dir := env("XDG_RUNTIME_DIR", "/tmp")
-socket := env("CTRLASSIST_SOCKET", runtime_dir / "ctrlassist/zenoh.sock")
+_socket := env("CTRLASSIST_SOCKET", "")
+_socket_flag := if _socket == "" { "" } else { "--socket " + quote(_socket) }
 
 # What the dev daemon remembers and keeps is apart from an installed daemon's.
 state_dir := env("CTRLASSIST_STATE_DIR", justfile_directory() / "target/dev-state")
@@ -248,13 +250,13 @@ gui_live := env("GUI_LIVE", "true")
 daemon-start:
     RUST_LOG="{{ _daemon_log }}" \
         cargo run --profile {{ _dev_profile }} --bin ctrlassist -- service daemon \
-        --socket "{{ socket }}" --state-dir "{{ state_dir }}" --config-dir "{{ config_dir }}" \
+        {{ _socket_flag }} --state-dir "{{ state_dir }}" --config-dir "{{ config_dir }}" \
         --hider-socket "{{ hider_dev_socket }}"
 
 # Start the tray against the dev daemon
 [group('dev')]
 tray-start:
-    cargo run --profile {{ _dev_profile }} --bin ctrlassist -- service tray --socket "{{ socket }}"
+    cargo run --profile {{ _dev_profile }} --bin ctrlassist -- service tray {{ _socket_flag }}
 
 # GUI_MCP and GUI_LIVE (both on unless set to "false") build with
 # Slint's MCP server, on http://127.0.0.1:9315/mcp, and with live
@@ -286,7 +288,7 @@ gui-start:
     # expansion as environment assignments.
     env "${env_prefix[@]}" \
         cargo run -p ctrlassist-gui-app "${feature_arg[@]}" --profile {{ _dev_profile }} --bin ctrlassist-gui -- \
-            --socket "{{ socket }}"
+            {{ _socket_flag }}
 
 # The hiding service from `just hider-dev` runs as its own user and is
 # left alone: Ctrl-C in its own terminal stops it.
@@ -306,7 +308,7 @@ stop-all:
 # Run the CLI against the dev daemon, such as `just cli status`
 [group('dev')]
 cli *args:
-    cargo run --quiet --profile {{ _dev_profile }} --bin ctrlassist -- --socket "{{ socket }}" {{ args }}
+    cargo run --quiet --profile {{ _dev_profile }} --bin ctrlassist -- {{ _socket_flag }} {{ args }}
 
 # It also gates: `--fail` stops on any crate whose license `about.toml`
 # doesn't accept, so a dependency that brings a new license is noticed

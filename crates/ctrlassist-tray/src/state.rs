@@ -663,8 +663,9 @@ pub fn untaken(name: &str, error: &dyn std::fmt::Display, running: bool) -> Toas
 }
 
 /// What to say of the daemon going away or coming back. `was` is whether
-/// it was there at the last look, or nothing at the first: a tray that
-/// starts without a daemon has no news of one.
+/// it was there at the last look, or nothing until a look has found it
+/// there: a tray that starts without a daemon has no news of its first
+/// coming, however long after.
 #[must_use]
 pub fn daemon_news(was: Option<bool>, alive: bool, had_setups: bool) -> Option<Toast> {
     match (was?, alive) {

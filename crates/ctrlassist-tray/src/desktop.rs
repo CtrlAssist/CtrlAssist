@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
-use ctrlassist::DaemonClient;
+use ctrlassist::{DaemonClient, StateWatcherConfig};
 use ksni::TrayMethods;
 use notify_rust::Notification;
 use tokio::sync::{Notify, mpsc};
@@ -118,7 +118,15 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     }
     // The profile last used before this start, if it was kept.
     tray.target = notify::load_target(&options.config);
-    let handle = match tray.assume_sni_available(true).spawn().await {
+    // Under the connection's own name, which the watcher is told, and no
+    // well-known one: a sandbox may not own a name outside its app's,
+    // and a panel needs none.
+    let handle = match tray
+        .disable_dbus_name(true)
+        .assume_sni_available(true)
+        .spawn()
+        .await
+    {
         Ok(handle) => Handle::Desktop(handle),
         Err(error) => {
             warn!(%error, "the tray icon can't be shown; nothing to do but wait");
@@ -130,7 +138,12 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     };
     info!(socket = %options.socket.display(), "the tray is up");
     let quit = Arc::new(Notify::new());
-    tokio::spawn(follow(daemon.clone(), handle.clone(), notifier.clone()));
+    tokio::spawn(follow(
+        daemon.clone(),
+        handle.clone(),
+        notifier.clone(),
+        StateWatcherConfig::default(),
+    ));
     tokio::spawn(act(
         daemon,
         clicked,

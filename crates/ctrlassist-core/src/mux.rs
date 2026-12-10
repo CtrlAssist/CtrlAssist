@@ -227,7 +227,7 @@ impl TouchpadOwner {
     };
 
     /// The contacts to put out of each input's touchpad `which`, under
-    /// `rule`, with `selected` the input selected.
+    /// `rule`, with `selected` the input a switched touchpad is taken from.
     fn step(&mut self, rule: Rule, selected: usize, inputs: &[PadState], which: usize) -> Touchpad {
         let touching = |state: &PadState| state.touchpads()[which].touched();
         let from = match rule {
@@ -359,10 +359,14 @@ impl Mux {
     }
 
     /// Selects an input by index, as a client asks or as the named switch
-    /// this mux follows has it. Does nothing if it is out of range, so a
-    /// repeated or stale request is harmless.
+    /// this mux follows has it. Does nothing if it is out of range, or if
+    /// the input was gone at the last step: the next step would move the
+    /// selection on from it, to an input nobody asked for. So a repeated
+    /// or stale request is harmless. A named switch's selection is taken
+    /// as it is, gone or not, so that the nodes that follow it never come
+    /// apart.
     pub(crate) fn select(&mut self, input: usize) {
-        if input < self.inputs {
+        if input < self.inputs && (self.follows || self.present & (1 << input) != 0) {
             self.selected = input;
         }
     }
@@ -458,9 +462,9 @@ impl Mux {
         *out.buttons_mut() = loose & self.loose_buttons;
 
         // Each touchpad, whole from one input too, and each by itself.
+        let selected = self.carrier();
         for (which, owner) in self.touchpads.iter_mut().enumerate() {
-            out.touchpads_mut()[which] =
-                owner.step(self.config.touchpad, self.selected, inputs, which);
+            out.touchpads_mut()[which] = owner.step(self.config.touchpad, selected, inputs, which);
         }
 
         for (index, (group, rule)) in self.rules.iter().enumerate() {

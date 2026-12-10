@@ -8,18 +8,15 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
+use ctrlassist_protocol::{APP_ID, APP_OBJECT_PATH};
 use zbus::zvariant::Value;
-
-/// The window's name on the session bus, and its application id.
-const NAME: &str = "io.github.ctrlassist.Gui";
-const PATH: &str = "/io/github/ctrlassist/Gui";
 
 /// Opens the window, or raises the one that is open.
 pub(crate) async fn open() -> Result<()> {
     let bus = zbus::Connection::session()
         .await
         .context("connecting to the session bus")?;
-    let window = zbus::Proxy::new(&bus, NAME, PATH, "org.freedesktop.Application")
+    let window = zbus::Proxy::new(&bus, APP_ID, APP_OBJECT_PATH, "org.freedesktop.Application")
         .await
         .context("addressing the window on the session bus")?;
     let platform_data: HashMap<String, Value<'_>> = HashMap::new();

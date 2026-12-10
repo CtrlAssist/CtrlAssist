@@ -156,8 +156,19 @@
           pkgs.mkShell {
           packages = with pkgs; [
             actionlint
+            # appstreamcli validates the metainfo (`just metainfo`)
+            appstream
             # fetches the controller database snapshot (`just update-controller-db`)
             curl
+            # desktop-file-validate checks the desktop entry (`just desktop-entry`)
+            desktop-file-utils
+            # The Flatpak (`just flatpak-*`): flatpak-builder builds the
+            # manifest, flatpak adds the remote and writes the bundle,
+            # and flatpak-builder-tools has flatpak-cargo-generator,
+            # which turns Cargo.lock into the build's sources.
+            flatpak
+            flatpak-builder
+            flatpak-builder-tools
             cargo-deny
             cargo-llvm-cov
             cargo-nextest
@@ -176,6 +187,13 @@
             cargo-zigbuild
             zig
             nfpm
+            # The settings window's translation template (`just
+            # i18n-extract`): xgettext reads the Rust `gettext()` calls,
+            # slint-tr-extractor the `@tr()` strings of the `.slint`
+            # files, and msgcat makes one template of the two. msgen,
+            # msgfilter and msgfmt make the catalog of `just i18n-pseudo`.
+            gettext
+            slint-tr-extractor
             # The release's supply-chain checks. cargo-cyclonedx writes one
             # SBOM per shipped binary (`just sbom`), which `just sbom-check`
             # compares with what cargo-auditable embedded, read back by

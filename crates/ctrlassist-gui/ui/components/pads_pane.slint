@@ -12,7 +12,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Design } from "../design.slint";
-import { ListRow, Group, Chip, ThemedButton, CopyBtn, IconBtn, ConfirmDialog, InlineError, Focusable, PadTile, FormRow, ListCaption, ToneText, SlideText, Share } from "../widgets.slint";
+import { ListRow, Group, Chip, ThemedButton, CopyBtn, IconBtn, ConfirmDialog, InlineError, Focusable, PadTile, FormRow, ListCaption, ToneText, ToneDot, SlideText, Share } from "../widgets.slint";
 import { Icons } from "../globals/icons.slint";
 import { HelpScrollView } from "../globals/help.slint";
 import { Health, ServiceHealth } from "../globals/health.slint";
@@ -518,6 +518,7 @@ component PadDetail inherits Rectangle {
 
         HelpScrollView {
             vertical-stretch: 1;
+            shown: root.visible;
             content-width: self.visible-width;
             VerticalLayout {
                 width: 100%;
@@ -534,7 +535,7 @@ component PadDetail inherits Rectangle {
                 // leads a TV's, with a line of state beside it.
                 Group {
                     title: @tr("STATUS");
-                    help: @tr("What the chips above say. Connected or Disconnected: whether it is plugged in or paired now. In couch, or In with another profile's name: that running profile is using it. Free: connected, and no running profile is using it. Remembered: seen before and away now; a profile can still name it. Virtual: made by a running profile for games to read. Identify buzzes the pad, to tell which one it is.");
+                    help: @tr("What the chips above say. Connected or Disconnected: whether this controller is plugged in or paired now. In couch, or In with another profile's name: that running profile is using it. Free: connected, and no running profile is using it. Remembered: seen before and away now; a profile can still name it. Virtual: a virtual controller, made by a running profile for games to read. Identify buzzes the controller for a moment, so you can tell two apart.");
                     help-id: root.id-prefix + "pads-help-status";
 
                     // As tall in a pad's card as in a profile's, whether
@@ -578,11 +579,11 @@ component PadDetail inherits Rectangle {
                         wrap: word-wrap;
                     }
                     if root.pad.connected && !root.pad.is-virtual: FormRow {
-                        id-prefix: root.id-prefix;
+                        id-prefix: root.id-prefix + "pads-";
                         label: @tr("Visibility");
                         key: "visibility";
-                        help: root.pad.steam-controller ? @tr("Whether games can see this pad beside a virtual one. While a running profile uses a Steam Controller, games that read pads the usual way don't see it, whatever the profile chooses. Hidden, which it can be only on its cable, Steam and games that read it through SDL don't either; grabbed, they still do.")
-                            : @tr("Whether games can see this pad beside a virtual one. The profile that is running with it decides, by its Visibility choice.");
+                        help: root.pad.steam-controller ? @tr("Whether games can see this controller beside the virtual one. While a running profile uses a Steam Controller, games that read controllers the usual way don't see it, whatever the profile chooses. Hidden, which it can be only on its cable, Steam and games that read it through SDL don't either; grabbed, they still do.")
+                            : @tr("Whether games can see this controller beside the virtual one: Hidden, Grabbed, which a program that reads controllers another way still sees, or Visible. The profile that is running with it decides, by its Visibility choice.");
                         VerticalLayout {
                             horizontal-stretch: 1;
                             alignment: center;
@@ -603,7 +604,7 @@ component PadDetail inherits Rectangle {
                 // profile's.
                 Group {
                     title: @tr("PROFILES");
-                    help: @tr("Every profile that names this pad, the part it plays there, and how the profile is. The pencil opens the profile, where it is started, stopped and changed.");
+                    help: @tr("Every profile that names this controller, the part it plays there, and how the profile is. The pencil opens the profile, where it is started, stopped and changed.");
                     help-id: root.id-prefix + "pads-help-profiles";
 
                     if root.pad.profiles.length == 0: Text {
@@ -633,16 +634,9 @@ component PadDetail inherits Rectangle {
                                 horizontal-stretch: 1;
                                 spacing: Design.gap-tight;
                                 alignment: start;
-                                Rectangle {
+                                ToneDot {
                                     y: (parent.height - self.height) / 2;
-                                    width: Design.size-status-dot;
-                                    height: Design.size-status-dot;
-                                    border-radius: 3px;
-                                    background: profile.tone == "success" ? Theme.success
-                                        : profile.tone == "warn" ? Theme.warn
-                                        : profile.tone == "danger" ? Theme.danger
-                                        : profile.tone == "info" ? Theme.info
-                                        : Theme.text-faint;
+                                    tone: profile.tone;
                                 }
                                 ToneText {
                                     text: profile.word;
@@ -669,7 +663,7 @@ component PadDetail inherits Rectangle {
                 // -- INFO --
                 Group {
                     title: @tr("INFO");
-                    help: @tr("What tells this pad from others. A profile names a pad by its ID, for this pad and no other, or by its model, for any pad of that kind.");
+                    help: @tr("What tells this controller from others, with a button to copy each. A profile names a controller by its Pad ID, for this one and no other, or by its Model, for any of that kind.");
                     help-id: root.id-prefix + "pads-help-info";
                     if !root.pad.is-virtual: LabeledRow {
                         label: @tr("Pad ID");

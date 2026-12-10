@@ -159,6 +159,84 @@ Types and defaults are in each option's description in [`module.nix`](https://gi
 
 </details>
 
+## Flatpak (experimental)
+
+For a system where a package can't be installed, such as SteamOS, CtrlAssist can run as a Flatpak. It is experimental and does less than a package: read [what is missing](#what-the-flatpak-lacks) first. On Bazzite, the [rpm above](#bazzite--silverblue) is the whole of CtrlAssist and the better choice. So far it has been tried on NixOS only, and don't install it beside a package: the two would each take your controllers.
+
+No release carries the bundle yet. It is built from the source tree, with Nix and Flatpak installed:
+
+```sh
+nix develop -c just flatpak-bundle
+flatpak install --user ./target/flatpak/ctrlassist-x86_64.flatpak
+```
+
+Flatpak fetches the runtime it needs from Flathub as it installs.
+
+### What your system must already allow
+
+A Flatpak can't change the system it runs on, so two things a package sets up are yours to check.
+
+- **Making virtual controllers.** The daemon needs `/dev/uinput`. A system with Steam's own udev rules installed already gives you that, and the GUI's **Pads** page then offers the generic and Xbox virtual controllers.
+- **A virtual DualSense** also needs `/dev/uhid` and the system's PlayStation controller driver loaded, which Steam's rules don't cover.
+
+<details>
+<summary id="flatpak-udev-rule">Adding the rule and the modules by hand</summary>
+
+Where your system lets you write under `/etc`, these are the two files a package installs. Save the first as `/etc/udev/rules.d/70-ctrlassist.rules`:
+
+```
+{{#include ../../../../packaging/udev/70-ctrlassist.rules}}
+```
+
+and the second as `/etc/modules-load.d/ctrlassist.conf`:
+
+```
+{{#include ../../../../packaging/modules-load/ctrlassist.conf}}
+```
+
+Then restart, or load them now:
+
+```sh
+sudo modprobe -a uinput uhid hid-playstation
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput --sysname-match=uhid
+```
+
+</details>
+
+### Starting it
+
+Nothing starts the Flatpak's daemon or tray at login yet. Start each yourself, in a terminal of its own or from your desktop's autostart settings:
+
+```sh
+flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist service daemon
+flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist service tray
+```
+
+Then open **CtrlAssist** from your application menu, or:
+
+```sh
+flatpak run io.github.ctrlassist.CtrlAssist
+```
+
+The `ctrlassist` command is the same long form, with what you would type after it at the end: `flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist status`. The daemon's log is in your journal, read with `journalctl --user -t ctrlassist-daemon`.
+
+### What the Flatpak lacks
+
+- **The hiding service.** A running profile's controllers are grabbed, not hidden, as [How It Works](../reference/how-it-works.md#hiding) describes for a system without the service: Steam can still read a PlayStation controller beside the virtual one. A virtual DualSense has no motion or touchpad from a real controller behind it, and a game's lights and trigger effects don't reach one.
+- **A start at login, and a restart if the daemon stops.** You start it, as above.
+- **Real-time scheduling** for the daemon, and **shell completion** for the command.
+
+If the daemon says the Flatpak has no network share, or isn't shown `/run/udev`, a permission it was installed with has been taken away, in Flatseal or with `flatpak override`. It needs both to hear of controllers being plugged in, and uses the network for nothing else.
+
+### Removing the Flatpak
+
+```sh
+flatpak uninstall --user --delete-data io.github.ctrlassist.CtrlAssist
+```
+
+Without `--delete-data` your profiles stay, under `~/.var/app/io.github.ctrlassist.CtrlAssist`.
+
 ## After installation
 
 After a fresh install, the daemon and the tray start at your next graphical login, and the real-time limit takes effect then too. To start them now:

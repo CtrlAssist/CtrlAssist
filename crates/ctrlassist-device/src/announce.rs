@@ -17,6 +17,7 @@ use std::io;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use evdev::uinput::{VirtualDevice, VirtualDeviceBuilder};
 use rustix::event::{PollFd, PollFlags, poll};
@@ -29,6 +30,11 @@ use crate::hotplug::{self, Found, drain, readable};
 /// library goes by (`udev_queue_get_udev_is_active`), an ordinary user
 /// being refused a connection to it either way.
 const CONTROL: &str = "/run/udev/control";
+
+/// Where Flatpak tells an app what its sandbox was given, the user's
+/// overrides counted in. It is there in a Flatpak's sandbox and nowhere
+/// else.
+const FLATPAK_INFO: &str = "/.flatpak-info";
 
 /// Why a pad that was made wasn't announced. Found as the source of the
 /// [`io::Error`] that listening to udev or waiting for a pad fails with;
@@ -46,6 +52,13 @@ pub enum NotAnnounced {
     Lost,
     /// The pad went before udev had finished with it.
     Gone,
+    /// A Flatpak's sandbox has no network share. udev sends what it
+    /// announces to the host's network namespace alone, so nothing of it
+    /// arrives, and udev's library says nothing of that.
+    NoNetworkShare,
+    /// A Flatpak's sandbox isn't shown `/run/udev`, where udev keeps
+    /// what it knows of each pad and where its daemon is looked for.
+    NoUdevDirectory,
 }
 
 impl NotAnnounced {
@@ -53,6 +66,17 @@ impl NotAnnounced {
     #[must_use]
     pub fn of(error: &io::Error) -> Option<Self> {
         error.get_ref()?.downcast_ref::<Self>().copied()
+    }
+
+    /// Whether this is of udev as a whole and not of one pad: nothing is
+    /// announced to this process, now or later, until it is started
+    /// again where udev can be heard.
+    #[must_use]
+    pub fn is_of_udev(self) -> bool {
+        match self {
+            Self::UdevNotRunning | Self::NoNetworkShare | Self::NoUdevDirectory => true,
+            Self::Lost | Self::Gone => false,
+        }
     }
 }
 
@@ -66,6 +90,12 @@ impl std::fmt::Display for NotAnnounced {
                 "udev's announcements were lost, too many coming at once, the pad's perhaps among them",
             ),
             Self::Gone => f.write_str("the pad went before udev had finished with it"),
+            Self::NoNetworkShare => f.write_str(
+                "this Flatpak has no network share, without which udev's announcements don't reach it: it needs --share=network",
+            ),
+            Self::NoUdevDirectory => f.write_str(
+                "this Flatpak isn't shown /run/udev, where udev keeps what it knows of a pad: it needs --filesystem=/run/udev:ro",
+            ),
         }
     }
 }
@@ -77,15 +107,67 @@ impl From<NotAnnounced> for io::Error {
         let kind = match why {
             NotAnnounced::UdevNotRunning | NotAnnounced::Gone => io::ErrorKind::NotFound,
             NotAnnounced::Lost => io::ErrorKind::Other,
+            NotAnnounced::NoNetworkShare | NotAnnounced::NoUdevDirectory => {
+                io::ErrorKind::PermissionDenied
+            }
         };
         Self::new(kind, why)
     }
 }
 
-/// Whether udev's daemon is running, so that pads are announced.
+/// Whether udev's daemon is running and can be heard, so that pads are
+/// announced.
 #[must_use]
 pub fn udev_runs() -> bool {
-    runs_at(Path::new(CONTROL)).is_ok()
+    udev_running().is_ok()
+}
+
+/// What udev's listener needs that a Flatpak wasn't given, by `info`,
+/// the text of its `/.flatpak-info`: the network share, then `/run/udev`.
+/// Nothing if it has both.
+///
+/// Flatpak writes what the sandbox has under `[Context]`, one key a kind
+/// with its values each ended by a semicolon, and leaves out a key that
+/// has none.
+fn kept_by_flatpak(info: &str) -> Option<NotAnnounced> {
+    let mut in_context = false;
+    let (mut network, mut udev) = (false, false);
+    for line in info.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_context = line == "[Context]";
+            continue;
+        }
+        if !in_context {
+            continue;
+        }
+        if let Some(shared) = line.strip_prefix("shared=") {
+            network = shared.split(';').any(|share| share == "network");
+        } else if let Some(filesystems) = line.strip_prefix("filesystems=") {
+            // A path may carry how it is shown after a colon, as `:ro`.
+            udev = filesystems.split(';').any(|shown| {
+                let path = shown.split_once(':').map_or(shown, |(path, _)| path);
+                path.trim_end_matches('/') == "/run/udev"
+            });
+        }
+    }
+    if !network {
+        Some(NotAnnounced::NoNetworkShare)
+    } else if !udev {
+        Some(NotAnnounced::NoUdevDirectory)
+    } else {
+        None
+    }
+}
+
+/// What a Flatpak's sandbox keeps from udev's listener in this process,
+/// read once: a sandbox has what it was started with until it ends.
+/// Nothing outside a Flatpak.
+fn kept_from_here() -> Option<NotAnnounced> {
+    static KEPT: OnceLock<Option<NotAnnounced>> = OnceLock::new();
+    *KEPT.get_or_init(|| {
+        let info = std::fs::read_to_string(FLATPAK_INFO).ok()?;
+        kept_by_flatpak(&info)
+    })
 }
 
 /// Fails with [`NotAnnounced::UdevNotRunning`] unless udev's daemon,
@@ -100,9 +182,14 @@ fn runs_at(control: &Path) -> io::Result<()> {
     }
 }
 
-/// Fails unless udev's daemon is running.
+/// Fails unless udev's daemon is running and what it announces reaches
+/// this process: with what a Flatpak's sandbox lacks as the reason,
+/// where it lacks it, a wait there having no end either.
 pub(crate) fn udev_running() -> io::Result<()> {
-    runs_at(Path::new(CONTROL))
+    match kept_from_here() {
+        Some(kept) => Err(kept.into()),
+        None => runs_at(Path::new(CONTROL)),
+    }
 }
 
 /// What udev's listener has for whoever reads it.
@@ -264,10 +351,13 @@ impl Announcements {
     ///
     /// # Errors
     ///
-    /// Fails if udev can't be listened to; with
-    /// [`NotAnnounced::UdevNotRunning`] as the error's source where its
-    /// daemon isn't running.
+    /// Fails if udev can't be listened to; with a [`NotAnnounced`] that
+    /// [is of udev](NotAnnounced::is_of_udev) as the error's source where
+    /// its daemon isn't running or can't be heard.
     pub fn listen(subsystems: &[&str]) -> io::Result<Self> {
+        if let Some(kept) = kept_from_here() {
+            return Err(kept.into());
+        }
         Self::listen_beside(subsystems, Path::new(CONTROL))
     }
 
@@ -509,6 +599,78 @@ mod tests {
             NotAnnounced::of(&io::Error::from(io::ErrorKind::NotFound)),
             None
         );
+    }
+
+    /// `[Context]` as Flatpak 1.18 wrote it into `/.flatpak-info`, with
+    /// the sections around it.
+    fn flatpak_info(context: &str) -> String {
+        format!(
+            "[Application]\nname=io.github.ctrlassist.CtrlAssist\nruntime=runtime/org.freedesktop.Platform/x86_64/26.08\n\n\
+             [Instance]\ninstance-id=510859445\nflatpak-version=1.18.4\nsession-bus-proxy=true\n\n\
+             [Context]\n{context}\n\
+             [Session Bus Policy]\norg.freedesktop.Notifications=talk\n\n\
+             [Environment]\nshared=nothing;\nfilesystems=/run/udev;\n"
+        )
+    }
+
+    #[test]
+    fn a_flatpak_is_told_which_permission_udev_needs_and_it_lacks() {
+        let both = flatpak_info("shared=network;\ndevices=all;\nfilesystems=/run/udev:ro;\n");
+        assert_eq!(kept_by_flatpak(&both), None);
+        // Among others, in any order, however the directory is shown.
+        let among = flatpak_info(
+            "shared=ipc;network;\nsockets=wayland;\ndevices=all;\nfilesystems=xdg-config/kdeglobals:ro;/run/udev/;~/.local/share/Steam/config;\n",
+        );
+        assert_eq!(kept_by_flatpak(&among), None);
+
+        // A key with no value is left out; the keys of other sections
+        // don't count.
+        let unshared = flatpak_info("devices=all;\nfilesystems=/run/udev:ro;\n");
+        assert_eq!(
+            kept_by_flatpak(&unshared),
+            Some(NotAnnounced::NoNetworkShare)
+        );
+        let other_share = flatpak_info("shared=ipc;\nfilesystems=/run/udev:ro;\n");
+        assert_eq!(
+            kept_by_flatpak(&other_share),
+            Some(NotAnnounced::NoNetworkShare)
+        );
+        let unshown = flatpak_info("shared=network;\ndevices=all;\n");
+        assert_eq!(
+            kept_by_flatpak(&unshown),
+            Some(NotAnnounced::NoUdevDirectory)
+        );
+        let elsewhere = flatpak_info(
+            "shared=network;\nfilesystems=~/.local/share/Steam/config;/run/udev-other;\n",
+        );
+        assert_eq!(
+            kept_by_flatpak(&elsewhere),
+            Some(NotAnnounced::NoUdevDirectory)
+        );
+        // The network share is what is named where both are missing, and
+        // where there is no `[Context]` at all.
+        let neither = flatpak_info("devices=all;\n");
+        assert_eq!(
+            kept_by_flatpak(&neither),
+            Some(NotAnnounced::NoNetworkShare)
+        );
+        assert_eq!(kept_by_flatpak(""), Some(NotAnnounced::NoNetworkShare));
+
+        // Each is of udev as a whole, names what the Flatpak needs, and
+        // is told from the others.
+        for (kept, needs) in [
+            (NotAnnounced::NoNetworkShare, "--share=network"),
+            (NotAnnounced::NoUdevDirectory, "--filesystem=/run/udev:ro"),
+        ] {
+            assert!(kept.is_of_udev());
+            let error: io::Error = kept.into();
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+            assert_eq!(NotAnnounced::of(&error), Some(kept));
+            assert!(error.to_string().contains(needs), "{error}");
+        }
+        assert!(NotAnnounced::UdevNotRunning.is_of_udev());
+        assert!(!NotAnnounced::Lost.is_of_udev());
+        assert!(!NotAnnounced::Gone.is_of_udev());
     }
 
     /// udev's daemon stopping while a pad is waited for ends the wait,

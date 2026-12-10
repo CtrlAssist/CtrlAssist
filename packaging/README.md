@@ -5,12 +5,13 @@ How CtrlAssist is put on a machine. After TisVlay's packaging, which has the lon
 | Channel | Where | What it is |
 |---|---|---|
 | NixOS | [`nix/package.nix`](nix/package.nix), [`nix/module.nix`](nix/module.nix) | The flake's `packages.default`, `overlays.default` and `nixosModules.default`. `services.ctrlassist.enable = true` is the whole installation. [`nix/README.md`](nix/README.md) has how it builds. |
+| Flatpak, experimental | [`flatpak/`](flatpak/) | A bundle built by `just flatpak-bundle`: the window, the daemon, the tray and the command, without the hiding service. Not on Flathub. [Flatpak](#flatpak) has what it is and isn't. |
 | deb, rpm, Arch | `[package.metadata.nfpm]` in [`crates/ctrlassist-cli/Cargo.toml`](../crates/ctrlassist-cli/Cargo.toml) | One package per format from the same list of contents, by `just package-deb`, `package-rpm`, `package-archlinux` or `package-all`. |
 
 ## What a package installs
 
 - `/usr/bin/ctrlassist`, which is the command, the daemon (`service daemon`) and the tray (`service tray`), and `/usr/bin/ctrlassist-hider`, the hiding service.
-- `/usr/bin/ctrlassist-gui`, the settings window, with its entry in the launcher ([`freedesktop/`](freedesktop/)) and a session bus service file by which the bus starts it: a second launch, and the tray's Settings, raise the window that is open. The Nix package writes the entry with nixpkgs' helper, so the two are kept the same by hand.
+- `/usr/bin/ctrlassist-gui`, the settings window, with its entry in the launcher ([`freedesktop/`](freedesktop/)) and a session bus service file by which the bus starts it: a second launch, and the tray's Settings, raise the window that is open. The Nix package writes the entry with nixpkgs' helper, so the two are kept the same by hand; `just desktop-entry` validates the one here, as the helper does its own. Beside the entry, `io.github.ctrlassist.CtrlAssist.metainfo.xml`, which is what a software center shows of CtrlAssist; `just metainfo` validates it. It carries no release list yet. The entry's icon is the theme's `applications-games`, as the tray's and the window's logo are; only the Flatpak carries a picture for it.
 - The hiding service's socket and service as system units; the daemon and the tray as user units, enabled for every user and started at their next login.
 - The hiding service's own user and group, `ctrlassist-hider`, from a `sysusers.d` file ([`sysusers/`](sysusers/)); the NixOS module declares them itself. The service runs as that user with no capabilities.
 - A udev rule that gives uinput and uhid to the user at the seat, and the raw node a Steam Controller (2026) is read through, for that controller's four product numbers and its driver's client device alone ([the concern](../docs/concerns/steam-raw-node-grant.md)), and a `modules-load.d` file that loads both, and the kernel's PlayStation driver, which a virtual DualSense is a pad of.
@@ -51,6 +52,19 @@ The drop-in is the narrowest that works, user services only, priority 10 only, w
 
 `just package-test` installs each package with its distribution's own package manager in a clean container (Debian 13, Ubuntu 24.04 as the oldest glibc covered, Fedora, Arch) and checks that the command runs there, reports no daemon, completes its own words, that the hiding service runs and refuses what isn't a pad, and that every shipped file is in place. It needs docker. The containers have no systemd, so the units are checked for being there, not for starting; the NixOS VM check `daemon` starts them.
 
+## Flatpak
+
+An experimental second channel, for machines where a package can't be installed. [The plan](../docs/plans/flatpak.md) has what was found, what was tried and what wasn't; the user guide's Installation page has how it is installed and started.
+
+**The manifest, [`flatpak/io.github.ctrlassist.CtrlAssist.yml`](flatpak/io.github.ctrlassist.CtrlAssist.yml), was written with an AI tool.** Flathub's requirements forbid AI-generated or AI-assisted content in a manifest, disclosed or not, so this manifest is not eligible for a Flathub submission. One for Flathub would be written by hand.
+
+- **What it is.** One app, `io.github.ctrlassist.CtrlAssist`, on `org.freedesktop.Platform`. Its command is the settings window; the daemon, the tray and the CLI are `flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist` with `service daemon`, `service tray` or a verb. Every instance shares the app's own runtime directory, so they meet at the daemon's socket there, which nothing outside the sandbox sees.
+- **What it asks for** is in the manifest, each permission with its reason, and nowhere else.
+- **What it can't install:** the hiding service, so a profile's controllers are grabbed and listed in Steam's blacklist, as on any machine without the service; the udev rule and the modules, which the host must already have; user units, so nothing starts it at login or restarts it; the real-time drop-in; completions. It installs the packages' desktop entry, metainfo and bus service file, `NOTICE` and the license bundle.
+- **Its icon.** A Flatpak exports an icon only under the app ID, and its metainfo can't be composed without one. So the Flatpak, and only it, carries a picture: the `applications-games` of KDE's Breeze icons, which the manifest fetches at a pinned release and installs under the app ID, and its copy of the desktop entry names that where the packages' names the theme's. [Licenses](#licenses) has its notice.
+- **How it is built.** `just flatpak-sources` writes the build's crate sources from `Cargo.lock` with `flatpak-cargo-generator`; `just flatpak-build` writes the license bundle, then runs `flatpak-builder`, which builds `ctrlassist-cli` and `ctrlassist-gui-app` offline on the `dist` profile with the Sdk's `rust-stable` extension; `just flatpak-bundle` writes `target/flatpak/ctrlassist-<arch>.flatpak`. The tools are the dev shell's; the runtime and the Sdk are installed from Flathub into the user's own installation. Nothing in CI builds it yet, and no release carries it.
+- **Trying it:** `flatpak install --user target/flatpak/ctrlassist-x86_64.flatpak`, then as the guide says. `flatpak uninstall --user io.github.ctrlassist.CtrlAssist` removes it, and `--delete-data` with it what it kept under `~/.var/app/`.
+
 ## Licenses
 
 Two files in [`licensing/`](licensing/) say what may be depended on, and two say what was:
@@ -58,6 +72,7 @@ Two files in [`licensing/`](licensing/) say what may be depended on, and two say
 - `deny.toml` is the policy: `just deny` fails on a license outside its list, a crate in two versions, or a source that is neither crates.io nor a fork `deny.toml` allows.
 - `about.toml` and `about.html.hbs` drive cargo-about, which writes `THIRD-PARTY-LICENSES.html` for the packages (`just licenses-html`, and the Nix package's own build). It fails on a crate whose license `about.toml` doesn't accept, so the two lists are kept the same; a dependency that brings a new license fails both until it is looked at.
 - `NOTICE` is the project's own, and carries the license of the one thing bundled that isn't a crate: the controller database snapshot.
+- [`flatpak/NOTICE.flatpak`](flatpak/NOTICE.flatpak) is the Flatpak's alone, for the one thing it carries that no package does: its icon, from KDE's Breeze icons, which are LGPL-3.0-or-later. The Flatpak installs it beside `NOTICE`, and Breeze's own `COPYING-ICONS`, which holds the license's text, beside `LICENSE`. Neither the icon nor that file is in this repository: the manifest fetches both from the release it pins. `deny.toml` and `about.toml` list crates' licenses and don't know of it.
 
 The bundle is generated, not committed.
 
@@ -72,4 +87,4 @@ Workflows after TisVlay's, without its crates.io phase: nothing here is publishe
 
 `audit.yml` checks the dependencies against the RustSec advisory database weekly and whenever the lockfile changes (`just audit`). `pr-title.yml` holds pull request titles, and the commits of a plan-driven one, to Conventional Commits, which is what release-plz reads. `test-report.yml` turns CI's test results into a check run.
 
-None of this has run: a real run needs the repository in the `CtrlAssist` organization, which the signer's identity names. The workflows pass `actionlint` and `zizmor`, and `just sbom-check` passes locally.
+The workflows pass `actionlint` and `zizmor`, and `just sbom-check` passes locally.

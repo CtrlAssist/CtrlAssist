@@ -1,10 +1,15 @@
 //! From a pad's event codes to positions in a pad state.
 //!
 //! This is the layout the kernel's gamepad drivers agree on (the Xbox and
-//! PlayStation families among them): face buttons by position, sticks on
-//! X/Y and RX/RY, triggers on Z and RZ, the directional pad as a hat or
-//! as four buttons. A pad that doesn't follow it needs a controller
-//! database mapping instead.
+//! PlayStation families among them): sticks on X/Y and RX/RY, triggers on
+//! Z and RZ, the directional pad as a hat or as four buttons. A pad that
+//! doesn't follow it needs a controller database mapping instead.
+//!
+//! The drivers don't agree on the two upper face buttons, which a pad
+//! state holds by where they sit: a [`Convention`] says which of the two
+//! key codes is which, and is the one place that does, for the pads read
+//! here and the virtual pads written through uinput alike. The rule and
+//! its reasons are in the architecture, under Pads.
 //!
 //! Everything here is plain data and arithmetic, so that it can be
 //! applied on the input thread: applying an event neither allocates nor
@@ -33,8 +38,6 @@ const ABS_HAT0Y: u16 = 0x11;
 
 const BTN_SOUTH: u16 = 0x130;
 const BTN_EAST: u16 = 0x131;
-const BTN_NORTH: u16 = 0x133;
-const BTN_WEST: u16 = 0x134;
 const BTN_TL: u16 = 0x136;
 const BTN_TR: u16 = 0x137;
 const BTN_TL2: u16 = 0x138;
@@ -51,7 +54,8 @@ const BTN_DPAD_RIGHT: u16 = 0x223;
 
 /// The first positions past the gamepad's own, where a pad's other
 /// buttons and axes go, in the order of their codes. A button passes by
-/// every place with a name: see [`spare_button`].
+/// every place with a name, the touchpad click's among them: see
+/// [`spare_button`].
 const FIRST_SPARE_BUTTON: u8 = 15;
 const FIRST_SPARE_AXIS: u8 = 6;
 
@@ -63,6 +67,85 @@ fn spare_button(from: u8) -> Option<u8> {
     (from..=u8::MAX)
         .take_while(|place| usize::from(*place) < BUTTONS)
         .find(|place| !gamepad::NAMED_BUTTONS.contains(&Control::Button(*place)))
+}
+
+/// Which of its two upper face buttons a pad, or a virtual pad, means by
+/// each of the two key codes the kernel's header gives two names:
+/// `BTN_NORTH`, which is also `BTN_X`, and `BTN_WEST`, also `BTN_Y`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Convention {
+    /// By where the button sits: `BTN_NORTH` is the upper one, a
+    /// PlayStation pad's triangle.
+    ByPosition,
+    /// By what the button is marked: `BTN_X` is the one marked X, which
+    /// on an Xbox pad is the left one.
+    ByLabel,
+}
+
+/// The kernel drivers that present the gamepad layout themselves, and
+/// how each reports the two upper face buttons. A database line for one
+/// of their pads describes some other driver's view of it, and is not
+/// used.
+///
+/// Each was read in the driver's source, at the place its row names: a
+/// driver gets in by someone reading which of a pad's buttons it reports
+/// as `BTN_NORTH` or `BTN_X`. One nobody has read stays out, and its
+/// pads are looked up in the database and read as
+/// [`Convention::UNLISTED`] has it. So does one whose pads differ: the
+/// kernel's `microsoft` driver leaves an Xbox pad's buttons as the pad's
+/// firmware numbers them.
+const GAMEPAD_DRIVERS: [(&str, Convention); 7] = [
+    // drivers/input/joystick/xpad.c: `xpad_common_btn`, and BTN_X and
+    // BTN_Y from the X and Y bits in each report handler.
+    ("xpad", Convention::ByLabel),
+    // xpadneo's mappings.c: button usages 3 and 4 to BTN_X and BTN_Y.
+    ("xpadneo", Convention::ByLabel),
+    // xone's driver/gamepad.c: BTN_X and BTN_Y from GIP_GP_BTN_X and
+    // GIP_GP_BTN_Y.
+    ("xone-gip-gamepad", Convention::ByLabel),
+    // drivers/hid/hid-steam.c: BTN_X and BTN_Y from the X and Y bits, for
+    // each of its pads.
+    ("hid-steam", Convention::ByLabel),
+    // drivers/hid/hid-playstation.c: BTN_WEST from the square bit and
+    // BTN_NORTH from the triangle bit.
+    ("playstation", Convention::ByPosition),
+    // drivers/hid/hid-sony.c: the key maps of the Sixaxis and the
+    // DualShock 4.
+    ("sony", Convention::ByPosition),
+    // drivers/hid/hid-nintendo.c: BTN_NORTH for X and BTN_WEST for Y in
+    // the button tables, which is where those sit on its pads.
+    ("nintendo", Convention::ByPosition),
+];
+
+impl Convention {
+    /// How a pad is read that no listed driver presents and the database
+    /// has no line for: a pad made through uinput, or one under the
+    /// generic HID driver. Games read such a pad by label.
+    pub(crate) const UNLISTED: Self = Self::ByLabel;
+
+    /// The convention of a driver that presents the gamepad layout
+    /// itself, or none for any other driver.
+    pub(crate) fn of_driver(driver: &str) -> Option<Self> {
+        GAMEPAD_DRIVERS
+            .iter()
+            .find(|(listed, _)| *listed == driver)
+            .map(|(_, convention)| *convention)
+    }
+
+    /// The four face buttons: each one's key code under this convention,
+    /// and where it sits. Nothing else pairs these codes with a control.
+    pub(crate) const fn face(self) -> [(u16, Control); 4] {
+        let (north, west) = match self {
+            Self::ByPosition => (0x133, 0x134),
+            Self::ByLabel => (0x134, 0x133),
+        };
+        [
+            (BTN_SOUTH, gamepad::SOUTH),
+            (BTN_EAST, gamepad::EAST),
+            (north, gamepad::NORTH),
+            (west, gamepad::WEST),
+        ]
+    }
 }
 
 /// The values an absolute axis reports, as the pad declares them.
@@ -189,11 +272,15 @@ impl Mapping {
     }
 
     /// The mapping for a pad with these key codes and absolute axes,
-    /// under the kernel's gamepad layout. Codes beyond the gamepad's own
-    /// take the spare positions in code order until those run out,
-    /// passing by every place a gamepad name has; the rest are dropped.
-    #[must_use]
-    pub fn kernel(keys: &[u16], absolutes: &[(u16, AxisRange)]) -> Self {
+    /// under the kernel's gamepad layout, its face buttons as
+    /// `convention` has them. Codes beyond the gamepad's own take the
+    /// spare positions in code order until those run out, passing by
+    /// every place a gamepad name has; the rest are dropped.
+    pub(crate) fn kernel(
+        convention: Convention,
+        keys: &[u16],
+        absolutes: &[(u16, AxisRange)],
+    ) -> Self {
         let has = |code: u16| absolutes.iter().any(|(axis, _)| *axis == code);
         // With a right stick on RX/RY, Z and RZ are the triggers. Without
         // one, they are the right stick, as on plain HID pads.
@@ -203,6 +290,7 @@ impl Mapping {
 
         let mut mapping = Self::empty();
 
+        let face = convention.face();
         let mut spare = FIRST_SPARE_BUTTON;
         let mut sorted: Vec<u16> = keys.to_vec();
         sorted.sort_unstable();
@@ -212,11 +300,11 @@ impl Mapping {
                 continue;
             };
             let button = |control: Control| Key::To(Out::Button(index(control)));
+            if let Some((_, control)) = face.iter().find(|(key, _)| *key == code) {
+                *slot = button(*control);
+                continue;
+            }
             *slot = match code {
-                BTN_SOUTH => button(gamepad::SOUTH),
-                BTN_EAST => button(gamepad::EAST),
-                BTN_NORTH => button(gamepad::NORTH),
-                BTN_WEST => button(gamepad::WEST),
                 BTN_TL => button(gamepad::LEFT_BUMPER),
                 BTN_TR => button(gamepad::RIGHT_BUMPER),
                 BTN_SELECT => button(gamepad::SELECT),
@@ -344,12 +432,19 @@ mod tests {
     const BYTE: AxisRange = AxisRange { min: 0, max: 255 };
     const HAT: AxisRange = AxisRange { min: -1, max: 1 };
 
+    /// The two key codes the kernel's header names twice, by the names
+    /// an Xbox pad's driver uses, written here as numbers so that the tests
+    /// don't take them from what they test.
+    const BTN_X: u16 = 0x133;
+    const BTN_Y: u16 = 0x134;
+
     /// What an Xbox pad's driver reports.
     fn xbox() -> Mapping {
         Mapping::kernel(
+            Convention::ByLabel,
             &[
-                BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR, BTN_SELECT, BTN_START,
-                BTN_MODE, BTN_THUMBL, BTN_THUMBR,
+                BTN_SOUTH, BTN_EAST, BTN_X, BTN_Y, BTN_TL, BTN_TR, BTN_SELECT, BTN_START, BTN_MODE,
+                BTN_THUMBL, BTN_THUMBR,
             ],
             &[
                 (ABS_X, STICK),
@@ -427,7 +522,8 @@ mod tests {
             &xbox(),
             &[
                 (EV_KEY, BTN_SOUTH, 1),
-                (EV_KEY, BTN_NORTH, 1),
+                // The button marked Y, which is the upper one.
+                (EV_KEY, BTN_Y, 1),
                 (EV_KEY, BTN_THUMBR, 1),
                 (EV_ABS, ABS_X, 32767),
                 (EV_ABS, ABS_RY, -32768),
@@ -446,6 +542,103 @@ mod tests {
             after(&xbox(), &[(EV_KEY, BTN_SOUTH, 1), (EV_KEY, BTN_SOUTH, 0)]),
             PadState::NEUTRAL
         );
+    }
+
+    #[test]
+    fn each_upper_face_button_pressed_alone_lands_where_its_convention_says() {
+        for (convention, code, control) in [
+            (Convention::ByPosition, 0x133, gamepad::NORTH),
+            (Convention::ByPosition, 0x134, gamepad::WEST),
+            (Convention::ByLabel, 0x133, gamepad::WEST),
+            (Convention::ByLabel, 0x134, gamepad::NORTH),
+        ] {
+            let mapping = Mapping::kernel(convention, &[0x130, 0x131, 0x133, 0x134], &[]);
+            assert_eq!(
+                after(&mapping, &[(EV_KEY, code, 1)]),
+                PadState::NEUTRAL.with(control, 1.0),
+                "{convention:?}, {code:#x}"
+            );
+            // South and east are the same under both.
+            assert_eq!(
+                after(&mapping, &[(EV_KEY, 0x130, 1), (EV_KEY, 0x131, 1)]),
+                PadState::NEUTRAL
+                    .with(gamepad::SOUTH, 1.0)
+                    .with(gamepad::EAST, 1.0),
+                "{convention:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_driver_is_listed_once_and_any_other_is_none_of_them() {
+        for (at, (driver, convention)) in GAMEPAD_DRIVERS.iter().enumerate() {
+            assert_eq!(Convention::of_driver(driver), Some(*convention));
+            assert!(
+                GAMEPAD_DRIVERS
+                    .iter()
+                    .skip(at + 1)
+                    .all(|(other, _)| other != driver),
+                "{driver} is listed twice"
+            );
+        }
+        for unlisted in ["hid-generic", "microsoft", "usbhid", ""] {
+            assert_eq!(Convention::of_driver(unlisted), None, "{unlisted:?}");
+        }
+        // What a pad of none of them is read by, with no database line.
+        assert_eq!(Convention::UNLISTED, Convention::ByLabel);
+    }
+
+    /// The bundled database's lines were written by people holding the
+    /// pads, each under a driver the line's own numbers tell: they are
+    /// the witness for that driver's row. The database's reading of such
+    /// a pad and the kernel layout's, under the convention the driver is
+    /// listed with, put the two upper face buttons in the same places.
+    #[test]
+    fn the_database_reads_a_listed_driver_s_pad_as_the_driver_s_convention_does() {
+        let database = crate::database::Database::bundled();
+        let gamepad_keys = [
+            0x130, 0x131, 0x133, 0x134, 0x136, 0x137, 0x13a, 0x13b, 0x13c, 0x13d, 0x13e,
+        ];
+        // A DualSense's driver reports its triggers' clicks as well.
+        let with_clicks = [
+            0x130, 0x131, 0x133, 0x134, 0x136, 0x137, 0x138, 0x139, 0x13a, 0x13b, 0x13c, 0x13d,
+            0x13e,
+        ];
+        for (driver, (vendor, product, version), keys) in [
+            // An Xbox Series pad on USB.
+            ("xpad", (0x045e, 0x0b12, 0x050b), &gamepad_keys[..]),
+            // A DualSense on USB.
+            ("playstation", (0x054c, 0x0ce6, 0x8111), &with_clicks[..]),
+        ] {
+            let pad = crate::pad::Identifiers {
+                name: String::new(),
+                bus: 3,
+                vendor,
+                product,
+                version,
+                address: None,
+                serial: None,
+                port: None,
+            };
+            let by_database = database
+                .mapping(&pad, keys, &[])
+                .expect("the bundled database has a line for this pad");
+            let convention = Convention::of_driver(driver).expect("the driver is listed");
+            let by_driver = Mapping::kernel(convention, keys, &[]);
+            let mut seen = Vec::new();
+            for code in [0x133, 0x134] {
+                let lands = after(&by_database, &[(EV_KEY, code, 1)]);
+                assert_eq!(
+                    lands,
+                    after(&by_driver, &[(EV_KEY, code, 1)]),
+                    "{driver}, {code:#x}"
+                );
+                seen.push(lands);
+            }
+            // The line binds both, and apart.
+            assert!(seen.contains(&PadState::NEUTRAL.with(gamepad::NORTH, 1.0)));
+            assert!(seen.contains(&PadState::NEUTRAL.with(gamepad::WEST, 1.0)));
+        }
     }
 
     #[test]
@@ -470,7 +663,7 @@ mod tests {
 
     #[test]
     fn directional_buttons_work_where_there_is_no_hat() {
-        let mapping = Mapping::kernel(&[BTN_DPAD_UP, BTN_DPAD_RIGHT], &[]);
+        let mapping = Mapping::kernel(Convention::ByLabel, &[BTN_DPAD_UP, BTN_DPAD_RIGHT], &[]);
         let state = after(
             &mapping,
             &[(EV_KEY, BTN_DPAD_UP, 1), (EV_KEY, BTN_DPAD_RIGHT, 1)],
@@ -487,6 +680,7 @@ mod tests {
     fn a_trigger_s_click_is_ignored_beside_its_axis_and_drives_the_axis_without_one() {
         // A PlayStation pad reports the click as well as the pull.
         let analog = Mapping::kernel(
+            Convention::ByLabel,
             &[BTN_TL2, BTN_TR2],
             &[
                 (ABS_RX, BYTE),
@@ -501,7 +695,11 @@ mod tests {
             PadState::NEUTRAL.with(gamepad::RIGHT_TRIGGER, 1.0)
         );
 
-        let digital = Mapping::kernel(&[BTN_TL2, BTN_TR2], &[(ABS_X, BYTE), (ABS_Y, BYTE)]);
+        let digital = Mapping::kernel(
+            Convention::ByLabel,
+            &[BTN_TL2, BTN_TR2],
+            &[(ABS_X, BYTE), (ABS_Y, BYTE)],
+        );
         assert_eq!(
             after(&digital, &[(EV_KEY, BTN_TL2, 1)]),
             PadState::NEUTRAL.with(gamepad::LEFT_TRIGGER, 1.0)
@@ -515,6 +713,7 @@ mod tests {
     #[test]
     fn without_a_right_stick_on_rx_and_ry_the_z_axes_are_the_right_stick() {
         let mapping = Mapping::kernel(
+            Convention::ByLabel,
             &[],
             &[(ABS_X, BYTE), (ABS_Y, BYTE), (ABS_Z, BYTE), (ABS_RZ, BYTE)],
         );
@@ -531,7 +730,11 @@ mod tests {
 
     #[test]
     fn pedal_axes_are_triggers() {
-        let mapping = Mapping::kernel(&[], &[(ABS_GAS, BYTE), (ABS_BRAKE, BYTE)]);
+        let mapping = Mapping::kernel(
+            Convention::ByLabel,
+            &[],
+            &[(ABS_GAS, BYTE), (ABS_BRAKE, BYTE)],
+        );
         let state = after(
             &mapping,
             &[(EV_ABS, ABS_GAS, 255), (EV_ABS, ABS_BRAKE, 255)],
@@ -548,6 +751,7 @@ mod tests {
     fn other_controls_take_the_spare_positions_in_code_order() {
         // Given out of order and twice over, to show neither matters.
         let mapping = Mapping::kernel(
+            Convention::ByLabel,
             &[0x2c1, BTN_SOUTH, 0x2c0, 0x2c0],
             &[(0x28, BYTE), (ABS_X, STICK), (0x07, BYTE)],
         );
@@ -575,7 +779,7 @@ mod tests {
         // back buttons' and the touchpad's click's places, and capacitive
         // touch's and the second touchpad's click's.
         let keys: Vec<u16> = (0x2c0..0x2cc).collect();
-        let mapping = Mapping::kernel(&keys, &[]);
+        let mapping = Mapping::kernel(Convention::ByLabel, &keys, &[]);
         let places: Vec<u8> = keys
             .iter()
             .map(|code| {
@@ -601,7 +805,7 @@ mod tests {
         // Enough codes that aren't a gamepad's own to overfill the spares.
         let keys: Vec<u16> = (0x100..0x130).chain(0x2c0..0x2e8).collect();
         let absolutes: Vec<(u16, AxisRange)> = (0x20..0x40).map(|code| (code, BYTE)).collect();
-        let mapping = Mapping::kernel(&keys, &absolutes);
+        let mapping = Mapping::kernel(Convention::ByLabel, &keys, &absolutes);
         let mut all = Vec::new();
         all.extend(keys.iter().map(|code| (EV_KEY, *code, 1)));
         all.extend(absolutes.iter().map(|(code, _)| (EV_ABS, *code, 255)));
@@ -640,7 +844,11 @@ mod tests {
         ];
         assert_eq!(after(&mapping, &events), PadState::NEUTRAL);
         // Codes outside the tables are refused when the mapping is built, too.
-        let odd = Mapping::kernel(&[u16::MAX, 0x300], &[(u16::MAX, BYTE), (0x40, BYTE)]);
+        let odd = Mapping::kernel(
+            Convention::ByLabel,
+            &[u16::MAX, 0x300],
+            &[(u16::MAX, BYTE), (0x40, BYTE)],
+        );
         assert_eq!(
             after(&odd, &[(EV_KEY, u16::MAX, 1), (EV_ABS, 0x40, 9)]),
             PadState::NEUTRAL

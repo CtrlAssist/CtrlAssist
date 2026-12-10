@@ -35,7 +35,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`inputplumber.md`](inputplumber.md) — cooperating with InputPlumber.
 - [`flatpak.md`](flatpak.md) — a Flatpak and Flathub.
 - [`virtual-pad-permissions.md`](virtual-pad-permissions.md) — access to virtual pads for other users or sandboxes.
-- [`appstream-metainfo-and-icon.md`](appstream-metainfo-and-icon.md) — the metainfo a software center reads, and an icon of CtrlAssist's own.
+- [`appstream-metainfo-and-icon.md`](appstream-metainfo-and-icon.md) — a release list for the metainfo a software center reads, and an icon of CtrlAssist's own, where the Flatpak has Breeze's pad and the packages the theme's.
 - [`runtime-crate.md`](runtime-crate.md) — a crate for the paths, durable write and logging the tray and the window take from the daemon crate.
 - [`hider-rebind-options.md`](hider-rebind-options.md) — the two ways an unprivileged hiding service can have a pad's driver re-bound, and the root kept and shrunk that was set aside.
 - [`uhid-behind-the-service.md`](uhid-behind-the-service.md) — the hiding service could make the virtual DualSense so the seat user needs no uhid grant; the form that closes the risk puts a process in every report's path.

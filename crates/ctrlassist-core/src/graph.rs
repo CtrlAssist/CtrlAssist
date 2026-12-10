@@ -457,7 +457,9 @@ impl Graph {
     /// Selects a mux's input or a demux's output by index, as a client
     /// asks. For a node that follows a named switch it is selected for
     /// every node that follows it. A repeated request, or one out of
-    /// range, changes nothing.
+    /// range, changes nothing. Nor does one for a mux's input whose pad
+    /// is gone, unless the mux follows a named switch: the selection
+    /// stays where it was.
     pub fn select(&mut self, node: NodeId, index: usize, emit: &mut impl FnMut(Change)) {
         if let Some(switch) = self.followed(node) {
             if index < switch.choices {

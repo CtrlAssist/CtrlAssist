@@ -7,7 +7,7 @@ use std::rc::Rc;
 use ctrlassist::{ErrorCode, NotificationSettings, NotificationSettingsPatch};
 use ctrlassist_gui::settings::{not_set, patch, shown};
 use ctrlassist_gui::state::Snapshot;
-use ctrlassist_gui::{AppWindow, Couch, Pane, Tray};
+use ctrlassist_gui::{AppWindow, Pane, Tray};
 use slint::ComponentHandle;
 
 use crate::support::{find_by_accessible_id, settle};
@@ -268,13 +268,11 @@ fn keys_into_the_pane_land_on_its_first_control() {
     }
 }
 
-/// Couch mode's two controls are in the pane, with where the
+/// Couch mode's two controls are in the pane, and not where the
 /// preference is kept.
 #[test]
 fn couch_mode_is_set_from_the_pane() {
     let app = app();
-    app.global::<Couch>()
-        .set_config_path("/somewhere/gui.toml".into());
     settle();
     for id in [
         "settings-couch-mode",

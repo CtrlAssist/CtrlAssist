@@ -99,7 +99,7 @@ zizmor:
 
 # Run every local gate
 [group('check')]
-check: deny shear typos actionlint zizmor licenses-html fmt build clippy doc test
+check: deny shear typos actionlint zizmor licenses-html i18n-check fmt build clippy doc test
 
 # --- CI ------------------------------------------------------------------
 #
@@ -218,7 +218,7 @@ msrv:
 # Run one virtual machine check, such as `just vm platform`
 [group('ci')]
 vm name:
-    nix build .#checks.x86_64-linux.{{ name }} --print-build-logs
+    nix build ".#checks.$(nix eval --raw --impure --expr builtins.currentSystem).{{ name }}" --print-build-logs
 
 # --- Dev -----------------------------------------------------------------
 #
@@ -320,6 +320,70 @@ licenses-html:
         --workspace --all-features --locked --fail \
         packaging/licensing/about.html.hbs \
         -o packaging/licensing/THIRD-PARTY-LICENSES.html
+
+# --- Translations -------------------------------------------------------
+#
+# One crate is translatable: `ctrlassist-gui`, the settings window. It
+# owns its gettext domain and the template, which Slint's `@tr("…")` in
+# the `.slint` files and `gettext("…")` in the code that drives them
+# share. The tray's words are not translated. Only English ships: what
+# a first translation needs is in docs/i18n.md.
+
+gui_lang_dir := "crates/ctrlassist-gui/lang"
+gui_pot := gui_lang_dir + "/ctrlassist-gui.pot"
+gui_domain := "ctrlassist-gui"
+
+# xgettext reads the Rust, slint-tr-extractor adds the `.slint` files'
+# strings to what it wrote, and msgcat rewrites the whole. The template
+# is made the same from the same sources, so that `i18n-check` can
+# compare it: the files are read in a fixed order, the creation date is
+# left out, and a string says which file it is from and not which line,
+# which every edit above it would move.
+#
+# Rewrite the settings window's translation template from its sources
+[group('check')]
+i18n-extract:
+    @mkdir -p {{ gui_lang_dir }}
+    xgettext --language=Rust --keyword=gettext --keyword=ngettext:1,2 \
+        --from-code=UTF-8 --force-po --package-name={{ gui_domain }} \
+        --copyright-holder='CtrlAssist contributors' \
+        --output={{ gui_pot }} \
+        $(find crates/ctrlassist-gui-app/src -name '*.rs' | LC_ALL=C sort)
+    slint-tr-extractor --join-existing --default-domain={{ gui_domain }} \
+        --package-name={{ gui_domain }} \
+        -o {{ gui_pot }} \
+        $(find crates/ctrlassist-gui/ui -name '*.slint' | LC_ALL=C sort)
+    sed --in-place \
+        -e '/^"POT-Creation-Date: /d' \
+        -e 's/charset=CHARSET/charset=UTF-8/' \
+        {{ gui_pot }}
+    msgcat --add-location=file --output-file={{ gui_pot }} {{ gui_pot }}
+    @echo "Wrote {{ gui_pot }}: review and commit."
+
+# Fail if the translation template is stale
+[group('check')]
+i18n-check: i18n-extract
+    git diff --exit-code -- {{ gui_pot }}
+    test -z "$(git ls-files --others --exclude-standard -- {{ gui_pot }})"
+
+# The catalog is every string of the template with its vowels accented
+# and brackets around it, for a locale named `xx` that is nobody's, kept
+# out of git. A string still in plain English in the pictures is one
+# that isn't translatable, and one cut short has no room to grow.
+# gettext looks at LANGUAGE under any locale but C and C.UTF-8, so the
+# session's own has to be another, as a desktop's is.
+#
+# Draw the settings window's screenshots in a made-up language
+[group('dev')]
+i18n-pseudo out="target/i18n-pseudo":
+    @mkdir -p {{ gui_lang_dir }}/xx/LC_MESSAGES
+    msgen {{ gui_pot }} \
+        | LC_ALL=C.UTF-8 msgfilter --keep-header sed \
+            -e 'y/aeiouAEIOU/áéíóúÁÉÍÓÚ/' -e '1s/^/[/' -e '$s/$/]/' \
+        | msgfmt --output-file={{ gui_lang_dir }}/xx/LC_MESSAGES/{{ gui_domain }}.mo -
+    LANGUAGE=xx cargo run --package ctrlassist-gui-app \
+        --features screenshots --bin ctrlassist-screenshots -- {{ out }}
+    @echo "Drew {{ out }}/ in the made-up language: look at each picture."
 
 # --- Docs ----------------------------------------------------------------
 #
@@ -502,6 +566,26 @@ package-build:
         --target {{ _package_triple }}.{{ glibc_baseline }}
     ln -sfn {{ _package_triple }}/dist target/nfpm-dist
 
+# `--no-net` leaves the screenshots' URLs unfetched, so the check gives
+# the same answer before a release's tag is pushed as after.
+#
+# Validate the metainfo a software center reads
+[group('package')]
+metainfo:
+    appstreamcli validate --no-net packaging/freedesktop/io.github.ctrlassist.CtrlAssist.metainfo.xml
+
+# The Flatpak installs the entry with its `Icon=` line naming the app ID,
+# by the manifest's sed, so the entry is checked in that form too.
+#
+# Validate the settings window's desktop entry
+[group('package')]
+desktop-entry:
+    desktop-file-validate packaging/freedesktop/io.github.ctrlassist.CtrlAssist.desktop
+    mkdir -p target/desktop-entry
+    sed 's|^Icon=.*|Icon=io.github.ctrlassist.CtrlAssist|' packaging/freedesktop/io.github.ctrlassist.CtrlAssist.desktop \
+        > target/desktop-entry/io.github.ctrlassist.CtrlAssist.desktop
+    desktop-file-validate target/desktop-entry/io.github.ctrlassist.CtrlAssist.desktop
+
 # Built for the host on purpose: the packaged binary targets another
 # glibc and may not run here, while what it prints for registration names
 # only the shell and the command.
@@ -549,8 +633,9 @@ _package_checks := '''
     ctrlassist-hider check /dev/null | grep -q refused
     ctrlassist-gui --version
     for file in \
-        /usr/share/applications/io.github.ctrlassist.Gui.desktop \
-        /usr/share/dbus-1/services/io.github.ctrlassist.Gui.service \
+        /usr/share/applications/io.github.ctrlassist.CtrlAssist.desktop \
+        /usr/share/metainfo/io.github.ctrlassist.CtrlAssist.metainfo.xml \
+        /usr/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service \
         /usr/lib/systemd/system/ctrlassist-hider.socket \
         /usr/lib/systemd/system/ctrlassist-hider.service \
         /usr/lib/systemd/user/ctrlassist-daemon.service \
@@ -597,6 +682,49 @@ package-test: package-all
     # with no package database, which the window's libraries are
     # resolved from.
     try archlinux:latest "sed -i '/^NoExtract/d' /etc/pacman.conf && pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm /dist/ctrlassist-*.pkg.tar.zst >/dev/null"
+
+# The Flatpak: the window, the daemon, the tray and the command as one
+# app, from packaging/flatpak/. Everything it makes is under
+# target/flatpak/. The runtime, the Sdk and its Rust extension are
+# installed from Flathub into the user's own Flatpak installation, some
+# gigabytes the first time: the one thing here the dev shell doesn't
+# carry (docs/build.md).
+flatpak_id := "io.github.ctrlassist.CtrlAssist"
+flatpak_dir := "target/flatpak"
+flatpak_bundle := flatpak_dir / "ctrlassist-" + arch() + ".flatpak"
+
+# The build has no network, so every crate in Cargo.lock becomes a source
+# the manifest names, the evdev fork's commit among them. The file isn't
+# kept in the repository: it follows the lockfile.
+#
+# Write the Flatpak build's list of crate sources from Cargo.lock
+[group('package')]
+flatpak-sources:
+    mkdir -p {{ flatpak_dir }}
+    flatpak-cargo-generator Cargo.lock -o {{ flatpak_dir }}/cargo-sources.json
+
+# The license bundle is written first, since the build can't write it
+# and the manifest refuses to go on without it. `--disable-rofiles-fuse`:
+# the dev shell's fusermount isn't setuid, and the build doesn't need
+# the cache it guards.
+#
+# Build the Flatpak into a local repository
+[group('package')]
+flatpak-build: licenses-html flatpak-sources
+    flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+    flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
+        --state-dir={{ flatpak_dir }}/state --repo={{ flatpak_dir }}/repo \
+        {{ flatpak_dir }}/app packaging/flatpak/{{ flatpak_id }}.yml
+
+# The one file a release would carry. `flatpak install --user` takes it,
+# and finds the runtime at Flathub by the address written into it.
+#
+# Write the Flatpak as a bundle, one file to install
+[group('package')]
+flatpak-bundle: flatpak-build
+    flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+        {{ flatpak_dir }}/repo {{ flatpak_bundle }} {{ flatpak_id }}
+    @echo "{{ flatpak_bundle }}"
 
 sbom_dir := "target/sbom"
 

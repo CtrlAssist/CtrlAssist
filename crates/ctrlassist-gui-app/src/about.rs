@@ -9,6 +9,7 @@
 use std::path::Path;
 
 use ctrlassist::DaemonClient;
+use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, SharedString};
 use tracing::warn;
 
@@ -134,16 +135,20 @@ struct Cells {
 /// release against this window's.
 fn release_tip(health: ServiceHealth, theirs: &str) -> String {
     match health {
-        ServiceHealth::Offline => "Not running".to_string(),
-        ServiceHealth::Ok if theirs.is_empty() => "Release not read yet".to_string(),
-        ServiceHealth::Ok => "Same release as this window".to_string(),
-        ServiceHealth::Skew => format!(
-            "Runs {theirs}, this window {GUI_VERSION}: compatible, only the patch release differs"
-        ),
-        ServiceHealth::Looking => "Being looked for".to_string(),
-        ServiceHealth::Incompatible => format!(
-            "Runs {theirs}, this window {GUI_VERSION}: the two can't talk. Restart it or upgrade so they match"
-        ),
+        ServiceHealth::Offline => gettext("Not running"),
+        ServiceHealth::Ok if theirs.is_empty() => gettext("Release not read yet"),
+        ServiceHealth::Ok => gettext("Same release as this window"),
+        ServiceHealth::Skew => {
+            gettext("Runs {0}, this window {1}: compatible, only the patch release differs")
+                .replace("{0}", theirs)
+                .replace("{1}", GUI_VERSION)
+        }
+        ServiceHealth::Looking => gettext("Being looked for"),
+        ServiceHealth::Incompatible => gettext(
+            "Runs {0}, this window {1}: the two can't talk. Restart it or upgrade so they match",
+        )
+        .replace("{0}", theirs)
+        .replace("{1}", GUI_VERSION),
     }
 }
 
@@ -160,17 +165,15 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         },
         health: parts.daemon,
         chip: match (online(parts.daemon), parts.daemon_version.as_str()) {
-            (false, _) => "offline".to_string(),
+            (false, _) => gettext("offline"),
             (true, "") => "—".to_string(),
             (true, version) => format!("v{version}"),
         },
         // A row's description is one line; what the kernel refused is
         // said where the chip is asked about.
         tip: if online(parts.daemon) && !parts.daemon_realtime {
-            format!(
-                "{}. Without real-time scheduling, which the kernel refused it: latency under load isn't dependable",
-                release_tip(parts.daemon, &parts.daemon_version)
-            )
+            gettext("{0}. Without real-time scheduling, which the kernel refused it: latency under load isn't dependable")
+                .replace("{0}", &release_tip(parts.daemon, &parts.daemon_version))
         } else {
             release_tip(parts.daemon, &parts.daemon_version)
         },
@@ -184,16 +187,18 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         parts.hider_version.as_str(),
     ) {
         (false, _, _) => (
-            "unknown".to_string(),
-            "Only the daemon can say, and it isn't running".to_string(),
+            gettext("unknown"),
+            gettext("Only the daemon can say, and it isn't running"),
         ),
         (true, ServiceHealth::Offline, _) => (
-            "offline".to_string(),
-            "A setup's pads are only grabbed: a program that reads a pad some other way, as Steam reads a PlayStation pad or a Steam Controller, still sees it".to_string(),
+            gettext("offline"),
+            gettext(
+                "A setup's pads are only grabbed: a program that reads a pad some other way, as Steam reads a PlayStation pad or a Steam Controller, still sees it",
+            ),
         ),
         (true, ServiceHealth::Looking, _) => (
-            "looking…".to_string(),
-            "The daemon has just started and is still looking for the hiding service".to_string(),
+            gettext("looking…"),
+            gettext("The daemon has just started and is still looking for the hiding service"),
         ),
         // A daemon finds the service there only once it has said its
         // release, so none is from a daemon that doesn't pass it on:
@@ -216,13 +221,19 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
     let tray = Cells {
         version: parts.tray_version.clone(),
         health: parts.tray,
-        chip: match (online(parts.daemon), online(parts.tray)) {
-            (false, _) => "unknown".to_string(),
-            (true, false) => "offline".to_string(),
-            (true, true) => format!("v{}", parts.tray_version),
+        chip: match (
+            online(parts.daemon),
+            online(parts.tray),
+            parts.tray_version.as_str(),
+        ) {
+            (false, ..) => gettext("unknown"),
+            (true, false, _) => gettext("offline"),
+            // There, its release not read yet, as for the daemon itself.
+            (true, true, "") => "—".to_string(),
+            (true, true, version) => format!("v{version}"),
         },
         tip: match (online(parts.daemon), online(parts.tray)) {
-            (false, _) => "Only the daemon can say, and it isn't running".to_string(),
+            (false, _) => gettext("Only the daemon can say, and it isn't running"),
             (true, _) => release_tip(parts.tray, &parts.tray_version),
         },
         config_path: parts.tray_config.clone(),
@@ -231,7 +242,7 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         version: GUI_VERSION.to_string(),
         health: ServiceHealth::Ok,
         chip: format!("v{GUI_VERSION}"),
-        tip: "This window's release".to_string(),
+        tip: gettext("This window's release"),
         config_path: crate::couch::default_config_path().display().to_string(),
     };
     // The command never talks to the window; both ship in one package,
@@ -246,64 +257,63 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         version: parts.cli_version.clone(),
         health: cli_health,
         chip: match parts.cli_version.as_str() {
-            "" => "not found".to_string(),
+            "" => gettext("not found"),
             version => format!("v{version}"),
         },
         tip: match cli_health {
-            ServiceHealth::Offline => "ctrlassist not found on PATH".to_string(),
-            ServiceHealth::Ok => "Same release as this window".to_string(),
-            _ => format!(
-                "From a different install: {}, this window {GUI_VERSION}",
-                parts.cli_version
-            ),
+            ServiceHealth::Offline => gettext("ctrlassist not found on PATH"),
+            ServiceHealth::Ok => gettext("Same release as this window"),
+            _ => gettext("From a different install: {0}, this window {1}")
+                .replace("{0}", &parts.cli_version)
+                .replace("{1}", GUI_VERSION),
         },
         config_path: String::new(),
     };
     [
         (
             "daemon",
-            "Daemon",
+            gettext("Daemon"),
             ctrlassist_protocol::keys::daemon_alive(),
-            "Pads, setups and profiles.",
+            gettext("Pads, setups and profiles."),
             true,
             daemon,
         ),
         (
             "hider",
-            "Hiding",
+            gettext("Hiding"),
             // Not on the session: the daemon reaches it at its socket,
             // and it keeps no files of the user's.
             ctrlassist_daemon::Paths::default_for_user()
                 .hider
                 .display()
                 .to_string(),
-            "Hides a setup's pads from games.",
+            gettext("Hides a setup's pads from games."),
             false,
             hider,
         ),
         (
             "tray",
-            "Tray",
+            gettext("Tray"),
             ctrlassist_protocol::keys::tray_alive(),
-            "Tray icon, menu and notifications.",
+            gettext("Tray icon, menu and notifications."),
             true,
             tray,
         ),
         (
             "gui",
-            "GUI",
+            gettext("GUI"),
             crate::APP_ID.to_string(),
-            "Graphical interface for CtrlAssist.",
+            gettext("Graphical interface for CtrlAssist."),
             true,
             window,
         ),
         (
             "cli",
-            "CLI",
+            gettext("CLI"),
             // Nothing in parens: the command is on no bus and has no
             // files of its own to show.
             String::new(),
-            "Command-line interface for CtrlAssist.",
+            gettext("Command-line interface for CtrlAssist."),
             false,
             cli,
         ),
@@ -357,7 +367,7 @@ async fn probe_cli_version() -> Option<String> {
 
 fn open(what: &str, url: &str) {
     if let Err(error) = webbrowser::open(url) {
-        warn!(%error, url, "couldn't open {what}");
+        warn!(%error, url, what, "couldn't open a link");
     }
 }
 
@@ -388,9 +398,11 @@ fn diagnostic_bundle(app: &AppWindow, daemon: &DaemonClient) -> String {
 #[must_use]
 pub fn copy_failed(label: &str, why: &str) -> String {
     if label.is_empty() {
-        format!("Couldn't copy: {why}")
+        gettext("Couldn't copy: {0}").replace("{0}", why)
     } else {
-        format!("Couldn't copy {label}: {why}")
+        gettext("Couldn't copy {0}: {1}")
+            .replace("{0}", label)
+            .replace("{1}", why)
     }
 }
 
@@ -408,9 +420,9 @@ fn wire_clipboard(app: &AppWindow) {
             return;
         }
         let message = if label.is_empty() {
-            "Copied to clipboard.".to_string()
+            gettext("Copied to clipboard.")
         } else {
-            format!("Copied {label}.")
+            gettext("Copied {0}.").replace("{0}", &label)
         };
         show_toast(weak.clone(), &message);
     });
@@ -426,7 +438,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
             let bundle = diagnostic_bundle(&app, &client);
             app.global::<Clipboard>().invoke_copy(
                 SharedString::from(bundle),
-                SharedString::from("diagnostic info"),
+                SharedString::from(gettext("diagnostic info")),
             );
         }
     });

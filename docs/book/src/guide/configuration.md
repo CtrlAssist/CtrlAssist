@@ -46,13 +46,26 @@ managed = true       # optional
 
 `rumble` is who feels what a game rumbles, for the three presets of two controllers: `both` (the default), `primary`, `assist` or `none`. See [Rumble](./profiles.md#rumble).
 
-`assist-gyro` is the assist's button that gives a game the assist's motion sensors while it is held, for the `priority` and `average` presets: a button's name (`south`, `east`, `north`, `west`, `left-bumper`, `right-bumper`, `select`, `start`, `mode`, `left-thumb`, `right-thumb`, `dpad-up`, `dpad-down`, `dpad-left`, `dpad-right`, `touchpad`, or on a [Steam Controller](./steam-controller.md#what-carries-over) its back buttons `paddle-1` to `paddle-4`, or a thumb or hand resting on it: `left-stick-touch`, `right-stick-touch`, `left-grip-touch`, `right-grip-touch`), or `none`, the default. See [Gyro](./profiles.md#gyro).
+`assist-gyro` is the assist's button that gives a game the assist's motion sensors while it is held, for the `priority` and `average` presets: a [button's name](#button-names), a thumb or hand resting on a [Steam Controller](./steam-controller.md#what-carries-over) (`left-stick-touch`, `right-stick-touch`, `left-grip-touch`, `right-grip-touch`), or `none`, the default. See [Gyro](./profiles.md#gyro).
 
 `hide` is how the real controllers are kept from games while the arrangement runs, in any profile, a preset or not: `full` (the default), `grab` or `none`, which the GUI calls Hidden, Grabbed and Visible. See [Visibility](./profiles.md#visibility).
 
 `identity` is what the virtual controller presents itself as: `generic` (the default), `xbox`, `dualsense` or `steam-controller`; `ctrlassist identities` lists them and whether each can be made on this machine. See [Identity](./profiles.md#identity).
 
 `managed = true` has the daemon start the profile whenever its controllers are connected. See [Managed](./profiles.md#managed).
+
+### Button names
+
+Where a profile names a button, it is one of `south`, `east`, `north`, `west`, `left-bumper`, `right-bumper`, `select`, `start`, `mode`, `left-thumb`, `right-thumb`, `dpad-up`, `dpad-down`, `dpad-left`, `dpad-right` or `touchpad`, or one of a [Steam Controller](./steam-controller.md#what-carries-over)'s back buttons, `paddle-1` to `paddle-4`.
+
+The four face buttons are named by where they sit, not by what is printed on them, so a name is the same place on every controller:
+
+| Name | Xbox | PlayStation | Nintendo |
+|---|---|---|---|
+| `south` | A | cross | B |
+| `east` | B | circle | A |
+| `north` | Y | triangle | X |
+| `west` | X | square | Y |
 
 ## Naming a controller
 
@@ -114,7 +127,7 @@ identity = "xbox"
 - A **sink** is a virtual controller, following a source or a node.
 - `engage` and `release` are how far a stick or trigger must move for a mux to count an input as touching it, and how far back before it lets go.
 - `feedback` says who feels rumble: `"active"` (whoever is playing), `"none"`, or a list of a mux's inputs.
-- `switch` is the button that hands over a toggle or a unicast: a button's name, the same names as `assist-gyro`'s but for the touches, or `false` for none.
+- `switch` is the button that hands over a toggle or a unicast: a [button's name](#button-names), or `false` for none.
 - A `[switch.<name>]` table is a switch several toggles follow: each says `switch = "<name>"`, and one press of its `button`, on any of their controllers, hands all of them over together. It is the Mode button if `button` isn't written, and no virtual controller sees it. A toggle that follows one waits for its controller if it disconnects, where a toggle with a button of its own passes on to the next. [Two players who swap](./recipes.md#two-players-who-swap) is made of one.
 - `gyro` is a mux's button that hands the motion sensors to one of its inputs while that input holds it: `{ button = "left-bumper", input = "assist" }`. A mux that selects an input, as a toggle does, has none.
 
@@ -147,7 +160,7 @@ ctrlassist select couch mux assist   # by name
 ctrlassist select couch mux          # the next one
 ```
 
-`ctrlassist setups` shows each such node with its choices, the current one in brackets.
+`ctrlassist setups` shows each such node with its choices, the current one in brackets. A toggle isn't handed to a controller that isn't connected: naming one changes nothing, unless the toggle follows a `[switch.<name>]` table, which waits for a controller that is away.
 
 ## Where profiles live
 

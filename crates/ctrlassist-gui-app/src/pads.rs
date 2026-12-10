@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use ctrlassist::{DaemonClient, Pad, Profile, Setup};
 use ctrlassist_protocol::profile::{Hide, Plan};
+use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tracing::warn;
 
@@ -113,7 +114,7 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
                     "steam-controller" => "valve",
                     _ => "ctrlassist",
                 }),
-                word: SharedString::from(format!("In {}", setup.name)),
+                word: SharedString::from(gettext("In {0}").replace("{0}", &setup.name)),
                 tone: SharedString::from(if node.is_some() { "success" } else { "neutral" }),
                 // What tells it from another of its kind: its node.
                 tag: SharedString::from(node.clone().unwrap_or_default()),
@@ -122,7 +123,7 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
                 })),
                 identity: SharedString::from(identity),
                 node: SharedString::from(sink.node.clone().unwrap_or_default()),
-                connection: SharedString::from("Virtual"),
+                connection: SharedString::from(gettext("Virtual")),
                 connected: node.is_some(),
                 setup: SharedString::from(setup.name.as_str()),
                 role: SharedString::from(status::capitalized(&sink.name)),
@@ -191,9 +192,9 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                 })
                 .collect();
             let (word, tone) = match (&pad.setup, pad.connected) {
-                (_, false) => ("Remembered".to_string(), "neutral"),
-                (Some(setup), true) => (format!("In {setup}"), "success"),
-                (None, true) => ("Free".to_string(), "info"),
+                (_, false) => (gettext("Remembered"), "neutral"),
+                (Some(setup), true) => (gettext("In {0}").replace("{0}", setup), "success"),
+                (None, true) => (gettext("Free"), "info"),
             };
             // What its setup's profile asks, and what came of it.
             let asked = pad.setup.as_deref().and_then(|setup| {
@@ -203,9 +204,9 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                     .map(|(_, plan, _)| plan.hide)
             });
             let visibility = match (pad.setup.is_some(), pad.hidden, asked) {
-                (false, ..) | (true, false, Some(Hide::None)) => "Visible",
-                (true, true, _) => "Hidden",
-                (true, false, _) => "Grabbed",
+                (false, ..) | (true, false, Some(Hide::None)) => gettext("Visible"),
+                (true, true, _) => gettext("Hidden"),
+                (true, false, _) => gettext("Grabbed"),
             };
             PadRow {
                 is_virtual: false,
@@ -228,12 +229,12 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                 }),
                 connected: pad.connected,
                 rumble: SharedString::from(match pad.rumble {
-                    Some(true) => "Yes",
+                    Some(true) => gettext("Yes"),
                     // Free, with no rumble from its kernel driver; a
                     // setup rumbles it through its raw node.
-                    Some(false) if pad.is_steam_controller() => "In a profile",
-                    Some(false) => "No",
-                    None => "",
+                    Some(false) if pad.is_steam_controller() => gettext("In a profile"),
+                    Some(false) => gettext("No"),
+                    None => String::new(),
                 }),
                 without_rumble: pad.rumble == Some(false),
                 steam_controller: pad.is_steam_controller(),
@@ -337,7 +338,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) {
                 Ok(()) => ErrorState::default(),
                 Err(error) => {
                     warn!(%error, pad = id, "the pad couldn't be buzzed");
-                    refused("The pad couldn't be buzzed", &error)
+                    refused(&gettext("The pad couldn't be buzzed"), &error)
                 }
             };
             on_ui(&weak, move |app| app.global::<Errors>().set_pads(banner));
@@ -351,7 +352,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) {
                 Ok(()) => ErrorState::default(),
                 Err(error) => {
                     warn!(%error, pad = id, "the pad couldn't be forgotten");
-                    refused("The pad couldn't be forgotten", &error)
+                    refused(&gettext("The pad couldn't be forgotten"), &error)
                 }
             };
             on_ui(&weak, move |app| app.global::<Errors>().set_pads(banner));

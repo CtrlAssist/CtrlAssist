@@ -21,6 +21,15 @@ pub mod serve;
 /// clients compare it with [`compatible`].
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The app ID: the settings window's name on the session bus and as a
+/// Wayland client, and the name of its desktop entry and of the service
+/// file the bus starts it from. The tray asks for the window by it.
+pub const APP_ID: &str = "io.github.ctrlassist.CtrlAssist";
+
+/// Where the window serves its interfaces on the session bus: the app ID
+/// as an object path.
+pub const APP_OBJECT_PATH: &str = "/io/github/ctrlassist/CtrlAssist";
+
 /// Whether a peer at release `theirs` speaks the protocol of one at
 /// `ours`: the same `major.minor`. Releases change the protocol only in a
 /// minor bump, so patch releases stay compatible. A pre-release (say

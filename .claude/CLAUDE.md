@@ -4,7 +4,7 @@
 
 CtrlAssist lets several physical game controllers act as one virtual controller, or one as several, so a second person can help someone play. It reads pads through the Linux input subsystem, routes their events through a graph, and writes the result to virtual pads that games read instead.
 
-The project is being rewritten from a clean slate. [docs/architecture.md](../docs/architecture.md) is the design; [the plan](../docs/plans/tisvlay-template-overhaul.md) holds the decisions and the numbered build steps. Read the plan's State section first: it says which build step is next.
+The rewrite on the TisVlay template merged as 0.5.0. [docs/architecture.md](../docs/architecture.md) is the design; what has not been tried or reviewed is under [docs/concerns/](../docs/concerns/README.md), and work in flight is under [docs/plans/](../docs/plans/README.md).
 
 ## Current structure
 
@@ -12,7 +12,8 @@ The project is being rewritten from a clean slate. [docs/architecture.md](../doc
 Cargo.toml                    # workspace root: one version, the lint table, the profiles
 crates/
   ctrlassist/                 # the client SDK: a daemon client that checks the daemon's
-                              # release and mirrors its state, and a state watcher
+                              # release and mirrors its state, a state watcher, and the
+                              # lanes a client asks on
   ctrlassist-core/            # the routing model: controls, pad state, groups, mux and
                               # demux nodes, the graph, the feedback router. No dependencies.
   ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`, `pads`,
@@ -49,18 +50,18 @@ crates/
                               # ctrlassist-bench, which times the input path, and
                               # ctrlassist-sdl-probe (feature `sdl-probe`), which says
                               # what SDL3 makes of a pad
-spikes/                       # throwaway workspaces, each deleted by the build step that
-                              # replaces it; excluded from the workspace
 docs/
   architecture.md             # the design, and what the platform was observed to do
   build.md                    # gates, toolchain, lint policy, dependency review triggers
   testing.md                  # the test layers, the fake pads, the VM checks
+  i18n.md                     # the settings window's translations: gettext, the template,
+                              # what a first language needs
   conventions.md              # code conventions (imported below)
   book/                       # the user guide, an mdBook; src/generated is written by
                               # `just docs-gen`
-  plans/                      # the plan in flight
+  plans/                      # the plans in flight, one file each
   concerns/, ideas/           # one doc per item; each README.md is its index
-  gui/, kde/                  # the settings window's theme and key navigation, and
+  gui/, kde/                  # the settings window's theme, key navigation and help, and
                               # what KDE was seen to do when it is launched
 packaging/
   nix/                        # package.nix and module.nix (CtrlAssist as installed on
@@ -70,7 +71,9 @@ packaging/
   systemd/                    # the hiding service's socket and service units, the
                               # daemon's and the tray's user units, and the session
                               # bus service file that starts the settings window
-  freedesktop/                # the settings window's desktop entry
+  freedesktop/                # the settings window's desktop entry and its metainfo
+  flatpak/                    # the Flatpak's manifest: the window, the daemon, the tray
+                              # and the command as one app, experimental
   udev/                       # the rule that gives the seat user uinput and uhid
   scripts/, modules-load/     # what the deb, rpm and Arch packages run at install and
                               # removal, and the modules they have loaded at boot
@@ -89,7 +92,7 @@ The crates still to come, and what each holds, are in the architecture's Crates 
 ## References
 
 - **The GUI plan** ([docs/plans/gui.md](../docs/plans/gui.md)) holds the settings window's decisions and build steps; its State section says which is next.
-- **The plan** is the source of truth for decisions and order of work. When work departs from it, record what changed and why in its Deviations section, in the same commit.
+- **A plan in flight** is the source of truth for its decisions and order of work. When work departs from it, record what changed and why in its Deviations section, in the same commit.
 - **TisVlay** ([github.com/TisVlay/TisVlay](https://github.com/TisVlay/TisVlay), usually checked out at `~/ws/lgtv/orlgtv`) is the template for tooling, lint policy, CI, docs layout, release flow and code conventions. Stay aligned with it wherever that makes sense, so an improvement in one project carries to the other: copy from it and trim, don't re-derive or restyle, and name the TisVlay commit copied from in the commit message. Its `.claude/CLAUDE.md`, `docs/conventions.md`, `docs/build.md` and `docs/testing.md` say how things are done there.
 - **The legacy version** (0.4.0) is at the `v0.4.0` tag and the `legacy/0.4` branch. It is a reference for what users could do, not a compatibility target and not a design to follow. Build it from a `git worktree`; it carries its own flake.
 
@@ -114,6 +117,10 @@ Anything beyond a small fix follows a plan in `docs/plans/` ([convention](../doc
 One word per thing, in code, docs and messages. The table is in [the architecture](../docs/architecture.md#terms). The ones most often got wrong: a physical controller is a *pad*, never a "controller" or "device" outside crate names; the system service that hides pads is the *hiding service*, and *assist* is the helping player's pad.
 
 @../docs/conventions.md
+
+## Translations
+
+The settings window is wired for gettext (`@tr()` in Slint, `gettext()` in its Rust); only English ships, and the tray isn't wired. After adding or changing a string the window shows, run `just i18n-extract` and commit the template with it: `just i18n-check`, a commit hook, fails on a stale one. A string with a value in it is `gettext("Foo: {0}").replace("{0}", &value)`, never `format!`, which xgettext can't read. [docs/i18n.md](../docs/i18n.md) has the rest.
 
 ## Tasks and commands (`just`)
 

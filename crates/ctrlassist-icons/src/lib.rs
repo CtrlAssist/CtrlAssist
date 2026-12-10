@@ -165,18 +165,49 @@ fn icon_themes() -> &'static [String] {
 }
 
 /// KDE writes its icon-theme choice to `kdeglobals` `[Icons] Theme=...`
-/// in the user's config dir (`$XDG_CONFIG_HOME`, else `~/.config`), over
-/// the distro default in `/etc/xdg`. Returns `None` when neither file
-/// sets it.
+/// in the user's config dir, over the distro default in `/etc/xdg`.
+/// Returns `None` when no file sets it.
 fn detect_kde_theme() -> Option<String> {
-    let user_config = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")));
-    user_config
-        .into_iter()
-        .chain([PathBuf::from("/etc/xdg")])
-        .find_map(|dir| kde_icon_theme(&dir.join("kdeglobals")))
+    let directory = |variable: &str| {
+        std::env::var_os(variable)
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from)
+    };
+    config_dirs(
+        directory("XDG_CONFIG_HOME"),
+        directory("HOST_XDG_CONFIG_HOME"),
+        directory("HOME"),
+    )
+    .iter()
+    .find_map(|dir| kde_icon_theme(&dir.join("kdeglobals")))
+}
+
+/// Where the desktop's configuration is looked for, first to last: the
+/// config dir this process was given (`$XDG_CONFIG_HOME`); the session's
+/// own, which differs from it in a Flatpak, where the first is the
+/// app's, and which Flatpak names in `$HOST_XDG_CONFIG_HOME` if the
+/// session set one; `~/.config`, which is the session's when it set
+/// none; and the distro's.
+fn config_dirs(
+    config_home: Option<PathBuf>,
+    host_config_home: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for dir in [
+        config_home,
+        host_config_home,
+        home.map(|home| home.join(".config")),
+        Some(PathBuf::from("/etc/xdg")),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs
 }
 
 /// The `[Icons] Theme=` value in the kdeglobals file at `path`.
@@ -217,6 +248,43 @@ fn detect_gnome_theme() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_session_s_config_is_looked_for_beside_the_one_given() {
+        let dirs = |config: Option<&str>, host: Option<&str>| {
+            config_dirs(
+                config.map(PathBuf::from),
+                host.map(PathBuf::from),
+                Some(PathBuf::from("/home/sam")),
+            )
+        };
+        let (home, distro) = (
+            PathBuf::from("/home/sam/.config"),
+            PathBuf::from("/etc/xdg"),
+        );
+        // A session that sets nothing, and one that names the default.
+        assert_eq!(dirs(None, None), [home.clone(), distro.clone()]);
+        assert_eq!(
+            dirs(Some("/home/sam/.config"), None),
+            [home.clone(), distro.clone()]
+        );
+        // In a Flatpak the one given is the app's own, and the session's
+        // is named only if the session set one.
+        let app = "/home/sam/.var/app/io.github.ctrlassist.CtrlAssist/config";
+        assert_eq!(
+            dirs(Some(app), None),
+            [PathBuf::from(app), home.clone(), distro.clone()]
+        );
+        assert_eq!(
+            dirs(Some(app), Some("/config/sam")),
+            [
+                PathBuf::from(app),
+                PathBuf::from("/config/sam"),
+                home,
+                distro
+            ]
+        );
+    }
 
     #[test]
     fn name_variants_splits_symbolic_and_color() {

@@ -115,6 +115,25 @@ fn a_pad_is_seen_arriving_listed_while_connected_and_seen_leaving() {
     );
 }
 
+/// A fake pad is known by its model, and so by its name: the name is one
+/// text whether the pad is opened or only looked at.
+#[test]
+fn a_name_ending_in_a_space_is_one_name_opened_or_not() {
+    if !can_make_pads("a_name_ending_in_a_space_is_one_name_opened_or_not") {
+        return;
+    }
+    let mut monitor = Monitor::new().unwrap();
+    let fake = FakePad::new("Hotplug Test Padded ", 0x1209, 0x5eed).unwrap();
+    let arrived = wait_for(&mut monitor, arrival_named("Hotplug Test Padded"));
+    assert_eq!(arrived.node, fake.event_node());
+    let opened = read(&fake);
+    assert_eq!(
+        arrived.identifiers.id().to_string(),
+        "model:1209:5eed:Hotplug Test Padded"
+    );
+    assert_eq!(arrived.identifiers.id(), opened.identifiers().id());
+}
+
 #[test]
 fn our_own_virtual_pads_are_listed_as_our_own() {
     if !can_make_pads("our_own_virtual_pads_are_listed_as_our_own") {

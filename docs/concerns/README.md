@@ -7,7 +7,7 @@ Things the design depends on that have not been observed, or risks accepted for 
 - [`hiding-untested-drivers.md`](hiding-untested-drivers.md) — hiding by re-bind is unobserved for an Xbox pad over Bluetooth.
 - [`pad-marked-as-keyboard.md`](pad-marked-as-keyboard.md) — a pad with a keyboard's key on its own node, as a Stadia pad's volume keys or an Elite Series 2's keyboard collection over Bluetooth, is grabbed, not hidden; a share button, above the keyboard's keys, is hidden with its pad.
 - [`pad-identity-across-transports.md`](pad-identity-across-transports.md) — a pad's identifier is unverified across transports.
-- [`suspend-and-reconnect.md`](suspend-and-reconnect.md) — suspend, resume and a Bluetooth drop are untested.
+- [`suspend-and-reconnect.md`](suspend-and-reconnect.md) — a suspend and resume is untested, and a pad's reconnect was seen to hold and hide again with no game running.
 - [`realtime-refused.md`](realtime-refused.md) — without real-time scheduling the latency tail is not dependable under load.
 - [`slide-text-right-to-left.md`](slide-text-right-to-left.md) — a name too long for its place slides the wrong way in a right-to-left script.
 - [`identity-unverified-input.md`](identity-unverified-input.md) — virtual pad identities were detected, not played.
@@ -33,9 +33,13 @@ Things the design depends on that have not been observed, or risks accepted for 
 - [`kde-tray-submenu-collapse.md`](kde-tray-submenu-collapse.md) — KDE's tray may close a profile's submenu the first time one of its fields is opened, an upstream bug TisVlay records; not looked for here.
 - [`joystick-node-hidden-late.md`](joystick-node-hidden-late.md) — a joystick node with many keys or a touchpad's mark, hidden after libinput took it up, would still be read by the compositor; no such pad is known.
 - [`cli-closed-pipe-untested.md`](cli-closed-pipe-untested.md) — the CLI's quiet end on a closed pipe was copied from TisVlay without the test that holds it.
-- [`hide-refused-not-asked-again.md`](hide-refused-not-asked-again.md) — a hide the service refuses for a moment, as for a session not in front, is not asked again until the pad returns or its setup restarts, the pad staying grabbed.
+- [`hide-refused-not-asked-again.md`](hide-refused-not-asked-again.md) — a hide the service refuses for a moment, as for a session not in front, is not asked again until the pad returns or its setup restarts, the pad staying grabbed; one refused after the pad's driver was re-bound, not until its setup restarts.
 - [`virtual-dualsense-refused-under-load.md`](virtual-dualsense-refused-under-load.md) — the kernel's driver refused a virtual DualSense once, with every core busy; the cause is a guess.
 - [`browser-keeps-raw-nodes.md`](browser-keeps-raw-nodes.md) — Chrome opens a raw node as a pad is removed, and keeps it where another pad has taken its number, of the 64 the machine has: the tests run together lose a dozen a run and then fail; a setup started and stopped lost none.
 - [`virtual-dualsense-rumble-refused.md`](virtual-dualsense-rumble-refused.md) — where the tests run for a pull request, a virtual DualSense's node now and then takes no rumble, and why isn't known.
 - [`udev-sockets-without-its-service.md`](udev-sockets-without-its-service.md) — with udev's sockets there and its service unable to start, a pad made is waited for without end, udev's own library telling no better.
 - [`made-pad-readiness-unproven.md`](made-pad-readiness-unproven.md) — that a made pad's node can be opened at once was repeated 212 times on a runner with no refusal, short of the 735 it took to see one.
+- [`tray-clicks-unobserved.md`](tray-clicks-unobserved.md) — a left click on the tray's icon opening the window, and on GNOME's AppIndicator extension a double click, with the menu's left click waiting for it, were read from ksni and the hosts and never clicked.
+- [`dualsense-bluetooth-output-untried.md`](dualsense-bluetooth-output-untried.md) — a real DualSense paired to the machine over Bluetooth was never sent a game's lights and trigger effects; the report was seen to work through a game-streaming host's virtual pads alone, with no trigger effect.
+- [`hardware-checks-owed.md`](hardware-checks-owed.md) — checks on real pads with no run recorded: `identify`, each mode in a native and a Proton game, a trigger effect felt, grabbed pads beside a running Steam, the held notification, and the deb, rpm and Arch packages on a machine.
+- [`rewrite-decisions-unreviewed.md`](rewrite-decisions-unreviewed.md) — choices made while the rewrite was built that the maintainer has not reviewed, the profile format, a pad's key and the shipped DualSense descriptor among them.

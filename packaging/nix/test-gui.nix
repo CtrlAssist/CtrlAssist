@@ -61,8 +61,8 @@ pkgs.testers.runNixOSTest {
 
     from PIL import Image
 
-    NAME = "io.github.ctrlassist.Gui"
-    PATH = "/io/github/ctrlassist/Gui"
+    NAME = "io.github.ctrlassist.CtrlAssist"
+    PATH = "/io/github/ctrlassist/CtrlAssist"
     ENV = (
         "XDG_RUNTIME_DIR=/run/user/1000 "
         "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "
@@ -91,12 +91,12 @@ pkgs.testers.runNixOSTest {
     with subtest("the package puts the window where a launcher and the bus find it"):
         machine.succeed("test -x /run/current-system/sw/bin/ctrlassist-gui")
         entry = machine.succeed(
-            "cat /run/current-system/sw/share/applications/io.github.ctrlassist.Gui.desktop"
+            "cat /run/current-system/sw/share/applications/io.github.ctrlassist.CtrlAssist.desktop"
         )
         assert "DBusActivatable=true" in entry, entry
         assert "Exec=ctrlassist-gui" in entry, entry
         service = machine.succeed(
-            "cat /run/current-system/sw/share/dbus-1/services/io.github.ctrlassist.Gui.service"
+            "cat /run/current-system/sw/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service"
         )
         assert "/bin/ctrlassist-gui" in service and "/usr/bin" not in service, service
 

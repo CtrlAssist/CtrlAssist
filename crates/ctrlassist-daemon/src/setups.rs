@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use ctrlassist_core::{Graph, Input, Level, NodeId, NodeSpec, SourceId};
 use ctrlassist_device::{
@@ -60,6 +60,11 @@ struct Slot {
     /// whether it is taken or not, which would send for it again for
     /// ever.
     refused: Option<String>,
+    /// The pad's model as Steam's blacklist writes it, from when the
+    /// setup takes the pad only grabbed where its profile asks for it
+    /// hidden until the pad is hidden or given up: kept while the pad is
+    /// away, which is not given up. See [`listing`].
+    listed: Option<String>,
 }
 
 impl Slot {
@@ -73,6 +78,7 @@ impl Slot {
             again: false,
             token: None,
             refused: None,
+            listed: None,
         }
     }
 }
@@ -104,6 +110,10 @@ struct Entry {
     /// How its pads are kept from games, as its profile says: how each
     /// was taken, and how one that returns is taken again.
     hide: Hide,
+    /// The models its virtual pads present themselves as, by vendor and
+    /// product, once they are made: Steam is never told to leave one of
+    /// those alone.
+    presents: Vec<(u16, u16)>,
     /// Whether, failed, what it made is still being dropped: a stop or a
     /// start afresh waits for that, and not for its pads to be shown
     /// again, which a start that wants one waits for within its work.
@@ -307,6 +317,21 @@ impl Updating {
             }
         }
     }
+
+    /// The setup `setup` was stopped as the update restarted it: a
+    /// client's update is refused, and a reload's has nothing gone wrong
+    /// to warn of, the stop being what the user asked.
+    async fn stopped(self, setup: &str) {
+        match self {
+            Self::Client(responder) => responder.err(&stopped_as_it_started()).await,
+            Self::Reload => {
+                info!(
+                    setup,
+                    "a setup was stopped as it restarted for its reloaded profile"
+                );
+            }
+        }
+    }
 }
 
 /// Who waits for a setup the input thread was asked to stop.
@@ -316,6 +341,12 @@ pub(crate) enum Waiting {
     Stop(Responder<setup::Stop>),
     /// An update, for which the setup is started again.
     Update(Updating),
+}
+
+/// What a start is refused with when its setup is stopped as it starts,
+/// and an update when its setup is stopped as it restarts.
+fn stopped_as_it_started() -> WireError {
+    WireError::refusal(ErrorCode::SetupFailed, STOPPED)
 }
 
 /// What an update by stopping and starting costs, and the start it comes
@@ -418,6 +449,9 @@ pub(crate) struct Setups {
     /// How many have been started, for the next one's [`SetupId`].
     started: u32,
     entries: BTreeMap<String, Entry>,
+    /// The setups an update stopped to start again, each gone and being
+    /// dropped: what the update is [owed](Owed) under, by name.
+    restarting: BTreeMap<String, Owing>,
 }
 
 impl Setups {
@@ -496,13 +530,29 @@ pub(crate) struct Made {
     /// Which sources' pads were opened, by source number, and the hiding
     /// service's name for each it hid.
     pads: Vec<(bool, Option<Token>)>,
+    /// What Steam's blacklist has for each source's pad, by source
+    /// number, as [`listing`] has it: set already, for the start to be
+    /// answered with Steam's files written.
+    listed: Vec<Option<String>>,
+    /// The models the virtual pads present themselves as, by vendor and
+    /// product.
+    presents: Vec<(u16, u16)>,
+}
+
+/// Why a start made nothing.
+#[derive(Debug)]
+enum Why {
+    /// It was stopped first.
+    Stopped,
+    /// It failed, for the reason given.
+    Failed(String),
 }
 
 /// Why a start's blocking work made nothing, and what of it is left to
 /// undo: the pads it had the hiding service hide, which are shown again.
 #[derive(Debug)]
 pub(crate) struct Unmade {
-    reason: String,
+    why: Why,
     /// The hiding service's name for each pad it hid, by source number.
     tokens: Vec<Option<Token>>,
     /// What says when each pad it opened, dropped since, has been left at
@@ -511,9 +561,20 @@ pub(crate) struct Unmade {
 }
 
 impl Unmade {
+    /// A start that failed with nothing left to undo.
     fn new(reason: impl Into<String>) -> Self {
         Self {
-            reason: reason.into(),
+            why: Why::Failed(reason.into()),
+            tokens: Vec::new(),
+            rested: Vec::new(),
+        }
+    }
+
+    /// A start stopped with nothing left to undo.
+    #[cfg(test)]
+    fn stopped() -> Self {
+        Self {
+            why: Why::Stopped,
             tokens: Vec::new(),
             rested: Vec::new(),
         }
@@ -549,6 +610,14 @@ impl Asker {
             Self::Daemon => {
                 warn!(code = %refusal.code, reason = refusal.message, "a profile that starts by itself couldn't");
             }
+        }
+    }
+
+    /// The setup `setup` was stopped as it started.
+    async fn stopped(self, setup: &str) {
+        match self {
+            Self::Update(updating) => updating.stopped(setup).await,
+            asker @ (Self::Client(_) | Self::Daemon) => asker.err(&stopped_as_it_started()).await,
         }
     }
 }
@@ -662,6 +731,9 @@ pub(crate) enum Done {
     /// Something was dropped where dropping may block, and then these
     /// pads are to be shown again.
     Dropped(Vec<Show>),
+    /// Steam's blacklist was brought to what the setups want of it, as
+    /// the pads one holds grabbed changed.
+    Listed,
 }
 
 /// A pad the reactor has set about showing again, published as hidden
@@ -1044,7 +1116,11 @@ fn watch_the_hold(pad: &Pad, event: OwnedFd, syspath: PathBuf, holds: Holds) {
 /// node](hold_raw) besides, which the service opens for one it has
 /// hidden; one it hasn't is as good as grabbed by that alone. Returns the
 /// daemon's name for the pad if the service hid it. A setup stopped
-/// meanwhile takes nothing more.
+/// meanwhile takes nothing more. A pad whose node went from under the
+/// descriptor it was opened on is not taken: the pad is taken once it is
+/// back. Where that was the hiding service's doing, a hide it refused
+/// after re-binding the pad's driver, the pad is left grabbed for as long
+/// as the setup runs.
 fn take(
     wanted: &Wanted,
     database: &Database,
@@ -1056,6 +1132,7 @@ fn take(
     let (fd, opened) = opened(wanted, database).map_err(Untaken::Missing)?;
     let steam = opened.identifiers().is_steam_controller();
     // Holding the pad open is what shows the service it is ours to hide.
+    let mut refused = false;
     if hide == Hide::Full {
         match hiding.hide(errand, &wanted.id, fd.as_fd()) {
             Ok(Hidden { event, hold }) => {
@@ -1075,6 +1152,7 @@ fn take(
             Err(Unhidden::Ended) => return Err(Untaken::Missing(STOPPED.to_string())),
             // Grabbed instead.
             Err(Unhidden::Not) => {}
+            Err(Unhidden::Refused) => refused = true,
         }
     }
     drop(fd);
@@ -1085,6 +1163,25 @@ fn take(
     if hide != Hide::None
         && let Err(error) = pad.grab()
     {
+        // The kernel answers for a node that was removed with ENODEV: a
+        // pad read from it would be lost the moment it was handed over.
+        if error.raw_os_error() == Some(rustix::io::Errno::NODEV.raw_os_error()) {
+            if refused {
+                // The service refused only after it had re-bound the
+                // pad's driver, and asked again as the pad returns would
+                // re-bind and refuse again, each time taking the pad from
+                // every program for a moment.
+                warn!(
+                    pad = wanted.id,
+                    "the hiding service refused a pad after re-binding its driver; the pad is grabbed for as long as its setup runs"
+                );
+                errand.leave_grabbed(&wanted.id);
+            }
+            return Err(Untaken::Missing(format!(
+                "{} went as the pad was taken",
+                node.display()
+            )));
+        }
         warn!(node = %node.display(), %error, "a pad couldn't be grabbed; games will see it beside the virtual pad");
     }
     Ok((pad, None))
@@ -1205,15 +1302,38 @@ fn make_sink(
     }
 }
 
+/// What the start `id` of the setup `setup` goes by in Steam's
+/// blacklist: a key of its own to each start. A start takes its entries
+/// out once what it made is dropped, which a later start of the same
+/// name doesn't wait for, and under the name alone that would take out
+/// the later start's.
+fn listing_key(setup: &str, id: SetupId) -> String {
+    format!("{setup}/{}", id.0)
+}
+
+/// What Steam's blacklist is to have for `pad`, taken for a setup under
+/// `hide` with the hiding service's name for it `token`, if anything. A
+/// pad that is only grabbed is still Steam's to read some other way, so
+/// Steam is told to leave its model alone, unless a virtual pad of the
+/// setup is of that model too, as `presents` says: Steam goes by the
+/// numbers. That is for a pad that was to be hidden and couldn't be: a
+/// profile that asks for less than hiding is left with what it asks.
+fn listing(pad: &Pad, token: Option<Token>, hide: Hide, presents: &[(u16, u16)]) -> Option<String> {
+    let ids = pad.identifiers();
+    let model = (ids.vendor, ids.product);
+    let grabbed = hide == Hide::Full && token.is_none();
+    (grabbed && !presents.contains(&model)).then(|| crate::blacklist::entry(model.0, model.1))
+}
+
 /// The blocking part of a start.
 fn make(
     plan: Plan,
-    setup: &str,
+    (setup, id): (&str, SetupId),
     nodes: &[Option<Wanted>],
     database: &Database,
     (asking, holds): (Asking<'_>, &Holds),
     dualsense: &(PathBuf, DualSenseData),
-    blacklist: &Mutex<Blacklist>,
+    blacklist: &Blacklist,
 ) -> Result<Made, Unmade> {
     let hide = plan.hide;
     let graph = Graph::build(plan.graph).map_err(|error| Unmade::new(error.to_string()))?;
@@ -1222,11 +1342,11 @@ fn make(
     // What a start that ends here leaves: its pads are let go here, and
     // shown again by the reactor, each once its writer has left it at
     // rest.
-    let undone = |reason: String, taken: &[(bool, Option<Token>)], pads: Vec<Option<Pad>>| {
+    let undone = |why: Why, taken: &[(bool, Option<Token>)], pads: Vec<Option<Pad>>| {
         let rested = rested_of(pads.iter().flatten());
         drop(pads);
         Unmade {
-            reason,
+            why,
             tokens: taken.iter().map(|(_, token)| *token).collect(),
             rested,
         }
@@ -1235,7 +1355,7 @@ fn make(
         // A setup stopped as it starts goes no further: what it has
         // taken is let go here.
         if asking.1.has_ended() {
-            return Err(undone(STOPPED.to_string(), &taken, pads));
+            return Err(undone(Why::Stopped, &taken, pads));
         }
         // A pad that went between being chosen and being taken is one
         // the setup starts without; one there that can't be taken as the
@@ -1250,7 +1370,7 @@ fn make(
         let pad = match taking {
             Some(Ok(pad)) => Some(pad),
             Some(Err(Untaken::Refused(reason))) => {
-                return Err(undone(reason, &taken, pads));
+                return Err(undone(Why::Failed(reason), &taken, pads));
             }
             Some(Err(Untaken::Missing(error))) => {
                 warn!(error, "a setup starts without a pad");
@@ -1262,16 +1382,13 @@ fn make(
         taken.push((pad.is_some(), token.flatten()));
         pads.push(pad);
     }
-    let steam: Vec<PathBuf> = blacklist
-        .lock()
-        .map(|blacklist| blacklist.configs().to_vec())
-        .unwrap_or_default();
+    let steam = blacklist.configs();
     let mut sinks = Vec::new();
     for sink in &plan.sinks {
         // Nor does one stopped as it makes its virtual pads, each of which
         // can wait on the kernel: what it made is dropped here.
         if asking.1.has_ended() {
-            return Err(undone(STOPPED.to_string(), &taken, pads));
+            return Err(undone(Why::Stopped, &taken, pads));
         }
         let made = caught(
             "making a virtual pad",
@@ -1287,30 +1404,25 @@ fn make(
                     sink.name,
                     sink.identity.as_str()
                 );
-                return Err(undone(reason, &taken, pads));
+                return Err(undone(Why::Failed(reason), &taken, pads));
             }
         }
     }
     if asking.1.has_ended() {
-        return Err(undone(STOPPED.to_string(), &taken, pads));
+        return Err(undone(Why::Stopped, &taken, pads));
     }
-    // A pad that is only grabbed is still Steam's to read some other
-    // way, so Steam is told to leave its model alone, unless a virtual
-    // pad of the setup is of that model too: Steam goes by the numbers.
-    // That is for a pad that was to be hidden and couldn't be: a
-    // profile that asks for less than hiding is left with what it asks.
-    let made: Vec<(u16, u16)> = sinks.iter().map(|sink| sink.identity().model()).collect();
-    let grabbed = pads.iter().zip(&taken).filter_map(|(pad, (_, token))| {
-        let ids = pad
-            .as_ref()
-            .filter(|_| hide == Hide::Full && token.is_none())?
-            .identifiers();
-        let model = (ids.vendor, ids.product);
-        (!made.contains(&model)).then(|| crate::blacklist::entry(model.0, model.1))
-    });
-    if let Ok(mut blacklist) = blacklist.lock() {
-        blacklist.set(setup, grabbed.collect());
-    }
+    let presents: Vec<(u16, u16)> = sinks.iter().map(|sink| sink.identity().model()).collect();
+    let listed: Vec<Option<String>> = pads
+        .iter()
+        .zip(&taken)
+        .map(|(pad, (_, token))| listing(pad.as_ref()?, *token, hide, &presents))
+        .collect();
+    // Written here, not once the reactor has the setup, so that whoever
+    // asked for the start is answered with Steam's files as they will be.
+    blacklist.set(
+        &listing_key(setup, id),
+        listed.iter().flatten().cloned().collect(),
+    );
     let nodes = sinks
         .iter()
         .map(|sink| sink.event_node().to_path_buf())
@@ -1319,6 +1431,8 @@ fn make(
         setup: Box::new(Setup::new(graph, pads, sinks)),
         nodes,
         pads: taken,
+        listed,
+        presents,
     })
 }
 
@@ -1452,12 +1566,14 @@ impl Reactor {
             rested_of(setup.pads().iter().flatten().map(|pad| &**pad)),
         );
         let blacklist = Arc::clone(&self.blacklist);
+        let restarts = matches!(waiting, Some(Waiting::Update(_)));
         let waiting = waiting.map(|waiting| self.owe(Owed::Wait(waiting)));
+        if let (true, Some(owing)) = (restarts, waiting) {
+            self.setups.restarting.insert(name.clone(), owing);
+        }
         self.work.spawn_blocking(move || {
             let shows = drop_before(setup, shows);
-            if let Ok(mut blacklist) = blacklist.lock() {
-                blacklist.set(&name, std::collections::BTreeSet::new());
-            }
+            blacklist.set(&listing_key(&name, id), std::collections::BTreeSet::new());
             Done::Retired {
                 name,
                 setup: id,
@@ -1696,8 +1812,9 @@ impl Reactor {
         let pads: Vec<String> = slots.iter().filter_map(|slot| slot.pad.clone()).collect();
         self.setups.started += 1;
         let errand = Arc::new(Errand::default());
+        let id = SetupId(self.setups.started);
         let entry = Entry {
-            id: SetupId(self.setups.started),
+            id,
             phase: Phase::Starting,
             reason: None,
             slots,
@@ -1717,6 +1834,7 @@ impl Reactor {
             toml: profile.toml,
             stale: false,
             hide: plan.hide,
+            presents: Vec::new(),
             retiring: false,
             errand: Arc::clone(&errand),
         };
@@ -1740,7 +1858,13 @@ impl Reactor {
                 || {
                     let asking = ((&*hiding, &errand), &holds);
                     make(
-                        plan, &name, &nodes, &database, asking, &dualsense, &blacklist,
+                        plan,
+                        (&name, id),
+                        &nodes,
+                        &database,
+                        asking,
+                        &dualsense,
+                        &blacklist,
                     )
                 },
                 || Err(Unmade::new("starting it panicked")),
@@ -1761,18 +1885,24 @@ impl Reactor {
         // Asked to stop as it started: what it made is let go, not run.
         let stopped = entry.stopping.is_some();
         let sent = outcome.map_err(|unmade| (unmade, None)).and_then(|made| {
-            let Made { setup, nodes, pads } = made;
+            let Made {
+                setup,
+                nodes,
+                pads,
+                listed,
+                presents,
+            } = made;
             let tokens = pads.iter().map(|(_, token)| *token).collect();
             if stopped {
                 let unmade = Unmade {
-                    reason: STOPPED.to_string(),
+                    why: Why::Stopped,
                     tokens,
                     rested: rested_of(setup.pads().iter().flatten().map(|pad| &**pad)),
                 };
                 return Err((unmade, Some(Box::new(setup) as Box<dyn Send>)));
             }
             match send(&self.input, Command::Start(entry.id, setup)) {
-                Ok(()) => Ok((nodes, pads)),
+                Ok(()) => Ok((nodes, pads, listed, presents)),
                 Err(error) => {
                     let reason = format!("the input thread didn't take it: {error}");
                     let (command, rested) = match error {
@@ -1783,7 +1913,7 @@ impl Reactor {
                         _ => (None, Vec::new()),
                     };
                     let unmade = Unmade {
-                        reason,
+                        why: Why::Failed(reason),
                         tokens,
                         rested,
                     };
@@ -1792,15 +1922,18 @@ impl Reactor {
             }
         });
         match sent {
-            Ok((nodes, pads)) => {
+            Ok((nodes, pads, listed, presents)) => {
                 let mut hidden = Vec::new();
-                for (slot, (present, token)) in entry.slots.iter_mut().zip(pads) {
+                let taken = pads.into_iter().zip(listed);
+                for (slot, ((present, token), listed)) in entry.slots.iter_mut().zip(taken) {
                     slot.present = present;
                     slot.token = token;
+                    slot.listed = listed;
                     if let (Some(pad), Some(_)) = (&slot.pad, token) {
                         hidden.push(pad.clone());
                     }
                 }
+                entry.presents = presents;
                 for (sink, node) in entry.sinks.iter_mut().zip(nodes) {
                     sink.node = Some(node.display().to_string());
                 }
@@ -1828,7 +1961,7 @@ impl Reactor {
             }
             Err((
                 Unmade {
-                    reason,
+                    why,
                     tokens,
                     rested,
                 },
@@ -1864,9 +1997,8 @@ impl Reactor {
                 let stopped = name.clone();
                 self.work.spawn_blocking(move || {
                     let shows = drop_before(leftover, shows);
-                    if let Ok(mut blacklist) = blacklist.lock() {
-                        blacklist.set(&stopped, std::collections::BTreeSet::new());
-                    }
+                    let key = listing_key(&stopped, setup);
+                    blacklist.set(&key, std::collections::BTreeSet::new());
                     Done::Retired {
                         name: stopped,
                         setup,
@@ -1874,13 +2006,17 @@ impl Reactor {
                         shows,
                     }
                 });
-                if reason == STOPPED {
-                    info!(setup = name, "a setup was stopped as it started");
-                } else {
-                    warn!(setup = name, reason, "a setup couldn't start");
+                match why {
+                    Why::Stopped => {
+                        info!(setup = name, "a setup was stopped as it started");
+                        asker.stopped(&name).await;
+                    }
+                    Why::Failed(reason) => {
+                        warn!(setup = name, reason, "a setup couldn't start");
+                        let refusal = WireError::refusal(ErrorCode::SetupFailed, reason);
+                        asker.err(&refusal).await;
+                    }
                 }
-                let refusal = WireError::refusal(ErrorCode::SetupFailed, reason);
-                asker.err(&refusal).await;
             }
         }
     }
@@ -1926,9 +2062,34 @@ impl Reactor {
 
     async fn stop(&mut self, name: String, responder: Responder<setup::Stop>) {
         let Some(entry) = self.setups.entries.get_mut(&name) else {
-            return responder.err(&unknown(&name)).await;
+            // An update stopped it to start it again, and what it made is
+            // being dropped: the stop takes the update's place, so nothing
+            // is started once it is.
+            let restart = self
+                .setups
+                .restarting
+                .remove(&name)
+                .and_then(|owing| self.owed.get_mut(&owing));
+            return match restart {
+                Some(owed @ Owed::Wait(Waiting::Update(_))) => {
+                    let restart = std::mem::replace(owed, Owed::Wait(Waiting::Stop(responder)));
+                    if let Owed::Wait(Waiting::Update(updating)) = restart {
+                        updating.stopped(&name).await;
+                    }
+                }
+                _ => responder.err(&unknown(&name)).await,
+            };
         };
         match entry.phase {
+            // An update is stopping it to start it again: the stop takes
+            // the update's place, so the setup is stopped and stays so,
+            // and the stop is answered once what it made is dropped.
+            _ if matches!(entry.stopping, Some(Waiting::Update(_))) => {
+                let restart = entry.stopping.replace(Waiting::Stop(responder));
+                if let Some(Waiting::Update(updating)) = restart {
+                    updating.stopped(&name).await;
+                }
+            }
             // The input thread handed it back when it failed; the stop is
             // answered once what it made is dropped.
             Phase::Failed if entry.stopping.is_none() && entry.retiring => {
@@ -1964,7 +2125,7 @@ impl Reactor {
             _ => {
                 let refusal = WireError::refusal(
                     ErrorCode::SetupBusy,
-                    format!("the setup {name} is stopping or restarting; ask again once it has"),
+                    format!("the setup {name} is stopping; ask again once it has"),
                 );
                 responder.err(&refusal).await;
             }
@@ -2184,13 +2345,15 @@ impl Reactor {
                 stopping,
                 nodes,
                 taking,
+                hide,
+                presents,
                 ..
             } = entry;
             let taking = taking.as_mut().filter(|taking| !taking.sent)?;
             let runs = matches!(phase, Phase::Running | Phase::Held) && stopping.is_none();
-            (runs && *id == setup).then_some((&*nodes, taking))
+            (runs && *id == setup).then_some((&*nodes, *hide, &*presents, taking))
         });
-        let Some((nodes, taking)) = ready else {
+        let Some((nodes, hide, presents, taking)) = ready else {
             // It stopped or failed while the pads were being opened, and
             // may run again by now as another start.
             let hidden = pads
@@ -2215,6 +2378,9 @@ impl Reactor {
                     let (pad, token) = pad.unzip();
                     slot.present = pad.is_some();
                     slot.token = token.flatten();
+                    slot.listed = pad
+                        .as_ref()
+                        .and_then(|pad| listing(pad, slot.token, hide, presents));
                     Place::Take(pad.map(Box::new))
                 }
             });
@@ -2319,6 +2485,7 @@ impl Reactor {
                 slot.returning = has.returning;
                 slot.token = has.token;
                 slot.refused.clone_from(&has.refused);
+                slot.listed.clone_from(&has.listed);
                 continue;
             }
             // A source still without a pad takes one that came meanwhile.
@@ -2342,7 +2509,10 @@ impl Reactor {
         let start = entry.id;
         entry.slots = slots;
         entry.toml = toml;
-        entry.stale = false;
+        // The text it took is the one kept when the change was asked:
+        // its profile may have been put again since, or deleted.
+        let kept = self.profiles.profile(&name).map(|profile| profile.toml);
+        entry.stale = kept.as_deref() != Some(entry.toml.as_str());
         for (sink, name) in entry.sinks.iter_mut().zip(sinks) {
             sink.name = name;
         }
@@ -2366,11 +2536,20 @@ impl Reactor {
             self.publish_pad_logged(&pad).await;
         }
         self.publish_setup(&name).await;
+        // Steam is told of the pads the change brought only grabbed, and
+        // no longer of those it gave up, before the update is answered.
+        let relisting = self.relisting(&name);
         let responder = self.owe(Owed::Update(responder));
-        self.work.spawn_blocking(move || Done::Taken {
-            shows: drop_before(old, shows),
-            responder,
-            start,
+        self.work.spawn_blocking(move || {
+            let shows = drop_before(old, shows);
+            if let Some(blacklist) = relisting {
+                blacklist.apply();
+            }
+            Done::Taken {
+                shows,
+                responder,
+                start,
+            }
         });
         // A pad that isn't there may have come while the pads were
         // numbered by the old graph.
@@ -2690,9 +2869,13 @@ impl Reactor {
                 .iter()
                 .position(|slot| slot.pad.as_deref() == Some(id.as_str()))?;
             let taking = entry.taking.is_some();
-            Some((taking, source, entry.slots.get_mut(source)?))
+            // What Steam is to be told of it, as it was taken now.
+            let listed = pad
+                .as_deref()
+                .and_then(|pad| listing(pad, token, entry.hide, &entry.presents));
+            Some((taking, source, listed, entry.slots.get_mut(source)?))
         });
-        let Some((taking, source, slot)) = place else {
+        let Some((taking, source, listed, slot)) = place else {
             // The setup went, failed, or gave the pad up, while the pad
             // was being opened: the pad is let go, and shown again if it
             // was hidden afresh for this. Under the name it had, it was
@@ -2724,10 +2907,15 @@ impl Reactor {
         // the service was gone as it returned: said as it is.
         let changed = slot.token.is_some() != token.is_some();
         slot.token = token;
+        slot.listed = listed;
         if changed {
             self.book.set_hidden(&id, token.is_some());
             self.publish_pad_logged(&id).await;
         }
+        // And to Steam: a pad the setup started without, or had hidden,
+        // that is only grabbed now is one for Steam to leave alone, and
+        // one hidden now is that no more.
+        self.relist(&name);
         if taking {
             if said {
                 self.publish_setup(&name).await;
@@ -2759,6 +2947,46 @@ impl Reactor {
                 }
             }
         }
+    }
+
+    /// Notes what the setup `name` wants of Steam's blacklist now: the
+    /// models of the pads it holds only grabbed where its profile asks
+    /// for them hidden. Returns the blacklist if that is another set than
+    /// was wanted for it, for blocking work to bring Steam's files to;
+    /// none where nothing changed, so that a pad that only went and came
+    /// back has no file read or written. A setup that doesn't run has its
+    /// entries taken out as it is let go, and wants nothing here.
+    fn relisting(&self, name: &str) -> Option<Arc<Blacklist>> {
+        let entry = self.setups.entries.get(name)?;
+        if !matches!(entry.phase, Phase::Running | Phase::Held) {
+            return None;
+        }
+        let models = entry
+            .slots
+            .iter()
+            .filter_map(|slot| slot.listed.clone())
+            .collect();
+        self.blacklist
+            .want(&listing_key(name, entry.id), models)
+            .then(|| Arc::clone(&self.blacklist))
+    }
+
+    /// Brings Steam's blacklist to the pads the setup `name` holds only
+    /// grabbed, where they have changed since its start or since this was
+    /// last asked: a pad that came grabbed is added, and one that is
+    /// hidden now, or was given up, is taken out. What is wanted is noted
+    /// here, in the order things happen, and the files are written by
+    /// work that goes by what is wanted as it runs: so this, late, can't
+    /// put back what the setup's end took out. Steam reads the list only
+    /// as it starts, so this is for the Steam started next.
+    fn relist(&mut self, name: &str) {
+        let Some(blacklist) = self.relisting(name) else {
+            return;
+        };
+        self.work.spawn_blocking(move || {
+            blacklist.apply();
+            Done::Listed
+        });
     }
 
     /// Has each pad a running setup holds grabbed for want of the hiding
@@ -2857,8 +3085,12 @@ impl Reactor {
         let present = slot.present;
         if let Some(token) = token {
             slot.token = Some(token);
+            slot.listed = None;
             self.book.set_hidden(&id, true);
             self.publish_pad_logged(&id).await;
+            // Hidden, it is Steam's to leave alone no longer: there is
+            // nothing of it for Steam to read.
+            self.relist(&name);
         }
         // Lost to the re-bind already, or sent for meanwhile.
         if !present || again {
@@ -3034,6 +3266,9 @@ impl Reactor {
                 shows,
             } => {
                 self.ask_shows(shows);
+                if waiting.is_some() && self.setups.restarting.get(&name) == waiting.as_ref() {
+                    self.setups.restarting.remove(&name);
+                }
                 let waiting = waiting
                     .and_then(|waiting| self.paid(waiting))
                     .and_then(|owed| match owed {
@@ -3043,6 +3278,8 @@ impl Reactor {
                 self.retired(name, setup, waiting).await;
             }
             Done::Dropped(shows) => self.ask_shows(shows),
+            // Nothing waits on it.
+            Done::Listed => {}
             Done::Copied(data) => {
                 self.copying = false;
                 match data {
@@ -3168,6 +3405,7 @@ impl Reactor {
                         let hidden = entry.slots.iter().filter_map(hidden_by).collect();
                         for slot in &mut entry.slots {
                             slot.token = None;
+                            slot.listed = None;
                         }
                         hidden
                     })
@@ -3418,6 +3656,7 @@ mod tests {
             toml: String::new(),
             stale: false,
             hide: plan.hide,
+            presents: Vec::new(),
             retiring: false,
             errand: Arc::default(),
         };
@@ -3664,7 +3903,7 @@ mod tests {
             drop(hiding.hide(&errand, PRIMARY, pad.as_fd()));
             Done::Started {
                 name: "couch".to_string(),
-                outcome: Err(Unmade::new(STOPPED)),
+                outcome: Err(Unmade::stopped()),
                 asker,
             }
         });
@@ -3913,6 +4152,104 @@ mod tests {
         assert!(rig.reactor.buzz("nothing", pad, level, 100).is_err());
     }
 
+    /// A stop asked while an update restarts a setup takes the update's
+    /// place: the update is refused as a start stopped as it started is,
+    /// the stop is answered once what the setup made is dropped, and
+    /// nothing is started again, whether the input thread still has the
+    /// setup, has handed it back to be dropped, or gave it up before the
+    /// update was asked.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_setup_stopped_as_it_restarts_stays_stopped() {
+        let stopped = |outcome: Result<rpc::Updated, RpcError>| {
+            let Err(RpcError::Service(refusal)) = outcome else {
+                unreachable!("expected a refusal, got {outcome:?}")
+            };
+            assert_eq!(refusal.code, ErrorCode::SetupFailed);
+            assert_eq!(refusal.message, STOPPED);
+        };
+        let mut rig = rig().await;
+        rig.reactor
+            .profiles
+            .put("couch", &format!("{PROFILE}identity = \"xbox\"\n"))
+            .unwrap();
+
+        // While the input thread still has it.
+        follow(&mut rig.reactor, 7, Phase::Running);
+        let updating = ask_update(&mut rig, true).await;
+        assert!(matches!(
+            rig.reactor.setups.entries["couch"].stopping,
+            Some(Waiting::Update(_))
+        ));
+        let stopping = ask(&mut rig, true).await;
+        stopped(updating.await.unwrap());
+        assert!(matches!(
+            rig.reactor.setups.entries["couch"].stopping,
+            Some(Waiting::Stop(_))
+        ));
+        assert!(!stopping.is_finished(), "answered once it is dropped");
+        // It is a stop like any other from here.
+        let second = ask(&mut rig, true).await;
+        assert_eq!(refusal(second.await.unwrap()).code, ErrorCode::SetupBusy);
+        rig.reactor
+            .reported(Report::Stopped(SetupId(7), handed_back()))
+            .await;
+        finish(&mut rig.reactor).await;
+        stopping.await.unwrap().unwrap();
+        assert!(rig.reactor.setups.setup("couch").is_none());
+        assert_eq!(rig.reactor.book.user(PRIMARY), None);
+
+        // Once it is handed back, as what it made is dropped.
+        follow(&mut rig.reactor, 8, Phase::Running);
+        let updating = ask_update(&mut rig, true).await;
+        rig.reactor
+            .reported(Report::Stopped(SetupId(8), handed_back()))
+            .await;
+        assert!(rig.reactor.setups.setup("couch").is_none());
+        let stopping = ask(&mut rig, true).await;
+        stopped(updating.await.unwrap());
+        // Nothing is left of it for a second stop.
+        let second = ask(&mut rig, true).await;
+        assert_eq!(refusal(second.await.unwrap()).code, ErrorCode::UnknownSetup);
+        finish(&mut rig.reactor).await;
+        stopping.await.unwrap().unwrap();
+        assert!(rig.reactor.setups.setup("couch").is_none());
+        assert!(rig.reactor.setups.restarting.is_empty());
+
+        // Failed before the update, which waits for what it made to be
+        // dropped.
+        follow(&mut rig.reactor, 9, Phase::Failed);
+        rig.reactor
+            .setups
+            .entries
+            .get_mut("couch")
+            .unwrap()
+            .retiring = true;
+        let updating = ask_update(&mut rig, true).await;
+        let stopping = ask(&mut rig, true).await;
+        stopped(updating.await.unwrap());
+        rig.reactor
+            .done(Done::Retired {
+                name: "couch".to_string(),
+                setup: SetupId(9),
+                waiting: None,
+                shows: Vec::new(),
+            })
+            .await;
+        stopping.await.unwrap().unwrap();
+        assert!(rig.reactor.setups.setup("couch").is_none());
+        assert!(rig.reactor.work.is_empty(), "nothing is started again");
+
+        // A start asked afterwards is a start like any other.
+        if !ctrlassist_test::can_make_pads("a_setup_stopped_as_it_restarts_stays_stopped") {
+            return;
+        }
+        let starting = ask(&mut rig, false).await;
+        finish(&mut rig.reactor).await;
+        starting.await.unwrap().unwrap();
+        let started = rig.reactor.setups.setup("couch").unwrap();
+        assert_eq!(started.phase, Phase::Held);
+    }
+
     /// What a node selects between is said in the profile's own words: a
     /// source or a mux by its name, a demux's output by name and number.
     #[test]
@@ -4090,6 +4427,56 @@ mod tests {
             })
             .await;
         finish(&mut rig.reactor).await;
+    }
+
+    /// A change is of the profile's text as it was kept when the change
+    /// was asked. A profile put again, or deleted, before the input
+    /// thread has the graph is another than the setup comes to run, and
+    /// the setup says so.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_profile_put_again_while_a_change_is_taken_is_not_the_one_the_setup_runs() {
+        /// The input thread has `couch`'s new graph, and the update is
+        /// answered.
+        async fn graph_taken(rig: &mut Rig, updating: Asked<rpc::Updated>) {
+            rig.reactor
+                .reported(Report::GraphTaken {
+                    setup: SetupId(7),
+                    old: graph_of(PROFILE),
+                })
+                .await;
+            finish(&mut rig.reactor).await;
+            updating.await.unwrap().unwrap();
+        }
+        let stale = |rig: &Rig| rig.reactor.setups.setup("couch").unwrap().stale;
+        let mut rig = rig().await;
+        follow(&mut rig.reactor, 7, Phase::Held);
+        rig.reactor.profiles.put("couch", TOGGLE).unwrap();
+        rig.reactor.profile_changed("couch").await;
+        assert!(stale(&rig));
+
+        // Put again once the change is asked.
+        let updating = ask_update(&mut rig, true).await;
+        let later = format!("{TOGGLE}managed = true\n");
+        rig.reactor.profiles.put("couch", &later).unwrap();
+        rig.reactor.profile_changed("couch").await;
+        graph_taken(&mut rig, updating).await;
+        assert_eq!(rig.reactor.setups.entries["couch"].toml, TOGGLE);
+        assert!(stale(&rig), "the kept profile is another than it took");
+
+        // With nothing put meanwhile, it runs what is kept.
+        let updating = ask_update(&mut rig, true).await;
+        graph_taken(&mut rig, updating).await;
+        assert_eq!(rig.reactor.setups.entries["couch"].toml, later);
+        assert!(!stale(&rig), "it runs the kept profile again");
+
+        // Deleted once the change is asked.
+        rig.reactor.profiles.put("couch", TOGGLE).unwrap();
+        rig.reactor.profile_changed("couch").await;
+        let updating = ask_update(&mut rig, true).await;
+        rig.reactor.profiles.delete("couch").unwrap();
+        rig.reactor.profile_changed("couch").await;
+        graph_taken(&mut rig, updating).await;
+        assert!(stale(&rig), "the profile it took is no longer kept");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -4277,6 +4664,8 @@ mod tests {
             setup: handed_back(),
             nodes: Vec::new(),
             pads: vec![(false, None); 2],
+            listed: vec![None; 2],
+            presents: Vec::new(),
         })
     }
 
@@ -4603,7 +4992,9 @@ mod tests {
             .done(Done::Started {
                 name: "couch".to_string(),
                 outcome: Err(Unmade {
-                    reason: "making the virtual pad `virtual` (dualsense): no uhid".to_string(),
+                    why: Why::Failed(
+                        "making the virtual pad `virtual` (dualsense): no uhid".to_string(),
+                    ),
                     tokens: vec![None, Some(token)],
                     rested: Vec::new(),
                 }),
@@ -4820,7 +5211,7 @@ mod tests {
     /// What a pad's writer leaving it at rest stands in for: shut until
     /// the test opens it.
     #[derive(Clone, Default)]
-    struct Gate(Arc<(Mutex<bool>, std::sync::Condvar)>);
+    struct Gate(Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>);
 
     impl Gate {
         fn rest(&self) -> Rest {
@@ -5198,7 +5589,7 @@ mod tests {
             assert_eq!(hidden.map(|_| ()), Err(Unhidden::Ended), "given up");
             Done::Started {
                 name: "couch".to_string(),
-                outcome: Err(Unmade::new(STOPPED)),
+                outcome: Err(Unmade::stopped()),
                 asker,
             }
         });
@@ -5450,5 +5841,153 @@ mod tests {
         let entry = &rig.reactor.setups.entries["couch"];
         assert!(entry.taking.is_none() && entry.stopping.is_none());
         finish(&mut rig.reactor).await;
+    }
+
+    /// Gives the reactor a Steam of the test's own, with nothing in its
+    /// list, and says where its file is.
+    fn with_steam(rig: &mut Rig) -> PathBuf {
+        let steam = rig._dir.path().join("config.vdf");
+        let empty = "\"InstallConfigStore\"\n{\n\t\"controller_blacklist\"\t\t\"\"\n}\n";
+        std::fs::write(&steam, empty).unwrap();
+        let blacklist = Blacklist::open(vec![steam.clone()], rig._dir.path());
+        rig.reactor.blacklist = Arc::new(blacklist);
+        steam
+    }
+
+    /// What Steam's file has in its list.
+    fn listed(steam: &Path) -> String {
+        let text = std::fs::read_to_string(steam).unwrap();
+        let line = text
+            .lines()
+            .find(|line| line.contains("controller_blacklist"))
+            .unwrap();
+        line.split('"').nth(3).unwrap().to_string()
+    }
+
+    /// A start takes its entries out of Steam's blacklist once what it
+    /// made is dropped, which a later start of the same name doesn't wait
+    /// for: the later one's entries are its own, and stay.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_s_end_leaves_a_later_start_s_entries_in_steam_s_blacklist() {
+        let mut rig = rig().await;
+        let steam = with_steam(&mut rig);
+        let list = |rig: &Rig, start: u32| {
+            let models = ["054c/09cc".to_string()].into();
+            let key = listing_key("couch", SetupId(start));
+            rig.reactor.blacklist.set(&key, models);
+        };
+        // A setup with a pad only grabbed, and the same started again,
+        // its pad grabbed, before the first is handed back and dropped.
+        follow(&mut rig.reactor, 7, Phase::Running);
+        list(&rig, 7);
+        list(&rig, 8);
+        rig.reactor
+            .reported(Report::Stopped(SetupId(7), handed_back()))
+            .await;
+        finish(&mut rig.reactor).await;
+        assert_eq!(listed(&steam), "054c/09cc", "the later start's");
+
+        follow(&mut rig.reactor, 8, Phase::Running);
+        rig.reactor
+            .reported(Report::Stopped(SetupId(8), handed_back()))
+            .await;
+        finish(&mut rig.reactor).await;
+        assert_eq!(listed(&steam), "", "taken out with the start it was for");
+    }
+
+    /// A hide the service refuses once it has re-bound the pad's driver
+    /// leaves the descriptor the hide was asked with dead. The pad isn't
+    /// taken on it, and the service isn't asked to hide the pad again for
+    /// that setup: taken once it is back, it is grabbed where it is now.
+    /// Asked each time, the service would re-bind and refuse without end,
+    /// the pad leaving and returning for every program. Another start of
+    /// the setup asks afresh. Needs a pad to open.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pad_whose_node_went_as_its_hide_was_refused_is_grabbed_from_then_on() {
+        const TEST: &str = "a_pad_whose_node_went_as_its_hide_was_refused_is_grabbed_from_then_on";
+        const NAME: &str = "Daemon Refused Pad";
+        let wanted = |fake: &ctrlassist_test::FakePad| {
+            let found = ctrlassist_device::connected()
+                .unwrap()
+                .into_iter()
+                .find(|found| found.node == fake.event_node())
+                .unwrap();
+            Wanted {
+                id: found.identifiers.id().to_string(),
+                node: found.node,
+            }
+        };
+        let Some((fake, held)) = a_pad(TEST, NAME) else {
+            return;
+        };
+        drop(held);
+        let dir = tempfile::Builder::new()
+            .prefix("ca")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let path = dir.path().join("hider.sock");
+        let script = Script {
+            hold_hides: true,
+            fail_hides: 1,
+            ..Script::default()
+        };
+        let hider = FakeHider::scripted(&path, script).unwrap();
+        let hiding = Arc::new(Hiding::new(&path));
+        let taken = |wanted: Wanted, errand: &Arc<Errand>| {
+            let (hiding, errand) = (Arc::clone(&hiding), Arc::clone(errand));
+            tokio::task::spawn_blocking(move || {
+                hiding.look();
+                let holds = Holds::new(tokio::sync::mpsc::unbounded_channel().0);
+                take(
+                    &wanted,
+                    &Database::parse(""),
+                    ((&hiding, &errand), &holds),
+                    Hide::Full,
+                )
+            })
+        };
+        let hides = || {
+            let hide = ctrlassist_test::Asked::Hide(String::new());
+            hider.asked().iter().filter(|asked| **asked == hide).count()
+        };
+
+        // The service has the hide, and re-binds: the node goes from
+        // under the descriptor the daemon opened, and then it refuses.
+        let errand = Arc::new(Errand::default());
+        let first = wanted(&fake);
+        let id = first.id.clone();
+        let taking = taken(first, &errand);
+        hider.wait_held();
+        drop(fake);
+        hider.let_go();
+        let untaken = taking.await.unwrap().map(|_| ()).unwrap_err();
+        assert!(
+            untaken.why().contains("went as the pad was taken"),
+            "{untaken:?}"
+        );
+
+        // Back on a node of its own, the pad is grabbed where it is, and
+        // the service hears nothing of it.
+        let (fake, held) = a_pad(TEST, NAME).unwrap();
+        drop(held);
+        let back = wanted(&fake);
+        assert_eq!(back.id, id, "the pad that went");
+        let (pad, token) = taken(back, &errand).await.unwrap().unwrap();
+        assert_eq!(token, None);
+        assert_eq!(hides(), 1, "asked once for this setup");
+        let mut bystander = open(fake.event_node())
+            .and_then(|fd| read(fd, fake.event_node(), &Database::parse("")))
+            .unwrap();
+        assert!(bystander.grab().is_err(), "the setup's pad holds the grab");
+        drop(pad);
+
+        // The setup started again is another errand, which asks afresh,
+        // of a service that hides the pad this time.
+        let (_pad, token) = taken(wanted(&fake), &Arc::new(Errand::default()))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(token.is_some(), "hidden");
+        assert_eq!(hides(), 2);
     }
 }

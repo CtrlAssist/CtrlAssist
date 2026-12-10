@@ -33,6 +33,8 @@ What the virtual controller says it is to games:
 | **DualSense** | A PlayStation 5 DualSense controller, with PlayStation button prompts in games that have them. |
 | **Steam Controller** | Valve's Steam Controller from 2026, with both trackpads and the back buttons, for Steam and games that read one as Steam does. [Other games get nothing from it.](./steam-controller.md#as-an-identity) |
 
+A button keeps its place whatever the identity: the left face button of an Xbox controller, its X, reaches a game as a virtual DualSense's square, and a DualSense's triangle as a virtual Xbox controller's Y. So the prompt a game shows may carry another label than the button under your thumb, in the same place.
+
 If you connect a real DualSense by USB cable, with the hiding service installed, CtrlAssist copies what that controller says of itself, keeps the copy in `~/.local/state/ctrlassist/identities/`, and makes its virtual DualSenses from that from then on; until then it uses a description of the controller that ships with it. You don't need to own one.
 
 A virtual DualSense carries the buttons, sticks, triggers and rumble. Its touchpad and motion sensors report those of a hidden DualSense or DualShock 4 behind it, or a [Steam Controller](./steam-controller.md)'s right trackpad and motion, and nothing with any other controller, or a PlayStation one that isn't hidden. With two controllers, the touchpad is the assist's while the assist has a finger on it in Priority, whoever's touched it first in Average, and the controller's that has control in Toggle; the motion sensors follow [Gyro](#gyro). The touchpad moves the desktop's pointer as a real DualSense's does, and the system shows a battery and lights for it, as it does for a real one.

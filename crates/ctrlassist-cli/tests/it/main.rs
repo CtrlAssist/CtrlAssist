@@ -96,6 +96,7 @@ async fn status_reports_a_running_daemon_and_its_release() {
     assert!(json.status.success(), "{}", text(&json.stderr));
     let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(found["alive"], true);
+    assert!(found["reason"].is_null());
     assert_eq!(found["release"], VERSION);
     assert_eq!(found["compatible"], true);
     assert_eq!(found["socket"], socket.to_str().unwrap());
@@ -108,7 +109,10 @@ fn status_reports_no_daemon_as_a_failure_that_says_so() {
     let (_dir, socket) = socket();
     let plain = ctrlassist(&socket, &["status"]);
     assert_eq!(plain.status.code(), Some(1));
-    assert!(text(&plain.stderr).contains(&format!("no daemon is running on {}", socket.display())));
+    assert!(text(&plain.stderr).contains(&format!(
+        "no daemon is running on {}: the socket doesn't open",
+        socket.display()
+    )));
     assert!(plain.stdout.is_empty());
 
     // As JSON: the object, exit status 1, and nothing on stderr.
@@ -116,6 +120,8 @@ fn status_reports_no_daemon_as_a_failure_that_says_so() {
     assert_eq!(json.status.code(), Some(1));
     let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(found["alive"], false);
+    assert_eq!(found["reason"], "unreachable");
+    assert!(found["error"].is_null());
     assert!(found["release"].is_null() && found["compatible"].is_null());
     assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
 }
@@ -136,6 +142,7 @@ fn status_reports_a_socket_path_that_is_not_utf8_as_json_too() {
     assert_eq!(json.status.code(), Some(1), "{}", text(&json.stderr));
     let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(found["alive"], false);
+    assert_eq!(found["reason"], "unreachable");
     assert_eq!(found["socket"], socket.to_string_lossy().into_owned());
     let error = found["error"].as_str().unwrap();
     assert!(error.contains("isn't valid UTF-8"), "{error}");
@@ -364,6 +371,59 @@ async fn a_daemon_that_is_stopping_is_no_daemon_to_a_command() {
     daemon.stop().await;
 }
 
+/// A socket that opens with no daemon's token behind it, as a stopping
+/// daemon's does, is told from one that doesn't open: `status` says
+/// which in words, and `status --json` as its `reason`.
+#[tokio::test(flavor = "multi_thread")]
+async fn status_tells_a_socket_with_no_token_from_one_that_does_not_open() {
+    let (_dir, socket) = socket();
+    let daemon = FakeDaemon::start(&socket, true, false).await;
+
+    let plain = ctrlassist_ending(&socket, &["status"]);
+    assert_eq!(plain.status.code(), Some(1));
+    assert!(
+        text(&plain.stderr).contains(&format!(
+            "no daemon is running on {}: the socket opens, but no daemon has announced itself there",
+            socket.display()
+        )),
+        "{}",
+        text(&plain.stderr)
+    );
+    assert!(plain.stdout.is_empty());
+
+    let json = ctrlassist_ending(&socket, &["status", "--json"]);
+    assert_eq!(json.status.code(), Some(1));
+    let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(found["alive"], false);
+    assert_eq!(found["reason"], "no-token");
+    assert!(found["release"].is_null() && found["error"].is_null());
+    assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
+
+    daemon.stop().await;
+}
+
+/// A socket that refuses the caller doesn't open either, and nothing
+/// more is known of what listens there: it is `unreachable` too.
+#[test]
+fn status_reports_a_socket_that_refuses_the_caller_as_unreachable() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (_dir, socket) = socket();
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // Permissions don't bind root, who is refused nothing here.
+    if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
+        return;
+    }
+
+    let json = ctrlassist_ending(&socket, &["status", "--json"]);
+    assert_eq!(json.status.code(), Some(1));
+    let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(found["alive"], false);
+    assert_eq!(found["reason"], "unreachable");
+    assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
+}
+
 /// A daemon whose token is up but that doesn't say its release isn't
 /// healthy, and `status --json` says so in its one object.
 #[tokio::test(flavor = "multi_thread")]
@@ -388,6 +448,7 @@ async fn status_reports_a_daemon_that_does_not_answer_as_a_failure() {
     assert_eq!(json.status.code(), Some(1));
     let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(found["alive"], true);
+    assert!(found["reason"].is_null());
     assert!(found["release"].is_null() && found["compatible"].is_null());
     assert!(
         found["error"]

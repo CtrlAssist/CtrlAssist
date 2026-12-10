@@ -25,7 +25,7 @@ Every command is a short request to the daemon, except `service daemon` and `ser
 ctrlassist setups --json | jq -r '.[] | "\(.name) \(.phase)"'
 ```
 
-`ctrlassist status --json` exits with status 1 when the daemon is missing, doesn't say its release, or runs a release this command can't talk to, after printing its JSON, with nothing on standard error.
+`ctrlassist status --json` exits with status 1 when the daemon is missing, doesn't say its release, or runs a release this command can't talk to, after printing its JSON, with nothing on standard error. When its `alive` is `false`, `reason` says why: `unreachable` when the daemon's socket doesn't open, as when no daemon is running, and `no-token` when the socket opens but no daemon has announced itself there, as while a daemon is stopping. `reason` is `null` for a daemon that is alive, and `error` has the detail when something failed.
 
 A request the daemon refuses ends with a code in brackets that a script can match on, such as `(unknown-pad)`, `(pad-in-use)`, `(invalid-profile)` or `(setup-exists)`.
 

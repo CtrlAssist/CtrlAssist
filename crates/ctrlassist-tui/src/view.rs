@@ -175,7 +175,7 @@ impl View {
     /// What `daemon` mirrors now, with the fields it was last served.
     #[must_use]
     pub fn of(daemon: &DaemonClient, fields: &[Field]) -> Self {
-        Self {
+        let mut view = Self {
             alive: daemon.is_available(),
             hydrated: daemon.is_hydrated(),
             mismatch: daemon
@@ -189,7 +189,15 @@ impl View {
             profiles: daemon.list_profiles().unwrap_or_default(),
             setups: daemon.list_setups().unwrap_or_default(),
             fields: fields.to_vec(),
-        }
+        };
+        // Each of these is a read of its own, and the client empties its
+        // mirror of a daemon that goes between two of them. It drops both
+        // flags as it does, so read again they tell a view read across
+        // that from one of a daemon that is there with nothing: it is a
+        // view of a daemon that is away.
+        view.alive &= daemon.is_available();
+        view.hydrated &= daemon.is_hydrated();
+        view
     }
 
     /// Whether there is anything to show and act on: the daemon is

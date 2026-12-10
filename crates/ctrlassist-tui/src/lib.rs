@@ -8,6 +8,7 @@
 
 pub mod app;
 pub mod draw;
+mod lanes;
 pub mod view;
 
 use std::io::IsTerminal;
@@ -25,6 +26,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc;
 
 use app::{App, Request};
+use lanes::Asking;
 use view::View;
 
 /// How long Identify buzzes a pad: the command's own default.
@@ -43,13 +45,6 @@ enum Answer {
         setup: String,
         /// Whether its virtual pads would be made anew.
         disruptive: bool,
-    },
-    /// A preset's fields, or why the daemon didn't serve them.
-    Fields {
-        /// Which asking this answers, by its count.
-        asked: u64,
-        /// What came of it.
-        served: Result<Vec<Field>, String>,
     },
 }
 
@@ -78,7 +73,7 @@ impl Fields {
 }
 
 /// Asks the daemon for what a key asked for.
-async fn perform(daemon: &DaemonClient, request: Request) -> Answer {
+async fn perform(daemon: DaemonClient, request: Request) -> Answer {
     let refused =
         |what: String, error: &ctrlassist::Error| Answer::Refused(format!("{what}: {error}"));
     match request {
@@ -162,7 +157,9 @@ async fn perform(daemon: &DaemonClient, request: Request) -> Answer {
 
 /// Draws what `daemon` mirrors on `terminal` and takes `keys` until the
 /// person leaves or the keys end. Each thing asked of the daemon is
-/// asked beside the loop, so a slow answer never holds up a key.
+/// asked beside the loop, so a slow answer never holds up a key: what
+/// is asked of one profile in the order asked, but for a stop, which is
+/// asked at once.
 ///
 /// # Errors
 ///
@@ -181,7 +178,10 @@ where
     let mut untimed = StateWatcherConfig::default();
     untimed.fallback_poll_interval = Duration::ZERO;
     let mut watcher = StateWatcher::new(&daemon, None, untimed);
-    let (answered, mut answers) = mpsc::unbounded_channel();
+    // A preset's fields as they are served, or why they weren't, each
+    // with which asking it answers, by its count.
+    let (served, mut serves) = mpsc::unbounded_channel::<(u64, Result<Vec<Field>, String>)>();
+    let mut asking = Asking::new();
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
     let mut app = App::default();
@@ -195,14 +195,14 @@ where
         } else if matches!(fields, Fields::Unasked) {
             fields = Fields::Asking;
             asked += 1;
-            let (daemon, answered) = (daemon.clone(), answered.clone());
+            let (daemon, served) = (daemon.clone(), served.clone());
             tokio::spawn(async move {
-                let served = daemon
+                let fields = daemon
                     .preset_form()
                     .await
                     .map_err(|error| error.to_string());
                 // The loop having left is no failure.
-                let _ = answered.send(Answer::Fields { asked, served });
+                let _ = served.send((asked, fields));
             });
         }
         let view = View::of(&daemon, fields.served());
@@ -219,11 +219,7 @@ where
                             if request == Request::Reload && matches!(fields, Fields::Refused) {
                                 fields = Fields::Unasked;
                             }
-                            let (daemon, answered) = (daemon.clone(), answered.clone());
-                            tokio::spawn(async move {
-                                // The loop having left is no failure.
-                                let _ = answered.send(perform(&daemon, request).await);
-                            });
+                            asking.ask(request, |request| perform(daemon.clone(), request));
                         }
                         None => {}
                     }
@@ -238,14 +234,21 @@ where
                     return Ok(());
                 }
             }
-            Some(answer) = answers.recv() => match answer {
-                Answer::Done(Some(said)) => app.say(said),
-                Answer::Done(None) => {}
-                Answer::Refused(why) => app.refuse(why),
-                Answer::Cost { setup, disruptive } => app.costed(&view, &setup, disruptive),
-                Answer::Fields { asked: answers, .. } if answers != asked => {}
-                Answer::Fields { served: Ok(served), .. } => fields = Fields::Served(served),
-                Answer::Fields { served: Err(why), .. } => {
+            Some(answered) = asking.answered(|request| perform(daemon.clone(), request)) => {
+                match answered.came {
+                    Answer::Done(Some(said)) => app.say(said),
+                    // A start that a stop was sent past is refused, as
+                    // the stop asked.
+                    Answer::Refused(_) if answered.stopped => {}
+                    Answer::Refused(why) => app.refuse(why),
+                    Answer::Cost { setup, disruptive } => app.costed(&view, &setup, disruptive),
+                    Answer::Done(None) => {}
+                }
+            }
+            Some(served) = serves.recv() => match served {
+                (answers, _) if answers != asked => {}
+                (_, Ok(served)) => fields = Fields::Served(served),
+                (_, Err(why)) => {
                     fields = Fields::Refused;
                     app.refuse(format!(
                         "the daemon didn't say what a profile's settings are ({why}); r asks again"

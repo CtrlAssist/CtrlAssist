@@ -308,3 +308,69 @@ fn the_live_group_is_passed_by_keys_through_its_help_alone() {
         "{stops:?}"
     );
 }
+
+/// The left and right edges of the one showing element of that id.
+fn edges(app: &AppWindow, id: &str) -> (f32, f32) {
+    let element = find_all_by_accessible_id(app, id)
+        .into_iter()
+        .find(|element| element.computed_opacity() > 0.0)
+        .unwrap_or_else(|| unreachable!("no `{id}` is showing"));
+    let left = element.absolute_position().x;
+    (left, left + element.size().width)
+}
+
+#[test]
+fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
+    let (app, _asked) = app();
+    select(&app, PRIMARY);
+    draw(&app, PRIMARY, &everything());
+    // The window at its opening width, wider, and at the least a couch
+    // has it, where the detail is a narrow column.
+    for (couch, width) in [
+        (false, 720.0),
+        (false, 1000.0),
+        (true, 480.0),
+        (true, 720.0),
+    ] {
+        app.global::<ctrlassist_gui::Couch>().set_active(couch);
+        app.window()
+            .set_size(slint::LogicalSize::new(width, 1600.0));
+        settle();
+        // The sensors' group is as wide as the card has room: it ends
+        // where the row above the card ends, at its "i". (In a couch's
+        // narrowest window the detail itself is wider than the window
+        // has room for, whatever is in it, so the window's edge is no
+        // measure here.)
+        let (left, right) = edges(&app, "pads-live-motion");
+        let row_end = edges(&app, "pads-help-visibility").1;
+        assert!(
+            left < right && (right - row_end).abs() < 0.5,
+            "{width}, couch {couch}: the group spans {left} to {right}, the row above ends at {row_end}"
+        );
+        for id in [
+            "pads-live-pad",
+            "pads-live-touchpad",
+            "pads-live-gyro-x",
+            "pads-live-gyro-y",
+            "pads-live-gyro-z",
+            "pads-live-accel-x",
+            "pads-live-accel-y",
+            "pads-live-accel-z",
+        ] {
+            let (from, to) = edges(&app, id);
+            assert!(
+                from >= left - 0.5 && to <= right + 0.5 && from < to,
+                "{width}, couch {couch}: {id} spans {from} to {to}, its card {left} to {right}"
+            );
+        }
+        // The two rows' bars stand under each other.
+        for axis in ["x", "y", "z"] {
+            let gyro = edges(&app, &format!("pads-live-gyro-{axis}"));
+            let accel = edges(&app, &format!("pads-live-accel-{axis}"));
+            assert!(
+                (gyro.0 - accel.0).abs() < 0.5 && (gyro.1 - accel.1).abs() < 0.5,
+                "{width}, couch {couch}: {axis} at {gyro:?} and {accel:?}"
+            );
+        }
+    }
+}

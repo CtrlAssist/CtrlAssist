@@ -24,6 +24,7 @@ mod dualsense;
 mod hidraw;
 mod hotplug;
 mod layout;
+mod mailbox;
 mod motion;
 mod output;
 mod pad;
@@ -31,6 +32,7 @@ mod queue;
 mod realtime;
 mod sink;
 mod thread;
+mod view;
 
 pub use anchor::Anchor;
 pub use announce::{Announcements, Bound, NotAnnounced, build_announced, udev_runs};
@@ -44,3 +46,4 @@ pub use sink::{
     Identity, OWN_ADDRESS, OWN_MARKER, Request, TEST_ADDRESS, TEST_MARKER, VirtualPad, own_address,
 };
 pub use thread::{Command, InputThread, NewGraph, Place, Report, SendError, Setup, SetupId, Tap};
+pub use view::{Seen, View, Views};

@@ -361,6 +361,66 @@ impl PadState {
         self
     }
 
+    /// How many words [`to_words`](Self::to_words) gives.
+    pub const WORDS: usize = 16;
+
+    /// Everything the pad holds, as words: for a place that keeps a
+    /// state whole in atomics, where a reader on another thread takes
+    /// it without a lock. [`from_words`](Self::from_words) reads it
+    /// back.
+    #[must_use]
+    pub fn to_words(&self) -> [u64; Self::WORDS] {
+        let pair =
+            |low: f32, high: f32| u64::from(low.to_bits()) | (u64::from(high.to_bits()) << 32);
+        let mut words = [0u64; Self::WORDS];
+        words[0] = self.buttons;
+        for (word, axes) in words[1..9].iter_mut().zip(self.axes.as_chunks::<2>().0) {
+            *word = pair(axes[0], axes[1]);
+        }
+        let Motion {
+            gyro,
+            accel,
+            readings,
+            interval_us,
+        } = self.motion;
+        words[9] = pair(gyro[0], gyro[1]);
+        words[10] = pair(gyro[2], accel[0]);
+        words[11] = pair(accel[1], accel[2]);
+        words[12] = u64::from(readings) | (u64::from(interval_us) << 32);
+        let [first, second] = self.touchpad.contacts;
+        words[13] = pair(first.x, first.y);
+        words[14] = pair(second.x, second.y);
+        words[15] = u64::from(first.down) | (u64::from(second.down) << 1);
+        words
+    }
+
+    /// The state [`to_words`](Self::to_words) wrote. Words that came
+    /// from nowhere are held to what a state can hold, as each setter
+    /// holds a value: an axis to -1 through 1, a reading or a place that
+    /// isn't a number to rest.
+    #[must_use]
+    pub fn from_words(words: [u64; Self::WORDS]) -> Self {
+        let low = |word: u64| f32::from_bits(word as u32);
+        let high = |word: u64| f32::from_bits((word >> 32) as u32);
+        let mut state = Self::NEUTRAL;
+        state.buttons = words[0];
+        for (index, word) in words[1..9].iter().enumerate() {
+            state.set(Control::Axis((index * 2) as u8), low(*word));
+            state.set(Control::Axis((index * 2 + 1) as u8), high(*word));
+        }
+        state.motion = Motion::new(
+            [low(words[9]), high(words[9]), low(words[10])],
+            [high(words[10]), low(words[11]), high(words[11])],
+            words[12] as u32,
+            (words[12] >> 32) as u32,
+        );
+        state.touchpad = Touchpad::new([
+            Contact::new(words[15] & 1 != 0, low(words[13]), high(words[13])),
+            Contact::new(words[15] & 2 != 0, low(words[14]), high(words[14])),
+        ]);
+        state
+    }
+
     pub(crate) fn buttons(&self) -> ButtonBits {
         self.buttons
     }

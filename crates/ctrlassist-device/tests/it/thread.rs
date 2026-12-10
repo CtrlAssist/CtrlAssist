@@ -7,11 +7,11 @@ use std::sync::mpsc::Receiver;
 
 use ctrlassist_core::{
     Effect, Graph, GraphSpec, Input, Layout, Mode, MuxConfig, NamedSwitch, NodeId, NodeSpec,
-    PadState, SourceId, SourceSpec, gamepad,
+    PadState, SinkId, SourceId, SourceSpec, gamepad,
 };
 use ctrlassist_device::{
-    Command, Identity, InputThread, NewGraph, Pad, Place, Report, Request, Setup, SetupId,
-    VirtualPad,
+    Command, Identity, InputThread, NewGraph, Pad, Place, Report, Request, Seen, Setup, SetupId,
+    View, VirtualPad,
 };
 use ctrlassist_test::FakePad;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -124,6 +124,83 @@ fn two_pads_reach_the_game_as_one_with_the_assist_outranking_the_primary() {
         .unwrap();
     let frames = read_until(&mut rig.game, |frames| frames.last() == Some(&held));
     assert_eq!(last(&frames), held);
+}
+
+/// Looks at a view until it holds what was waited for, or as often as a
+/// failing test should before it ends.
+fn seen_until(view: &View, enough: impl Fn(&Seen) -> bool) -> Option<Seen> {
+    for _ in 0..2_000_000 {
+        let seen = view.seen().map(|(_, seen)| seen);
+        if seen.as_ref().is_some_and(&enough) {
+            return seen;
+        }
+        std::thread::yield_now();
+    }
+    view.seen().map(|(_, seen)| seen)
+}
+
+#[test]
+fn a_watched_pad_and_virtual_pad_are_left_for_whoever_looks_and_no_other() {
+    if !can_make_pads("a_watched_pad_and_virtual_pad_are_left_for_whoever_looks_and_no_other") {
+        return;
+    }
+    let mut primary = FakePad::new("Thread Test Primary", 0x1209, 0x5eed).unwrap();
+    let mut assist = FakePad::new("Thread Test Assist", 0x1209, 0x5eed).unwrap();
+    let (sink, mut game) = sink();
+    let setup = Setup::new(
+        mux(Mode::Priority),
+        vec![Some(read(&primary)), Some(read(&assist))],
+        vec![sink],
+    );
+    let views = setup.views();
+    let (of_primary, of_assist, of_sink) = (
+        views.source(PRIMARY).unwrap(),
+        views.source(ASSIST).unwrap(),
+        views.sink(SinkId(0)).unwrap(),
+    );
+    let (thread, _reports) = InputThread::spawn().unwrap();
+    thread.send(Command::Start(ID, Box::new(setup))).unwrap();
+
+    // Nobody watches: the game is given the press, and no view is.
+    primary.frame(&[(EV_KEY, BTN_SOUTH, 1)]).unwrap();
+    let held = PadState::NEUTRAL.with(gamepad::SOUTH, 1.0);
+    let frames = read_until(&mut game, |frames| frames.last() == Some(&held));
+    assert_eq!(last(&frames), held);
+    assert_eq!(of_primary.seen(), None);
+    assert_eq!(of_sink.seen(), None);
+
+    // Watched, and asked to look: what the pad has held all along is
+    // there, though the pad does nothing.
+    of_primary.watch(true);
+    of_sink.watch(true);
+    thread.send(Command::Look(ID)).unwrap();
+    let plain = |state| Seen {
+        state,
+        motion: false,
+        touchpad: false,
+    };
+    assert_eq!(seen_until(of_primary, |_| true), Some(plain(held)));
+    assert_eq!(seen_until(of_sink, |_| true), Some(plain(held)));
+
+    // The assist takes the stick: the virtual pad's view follows what
+    // the game is given, the primary's stays the primary's own, and the
+    // assist's, unwatched, holds nothing.
+    assist.frame(&[(EV_ABS, ABS_X, -32768)]).unwrap();
+    let taken = held.with(gamepad::LEFT_X, -1.0);
+    assert_eq!(
+        seen_until(of_sink, |seen| seen.state == taken),
+        Some(plain(taken))
+    );
+    assert_eq!(of_primary.seen().map(|(_, seen)| seen), Some(plain(held)));
+    assert_eq!(of_assist.seen(), None);
+
+    // No longer watched: what the pad does next is not left.
+    of_primary.watch(false);
+    primary.frame(&[(EV_KEY, BTN_SOUTH, 0)]).unwrap();
+    let released = PadState::NEUTRAL.with(gamepad::LEFT_X, -1.0);
+    let frames = read_until(&mut game, |frames| frames.last() == Some(&released));
+    assert_eq!(last(&frames), released);
+    assert_eq!(of_primary.seen().map(|(_, seen)| seen), Some(plain(held)));
 }
 
 #[test]

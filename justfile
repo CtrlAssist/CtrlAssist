@@ -1020,6 +1020,17 @@ bench-motion seconds="10":
     target/dist/ctrlassist-bench --seconds {{ seconds }} --rate 250 --motion
     target/dist/ctrlassist-bench --seconds {{ seconds }} --rate 250 --motion --load "$(nproc)"
 
+# The same as `bench` with both pads and the virtual pad watched, as while
+# a client draws all three: what leaving each state for a look costs the
+# path.
+#
+# Time the input path with its pads watched, idle and with every CPU busy
+[group('hardware')]
+bench-watched seconds="10":
+    cargo build --quiet --profile dist --package ctrlassist-test
+    target/dist/ctrlassist-bench --seconds {{ seconds }} --watched
+    target/dist/ctrlassist-bench --seconds {{ seconds }} --watched --load "$(nproc)"
+
 # The same measurement with the input thread inside a daemon, which the
 # bench runs as a child with a profile over its two fake pads: what the
 # control plane beside the input thread costs it.

@@ -28,8 +28,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use ctrlassist_core::{
-    Graph, GraphSpec, Input, Layout, Mode, Motion, MuxConfig, NodeId, NodeSpec, PadState, SourceId,
-    SourceSpec, gamepad,
+    Graph, GraphSpec, Input, Layout, Mode, Motion, MuxConfig, NodeId, NodeSpec, PadState, SinkId,
+    SourceId, SourceSpec, gamepad,
 };
 use ctrlassist_device::{Command, Identity, InputThread, Pad, Setup, SetupId, VirtualPad};
 use ctrlassist_test::{FakePad, raw_node_of, synthetic_dualsense};
@@ -63,6 +63,11 @@ struct Cli {
     /// DualSense, each report a new reading of the sensors.
     #[arg(long)]
     motion: bool,
+    /// Have both pads and the virtual pad watched, as while a client
+    /// draws each of them: the input thread then leaves every state it
+    /// steps where a look would find it.
+    #[arg(long, conflicts_with = "daemon")]
+    watched: bool,
 }
 
 /// What the input thread has spent on a CPU, in the kernel's clock
@@ -392,6 +397,13 @@ fn main() -> Result<()> {
             (None, None) => bail!("no pads were made"),
         };
         let setup = Setup::new(graph, pads, vec![sink]);
+        if cli.watched {
+            let views = setup.views();
+            let watched = [SourceId(0), SourceId(1)].map(|source| views.source(source));
+            for view in watched.into_iter().chain([views.sink(SinkId(0))]).flatten() {
+                view.watch(true);
+            }
+        }
         let (input, reports) = InputThread::spawn()?;
         input.send(Command::Start(SetupId(0), Box::new(setup)))?;
         own = Some((input, reports));

@@ -921,3 +921,45 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    /// A state comes back out of its words as it went in.
+    #[test]
+    fn a_state_survives_its_words(
+        buttons in prop::collection::vec(any::<bool>(), 64),
+        axes in prop::collection::vec(-1.0f32..=1.0, 16),
+        motion in motion(),
+        places in prop::array::uniform4(0.0f32..=1.0),
+        down in any::<[bool; 2]>(),
+    ) {
+        let mut state = PadState::NEUTRAL
+            .with_motion(motion)
+            .with_touchpad(Touchpad::new([
+                Contact::new(down[0], places[0], places[1]),
+                Contact::new(down[1], places[2], places[3]),
+            ]));
+        for (index, held) in buttons.iter().enumerate() {
+            state.set(Control::Button(index as u8), f32::from(u8::from(*held)));
+        }
+        for (index, value) in axes.iter().enumerate() {
+            state.set(Control::Axis(index as u8), *value);
+        }
+        prop_assert_eq!(PadState::from_words(state.to_words()), state);
+    }
+
+    /// Words from nowhere make a state every value of which is a number
+    /// a state can hold.
+    #[test]
+    fn any_words_make_a_state_that_holds(words in any::<[u64; PadState::WORDS]>()) {
+        let state = PadState::from_words(words);
+        for index in 0..16 {
+            let value = state.get(Control::Axis(index));
+            prop_assert!((-1.0..=1.0).contains(&value));
+        }
+        let motion = state.motion();
+        prop_assert!(motion.gyro().iter().chain(&motion.accel()).all(|value| value.is_finite()));
+        for contact in state.touchpad().contacts() {
+            prop_assert!((0.0..=1.0).contains(&contact.x()) && (0.0..=1.0).contains(&contact.y()));
+        }
+    }
+}

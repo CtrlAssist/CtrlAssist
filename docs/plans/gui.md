@@ -4,7 +4,7 @@
 
 - **Status:** decisions settled with the maintainer on 2026-11-21; the build is under way. Build steps 1 to 13 are done, thirteen of the fourteen; 14, the live view of a pad, is not. Steps 11 and 10, translations and contextual help, are built on `feat/gui-translations` and on `feat/gui-help` on top of it, in that order, and wait for the maintainer's review: see "Translations" and "Contextual help" under For review. Step 13 was never built as a step: the guide's chapter for the window and its screenshots came with the user guide (`docs/book/src/guide/gui-tray.md`, pull request #63), `docs/gui/` had its notes on the theme and the key navigation from the rewrite, and its note on contextual help comes with step 10.
 - **Next action:** the maintainer's review of the two branches, a look at `just i18n-pseudo`'s pictures, and a look at the window itself, which neither step opened: a help bubble on screen, by pointer and by keys. Then step 14, which starts with its spike.
-- **Branch:** `feat/gui-help`, on `feat/gui-translations`, from `main`; both local. The steps before them were built on `feat/rewrite`, which is merged.
+- **Branch:** `feat/gui-help`, pull request #88, on `feat/gui-translations`, pull request #87, from `main`. The steps before them were built on `feat/rewrite`, which is merged.
 - **Template:** TisVlay at `5ddc2c0d` (`crates/tisvlay-gui`, `crates/tisvlay-gui-app`, `crates/tisvlay-icons`, `docs/gui/`); translations after it at `aad69876`.
 
 ## Goal

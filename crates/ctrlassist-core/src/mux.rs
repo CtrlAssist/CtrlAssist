@@ -301,10 +301,14 @@ impl Mux {
     }
 
     /// Selects an input by index, as a client asks or as the named switch
-    /// this mux follows has it. Does nothing if it is out of range, so a
-    /// repeated or stale request is harmless.
+    /// this mux follows has it. Does nothing if it is out of range, or if
+    /// the input was gone at the last step: the next step would move the
+    /// selection on from it, to an input nobody asked for. So a repeated
+    /// or stale request is harmless. A named switch's selection is taken
+    /// as it is, gone or not, so that the nodes that follow it never come
+    /// apart.
     pub(crate) fn select(&mut self, input: usize) {
-        if input < self.inputs {
+        if input < self.inputs && (self.follows || self.present & (1 << input) != 0) {
             self.selected = input;
         }
     }
@@ -364,19 +368,10 @@ impl Mux {
             self.switch();
         }
 
-        // Buttons in no group, all at once.
-        *out = PadState::NEUTRAL;
-        let loose = if self.config.ungrouped_buttons == Rule::Switched {
-            inputs[self.selected].buttons()
-        } else {
-            inputs.iter().fold(0, |held, state| held | state.buttons())
-        };
-        *out.buttons_mut() = loose & self.loose_buttons;
-
         // Motion, whole from one input and never blended: a game sees
         // one pad's two sensors, which agree. The input that holds the
         // button that hands it over has it while it does, and the button
-        // is removed.
+        // is removed before any rule reads the input.
         let mut carrier = self.carrier();
         if let Some(Switch {
             input: Some(input),
@@ -390,11 +385,20 @@ impl Mux {
             }
             *state.buttons_mut() &= !bit;
         }
+
+        // Buttons in no group, all at once.
+        *out = PadState::NEUTRAL;
+        let loose = if self.config.ungrouped_buttons == Rule::Switched {
+            inputs[self.selected].buttons()
+        } else {
+            inputs.iter().fold(0, |held, state| held | state.buttons())
+        };
+        *out.buttons_mut() = loose & self.loose_buttons;
         out.set_motion(inputs[carrier].motion());
 
         // The touchpad, whole from one input too.
         let from = match self.config.touchpad {
-            Rule::Switched => self.selected,
+            Rule::Switched => self.carrier(),
             Rule::Owned => inputs.iter().rposition(touching).unwrap_or(0),
             Rule::Largest | Rule::Blended if touching(&inputs[self.touched]) => self.touched,
             Rule::Largest | Rule::Blended => {

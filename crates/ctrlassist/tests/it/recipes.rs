@@ -36,7 +36,6 @@ const VENDOR: u16 = 0x1209;
 const KEY: u16 = 0x01;
 const ABS: u16 = 0x03;
 const BTN_EAST: u16 = 0x131;
-const BTN_WEST: u16 = 0x134;
 const BTN_TL: u16 = 0x136;
 const BTN_MODE: u16 = 0x13c;
 const ABS_RX: u16 = 0x03;
@@ -157,9 +156,9 @@ async fn read_as(games: &mut [Game], what: &str, wanted: impl Fn(&[Game]) -> boo
 ///
 /// It waits on no clock. Called once what a press must do has been
 /// read, so that the input thread's step for that press is over, it has
-/// every pad press West, a button no recipe gives a meaning: a later
-/// step, whose West reaches each game after anything the earlier one
-/// sent it. So a game that has West and no press of the control never
+/// every pad press its X, which is West on a fake pad, a button no
+/// recipe gives a meaning: a later step, whose West reaches each game
+/// after anything the earlier one sent it. So a game that has West and no press of the control never
 /// got one. `fenced` are the games that follow some pad just now; one
 /// that rests, as a unicast's other output does, can't be checked until
 /// it is handed the pad.
@@ -170,7 +169,7 @@ async fn never_pressed(
     never: &[(usize, Control)],
 ) {
     for pad in pads.iter_mut() {
-        pad.frame(&[(KEY, BTN_WEST, 1)]).unwrap();
+        pad.x(true).unwrap();
     }
     read_as(
         games,
@@ -185,7 +184,7 @@ async fn never_pressed(
         );
     }
     for pad in pads.iter_mut() {
-        pad.frame(&[(KEY, BTN_WEST, 0)]).unwrap();
+        pad.x(false).unwrap();
     }
     read_as(games, "the fence let go", |games| {
         fenced.iter().all(|at| !has(&games[*at], gamepad::WEST))

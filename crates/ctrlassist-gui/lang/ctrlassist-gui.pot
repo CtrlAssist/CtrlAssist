@@ -299,6 +299,18 @@ msgid "A profile has that name already"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "The setup couldn't be stopped"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "The setup couldn't be updated"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+msgid "Control couldn't be handed over"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
 msgid "The profile couldn't be started"
 msgstr ""
 
@@ -347,19 +359,7 @@ msgid "The tray didn't show one: {0}"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/setups.rs
-msgid "The setup couldn't be stopped"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/setups.rs
 msgid "The setup can't be updated"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/setups.rs
-msgid "The setup couldn't be updated"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/setups.rs
-msgid "Control couldn't be handed over"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/state.rs

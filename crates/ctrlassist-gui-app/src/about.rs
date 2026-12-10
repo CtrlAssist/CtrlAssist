@@ -221,10 +221,16 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
     let tray = Cells {
         version: parts.tray_version.clone(),
         health: parts.tray,
-        chip: match (online(parts.daemon), online(parts.tray)) {
-            (false, _) => gettext("unknown"),
-            (true, false) => gettext("offline"),
-            (true, true) => format!("v{}", parts.tray_version),
+        chip: match (
+            online(parts.daemon),
+            online(parts.tray),
+            parts.tray_version.as_str(),
+        ) {
+            (false, ..) => gettext("unknown"),
+            (true, false, _) => gettext("offline"),
+            // There, its release not read yet, as for the daemon itself.
+            (true, true, "") => "—".to_string(),
+            (true, true, version) => format!("v{version}"),
         },
         tip: match (online(parts.daemon), online(parts.tray)) {
             (false, _) => gettext("Only the daemon can say, and it isn't running"),
@@ -361,7 +367,7 @@ async fn probe_cli_version() -> Option<String> {
 
 fn open(what: &str, url: &str) {
     if let Err(error) = webbrowser::open(url) {
-        warn!(%error, url, "couldn't open {what}");
+        warn!(%error, url, what, "couldn't open a link");
     }
 }
 

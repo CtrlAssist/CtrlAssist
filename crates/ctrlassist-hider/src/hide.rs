@@ -235,18 +235,34 @@ impl Rebound {
 /// the monitor has lost events since, which the answer may have been.
 ///
 /// Done needs the answer: until it comes, what sysfs and udev's record
-/// say may be the doing of an earlier re-bind still in udev's queue. Only
-/// after an overrun may state alone say done, and that rests on the order
-/// udev runs events in: one only once every earlier event of the same
-/// device, its parents and its children has run. The nodes an earlier
-/// re-bind makes are the device's children, their events queued after
-/// this request, so udev finishes none of them before this request has
-/// run, whose unbind removes them. Nodes finished since the request are
-/// then this re-bind's, but for one case: inputs the kernel removed and
-/// made again between `before` being read and the request being written,
-/// by an earlier re-bind run in that moment, a driver making its inputs
-/// anew, or someone else re-binding the pad, which would be taken for
-/// this re-bind.
+/// say may be the doing of an earlier re-bind still in udev's queue.
+///
+/// It needs udev to have taken every input device there now as well. The
+/// nodes an earlier re-bind made are the device's children, their events
+/// queued after this request, so this request runs first and its unbind
+/// removes them; udev takes their events all the same once it has run,
+/// and writes each a record as if the node were there. A node's record
+/// is kept by its device number, which the kernel has by then given to
+/// the node this re-bind made in its place: until udev takes the old
+/// node's removal, the new node reads as one udev finished with since the
+/// request, though udev hasn't come to it, and not hidden, though it will
+/// be. An input device's record is kept by its name, which the kernel
+/// never gives twice, and udev takes an input device only after every
+/// earlier event of the device above it and of that device's children,
+/// those removals among them. So once each input device there has a
+/// record, each node's record is its own.
+///
+/// Only after an overrun may state alone say done, and that rests on the
+/// order udev runs events in: one only once every earlier event of the
+/// same device, its parents and its children has run. The input devices
+/// an earlier re-bind makes are queued after this request too, so udev
+/// takes none of them before this request has run, whose unbind removes
+/// them. Input devices udev has taken, and nodes finished since the
+/// request, are then this re-bind's, but for one case: inputs the kernel
+/// removed and made again between `before` being read and the request
+/// being written, by an earlier re-bind run in that moment, a driver
+/// making its inputs anew, or someone else re-binding the pad, which
+/// would be taken for this re-bind.
 ///
 /// The checks of state that fail come before the answer is needed, to
 /// fail early: the inputs still there or no driver once udev has
@@ -304,7 +320,11 @@ fn looked(
         return Progress::Waiting;
     }
     // Bound again: whatever the probe made is there, and udev has each
-    // node to finish with.
+    // input device to take, before which a node's record may be one an
+    // earlier re-bind's node left, and each node to finish with.
+    if !pad::inputs_taken(parent) {
+        return Progress::Waiting;
+    }
     let nodes = pad::nodes_under(parent);
     if !nodes.iter().all(|node| pad::finished_since(node, since)) {
         return Progress::Waiting;

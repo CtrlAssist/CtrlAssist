@@ -30,11 +30,11 @@ export global Nav {
 
     /// The column a pane was last asked to focus, and the request
     /// counter a pane observes. Every answerer marks the request served:
-    /// a list created by the same change that made the request (the
-    /// wizard closing) sees no tick change, so it checks `column-served`
-    /// in its `init` instead, and an old request left unmarked would
-    /// pull focus into the next list created. A request for the sidebar
-    /// (target 0) is the shell's alone.
+    /// a list created by the same change that made the request sees no
+    /// tick change, so it checks `column-served` in its `init` instead,
+    /// and an old request left unmarked would pull focus into the next
+    /// list created. A request for the sidebar (target 0) is the
+    /// shell's alone.
     in-out property <int> column-target: 0;
     in-out property <int> column-tick: 0;
     in-out property <int> column-served: 0;
@@ -53,8 +53,8 @@ export global Nav {
     /// `request-list-step`; the list stop that has focus (a row, a "+")
     /// answers by moving focus to its neighbor and marks the request
     /// served, and the shell falls back to the Tab order a tick later
-    /// when none does (past the wizard's last row lies its address
-    /// field). The rail steps in the shell itself.
+    /// when none does (no list stop has focus). The rail steps in the
+    /// shell itself.
     in-out property <int> list-step-tick: 0;
     in-out property <bool> list-step-forward: true;
     in-out property <int> list-step-served: 0;

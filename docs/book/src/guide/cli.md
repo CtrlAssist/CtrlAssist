@@ -33,6 +33,16 @@ A request the daemon refuses ends with a code in brackets that a script can matc
 
 The packages install completions for bash, zsh and fish. They complete the command's own words, and the names of your controllers, profiles and setups, read from the running daemon as you press Tab.
 
+## From the Flatpak
+
+The [Flatpak](../getting-started/installation.md#flatpak-experimental) puts no `ctrlassist` on your path. The command is there under a longer name, with the same words after it:
+
+```sh
+flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist status
+```
+
+Everything on this page then reads the same, with that in place of `ctrlassist`. A shell alias shortens it, such as `alias ctrlassist='flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist'`. It has no completions.
+
 ## Reference
 
 Generated from the command itself.

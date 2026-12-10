@@ -32,8 +32,8 @@ The rules below were each learned by getting it wrong first. The reasons are her
 | The tray's menu, its notifications and their switches | GUI & Tray |
 | What each choice of a profile means: modes, inputs, identities, rumble, gyro, visibility, managed, the default profile, changing a running one | Profiles |
 | A profile file's keys, naming a controller, the full form, the commands that keep and update profiles, hand edits and `reload`, where profiles live | Configuration Files |
-| What each command does from a terminal | Command Line |
-| What the packages and the NixOS module install, and removing them; the Flatpak, what it needs of the system and what it lacks | Installation |
+| What each command does from a terminal, and the command's longer form in the Flatpak | Command Line |
+| What the packages and the NixOS module install, and removing them; the Flatpak: where it comes from, what it is allowed, what it needs of the system and what it lacks | Installation |
 | The pieces, hiding, latency, layouts, and where things are kept | How It Works |
 | What it runs on, what has been tried, and compatibility between releases | Requirements |
 | What runs with privilege, and checking a release (signatures, checksums, SBOMs) | Security & Supply Chain |

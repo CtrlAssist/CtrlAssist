@@ -451,12 +451,13 @@ pkgs.testers.runNixOSTest {
         assert "ID_INPUT_TOUCHPAD_INTEGRATION=external" in touch_properties, touch_properties
         EV_ABS, EV_MSC, EV_KEY = 3, 4, 1
 
-        def evtest(*units):
-            """Reads the virtual pad's motion and touchpad nodes afresh, as the kernel's driver makes them of its reports, until enough has come."""
+        def evtest(*units, changes=0):
+            """Reads the virtual pad's motion and touchpad nodes afresh, as the kernel's driver makes them of its reports, until enough has come: 24 frames of the motion node, and `changes` of them that move it."""
             for unit, node in zip(units, (motion_node, touch_node)):
                 machine.succeed(f"systemctl stop {unit} || true; systemctl reset-failed {unit} || true")
                 machine.succeed(f"systemd-run --unit {unit} stdbuf -oL ${pkgs.evtest}/bin/evtest {node}")
             machine.wait_until_succeeds(f"test $(journalctl -u {units[0]} -o cat | grep -c SYN_REPORT) -ge 24")
+            machine.wait_until_succeeds(f"test $(journalctl -u {units[0]} -o cat | grep -c '(ABS_RX), value') -ge {changes}")
 
         def journal(unit):
             # Only this run of the unit.
@@ -544,7 +545,7 @@ pkgs.testers.runNixOSTest {
             assert set(places) == {(1439, 1079), (1919, 809)}, places
 
         # Priority: the primary's motion and touchpad, never the assist's.
-        evtest("motion-a", "touch-a")
+        evtest("motion-a", "touch-a", changes=12)
         seen, now = readings("motion-a")
         assert len(seen) >= 12 and set(seen) == {"pressed", "released"}, seen
         assert all(a != b for a, b in zip(seen, seen[1:])), seen

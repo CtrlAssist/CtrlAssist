@@ -26,6 +26,16 @@ systemctl --user enable --now ctrlassist-daemon
 
 Right after installing, log out and back in once.
 
+## "XDG_RUNTIME_DIR isn't set to an absolute path"
+
+The daemon listens on a socket in your runtime directory, which only you can open, and which a login session names in `XDG_RUNTIME_DIR`. A command started outside your session may run without that variable: under `sudo`, from a cron job, after `su`, or from another program's hook. The command, the daemon, the tray and the GUI then refuse to start rather than look for the daemon anywhere another user could be answering.
+
+Run the command as yourself, in your session. Where that isn't possible, name the socket:
+
+```sh
+ctrlassist --socket /run/user/$(id -u)/ctrlassist/zenoh.sock status
+```
+
 ## A controller isn't listed
 
 `ctrlassist pads` lists what the system reports as a gamepad. If yours is missing, check that the system sees it at all (`ls /dev/input/js*`). A controller hidden by another running arrangement is still listed, with that arrangement's name.

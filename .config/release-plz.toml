@@ -2,8 +2,9 @@
 # `release-plz update` locally, which bumps the shared workspace version
 # (`version.workspace`) and writes the CHANGELOGs, and the result merges
 # as a `chore(release)` PR. The release-PR workflow
-# (.github/workflows/release-plz.yml) can do the same on each push to
-# main. Nothing is published to crates.io: every crate is `publish =
+# (.github/workflows/release-plz.yml) runs only when started by hand: its
+# PRs wouldn't trigger CI, and it is kept for when it has a GitHub App
+# token. Nothing is published to crates.io: every crate is `publish =
 # false`. After TisVlay's.
 #
 # `git_release_enable = false`: release-plz creates no GitHub release;

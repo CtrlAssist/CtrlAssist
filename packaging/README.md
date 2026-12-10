@@ -80,7 +80,7 @@ The bundle is generated, not committed.
 
 Workflows after TisVlay's, without its crates.io phase: nothing here is published to crates.io.
 
-1. **Bump.** `just release-bump` runs release-plz, which picks the version from the commit history and writes the CHANGELOGs; merge that as a `chore(release)` change. `release-plz.yml` opens the same change as a pull request on each push to `main`.
+1. **Bump.** `just release-bump` runs release-plz, which picks the version from the commit history and writes the CHANGELOGs; merge that as a `chore(release)` change. The release-PR workflow (`release-plz.yml`) runs only when started by hand (`workflow_dispatch` is its one trigger): a pull request opened with the workflow's own token doesn't trigger CI, so nothing would check the bump it proposes. It is kept for when it has a GitHub App token, which is what running it on pushes to `main` takes.
 2. **Tag.** Pushing `vX.Y.Z` runs `release.yml`. It calls `build-packages.yml`, which builds the three packages and one SBOM per binary for x86_64 and arm64, checks each SBOM against what its binary embeds, and signs them through Sigstore: a provenance attestation over the packages and binaries, and an SBOM attestation per binary. Building and signing are separate jobs, so the job that runs every dependency's build scripts holds no signing token.
 3. **Verify.** The workflow then checks every signature as a user would (`just verify-assets`), and only then attaches everything, with a checksum file, to a draft release.
 4. **Publish.** `just verify-release vX.Y.Z` repeats the check on the draft from your own machine. Test the packages, then publish the draft by hand.

@@ -1960,3 +1960,46 @@ fn a_dropdown_closes_its_open_list_as_the_daemon_goes() {
     assert!(!select.get_open(), "the list went with its dropdown");
     assert!(asked.borrow().is_empty());
 }
+
+/// A number row whose key the profile's file doesn't have shows the
+/// preset's own value. Return in it with nothing typed writes nothing:
+/// the value shown isn't made the profile's own.
+#[test]
+fn return_in_an_untouched_number_field_writes_nothing() {
+    use slint::platform::Key;
+    let app = app();
+    let (writer, mut asked) = profiles::Writer::detached();
+    profiles::bind_edits(&app, &writer);
+    let mut known_now = known();
+    known_now.profiles.push(profile(
+        "den",
+        "mode = \"unicast\"\npad = \"address:0a:1b:2c:3d:4e:14\"\n",
+    ));
+    profiles::show(&app, known_now);
+    app.global::<Profiles>().invoke_select("den".into());
+    settle();
+    let den = |app: &AppWindow| {
+        let rows: Vec<ProfileRow> = app.global::<Profiles>().get_rows().iter().collect();
+        let den = row(&rows, "den");
+        (den.word.to_string(), fields(den))
+    };
+    let before = den(&app);
+    focus_by_keys(&app, "profiles-field-outputs");
+    crate::support::press(&app, Key::Return);
+    assert!(
+        asked.try_recv().is_err(),
+        "nothing is asked of the daemon for a value nobody typed"
+    );
+    assert!(before == den(&app), "and the window holds no change");
+
+    // The same key after a digit does write: the number typed, as the
+    // profile's own.
+    crate::support::press_text(&app, "3".into());
+    crate::support::press(&app, Key::Return);
+    match asked.try_recv() {
+        Ok(profiles::Op::Put(change)) => {
+            assert!(change.toml.contains("outputs = 3"), "{}", change.toml);
+        }
+        other => unreachable!("a typed number asks for the change, not {other:?}"),
+    }
+}

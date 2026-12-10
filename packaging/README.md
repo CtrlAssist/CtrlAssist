@@ -18,7 +18,7 @@ How CtrlAssist is put on a machine. After TisVlay's packaging, which has the lon
 - The hiding service's udev rule, `72-ctrlassist-hide.rules`, which is all the power the service has: it hides the nodes of pads named by marker files in the service's runtime directory, gives the service's group the `uevent` file of each pad's HID device or USB interface and re-binds a pad's driver when the service writes a marked event there, and gives the group PlayStation pads' raw nodes. It runs `chgrp`, `chmod` and `udevadm` from `/usr/bin`, which the Nix package points at the store. The [architecture](../docs/architecture.md#hiding) has why.
 - A drop-in on `user@.service` that lets users' services ask for real-time scheduling up to priority 10, which the daemon's input thread does. It reaches no login shell. Removing the file turns it off; [Real-time scheduling](#real-time-scheduling) has what was measured and why this way.
 - Completions for bash, zsh and fish.
-- The tray's translations, under `/usr/share/locale`: a catalog for each language in the tree, of which there is none yet ([Translations](#translations)).
+- The tray's translations, under `/usr/share/locale`: a catalog for each language in the tree. There is none yet, so nothing is installed there ([Translations](#translations)).
 - `NOTICE`, which carries the bundled controller database's license, and `THIRD-PARTY-LICENSES.html`, the license of every crate built in, under `/usr/share/doc/ctrlassist/`.
 
 The scripts in [`scripts/`](scripts/) run at install, upgrade and removal:
@@ -70,11 +70,11 @@ An experimental second channel, for machines where a package can't be installed.
 
 The tray reads its catalogs from `share/locale` under its binary's prefix ([docs/i18n.md](../docs/i18n.md#the-trays-domain)), so each channel installs them there.
 
-- **deb, rpm, Arch.** `just i18n-compile`, a prerequisite of `package-build`, compiles each of the tray's `.po` files under `target/share/locale`, and the `contents` entry ships that directory as a tree at `/usr/share/locale`.
+- **deb, rpm, Arch.** `just i18n-compile`, which `package-build` runs first, compiles each of the tray's `.po` files under `target/share/locale`, and each catalog has a line of its own in the `contents`, to the same path under `/usr/share/locale`. `package-build` fails on a compiled catalog that has none. A single `type = "tree"` entry for the directory was tried and set aside: nfpm 2.48 writes a tree's directories with the build tree's times, so the package differs from one build to the next, and with a mode that carries a bit pacman doesn't expect, so every install on Arch warned that the permissions of `/usr/share/locale` differ (755 and 755).
 - **Nix.** `postInstall` runs the same loop into `$out/share/locale`, as it writes the shell completions itself: the sandbox has no `just`.
 - **Flatpak.** The manifest runs the loop into `/app/share/locale`, with the Sdk's `msgfmt`. flatpak-builder moves each language from there into the app's `.Locale` extension and leaves a link in its place, so an installation carries the languages its machine is set to.
 - **A catalog that fails `msgfmt --check` fails the build** in each. The check for a translation that drops a `{0}` needs a gettext that knows Rust's format strings: the dev shell's and nixpkgs' do, and one that doesn't compiles the catalog without it.
-- **With no language in the tree** the directory is all a package carries of this, so nothing checks an installed catalog yet: `just package-test` and the virtual machine checks have no file to look for until a language lands ([docs/ideas/translation-followups.md](../docs/ideas/translation-followups.md)).
+- **With no language in the tree** the Nix package and the Flatpak carry the empty directory and the others nothing, so nothing checks an installed catalog yet: `just package-test` and the virtual machine checks have no file to look for until a language lands ([docs/ideas/translation-followups.md](../docs/ideas/translation-followups.md)).
 - **The window's catalogs aren't packaged:** it doesn't read installed ones yet ([docs/i18n.md](../docs/i18n.md#the-first-translation)).
 
 ## Licenses

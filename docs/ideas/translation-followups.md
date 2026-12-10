@@ -18,6 +18,6 @@ What was left when the tray's text went through gettext beside the window's. How
 
 - **The tray started by its systemd user unit takes the session's language.** The unit sets no environment, so that rests on the desktop importing its own into the user's service manager. The tray logs the locale it took at startup, or that the one named isn't installed. It needs a look in a real session once a language exists.
 - **The Flatpak's tray takes it too.** A language's catalog is in the app's `.Locale` extension, which is installed for the languages the machine's Flatpak is set to; whether the sandbox then has a locale glibc will read a catalog under hasn't been tried.
-- **No tray has been run in another language on a panel:** a catalog was read through gettext by the tray's tests, and by the Nix package's binary nowhere.
+- **No tray has been seen in another language.** A compiled catalog was read through gettext by the tray's tests alone, never by an installed tray on a panel.
 - **The CI changes run only on GitHub:** gettext and the generated locale in the job that tests, for the tray's lookup test, and gettext in the jobs that build packages.
 - **The runners' `msgfmt --check` is an older gettext** that may not know Rust's format strings, so a translation that drops a `{0}` is refused by the dev shell's `i18n-compile` and by the Nix build, and perhaps not by the runners'.

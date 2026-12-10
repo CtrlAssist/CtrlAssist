@@ -420,8 +420,8 @@ _i18n-tray-check:
 
 # Where the compiled catalogs go: `share/locale` beside the build's
 # profile directories, which is where a binary under `target/` looks for
-# them (its prefix's `share/locale`), and what the packages ship as
-# /usr/share/locale.
+# them (its prefix's `share/locale`), and where the packages take each
+# from for /usr/share/locale.
 locale_dir := "target/share/locale"
 
 # Starts from nothing each time, so a language that left the tree leaves
@@ -440,6 +440,18 @@ i18n-compile:
         messages="{{ locale_dir }}/$(basename "$(dirname "$(dirname "$po")")")/LC_MESSAGES"
         mkdir -p "$messages"
         msgfmt --check -o "$messages/{{ tray_domain }}.mo" "$po"
+    done
+
+# nfpm takes a catalog by its own line in the command's Cargo.toml, so a
+# language compiled and not listed there would be left out of the deb,
+# the rpm and the Arch package without a word.
+#
+# Fail if a compiled catalog isn't among the packages' contents
+[private]
+_i18n-packaged: i18n-compile
+    @for mo in $(find {{ locale_dir }} -name '*.mo' | LC_ALL=C sort); do \
+        grep --quiet --fixed-strings "src = \"$mo\"" crates/ctrlassist-cli/Cargo.toml \
+            || { echo "$mo has no line in the nfpm contents of crates/ctrlassist-cli/Cargo.toml" >&2; exit 1; }; \
     done
 
 # The window's made-up language, for the tray: its catalog is written
@@ -637,7 +649,7 @@ _package_triple := package_arch + "-unknown-linux-gnu"
 # baseline. Which crates are built comes from `default-members` in the
 # root Cargo.toml. cargo-auditable embeds each binary's dependency list.
 [private]
-package-build: i18n-compile
+package-build: _i18n-packaged
     cargo auditable zigbuild --profile dist \
         --target {{ _package_triple }}.{{ glibc_baseline }}
     ln -sfn {{ _package_triple }}/dist target/nfpm-dist

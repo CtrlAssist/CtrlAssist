@@ -14,6 +14,7 @@ CtrlAssist's package derivation, its NixOS module, the virtual machine checks, a
 | [`cargo-about.nix`](cargo-about.nix) | cargo-about pinned to the release that keeps the Slint crates' license text, for the dev shell and the package's own license bundle. |
 | [`slint-viewer.nix`](slint-viewer.nix) | The dev shell's Slint viewer, at the workspace's Slint version. The language server is nixpkgs'. |
 | `test-*.nix` | The virtual machine checks, one flake check each; what each asserts is in [docs/testing.md](../../docs/testing.md#virtual-machine-checks). |
+| [`shots-tray.nix`](shots-tray.nix) | The user guide's pictures of the tray, captured from a Plasma session in a virtual machine; `just docs-tray-shots` copies them into `docs/screenshots/`. |
 
 The units, the udev rule and the session bus file it installs are the distro packages' own, in [`../systemd/`](../systemd/) and [`../udev/`](../udev/), with `/usr/bin` pointed at the package; `--replace-fail` fails the build if one drifts from that.
 

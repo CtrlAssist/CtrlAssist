@@ -696,11 +696,13 @@ component ProfileDetail inherits Rectangle {
 
     property <int> header-row;
     property <int> action-row;
+    property <int> discard-row;
     property <int> update-row;
     property <int> caption-row;
     init => {
         root.header-row = Nav.next-row-id();
         root.action-row = Nav.next-row-id();
+        root.discard-row = Nav.next-row-id();
         root.update-row = Nav.next-row-id();
         root.caption-row = Nav.next-row-id();
     }
@@ -723,6 +725,7 @@ component ProfileDetail inherits Rectangle {
 
         HelpScrollView {
             vertical-stretch: 1;
+            shown: root.visible;
             content-width: self.visible-width;
             VerticalLayout {
                 width: 100%;
@@ -826,7 +829,7 @@ component ProfileDetail inherits Rectangle {
                     if root.profile.unfinished: HorizontalLayout {
                         spacing: Design.gap-row;
                         ThemedButton {
-                            nav-row: root.update-row;
+                            nav-row: root.discard-row;
                             text: root.profile.kept ? @tr("Discard change") : @tr("Discard");
                             accessible-id: root.id-prefix + "profiles-discard";
                             clicked => { Profiles.discard(root.profile.name); }
@@ -1104,6 +1107,15 @@ export component ProfilesPane {
 
     property <string> pending-delete: "";
 
+    // An update's ask outlives the pane it was made in: its answer can
+    // come after the pane was left, and the mouse's Back button leaves
+    // the pane with the dialog up. A dialog open as it is made takes no
+    // focus and isn't modal to the keys, and the cost it would say is
+    // from then, so the ask is dropped, to be made again.
+    init => {
+        Setups.pending-update = "";
+    }
+
     // The name dialog: "new", "duplicate" or "rename", and what of.
     property <string> naming: "";
     property <string> naming-source: "";
@@ -1245,7 +1257,9 @@ export component ProfilesPane {
 
 
     // What an update costs is asked of the daemon as the button is
-    // pressed, and said here before it is done.
+    // pressed, and said here before it is done. The ask is the
+    // window's, not this pane's (`init` drops one left from a pane
+    // before this one).
     ConfirmDialog {
         open: Setups.pending-update != "";
         title: @tr("Update profile");
@@ -1276,7 +1290,7 @@ export component ProfilesPane {
         }
     }
 
-    ConfirmDialog {
+    leave := ConfirmDialog {
         open: root.pending-leave != "";
         title: @tr("Unfinished profile");
         message: @tr("'{}' has a change that isn't a profile yet, so it hasn't been kept. Drop it?", root.pending-leave);
@@ -1285,8 +1299,11 @@ export component ProfilesPane {
             Profiles.discard(root.pending-leave);
             root.pending-leave = "";
         }
-        // Back to it, to finish it.
+        // Back to it, to finish it. Not to the opener: a row the keys
+        // stepped to opened this, and focus put back on a row selects
+        // it, which would leave the draft and ask again.
         cancelled => {
+            leave.forget-opener();
             Profiles.select(root.pending-leave);
             root.pending-leave = "";
         }

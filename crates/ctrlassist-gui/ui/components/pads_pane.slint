@@ -12,7 +12,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Design } from "../design.slint";
-import { ListRow, Group, Chip, ThemedButton, CopyBtn, IconBtn, ConfirmDialog, InlineError, Focusable, PadTile, FormRow, ListCaption, ToneText, SlideText, Share } from "../widgets.slint";
+import { ListRow, Group, Chip, ThemedButton, CopyBtn, IconBtn, ConfirmDialog, InlineError, Focusable, PadTile, FormRow, ListCaption, ToneText, ToneDot, SlideText, Share } from "../widgets.slint";
 import { Icons } from "../globals/icons.slint";
 import { HelpScrollView } from "../globals/help.slint";
 import { Health, ServiceHealth } from "../globals/health.slint";
@@ -518,6 +518,7 @@ component PadDetail inherits Rectangle {
 
         HelpScrollView {
             vertical-stretch: 1;
+            shown: root.visible;
             content-width: self.visible-width;
             VerticalLayout {
                 width: 100%;
@@ -631,16 +632,9 @@ component PadDetail inherits Rectangle {
                                 horizontal-stretch: 1;
                                 spacing: Design.gap-tight;
                                 alignment: start;
-                                Rectangle {
+                                ToneDot {
                                     y: (parent.height - self.height) / 2;
-                                    width: Design.size-status-dot;
-                                    height: Design.size-status-dot;
-                                    border-radius: 3px;
-                                    background: profile.tone == "success" ? Theme.success
-                                        : profile.tone == "warn" ? Theme.warn
-                                        : profile.tone == "danger" ? Theme.danger
-                                        : profile.tone == "info" ? Theme.info
-                                        : Theme.text-faint;
+                                    tone: profile.tone;
                                 }
                                 ToneText {
                                     text: profile.word;

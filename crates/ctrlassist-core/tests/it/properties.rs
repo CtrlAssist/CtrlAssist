@@ -451,8 +451,24 @@ fn any_rule() -> impl Strategy<Value = Rule> {
     ])
 }
 
+/// A button that hands motion over. Mostly one a mux takes, a button a
+/// pad has on one of a mux's first inputs; sometimes a control that is
+/// no button of a pad's, or an input the mux may not have, or none.
+fn any_gyro() -> impl Strategy<Value = Switch> {
+    let button = || prop::sample::select(BUTTONS.to_vec());
+    let input = || prop_oneof![3 => Just(0usize), 1 => Just(1usize)];
+    prop_oneof![
+        7 => (input(), button()).prop_map(|(input, button)| (Some(input), button)),
+        1 => (input(), any::<u8>())
+            .prop_map(|(input, button)| (Some(input), Control::Button(button))),
+        1 => (input(), any_control()).prop_map(|(input, button)| (Some(input), button)),
+        1 => (prop::option::of(0usize..5), button()),
+    ]
+    .prop_map(|(input, button)| Switch { input, button })
+}
+
 /// A mux configuration with nothing checked: any thresholds, any switch,
-/// any groups that can be built at all.
+/// any groups that can be built at all, and sometimes a gyro button.
 fn any_mux() -> impl Strategy<Value = MuxConfig> {
     (
         prop::collection::vec(
@@ -466,6 +482,7 @@ fn any_mux() -> impl Strategy<Value = MuxConfig> {
         prop_oneof![19 => 0.01f32..=1.0, 1 => any::<f32>()],
         prop_oneof![19 => 0.01f32..=1.0, 1 => any::<f32>()],
         prop::option::of((prop::option::of(0usize..3), any_control())),
+        prop::option::weighted(0.3, any_gyro()),
         prop_oneof![
             Just(MuxFeedback::None),
             Just(MuxFeedback::Active),
@@ -482,6 +499,7 @@ fn any_mux() -> impl Strategy<Value = MuxConfig> {
                 engage,
                 release,
                 switch,
+                gyro,
                 feedback,
                 stray,
             )| {
@@ -493,7 +511,7 @@ fn any_mux() -> impl Strategy<Value = MuxConfig> {
                     ungrouped_buttons,
                     ungrouped_axes,
                     touchpad,
-                    gyro: None,
+                    gyro,
                     // Usually in order, as a real profile's would be.
                     engage: if engage.is_finite() && release.is_finite() {
                         engage.max(release)
@@ -609,6 +627,59 @@ fn any_poke() -> impl Strategy<Value = Poke> {
     ]
 }
 
+/// A named switch and the muxes that follow it, which a spec has after
+/// its other nodes.
+#[derive(Clone, Debug)]
+struct Followed {
+    button: Control,
+    /// Each follower's inputs and configuration.
+    followers: Vec<(Vec<Input>, MuxConfig)>,
+    /// What else it names as following it: other nodes, or none there are.
+    strays: Vec<usize>,
+}
+
+/// Mostly a named switch a graph takes: a button a pad has, followed by
+/// toggles with no switch of their own and as many inputs each, reading
+/// pads that exist. Sometimes one it refuses, for its button, for a
+/// follower's inputs or configuration, or for what else it names.
+fn any_followed() -> impl Strategy<Value = Followed> {
+    let toggle = prop::option::weighted(0.3, any_gyro()).prop_map(|gyro| {
+        let mut toggle = MuxConfig::new(Mode::Toggle, &Layout::gamepad());
+        toggle.switch = None;
+        toggle.gyro = gyro;
+        toggle
+    });
+    let follower = (
+        prop::collection::vec(
+            prop_oneof![
+                19 => (0usize..3).prop_map(|pad| Input::Source(SourceId(pad))),
+                1 => any_input(),
+            ],
+            4,
+        ),
+        prop_oneof![9 => toggle, 1 => any_mux()],
+        // Sometimes with an input more than the others.
+        prop::bool::weighted(0.1),
+    );
+    (
+        prop_oneof![9 => prop::sample::select(BUTTONS.to_vec()), 1 => any_control()],
+        1usize..4,
+        prop_oneof![19 => prop::collection::vec(follower, 1..3), 1 => Just(Vec::new())],
+        prop_oneof![9 => Just(Vec::new()), 1 => prop::collection::vec(0usize..8, 1..3)],
+    )
+        .prop_map(|(button, inputs, followers, strays)| Followed {
+            button,
+            followers: followers
+                .into_iter()
+                .map(|(mut from, config, longer)| {
+                    from.truncate(inputs + usize::from(longer));
+                    (from, config)
+                })
+                .collect(),
+            strays,
+        })
+}
+
 /// Whatever a profile says, building it either refuses or yields a graph
 /// that no pad state, dropout or request can make panic, and whose virtual
 /// pads only ever hold values in range: every motion value a finite
@@ -619,10 +690,15 @@ fn nothing_a_profile_or_a_pad_says_can_panic_a_step() {
     use std::cell::Cell;
 
     const CASES: u32 = 4000;
+    // How many built, and of those how many with a gyro button and how
+    // many with a named switch.
     let built = Cell::new(0u32);
+    let with_gyro = Cell::new(0u32);
+    let with_switch = Cell::new(0u32);
     let strategy = (
         prop::collection::vec(any_source(), 3..5),
         prop::collection::vec(any_node(), 0..4),
+        prop::collection::vec(any_followed(), 0..3),
         prop::collection::vec(any_input(), 0..4),
         prop::collection::vec(any_poke(), 0..40),
     );
@@ -630,10 +706,26 @@ fn nothing_a_profile_or_a_pad_says_can_panic_a_step() {
         cases: CASES,
         ..Config::default()
     })
-    .run(&strategy, |(sources, nodes, sinks, pokes)| {
+    .run(&strategy, |(sources, mut nodes, followed, sinks, pokes)| {
         let sink_count = sinks.len();
+        let mut switches = Vec::with_capacity(followed.len());
+        for switch in followed {
+            let mut followers: Vec<NodeId> = switch.strays.into_iter().map(NodeId).collect();
+            for (inputs, config) in switch.followers {
+                followers.push(NodeId(nodes.len()));
+                nodes.push(NodeSpec::Mux { inputs, config });
+            }
+            switches.push(NamedSwitch {
+                button: switch.button,
+                followers,
+            });
+        }
+        let has_gyro = nodes
+            .iter()
+            .any(|node| matches!(node, NodeSpec::Mux { config, .. } if config.gyro.is_some()));
+        let has_switch = !switches.is_empty();
         let Ok(mut graph) = Graph::build(GraphSpec {
-            switches: Vec::new(),
+            switches,
             sources,
             nodes,
             sinks,
@@ -641,6 +733,8 @@ fn nothing_a_profile_or_a_pad_says_can_panic_a_step() {
             return Ok(());
         };
         built.set(built.get() + 1);
+        with_gyro.set(with_gyro.get() + u32::from(has_gyro));
+        with_switch.set(with_switch.get() + u32::from(has_switch));
         for poke in pokes {
             match poke {
                 Poke::Update(source, state) => graph.update(SourceId(source), state, &mut |_| {}),
@@ -676,13 +770,19 @@ fn nothing_a_profile_or_a_pad_says_can_panic_a_step() {
         Ok(())
     })
     .unwrap();
-    // The generators lean toward profiles that build; if they stop doing
-    // so, this property is only testing refusals.
-    assert!(
-        built.get() > CASES / 5,
-        "only {} of {CASES} generated profiles were accepted",
-        built.get()
-    );
+    // The generators lean toward profiles that build, a gyro button's
+    // and a named switch's among them; if they stop doing so, this
+    // property is only testing refusals.
+    for (count, least, which) in [
+        (built.get(), CASES / 10, "were accepted"),
+        (with_gyro.get(), CASES / 50, "had a gyro button accepted"),
+        (with_switch.get(), CASES / 50, "had a named switch accepted"),
+    ] {
+        assert!(
+            count > least,
+            "only {count} of {CASES} generated profiles {which}"
+        );
+    }
 }
 
 /// Two toggles that follow one switch, each with the other's pad second.

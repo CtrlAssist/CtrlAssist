@@ -252,7 +252,9 @@ impl Pad {
 
         let id = device.input_id();
         let identifiers = Identifiers {
-            name: device.name().unwrap_or_default().to_string(),
+            // Trimmed, as it is when read without opening the pad: a pad
+            // known only by its model is known by this.
+            name: device.name().unwrap_or_default().trim().to_string(),
             bus: id.bus_type().0,
             vendor: id.vendor(),
             product: id.product(),

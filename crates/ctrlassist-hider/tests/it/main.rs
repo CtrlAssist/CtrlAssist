@@ -280,7 +280,16 @@ fn a_service_that_is_not_there_or_goes_away_is_an_io_error() {
     let client = Client::connect(&path).unwrap();
     service.join().unwrap();
     let error = client.restore(Token(1)).unwrap_err();
-    assert!(matches!(error, Error::Io(_) | Error::Protocol), "{error:?}");
+    assert!(matches!(error, Error::Io(_)), "{error:?}");
+
+    // It takes a request, then closes without answering.
+    let (path, service) = stand_in(|connection| {
+        let _ = next(&connection);
+    });
+    let client = Client::connect(&path).unwrap();
+    let error = client.restore(Token(1)).unwrap_err();
+    assert!(matches!(error, Error::Io(_)), "{error:?}");
+    service.join().unwrap();
 }
 
 /// A hide sent without waiting: the wait for its reply ends at the reply,

@@ -21,8 +21,10 @@ pub struct Args {
 ///
 /// # Errors
 ///
-/// Fails if the runtime can't be built or the tray can't reach the
-/// session bus.
+/// Fails if the runtime can't be built, logging can't be set up, the
+/// session on the daemon's socket can't be, or the wait to be stopped
+/// fails. A session bus that can't be reached is not a failure: the tray
+/// then has no icon to show, and waits to be stopped.
 pub fn main(args: Args) -> anyhow::Result<()> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()

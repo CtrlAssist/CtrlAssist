@@ -23,7 +23,7 @@ import { Nav } from "../globals/nav.slint";
 //     the daemon's liveliness key, the window's application id, the
 //     command's name. Empty where there is nothing to name.
 //   - `description`: rich one-line sentence describing what this
-//     component does ("Device management, WoL at boot, …").
+//     component does ("Pads, setups and profiles.").
 //   - `version`: probed runtime version ("—" while a live peer's
 //     probe hasn't landed; empty when offline). Feeds the
 //     diagnostics blob.
@@ -245,7 +245,7 @@ export component AboutPane inherits Rectangle {
             // wrap: word-wrap descendants give it an unbounded
             // vertical-stretch hint) absorb the entire surplus —
             // visible as a huge gap between the page header and the
-            // CONNECTIONS card on a tall window.
+            // COMPONENTS card on a tall window.
             alignment: start;
 
             // -- Header row: clickable [logo · title + tagline] (opens

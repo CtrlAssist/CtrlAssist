@@ -95,6 +95,15 @@ fn a_running_daemon_says_its_release_its_files_and_how_pads_are_hidden() {
     });
     assert_eq!(row(&unread, "daemon").chip, "—");
     assert!(row(&unread, "daemon").online);
+    // The tray's likewise, between its start and its release's check.
+    let unread = rows(&Parts {
+        tray_version: String::new(),
+        ..parts.clone()
+    });
+    let tray = row(&unread, "tray");
+    assert_eq!(tray.chip, "—");
+    assert_eq!(tray.tip, "Release not read yet");
+    assert!(tray.online);
 
     // The daemon just started and still looking for the hiding service:
     // said so plainly, in the neutral health, and not as absent.
@@ -209,4 +218,46 @@ fn the_rows_are_made_again_in_place() {
         before.row_data(0).map(|row| row.config_path),
         Some("/somewhere".into())
     );
+}
+
+/// A click on a chip that has only a tip gives it no focus, and so it
+/// reports none: the keys go on from the stop that has it, in its
+/// column.
+#[test]
+fn a_click_on_a_chip_that_only_has_a_tip_leaves_the_keys_where_they_were() {
+    use ctrlassist_gui::Nav;
+    use i_slint_backend_testing::ElementHandle;
+    use slint::ComponentHandle;
+    use slint::platform::{PointerEventButton, WindowEvent};
+
+    use crate::support::settle;
+
+    i_slint_backend_testing::init_no_event_loop();
+    let app = AppWindow::new().expect("the window builds on the testing backend");
+    refresh(&app);
+    app.set_active_pane(Pane::About);
+    // Tall enough that the parts' rows are in view.
+    app.window()
+        .set_size(slint::LogicalSize::new(1000.0, 1600.0));
+    app.show().expect("the testing backend shows a window");
+    app.invoke_focus_active_sidebar_item();
+    settle();
+    let nav = app.global::<Nav>();
+    assert_eq!(nav.get_focus_id(), "sidebar-about");
+    assert_eq!(nav.get_column(), 0);
+
+    // The window's own row says its release on a chip with a tip.
+    let chip = ElementHandle::find_by_accessible_label(&app, &format!("v{VERSION}"))
+        .next()
+        .expect("the window's row has a chip");
+    let (at, size) = (chip.absolute_position(), chip.size());
+    let position = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    let button = PointerEventButton::Left;
+    app.window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    app.window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    settle();
+    assert_eq!(nav.get_focus_id(), "sidebar-about");
+    assert_eq!(nav.get_column(), 0);
 }

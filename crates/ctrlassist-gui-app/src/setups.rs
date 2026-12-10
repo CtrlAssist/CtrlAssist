@@ -1,6 +1,8 @@
 //! The running profiles: a row for each setup from the daemon's mirror,
-//! which the Profiles pane's STATUS group shows, and what that group asks
-//! of the daemon.
+//! which the Profiles pane's STATUS group shows, the banner for what the
+//! daemon refuses of a setup, and the group's question of what an update
+//! would cost. What the group asks a setup to do is sent with what the
+//! pane asks of its profile, in `profiles`.
 
 use ctrlassist::{DaemonClient, Setup};
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
@@ -64,13 +66,13 @@ pub fn show(app: &AppWindow, mut rows: Vec<SetupRow>) {
     setups.set_rows(crate::models::sync(&current, rows, |a, b| a.name == b.name));
 }
 
-/// The pane's banner for something the daemon refused, or the empty
-/// one that clears it.
-fn banner(outcome: Result<(), (&str, ctrlassist::Error)>) -> ErrorState {
+/// The pane's banner for something the daemon refused of a setup, or
+/// the empty one that clears it.
+pub(crate) fn banner(outcome: Result<(), (&str, ctrlassist::Error)>) -> ErrorState {
     match outcome {
         Ok(()) => ErrorState::default(),
         Err((what, error)) => {
-            warn!(%error, "{what}");
+            warn!(%error, what, "a request about a setup failed");
             ErrorState {
                 kind: SharedString::from("setups"),
                 tone: SharedString::from("error"),
@@ -93,27 +95,13 @@ pub fn bind_links(app: &AppWindow, nav: &crate::nav::NavHandles) {
     });
 }
 
-/// Binds the pane's actions. What each changes comes back through the
-/// mirror, as any change does.
+/// Binds the pane's question of what an update would cost, which its
+/// dialog says. It changes nothing, so it is asked at once; the stop,
+/// the update itself and the hand-over go by the profile's lane, with
+/// what the pane asks of the profile (`profiles::bind_edits`).
 pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
-    let setups = app.global::<Setups>();
-
     let (weak, client) = (app.as_weak(), daemon.clone());
-    setups.on_stop(move |name| {
-        let (weak, client, name) = (weak.clone(), client.clone(), name.to_string());
-        tokio::spawn(async move {
-            let outcome = client
-                .stop_setup(&name)
-                .await
-                .map_err(|error| ("The setup couldn't be stopped", error));
-            let banner = banner(outcome);
-            on_ui(&weak, move |app| app.global::<Errors>().set_setups(banner));
-        });
-    });
-
-    // What an update would cost is asked first, and its dialog says.
-    let (weak, client) = (app.as_weak(), daemon.clone());
-    setups.on_ask_update(move |name| {
+    app.global::<Setups>().on_ask_update(move |name| {
         let (weak, client, name) = (weak.clone(), client.clone(), name.to_string());
         tokio::spawn(async move {
             match client.update_setup(&name, false).await {
@@ -131,34 +119,6 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
                     on_ui(&weak, move |app| app.global::<Errors>().set_setups(banner));
                 }
             }
-        });
-    });
-
-    let (weak, client) = (app.as_weak(), daemon.clone());
-    setups.on_update(move |name| {
-        let (weak, client, name) = (weak.clone(), client.clone(), name.to_string());
-        tokio::spawn(async move {
-            let outcome = client
-                .update_setup(&name, true)
-                .await
-                .map(|_| ())
-                .map_err(|error| ("The setup couldn't be updated", error));
-            let banner = banner(outcome);
-            on_ui(&weak, move |app| app.global::<Errors>().set_setups(banner));
-        });
-    });
-
-    let (weak, client) = (app.as_weak(), daemon.clone());
-    setups.on_select(move |name, node, choice| {
-        let (weak, client) = (weak.clone(), client.clone());
-        let (name, node, choice) = (name.to_string(), node.to_string(), choice.to_string());
-        tokio::spawn(async move {
-            let outcome = client
-                .select(&name, &node, Some(&choice))
-                .await
-                .map_err(|error| ("Control couldn't be handed over", error));
-            let banner = banner(outcome);
-            on_ui(&weak, move |app| app.global::<Errors>().set_setups(banner));
         });
     });
 }

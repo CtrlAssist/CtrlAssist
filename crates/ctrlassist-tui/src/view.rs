@@ -4,6 +4,7 @@
 
 use ctrlassist::form::{self, Field};
 use ctrlassist::{DaemonClient, DaemonState, Hiding, Pad, Phase, Profile, Setup};
+use ctrlassist_protocol::profile::PadRef;
 
 /// The bus numbers the kernel gives the two a pad is usually on.
 const BUS_USB: u16 = 3;
@@ -217,12 +218,13 @@ impl View {
         self.pads.iter().find(|pad| pad.id == id)
     }
 
-    /// The one pad `named` is: by its id, or by a bare address.
+    /// The one pad `named` is, read as the daemon reads it: by its id,
+    /// or by a bare address, either with its address or its numbers in
+    /// capitals.
     fn pad_exactly(&self, named: &str) -> Option<&Pad> {
-        self.pad(named).or_else(|| {
-            self.pads
-                .iter()
-                .find(|pad| pad.id.strip_prefix("address:") == Some(named))
+        self.pad(named).or_else(|| match PadRef::parse(named)? {
+            PadRef::Exact(id) => self.pad(&id),
+            PadRef::Model(..) => None,
         })
     }
 
@@ -235,9 +237,9 @@ impl View {
         if let Some(pad) = self.pad_exactly(named) {
             return Some(pad);
         }
-        let (vendor, product) = named.strip_prefix("model:")?.split_once(':')?;
-        let vendor = u16::from_str_radix(vendor, 16).ok()?;
-        let product = u16::from_str_radix(product, 16).ok()?;
+        let PadRef::Model(vendor, product) = PadRef::parse(named)? else {
+            return None;
+        };
         self.listed_pads().into_iter().find_map(|row| match row {
             PadRow::Known(pad) if (pad.vendor, pad.product) == (vendor, product) => Some(pad),
             _ => None,
@@ -318,16 +320,15 @@ impl View {
     /// plays there: a preset's key or a source's name.
     #[must_use]
     pub fn profiles_naming(&self, id: &str) -> Vec<(&Profile, String)> {
-        let bare = id.strip_prefix("address:").unwrap_or(id);
         let mut naming = Vec::new();
         for profile in &self.profiles {
             let Ok(table) = profile.toml.parse::<toml::Table>() else {
                 continue;
             };
             let is_it = |value: &toml::Value| {
-                value
-                    .as_str()
-                    .is_some_and(|named| named == id || named == bare)
+                value.as_str().is_some_and(|named| {
+                    named == id || PadRef::parse(named) == Some(PadRef::Exact(id.to_string()))
+                })
             };
             for (key, value) in &table {
                 if is_it(value) {
@@ -525,6 +526,40 @@ pub(crate) mod tests {
             ]
         );
         assert!(view.profiles_naming(EIGHTBITDO).is_empty());
+    }
+
+    /// The daemon reads an address, and a name's vendor and product, in
+    /// either case, so a pad written in capitals is the pad it binds.
+    #[test]
+    fn a_pad_a_profile_names_in_capitals_is_the_pad_the_daemon_binds() {
+        let mut view = view(None);
+        view.profiles = vec![profile(
+            "loud",
+            "mode = \"toggle\"\nprimary = \"0A:1B:2C:3D:4E:14\"\nassist = \"serial:045E:0B12:3039\"\n",
+        )];
+        for (written, id) in [
+            ("0A:1B:2C:3D:4E:14", DUALSENSE),
+            ("address:0A:1B:2C:3D:4E:14", DUALSENSE),
+            ("serial:045E:0B12:3039", XBOX),
+        ] {
+            assert_eq!(view.pad_named(written).map(|pad| pad.id.as_str()), Some(id));
+            assert_eq!(view.pad_name(written), pad_label(view.pad(id).unwrap()));
+        }
+        // Any pad of a model, its numbers in capitals, is the first
+        // listed of that model.
+        assert_eq!(
+            view.pad_named("model:054C:0CE6"),
+            view.pad_named("model:054c:0ce6")
+        );
+        assert!(view.pad_named("model:054C:0CE6").is_some());
+        let parts = |id| -> Vec<String> {
+            view.profiles_naming(id)
+                .into_iter()
+                .map(|(_, part)| part)
+                .collect()
+        };
+        assert_eq!(parts(DUALSENSE), ["primary"]);
+        assert_eq!(parts(XBOX), ["assist"]);
     }
 
     #[test]

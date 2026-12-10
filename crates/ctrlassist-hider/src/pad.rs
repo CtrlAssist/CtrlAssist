@@ -6,6 +6,13 @@
 //! parses itself, and strings that pass the narrow checks below, are ever
 //! used to name a marker.
 
+#![warn(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::string_slice,
+    clippy::cast_possible_truncation
+)]
+
 use std::collections::BTreeSet;
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
@@ -866,6 +873,10 @@ pub(crate) fn device_of(kind: udev::DeviceType, devnum: libc::dev_t) -> Option<u
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "test code: its numbers are its own, and a wrong one fails the test"
+)]
 mod tests {
     use super::*;
 

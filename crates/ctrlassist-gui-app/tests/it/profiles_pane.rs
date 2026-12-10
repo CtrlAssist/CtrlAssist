@@ -1829,3 +1829,78 @@ fn a_profile_renamed_by_keys_stays_shown_under_its_new_name() {
     assert_eq!(nav.get_focus_id(), "profiles-start");
     assert_eq!(shown(&app), "den");
 }
+
+/// A dropdown with more options than its list shows opens scrolled to
+/// its current choice, and stays there under the pointer: a row hovered
+/// takes the cursor, and the list doesn't move under it, so a click
+/// lands on the row aimed at. A step by keys past the list's edge still
+/// scrolls it.
+#[test]
+fn hovering_a_long_dropdown_list_moves_its_cursor_and_not_the_list() {
+    use ctrlassist_gui::Select;
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::{Key, WindowEvent};
+    let app = app();
+    let mut known_now = known();
+    known_now.pads = (0..10)
+        .map(|n| {
+            pad(
+                &format!("address:0a:1b:2c:3d:4e:{n:02x}"),
+                &format!("Pad {n}"),
+                true,
+            )
+        })
+        .collect();
+    known_now.profiles.push(profile(
+        "den",
+        "mode = \"priority\"\nprimary = \"address:0a:1b:2c:3d:4e:08\"\nassist = \"address:0a:1b:2c:3d:4e:09\"\n",
+    ));
+    profiles::show(&app, known_now);
+    app.global::<Profiles>().invoke_select("den".into());
+    settle();
+    focus_by_keys(&app, "profiles-field-primary");
+    crate::support::press(&app, Key::Return);
+    let select = app.global::<Select>();
+    assert_eq!(select.get_options().row_count(), 10);
+    assert_eq!(select.get_highlight(), 8, "it opens on its ninth option");
+
+    // Six rows show, the current choice the last of them: the fourth
+    // option is the first in view, the third above the list's top edge.
+    let list_top = ElementHandle::find_by_element_id(&app, "SelectOverlay::flyout")
+        .next()
+        .expect("Return opened the list")
+        .absolute_position()
+        .y;
+    let row = |at: usize| {
+        let label = select.get_options().row_data(at).unwrap();
+        ElementHandle::find_by_accessible_label(&app, &label)
+            .next()
+            .expect("the list has a row for the option")
+    };
+    let opened_at = row(3).absolute_position().y;
+    assert!(
+        opened_at >= list_top && row(2).absolute_position().y < list_top,
+        "the fourth option is the first in view"
+    );
+
+    let (at, size) = (row(3).absolute_position(), row(3).size());
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0),
+    });
+    settle();
+    assert_eq!(select.get_highlight(), 3, "the row hovered has the cursor");
+    assert_eq!(
+        row(3).absolute_position().y,
+        opened_at,
+        "and is where it was"
+    );
+
+    // Up from the first row in view brings the one above it in.
+    crate::support::press(&app, Key::UpArrow);
+    assert_eq!(select.get_highlight(), 2);
+    assert!(
+        row(2).absolute_position().y >= list_top,
+        "the keys scrolled the list to their cursor"
+    );
+    crate::support::press(&app, Key::Escape);
+}

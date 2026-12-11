@@ -1227,18 +1227,25 @@ fn routes_audio(syspath: &Path) -> bool {
     // `SW_HEADPHONE_INSERT`, the switch numbered 2, in the last word of
     // the input device's switches, which sysfs writes in hex.
     const HEADPHONES: u64 = 1 << 2;
-    let Ok(inputs) = std::fs::read_dir(syspath.join("input")) else {
-        return false;
-    };
-    inputs.flatten().any(|input| {
-        std::fs::read_to_string(input.path().join("capabilities/sw"))
-            .ok()
-            .and_then(|words| {
-                let last = words.split_whitespace().last()?;
-                u64::from_str_radix(last, 16).ok()
-            })
-            .is_some_and(|switches| switches & HEADPHONES != 0)
-    })
+    std::fs::read_dir(syspath.join("input"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|input| {
+            std::fs::read_to_string(input.path().join("capabilities/sw"))
+                .ok()
+                .and_then(|words| {
+                    let last = words.split_whitespace().last()?;
+                    u64::from_str_radix(last, 16).ok()
+                })
+                .is_some_and(|switches| switches & HEADPHONES != 0)
+        })
+}
+
+/// What the pad is asked while it is being made, which nobody is there
+/// to hear.
+fn unheard(_: Request) -> Result<(), FeedbackError> {
+    Ok(())
 }
 
 /// What one uhid event asks of the emulator.
@@ -1372,7 +1379,7 @@ impl Emulator {
         loop {
             let Some(bound) = watch.wait_for_hid(&phys, pad.uhid.as_fd())? else {
                 // The driver asked something of the pad.
-                pad.serve(|_| Ok(()))?;
+                pad.serve(unheard)?;
                 if std::mem::take(&mut pad.stopped) {
                     // It bound and then gave the pad up, as for an
                     // address it already has.
@@ -1413,38 +1420,31 @@ impl Emulator {
             // whatever a game sends the pad from then on. The driver sends
             // the pad's reports in turn, so the lights it set as it bound
             // have come before the answer.
-            if routes_audio(&bound.syspath) {
-                pad.beat(monotonic_us() / 1000)?;
-                pad.await_answer()?;
-            }
+            pad.beat(monotonic_us() / 1000)?;
+            pad.await_answer(routes_audio(&bound.syspath))?;
             return Ok(pad);
         }
     }
 
     /// Answers what the kernel asks of the pad until the driver's answer
-    /// to the pad's first report has come, and leaves whatever came after
-    /// it to [`serve`](Self::serve). A driver that lets the pad go
-    /// meanwhile ends the wait with an error.
-    fn await_answer(&mut self) -> io::Result<()> {
-        loop {
+    /// to the pad's first report has come, if it `answers`, and leaves
+    /// whatever came after it to [`serve`](Self::serve). A driver that
+    /// lets the pad go meanwhile ends the wait with an error.
+    fn await_answer(&mut self, answers: bool) -> io::Result<()> {
+        let answered = std::cell::Cell::new(!answers);
+        let answer = |event: &[u8]| {
+            answered.set(sets_audio(event));
+            answered.get()
+        };
+        while !answered.get() {
             let mut ready = [PollFd::new(&self.uhid, PollFlags::IN)];
-            match poll(&mut ready, None) {
-                Ok(_) | Err(rustix::io::Errno::INTR) => {}
-                Err(error) => return Err(error.into()),
-            }
-            while self.read_event()? {
-                let answer = sets_audio(self.event.as_slice());
-                self.answer_event(&mut |_| Ok(()))?;
-                if std::mem::take(&mut self.stopped) {
-                    return Err(io::Error::other(
-                        "the kernel's PlayStation driver let the pad go as it was made",
-                    ));
-                }
-                if answer {
-                    return Ok(());
-                }
+            rustix::io::retry_on_intr(|| poll(&mut ready, None))?;
+            self.serve_until(unheard, answer)?;
+            if std::mem::take(&mut self.stopped) {
+                return Err(io::Error::other("the PlayStation driver let the pad go"));
             }
         }
+        Ok(())
     }
 
     pub(crate) fn event_node(&self) -> &Path {
@@ -1552,89 +1552,88 @@ impl Emulator {
     /// rumble to `handle`. Returns when nothing is left.
     pub(crate) fn serve(
         &mut self,
-        mut handle: impl FnMut(Request) -> Result<(), FeedbackError>,
+        handle: impl FnMut(Request) -> Result<(), FeedbackError>,
     ) -> io::Result<()> {
-        while self.read_event()? {
-            self.answer_event(&mut handle)?;
-        }
-        Ok(())
+        self.serve_until(handle, |_| false)
     }
 
-    /// Reads the next event the kernel has waiting into place, if one is.
-    fn read_event(&mut self) -> io::Result<bool> {
-        match self.uhid.read(self.event.as_mut_slice()) {
-            Ok(0) => Ok(false),
-            Ok(_) => Ok(true),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(false),
-            Err(error) => Err(error),
-        }
-    }
-
-    /// Does what the event just read asks, passing a change of rumble to
-    /// `handle`.
-    fn answer_event(
+    /// As [`serve`](Self::serve), returning also once it has answered an
+    /// event that `last` says is the last to answer for now.
+    fn serve_until(
         &mut self,
-        handle: &mut impl FnMut(Request) -> Result<(), FeedbackError>,
+        mut handle: impl FnMut(Request) -> Result<(), FeedbackError>,
+        last: impl Fn(&[u8]) -> bool,
     ) -> io::Result<()> {
-        self.keep_output();
-        match asked(self.event.as_slice()) {
-            // The driver let the pad go. That is the pad's end only
-            // while it is being made; later it is a driver bound
-            // again, as hiding the pad does, and the pad carries on.
-            Asked::Stop => self.stopped = true,
-            Asked::Rumble(level) if level != self.level => {
-                self.level = level;
-                // Nothing waits on this; a refusal has nowhere to go.
-                let _ = handle(Request::Level(level));
+        loop {
+            match self.uhid.read(self.event.as_mut_slice()) {
+                Ok(0) => return Ok(()),
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                Err(error) => return Err(error),
             }
-            Asked::Get(id, number) => {
-                let answered = self.feature(number).is_some();
-                let _ = handle(Request::Feature {
-                    number,
-                    set: false,
-                    answered,
-                });
-                // UHID_GET_REPORT_REPLY: type u32, id u32, err u16,
-                // size u16, then the report.
-                const HEAD: usize = 12;
-                let mut reply = [0u8; HEAD + FIRMWARE_SIZE];
-                reply[..4].copy_from_slice(&UHID_GET_REPORT_REPLY.to_ne_bytes());
-                reply[4..8].copy_from_slice(&id.to_ne_bytes());
-                // A report the reply has no room for is answered as
-                // one the emulator doesn't have; none is that long.
-                let report = self.feature(number).and_then(|report| {
-                    let size = u16::try_from(report.len()).ok()?;
-                    let end = HEAD.checked_add(report.len())?;
-                    reply.get_mut(HEAD..end)?.copy_from_slice(report);
-                    Some((size, end))
-                });
-                let end = match report {
-                    Some((size, end)) => {
-                        reply[10..12].copy_from_slice(&size.to_ne_bytes());
-                        end
-                    }
-                    None => {
-                        reply[8..10].copy_from_slice(&EIO.to_ne_bytes());
-                        HEAD
-                    }
-                };
-                self.uhid.write_all(reply.get(..end).unwrap_or(&reply))?;
+            let last = last(self.event.as_slice());
+            self.keep_output();
+            match asked(self.event.as_slice()) {
+                // The driver let the pad go. That is the pad's end only
+                // while it is being made; later it is a driver bound
+                // again, as hiding the pad does, and the pad carries on.
+                Asked::Stop => self.stopped = true,
+                Asked::Rumble(level) if level != self.level => {
+                    self.level = level;
+                    // Nothing waits on this; a refusal has nowhere to go.
+                    let _ = handle(Request::Level(level));
+                }
+                Asked::Get(id, number) => {
+                    let answered = self.feature(number).is_some();
+                    let _ = handle(Request::Feature {
+                        number,
+                        set: false,
+                        answered,
+                    });
+                    // UHID_GET_REPORT_REPLY: type u32, id u32, err u16,
+                    // size u16, then the report.
+                    const HEAD: usize = 12;
+                    let mut reply = [0u8; HEAD + FIRMWARE_SIZE];
+                    reply[..4].copy_from_slice(&UHID_GET_REPORT_REPLY.to_ne_bytes());
+                    reply[4..8].copy_from_slice(&id.to_ne_bytes());
+                    // A report the reply has no room for is answered as
+                    // one the emulator doesn't have; none is that long.
+                    let report = self.feature(number).and_then(|report| {
+                        let size = u16::try_from(report.len()).ok()?;
+                        let end = HEAD.checked_add(report.len())?;
+                        reply.get_mut(HEAD..end)?.copy_from_slice(report);
+                        Some((size, end))
+                    });
+                    let end = match report {
+                        Some((size, end)) => {
+                            reply[10..12].copy_from_slice(&size.to_ne_bytes());
+                            end
+                        }
+                        None => {
+                            reply[8..10].copy_from_slice(&EIO.to_ne_bytes());
+                            HEAD
+                        }
+                    };
+                    self.uhid.write_all(reply.get(..end).unwrap_or(&reply))?;
+                }
+                Asked::Set(id, number) => {
+                    let _ = handle(Request::Feature {
+                        number,
+                        set: true,
+                        answered: true,
+                    });
+                    // UHID_SET_REPORT_REPLY: type u32, id u32, err u16.
+                    let mut reply = [0u8; 10];
+                    reply[..4].copy_from_slice(&UHID_SET_REPORT_REPLY.to_ne_bytes());
+                    reply[4..8].copy_from_slice(&id.to_ne_bytes());
+                    self.uhid.write_all(&reply)?;
+                }
+                Asked::Rumble(_) | Asked::Nothing => {}
             }
-            Asked::Set(id, number) => {
-                let _ = handle(Request::Feature {
-                    number,
-                    set: true,
-                    answered: true,
-                });
-                // UHID_SET_REPORT_REPLY: type u32, id u32, err u16.
-                let mut reply = [0u8; 10];
-                reply[..4].copy_from_slice(&UHID_SET_REPORT_REPLY.to_ne_bytes());
-                reply[4..8].copy_from_slice(&id.to_ne_bytes());
-                self.uhid.write_all(&reply)?;
+            if last {
+                return Ok(());
             }
-            Asked::Rumble(_) | Asked::Nothing => {}
         }
-        Ok(())
     }
 }
 

@@ -980,9 +980,11 @@ mod tests {
         let mut rig = tray_at(dir, paths, None, watching).await;
         tokio::time::timeout(Duration::from_secs(20), async {
             loop {
-                // Read before the tray: known stays known.
-                let known = rig.client.is_presence_known();
+                // The tray before the client: a tray that says the daemon
+                // is away was told so once its presence was known, and
+                // known stays known.
                 let (title, menu) = said_of_the_daemon(&rig.tray).await;
+                let known = rig.client.is_presence_known();
                 let away = title == "CtrlAssist [daemon not running]";
                 assert!(known || !away, "away before the lookup answered");
                 assert_eq!(

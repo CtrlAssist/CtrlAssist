@@ -88,6 +88,12 @@ slint = { version = "=1.19.1", default-features = false, features = ["std", "bac
 i-slint-core = "=1.19.1"
 png = "0.18"
 
+# For the test crate's SDL probe alone, which a virtual machine check
+# runs to see a virtual pad as a game built on SDL does: SDL3's C API,
+# linked from the system's library through pkg-config and never built
+# here.
+sdl3-sys = { version = "0.7", default-features = false, features = ["use-pkg-config"] }
+
 # The window's own words, looked up in the catalog Slint's `@tr()` reads:
 # the release Slint's `gettext` feature brings in, so the graph holds
 # one. TisVlay's pin.

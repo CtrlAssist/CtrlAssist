@@ -53,8 +53,10 @@ crates/
                               # data, and ratatui drawing of the two
   ctrlassist-test/            # fake pads made through uinput and uhid, one with rumble
                               # motors, and the
-                              # ctrlassist-fixture binary the VM checks drive, and
-                              # ctrlassist-bench, which times the input path
+                              # ctrlassist-fixture binary the VM checks drive,
+                              # ctrlassist-bench, which times the input path, and
+                              # ctrlassist-sdl-probe (feature `sdl-probe`), which says
+                              # what SDL3 makes of a pad
 docs/
   architecture.md             # the design, and what the platform was observed to do
   build.md                    # gates, toolchain, lint policy, dependency review triggers

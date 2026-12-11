@@ -146,14 +146,35 @@ fn what_is_at(node: &Path, opened: &Device) -> String {
         },
     );
     format!(
-        "opened as {:?} with force feedback {:?}; sysfs has it at {place}, name {:?}, uniq {:?}, ev bits {:?}, ff bits {:?}, driver {driver:?}; under the same parent: {beside}",
+        "opened as {:?} with force feedback {:?}; sysfs has it at {place}, name {:?}, uniq {:?}, ev bits {:?}, ff bits {:?}, driver {driver:?}; under the same parent: {beside}; {}",
         opened.name(),
         opened.supported_ff(),
         read("name"),
         read("uniq"),
         read("capabilities/ev"),
         read("capabilities/ff"),
+        driver_build(),
     )
+}
+
+/// Whether the running kernel's PlayStation driver was built with force
+/// feedback, which it gives every DualSense it binds or none: as the
+/// kernel's configuration says it, and as the loaded module's use of the
+/// memoryless force feedback module does.
+fn driver_build() -> String {
+    let release = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+        .map_or_else(|error| error.to_string(), |text| text.trim().to_string());
+    let config = std::fs::read_to_string(format!("/boot/config-{release}")).map_or_else(
+        |error| format!("no /boot/config-{release}: {error}"),
+        |text| {
+            text.lines()
+                .find(|line| line.contains("CONFIG_PLAYSTATION_FF"))
+                .unwrap_or("no CONFIG_PLAYSTATION_FF line")
+                .to_string()
+        },
+    );
+    let uses_ff = Path::new("/sys/module/ff_memless/holders/hid_playstation").exists();
+    format!("kernel {release}: {config:?}, hid_playstation uses ff_memless: {uses_ff}")
 }
 
 pub(crate) fn game_opens(node: &Path) -> Device {
@@ -644,9 +665,11 @@ fn a_virtual_dualsense_is_a_dualsense_to_the_kernel_s_driver() {
         let game = move || {
             let mut pad = game_opens(&node);
             let uploaded = pad.upload_ff_effect(rumble(0x8000, 0x4000, 0, 0));
-            // Refused now and then where the tests run for a pull request,
-            // with ENOSYS, which the kernel answers for a node that takes no
-            // force feedback. What the node was is said, to find out why.
+            // Refused with ENOSYS, which the kernel answers for a node that
+            // takes no force feedback, where the kernel's PlayStation driver
+            // was built without it: Ubuntu's kernel for AWS is, which the
+            // runners GitHub hosts there boot. What the node was and how
+            // the driver was built are said.
             let mut effect = uploaded.unwrap_or_else(|error| {
                 panic!(
                     "the upload was refused ({error}) at {}, newer firmware: {newer}: {}",

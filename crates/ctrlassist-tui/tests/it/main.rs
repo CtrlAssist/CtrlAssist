@@ -141,7 +141,11 @@ struct Driven {
 impl Driven {
     /// Opens the interface on the daemon at `socket`.
     async fn open(socket: &Path) -> Self {
-        let daemon = DaemonClient::connect(socket).await.unwrap();
+        Self::on(DaemonClient::connect(socket).await.unwrap())
+    }
+
+    /// Opens the interface on `daemon`.
+    fn on(daemon: DaemonClient) -> Self {
         let (keys, typed) = mpsc::unbounded_channel();
         let typed = Box::pin(stream::unfold(typed, |mut typed| async {
             typed.recv().await.map(|event| (Ok(event), typed))
@@ -198,6 +202,43 @@ impl Driven {
             .expect("the interface never left")
             .unwrap();
     }
+}
+
+/// Opened with no daemon, it says it is looking for one until its
+/// client's lookup has answered that none is there, and that the daemon
+/// isn't running only from then: no event comes with that answer, so it
+/// draws again for it. A daemon that starts after is shown as it comes.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_no_daemon_it_looks_first_and_says_it_isnt_running_once_known() {
+    let (_dir, socket) = socket();
+    let client = DaemonClient::connect(&socket).await.unwrap();
+    let tui = Driven::on(client.clone());
+    tokio::time::timeout(CONVERGE, async {
+        loop {
+            // The screen before the client: a screen drawn as away was
+            // drawn once the presence was known, and known stays known.
+            let screen = tui.terminal.screen().join("\n");
+            let known = client.is_presence_known();
+            let away = screen.contains("daemon ○ not running");
+            assert!(known || !away, "away before the lookup answered:\n{screen}");
+            if away {
+                assert!(screen.contains("The daemon isn't running."), "{screen}");
+                return;
+            }
+            if screen.contains("daemon ○") {
+                assert!(screen.contains("Looking for the daemon…"), "{screen}");
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("it never said the daemon isn't running");
+
+    let daemon = start_daemon(&socket).await;
+    tui.shows("daemon ●").await;
+    tui.shows("default").await;
+    tui.leave().await;
+    daemon.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

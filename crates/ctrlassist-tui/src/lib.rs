@@ -255,6 +255,7 @@ where
     // How many times the fields were asked for: an answer to an earlier
     // asking, of a daemon since gone, is not this daemon's.
     let mut asked = 0;
+    let mut answered = std::pin::pin!(daemon.presence_known());
     loop {
         if !daemon.is_available() {
             fields = Fields::Unasked;
@@ -302,6 +303,9 @@ where
                     return Ok(());
                 }
             }
+            // The answer that no daemon is there comes with no event to
+            // draw again on.
+            () = &mut answered, if !view.known => {}
             Some(answered) = asking.answered(|request| perform(daemon.clone(), request)) => {
                 answer(&mut picks, &mut app, &view, answered);
             }

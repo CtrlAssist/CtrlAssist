@@ -13,6 +13,10 @@ const BUS_BLUETOOTH: u16 = 5;
 /// What the client mirrors right now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct View {
+    /// Whether the daemon's presence is known: a client that has just
+    /// started reads no daemon before it has looked, so until this is
+    /// set a view with no daemon in it doesn't say the daemon is away.
+    pub known: bool,
     /// Whether the daemon is there.
     pub alive: bool,
     /// Whether the mirror holds all the daemon has published.
@@ -176,6 +180,9 @@ impl View {
     #[must_use]
     pub fn of(daemon: &DaemonClient, fields: &[Field]) -> Self {
         let mut view = Self {
+            // Known first, so that the two reads agree: a daemon found
+            // between them reads as there.
+            known: daemon.is_presence_known(),
             alive: daemon.is_available(),
             hydrated: daemon.is_hydrated(),
             mismatch: daemon
@@ -441,6 +448,7 @@ pub(crate) mod tests {
     pub(crate) fn view(couch_is: Option<Phase>) -> View {
         let taken = couch_is.map(|_| "couch");
         View {
+            known: true,
             alive: true,
             hydrated: true,
             mismatch: None,

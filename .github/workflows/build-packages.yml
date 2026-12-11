@@ -1,7 +1,8 @@
 # The release build and its signatures: distro packages and per-binary SBOMs
-# for x86_64 and arm64, signed through Sigstore. release.yml calls it on a
-# `v*` tag push. It's a reusable workflow so that its signatures name it, not
-# the caller, as the signer (SLSA Build Level 3). Verifiers pin it with
+# for x86_64 and arm64, and the experimental Flatpak bundle for x86_64,
+# signed through Sigstore. release.yml calls it on a `v*` tag push. It's a
+# reusable workflow so that its signatures name it, not the caller, as the
+# signer (SLSA Build Level 3). Verifiers pin it with
 #   --signer-workflow CtrlAssist/CtrlAssist/.github/workflows/build-packages.yml
 # as `just verify-assets` does; keep the two in step if this file ever moves.
 #
@@ -209,5 +210,99 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundles-${{ matrix.artifact }}
+          if-no-files-found: error
+          path: bundles/
+
+  # The Flatpak's bundle: experimental, x86_64 only, and published on the
+  # release alone. It is built by `just flatpak-bundle` with the flake's
+  # `flatpak` shell, which substitutes from cache.nixos.org and nothing
+  # else, so the no-caches rule at the top holds; the runtime and the Sdk
+  # come from Flathub, and the crates from where Cargo.lock names. The
+  # Sdk's compiler builds it, without cargo-auditable, so the bundle has
+  # provenance and no SBOM.
+  flatpak:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      # flatpak-builder builds inside bubblewrap, which makes a user
+      # namespace. Ubuntu's AppArmor gives one made by a program with no
+      # profile of its own, as the flake's bubblewrap is, no privilege
+      # inside it, and the build then stops at "bwrap: loopback: Failed
+      # RTM_NEWADDR: Operation not permitted".
+      - name: Let bubblewrap make a user namespace
+        run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Bundle
+        run: nix develop .#flatpak --command just flatpak-bundle
+
+      # The same layout as the build job's artifact, so the jobs that
+      # download every `build-*` artifact into one directory find the
+      # bundle among the assets, under the release's version, and its
+      # checksum where the attest job reads it.
+      - name: Stage
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          [ -n "$version" ]
+          out=target/release-out
+          att=$out/attest/flatpak
+          rm -rf "$out" && mkdir -p "$out/assets" "$att"
+          cp target/flatpak/ctrlassist-x86_64.flatpak "$out/assets/ctrlassist-$version-x86_64.flatpak"
+          (cd "$out/assets" && sha256sum ctrlassist-*.flatpak) > "$att/provenance-subjects.sha256"
+          find "$out" -type f | sort
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-flatpak
+          if-no-files-found: error
+          path: target/release-out/
+
+  # Signing the bundle: one provenance attestation over the file, its
+  # Sigstore bundle named after it. Apart from the job that built it, for
+  # the reason at the top.
+  attest-flatpak:
+    needs: flatpak
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The OIDC token the attestation is signed with.
+      id-token: write
+      # Store the attestation with the repository.
+      attestations: write
+    steps:
+      - name: Download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-flatpak
+          path: in
+
+      - name: Provenance
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: in/attest/flatpak/provenance-subjects.sha256
+
+      # ctrlassist-<version>-x86_64.flatpak.sigstore.json signs the bundle.
+      - name: Bundles
+        env:
+          PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          mkdir -p bundles
+          cp "$PROVENANCE" "bundles/$(basename in/assets/ctrlassist-*.flatpak).sigstore.json"
+          ls bundles
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundles-flatpak
           if-no-files-found: error
           path: bundles/

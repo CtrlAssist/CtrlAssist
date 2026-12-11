@@ -683,6 +683,129 @@ fn a_virtual_dualsense_is_a_dualsense_to_the_kernel_s_driver() {
     }
 }
 
+/// The player LEDs the kernel's driver shows on the DualSense at `event`,
+/// one bit each, the first lowest, as its LED devices say.
+fn players_shown(event: &Path) -> u8 {
+    let name = event.file_name().unwrap_or_default();
+    let leds = Path::new("/sys/class/input")
+        .join(name)
+        .join("device/device/leds");
+    let mut players = 0u8;
+    for entry in std::fs::read_dir(leds).unwrap().flatten() {
+        let led = entry.file_name().to_string_lossy().into_owned();
+        let Some(player) = led.rsplit_once(":white:player-").map(|(_, n)| n) else {
+            continue;
+        };
+        let player: u8 = player.parse().unwrap();
+        let brightness = std::fs::read_to_string(entry.path().join("brightness")).unwrap();
+        if brightness.trim() != "0" {
+            players |= 1 << (player - 1);
+        }
+    }
+    players
+}
+
+/// Whether the kernel's driver gave the pad at `event` a headset jack, an
+/// input device of its own beside the pad's, as one that routes the pad's
+/// audio by the jack does.
+fn has_a_headset_jack(event: &Path) -> bool {
+    let name = event.file_name().unwrap_or_default();
+    let inputs = Path::new("/sys/class/input")
+        .join(name)
+        .join("device/device/input");
+    std::fs::read_dir(inputs)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|input| {
+            std::fs::read_to_string(input.path().join("name"))
+                .is_ok_and(|name| name.trim_end().ends_with("Headset Jack"))
+        })
+}
+
+/// A virtual DualSense is handed out once its driver has answered its
+/// first report, where the driver answers one: a driver that routes the
+/// pad's audio by its headset jack sends the route in answer, marking no
+/// rumble, which ends any. Answered later, as a setup first wrote to the
+/// pad, the answer could come after a game's rumble and end it. So a
+/// game's rumble sent the moment the pad is made lasts through the pad's
+/// reports as a setup starts on it, to the game's next report.
+#[test]
+fn a_game_s_rumble_from_the_moment_a_virtual_dualsense_is_made_is_ended_by_nothing_of_its_driver_s()
+{
+    use std::io::Write as _;
+    const TEST: &str = "a_game_s_rumble_from_the_moment_a_virtual_dualsense_is_made_is_ended_by_nothing_of_its_driver_s";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let data = ctrlassist_test::synthetic_dualsense(true);
+    let address = ctrlassist_device::own_address(0x7e_5704);
+    let mut sink = VirtualPad::dualsense(&data, address).unwrap();
+    let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
+        return;
+    }
+    if has_a_headset_jack(sink.event_node()) {
+        // The last report the pad was sent is the answer, which sets the
+        // audio control.
+        let answered = sink.last_output().is_some_and(|sent| sent[1] & 0x80 != 0);
+        assert!(
+            answered,
+            "the pad was handed out before its driver answered its first report: {:02x?}",
+            sink.last_output()
+        );
+    }
+
+    // A game rumbles the pad through its raw node, as SDL does.
+    let mut game = std::fs::OpenOptions::new().write(true).open(&raw).unwrap();
+    let mut report = [0u8; 48];
+    report[0] = 0x02;
+    (report[1], report[3], report[4]) = (0x03, 0x40, 0x80);
+    game.write_all(&report).unwrap();
+    let on = Request::Level(Level {
+        strong: 0x8080,
+        weak: 0x4040,
+    });
+    let mut requests = Vec::new();
+    serve_until(&mut sink, &mut requests, |requests| requests.contains(&on));
+
+    // A setup starts on the pad: its state, and the report it sends when
+    // it has sent none for a while.
+    sink.write(&PadState::NEUTRAL).unwrap();
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    let now_ms =
+        u64::try_from(now.tv_sec).unwrap() * 1000 + u64::try_from(now.tv_nsec).unwrap() / 1_000_000;
+    sink.beat(now_ms).unwrap();
+
+    // The game sets the lightbar, still rumbling.
+    report[2] = 0x04;
+    (report[45], report[46], report[47]) = (0xff, 0x80, 0x10);
+    game.write_all(&report).unwrap();
+    for _ in 0..400 {
+        if sink
+            .last_output()
+            .is_some_and(|sent| sent[2] & 0x04 != 0 && sent[45..48] == [0xff, 0x80, 0x10])
+        {
+            break;
+        }
+        let mut fds = [PollFd::new(&sink, PollFlags::IN)];
+        let wait = rustix::event::Timespec {
+            tv_sec: 0,
+            tv_nsec: 10_000_000,
+        };
+        let _ = poll(&mut fds, Some(&wait));
+        sink.serve(|request| {
+            requests.push(request);
+            Ok(())
+        })
+        .unwrap();
+    }
+    // Whatever else has the pad open, as a running Steam does, may ask
+    // for its feature reports meanwhile.
+    requests.retain(|request| !matches!(request, Request::Feature { .. }));
+    assert_eq!(requests, [on], "{:02x?}", sink.last_output());
+}
+
 /// A DualSense given its raw node is sent whole output reports: what is
 /// passed to it arrives with the rumble it is at, and its rumble alone
 /// arrives marked the way its firmware takes it.
@@ -887,14 +1010,11 @@ fn a_dualsense_let_go_is_left_as_its_driver_keeps_it() {
         }
         false
     };
-    // The driver's own, as it bound the pad: the player LEDs it gave it.
-    assert!(arrived(&|sent| sent[2] & 0x10 != 0));
-    let players = real
-        .outputs()
-        .iter()
-        .find(|sent| sent[2] & 0x10 != 0)
-        .map(|sent| sent[44])
-        .unwrap();
+    // The driver's own, as it bound the pad: the player LEDs it gave it,
+    // as its LED devices show them. Its report of them was sent as the
+    // pad was made, before anything here could look.
+    let players = players_shown(real.event_node());
+    assert_ne!(players, 0, "the driver gave the pad no player LEDs");
 
     let mut pad = writable(real.event_node());
     let raw: OwnedFd = std::fs::OpenOptions::new()

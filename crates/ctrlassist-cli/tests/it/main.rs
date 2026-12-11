@@ -964,7 +964,7 @@ fn without_a_runtime_directory_nothing_runs_unless_told_its_socket() {
 }
 
 /// `status --json` answers with its object whatever it found, the lack
-/// of a socket to ask on included.
+/// of a socket to ask on included, which leaves the daemon unreachable.
 #[test]
 fn status_as_json_says_there_is_no_socket_without_a_runtime_directory() {
     for value in NO_RUNTIME_DIRECTORY {
@@ -976,6 +976,7 @@ fn status_as_json_says_there_is_no_socket_without_a_runtime_directory() {
             found,
             serde_json::json!({
                 "alive": false,
+                "reason": "unreachable",
                 "socket": null,
                 "release": null,
                 "compatible": null,

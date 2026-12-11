@@ -102,13 +102,15 @@ async fn ask(socket: &Path) -> Found {
 
 /// What `status --json` prints when it was given no socket and the user
 /// has no runtime directory for the default one to be in: `error` says
-/// so, and no socket was asked.
+/// so, and no socket was asked. The daemon is `unreachable`, as behind a
+/// socket that doesn't open: there is no socket to open.
 pub(crate) fn no_socket(error: &anyhow::Error) -> Result<()> {
     writeln!(
         io::stdout(),
         "{}",
         json!({
             "alive": false,
+            "reason": Reason::Unreachable.as_str(),
             "socket": null,
             "release": null,
             "compatible": null,

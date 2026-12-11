@@ -525,3 +525,29 @@ impl Mux {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A button is its own bit of the button word and an axis is none, so
+    /// the touches that go with the motion are the four capacitive
+    /// controls' bits and no other button's.
+    #[test]
+    fn the_touches_are_the_capacitive_controls_bits_alone() {
+        for (touch, place) in [
+            (gamepad::LEFT_STICK_TOUCH, 26),
+            (gamepad::RIGHT_STICK_TOUCH, 27),
+            (gamepad::LEFT_GRIP_TOUCH, 28),
+            (gamepad::RIGHT_GRIP_TOUCH, 29),
+        ] {
+            assert_eq!(bit_of(touch), 1 << place, "{touch:?}");
+            assert_eq!(TOUCHES & bit_of(touch), bit_of(touch), "{touch:?}");
+        }
+        assert_eq!(TOUCHES.count_ones(), 4);
+        for other in [gamepad::SOUTH, gamepad::TOUCHPAD, gamepad::SECOND_TOUCHPAD] {
+            assert_eq!(TOUCHES & bit_of(other), 0, "{other:?}");
+        }
+        assert_eq!(bit_of(gamepad::LEFT_X), 0);
+    }
+}

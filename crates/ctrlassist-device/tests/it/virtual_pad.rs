@@ -555,6 +555,26 @@ fn a_virtual_dualsense_s_nodes_open_the_moment_the_pad_is_made() {
     }
 }
 
+/// The identities made through uhid aren't made through uinput: each is
+/// refused there before anything is opened, saying what it is made from.
+/// Needs no device.
+#[test]
+fn a_pad_made_through_uhid_is_refused_through_uinput() {
+    for (identity, from) in [
+        (Identity::DualSense, "copied data"),
+        (Identity::SteamController, "a serial of its own"),
+    ] {
+        let Err(refused) = VirtualPad::create(identity) else {
+            panic!("{identity:?} was made through uinput");
+        };
+        assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(
+            refused.to_string().contains(from),
+            "{identity:?}: {refused}"
+        );
+    }
+}
+
 /// A virtual DualSense is bound by the kernel's PlayStation driver as a
 /// real one is: what is written reads back through the driver's own pad,
 /// and a game's rumble comes back as levels, whichever way the driver

@@ -10,11 +10,12 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Design } from "../design.slint";
-import { ListRow, Group, Chip, ThemedButton, IconBtn, ContextualHelpButton, ConfirmDialog, NameInputDialog, InlineError, ThemedSwitch, ThemedSpinBox, Focusable, ProfileTile, FormRow, ListCaption, ToneText, ToneDot, SlideText, Share } from "../widgets.slint";
+import { ListRow, Group, Chip, ThemedButton, IconBtn, BackBtn, ContextualHelpButton, ConfirmDialog, NameInputDialog, InlineError, ThemedSwitch, ThemedSpinBox, Focusable, ProfileTile, FormRow, ListCaption, ToneText, ToneDot, SlideText, Share } from "../widgets.slint";
 import { Icons } from "../globals/icons.slint";
 import { Setups, SetupRow } from "../globals/setups.slint";
 import { ThemedSelect } from "../globals/select.slint";
-import { HelpScrollView, HelpTrigger } from "../globals/help.slint";
+import { Help, HelpScrollView, HelpTrigger } from "../globals/help.slint";
+import { Couch } from "../globals/couch.slint";
 import { ServiceHealth } from "../globals/health.slint";
 import { Errors } from "../globals/errors.slint";
 import { Nav } from "../globals/nav.slint";
@@ -177,7 +178,6 @@ component ProfileList inherits Rectangle {
         }
     }
 
-    width: Design.width-master + 60px;
     background: Theme.surface-alt;
 
     Rectangle {
@@ -521,6 +521,9 @@ component ProfileDetailHeader inherits Rectangle {
     in property <bool> daemon-available;
     in property <string> id-prefix;
     in property <int> nav-row;
+    /// The pane shows one column: the way back to the list takes the
+    /// tile's place.
+    in property <bool> back;
     callback request-rename();
     callback request-duplicate();
     callback request-delete();
@@ -542,12 +545,26 @@ component ProfileDetailHeader inherits Rectangle {
         padding-bottom: Design.gap-row;
         spacing: Design.gap-row;
 
+        // The way back to the list in the tile's place, as a pad's
+        // header has it.
         VerticalLayout {
             width: Design.size-tile-md;
             alignment: center;
-            ProfileTile {
-                shape: root.profile.shape;
-                tile-size: Design.size-tile-md;
+            Rectangle {
+                height: Design.size-tile-md;
+                ProfileTile {
+                    visible: !root.back;
+                    shape: root.profile.shape;
+                    tile-size: Design.size-tile-md;
+                }
+                BackBtn {
+                    visible: root.back;
+                    focusable: root.back;
+                    nav-row: root.nav-row;
+                    accessible-label: @tr("Back to the profiles");
+                    tip: @tr("Back to the profiles");
+                    accessible-id: root.id-prefix + "profiles-back";
+                }
             }
         }
         VerticalLayout {
@@ -680,6 +697,11 @@ component ProfileDetailHeader inherits Rectangle {
 component ProfileDetail inherits Rectangle {
     in property <ProfileRow> profile;
     in property <bool> daemon-available;
+    /// The pane shows one column, this detail in the list's place.
+    in property <bool> one-column;
+    /// Whether the pane shows the details: one column showing the list
+    /// hides the one selected too, whose controls keep their ids.
+    in property <bool> on-screen: true;
     // The label column of the cards' rows, as a field row's.
     property <length> label-col: Design.width-label-col-profile - 30px;
     callback request-delete();
@@ -732,6 +754,7 @@ component ProfileDetail inherits Rectangle {
             daemon-available: root.daemon-available;
             id-prefix: root.id-prefix;
             nav-row: root.header-row;
+            back: root.one-column;
             request-rename => { root.request-rename(); }
             request-duplicate => { root.request-duplicate(); }
             request-delete => { root.request-delete(); }
@@ -739,9 +762,11 @@ component ProfileDetail inherits Rectangle {
 
         HelpScrollView {
             vertical-stretch: 1;
-            shown: root.visible;
+            shown: root.visible && root.on-screen;
             content-width: self.visible-width;
-            VerticalLayout {
+            // As wide as its rows need, as a pad's detail is.
+            min-width: body.min-width;
+            body := VerticalLayout {
                 width: 100%;
                 padding-left: Design.pad-pane;
                 padding-right: Design.pad-pane;
@@ -1147,12 +1172,41 @@ export component ProfilesPane {
         root.naming-error = "";
     }
 
+    // One column, as the Pads pane has it: where the list and the least
+    // width of the widest profile's detail don't fit side by side in
+    // couch mode, one of the two takes the pane's whole width.
+    property <length> list-width: Design.width-master + 60px;
+    property <bool> one-column: Couch.active && root.width < root.list-width + details.min-width;
+    property <bool> detail-open;
+    property <bool> list-shown: !root.one-column || !root.detail-open;
+    property <bool> detail-shown: !root.one-column || root.detail-open;
+    changed one-column => {
+        if (root.one-column) {
+            root.detail-open = Nav.column == 2 && root.has-selection;
+        }
+    }
+    changed detail-shown => {
+        Help.dismiss();
+    }
+    changed list-shown => {
+        Help.dismiss();
+    }
+
     property <int> focus-detail-tick;
     property <int> column-mirror: Nav.column-tick;
     changed column-mirror => {
         if (Nav.column-target == 2 && root.has-selection) {
             Nav.column-served = Nav.column-tick;
+            root.detail-open = true;
             root.focus-detail-tick += 1;
+        } else if (Nav.column-target != 0) {
+            root.detail-open = false;
+        }
+    }
+    property <int> anchor-mirror: Nav.anchor-tick;
+    changed anchor-mirror => {
+        if (Nav.anchor-column != 0) {
+            root.detail-open = Nav.anchor-column == 2 && root.has-selection;
         }
     }
     property <bool> has-selection: Profiles.selected-index >= 0 && Profiles.selected-index < Profiles.rows.length;
@@ -1218,20 +1272,30 @@ export component ProfilesPane {
             }
         }
 
-        HorizontalLayout {
-            width: 100%;
+        // Placed by hand, as the Pads pane's are.
+        Rectangle {
             vertical-stretch: 1;
 
             ProfileList {
+                x: 0px;
+                width: root.one-column ? parent.width : root.list-width;
+                height: parent.height;
+                visible: root.list-shown;
                 daemon-available: root.daemon-available;
                 daemon-loading: root.daemon-loading;
                 daemon-health: root.daemon-health;
-                activated => { root.focus-detail-tick += 1; }
+                activated => {
+                    root.detail-open = true;
+                    root.focus-detail-tick += 1;
+                }
                 request-new => { root.naming = "new"; }
             }
 
-            Rectangle {
-                horizontal-stretch: 1;
+            details := Rectangle {
+                x: root.one-column ? 0px : root.list-width;
+                width: parent.width - self.x;
+                height: parent.height;
+                visible: root.detail-shown;
                 background: Theme.surface-alt;
 
                 if !root.has-selection: VerticalLayout {
@@ -1253,6 +1317,8 @@ export component ProfilesPane {
                     visible: i == Profiles.selected-index;
                     profile: profile;
                     daemon-available: root.daemon-available;
+                    one-column: root.one-column;
+                    on-screen: root.detail-shown;
                     focus-tick: root.focus-detail-tick;
                     request-delete => { root.pending-delete = profile.name; }
                     // Done as pressed: Start beside it undoes it.

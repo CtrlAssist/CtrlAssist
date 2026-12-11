@@ -72,6 +72,7 @@ pub(crate) fn load(app: &AppWindow) {
         "preferences-desktop-notification-bell",
         "audio-volume-high",
     ]));
+    icons.set_back(load_symbolic_icon(&["go-previous", "draw-arrow-back"]));
     // A profile's tile. Breeze's names and no other's: a theme without
     // them leaves the tile bare.
     icons.set_join(load_symbolic_icon(&["kr_combine"]));

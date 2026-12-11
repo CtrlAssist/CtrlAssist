@@ -1763,6 +1763,30 @@ mod tests {
         assert!(written.try_recv().is_err());
     }
 
+    /// A level sent before the pad is taken out of lizard mode is written
+    /// at once, and the writer looks next at the sooner of what is due:
+    /// the level again, while that comes first, and then the take-over,
+    /// the level still kept going after it.
+    #[test]
+    fn a_level_sent_before_the_take_over_is_kept_going_beside_it() {
+        let (recorder, written, _) = steam_recorder();
+        let start = Instant::now();
+        let at = |ms: u64| start + std::time::Duration::from_millis(ms);
+        let mut node = SteamNode::new(recorder, at(60));
+        let on = level(0x8000, 0x4000);
+        node.rumble_at(on, start).unwrap();
+        assert_eq!(written.try_recv().unwrap(), rumbled(on));
+        assert_eq!(node.due(), Some(at(40)), "the level again, first");
+        node.keep_up(at(40));
+        assert_eq!(written.try_recv().unwrap(), rumbled(on));
+        assert!(written.try_recv().is_err(), "the take-over isn't due yet");
+        assert_eq!(node.due(), Some(at(60)), "then the take-over");
+        node.keep_up(at(60));
+        assert_eq!(next_two(&written), taken_over());
+        assert!(written.try_recv().is_err(), "the level isn't due yet");
+        assert_eq!(node.due(), Some(at(80)), "and the level after it");
+    }
+
     /// A pad that refuses to be taken out of lizard mode is asked no more
     /// by any clock: it is asked again, from the first request, with the
     /// next level it is sent, and once it takes them never again.

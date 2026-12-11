@@ -703,6 +703,11 @@ mod tests {
         let sound = [0x87; 64];
         assert_eq!(Haptic::of(&sound).unwrap().as_bytes(), sound);
         assert!(Haptic::of(&[0x89, 1]).is_some());
+        // Said as the report it is, and none of the room it is kept in.
+        assert_eq!(
+            format!("{:?}", Haptic::of(&[0x89, 1]).unwrap()),
+            "Haptic([137, 1])"
+        );
         for not in [
             &[0x80u8, 0, 0][..],
             &[0x8a, 0],

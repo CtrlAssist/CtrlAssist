@@ -798,3 +798,61 @@ impl AsFd for Pad {
             .as_fd()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs::OpenOptions;
+
+    use ctrlassist_core::Contact;
+
+    use super::*;
+
+    /// A DualSense whose raw node can't be read is read there no more,
+    /// and what the node was read for rests: its motion is still, its
+    /// touchpad untouched and its click let go, in the frame still
+    /// arriving too. What the event node says stays as it was.
+    #[test]
+    fn a_raw_node_given_up_leaves_what_it_was_read_for_at_rest() {
+        const TEST: &str = "a_raw_node_given_up_leaves_what_it_was_read_for_at_rest";
+        if !ctrlassist_test::can_make_hid_pads(TEST) {
+            return;
+        }
+        let real = ctrlassist_test::FakeDualSense::new(0x37).unwrap();
+        let raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
+        if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
+            return;
+        }
+        let open = |node: &std::path::Path| -> OwnedFd {
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(node)
+                .unwrap()
+                .into()
+        };
+        let mut pad = Pad::from_fd(open(real.event_node())).unwrap();
+        pad.set_raw(open(&raw)).unwrap();
+        assert!(pad.raw_node().is_some());
+        let moving = Motion::new([10.0, -20.0, 30.0], [0.5, 0.25, -1.0], 7, 4000);
+        let touched = Touchpad::new([Contact::new(true, 0.5, 0.5), Contact::UP]);
+        for state in [&mut pad.pending, &mut pad.state] {
+            state.set_motion(moving);
+            state.set_touchpad(touched);
+            state.set(gamepad::TOUCHPAD, 1.0);
+            state.set(gamepad::SOUTH, 1.0);
+        }
+
+        pad.rest_motion();
+        assert!(pad.raw_node().is_none(), "the node is read no more");
+        for state in [pad.pending, pad.state] {
+            assert_eq!(state.motion(), Motion::STILL);
+            assert_eq!(state.touchpad(), Touchpad::UNTOUCHED);
+            assert_eq!(state.get(gamepad::TOUCHPAD), 0.0);
+            assert_eq!(state.get(gamepad::SOUTH), 1.0, "the event node's own");
+        }
+        // Nothing is left to read there.
+        let mut frames = 0;
+        pad.read_raw(|_| frames += 1).unwrap();
+        assert_eq!(frames, 0);
+    }
+}

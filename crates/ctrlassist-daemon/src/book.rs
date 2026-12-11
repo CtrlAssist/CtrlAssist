@@ -1634,6 +1634,7 @@ mod tests {
         let found = on("/dev/input/event5", &hid);
         let id = book.arrived(&found).remove(0).id;
         book.holding(Path::new("/sys/devices/elsewhere/event9"));
+        book.not_holding(Path::new("/sys/devices/elsewhere/event9"));
         book.holding(&found.syspath);
         book.not_holding(&found.syspath);
         assert_eq!(book.left(&found.syspath), Some(id.clone()));

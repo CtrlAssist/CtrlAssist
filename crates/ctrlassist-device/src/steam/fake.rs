@@ -86,18 +86,33 @@ fn expected(state: &SteamState, kind: StateReport, sequence: u8) -> Sample {
 
 #[test]
 fn every_field_of_the_fake_s_state_reports_is_read_where_it_wrote_it() {
+    // Each trackpad's touch is read from its own place: the left one
+    // touched alone, and then the right one.
     let state = every_field();
-    for (kind, id) in [
-        (StateReport::Full, STATE),
-        (StateReport::WithoutOrientation, STATE_PLAIN),
-        (StateReport::WithShortClocks, STATE_TIMESTAMPED),
-    ] {
-        let report = state.report(kind, 77);
-        assert_eq!(report[0], id, "{kind:?}");
-        let Some(Input::State(sample)) = parse(&report) else {
-            panic!("{kind:?} wasn't read as a state: {report:02x?}");
-        };
-        assert_eq!(sample, expected(&state, kind, 77), "{kind:?}");
+    let other_touched = SteamState {
+        left_pad: FakeTrackpad {
+            touched: false,
+            ..state.left_pad
+        },
+        right_pad: FakeTrackpad {
+            touched: true,
+            ..state.right_pad
+        },
+        ..state
+    };
+    for state in [state, other_touched] {
+        for (kind, id) in [
+            (StateReport::Full, STATE),
+            (StateReport::WithoutOrientation, STATE_PLAIN),
+            (StateReport::WithShortClocks, STATE_TIMESTAMPED),
+        ] {
+            let report = state.report(kind, 77);
+            assert_eq!(report[0], id, "{kind:?}");
+            let Some(Input::State(sample)) = parse(&report) else {
+                panic!("{kind:?} wasn't read as a state: {report:02x?}");
+            };
+            assert_eq!(sample, expected(&state, kind, 77), "{kind:?}");
+        }
     }
 }
 

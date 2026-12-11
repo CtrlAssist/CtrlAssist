@@ -2347,6 +2347,40 @@ mod tests {
         assert_eq!(last.len(), 1);
     }
 
+    /// A node read to its end, which has nothing more to say however
+    /// often it is read, is the pad gone, after the reports it had.
+    #[test]
+    fn a_raw_node_at_its_end_is_the_pad_gone() {
+        use std::io::Write as _;
+        use std::os::unix::net::UnixStream;
+        let (mut pad, node) = UnixStream::pair().unwrap();
+        node.set_nonblocking(true).unwrap();
+        let mut reader = Reader::with(node.into());
+        let south = Raw {
+            buttons: Button::South.mask(),
+            ..RAW
+        };
+        pad.write_all(&report(0x45, south)).unwrap();
+        drop(pad);
+        let mut steps = Vec::new();
+        let gone = reader.read(|state| steps.push(*state)).unwrap_err();
+        assert!(matches!(gone, PadError::Gone), "{gone:?}");
+        assert_eq!(steps.len(), 1, "{steps:?}");
+        assert_eq!(steps[0].get(gamepad::SOUTH), 1.0);
+    }
+
+    /// A node that can't be read at all is the pad gone too: the node is
+    /// all there is of the pad.
+    #[test]
+    fn a_raw_node_that_cannot_be_read_is_the_pad_gone() {
+        let (_, unreadable) = io::pipe().unwrap();
+        let mut reader = Reader::with(unreadable.into());
+        let mut steps = 0;
+        let gone = reader.read(|_| steps += 1).unwrap_err();
+        assert!(matches!(gone, PadError::Gone), "{gone:?}");
+        assert_eq!(steps, 0);
+    }
+
     #[test]
     fn only_a_steam_controller_s_numbers_on_its_buses_are_one() {
         for (bus, product, is) in [
@@ -2398,10 +2432,12 @@ mod tests {
     /// the input thread first listens read away once.
     #[test]
     fn a_reader_starts_from_now() {
+        use std::os::fd::AsRawFd as _;
         use std::os::unix::net::UnixDatagram;
         let (node, pad) = UnixDatagram::pair().unwrap();
         pad.send(&[STATE; STATE_SIZE]).unwrap();
         let mut reader = Reader::new(node.as_fd()).unwrap();
+        assert_ne!(reader.as_fd().as_raw_fd(), node.as_raw_fd(), "a duplicate");
         let mut left = [0u8; STATE_SIZE];
         node.set_nonblocking(true).unwrap();
         assert!(node.recv(&mut left).is_err());

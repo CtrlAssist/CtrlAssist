@@ -6,6 +6,7 @@ mod handshake;
 pub mod lanes;
 mod lifetime;
 mod mirror;
+pub mod picks;
 mod view;
 
 use std::collections::VecDeque;
@@ -158,7 +159,9 @@ impl DaemonClient {
         )
         .await
         .map_err(|e| Error::transport("connect to the daemon socket", e))?;
-        Self::with_session(session).await
+        let this = Self::with_session(session).await?;
+        this.look_up(socket);
+        Ok(this)
     }
 
     /// Start mirroring over a zenoh `session` the caller already holds on
@@ -167,6 +170,10 @@ impl DaemonClient {
     /// lives; a command that runs once and wants to fail at once when no
     /// daemon is listening opens its own, with
     /// `ctrlassist_protocol::bootstrap::client_config`, and hands it over.
+    ///
+    /// The client doesn't know which socket `session` is on: call
+    /// [`Self::look_up`] with it for [`Self::is_presence_known`] to get
+    /// its answer while no daemon runs.
     ///
     /// # Errors
     ///
@@ -185,10 +192,37 @@ impl DaemonClient {
 
     /// Whether the daemon's liveliness token is present: a mirror read.
     /// `true` doesn't promise the next rpc succeeds (the daemon may be
-    /// stopping, or run another release).
+    /// stopping, or run another release). `false` on a new client says
+    /// nothing until [`Self::is_presence_known`].
     #[must_use]
     pub fn is_available(&self) -> bool {
         self.mirror.is_available()
+    }
+
+    /// Ask once at `socket`, the daemon socket this client's session is
+    /// on, whether a daemon is there, so that
+    /// [`Self::is_presence_known`] has its answer when none is.
+    /// [`Self::connect`] does this itself. Returns at once; the answer
+    /// arrives on its own.
+    pub fn look_up(&self, socket: &Path) {
+        self.mirror.look_up(socket);
+    }
+
+    /// Whether the daemon's presence is known yet. A new client reads as
+    /// not available before it has found out either way: its link dials
+    /// in the background. This turns `true`, and stays so, once
+    /// [`Self::is_available`] has an answer behind it: the daemon was
+    /// found (and `is_available` is `true` from that moment), or the
+    /// lookup at its socket answered that none is there. Read it before
+    /// `is_available`, so the two agree. A mirror read.
+    #[must_use]
+    pub fn is_presence_known(&self) -> bool {
+        self.mirror.is_known()
+    }
+
+    /// Wait until [`Self::is_presence_known`].
+    pub async fn presence_known(&self) {
+        self.mirror.known().await;
     }
 
     /// Whether the daemon's liveliness token is present, as last delivered
@@ -623,11 +657,17 @@ impl TrayClient {
         )
         .await
         .map_err(|e| Error::transport("connect to the daemon socket", e))?;
-        Self::with_session(session).await
+        let this = Self::with_session(session).await?;
+        this.look_up(socket);
+        Ok(this)
     }
 
     /// Start mirroring the tray over the session `daemon` holds, rather
     /// than opening another on the same socket.
+    ///
+    /// The client doesn't know which socket that session is on: call
+    /// [`Self::look_up`] with it for [`Self::is_presence_known`] to get
+    /// its answer while no tray runs.
     ///
     /// # Errors
     ///
@@ -648,10 +688,35 @@ impl TrayClient {
     }
 
     /// Whether the tray's liveliness token is present, with the same
-    /// caveat as [`DaemonClient::is_available`]. No rpc.
+    /// caveats as [`DaemonClient::is_available`]. No rpc.
     #[must_use]
     pub fn is_available(&self) -> bool {
         self.mirror.is_available()
+    }
+
+    /// Ask once at `socket`, the daemon socket this client's session is
+    /// on, whether a tray is there, so that [`Self::is_presence_known`]
+    /// has its answer when none is. [`Self::connect`] does this itself.
+    /// Returns at once; the answer arrives on its own.
+    pub fn look_up(&self, socket: &Path) {
+        self.mirror.look_up(socket);
+    }
+
+    /// Whether the tray's presence is known yet, like
+    /// [`DaemonClient::is_presence_known`]: `true`, and staying so, once
+    /// the tray was found (and [`Self::is_available`] is `true` from that
+    /// moment), or the lookup at its socket answered that none is there:
+    /// no tray on a daemon's socket, or no daemon serving the socket at
+    /// all. Read it before `is_available`, so the two agree. A mirror
+    /// read.
+    #[must_use]
+    pub fn is_presence_known(&self) -> bool {
+        self.mirror.is_known()
+    }
+
+    /// Wait until [`Self::is_presence_known`].
+    pub async fn presence_known(&self) {
+        self.mirror.known().await;
     }
 
     /// Whether the tray's switches have arrived in the mirror for its

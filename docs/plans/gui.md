@@ -54,7 +54,7 @@ Answered by the maintainer on 2026-11-21 unless marked otherwise.
 
 **The preset form is rendered from one served schema.** `ctrlassist-protocol` describes a preset's fields once, the daemon serves it, and the window renders it with TisVlay's schema form. The tray's quick menu and the CLI can move to the same description afterwards.
 
-**The application id is `io.github.ctrlassist.Gui`.** It names the desktop file, the D-Bus activation name and the window. It reads as a GitHub organization named `ctrlassist`, where the repository is expected to move. *Since 2026-12-09 it is `io.github.ctrlassist.CtrlAssist`, by [the Flatpak plan](flatpak.md): a Flatpak's exported desktop entry and service file must carry the app's own ID, which Flathub checks against the repository it names, and one name in every channel was chosen over a second for the Flatpak alone. 0.5.0 shipped the name above.*
+**The application id is `io.github.ctrlassist.Gui`.** It names the desktop file, the D-Bus activation name and the window. It reads as a GitHub organization named `ctrlassist`, where the repository is expected to move. *Since 2026-12-09 it is `io.github.ctrlassist.CtrlAssist`, for [the Flatpak](../architecture.md#in-a-flatpak): a Flatpak's exported desktop entry and service file must carry the app's own ID, which Flathub checks against the repository it names, and one name in every channel was chosen over a second for the Flatpak alone. 0.5.0 shipped the name above.*
 
 **One package, as TisVlay.** `ctrlassist-gui` ships in the same package as the rest, in every format.
 

@@ -483,19 +483,21 @@ export component AppWindow inherits Window {
     }
 
     in property <bool> daemon-available: false;
-    // Up, but its state hasn't all arrived yet.
-    in property <bool> daemon-loading: false;
+    // The daemon's state isn't known yet: its presence isn't, or it is
+    // up and its state hasn't all arrived.
+    in property <bool> daemon-loading: true;
     // Presence plus release compatibility, for the footer dots. The
-    // `*-available` flags above stay presence only.
-    in property <ServiceHealth> daemon-health: ServiceHealth.offline;
+    // `*-available` flags above stay presence only. A window that has
+    // been told nothing is still looking for each service.
+    in property <ServiceHealth> daemon-health: ServiceHealth.looking;
     // The hiding service, as the daemon finds it: without it a setup's
     // pads are grabbed, not hidden.
-    in property <ServiceHealth> hider-health: ServiceHealth.offline;
+    in property <ServiceHealth> hider-health: ServiceHealth.looking;
     // Its release, as the daemon passes it on; empty from one that
     // doesn't say.
     in-out property <string> hider-version;
     // The tray, as the daemon reports it: a client can't see another.
-    in property <ServiceHealth> tray-health: ServiceHealth.offline;
+    in property <ServiceHealth> tray-health: ServiceHealth.looking;
     in-out property <string> tray-version;
     // The About pane: this window's release, its rows, and the links
     // Rust opens.

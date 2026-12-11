@@ -1,8 +1,15 @@
-//! Reading what a pad says of itself from its raw HID node.
+//! Reading what a pad says of itself from its raw HID node, and setting
+//! its feature reports.
 
 #![expect(
     unsafe_code,
     reason = "the hidraw requests have no safe wrapper in the crates used here"
+)]
+#![warn(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::string_slice,
+    clippy::cast_possible_truncation
 )]
 
 use std::io;
@@ -67,6 +74,10 @@ pub(crate) fn descriptor(hidraw: BorrowedFd<'_>) -> io::Result<Vec<u8>> {
     let result = unsafe { libc::ioctl(hidraw.as_raw_fd(), number as _, &raw mut size) };
     checked(result)?;
     let size = usize::try_from(size).unwrap_or(0).min(DESCRIPTOR_MAX);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the line above holds the size to DESCRIPTOR_MAX, which is 4096"
+    )]
     let mut descriptor = Descriptor {
         size: size as u32,
         value: [0; DESCRIPTOR_MAX],
@@ -83,7 +94,9 @@ pub(crate) fn descriptor(hidraw: BorrowedFd<'_>) -> io::Result<Vec<u8>> {
 /// The device's feature report `id`, which is `size` bytes with its id.
 pub(crate) fn feature(hidraw: BorrowedFd<'_>, id: u8, size: usize) -> io::Result<Vec<u8>> {
     let mut report = vec![0u8; size.max(1)];
-    report[0] = id;
+    if let Some(first) = report.first_mut() {
+        *first = id;
+    }
     let number = request(READ | WRITE, 0x07, report.len());
     // SAFETY: HIDIOCGFEATURE reads the report's id from the first byte
     // and writes at most the length encoded in the request, which is the
@@ -92,6 +105,20 @@ pub(crate) fn feature(hidraw: BorrowedFd<'_>, id: u8, size: usize) -> io::Result
     let length = checked(result)?;
     report.truncate(length);
     Ok(report)
+}
+
+/// Sets one of the device's feature reports: `report` is its id, then its
+/// bytes. The request waits on the device: on USB for the transfer, up to
+/// the kernel's five seconds for a device that stalls.
+pub(crate) fn set_feature(hidraw: BorrowedFd<'_>, report: &[u8]) -> io::Result<()> {
+    // A copy the request may be handed as its own: it reads only.
+    let mut report = report.to_vec();
+    let number = request(READ | WRITE, 0x06, report.len());
+    // SAFETY: HIDIOCSFEATURE reads at most the length encoded in the
+    // request, which is the buffer's own; the buffer lives for the length
+    // of the call.
+    let result = unsafe { libc::ioctl(hidraw.as_raw_fd(), number as _, report.as_mut_ptr()) };
+    checked(result).map(|_| ())
 }
 
 #[cfg(test)]
@@ -104,6 +131,7 @@ mod tests {
         assert_eq!(request(READ, 0x01, 4), 0x8004_4801);
         assert_eq!(request(READ, 0x02, size_of::<Descriptor>()), 0x9004_4802);
         assert_eq!(request(READ, 0x03, size_of::<Info>()), 0x8008_4803);
+        assert_eq!(request(READ | WRITE, 0x06, 64), 0xc040_4806);
         assert_eq!(request(READ | WRITE, 0x07, 64), 0xc040_4807);
     }
 
@@ -114,5 +142,6 @@ mod tests {
         assert!(info(file.as_fd()).is_err());
         assert!(descriptor(file.as_fd()).is_err());
         assert!(feature(file.as_fd(), 0x20, 64).is_err());
+        assert!(set_feature(file.as_fd(), &[0x01; 64]).is_err());
     }
 }

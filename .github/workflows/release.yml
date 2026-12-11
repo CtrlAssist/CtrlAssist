@@ -1,16 +1,18 @@
 # Release lifecycle, keyed off a tag.
 #
 # Push a `vX.Y.Z` tag -> build the distro packages (.deb, .rpm, .pkg) and
-# per-binary SBOMs for x86_64 and arm64, sign them (build-packages.yml),
-# verify every signature, attach it all to a DRAFT GitHub release, and push
-# the Nix package to ctrlassist.cachix.org (after your approval). Run
+# per-binary SBOMs for x86_64 and arm64 and the experimental Flatpak
+# bundle for x86_64, sign them (build-packages.yml), verify every
+# signature, attach it all to a DRAFT GitHub release, and push the Nix
+# package to ctrlassist.cachix.org (after your approval). Run
 # `just verify-release vX.Y.Z` on the draft and test the packages; then
 # publish the draft by hand. With immutable releases on, publishing also
 # locks the tag and the assets.
 #
 # Version bumps and CHANGELOGs come from `release-plz update`, run locally
-# (`just release-bump`) or by release-plz.yml's pull request, and merged
-# before tagging. Nothing is published to crates.io. After TisVlay's
+# (`just release-bump`) and merged before tagging; the release-PR workflow
+# (release-plz.yml) runs only when started by hand, since its PRs wouldn't
+# trigger CI. Nothing is published to crates.io. After TisVlay's
 # release workflow, without its crates.io phase.
 name: Release
 
@@ -31,9 +33,10 @@ permissions: {}
 # run reads only main's caches and its own, and nothing on main writes
 # these jobs' keys. Builds start cold, which only release time pays.
 jobs:
-  # Build, SBOM and sign the distro packages for both
-  # architectures, in the reusable workflow whose signatures name it as the
-  # signer (SLSA Build Level 3; see the note at its top). A caller grants a
+  # Build, SBOM and sign the distro packages for both architectures, and
+  # build and sign the Flatpak bundle, in the reusable workflow whose
+  # signatures name it as the signer (SLSA Build Level 3; see the note at
+  # its top). A caller grants a
   # reusable workflow's jobs at most its own permissions, and each of those
   # jobs takes only what it needs: the build jobs get no signing token.
   build:
@@ -71,7 +74,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libarchive-tools
 
       - name: Setup
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: just
 
@@ -94,9 +97,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: just verify-assets out/assets "$GITHUB_REF"
 
-  # One draft release with both architectures' packages,
-  # SBOMs and signature bundles, and a single checksum file. One job creates
-  # it, so the build legs can't race to.
+  # One draft release with both architectures' packages, SBOMs and
+  # signature bundles, the Flatpak bundle with its own, and a single
+  # checksum file. One job creates it, so the build legs can't race to.
   release:
     needs: verify
     runs-on: ubuntu-latest
@@ -120,7 +123,7 @@ jobs:
       - name: Checksums
         run: |
           cd out/assets
-          sha256sum ctrlassist_*.deb ctrlassist-*.rpm ctrlassist-*.pkg.tar.zst ctrlassist*.cdx.json ctrlassist*.sigstore.json > checksums-sha256.txt
+          sha256sum ctrlassist_*.deb ctrlassist-*.rpm ctrlassist-*.pkg.tar.zst ctrlassist-*.flatpak ctrlassist*.cdx.json ctrlassist*.sigstore.json > checksums-sha256.txt
           cat checksums-sha256.txt
 
       # One draft per tag. A rerun (of this job or of the tag push) refreshes
@@ -137,7 +140,7 @@ jobs:
         run: |
           shopt -s failglob
           cd out/assets
-          files=(ctrlassist_*.deb ctrlassist-*.rpm ctrlassist-*.pkg.tar.zst ctrlassist*.cdx.json ctrlassist*.sigstore.json checksums-sha256.txt)
+          files=(ctrlassist_*.deb ctrlassist-*.rpm ctrlassist-*.pkg.tar.zst ctrlassist-*.flatpak ctrlassist*.cdx.json ctrlassist*.sigstore.json checksums-sha256.txt)
           # Start the generated notes at the latest published release, by
           # name: GitHub's own choice of starting point isn't reliable.
           notes=(--generate-notes)

@@ -19,14 +19,16 @@ Every project command is a `just` recipe, and each prek hook runs the recipe of 
 | `just actionlint` | The workflows: syntax, expressions, and shellcheck over their `run:` lines |
 | `just zizmor` | The workflows and Dependabot config for security problems |
 | `just licenses-html` | The third-party license bundle the packages ship can be written: it fails on a crate whose license `packaging/licensing/about.toml` doesn't accept |
-| `just i18n-check` | The settings window's translation template, `crates/ctrlassist-gui/lang/ctrlassist-gui.pot`, is what `just i18n-extract` writes from the sources now ([i18n.md](i18n.md))
+| `just i18n-check` | The settings window's translation template, `crates/ctrlassist-gui/lang/ctrlassist-gui.pot`, is what `just i18n-extract` writes from the sources now ([i18n.md](i18n.md)) |
+| `just metainfo` | The metainfo file the packages and the Flatpak ship is valid AppStream, by `appstreamcli` |
+| `just desktop-entry` | The settings window's desktop entry is valid, by `desktop-file-validate`: as the packages ship it, and with the `Icon=` line the Flatpak's copy has |
 | `just check` | All of the above |
 
 Build and clippy use the test profile, so the tests reuse what they compiled.
 
-`just metainfo` validates the metainfo file the packages and the Flatpak ship, with `appstreamcli` from the dev shell, and `just desktop-entry` the settings window's desktop entry, with `desktop-file-validate`: as the packages ship it, and with the `Icon=` line the Flatpak's copy has. Neither is part of `just check` or has a hook yet: CI's `checks` job installs each tool by hand, and each joins both when that job is given its tool.
+`just metainfo` and `just desktop-entry` run as hooks when the file each reads or the justfile changes, and in CI's `checks` job on every change. That job installs `appstream` and `desktop-file-utils` from the runner's distribution, so their releases aren't pinned to the dev shell's, and an older one may check less: the dev shell's is the stricter of the two.
 
-`just flatpak-sources`, `flatpak-build` and `flatpak-bundle` build the Flatpak from `packaging/flatpak/`, under `target/flatpak/`. Their tools are the dev shell's. What they build with is not: the runtime, the Sdk and its Rust extension come from Flathub into the user's own Flatpak installation, as `just package-test` takes its distributions' images from docker. No CI job runs them yet.
+`just flatpak-sources`, `flatpak-build` and `flatpak-bundle` build the Flatpak from `packaging/flatpak/`, under `target/flatpak/`. Their tools are the dev shell's. What they build with is not: the runtime, the Sdk and its Rust extension come from Flathub into the user's own Flatpak installation, as `just package-test` takes its distributions' images from docker. The flake has a second, smaller shell, `flatpak`, with these recipes' tools and nothing else, which is what CI's `flatpak` job and the release's build them in: `nix develop .#flatpak -c just flatpak-bundle` is what both run.
 
 ## CI
 
@@ -34,17 +36,19 @@ Build and clippy use the test profile, so the tests reuse what they compiled.
 
 | Job | Runs | Locally |
 |---|---|---|
-| `checks` | File checks, spelling and the workflow linters; on every run, drafts included | `prek run -a` |
-| `changes` | Decides whether the change touches code or only docs, and whether it touches what the packages are built from | |
+| `checks` | File checks, spelling, the workflow linters and the validation of the metainfo and the desktop entry; on every run, drafts included | `prek run -a` |
+| `changes` | Decides whether the change touches code or only docs, and whether it touches what the packages, or the Flatpak, are built from | |
 | `ci` | Formatting and docs hooks, then clippy and the tests under one coverage-instrumented build | `just test-ci` |
 | `msrv` | The workspace builds on its oldest supported compiler | `just msrv` |
 | `docs` | The user guide's generated pages are current, and the guide builds with its local links and anchors intact | `just docs-gen-check`, `just docs-links` |
-| `packages` | The packages and their SBOMs build as the release builds them, unsigned, on both architectures; only for a change to the recipes, `packaging/` outside `packaging/nix/`, `Cargo.lock`, the workspace's or the command's `Cargo.toml`, the toolchain, or `build-packages.yml` and `release.yml` | `just package-all`, `just sbom-check` |
+| `packages` | The packages and their SBOMs build as the release builds them, unsigned, on both architectures; only for a change to the recipes, `packaging/` outside `packaging/nix/` and `packaging/flatpak/`, `Cargo.lock`, the workspace's or the command's `Cargo.toml`, the toolchain, or `build-packages.yml` and `release.yml` | `just package-all`, `just sbom-check` |
+| `flatpak` | The Flatpak's bundle builds as the release builds it, unsigned, for x86_64, and is kept with the run as the `flatpak-bundle` artifact; only for a change to the recipes, `packaging/flatpak/` and the packages' files the manifest installs, `Cargo.lock`, the workspace's, the command's or the window's `Cargo.toml`, the flake, the toolchain, or `build-packages.yml` and `release.yml`. The bundle is not installed or run there | `nix develop .#flatpak -c just flatpak-bundle` |
 | `CI result` | Passes only if the others passed; the one check a branch ruleset requires | |
 
 - **Drafts run only `checks`, and docs-only changes `checks` and `docs`;** marking a pull request ready starts the rest. Docs-only means `docs/`, `.claude/`, the README, the license, and the contributing guide, security policy, pull request template and issue forms under `.github/`. The guide's recipe profiles under `docs/book/src/guide/recipes/` are the exception: the `recipes` tests of the protocol and the SDK compile them in, so a change to one runs the rest too.
 - **The translation template isn't checked in CI.** `just i18n-check` needs an xgettext that reads Rust, which the runner's gettext predates, so the `ci` job skips its hook and the check runs where the dev shell is: at a commit, through prek. Run it in CI once the runner's gettext has caught up, or the job takes its tools from the flake.
 - **Tools whose output can change between releases are pinned to the dev shell's versions** in the workflows (typos, zizmor, shellcheck, actionlint, cargo-about, cargo-deny, cargo-shear, tombi, lychee, mdbook and the packaging tools), so local and CI agree. Bump them together after a `nix flake update`. cargo-deny is one release behind the dev shell's for now, at the newest the pinned install action carries, as the comment at its pin in `ci.yml` says.
+- **The `flatpak` job takes its tools from the flake itself,** through Nix on the runner, so nothing of it is pinned a second time. It turns off Ubuntu's AppArmor limit on user namespaces for the run, without which the build stops at bubblewrap's `loopback: Failed RTM_NEWADDR: Operation not permitted`: seen on a runner, with the step taken out.
 - **One instrumented build.** `just test-ci` routes clippy, nextest and the doc tests through cargo-llvm-cov's environment, so they share a target directory instead of compiling twice.
 - **Coverage is also sent to Codecov,** for its trend and a pull request's diff annotations. The upload authenticates with GitHub's OIDC token, so no secret is stored, and an upload that fails warns and never fails CI: the floor is the gate.
 - **Coverage has a floor,** `cov_baseline_lines` in the justfile. `just test-ci` fails below it. Raise it when coverage rises (`just cov` prints the figure); never lower it. It was set once, to 91, at what CI first measured: the 95 before it was written before the settings window was, and never run in CI until the rewrite's pull request left draft. Kept out of the figure, as `cov_exclude` in the justfile lists them: `ctrlassist-test`; the hiding service's files that need its installed user and udev rule, which only the virtual machine checks can run; the tray's `desktop.rs` and `service.rs`, which need a desktop's session bus and hold only what puts the rest on a desktop; and the settings window's screenshot tool, `ctrlassist-gui-app/src/bin/screenshots.rs`, which is run and looked at, not tested. `just cov-html` and `just cov-lcov` write the same figure as a report, and `just cov-ratchet` checks it against the floor without the gates around it; all of them run every test and say afterwards if one failed.
@@ -86,7 +90,7 @@ Every gate recipe denies warnings by exporting `CARGO_BUILD_WARNINGS=deny` (carg
 
 ### Parsers of outside input
 
-Code that handles bytes or text from outside the process (a controller database, a HID report, a profile file, a line of sysfs) carries a module-level profile: `#![warn]` of `indexing_slicing`, `arithmetic_side_effects`, `string_slice` and `cast_possible_truncation`. Each site is then a checked access, a typed refusal, or a reasoned `#[expect]` stating the bound. An entry point that parses raw input also gets a "never panics on arbitrary input" property test.
+Code that handles bytes or text from outside the process (a controller database, a HID report, a profile file, a line of sysfs) carries a module-level profile: `#![warn]` of `indexing_slicing`, `arithmetic_side_effects`, `string_slice` and `cast_possible_truncation`. Each site is then a checked access, a typed refusal, or a reasoned `#[expect]` stating the bound. An entry point that parses raw input also gets a "never panics on arbitrary input" property test. The module's own tests are outside the profile: `.config/clippy.toml` lets them index, and their module carries a reasoned `#[allow]` for whichever of the other three they trip.
 
 This matters more here than in most programs: a panic on the input thread takes every virtual pad with it.
 

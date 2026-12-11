@@ -4,7 +4,8 @@
 //
 // The tray owns the switches and keeps them in its own file. While no
 // tray is running (`available` false) the pane shows the switches as
-// they were last known, disabled.
+// they were last known, disabled, and says why once that is known (`loading`
+// false).
 
 export struct TrayNotificationSettings {
     setup-started: bool,
@@ -16,6 +17,9 @@ export struct TrayNotificationSettings {
 export global Tray {
     /// A tray is running and serving its settings.
     in property <bool> available: false;
+    /// True until it is known whether a tray runs: the pane says none
+    /// is running only with this false.
+    in property <bool> loading: true;
     /// The switches as the tray last published them; all on until it
     /// has, which is what a tray that was never told anything holds.
     in property <TrayNotificationSettings> notifications: {

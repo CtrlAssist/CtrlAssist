@@ -85,7 +85,7 @@ struct Args {
 /// shim that calls this; the integration tests reach the types behind
 /// this library crate directly.
 pub fn run() -> Result<()> {
-    ctrlassist_daemon::logging::init("ctrlassist-gui", &["ctrlassist_gui=info", "slint=warn"])?;
+    ctrlassist_daemon::logging::init("ctrlassist-gui", &["slint=warn"])?;
     bind_catalog();
 
     let args = Args::parse();
@@ -200,6 +200,10 @@ pub fn run() -> Result<()> {
         .block_on(ctrlassist::TrayClient::beside(&daemon))
         .map_err(|error| tracing::warn!(%error, "the tray can't be followed"))
         .ok();
+    // So the window can tell no tray from one it hasn't found yet.
+    if let Some(tray) = &tray {
+        tray.look_up(&socket);
+    }
     state::wire_reload(&app, &daemon, tray.as_ref());
     settings::wire(&app, tray.as_ref());
     about::wire(&app, &daemon);

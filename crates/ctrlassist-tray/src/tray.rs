@@ -4,6 +4,7 @@
 
 use ctrlassist::Phase;
 use ctrlassist::form;
+use ctrlassist::picks::Picks;
 use ctrlassist_icons::Variant;
 use ksni::menu::{MenuItem, RadioGroup, RadioItem, StandardItem, SubMenu};
 use ksni::{ToolTip, Tray};
@@ -88,20 +89,17 @@ pub struct PadTray {
 
     /// The icon with each state drawn into it, where they were made.
     icons: Icons,
-    /// Whether a view has been taken yet: until one has, nothing is
-    /// known of the daemon, and nothing is said of it but that it is
-    /// being read.
+    /// Whether the daemon's presence is known: until it is, nothing is
+    /// said of the daemon but that it is being read. A client that has
+    /// just started reads no daemon before it has looked, so a view
+    /// with no daemon in it doesn't say.
     heard: bool,
 
     /// The profile last started, stopped or scrolled to: what a middle
     /// click on the icon acts on, while it can be.
     pub target: Option<String>,
-    /// The profiles picked at whose picks the daemon hasn't all
-    /// published yet.
-    picked: BTreeMap<String, Picks>,
-    /// How many picks at each profile the daemon hasn't answered yet. It
-    /// takes a profile's in turn, so with none left it keeps the last.
-    unanswered: BTreeMap<String, usize>,
+    /// The picks made here that the daemon hasn't all published yet.
+    picks: Picks,
     /// What was asked of each setup from here and hasn't been seen
     /// done yet: it isn't news to the person who asked.
     pub asked: BTreeMap<String, Asked>,
@@ -111,16 +109,6 @@ pub struct PadTray {
     /// When the wheel last turned.
     turned: Option<Instant>,
     actions: mpsc::UnboundedSender<Action>,
-}
-
-/// The picks made at a profile here that the daemon hasn't all published.
-#[derive(Debug)]
-struct Picks {
-    /// The profile's text as it was kept before them.
-    was: String,
-    /// The text each of them sent, oldest first: the last is the one
-    /// shown.
-    sent: Vec<String>,
 }
 
 /// How long the wheel is still before what it had turned toward its
@@ -147,8 +135,7 @@ impl PadTray {
             heard: false,
 
             target: None,
-            picked: BTreeMap::new(),
-            unanswered: BTreeMap::new(),
+            picks: Picks::default(),
             asked: BTreeMap::new(),
             wheel: 0,
             turned: None,
@@ -156,39 +143,23 @@ impl PadTray {
         }
     }
 
-    /// Takes a new view. A setup that came or went since the last is the
-    /// profile last used, whoever started or stopped it.
-    pub fn see(&mut self, mut view: View) {
+    /// Marks the daemon's presence as known: from here on a view with no
+    /// daemon in it is of a daemon that isn't running.
+    pub const fn hear(&mut self) {
         self.heard = true;
+    }
+
+    /// Takes a new view. A setup that came or went since the last is the
+    /// profile last used, whoever started or stopped it. A view with the
+    /// daemon in it makes the daemon's presence known; one without says
+    /// nothing of it until [`Self::hear`].
+    pub fn see(&mut self, mut view: View) {
+        self.heard |= view.alive;
         // A profile picked at here is shown as picked until the daemon
         // publishes the last pick: a view read before it did would undo
         // the picks, and the next would be built on the profile without
         // them.
-        let unanswered = &self.unanswered;
-        self.picked.retain(|name, picks| {
-            let Some(kept) = view.profiles.iter_mut().find(|kept| kept.name == *name) else {
-                return false;
-            };
-            let Some((last, earlier)) = picks.sent.split_last() else {
-                return false;
-            };
-            // As the last pick left it, all has arrived, unless that is
-            // also how it was or how an earlier pick left it, as after a
-            // pick that undoes another: then all has arrived only once
-            // every pick has been answered.
-            let arrived = kept.toml == *last
-                && (!unanswered.contains_key(name)
-                    || (*last != picks.was && !earlier.contains(last)));
-            // As it was, or as an earlier pick left it, the last is
-            // still to come. Anything else is someone else's change,
-            // which stands.
-            if arrived || (kept.toml != picks.was && !picks.sent.contains(&kept.toml)) {
-                return false;
-            }
-            kept.toml.clone_from(last);
-            kept.unset = ctrlassist_protocol::profile::Profile::unchosen(last);
-            true
-        });
+        self.picks.show(&mut view.profiles);
         if self.view.hydrated && view.hydrated {
             let changed = view
                 .setups
@@ -210,7 +181,7 @@ impl PadTray {
     /// Shows the profile `name` as the daemon keeps it, `kept`, after it
     /// refused a pick there. The picks at other profiles stay shown.
     pub fn unpick(&mut self, name: &str, kept: Option<ctrlassist::Profile>) {
-        self.picked.remove(name);
+        self.picks.release(name);
         let profiles = &mut self.view.profiles;
         match (
             profiles.iter().position(|profile| profile.name == name),
@@ -231,12 +202,7 @@ impl PadTray {
     /// Takes the daemon's answer to a pick at the profile `name`,
     /// whatever it was: one fewer of them is still to be answered.
     pub fn put_answered(&mut self, name: &str) {
-        if let Some(left) = self.unanswered.get_mut(name) {
-            *left = left.saturating_sub(1);
-            if *left == 0 {
-                self.unanswered.remove(name);
-            }
-        }
+        self.picks.answered(name);
     }
 
     /// Makes `name` the profile last used, and has it kept if it
@@ -326,15 +292,7 @@ impl PadTray {
                 };
                 // Shown as picked until the daemon publishes it, so that
                 // a second pick made at once builds on the first.
-                self.picked
-                    .entry(profile.clone())
-                    .or_insert_with(|| Picks {
-                        was,
-                        sent: Vec::new(),
-                    })
-                    .sent
-                    .push(toml.clone());
-                *self.unanswered.entry(profile.clone()).or_default() += 1;
+                self.picks.pick(&profile, &was, &toml);
                 kept.toml.clone_from(&toml);
                 kept.unset = ctrlassist_protocol::profile::Profile::unchosen(&toml);
                 // A setup that runs it, or comes to, may be restarted by
@@ -379,8 +337,8 @@ impl PadTray {
         self.icons = Icons::make(dir);
     }
 
-    /// The menu as it stands, as plain data. Before the first view is
-    /// taken it is the menu of a daemon still being read.
+    /// The menu as it stands, as plain data. Before the daemon's
+    /// presence is known it is the menu of a daemon still being read.
     #[must_use]
     pub fn entries(&self) -> Vec<Entry> {
         if !self.heard {
@@ -400,7 +358,7 @@ impl PadTray {
     }
 
     /// Whether the daemon is known to be away, or another release: not
-    /// before the first view is taken, when nothing is known of it yet.
+    /// before its presence is known.
     fn unavailable(&self) -> bool {
         self.heard && (!self.view.alive || self.view.mismatch.is_some())
     }
@@ -775,18 +733,20 @@ mod tests {
             assert_eq!(name[0], "applications-games");
             (tray.title(), tray.tool_tip().description)
         };
+        // `desk` names its pad by an address that is no MAC address, which
+        // a profile takes, and that pad is free: it could start.
         assert_eq!(
             said(None),
             (
                 "CtrlAssist".to_string(),
-                "Nothing is running\n3 of 3 pads connected".to_string()
+                "Nothing is running\n3 of 3 pads connected\n► desk: Ready".to_string()
             )
         );
         assert_eq!(said(Some(Phase::Running)).0, "CtrlAssist [running]");
         assert_eq!(said(Some(Phase::Held)).0, "CtrlAssist [held]");
         assert_eq!(
             said(Some(Phase::Failed)).1,
-            "► couch: Failed · Toggle\n    a virtual pad refused a write"
+            "► couch: Failed · Toggle\n    a virtual pad refused a write\n  desk: Ready"
         );
         // Nothing asks for attention, which a desktop may animate.
         for phase in [Phase::Starting, Phase::Running, Phase::Held, Phase::Failed] {
@@ -851,10 +811,11 @@ mod tests {
         gone.view.alive = false;
         assert_eq!(gone.badge(), Some(Badge::Unavailable));
         assert!(matches!(gone.status(), ksni::Status::Active));
-        // Before the first view is taken nothing is known of the daemon,
-        // and nothing is said of it but that it is being read: no mark
-        // comes and goes as the tray starts, and no word that it isn't
-        // running.
+        // Before the daemon's presence is known nothing is said of it but
+        // that it is being read: no mark comes and goes as the tray
+        // starts, and no word that it isn't running. A view with no
+        // daemon in it, as a client that hasn't found one yet gives,
+        // changes nothing.
         let (actions, _clicked) = mpsc::unbounded_channel();
         let mut fresh = PadTray::new(actions);
         assert_eq!(fresh.badge(), None);
@@ -868,6 +829,10 @@ mod tests {
             fresh.entries()
         );
         fresh.see(View::default());
+        assert_eq!(fresh.badge(), None);
+        assert_eq!(fresh.title(), "CtrlAssist");
+        assert!(menu::outline(&fresh.entries()).starts_with("- Reading from the daemon…\n"));
+        fresh.hear();
         assert_eq!(fresh.badge(), Some(Badge::Unavailable));
         assert!(matches!(fresh.status(), ksni::Status::Active));
         assert_eq!(fresh.title(), "CtrlAssist [daemon not running]");
@@ -966,14 +931,14 @@ mod tests {
         let mut arrived = kept;
         arrived.profiles[0].toml.clone_from(&second);
         tray.see(arrived.clone());
-        assert!(tray.picked.is_empty());
+        assert!(tray.picks.is_empty());
         tray.activate(Command::set("couch", "rumble", "assist"));
         let _ = clicked.try_recv();
         let mut elsewhere = arrived.clone();
         elsewhere.profiles[0].toml = crate::state::tests::COUCH.replace("toggle", "average");
         tray.see(elsewhere.clone());
         assert_eq!(tray.view.profiles[0].toml, elsewhere.profiles[0].toml);
-        assert!(tray.picked.is_empty());
+        assert!(tray.picks.is_empty());
         // One the daemon refused is put back as kept.
         tray.activate(Command::set("couch", "rumble", "assist"));
         let _ = clicked.try_recv();
@@ -1100,7 +1065,7 @@ mod tests {
         assert_eq!(tray.view.profiles[0].toml, fourth);
         published.profiles[0].toml.clone_from(&fourth);
         tray.see(published.clone());
-        assert!(tray.picked.is_empty());
+        assert!(tray.picks.is_empty());
         // A text the tray never sent is someone else's, and stands.
         tray.activate(Command::set("couch", "rumble", "none"));
         let _ = clicked.try_recv();
@@ -1108,7 +1073,7 @@ mod tests {
         elsewhere.profiles[0].toml = crate::state::tests::COUCH.to_string();
         tray.see(elsewhere.clone());
         assert_eq!(tray.view.profiles[0].toml, elsewhere.profiles[0].toml);
-        assert!(tray.picked.is_empty());
+        assert!(tray.picks.is_empty());
     }
 
     /// A pick that undoes the one before it sends the text the profile
@@ -1144,7 +1109,7 @@ mod tests {
         // from elsewhere to the first one's text stands.
         tray.put_answered("couch");
         tray.see(with(&off));
-        assert!(tray.picked.is_empty() && tray.unanswered.is_empty());
+        assert!(tray.picks.is_empty() && tray.picks.all_answered());
         tray.see(with(&on));
         assert_eq!(tray.view.profiles[0].toml, on);
 
@@ -1164,10 +1129,10 @@ mod tests {
         tray.put_answered("couch");
         tray.put_answered("couch");
         tray.see(with(&last));
-        assert!(tray.picked.is_empty() && tray.unanswered.is_empty());
+        assert!(tray.picks.is_empty() && tray.picks.all_answered());
         // An answer with no pick left to answer changes nothing.
         tray.put_answered("couch");
-        assert!(tray.unanswered.is_empty());
+        assert!(tray.picks.all_answered());
     }
 
     /// A pick the daemon refused puts its own profile back as kept, and

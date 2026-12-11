@@ -18,6 +18,7 @@
 * [`ctrlassist profile validate`↴](#ctrlassist-profile-validate)
 * [`ctrlassist profile put`↴](#ctrlassist-profile-put)
 * [`ctrlassist profile delete`↴](#ctrlassist-profile-delete)
+* [`ctrlassist tui`↴](#ctrlassist-tui)
 * [`ctrlassist service`↴](#ctrlassist-service)
 * [`ctrlassist service daemon`↴](#ctrlassist-service-daemon)
 * [`ctrlassist service tray`↴](#ctrlassist-service-tray)
@@ -42,6 +43,7 @@ Controller assist: let several game controllers act as one, or one as several
 * `reload` — Have the daemon read its files again, for edits made by hand, and bring the running setups up to them
 * `setups` — List the setups that exist, with their pads and virtual pads
 * `profile` — List, show, check, keep and delete profiles
+* `tui` — Open the terminal interface: the pads and the profiles, with start, stop, hand-over and a profile's settings
 * `service` — Become one of CtrlAssist's long-running processes
 
 ###### **Options:**
@@ -267,6 +269,14 @@ Have the daemon stop keeping a profile
 ###### **Arguments:**
 
 * `<NAME>` — The profile's name
+
+
+
+## `ctrlassist tui`
+
+Open the terminal interface: the pads and the profiles, with start, stop, hand-over and a profile's settings
+
+**Usage:** `ctrlassist tui`
 
 
 

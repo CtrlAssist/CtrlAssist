@@ -19,7 +19,7 @@ use ctrlassist::{
     Hiding, Identity, Mirror, MirrorButton, MirrorContact, MirrorMotion, NotificationSettings, Pad,
     Phase, Profile, Setup, SetupNode, SetupSink, SetupSource,
 };
-use ctrlassist_gui::state::Snapshot;
+use ctrlassist_gui::state::{Presence, Snapshot};
 use ctrlassist_gui::{AppWindow, Live, Pads, Pane, Profiles, Theme, live};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
@@ -248,14 +248,14 @@ fn running(
 fn made_up() -> Snapshot {
     let release = env!("CARGO_PKG_VERSION").to_string();
     Snapshot {
-        available: true,
+        presence: Presence::Up,
         hydrated: true,
         version: Some(release.clone()),
         hiding: Some(Hiding::Service),
         hider: Some(release.clone()),
         config: "/home/player/.config/ctrlassist".to_string(),
         realtime: true,
-        tray_available: true,
+        tray_presence: Presence::Up,
         tray: Some(release),
         tray_config: "/home/player/.config/ctrlassist/tray.toml".to_string(),
         pads: vec![

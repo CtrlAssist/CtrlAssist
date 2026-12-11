@@ -17,6 +17,13 @@
 //! the counts the neutral calibration reads back as the same. Its
 //! sensor time is a clock of its own.
 
+#![warn(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::string_slice,
+    clippy::cast_possible_truncation
+)]
+
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -99,18 +106,20 @@ impl DualSenseData {
             .lines()
             .filter(|line| !line.starts_with('#'))
             .flat_map(|line| {
-                (0..line.len() / 2).map(move |at| {
-                    u8::from_str_radix(&line[at * 2..at * 2 + 2], 16)
+                line.as_bytes().as_chunks::<2>().0.iter().map(|pair| {
+                    std::str::from_utf8(pair)
+                        .ok()
+                        .and_then(|digits| u8::from_str_radix(digits, 16).ok())
                         .expect("the shipped descriptor is hex digits, which a test checks")
                 })
             })
             .collect();
-        let mut firmware = vec![0u8; FIRMWARE_SIZE];
+        let mut firmware = [0u8; FIRMWARE_SIZE];
         firmware[0] = FIRMWARE;
         firmware[44..46].copy_from_slice(&SHIPPED_UPDATE.to_le_bytes());
         Self {
             descriptor,
-            firmware,
+            firmware: firmware.to_vec(),
         }
     }
 
@@ -204,12 +213,20 @@ pub(crate) fn calibration() -> [u8; CALIBRATION_SIZE] {
 }
 
 /// A stick's value on the wire: 0 to 255, at rest on 128.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "clamped to a u8's range before the cast"
+)]
 fn stick(value: f32) -> u8 {
     (128.0 + value * if value < 0.0 { 128.0 } else { 127.0 })
         .round()
         .clamp(0.0, 255.0) as u8
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "clamped to a u8's range before the cast"
+)]
 fn trigger(value: f32) -> u8 {
     (value * 255.0).round().clamp(0.0, 255.0) as u8
 }
@@ -247,6 +264,10 @@ pub(crate) const TOUCHPAD_Y: f32 = 1079.0;
 /// to the unit, held to what an `i16` carries: past it, the count is
 /// the end it went past, never one wrapped round. One that isn't a
 /// number is 0, though the pad state lets none through.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "clamped to an i16's range before the cast"
+)]
 pub(crate) fn count(value: f32, per_unit: f32) -> i16 {
     (value * per_unit)
         .round()
@@ -262,6 +283,10 @@ pub(crate) fn gyro_counts() -> f32 {
 /// One contact as the pad packs it: whether a finger is on it and the
 /// touch's number, then its place across and down in twelve bits each.
 /// A lifted contact keeps its place, as the pad's does.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`place` clamps to the touchpad's last place, under 12 bits, and each part cast is masked or shifted to 8"
+)]
 fn contact(contact: Contact, number: u8) -> [u8; 4] {
     let place = |value: f32, last: f32| (value * last).round().clamp(0.0, last) as u16;
     let (x, y) = (
@@ -329,15 +354,21 @@ fn input_report(state: &PadState, sequence: u8, touches: Touches) -> [u8; INPUT_
     let motion = state.motion();
     let rates = motion.gyro().map(|rate| count(rate, gyro_counts()));
     let gravity = motion.accel().map(|g| count(g, f32::from(ACCEL_POINT)));
-    for (start, values) in [(GYRO, rates), (ACCEL, gravity)] {
-        for (axis, value) in values.iter().enumerate() {
-            report[start + 2 * axis..start + 2 * axis + 2].copy_from_slice(&value.to_le_bytes());
-        }
+    let sensors = rates.iter().chain(&gravity);
+    for (place, value) in report[GYRO..SENSOR_TIME]
+        .as_chunks_mut()
+        .0
+        .iter_mut()
+        .zip(sensors)
+    {
+        *place = value.to_le_bytes();
     }
     let contacts = state.touchpad().contacts();
-    for (slot, (place, number)) in contacts.iter().zip(touches.numbers).enumerate() {
-        report[CONTACTS + 4 * slot..CONTACTS + 4 * slot + 4]
-            .copy_from_slice(&contact(*place, number));
+    let places = report[CONTACTS..CONTACTS + 4 * Touchpad::CONTACTS]
+        .as_chunks_mut()
+        .0;
+    for (packed, (place, number)) in places.iter_mut().zip(contacts.iter().zip(touches.numbers)) {
+        *packed = contact(*place, number);
     }
     // Charged and full, on a USB cable: a real pad on one says so, and a
     // program may go by it for what the pad can be sent.
@@ -709,7 +740,8 @@ impl Once {
         }
         if self.0 & 0x02 != 0 {
             report[FLAG2] |= LIGHTBAR_SETUP;
-            report[LIGHTBAR_SETUP_BYTE] = (self.0 >> 8) as u8;
+            let [_, setup, ..] = self.0.to_le_bytes();
+            report[LIGHTBAR_SETUP_BYTE] = setup;
         }
         report
     }
@@ -745,6 +777,10 @@ impl Settings {
     };
 
     /// Takes in a game's output report.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "every place and range is from SETTINGS, OTHER or OTHER_BYTES, which a test holds inside the report"
+    )]
     pub(crate) fn take(&mut self, report: &[u8; OUTPUT_SIZE]) {
         if report[0] != OUTPUT_REPORT {
             return;
@@ -1078,7 +1114,7 @@ impl Composer {
                 let usb = with_rumble(settings, level, newer);
                 if bluetooth {
                     let report = over_bluetooth(usb, self.sequence);
-                    self.sequence = (self.sequence + 1) & 0x0f;
+                    self.sequence = self.sequence.wrapping_add(1) & 0x0f;
                     (report, BLUETOOTH_OUTPUT_SIZE)
                 } else {
                     let mut report = [0u8; RAW_SIZE];
@@ -1128,7 +1164,7 @@ impl Composer {
 /// Appends `text` as a fixed-width, zero-terminated field.
 fn field(event: &mut Vec<u8>, text: &str, width: usize) {
     let mut bytes = text.as_bytes().to_vec();
-    bytes.truncate(width - 1);
+    bytes.truncate(width.saturating_sub(1));
     bytes.resize(width, 0);
     event.extend_from_slice(&bytes);
 }
@@ -1149,23 +1185,23 @@ fn create2(phys: &str, uniq: &str, descriptor: &[u8]) -> Vec<u8> {
     event.extend_from_slice(&u32::from(PRODUCT).to_ne_bytes());
     event.extend_from_slice(&VERSION.to_ne_bytes());
     event.extend_from_slice(&0u32.to_ne_bytes());
-    event.extend_from_slice(&descriptor[..usize::from(size)]);
+    event.extend_from_slice(descriptor.get(..usize::from(size)).unwrap_or_default());
     event.resize(UHID_EVENT, 0);
     event
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> u32 {
     bytes
-        .get(at..at + 4)
-        .and_then(|bytes| bytes.try_into().ok())
-        .map_or(0, u32::from_ne_bytes)
+        .get(at..)
+        .and_then(<[u8]>::first_chunk)
+        .map_or(0, |bytes| u32::from_ne_bytes(*bytes))
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> u16 {
     bytes
-        .get(at..at + 2)
-        .and_then(|bytes| bytes.try_into().ok())
-        .map_or(0, u16::from_ne_bytes)
+        .get(at..)
+        .and_then(<[u8]>::first_chunk)
+        .map_or(0, |bytes| u16::from_ne_bytes(*bytes))
 }
 
 /// What one uhid event asks of the emulator.
@@ -1191,7 +1227,8 @@ fn asked(event: &[u8]) -> Asked {
         UHID_OUTPUT => {
             let size = usize::from(u16_at(event, 4 + UHID_DATA)).min(UHID_DATA);
             event
-                .get(4..4 + size)
+                .get(4..)
+                .and_then(|data| data.get(..size))
                 .and_then(rumble_of)
                 .map_or(Asked::Nothing, Asked::Rumble)
         }
@@ -1354,9 +1391,14 @@ impl Emulator {
     /// Sends one input report.
     fn send(&mut self, report: &[u8; INPUT_SIZE]) -> io::Result<()> {
         // UHID_INPUT2: type u32, size u16, then the report.
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the input report's size is a constant, 64"
+        )]
+        const SIZE: u16 = INPUT_SIZE as u16;
         let mut event = [0u8; 6 + INPUT_SIZE];
         event[..4].copy_from_slice(&UHID_INPUT2.to_ne_bytes());
-        event[4..6].copy_from_slice(&(INPUT_SIZE as u16).to_ne_bytes());
+        event[4..6].copy_from_slice(&SIZE.to_ne_bytes());
         event[6..].copy_from_slice(report);
         self.uhid.write_all(&event)
     }
@@ -1370,7 +1412,7 @@ impl Emulator {
         }
         let size = usize::from(u16_at(event, 4 + UHID_DATA)).min(OUTPUT_SIZE);
         let mut output = [0u8; OUTPUT_SIZE];
-        if let Some(report) = event.get(4..4 + size) {
+        if let Some(report) = event.get(4..).and_then(|data| data.get(..size)) {
             for (place, byte) in output.iter_mut().zip(report) {
                 *place = *byte;
             }
@@ -1461,21 +1503,29 @@ impl Emulator {
                     });
                     // UHID_GET_REPORT_REPLY: type u32, id u32, err u16,
                     // size u16, then the report.
-                    let mut reply = [0u8; 12 + FIRMWARE_SIZE];
+                    const HEAD: usize = 12;
+                    let mut reply = [0u8; HEAD + FIRMWARE_SIZE];
                     reply[..4].copy_from_slice(&UHID_GET_REPORT_REPLY.to_ne_bytes());
                     reply[4..8].copy_from_slice(&id.to_ne_bytes());
-                    let length = match self.feature(number) {
-                        Some(report) => {
-                            reply[10..12].copy_from_slice(&(report.len() as u16).to_ne_bytes());
-                            reply[12..12 + report.len()].copy_from_slice(report);
-                            12 + report.len()
+                    // A report the reply has no room for is answered as
+                    // one the emulator doesn't have; none is that long.
+                    let report = self.feature(number).and_then(|report| {
+                        let size = u16::try_from(report.len()).ok()?;
+                        let end = HEAD.checked_add(report.len())?;
+                        reply.get_mut(HEAD..end)?.copy_from_slice(report);
+                        Some((size, end))
+                    });
+                    let end = match report {
+                        Some((size, end)) => {
+                            reply[10..12].copy_from_slice(&size.to_ne_bytes());
+                            end
                         }
                         None => {
                             reply[8..10].copy_from_slice(&EIO.to_ne_bytes());
-                            12
+                            HEAD
                         }
                     };
-                    self.uhid.write_all(&reply[..length])?;
+                    self.uhid.write_all(reply.get(..end).unwrap_or(&reply))?;
                 }
                 Asked::Set(id, number) => {
                     let _ = handle(Request::Feature {
@@ -1510,9 +1560,34 @@ pub(crate) fn first_report(state: &PadState) -> [u8; INPUT_SIZE] {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    reason = "test code: its numbers are its own, and a wrong one fails the test"
+)]
 mod tests {
     use super::*;
     use ctrlassist_core::Motion;
+    use proptest::prelude::*;
+
+    /// Every place and range the kept settings are read and written by
+    /// is inside the output report, which `Settings::take` indexes by
+    /// them.
+    #[test]
+    fn the_settings_tables_are_inside_the_output_report() {
+        for (flag, _, bytes) in &SETTINGS {
+            assert!(
+                *flag < OUTPUT_SIZE && bytes.end <= OUTPUT_SIZE,
+                "{flag} {bytes:?}"
+            );
+        }
+        for (flag, _) in OTHER {
+            assert!(flag < OUTPUT_SIZE, "{flag}");
+        }
+        for bytes in OTHER_BYTES {
+            assert!(bytes.end <= OUTPUT_SIZE, "{bytes:?}");
+        }
+    }
 
     /// The shipped data is whole, and declares the reports the emulator
     /// and the kernel's driver exchange.
@@ -1551,6 +1626,38 @@ mod tests {
             .filter(|index| report[*index] != 0)
             .collect();
         assert_eq!(rest, [25, 33, 37, 53, 54], "nothing else is set");
+    }
+
+    /// A virtual DualSense shows a game what a DualSense has and nothing
+    /// more: a second touchpad, the back buttons, capacitive touch and
+    /// the second touchpad's click change nothing in its report.
+    #[test]
+    fn what_a_dualsense_has_not_is_not_in_its_report() {
+        let base = PadState::NEUTRAL
+            .with_touchpad(Touchpad::new([Contact::new(true, 0.25, 0.5), Contact::UP]));
+        let mut more = base.with_second_touchpad(Touchpad::new([
+            Contact::new(true, 0.75, 0.25),
+            Contact::new(true, 0.5, 0.5),
+        ]));
+        for control in [
+            gamepad::PADDLE_1,
+            gamepad::PADDLE_2,
+            gamepad::PADDLE_3,
+            gamepad::PADDLE_4,
+            gamepad::LEFT_STICK_TOUCH,
+            gamepad::RIGHT_STICK_TOUCH,
+            gamepad::LEFT_GRIP_TOUCH,
+            gamepad::RIGHT_GRIP_TOUCH,
+            gamepad::SECOND_TOUCHPAD,
+        ] {
+            more.set(control, 1.0);
+        }
+        assert_ne!(more, base);
+        let touches = Touches::FIRST.after(Touchpad::UNTOUCHED, base.touchpad());
+        assert_eq!(
+            input_report(&more, 7, touches),
+            input_report(&base, 7, touches)
+        );
     }
 
     #[test]
@@ -2382,5 +2489,33 @@ mod tests {
         let lights = usb.driver_lights(Some(&device));
         std::fs::remove_dir_all(&device).unwrap();
         assert_eq!(lights.color, Some([255, 0, 1]));
+    }
+
+    proptest! {
+        /// No event uhid hands over, of any length or content, can make
+        /// reading what it asks panic, and no output report a game
+        /// sends can make keeping its settings panic.
+        #[test]
+        fn nothing_a_uhid_event_says_can_panic(
+            mut event in prop::collection::vec(any::<u8>(), 0..80),
+            shaped in prop::option::of((
+                prop::sample::select(vec![UHID_STOP, UHID_OUTPUT, UHID_GET_REPORT, UHID_SET_REPORT]),
+                any::<u16>(),
+            )),
+            output in any::<[u8; OUTPUT_SIZE]>(),
+        ) {
+            if let Some((kind, size)) = shaped {
+                event.resize(UHID_EVENT, 0);
+                event[..4].copy_from_slice(&kind.to_ne_bytes());
+                event[4 + UHID_DATA..][..2].copy_from_slice(&size.to_ne_bytes());
+            }
+            let _ = asked(&event);
+            let _ = rumble_of(&event);
+            let mut settings = Settings::NONE;
+            settings.take(&output);
+            let mut marked = output;
+            marked[0] = OUTPUT_REPORT;
+            settings.take(&marked);
+        }
     }
 }

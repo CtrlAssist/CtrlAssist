@@ -10,6 +10,13 @@
 //! user. A line that doesn't parse is skipped and counted, never fatal,
 //! and nothing a line says can make applying an event panic.
 
+#![warn(
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::string_slice,
+    clippy::cast_possible_truncation
+)]
+
 use ctrlassist_core::{AXES, BUTTONS, Control, gamepad};
 
 use crate::layout::{Absolute, AxisRange, Key, Mapping, Out};
@@ -83,15 +90,23 @@ fn index(control: Control) -> u8 {
     }
 }
 
+/// The half of an axis a name is marked for by its sign, and the name
+/// without it.
+fn halved(name: &str) -> (Part, &str) {
+    if let Some(rest) = name.strip_prefix('+') {
+        (Part::Positive, rest)
+    } else if let Some(rest) = name.strip_prefix('-') {
+        (Part::Negative, rest)
+    } else {
+        (Part::Whole, name)
+    }
+}
+
 /// Where a target name lands. The names past the gamepad's own take
 /// fixed spare positions, so the same extra button is the same control
 /// on every pad that has it.
 fn target(name: &str) -> Option<Out> {
-    let (part, name) = match name.as_bytes().first() {
-        Some(b'+') => (Part::Positive, &name[1..]),
-        Some(b'-') => (Part::Negative, &name[1..]),
-        _ => (Part::Whole, name),
-    };
+    let (part, name) = halved(name);
     let button = |control: Control| Some(Out::Button(index(control)));
     let spare = |position: u8| (usize::from(position) < BUTTONS).then_some(Out::Button(position));
     let axis = |control: Control| {
@@ -124,10 +139,10 @@ fn target(name: &str) -> Option<Out> {
         "lefttrigger" => Some(Out::Trigger(index(gamepad::LEFT_TRIGGER))),
         "righttrigger" => Some(Out::Trigger(index(gamepad::RIGHT_TRIGGER))),
         "misc1" => spare(15),
-        "paddle1" => spare(16),
-        "paddle2" => spare(17),
-        "paddle3" => spare(18),
-        "paddle4" => spare(19),
+        "paddle1" => button(gamepad::PADDLE_1),
+        "paddle2" => button(gamepad::PADDLE_2),
+        "paddle3" => button(gamepad::PADDLE_3),
+        "paddle4" => button(gamepad::PADDLE_4),
         "touchpad" => button(gamepad::TOUCHPAD),
         "misc2" => spare(21),
         "misc3" => spare(22),
@@ -148,11 +163,7 @@ fn number(text: &str) -> Option<u16> {
 }
 
 fn source(text: &str) -> Option<Source> {
-    let (part, text) = match text.as_bytes().first() {
-        Some(b'+') => (Part::Positive, &text[1..]),
-        Some(b'-') => (Part::Negative, &text[1..]),
-        _ => (Part::Whole, text),
-    };
+    let (part, text) = halved(text);
     let (kind, rest) = (text.as_bytes().first()?, text.get(1..)?);
     match kind {
         b'b' if part == Part::Whole => number(rest).map(Source::Button),
@@ -182,6 +193,10 @@ fn source(text: &str) -> Option<Source> {
 /// The four numbers in an identifier: 32 hex digits holding bus, vendor,
 /// product and version as little-endian words at fixed places. An
 /// identifier of another shape (some carry a name's bytes) is not one.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "every place is one of the constants below, none past 15, so twice one and two more is nowhere near the end of a usize"
+)]
 fn identifier(text: &str) -> Option<(u16, u16, u16, u16)> {
     if text.len() != 32 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
@@ -235,7 +250,7 @@ impl Database {
             }
             match entry(line) {
                 Some(entry) => database.entries.push(entry),
-                None => database.skipped += 1,
+                None => database.skipped = database.skipped.saturating_add(1),
             }
         }
         database
@@ -252,7 +267,7 @@ impl Database {
     #[must_use]
     pub fn overlaid(mut self, other: Self) -> Self {
         self.entries.extend(other.entries);
-        self.skipped += other.skipped;
+        self.skipped = self.skipped.saturating_add(other.skipped);
         self
     }
 
@@ -326,6 +341,10 @@ impl Database {
                 .find(|(axis, _)| *axis == code)
                 .map(|(_, range)| *range)
         };
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "a hat is under HATS, 4, so its two codes are ABS_HAT0X and at most 7 more"
+        )]
         let hats: Vec<u16> = (0..HATS)
             .map(|hat| ABS_HAT0X + hat * 2)
             .filter(|x| range_of(*x).is_some() || range_of(*x + 1).is_some())
@@ -370,6 +389,10 @@ impl Database {
                     let Some(x) = hats.get(usize::from(hat)).copied() else {
                         continue;
                     };
+                    #[expect(
+                        clippy::arithmetic_side_effects,
+                        reason = "`x` is one of `hats`, a hat's first code, so one more is the hat's second"
+                    )]
                     let (code, part) = match direction {
                         LEFT => (x, Part::Negative),
                         RIGHT => (x, Part::Positive),

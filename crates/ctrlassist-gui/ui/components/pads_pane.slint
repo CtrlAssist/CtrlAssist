@@ -615,7 +615,7 @@ component PadDetail inherits Rectangle {
                 // pointer: its one stop is the group's "i".
                 Group {
                     title: @tr("LIVE");
-                    help: @tr("What this controller is doing now: its sticks, triggers and buttons, and its motion sensors and touchpad where it has them. A virtual controller shows what games are given. Only a controller that a running profile is using can be shown, so start a profile with this one to see it here. Nothing here can be pressed.");
+                    help: @tr("What this controller is doing now: its sticks, triggers and buttons, and its motion sensors and touchpad where it has them. A Steam Controller shows both its trackpads and its back buttons too, and a stick or grip a hand rests on is shaded, where a press is lit. A virtual controller shows what games are given. Only a controller that a running profile is using can be shown, so start a profile with this one to see it here. Nothing here can be pressed.");
                     help-id: root.id-prefix + "pads-help-live";
 
                     if !root.live: Text {

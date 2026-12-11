@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ctrlassist::{DaemonClient, Mirror, MirrorButton};
+use ctrlassist::{DaemonClient, Mirror, MirrorButton, MirrorTouch};
 use slint::{ComponentHandle, SharedString};
 use tracing::warn;
 
@@ -52,7 +52,10 @@ impl Newest {
 #[must_use]
 pub fn state_of(mirror: &Mirror) -> LiveState {
     let held = |button| mirror.holds(button);
+    let touched = |touch| mirror.touches(touch);
     let [first, second] = mirror.touchpad.unwrap_or_default();
+    // A Steam Controller's trackpad reports one finger.
+    let [left, _] = mirror.second_touchpad.unwrap_or_default();
     let motion = mirror.motion.unwrap_or_default();
     LiveState {
         left_x: mirror.left[0],
@@ -91,6 +94,19 @@ pub fn state_of(mirror: &Mirror) -> LiveState {
         touch_2: second.down,
         touch_2_x: second.x,
         touch_2_y: second.y,
+        steam: mirror.second_touchpad.is_some(),
+        second_touch: left.down,
+        second_touch_x: left.x,
+        second_touch_y: left.y,
+        second_touchpad_click: held(MirrorButton::SecondTouchpad),
+        upper_left_back: held(MirrorButton::UpperLeftBack),
+        upper_right_back: held(MirrorButton::UpperRightBack),
+        lower_left_back: held(MirrorButton::LowerLeftBack),
+        lower_right_back: held(MirrorButton::LowerRightBack),
+        left_stick_touch: touched(MirrorTouch::LeftStick),
+        right_stick_touch: touched(MirrorTouch::RightStick),
+        left_grip_touch: touched(MirrorTouch::LeftGrip),
+        right_grip_touch: touched(MirrorTouch::RightGrip),
     }
 }
 

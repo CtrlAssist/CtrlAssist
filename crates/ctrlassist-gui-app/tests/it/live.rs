@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ctrlassist::{
-    Mirror, MirrorButton, MirrorContact, MirrorMotion, Pad, Phase, Profile, Setup, SetupSink,
-    SetupSource,
+    Mirror, MirrorButton, MirrorContact, MirrorMotion, MirrorTouch, Pad, Phase, Profile, Setup,
+    SetupSink, SetupSource,
 };
 use ctrlassist_gui::live::{Newest, draw, state_of, wire_with};
 use ctrlassist_gui::pads::{rows, show};
@@ -151,6 +151,29 @@ fn plain() -> Mirror {
     Mirror {
         motion: None,
         touchpad: None,
+        ..everything()
+    }
+}
+
+/// A Steam Controller's: a thumb on its left trackpad's upper right,
+/// pressing it, and one resting on its right stick; an upper back button
+/// held, and a hand on its left grip.
+fn steam() -> Mirror {
+    Mirror {
+        buttons: vec![
+            MirrorButton::South,
+            MirrorButton::UpperLeftBack,
+            MirrorButton::SecondTouchpad,
+        ],
+        touched: vec![MirrorTouch::RightStick, MirrorTouch::LeftGrip],
+        second_touchpad: Some([
+            MirrorContact {
+                down: true,
+                x: 0.75,
+                y: 0.25,
+            },
+            MirrorContact::default(),
+        ]),
         ..everything()
     }
 }
@@ -321,58 +344,100 @@ fn edges(app: &AppWindow, id: &str) -> (f32, f32) {
     (left, left + element.size().width)
 }
 
+/// What a Steam Controller's drawing has that no other pad's has.
+const STEAM_PARTS: [&str; 8] = [
+    "pads-live-left-trackpad",
+    "pads-live-right-trackpad",
+    "pads-live-upper-left-back",
+    "pads-live-lower-left-back",
+    "pads-live-upper-right-back",
+    "pads-live-lower-right-back",
+    "pads-live-left-grip",
+    "pads-live-right-grip",
+];
+
+#[test]
+fn a_steam_controller_is_drawn_as_one() {
+    let (app, _asked) = app();
+    select(&app, PRIMARY);
+    draw(&app, PRIMARY, &steam());
+    settle();
+    for id in STEAM_PARTS
+        .iter()
+        .chain(&["pads-live-pad", "pads-live-motion"])
+    {
+        assert!(shown(&app, id), "{id}");
+    }
+    assert!(!shown(&app, "pads-live-touchpad"));
+    let state = app.global::<Live>().get_state();
+    assert_eq!(state, state_of(&steam()));
+    assert!(state.steam && state.second_touch && state.second_touchpad_click);
+    assert_eq!((state.second_touch_x, state.second_touch_y), (0.75, 0.25));
+    assert!(state.upper_left_back && !state.lower_left_back);
+    assert!(!state.upper_right_back && !state.lower_right_back);
+    assert!(state.right_stick_touch && state.left_grip_touch);
+    assert!(!state.left_stick_touch && !state.right_grip_touch);
+
+    // Any other pad's state is drawn as every other pad is.
+    draw(&app, PRIMARY, &everything());
+    settle();
+    assert!(shown(&app, "pads-live-touchpad"));
+    assert!(STEAM_PARTS.iter().all(|id| !shown(&app, id)));
+    assert!(!app.global::<Live>().get_state().steam);
+}
+
 #[test]
 fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
     let (app, _asked) = app();
     select(&app, PRIMARY);
-    draw(&app, PRIMARY, &everything());
-    // The window at its opening width, wider, and at the least a couch
-    // has it, where the detail is a narrow column.
-    for (couch, width) in [
-        (false, 720.0),
-        (false, 1000.0),
-        (true, 480.0),
-        (true, 720.0),
-    ] {
-        app.global::<ctrlassist_gui::Couch>().set_active(couch);
-        app.window()
-            .set_size(slint::LogicalSize::new(width, 1600.0));
-        settle();
-        // The sensors' group is as wide as the card has room: it ends
-        // where the row above the card ends, at its "i". (In a couch's
-        // narrowest window the detail itself is wider than the window
-        // has room for, whatever is in it, so the window's edge is no
-        // measure here.)
-        let (left, right) = edges(&app, "pads-live-motion");
-        let row_end = edges(&app, "pads-help-visibility").1;
-        assert!(
-            left < right && (right - row_end).abs() < 0.5,
-            "{width}, couch {couch}: the group spans {left} to {right}, the row above ends at {row_end}"
-        );
-        for id in [
-            "pads-live-pad",
-            "pads-live-touchpad",
-            "pads-live-gyro-x",
-            "pads-live-gyro-y",
-            "pads-live-gyro-z",
-            "pads-live-accel-x",
-            "pads-live-accel-y",
-            "pads-live-accel-z",
+    // Every pad's drawing, then a Steam Controller's.
+    let every = vec!["pads-live-pad", "pads-live-touchpad"];
+    let mut steam_drawn = vec!["pads-live-pad"];
+    steam_drawn.extend(STEAM_PARTS);
+    for (mirror, drawn) in [(everything(), every), (steam(), steam_drawn)] {
+        draw(&app, PRIMARY, &mirror);
+        // The window at its opening width, wider, and at the least a
+        // couch has it, where the detail is a narrow column.
+        for (couch, width) in [
+            (false, 720.0),
+            (false, 1000.0),
+            (true, 480.0),
+            (true, 720.0),
         ] {
-            let (from, to) = edges(&app, id);
+            app.global::<ctrlassist_gui::Couch>().set_active(couch);
+            app.window()
+                .set_size(slint::LogicalSize::new(width, 1600.0));
+            settle();
+            // The sensors' group is as wide as the card has room: it ends
+            // where the row above the card ends, at its "i". (In a couch's
+            // narrowest window the detail itself is wider than the window
+            // has room for, whatever is in it, so the window's edge is no
+            // measure here.)
+            let (left, right) = edges(&app, "pads-live-motion");
+            let row_end = edges(&app, "pads-help-visibility").1;
             assert!(
-                from >= left - 0.5 && to <= right + 0.5 && from < to,
-                "{width}, couch {couch}: {id} spans {from} to {to}, its card {left} to {right}"
+                left < right && (right - row_end).abs() < 0.5,
+                "{width}, couch {couch}: the group spans {left} to {right}, the row above ends at {row_end}"
             );
-        }
-        // The two rows' bars stand under each other.
-        for axis in ["x", "y", "z"] {
-            let gyro = edges(&app, &format!("pads-live-gyro-{axis}"));
-            let accel = edges(&app, &format!("pads-live-accel-{axis}"));
-            assert!(
-                (gyro.0 - accel.0).abs() < 0.5 && (gyro.1 - accel.1).abs() < 0.5,
-                "{width}, couch {couch}: {axis} at {gyro:?} and {accel:?}"
-            );
+            let bars = ["gyro", "accel"].iter().flat_map(|sensor| {
+                ["x", "y", "z"].map(|axis| format!("pads-live-{sensor}-{axis}"))
+            });
+            for id in drawn.iter().map(|id| (*id).to_string()).chain(bars) {
+                let (from, to) = edges(&app, &id);
+                assert!(
+                    from >= left - 0.5 && to <= right + 0.5 && from < to,
+                    "{width}, couch {couch}: {id} spans {from} to {to}, its card {left} to {right}"
+                );
+            }
+            // The two rows' bars stand under each other.
+            for axis in ["x", "y", "z"] {
+                let gyro = edges(&app, &format!("pads-live-gyro-{axis}"));
+                let accel = edges(&app, &format!("pads-live-accel-{axis}"));
+                assert!(
+                    (gyro.0 - accel.0).abs() < 0.5 && (gyro.1 - accel.1).abs() < 0.5,
+                    "{width}, couch {couch}: {axis} at {gyro:?} and {accel:?}"
+                );
+            }
         }
     }
 }

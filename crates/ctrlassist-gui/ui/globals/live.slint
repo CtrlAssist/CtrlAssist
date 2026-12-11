@@ -48,6 +48,23 @@ export struct LiveState {
     touch-2: bool,
     touch-2-x: float,
     touch-2-y: float,
+    // A Steam Controller's, which is drawn as one where its second
+    // touchpad is read: the left trackpad's contact and click (the
+    // right is the touchpad above), the four back buttons, and where a
+    // hand rests without pressing.
+    steam: bool,
+    second-touch: bool,
+    second-touch-x: float,
+    second-touch-y: float,
+    second-touchpad-click: bool,
+    upper-left-back: bool,
+    upper-right-back: bool,
+    lower-left-back: bool,
+    lower-right-back: bool,
+    left-stick-touch: bool,
+    right-stick-touch: bool,
+    left-grip-touch: bool,
+    right-grip-touch: bool,
 }
 
 export global Live {

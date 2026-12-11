@@ -91,7 +91,7 @@ png = "0.18"
 # and the tray's: the release Slint's `gettext` feature brings in, so the
 # graph holds one. `gettext-system` is glibc's own gettext, as Slint asks
 # for it: without the feature a build that leaves the window out compiles
-# GNU gettext from source and links it statically.
+# GNU gettext from source and links it statically. TisVlay's pin.
 gettext-rs = { version = "0.8", features = ["gettext-system"] }
 
 # The system's monospace family for the window (the font library Slint

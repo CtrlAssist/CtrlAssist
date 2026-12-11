@@ -322,10 +322,16 @@ fn a_watched_steam_controller_and_virtual_steam_controller_are_seen_with_motion_
         of_pad.seen().is_some_and(|(_, seen)| left_down(&seen))
     }));
     let (_, pad_seen) = of_pad.seen().unwrap();
-    assert!(pad_seen.motion && pad_seen.touchpad, "{pad_seen:?}");
+    assert!(
+        pad_seen.motion && pad_seen.touchpad && pad_seen.second_touchpad,
+        "{pad_seen:?}"
+    );
     let sink_seen = seen_until(of_sink, left_down).unwrap();
     assert!(left_down(&sink_seen), "{sink_seen:?}");
-    assert!(sink_seen.motion && sink_seen.touchpad, "{sink_seen:?}");
+    assert!(
+        sink_seen.motion && sink_seen.touchpad && sink_seen.second_touchpad,
+        "{sink_seen:?}"
+    );
 }
 
 /// Two Steam Controllers merged in priority: the assist's stick outranks

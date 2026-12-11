@@ -174,6 +174,7 @@ fn a_watched_pad_and_virtual_pad_are_left_for_whoever_looks_and_no_other() {
     of_sink.watch(true);
     thread.send(Command::Look(ID)).unwrap();
     let plain = |state| Seen {
+        second_touchpad: false,
         state,
         motion: false,
         touchpad: false,

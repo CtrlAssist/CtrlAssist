@@ -275,7 +275,12 @@ async fn publish(mirrors: &BTreeMap<String, Mirror>, published: &AtomicU64) {
         let Some((_, seen)) = mirror.view().and_then(View::seen) else {
             continue;
         };
-        let body = payload::Mirror::of(&seen.state, seen.motion, seen.touchpad);
+        let body = payload::Mirror::of(
+            &seen.state,
+            seen.motion,
+            seen.touchpad,
+            seen.second_touchpad,
+        );
         let sent = match serde_json::to_vec(&body) {
             Ok(bytes) => mirror.publisher.put(bytes).await,
             Err(error) => Err(error.into()),
@@ -338,6 +343,7 @@ mod tests {
             state: PadState::NEUTRAL.with(gamepad::SOUTH, 1.0),
             motion: false,
             touchpad: false,
+            second_touchpad: false,
         };
         views.source(SourceId(0)).unwrap().put(&held);
         views.sink(SinkId(0)).unwrap().put(&held);

@@ -345,6 +345,7 @@ fn held(sensed: bool) -> Mirror {
         right: [-0.2, 0.3],
         triggers: [0.0, 0.55],
         buttons: vec![MirrorButton::South, MirrorButton::DpadRight],
+        touched: Vec::new(),
         motion: sensed.then_some(MirrorMotion {
             gyro: [42.0, -128.0, 15.0],
             accel: [0.31, 0.92, -0.18],
@@ -357,6 +358,7 @@ fn held(sensed: bool) -> Mirror {
             },
             MirrorContact::default(),
         ]),
+        second_touchpad: None,
     }
 }
 

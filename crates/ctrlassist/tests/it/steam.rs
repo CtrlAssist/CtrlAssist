@@ -946,3 +946,82 @@ async fn a_virtual_steam_controller_s_haptics_go_where_its_rumble_goes() {
     client.stop_setup("couch").await.unwrap();
     daemon.stop().await;
 }
+
+/// Watched, a Steam Controller in a setup is mirrored with its left
+/// trackpad, its back buttons and the touch of a thumb on a stick, as is
+/// the virtual Steam Controller behind it, which gives a game all of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have() {
+    use ctrlassist::{Mirror, MirrorButton, MirrorTouch};
+
+    const TEST: &str = "a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have";
+    let Some(fake) = fake(TEST) else {
+        return;
+    };
+    let id = id_of(&fake);
+    let (_dir, daemon, client) = with_couch(
+        &fake,
+        &format!("{}identity = \"steam-controller\"\n", unicast(&id)),
+    )
+    .await;
+    client.start_setup("couch").await.unwrap();
+    let setup = in_phase(&client, "couch", Phase::Running).await;
+    let of_pad = client.mirror_pad(&id).await.unwrap();
+    let of_virtual = client
+        .mirror_pad(&format!("virtual:couch/{}", setup.sinks[0].name))
+        .await
+        .unwrap();
+
+    // A thumb on the left trackpad's upper right, and resting on the
+    // right stick; the upper left back button held.
+    let held = SteamState {
+        left_pad: ctrlassist_test::Trackpad {
+            touched: true,
+            x: 16384,
+            y: 16384,
+            pressure: 0,
+        },
+        ..SteamState::default()
+    }
+    .with(SteamButton::UpperLeftBack)
+    .with(SteamButton::RightStickTouch);
+    let all = |mirror: &Mirror| {
+        mirror.holds(MirrorButton::UpperLeftBack)
+            && mirror.touches(MirrorTouch::RightStick)
+            && mirror
+                .second_touchpad
+                .is_some_and(|[contact, _]| contact.down && contact.x > 0.7 && contact.y < 0.3)
+    };
+    let clock = std::cell::Cell::new(0);
+    eventually(
+        "the mirrors never had the left trackpad, the back button and the touch",
+        async || {
+            // Sent again until it is seen: the setup's first reports may
+            // come before the pad is read.
+            clock.set(clock.get() + 4000);
+            fake.send_state(
+                &SteamState {
+                    sensor_clock: clock.get(),
+                    ..held
+                },
+                StateReport::Full,
+            )
+            .unwrap();
+            of_pad.newest().is_some_and(|mirror| all(&mirror))
+                && of_virtual.newest().is_some_and(|mirror| all(&mirror))
+        },
+    )
+    .await;
+    for mirror in [of_pad.newest().unwrap(), of_virtual.newest().unwrap()] {
+        assert!(
+            mirror.motion.is_some() && mirror.touchpad.is_some(),
+            "{mirror:?}"
+        );
+        assert!(!mirror.holds(MirrorButton::LowerLeftBack), "{mirror:?}");
+        assert!(!mirror.touches(MirrorTouch::LeftStick), "{mirror:?}");
+    }
+
+    drop((of_pad, of_virtual));
+    client.stop_setup("couch").await.unwrap();
+    daemon.stop().await;
+}

@@ -25,7 +25,7 @@ pub use ctrlassist_protocol::error::ErrorCode;
 pub use ctrlassist_protocol::form;
 pub use ctrlassist_protocol::payload::{
     Daemon as DaemonState, Hiding, Identity, Mirror, MirrorButton, MirrorContact, MirrorMotion,
-    Pad, Phase, Problem, Profile, Setup, SetupNode, SetupSink, SetupSource,
+    MirrorTouch, Pad, Phase, Problem, Profile, Setup, SetupNode, SetupSink, SetupSource,
 };
 use ctrlassist_protocol::rpc;
 pub use ctrlassist_protocol::rpc::{

@@ -1385,7 +1385,13 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
 
     // A pad whose raw node the daemon reads is mirrored with its sensors
     // and its touchpad, and so is a virtual pad that passes as one.
-    let sensed = |mirror: &Mirror| mirror.motion.is_some() && mirror.touchpad.is_some();
+    // A DualSense has one touchpad, and touches nothing it senses.
+    let sensed = |mirror: &Mirror| {
+        mirror.motion.is_some()
+            && mirror.touchpad.is_some()
+            && mirror.second_touchpad.is_none()
+            && mirror.touched.is_empty()
+    };
     let of_pad = client.mirror_pad(id).await.unwrap();
     mirrored(&of_pad, "the pad's mirror never had its sensors", sensed).await;
     let made = format!("virtual:twin/{}", setup.sinks[0].name);
@@ -1716,7 +1722,10 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     let south = |mirror: &Mirror| mirror.holds(MirrorButton::South);
     mirrored(&of_primary, "the pad's mirror never held south", south).await;
     let newest = of_primary.newest().unwrap();
-    assert_eq!((newest.motion, newest.touchpad), (None, None));
+    assert_eq!(
+        (newest.motion, newest.touchpad, newest.second_touchpad),
+        (None, None, None)
+    );
 
     // The virtual pad's is what a game is given: either pad's doing.
     let of_virtual = client.mirror_pad("virtual:couch/virtual").await.unwrap();

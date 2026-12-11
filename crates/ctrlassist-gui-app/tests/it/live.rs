@@ -130,6 +130,7 @@ fn everything() -> Mirror {
         right: [0.0, 1.0],
         triggers: [0.0, 0.75],
         buttons: vec![MirrorButton::South, MirrorButton::DpadLeft],
+        touched: Vec::new(),
         motion: Some(MirrorMotion {
             gyro: [90.0, 0.0, -45.0],
             accel: [0.0, 1.0, 0.0],
@@ -142,6 +143,7 @@ fn everything() -> Mirror {
             },
             MirrorContact::default(),
         ]),
+        second_touchpad: None,
     }
 }
 

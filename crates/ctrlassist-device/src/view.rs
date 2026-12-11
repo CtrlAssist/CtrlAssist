@@ -18,10 +18,12 @@ use crate::mailbox::Mailbox;
 const WORDS: usize = PadState::WORDS + 1;
 const MOTION: u64 = 1;
 const TOUCHPAD: u64 = 2;
+const SECOND_TOUCHPAD: u64 = 4;
 
 /// What a view holds: a pad's state, and whether its motion sensors
-/// and its touchpad are read at all. A pad whose raw node isn't read
-/// holds both at rest, which is not a reading of them.
+/// and its touchpads are read at all. A pad whose raw node isn't read
+/// holds them at rest, which is not a reading of them, and a pad with
+/// one touchpad holds the second at rest.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Seen {
     /// The state.
@@ -30,6 +32,9 @@ pub struct Seen {
     pub motion: bool,
     /// Whether the state's touchpad is a reading of one.
     pub touchpad: bool,
+    /// Whether the state's second touchpad is a reading of one: a
+    /// Steam Controller's left trackpad.
+    pub second_touchpad: bool,
 }
 
 /// One pad's, or one virtual pad's, state for whoever watches it.
@@ -85,6 +90,7 @@ impl View {
                 state: PadState::from_words(state),
                 motion: has & MOTION != 0,
                 touchpad: has & TOUCHPAD != 0,
+                second_touchpad: has & SECOND_TOUCHPAD != 0,
             },
         ))
     }
@@ -95,8 +101,14 @@ impl View {
     pub fn put(&self, seen: &Seen) {
         let mut words = [0u64; WORDS];
         words[..PadState::WORDS].copy_from_slice(&seen.state.to_words());
-        words[PadState::WORDS] =
-            if seen.motion { MOTION } else { 0 } | if seen.touchpad { TOUCHPAD } else { 0 };
+        words[PadState::WORDS] = [
+            (seen.motion, MOTION),
+            (seen.touchpad, TOUCHPAD),
+            (seen.second_touchpad, SECOND_TOUCHPAD),
+        ]
+        .into_iter()
+        .filter(|(read, _)| *read)
+        .fold(0, |has, (_, bit)| has | bit);
         self.mailbox.put(words);
     }
 }
@@ -154,7 +166,7 @@ impl Views {
 
 #[cfg(test)]
 mod tests {
-    use ctrlassist_core::gamepad;
+    use ctrlassist_core::{Contact, Touchpad, gamepad};
 
     use super::*;
 
@@ -165,9 +177,12 @@ mod tests {
         assert_eq!(view.seen(), None);
         assert!(views.sink(SinkId(1)).is_none());
         let first = Seen {
-            state: PadState::NEUTRAL.with(gamepad::LEFT_X, 0.5),
+            state: PadState::NEUTRAL
+                .with(gamepad::LEFT_X, 0.5)
+                .with_second_touchpad(Touchpad::new([Contact::new(true, 0.25, 0.5), Contact::UP])),
             motion: true,
             touchpad: false,
+            second_touchpad: true,
         };
         view.put(&first);
         assert_eq!(view.seen(), Some((1, first)));
@@ -175,6 +190,7 @@ mod tests {
             state: PadState::NEUTRAL.with(gamepad::SOUTH, 1.0),
             motion: false,
             touchpad: true,
+            second_touchpad: false,
         };
         view.put(&second);
         assert_eq!(view.seen(), Some((2, second)));

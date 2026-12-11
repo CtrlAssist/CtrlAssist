@@ -312,30 +312,34 @@ const AT_REST: Seen = Seen {
     state: PadState::NEUTRAL,
     motion: false,
     touchpad: false,
+    second_touchpad: false,
 };
 
-/// What a pad holds, and whether its sensors and touchpad are read: both
-/// are, through its raw node, or neither.
+/// What a pad holds, and whether its sensors and touchpads are read:
+/// the sensors and the first touchpad are, through its raw node, or
+/// neither; the second too for a Steam Controller, whose raw node is all
+/// that is read of it.
 fn seen_of(pad: &Pad) -> Seen {
     let read = pad.raw_node().is_some();
     Seen {
         state: *pad.state(),
         motion: read,
         touchpad: read,
+        second_touchpad: pad.is_read_wholly_raw(),
     }
 }
 
 /// What a virtual pad is given: only one that passes as a DualSense or a
-/// Steam Controller carries motion and a touchpad to a game.
+/// Steam Controller carries motion and a touchpad to a game, and only a
+/// Steam Controller a second touchpad.
 fn seen_by(sink: &VirtualPad, state: &PadState) -> Seen {
-    let carried = matches!(
-        sink.identity(),
-        Identity::DualSense | Identity::SteamController
-    );
+    let identity = sink.identity();
+    let carried = matches!(identity, Identity::DualSense | Identity::SteamController);
     Seen {
         state: *state,
         motion: carried,
         touchpad: carried,
+        second_touchpad: identity == Identity::SteamController,
     }
 }
 
@@ -350,12 +354,13 @@ fn offer_sinks(views: &Views, sinks: &[VirtualPad], graph: &Graph) {
 
 /// Leaves one frame of a pad where whoever watches the pad, or a
 /// virtual pad, reads it: each frame is put, the last one read being
-/// what a look finds.
+/// what a look finds. `read` says what of the pad is read, as
+/// [`seen_of`] does; its state is the frame's.
 fn offer_frame(
     views: &Views,
     index: usize,
     state: &PadState,
-    read: bool,
+    read: &Seen,
     sinks: &[VirtualPad],
     graph: &Graph,
 ) {
@@ -364,8 +369,7 @@ fn offer_frame(
     {
         view.put(&Seen {
             state: *state,
-            motion: read,
-            touchpad: read,
+            ..*read
         });
     }
     offer_sinks(views, sinks, graph);
@@ -548,7 +552,7 @@ impl Setup {
             ..
         } = self;
         let pad = pads.get_mut(index)?.as_mut()?;
-        let sensed = pad.raw_node().is_some();
+        let sensed = seen_of(pad);
         let read = pad.read(|state| {
             // One report frame is one step, written at once, so a press
             // and a release in separate frames both reach the game.
@@ -558,7 +562,7 @@ impl Setup {
                     *failed = true;
                 }
             }
-            offer_frame(views, index, state, sensed, sinks, graph);
+            offer_frame(views, index, state, &sensed, sinks, graph);
         });
         match read {
             Ok(()) => None,
@@ -582,6 +586,7 @@ impl Setup {
             ..
         } = self;
         let pad = pads.get_mut(index)?.as_mut()?;
+        let sensed = seen_of(pad);
         let read = pad.read_raw(|state| {
             graph.update(SourceId(index), *state, &mut |_| {});
             for (index, sink) in sinks.iter_mut().enumerate() {
@@ -589,7 +594,7 @@ impl Setup {
                     *failed = true;
                 }
             }
-            offer_frame(views, index, state, true, sinks, graph);
+            offer_frame(views, index, state, &sensed, sinks, graph);
         });
         match read {
             Ok(()) => None,

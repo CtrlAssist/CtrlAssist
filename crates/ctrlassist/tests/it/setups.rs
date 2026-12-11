@@ -94,7 +94,7 @@ async fn setup_once(client: &DaemonClient, name: &str, wanted: impl Fn(&Setup) -
 
 /// Reads a virtual pad as a game would: once udev has announced it, by
 /// when its node can be opened.
-async fn game(setup: &Setup) -> Pad {
+pub(crate) async fn game(setup: &Setup) -> Pad {
     let node = setup.sinks[0].node.clone().unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     loop {
@@ -615,16 +615,22 @@ async fn with_the_hiding_service_a_setup_s_pads_are_hidden_reopened_and_restored
     // Almost always. The daemon can hear from the input thread that the
     // pad went, and find a pad on its node again, before udev has told
     // anyone the pad is back: the service then says it is absent, and
-    // the daemon hides it afresh and gives up the old name, which leaves
-    // the pad hidden once all the same.
-    let all = asked(&hider);
-    let reopened = all.last() == Some(&Asked::Reopen(assist_id.clone()));
-    let afresh = all.ends_with(&[
-        Asked::Reopen(assist_id.clone()),
-        Asked::Hide(assist_id.clone()),
-        Asked::Restore(assist_id.clone()),
-    ]);
-    assert!(reopened || afresh, "everything asked: {all:?}");
+    // the daemon hides it afresh and gives up the old name, by closing
+    // the connection it was hidden on, which the service hears a moment
+    // after: the pad is left hidden once all the same.
+    let as_it_should = |all: &[Asked]| {
+        let reopened = all.last() == Some(&Asked::Reopen(assist_id.clone()));
+        let afresh = all.ends_with(&[
+            Asked::Reopen(assist_id.clone()),
+            Asked::Hide(assist_id.clone()),
+            Asked::Closed,
+        ]);
+        reopened || afresh
+    };
+    eventually("the service was never asked as it should be", async || {
+        as_it_should(&asked(&hider))
+    })
+    .await;
     assist.south(true).unwrap();
     south_is(&mut game, true).await;
 

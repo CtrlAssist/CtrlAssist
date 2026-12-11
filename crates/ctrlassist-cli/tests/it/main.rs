@@ -990,6 +990,24 @@ fn status_as_json_says_there_is_no_socket_without_a_runtime_directory() {
     }
 }
 
+/// A reader gone before `status --json` says it has no socket to ask on
+/// is no failure, as for any verb's output: it ends quietly, with status
+/// 0 and nothing said.
+#[test]
+fn status_as_json_without_a_socket_ends_quietly_when_its_reader_has_gone() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = ctrlassist_in(
+        |command| {
+            command.stdout(writer);
+            runtime_directory(None)(command);
+        },
+        &["status", "--json"],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+}
+
 /// Completion can't be told a socket, so without a runtime directory it
 /// offers no names from a daemon, and neither fails nor holds the prompt.
 #[test]

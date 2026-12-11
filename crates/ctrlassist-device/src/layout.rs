@@ -53,11 +53,21 @@ const BTN_DPAD_LEFT: u16 = 0x222;
 const BTN_DPAD_RIGHT: u16 = 0x223;
 
 /// The first positions past the gamepad's own, where a pad's other
-/// buttons and axes go, in the order of their codes. The buttons pass
-/// over the touchpad click's place, which is among them: a pad's other
-/// button is no touchpad.
+/// buttons and axes go, in the order of their codes. A button passes by
+/// every place with a name, the touchpad click's among them: see
+/// [`spare_button`].
 const FIRST_SPARE_BUTTON: u8 = 15;
 const FIRST_SPARE_AXIS: u8 = 6;
+
+/// The first button place at or after `from` that no gamepad name has,
+/// if one is left. A pad's other key never lands on a named place, so a
+/// profile that names a back button means a back button, not whatever
+/// key a pad with none happens to have.
+fn spare_button(from: u8) -> Option<u8> {
+    (from..=u8::MAX)
+        .take_while(|place| usize::from(*place) < BUTTONS)
+        .find(|place| !gamepad::NAMED_BUTTONS.contains(&Control::Button(*place)))
+}
 
 /// Which of its two upper face buttons a pad, or a virtual pad, means by
 /// each of the two key codes the kernel's header gives two names:
@@ -264,8 +274,8 @@ impl Mapping {
     /// The mapping for a pad with these key codes and absolute axes,
     /// under the kernel's gamepad layout, its face buttons as
     /// `convention` has them. Codes beyond the gamepad's own take the
-    /// spare positions in code order until those run out; the rest are
-    /// dropped. No such button takes the touchpad click's place.
+    /// spare positions in code order until those run out, passing by
+    /// every place a gamepad name has; the rest are dropped.
     pub(crate) fn kernel(
         convention: Convention,
         keys: &[u16],
@@ -311,17 +321,13 @@ impl Mapping {
                 BTN_TL2 | BTN_TR2 if analog_triggers => Key::Unmapped,
                 BTN_TL2 => Key::To(Out::Trigger(index(gamepad::LEFT_TRIGGER))),
                 BTN_TR2 => Key::To(Out::Trigger(index(gamepad::RIGHT_TRIGGER))),
-                _ => {
-                    if spare == index(gamepad::TOUCHPAD) {
-                        spare += 1;
+                _ => match spare_button(spare) {
+                    Some(place) => {
+                        spare = place + 1;
+                        Key::To(Out::Button(place))
                     }
-                    if usize::from(spare) < BUTTONS {
-                        spare += 1;
-                        Key::To(Out::Button(spare - 1))
-                    } else {
-                        Key::Unmapped
-                    }
-                }
+                    None => Key::Unmapped,
+                },
             };
         }
 
@@ -756,30 +762,42 @@ mod tests {
                 .with(Control::Button(15), 1.0)
                 .with(Control::Axis(7), 1.0)
         );
+        // The next free place: 16 to 20 are the back buttons' and the
+        // touchpad's click.
         let state = after(&mapping, &[(EV_KEY, 0x2c1, 1), (EV_ABS, 0x07, 0)]);
         assert_eq!(
             state,
             PadState::NEUTRAL
-                .with(Control::Button(16), 1.0)
+                .with(Control::Button(21), 1.0)
                 .with(Control::Axis(6), -1.0)
         );
     }
 
     #[test]
-    fn other_buttons_skip_the_touchpad_s_place() {
-        // Seven buttons that aren't a gamepad's own, as a pad with back
-        // paddles has: the sixth would take the touchpad click's place.
-        let keys: Vec<u16> = (0x2c0..0x2c7).collect();
+    fn other_keys_pass_by_every_named_place() {
+        // Twelve keys that aren't a gamepad's own: enough to cross the
+        // back buttons' and the touchpad's click's places, and capacitive
+        // touch's and the second touchpad's click's.
+        let keys: Vec<u16> = (0x2c0..0x2cc).collect();
         let mapping = Mapping::kernel(Convention::ByLabel, &keys, &[]);
-        let all: Vec<(u16, u16, i32)> = keys.iter().map(|code| (EV_KEY, *code, 1)).collect();
-        let state = after(&mapping, &all);
-        assert_eq!(state.get(gamepad::TOUCHPAD), 0.0);
-        for position in [15, 16, 17, 18, 19, 21, 22] {
-            assert_eq!(state.get(Control::Button(position)), 1.0, "{position}");
+        let places: Vec<u8> = keys
+            .iter()
+            .map(|code| {
+                let state = after(&mapping, &[(EV_KEY, *code, 1)]);
+                let held: Vec<u8> = (0..BUTTONS as u8)
+                    .filter(|index| state.get(Control::Button(*index)) != 0.0)
+                    .collect();
+                assert_eq!(held.len(), 1, "{code:#x}: {held:?}");
+                held[0]
+            })
+            .collect();
+        assert_eq!(places, [15, 21, 22, 23, 24, 25, 31, 32, 33, 34, 35, 36]);
+        for named in gamepad::NAMED_BUTTONS {
+            assert!(
+                !places.iter().any(|place| Control::Button(*place) == named),
+                "{named:?} was given to another key"
+            );
         }
-        // The sixth is the first past it.
-        let sixth = after(&mapping, &[(EV_KEY, 0x2c5, 1)]);
-        assert_eq!(sixth, PadState::NEUTRAL.with(Control::Button(21), 1.0));
     }
 
     #[test]
@@ -792,15 +810,14 @@ mod tests {
         all.extend(keys.iter().map(|code| (EV_KEY, *code, 1)));
         all.extend(absolutes.iter().map(|(code, _)| (EV_ABS, *code, 255)));
         let state = after(&mapping, &all);
-        // Every spare position is taken, and no gamepad position was,
-        // the touchpad click's among them.
+        // Every spare position is taken, and no named position was.
         for index in 0..BUTTONS as u8 {
-            let expected =
-                if index >= FIRST_SPARE_BUTTON && Control::Button(index) != gamepad::TOUCHPAD {
-                    1.0
-                } else {
-                    0.0
-                };
+            let named = gamepad::NAMED_BUTTONS.contains(&Control::Button(index));
+            let expected = if index >= FIRST_SPARE_BUTTON && !named {
+                1.0
+            } else {
+                0.0
+            };
             assert_eq!(
                 state.get(Control::Button(index)),
                 expected,

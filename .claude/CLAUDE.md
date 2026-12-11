@@ -18,15 +18,17 @@ crates/
                               # demux nodes, the graph, the feedback router. No dependencies.
   ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`, `pads`,
                               # `identities`, `identify`, `forget`, `profile`, `start`,
-                              # `stop`, `update`, `reload`, `select`, `setups`; shell completions
+                              # `stop`, `update`, `reload`, `select`, `setups`, `tui`; shell completions
                               # that ask the daemon for names
   ctrlassist-daemon/          # the control side: the session, liveliness, the reactor
                               # that owns the known pads, the profiles and the setups
                               # and serves the rpcs, the hotplug watch, the stores on
                               # disk, logging
   ctrlassist-device/          # the kernel side: pads read from descriptors, the kernel
-                              # gamepad layout, the controller database and its pinned
-                              # snapshot, uinput virtual pads, the input thread, hotplug
+                              # gamepad layout (face buttons held by position, a driver's
+                              # by-label ones converted in layout.rs), the controller
+                              # database and its pinned snapshot, uinput virtual pads,
+                              # the input thread, hotplug
   ctrlassist-docgen/          # writes the user guide's generated pages (the CLI
                               # reference) from the code they document
   ctrlassist-gui/             # the settings window's compiled Slint UI (ui/*.slint):
@@ -40,20 +42,28 @@ crates/
                               # a file in the desktop's theme
   ctrlassist-protocol/        # what the daemon and its clients agree on: the profile
                               # schema; session configuration, keys, the rpc table,
-                              # typed wire errors and the version check
+                              # typed wire errors and the version check; APP_ID, the
+                              # one name the window has on the bus, in Wayland and in
+                              # its desktop entry and service file
   ctrlassist-tray/            # the system tray: the menu as plain data from the SDK's
                               # mirror, each profile's fields in it, notifications from
                               # what changes, and the ksni item that renders them
+  ctrlassist-tui/             # the terminal interface, `ctrlassist tui`: a snapshot of the
+                              # SDK's mirror, the interface's state moved by keys as plain
+                              # data, and ratatui drawing of the two
   ctrlassist-test/            # fake pads made through uinput and uhid, one with rumble
                               # motors, and the
-                              # ctrlassist-fixture binary the VM checks drive, and
-                              # ctrlassist-bench, which times the input path
+                              # ctrlassist-fixture binary the VM checks drive,
+                              # ctrlassist-bench, which times the input path, and
+                              # ctrlassist-sdl-probe (feature `sdl-probe`), which says
+                              # what SDL3 makes of a pad
 docs/
   architecture.md             # the design, and what the platform was observed to do
   build.md                    # gates, toolchain, lint policy, dependency review triggers
   testing.md                  # the test layers, the fake pads, the VM checks
   i18n.md                     # the settings window's translations: gettext, the template,
                               # what a first language needs
+  diagnostics.md              # the bundle the window's About pane copies for a bug report
   conventions.md              # code conventions (imported below)
   book/                       # the user guide, an mdBook; src/generated is written by
                               # `just docs-gen`
@@ -64,15 +74,24 @@ docs/
 packaging/
   nix/                        # package.nix and module.nix (CtrlAssist as installed on
                               # NixOS), crate.nix (one crate's binaries, for the VM
-                              # checks' fixture), the VM checks (test-*.nix), and the
-                              # pinned tools: slint-viewer, cargo-about
+                              # checks' fixture), the VM checks (test-*.nix), the
+                              # pinned tools (slint-viewer, cargo-about),
+                              # slint-runtime.nix (libraries the window loads at run
+                              # time), shots-tray.nix (the guide's tray pictures) and
+                              # evdev-tests.nix (the evdev fork's tests, for
+                              # `just evdev-test`)
   systemd/                    # the hiding service's socket and service units, the
-                              # daemon's and the tray's user units, and the session
-                              # bus service file that starts the settings window
+                              # daemon's and the tray's user units, the session bus
+                              # service file that starts the settings window, and a
+                              # drop-in for the user manager that lets the daemon ask
+                              # for real-time priority
   freedesktop/                # the settings window's desktop entry and its metainfo
   flatpak/                    # the Flatpak's manifest: the window, the daemon, the tray
                               # and the command as one app, experimental
-  udev/                       # the rule that gives the seat user uinput and uhid
+  udev/                       # two rules: the seat user's access to uinput and uhid,
+                              # and what the hiding service's group may do (hide a
+                              # pad's nodes, re-bind its driver)
+  sysusers/                   # the hiding service's user and group
   scripts/, modules-load/     # what the deb, rpm and Arch packages run at install and
                               # removal, and the modules they have loaded at boot
   licensing/                  # deny.toml (license policy and the one-version gate),
@@ -85,7 +104,7 @@ packaging/
 .mcp.json                     # the window's Slint MCP server, which `just gui-start` opens
 ```
 
-The crates still to come, and what each holds, are in the architecture's Crates table.
+What each crate holds is in the architecture's Crates table.
 
 ## References
 
@@ -118,10 +137,10 @@ One word per thing, in code, docs and messages. The table is in [the architectur
 
 ## Translations
 
-The settings window is wired for gettext (`@tr()` in Slint, `gettext()` in its Rust); only English ships, and the tray isn't wired. After adding or changing a string the window shows, run `just i18n-extract` and commit the template with it: `just i18n-check`, a commit hook, fails on a stale one. A string with a value in it is `gettext("Foo: {0}").replace("{0}", &value)`, never `format!`, which xgettext can't read. [docs/i18n.md](../docs/i18n.md) has the rest.
+The settings window is wired for gettext (`@tr()` in Slint, `gettext()` in its Rust); only English ships, and the tray isn't wired. After adding or changing a string the window shows, run `just i18n-extract` and commit the template with it: `just i18n-check`, a commit hook, fails on a stale one. `just i18n-pseudo` draws the guide's screenshots in a made-up language, to show what isn't wrapped or doesn't fit. A string with a value in it is `gettext("Foo: {0}").replace("{0}", &value)`, never `format!`, which xgettext can't read. [docs/i18n.md](../docs/i18n.md) has the rest.
 
 ## Tasks and commands (`just`)
 
-All project commands live in the `justfile` at the repo root: prek hooks, editor tasks and CI dispatch through it, and a prek hook's id is the recipe it runs. Run `just` to list the recipes. Every tool a recipe calls comes from the flake's dev shell. A recipe, hook, workflow or tool is added in the commit that first gives it something to do.
+All project commands live in the `justfile` at the repo root: prek hooks, editor tasks and CI dispatch through it, and a prek hook's id is the recipe it runs. Run `just` to list the recipes. Every tool a recipe calls comes from the flake's dev shell. A recipe, hook, workflow or tool is added in the commit that first gives it something to do. For packaging, `just metainfo` and `just desktop-entry` validate the two freedesktop files, and `just flatpak-sources`, `flatpak-build` and `flatpak-bundle` build the Flatpak.
 
 After a `flake.nix` change, run `direnv reload` before relying on the shell.

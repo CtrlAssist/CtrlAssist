@@ -2,7 +2,8 @@
 # machine with one user at a graphical session: the daemon as that user's
 # service, a profile run from real device nodes to a virtual pad, with its
 # pads hidden by the real hiding service, through a reconnect, a stop, a
-# kill, and a start by itself.
+# kill, and a start by itself; and a Steam Controller read through the
+# raw node the packaged rule gives the seat.
 {
   pkgs,
   fixture,
@@ -24,13 +25,23 @@ pkgs.testers.runNixOSTest {
     # takes for pads only when asked to.
     systemd.user.services.ctrlassist-daemon.environment.CTRLASSIST_TEST_PADS = "1";
 
-    # For the js nodes the checks look at; the module loads the rest.
-    boot.kernelModules = [ "joydev" ];
+    # The first release whose hid-steam knows the 2026 Steam Controller,
+    # from the binary cache, so that a fake one is bound here.
+    boot.kernelPackages = pkgs.linuxPackages_7_3;
+    # For the js nodes the checks look at, and the driver a fake Steam
+    # Controller is bound by; the module loads the rest.
+    boot.kernelModules = [
+      "joydev"
+      "hid-steam"
+    ];
     users.users.alice = {
       isNormalUser = true;
       uid = 1000;
       password = "alice";
     };
+    # What lets the fixture make a fake Steam Controller with its own
+    # keyboard and pointer, which can type and point: only in a check.
+    environment.etc."ctrlassist-vm-check".text = "";
 
     # A graphical session for alice on the seat, as in the hider check.
     services.cage = {
@@ -111,9 +122,20 @@ pkgs.testers.runNixOSTest {
         machine.succeed("test ! -e /run/udev/rules.d || test -z \"$(ls -A /run/udev/rules.d)\"")
 
     def wait_restored():
+        """The hiding service has shown the pad it hid again. It deletes the markers before it asks the re-bind, so their going says only that it has begun: the pad is shown once the node the re-bind made is the seat user's to open."""
         machine.wait_until_succeeds('test -z "$(ls -A /run/ctrlassist/hide)"')
+
+        def shown(_last):
+            found = nodes(as_user="alice").get(HID, {})
+            return "event" in found and found["event"][1] == "open"
+
+        retry(shown)
         machine.succeed("udevadm settle")
         no_runtime_rules()
+
+    def wait_stopped(pid):
+        """A process sent SIGSTOP has stopped, which it does some time after the signal was sent."""
+        machine.wait_until_succeeds(f"grep -q '^State:[[:space:]]*T' /proc/{pid}/status")
 
     def grabbed(name):
         """Whether the seat user, who may open the pad, reads nothing from it: the daemon has it grabbed."""
@@ -128,9 +150,23 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(as_alice("ctrlassist status"))
 
     def daemon_journal():
-        return machine.succeed("journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat")
+        """What the daemon has logged so far. journald takes a line in some time after it was logged; asked to sync, it has every line logged before it was asked."""
+        return machine.succeed("journalctl --sync && journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat")
+
+    def since_stop():
+        """What the daemon has said since it last stopped a setup, which it says before it answers the stop."""
+        return daemon_journal().split("a setup stopped")[-1]
+
+    def wait_back(times=1):
+        """The pad is back from as many re-binds since the last stop: the last thing the daemon hears of a re-bind, so what it took the re-bind's events for has been said by then."""
+        retry(lambda _last: since_stop().count(BACK) >= times)
+
+    def returns():
+        return daemon_journal().count(RETURNED)
 
     HID, PLAIN, VIRTUAL = "Fixture Fake HID Pad", "Fixture Fake Pad", "CtrlAssist Virtual Pad"
+    BACK = "a pad is back from a re-bind of its driver"
+    RETURNED = "a pad returned to its setup"
 
     machine.wait_for_file("/run/user/1000/wayland-0.lock")
     machine.wait_for_unit("sockets.target")
@@ -182,6 +218,8 @@ pkgs.testers.runNixOSTest {
         machine.succeed(as_alice("systemctl --user is-active ctrlassist-tray.service"))
 
     with subtest("the daemon finds the hiding service and the pads"):
+        # It looks for the service off the way to being up.
+        retry(lambda _last: "the hiding service is there" in daemon_journal())
         journal = daemon_journal()
         assert "the hiding service isn't there" not in journal, journal
         pads = known()
@@ -189,7 +227,7 @@ pkgs.testers.runNixOSTest {
         assert pads[HID]["id"] == "address:02:00:00:00:00:01", pads[HID]
         assert not pads[HID]["hidden"] and not pads[PLAIN]["hidden"]
         identities = {identity["id"]: identity["available"] for identity in json.loads(cli("identities", "--json"))}
-        assert identities == {"generic": True, "xbox": True, "dualsense": True}, identities
+        assert identities == {"generic": True, "xbox": True, "dualsense": True, "steam-controller": True}, identities
 
     with subtest("a profile is put, and one that is wrong is refused with where"):
         machine.succeed(
@@ -229,10 +267,14 @@ pkgs.testers.runNixOSTest {
         assert len(frames) == 6, out
 
     with subtest("a hidden pad that reconnects is never visible, and goes back into its setup"):
+        returned = returns()
         machine.succeed("systemctl restart pad-hid")
         machine.wait_until_succeeds("ctrlassist-fixture pads | grep -c 'Fixture Fake HID Pad'")
         machine.succeed("udevadm settle")
         assert not alice_can_open(HID, "event") and not alice_can_open(HID, "js")
+        # Running as it was before the daemon heard the pad go, too: it
+        # is running again once the pad has returned to it.
+        retry(lambda _last: returns() > returned)
         phase_is("running")
         assert all(source["present"] for source in setup()["sources"]), setup()
         assert known()[HID]["hidden"]
@@ -288,11 +330,8 @@ pkgs.testers.runNixOSTest {
         # Shown again, the pad with a driver went and came back as the
         # driver was re-bound. It never left, as far as anyone is told:
         # it comes back, and nothing says it went, nor that it connected.
-        machine.wait_until_succeeds(
-            "journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat | tac | sed '/a setup stopped/q' | grep -q 'a pad is back from a re-bind of its driver'"
-        )
-        since_stop = daemon_journal().split("a setup stopped")[-1]
-        assert "a pad disconnected" not in since_stop and "a pad connected" not in since_stop, since_stop
+        wait_back()
+        assert "a pad disconnected" not in since_stop() and "a pad connected" not in since_stop(), since_stop()
         assert known()[HID]["connected"] and known()[PLAIN]["connected"], known()
 
     with subtest("udev sends a re-bind the service asks on before the removals it causes, as the daemon hears them"):
@@ -314,8 +353,8 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl stop hole1 hole2")
         machine.wait_until_succeeds("test $(ctrlassist-fixture pads | grep -cF 'Fixture Hole') = 0")
         machine.succeed("udevadm settle")
-        retry(lambda _last: known()[HID]["connected"] and not known()["Fixture Hole 2"]["connected"])
-        BACK = "a pad is back from a re-bind of its driver"
+        # Each hole's going is said before what is said is counted.
+        retry(lambda _last: known()[HID]["connected"] and not any(pad["connected"] for name, pad in known().items() if name.startswith("Fixture Hole")))
 
         def said():
             journal = daemon_journal()
@@ -332,6 +371,15 @@ pkgs.testers.runNixOSTest {
         cli("stop", "couch")
         retry(lambda _last: not known()[HID]["hidden"])
         machine.succeed("udevadm settle")
+        # The watch is another listener of udev's, and has what udev sent
+        # only once it has read it: it is stopped once it has written the
+        # second re-bind's arrival, the last of what is looked for.
+        machine.wait_until_succeeds(
+            "awk -v at=" + shlex.quote(anchor) + " '"
+            '$1 == "rebinding" && $2 == at { asked++; back = 0 } '
+            '$1 == "arrived" && $4 == "anchor=" at { back = 1 } '
+            "END { exit !(asked >= 2 && back) }' /tmp/watch"
+        )
         machine.succeed("systemctl stop watch")
         heard = machine.succeed("cat /tmp/watch").splitlines()[1:]
         # The pad's own: the requests on its HID device, the arrivals
@@ -371,6 +419,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemd-run --unit overrun -p StandardOutput=file:/tmp/overrun ctrlassist-fixture watch --receive-buffer 1")
         machine.wait_until_succeeds("grep -qx watching /tmp/overrun")
         machine.succeed("systemctl kill --signal=SIGSTOP overrun")
+        wait_stopped(machine.succeed("systemctl show -p MainPID --value overrun").strip())
         first = nodes()[HID]["event"][0]
         machine.succeed(f"udevadm trigger --settle --action=change /sys/class/input/{first.split('/')[-1]}")
         machine.succeed("udevadm trigger --settle --action=change --subsystem-match=input")
@@ -451,18 +500,40 @@ pkgs.testers.runNixOSTest {
         assert "ID_INPUT_TOUCHPAD_INTEGRATION=external" in touch_properties, touch_properties
         EV_ABS, EV_MSC, EV_KEY = 3, 4, 1
 
-        def evtest(*units, changes=0):
-            """Reads the virtual pad's motion and touchpad nodes afresh, as the kernel's driver makes them of its reports, until enough has come: 24 frames of the motion node, and `changes` of them that move it."""
+        # The journal's name for each run of evtest, by its unit.
+        runs = {}
+
+        def evtest(*units, changes=0, clicks=0):
+            """Reads the virtual pad's motion and touchpad nodes afresh, as the kernel's driver makes them of its reports, and stops reading once enough has come: 24 frames of the motion node, `changes` of them that move it, and `clicks` frames of the touchpad's that press or release its click."""
             for unit, node in zip(units, (motion_node, touch_node)):
                 machine.succeed(f"systemctl stop {unit} || true; systemctl reset-failed {unit} || true")
                 machine.succeed(f"systemd-run --unit {unit} stdbuf -oL ${pkgs.evtest}/bin/evtest {node}")
             machine.wait_until_succeeds(f"test $(journalctl -u {units[0]} -o cat | grep -c SYN_REPORT) -ge 24")
             machine.wait_until_succeeds(f"test $(journalctl -u {units[0]} -o cat | grep -c '(ABS_RX), value') -ge {changes}")
+            machine.wait_until_succeeds(
+                f"journalctl -u {units[1]} -o cat | awk '/BTN_LEFT., value/ {{ click = 1 }} /SYN_REPORT/ {{ frames += click; click = 0 }} END {{ exit !(frames >= {clicks}) }}'"
+            )
+            # Stopped once that has come, so that what is read of them ends
+            # there: an evtest left running writes faster than the journal
+            # and the console take it under load, until it is so far behind
+            # the node that the kernel drops what it hasn't read.
+            for unit in units:
+                runs[unit] = machine.succeed(f"systemctl show -p InvocationID --value {unit}").strip()
+            machine.succeed("systemctl stop " + " ".join(units))
+
+        def selects(choice):
+            """Waits for the setup's mux to have selected `choice`. A selection is answered as it is asked of the input thread, and published once that has made it."""
+
+            def made(_last):
+                found = [node for node in setup("motion").get("nodes", []) if node["name"] == "mux"]
+                return bool(found) and found[0]["choices"][found[0]["selected"]] == choice
+
+            retry(made)
 
         def journal(unit):
-            # Only this run of the unit.
-            invocation = machine.succeed(f"systemctl show -p InvocationID --value {unit}").strip()
-            return machine.succeed(f"journalctl -o cat _SYSTEMD_INVOCATION_ID={invocation}").splitlines()
+            # Only this run of the unit, which has ended: all of it, once
+            # journald has taken it in.
+            return machine.succeed(f"journalctl --sync && journalctl -o cat _SYSTEMD_INVOCATION_ID={runs[unit]}").splitlines()
 
         def read_frames(unit):
             """What evtest read, frame by frame: each a list of (type, code, value), by number."""
@@ -545,7 +616,7 @@ pkgs.testers.runNixOSTest {
             assert set(places) == {(1439, 1079), (1919, 809)}, places
 
         # Priority: the primary's motion and touchpad, never the assist's.
-        evtest("motion-a", "touch-a", changes=12)
+        evtest("motion-a", "touch-a", changes=12, clicks=6)
         seen, now = readings("motion-a")
         assert len(seen) >= 12 and set(seen) == {"pressed", "released"}, seen
         assert all(a != b for a, b in zip(seen, seen[1:])), seen
@@ -557,7 +628,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed("printf '%s\\n' 'assist-gyro = \"south\"' >> /tmp/motion.toml")
         cli("profile", "put", "/tmp/motion.toml")
         assert "applied without" in cli("update", "motion")
-        evtest("motion-g", "touch-g")
+        evtest("motion-g", "touch-g", clicks=6)
         seen, now = readings("motion-g")
         assert "still" in seen and {"pressed", "released"} & set(seen), seen
         assert set(seen) <= {"pressed", "released", "still"}, seen
@@ -573,6 +644,7 @@ pkgs.testers.runNixOSTest {
         command = as_alice("ctrlassist setups --json")
         machine.wait_until_succeeds(f"{command} | grep -q '\"choices\":\\[\"primary\",\"assist\"\\]'")
         cli("select", "motion", "mux", "assist")
+        selects("assist")
         evtest("motion-b", "touch-b")
         seen, now = readings("motion-b")
         assert set(seen) <= {"still"} and now == "still", (seen, now)
@@ -580,12 +652,12 @@ pkgs.testers.runNixOSTest {
             assert all(value < 0 for kind, code, value in frame if (kind, code) == (EV_ABS, 57)), frame
             assert all(value == 0 for kind, code, value in frame if (kind, code) == (EV_KEY, 272)), frame
         cli("select", "motion", "mux", "primary")
-        evtest("motion-c", "touch-c")
+        selects("primary")
+        evtest("motion-c", "touch-c", changes=2)
         seen, now = readings("motion-c")
         assert {"pressed", "released"} <= set(seen) and now != "still", (seen, now)
         assert set(seen) <= {"pressed", "released", "still"}, seen
 
-        machine.succeed("systemctl stop motion-a touch-a motion-g touch-g motion-b touch-b motion-c touch-c")
         cli("stop", "motion")
         assert setup("motion") is None
         machine.succeed("systemctl stop ds-primary ds-assist")
@@ -598,12 +670,20 @@ pkgs.testers.runNixOSTest {
         cli("profile", "put", "/tmp/couch.toml")
         phase_is("running")
         assert not alice_can_open(HID) and grabbed(PLAIN)
-        machine.succeed(as_alice("systemctl --user kill --signal=KILL ctrlassist-daemon.service"))
-        # The hiding service restores at once; the unit brings the daemon
-        # back only after its restart delay, so there is time to look.
+        # The hiding service restores at once, and the unit brings the
+        # daemon back after its restart delay, which starts the profile
+        # and hides the pads again. So the user's service manager is
+        # stopped for the look: it learns of the daemon's end, and counts
+        # the delay from there, once it is continued.
+        manager = machine.succeed("systemctl show -p MainPID --value user@1000.service").strip()
+        daemon = machine.succeed(as_alice("systemctl --user show -p MainPID --value ctrlassist-daemon.service")).strip()
+        machine.succeed(f"kill -STOP {manager}")
+        wait_stopped(manager)
+        machine.succeed(f"kill -KILL {daemon}")
         wait_restored()
         assert alice_can_open(HID) and alice_can_open(PLAIN) and not grabbed(PLAIN)
         assert VIRTUAL not in nodes()
+        machine.succeed(f"kill -CONT {manager}")
 
     with subtest("the unit restarts the daemon, which starts the profile by itself"):
         daemon_is_up()
@@ -615,11 +695,11 @@ pkgs.testers.runNixOSTest {
         # Showing its pads again re-binds their drivers, so they go and
         # come back: that is not a pad plugged in, and starts nothing.
         cli("stop", "couch")
-        machine.succeed("udevadm settle")
-        machine.wait_until_succeeds('test -z "$(ls -A /run/ctrlassist/hide)"')
-        machine.succeed("udevadm settle")
+        # Nothing was started by the pad's return once the daemon has
+        # said it is back, which udev being idle doesn't say.
+        wait_back()
         assert setup() is None, setup()
-        assert "a profile starts by itself" not in daemon_journal().split("a setup stopped")[-1]
+        assert "a profile starts by itself" not in since_stop(), since_stop()
         cli("start", "couch")
         phase_is("running")
 
@@ -636,17 +716,16 @@ pkgs.testers.runNixOSTest {
         hid = machine.succeed(f"basename $(readlink -f /sys/class/input/{node.split('/')[-1]}/device/device)").strip()
         machine.succeed(f"echo -n {hid} > /sys/bus/hid/devices/{hid}/driver/unbind")
         retry(lambda _last: not known()[HID]["connected"])
-        since_stop = daemon_journal().split("a setup stopped")[-1]
-        assert since_stop.count("a pad disconnected") == 1, since_stop
+        assert since_stop().count("a pad disconnected") == 1, since_stop()
         machine.succeed(f"echo -n {hid} > /sys/bus/hid/drivers_probe")
         phase_is("running")
         assert known()[HID]["connected"] and known()[HID]["hidden"], known()
         # The start hid the pad, a re-bind of the service's own: not
-        # published as the pad leaving.
-        machine.succeed("udevadm settle")
-        since_stop = daemon_journal().split("a setup stopped")[-1]
-        assert since_stop.count("a pad disconnected") == 1, since_stop
-        assert "a profile starts by itself" in since_stop, since_stop
+        # published as the pad leaving, once it is back from that one
+        # too, after the stop's.
+        wait_back(times=2)
+        assert since_stop().count("a pad disconnected") == 1, since_stop()
+        assert "a profile starts by itself" in since_stop(), since_stop()
 
     def socket_invocation():
         return machine.succeed("systemctl show -p InvocationID --value ctrlassist-hider.socket").strip()
@@ -655,7 +734,7 @@ pkgs.testers.runNixOSTest {
         """Whether the hiding service, as it runs now, has said `text` since it started."""
         invocation = machine.succeed("systemctl show -p InvocationID --value ctrlassist-hider.service").strip()
         assert invocation, "the service isn't running"
-        said = machine.succeed(f"journalctl -o cat _SYSTEMD_INVOCATION_ID={invocation}")
+        said = machine.succeed(f"journalctl --sync && journalctl -o cat _SYSTEMD_INVOCATION_ID={invocation}")
         return text in said
 
     TAKES = "the listener took descriptors although the socket unit refuses them"
@@ -667,28 +746,25 @@ pkgs.testers.runNixOSTest {
         assert service_said(REFUSES)
         socket, pid = socket_invocation(), machine.succeed("systemctl show -p MainPID --value ctrlassist-hider.service").strip()
         assert known()[HID]["hidden"] and markers()
-        RETURNED = "a pad returned to its setup"
-        returned = daemon_journal().count(RETURNED)
+        returned = returns()
         machine.succeed(f"{BASE}/specialisation/takes/bin/switch-to-configuration test")
         assert socket_invocation() != socket, "the socket wasn't restarted"
         # The service was stopped with the socket, and started again with
         # it, on the listener as the unit now makes it.
         machine.wait_until_succeeds("systemctl is-active ctrlassist-hider.service")
         assert machine.succeed("systemctl show -p MainPID --value ctrlassist-hider.service").strip() != pid
-        assert service_said(TAKES)
+        # Said as it starts, which a unit that is active may not have got to.
+        retry(lambda _last: service_said(TAKES))
         # Its stop showed the pad again, and the daemon took the pad back
         # into its setup as it came back: hidden again if the socket was
         # listening by then, and if not grabbed until it is, and hidden
         # then.
-        machine.wait_until_succeeds(f"[ $(journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat | grep -c '{RETURNED}') -gt {returned} ]")
+        retry(lambda _last: returns() > returned)
         retry(lambda _last: known()[HID]["hidden"])
         machine.succeed("udevadm settle")
         phase_is("running")
         assert not alice_can_open(HID, "event") and not alice_can_open(HID, "js")
         assert grabbed(PLAIN) and not known()[PLAIN]["hidden"]
-
-    def returns():
-        return daemon_journal().count(RETURNED)
 
     def back_hidden(start):
         """The setup's pad with a driver comes back hidden, the setup the same start throughout, running, and the pad the service refuses still grabbed."""
@@ -709,7 +785,7 @@ pkgs.testers.runNixOSTest {
         # the socket again only later: the service's stop shows the pad,
         # and the daemon, finding no service, grabs it as it comes back.
         machine.succeed("systemctl stop ctrlassist-hider.socket ctrlassist-hider.service")
-        machine.wait_until_succeeds(f"[ $(journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat | grep -c '{RETURNED}') -gt {returned} ]")
+        retry(lambda _last: returns() > returned)
         machine.succeed("udevadm settle")
         phase_is("running")
         assert not known()[HID]["hidden"] and grabbed(HID), known()[HID]
@@ -718,8 +794,9 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl start ctrlassist-hider.socket")
         back_hidden(start)
         # Hidden through a re-bind of the service's own, as a hide at a
-        # start is: the pad never said to have left or come.
-        machine.succeed("udevadm settle")
+        # start is: the pad never said to have left or come, once it is
+        # back from that one, after the one that showed it.
+        retry(lambda _last: said()[BACK] >= before[BACK] + 2)
         now = said()
         assert now["a pad connected"] == before["a pad connected"] and now["a pad disconnected"] == before["a pad disconnected"], (before, now)
 
@@ -740,7 +817,7 @@ pkgs.testers.runNixOSTest {
         before = said()
         machine.succeed("systemctl start ctrlassist-hider.socket")
         back_hidden(start)
-        machine.succeed("udevadm settle")
+        retry(lambda _last: said()[BACK] > before[BACK])
         now = said()
         assert now["a pad connected"] == before["a pad connected"] and now["a pad disconnected"] == before["a pad disconnected"], (before, now)
 
@@ -758,12 +835,123 @@ pkgs.testers.runNixOSTest {
         machine.succeed(as_alice("ctrlassist-fixture version --socket /run/ctrlassist/hider.sock"))
         assert service_said(REFUSES) and not service_said(TAKES)
 
+    with subtest("a Steam Controller is read through its raw node, the seat's by the packaged rule where it is grabbed and the hiding service's where it is hidden, and never said to have left"):
+        STEAM, HELD_BACK = "Steam Controller", "a pad is back from its raw node being held"
+        # As a real one is: its own keyboard and pointer in its HID device.
+        machine.succeed("systemd-run --unit steam ctrlassist-fixture fake-steam --lizard-mouse-and-keyboard --pulse 20")
+        machine.wait_until_succeeds("journalctl -u steam -o cat | grep '^raw '")
+        steam_log = machine.succeed("journalctl -u steam -o cat")
+        serial, raw = field(r"(?m)^serial (\S+)$", steam_log), field(r"(?m)^raw (\S+)$", steam_log)
+        machine.succeed("udevadm settle")
+        retry(lambda _last: known().get(STEAM, {}).get("connected", False))
+        steam_id = known()[STEAM]["id"]
+        assert steam_id == f"address:{serial}", known()[STEAM]
+        # The client device's raw node is the seat user's by the packaged
+        # rule's tag, nobody else's; a stock machine gives it to root alone.
+        sysraw = "/sys/class/hidraw/" + raw.split("/")[-1]
+        assert ":uaccess:" in machine.succeed(f"udevadm info -q property {sysraw} | grep '^TAGS='"), raw
+        machine.succeed(f"su -l alice -c 'test -r {raw} -a -w {raw}'")
+        machine.fail(f"su -s /bin/sh nobody -c 'test -r {raw}'")
+        # And the tag is the packaged rule's: udev, testing the node, says
+        # which rule's line set it, and no other rule sets it.
+        tested = machine.succeed(f"udevadm test --verbose --action=add {sysraw} 2>&1")
+        tagged = [line for line in tested.splitlines() if 'TAG+="uaccess"' in line and ".rules:" in line]
+        assert tagged and all("70-ctrlassist.rules" in line for line in tagged), tested
+
+        # Grabbed first: the daemon opens the raw node itself.
+        machine.succeed(f"printf '%s\\n' 'mode = \"unicast\"' 'pad = \"{steam_id}\"' 'hide = \"grab\"' > /tmp/steam.toml")
+        cli("profile", "put", "/tmp/steam.toml")
+
+        # Without the grant the start is refused with what to do, and the
+        # pad is left as it was.
+        machine.succeed(f"${pkgs.acl}/bin/setfacl -b {raw}")
+        machine.fail(f"su -l alice -c 'test -r {raw}'")
+        refused = cli("start", "steam", fails=True)
+        assert "isn't yours to open" in refused and "udev rule" in refused, refused
+        assert setup("steam") is None
+        machine.succeed(f"ctrlassist-fixture pads | grep 'uniq=\"{serial}\"'")
+        # The rule applied again, as `udevadm trigger` after installing it
+        # does, gives the node back, and the hotplug watch hears that of
+        # the pad's raw node: what has a setup that refused the pad for it
+        # send for it again.
+        machine.succeed("systemd-run --unit rawwatch -p StandardOutput=file:/tmp/rawwatch ctrlassist-fixture watch")
+        machine.wait_until_succeeds("grep -qx watching /tmp/rawwatch")
+        machine.succeed(f"udevadm trigger --settle --action=change {sysraw}")
+        machine.succeed(f"su -l alice -c 'test -r {raw} -a -w {raw}'")
+        machine.wait_until_succeeds("grep -q '^raw-node-changed ' /tmp/rawwatch")
+        machine.succeed("systemctl stop rawwatch")
+
+        def counts():
+            journal = daemon_journal()
+            return {what: journal.count(what) for what in ("a pad connected", "a pad disconnected", HELD_BACK)}
+
+        before = counts()
+        cli("start", "steam")
+        phase_is("running", name="steam")
+        # Its driver took its gamepad away as its raw node was opened: no
+        # game reading event nodes sees it, as of a pad grabbed.
+        machine.wait_until_fails(f"ctrlassist-fixture pads | grep 'uniq=\"{serial}\"'")
+        pad = known()[STEAM]
+        assert pad["connected"] and not pad["hidden"] and pad["setup"] == "steam", pad
+        node = setup("steam")["sinks"][0]["node"]
+        machine.succeed("udevadm settle")
+        out = machine.succeed(f"su -l alice -c 'ctrlassist-fixture read {node} --frames 4'")
+        presses = [line.split()[1] for line in out.splitlines() if line.startswith("frame ")]
+        assert len(presses) == 4 and all(a != b for a, b in zip(presses, presses[1:])), out
+
+        # Stopped, the driver has its gamepad back, and the pad is back,
+        # never said to have gone or come.
+        cli("stop", "steam")
+        machine.wait_until_succeeds(f"ctrlassist-fixture pads | grep 'uniq=\"{serial}\"'")
+        retry(lambda _last: counts()[HELD_BACK] == before[HELD_BACK] + 1)
+        assert counts() == {**before, HELD_BACK: before[HELD_BACK] + 1}, (before, counts())
+        pad = known()[STEAM]
+        assert pad["connected"] and pad.get("setup") is None, pad
+
+        # Hidden, the profile's default: the hiding service takes the pad
+        # though its device has a keyboard and a pointer, its own, and
+        # opens its raw node for the daemon. Held so as the daemon stops,
+        # for the subtest below.
+        phys = field(r"(?m)^phys (\S+)$", steam_log)
+        def steam_events():
+            """The pad's event nodes by whether udev takes each for a keyboard."""
+            found = {}
+            for input in machine.succeed(f"grep -lx '{phys}' /sys/class/input/input*/phys | xargs -n1 dirname").split():
+                event = machine.succeed(f"ls -d {input}/event* | xargs -n1 basename").strip()
+                keyboard = "ID_INPUT_KEYBOARD=1" in machine.succeed(f"udevadm info /dev/input/{event}")
+                found[f"/dev/input/{event}"] = keyboard
+            return found
+        machine.succeed(f"printf '%s\\n' 'mode = \"unicast\"' 'pad = \"{steam_id}\"' > /tmp/steam.toml")
+        cli("profile", "put", "/tmp/steam.toml")
+        cli("start", "steam")
+        phase_is("running", name="steam")
+        machine.wait_until_fails(f"ctrlassist-fixture pads | grep 'uniq=\"{serial}\"'")
+        pad = known()[STEAM]
+        assert pad["connected"] and pad["hidden"] and pad["setup"] == "steam", pad
+        assert any(marker.startswith("./hid-0003:28DE:1302.") for marker in markers()), markers()
+        machine.succeed("udevadm settle")
+        # Its keyboard and pointer are left as the stock rules make them,
+        # the rule hiding neither; the gamepad's node went as the raw
+        # node was opened.
+        events = steam_events()
+        assert list(events.values()) == [True], events
+        for event in events:
+            assert machine.succeed(f"stat -c %G {event}").strip() == "input", event
+            assert "CTRLASSIST_HIDDEN" not in machine.succeed(f"udevadm info {event}"), event
+        node = setup("steam")["sinks"][0]["node"]
+        out = machine.succeed(f"su -l alice -c 'ctrlassist-fixture read {node} --frames 4'")
+        presses = [line.split()[1] for line in out.splitlines() if line.startswith("frame ")]
+        assert len(presses) == 4 and all(a != b for a, b in zip(presses, presses[1:])), out
+
     with subtest("stopping the service restores the pads"):
         machine.succeed(as_alice("systemctl --user stop ctrlassist-daemon.service"))
         wait_restored()
         assert alice_can_open(HID) and alice_can_open(PLAIN)
         assert VIRTUAL not in nodes()
         assert "the daemon has stopped" in daemon_journal()
+        # The Steam Controller held is given back to its driver.
+        machine.wait_until_succeeds(f"ctrlassist-fixture pads | grep 'uniq=\"{serial}\"'")
+        machine.succeed("systemctl stop steam")
 
     with subtest("without udev's daemon the daemon runs all the same, and says why it sees no pad"):
         # Its sockets with it, or systemd starts it again for whoever asks.

@@ -5,6 +5,7 @@ mod about_pane;
 mod contextual_help;
 mod live;
 mod navigation;
+mod one_column;
 mod pads_pane;
 mod profiles_pane;
 mod running_profiles;

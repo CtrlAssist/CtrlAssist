@@ -86,6 +86,8 @@ What no virtual machine has is checked by hand on real pads, through the real se
 
 `tests/it/contextual_help.rs` drives the help: each "i" in the tree with its text, a pin made and taken away by a click and by keys, and an icon's tip under resting focus ([gui/contextual-help.md](gui/contextual-help.md)).
 
+`tests/it/one_column.rs` holds couch mode's narrow window ([gui/remote-navigation.md](gui/remote-navigation.md#one-column)): every focusable of the Pads and Profiles panes inside the window on both sides of the switch to one column, and the keys, a pointer and a resize across it. A test that reads where many elements are walks the tree once and keeps what it needs (`ElementHandle::visit_descendants`): every `find_by_accessible_id` is a walk of its own, which made a geometry test take seconds. The walk, as every query, passes over what isn't shown, so what it finds is what is drawn.
+
 ### Required build setting
 
 Slint's compiler writes element ids into the generated code only when told to at build time, and without them `find_by_element_id` and `accessible_id()` silently find nothing, so a test looks as if the window were empty. `crates/ctrlassist-gui/build.rs` turns them on for every profile but the release-derived ones, so `just build`, a bare `cargo test`, rust-analyzer and CI all have them with no environment variable, and the packages ship without. The build script's setting overrides `SLINT_EMIT_DEBUG_INFO`.

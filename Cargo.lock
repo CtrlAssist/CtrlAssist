@@ -1310,6 +1310,7 @@ dependencies = [
  "webbrowser",
  "wl-clipboard-rs",
  "zbus",
+ "zenoh",
 ]
 
 [[package]]

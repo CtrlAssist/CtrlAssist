@@ -10,8 +10,9 @@
 # locks the tag and the assets.
 #
 # Version bumps and CHANGELOGs come from `release-plz update`, run locally
-# (`just release-bump`) or by release-plz.yml's pull request, and merged
-# before tagging. Nothing is published to crates.io. After TisVlay's
+# (`just release-bump`) and merged before tagging; the release-PR workflow
+# (release-plz.yml) runs only when started by hand, since its PRs wouldn't
+# trigger CI. Nothing is published to crates.io. After TisVlay's
 # release workflow, without its crates.io phase.
 name: Release
 

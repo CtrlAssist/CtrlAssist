@@ -176,7 +176,7 @@ async fn a_watcher_built_late_hears_what_already_happened() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dropped_client_closes_its_link() {
     let (_dir, socket) = socket();
-    let daemon = FakeDaemon::start(&socket, VERSION).await;
+    let mut daemon = FakeDaemon::start(&socket, VERSION).await;
     let client = DaemonClient::connect(&socket).await.unwrap();
     let copy = client.clone();
     eventually("the client never linked", async || {
@@ -184,8 +184,20 @@ async fn a_dropped_client_closes_its_link() {
     })
     .await;
 
+    // What the daemon publishes once the first copy has gone still
+    // reaches the other: the link is up, and followed.
     drop(client);
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(copy.daemon_state().unwrap(), None);
+    daemon
+        .put(
+            &keys::daemon(),
+            &json!({"version": VERSION, "realtime": false, "hiding": "grab"}),
+        )
+        .await;
+    eventually("the remaining copy stopped following", async || {
+        copy.daemon_state().unwrap().is_some()
+    })
+    .await;
     assert_eq!(daemon.peers().await, 1, "a remaining copy keeps the link");
     drop(copy);
     eventually("the dropped client's link stayed up", async || {
@@ -590,7 +602,123 @@ async fn try_next_drains_without_waiting() {
     let mut silent = StateWatcher::new(&client, None, config.clone());
     config.fallback_poll_interval = Duration::from_millis(20);
     let mut polling = StateWatcher::new(&client, None, config);
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(polling.try_next(), Some(StateEvent::FallbackPoll));
+    // A poll that zero hadn't turned off would have come due no later
+    // than this one.
+    eventually("the fallback poll never came due", || {
+        std::future::ready(polling.try_next() == Some(StateEvent::FallbackPoll))
+    })
+    .await;
     assert!(silent.try_next().is_none(), "zero turns the poll off");
+}
+
+/// A new client reads as not available before it has found out either
+/// way. With no daemon, its presence is known once the lookup at the
+/// socket has answered, and the client reads as not available on that
+/// answer; a tray's client at the same socket finds out the same way.
+#[tokio::test(flavor = "multi_thread")]
+async fn presence_is_known_once_the_lookup_finds_no_daemon() {
+    let (dir, _socket) = socket();
+    // Once for a socket that was never there, once for one a stopped
+    // daemon left behind.
+    for stale in [false, true] {
+        let socket = dir.path().join(format!("absent-{stale}.sock"));
+        if stale {
+            drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+        }
+        let daemon = DaemonClient::connect(&socket).await.unwrap();
+        let tray = ctrlassist::TrayClient::connect(&socket).await.unwrap();
+        tokio::time::timeout(CONVERGE, daemon.presence_known())
+            .await
+            .expect("the lookup answers for a daemon that isn't there");
+        tokio::time::timeout(CONVERGE, tray.presence_known())
+            .await
+            .expect("the lookup answers for a tray with no daemon to be seen through");
+        assert!(daemon.is_presence_known() && !daemon.is_available());
+        assert!(tray.is_presence_known() && !tray.is_available());
+    }
+}
+
+/// With a daemon up before the client, its presence is never known as
+/// absent: the moment it is known, the client reads as available. A
+/// tray that isn't on that daemon's socket is known as absent from the
+/// lookup there, whether its client has a session of its own or shares
+/// the daemon client's.
+#[tokio::test(flavor = "multi_thread")]
+async fn presence_is_known_as_available_for_a_daemon_already_up() {
+    let (_dir, socket) = socket();
+    let _daemon = start_daemon(&socket).await;
+    // Each client dials a link of its own, so each run races the lookup
+    // against the mirror's first lifetime anew.
+    for _ in 0..20 {
+        let daemon = DaemonClient::connect(&socket).await.unwrap();
+        // Known first: it is set only once the client reads as available.
+        let known = daemon.is_presence_known();
+        assert!(!known || daemon.is_available(), "known as absent");
+        tokio::time::timeout(CONVERGE, daemon.presence_known())
+            .await
+            .expect("a running daemon is found");
+        assert!(
+            daemon.is_available(),
+            "known with the daemon up means available"
+        );
+    }
+    let daemon = DaemonClient::connect(&socket).await.unwrap();
+    let beside = ctrlassist::TrayClient::beside(&daemon).await.unwrap();
+    assert!(!beside.is_presence_known(), "nothing has been asked yet");
+    beside.look_up(&socket);
+    let alone = ctrlassist::TrayClient::connect(&socket).await.unwrap();
+    for tray in [beside, alone] {
+        tokio::time::timeout(CONVERGE, tray.presence_known())
+            .await
+            .expect("the lookup answers for a tray that isn't on the socket");
+        assert!(!tray.is_available());
+    }
+}
+
+/// With a tray's token up before its client, the tray's presence is
+/// never known as absent either.
+#[tokio::test(flavor = "multi_thread")]
+async fn presence_is_known_as_available_for_a_tray_already_up() {
+    let (_dir, socket) = socket();
+    let _daemon = start_daemon(&socket).await;
+    // As a tray declares it: on a link in client mode, which the daemon
+    // relays to its other clients.
+    let serving = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
+        .await
+        .unwrap();
+    let _token = serving
+        .liveliness()
+        .declare_token(keys::tray_alive())
+        .await
+        .unwrap();
+    for _ in 0..20 {
+        let tray = ctrlassist::TrayClient::connect(&socket).await.unwrap();
+        let known = tray.is_presence_known();
+        assert!(!known || tray.is_available(), "known as absent");
+        tokio::time::timeout(CONVERGE, tray.presence_known())
+            .await
+            .expect("a running tray is found");
+        assert!(
+            tray.is_available(),
+            "known with the tray up means available"
+        );
+    }
+}
+
+/// A client over a session it was handed looks the daemon up at the
+/// socket it is told.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_over_its_callers_session_looks_up_where_told() {
+    let (_dir, socket) = socket();
+    let session =
+        zenoh::open(ctrlassist_protocol::bootstrap::client_config_resilient(&socket).unwrap())
+            .await
+            .unwrap();
+    let daemon = DaemonClient::with_session(session).await.unwrap();
+    assert!(!daemon.is_presence_known(), "nothing has been asked yet");
+    daemon.look_up(&socket);
+    tokio::time::timeout(CONVERGE, daemon.presence_known())
+        .await
+        .expect("the lookup answers for a daemon that isn't there");
+    assert!(!daemon.is_available());
 }

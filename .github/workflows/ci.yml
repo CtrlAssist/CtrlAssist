@@ -82,8 +82,9 @@ jobs:
           bundled=false; grep -qE "$flatpak" <<< "$files" && bundled=true
           printf 'flatpak=%s\n' "$bundled" >> "$GITHUB_OUTPUT"
 
-  # File checks, spelling and the workflow linters on every run, drafts
-  # and docs-only changes included.
+  # File checks, spelling, the workflow linters and the validation of the
+  # metainfo and the desktop entry on every run, drafts and docs-only
+  # changes included.
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -120,6 +121,16 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/bin" actionlint
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
+      # appstreamcli, for the metainfo hook, and desktop-file-validate,
+      # for the desktop-entry hook, from the runner's distribution: neither
+      # is in install-action's manifest or a crate. Their releases aren't
+      # pinned to the dev shell's, and an older one may check less.
+      - name: Validators
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            appstream desktop-file-utils
+
       - name: File checks
         uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
         env:
@@ -131,7 +142,7 @@ jobs:
             --all-files
             check-added-large-files check-merge-conflict check-toml
             check-yaml end-of-file-fixer trailing-whitespace typos
-            actionlint zizmor
+            actionlint zizmor metainfo desktop-entry
 
   ci:
     needs: changes
@@ -185,7 +196,9 @@ jobs:
           cache-on-failure: true
 
       # The hooks the Test step doesn't repeat: it builds, lints and tests
-      # under coverage itself. The workflow linters ran in the checks job.
+      # under coverage itself. The workflow linters and the validation of
+      # the metainfo and the desktop entry ran in the checks job, and this
+      # one doesn't install their tools.
       # The translation template isn't checked here: the runner's gettext
       # is from before xgettext could read Rust, so the hook runs only
       # where the dev shell's is, at a commit.
@@ -200,6 +213,8 @@ jobs:
             --skip i18n-check
             --skip actionlint
             --skip zizmor
+            --skip metainfo
+            --skip desktop-entry
 
       # A runner is nobody's seat, so nothing gives its user uinput, uhid,
       # the event nodes or a pad's raw node. Open them on this throwaway

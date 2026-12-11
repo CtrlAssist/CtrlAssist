@@ -6,7 +6,6 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 ## Clients
 
 - [`gui.md`](gui.md) — a settings window.
-- [`tui.md`](tui.md) — a terminal interface.
 - [`cli-watch.md`](cli-watch.md) — a verb that stays running and prints each change.
 - [`graph-editor.md`](graph-editor.md) — editing a graph visually.
 - [`switch-chords.md`](switch-chords.md) — a button chord as the switch.

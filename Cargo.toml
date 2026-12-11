@@ -39,6 +39,7 @@ ctrlassist-hider = { path = "crates/ctrlassist-hider" }
 ctrlassist-protocol = { path = "crates/ctrlassist-protocol" }
 ctrlassist-test = { path = "crates/ctrlassist-test" }
 ctrlassist-tray = { path = "crates/ctrlassist-tray" }
+ctrlassist-tui = { path = "crates/ctrlassist-tui" }
 
 # Profiles on disk and payloads on the wire
 serde = { version = "1", features = ["derive"] }
@@ -131,6 +132,12 @@ clap-markdown = "0.1"
 # unstable-dynamic: completions that ask the running program, so a pad's
 # id or a profile's name completes from the daemon. As in TisVlay.
 clap_complete = { version = "4.6", features = ["unstable-dynamic"] }
+
+# The terminal interface: drawing, and the terminal's keys as a stream
+# beside the client's events. ratatui's own default features, less the
+# calendar widget and its macros, which nothing here uses.
+crossterm = { version = "0.29", features = ["event-stream"] }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache", "underline-color"] }
 
 # Raw FFI types, where a C library is called directly
 libc = { version = "0.2", default-features = false }

@@ -4,6 +4,6 @@ A test was refused a virtual pad's node it had just made once in about 735 repea
 
 **Risk.** Low. The change waits for the one signal udev sends after everything a node needs, and what was read says the refusal can't come after it. If that reading is wrong somewhere, a test fails now and then as before, and `identify` on a setup just started can be refused a node.
 
-**Mitigation.** Tests that make pads and open their nodes at once, a virtual pad's and a virtual DualSense's raw node among them, run in every pull request, so each run adds to the count.
+**Mitigation.** Tests that make pads and open their nodes at once, a virtual pad's, a virtual DualSense's raw node and a virtual Steam Controller's among them, run in every pull request, so each run adds to the count.
 
 **Closes when.** No such refusal has been seen in CI for long enough to be sure, some months of pull requests, or one is seen and explained.

@@ -6,6 +6,7 @@ mod handshake;
 pub mod lanes;
 mod lifetime;
 mod mirror;
+pub mod picks;
 
 use std::collections::VecDeque;
 use std::path::Path;

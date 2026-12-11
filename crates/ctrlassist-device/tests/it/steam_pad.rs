@@ -15,16 +15,16 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use ctrlassist_core::{
-    Graph, GraphSpec, Input, Layout, Level, Mode, MuxConfig, NodeId, NodeSpec, PadState, SourceId,
-    SourceSpec, Switch, gamepad,
+    Graph, GraphSpec, Input, Layout, Level, Mode, MuxConfig, NodeId, NodeSpec, PadState, SinkId,
+    SourceId, SourceSpec, Switch, gamepad,
 };
-use ctrlassist_device::{Command, Identity, InputThread, Pad, Report, Setup, VirtualPad};
+use ctrlassist_device::{Command, Identity, InputThread, Pad, Report, Seen, Setup, VirtualPad};
 use ctrlassist_test::{
     FakeSteamController, Received, StateReport, SteamButton, SteamState, SteamTransport, Trackpad,
     can_make_steam_pads, may_open_once_udev_is_done,
 };
 
-use crate::thread::{ID, PRIMARY, input_thread_switches, last, mux, sink};
+use crate::thread::{ID, PRIMARY, input_thread_switches, last, mux, seen_until, sink};
 use crate::{can_make_pads, read_until};
 
 const ASSIST: SourceId = SourceId(1);
@@ -274,6 +274,64 @@ fn a_steam_controller_s_controls_reach_the_game_through_a_setup() {
         frames.last() == Some(&PadState::NEUTRAL)
     });
     assert_eq!(last(&frames), PadState::NEUTRAL);
+}
+
+/// Watched, a Steam Controller in a setup is seen with its motion and
+/// both trackpads read, and a virtual Steam Controller behind it with
+/// what it carries to a game, which is all of that too.
+#[test]
+fn a_watched_steam_controller_and_virtual_steam_controller_are_seen_with_motion_and_trackpads() {
+    const TEST: &str = "a_watched_steam_controller_and_virtual_steam_controller_are_seen_with_motion_and_trackpads";
+    if !can_make(TEST) {
+        return;
+    }
+    let fake = FakeSteamController::new().unwrap();
+    let Some(pad) = steam_pad(TEST, &fake) else {
+        return;
+    };
+    let sink = VirtualPad::steam_controller(
+        "FAVIEWTEST001",
+        ctrlassist_device::STEAM_CONTROLLER_FIRMWARE,
+    )
+    .unwrap();
+    let setup = Setup::new(straight(1), vec![Some(pad)], vec![sink]);
+    let views = setup.views();
+    let (of_pad, of_sink) = (
+        views.source(PRIMARY).unwrap(),
+        views.sink(SinkId(0)).unwrap(),
+    );
+    let (thread, _reports) = InputThread::spawn().unwrap();
+    thread.send(Command::Start(ID, Box::new(setup))).unwrap();
+    of_pad.watch(true);
+    of_sink.watch(true);
+    thread.send(Command::Look(ID)).unwrap();
+
+    // The left trackpad, the second touchpad, which a DualSense has no
+    // place for.
+    let touched = SteamState {
+        left_pad: Trackpad {
+            touched: true,
+            x: -16384,
+            y: 16384,
+            pressure: 0,
+        },
+        ..SteamState::default()
+    };
+    let left_down = |seen: &Seen| seen.state.second_touchpad().contacts()[0].down();
+    assert!(send_until(&fake, &touched, || {
+        of_pad.seen().is_some_and(|(_, seen)| left_down(&seen))
+    }));
+    let (_, pad_seen) = of_pad.seen().unwrap();
+    assert!(
+        pad_seen.motion && pad_seen.touchpad && pad_seen.second_touchpad,
+        "{pad_seen:?}"
+    );
+    let sink_seen = seen_until(of_sink, left_down).unwrap();
+    assert!(left_down(&sink_seen), "{sink_seen:?}");
+    assert!(
+        sink_seen.motion && sink_seen.touchpad && sink_seen.second_touchpad,
+        "{sink_seen:?}"
+    );
 }
 
 /// Two Steam Controllers merged in priority: the assist's stick outranks

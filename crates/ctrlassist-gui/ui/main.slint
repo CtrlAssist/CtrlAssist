@@ -26,6 +26,7 @@ import { Select, SelectOverlay } from "globals/select.slint";
 import { AboutPane, AboutComponentRow } from "components/about_pane.slint";
 import { PadsPane } from "components/pads_pane.slint";
 import { Pads, PadRow, PadProfileRow } from "globals/pads.slint";
+import { Live, LiveState } from "globals/live.slint";
 
 import { ProfilesPane } from "components/profiles_pane.slint";
 import { SettingsPane } from "components/settings_pane.slint";
@@ -33,7 +34,7 @@ import { Tray, TrayNotificationSettings } from "globals/tray.slint";
 import { Profiles, ProfileRow, ProfileFieldRow, ProfileUseRow, ProfileOutputRow } from "globals/profiles.slint";
 import { Setups, SetupRow, SetupNodeRow } from "globals/setups.slint";
 
-export { Select, AboutComponentRow, Profiles, ProfileRow, ProfileFieldRow, ProfileUseRow, ProfileOutputRow, Pads, PadRow, PadProfileRow, Setups, SetupRow, SetupNodeRow, Theme, Daemon, Clipboard, Errors, Icons, Toast, Help, ServiceHealth, Nav, Couch, Tray, TrayNotificationSettings }
+export { Live, LiveState, Select, AboutComponentRow, Profiles, ProfileRow, ProfileFieldRow, ProfileUseRow, ProfileOutputRow, Pads, PadRow, PadProfileRow, Setups, SetupRow, SetupNodeRow, Theme, Daemon, Clipboard, Errors, Icons, Toast, Help, ServiceHealth, Nav, Couch, Tray, TrayNotificationSettings }
 
 export enum Pane {
     pads,
@@ -518,6 +519,14 @@ export component AppWindow inherits Window {
     // Reveal a part's files in the file manager.
     callback open-config-folder(string);
     in-out property <Pane> active-pane: Pane.pads;
+    // The pad whose state is drawn: the one whose detail is open on the
+    // Pads page, while a running profile has it. Followed only for as
+    // long as that holds, so nothing is asked of the daemon for a
+    // detail nobody is looking at.
+    property <string> live-pad: root.active-pane == Pane.pads && Pads.selected-index >= 0 && Pads.selected-index < Pads.rows.length && Pads.rows[Pads.selected-index].connected && Pads.rows[Pads.selected-index].setup != "" ? Pads.rows[Pads.selected-index].id : "";
+    changed live-pad => {
+        Live.watch(root.live-pad);
+    }
     // Navigating panes retires any open help bubble: the owning info
     // button is gone (or no longer hovered/focused), so its own
     // hover-leave / focus-out dismiss can't fire — without this the

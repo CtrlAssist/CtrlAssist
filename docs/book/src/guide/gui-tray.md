@@ -18,10 +18,13 @@ Every controller CtrlAssist knows is listed, the connected ones and those it rem
 
 - The chips at the top say how it is: **Connected** or **Disconnected**; **In couch**, with the name of the running profile that is using it; **Free**; **Remembered**; or **Virtual**.
 - **Identify** buzzes the controller for a moment, so you can tell two apart. On a virtual controller it rumbles it as a game would, so the controllers behind it buzz the way its profile passes rumble on.
+- **LIVE** draws the controller as it is held, while a running profile is using it: its sticks, triggers and buttons, and its touchpad and motion sensors if it has them and CtrlAssist reads them. A [Steam Controller](./steam-controller.md) is drawn as one, with both its trackpads and its four back buttons; a stick or grip a hand rests on without pressing is shaded, where a press is lit. Its quick access button and its triggers' clicks aren't drawn. On a virtual controller it shows what games are given, which is how to see what a profile makes of two controllers at once. A controller that no running profile is using isn't read, so the group says to start a profile with it. It is only to look at.
 - **Visibility** says whether games can see this controller beside a virtual one: **Hidden**, **Grabbed** or **Visible**. The profile that is running with it decides, but for a [Steam Controller](./steam-controller.md#visibility), which is never **Visible** while a profile uses it; see [Profiles](./profiles.md#visibility).
 - **PROFILES** lists every profile that names this controller, the part it plays there, and whether that profile is running. The pencil opens the profile.
 - **INFO** has what tells this controller from others, with a button to copy each. A profile names a controller by its **Pad ID**, for this one and no other, or by its **Model**, for any of that kind.
 - The trash can in the page's header, **Forget pad**, drops a controller that isn't connected from the list, after asking. It is known again the next time it connects.
+
+![The page with room for a controller's whole detail, the controller drawn as it is held: a stick pushed, a trigger pulled, a finger on the touchpad](../docs/screenshots/pads_pane_live.png)
 
 ![The same page on a virtual controller](../docs/screenshots/pads_pane_virtual.png)
 

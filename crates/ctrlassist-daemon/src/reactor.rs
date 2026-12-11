@@ -35,6 +35,7 @@ use crate::copied::Copied;
 use crate::device_identity;
 use crate::hiding::Hiding;
 use crate::hotplug::{Holds, Seen};
+use crate::mirror::Mirrors;
 use crate::profiles::Profiles;
 use crate::setups::{Done, Owed, Owing, Setups, caught};
 use crate::store::Store;
@@ -90,6 +91,8 @@ pub(crate) struct Reactor {
     pub(crate) work: JoinSet<Done>,
     /// One cached publisher per key published now.
     publishers: BTreeMap<String, AdvancedPublisher<'static>>,
+    /// The running setups' pads and virtual pads, for a client to draw.
+    pub(crate) mirrors: Mirrors,
     /// The buzzes under way; each ends itself.
     buzzes: JoinSet<()>,
     /// What has been copied from a connected pad for a virtual pad to
@@ -186,12 +189,14 @@ impl Reactor {
         copied: Copied,
         holds: Holds,
     ) -> Self {
+        let mirrors = Mirrors::new(session.clone(), &input);
         Self {
             session,
             book,
             store,
             profiles,
             setups: Setups::default(),
+            mirrors,
             input,
             database: Arc::new(database),
             hiding: Arc::new(hiding),
@@ -841,6 +846,10 @@ impl Reactor {
             setup,
         } = &rpcs;
         self.wind_down(&[daemon, pad, profile, setup]).await;
+        // Before the reactor is done, so that nothing of the mirrors
+        // outlives it: whoever stops the daemon closes the session and
+        // stops the input thread next.
+        self.mirrors.end().await;
     }
 
     /// Ends the reactor's work, waiting on nothing: every rpc it holds,

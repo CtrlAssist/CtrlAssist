@@ -1,0 +1,79 @@
+// What the pad whose detail is open holds now, for the Pads pane to
+// draw. The window asks for it with `watch` as that detail opens and
+// with an empty id as it closes; Rust then follows the pad and sets
+// `state` to the newest it has, a display's frame at a time.
+
+// A pad's state, flat, so each drawn part binds to one value.
+export struct LiveState {
+    // The sticks, -1 to 1: across from the left, along from the far
+    // side.
+    left-x: float,
+    left-y: float,
+    right-x: float,
+    right-y: float,
+    // The triggers, 0 to 1.
+    left-trigger: float,
+    right-trigger: float,
+    south: bool,
+    east: bool,
+    north: bool,
+    west: bool,
+    left-bumper: bool,
+    right-bumper: bool,
+    select: bool,
+    start: bool,
+    mode: bool,
+    left-thumb: bool,
+    right-thumb: bool,
+    dpad-up: bool,
+    dpad-down: bool,
+    dpad-left: bool,
+    dpad-right: bool,
+    touchpad-click: bool,
+    // Whether the pad's motion sensors are read, and what they read:
+    // degrees a second, and g.
+    has-motion: bool,
+    gyro-x: float,
+    gyro-y: float,
+    gyro-z: float,
+    accel-x: float,
+    accel-y: float,
+    accel-z: float,
+    // Whether the pad's touchpad is read, and its two contacts, each
+    // placed from 0 to 1 across and down.
+    has-touchpad: bool,
+    touch-1: bool,
+    touch-1-x: float,
+    touch-1-y: float,
+    touch-2: bool,
+    touch-2-x: float,
+    touch-2-y: float,
+    // A Steam Controller's, which is drawn as one where its second
+    // touchpad is read: the left trackpad's contact and click (the
+    // right is the touchpad above), the four back buttons, and where a
+    // hand rests without pressing.
+    steam: bool,
+    second-touch: bool,
+    second-touch-x: float,
+    second-touch-y: float,
+    second-touchpad-click: bool,
+    upper-left-back: bool,
+    upper-right-back: bool,
+    lower-left-back: bool,
+    lower-right-back: bool,
+    left-stick-touch: bool,
+    right-stick-touch: bool,
+    left-grip-touch: bool,
+    right-grip-touch: bool,
+}
+
+export global Live {
+    // The pad being followed, by its id; empty for none.
+    in property <string> pad;
+    // Whether a state of that pad has come yet.
+    in property <bool> has-state;
+    in property <LiveState> state;
+    // Follow the pad of this id, in place of any other; none for an
+    // empty id.
+    callback watch(string);
+}

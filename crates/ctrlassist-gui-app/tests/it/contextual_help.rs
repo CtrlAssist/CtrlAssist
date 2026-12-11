@@ -73,6 +73,7 @@ fn a_pad_s_groups_and_its_visibility_each_have_an_i() {
         &[
             "pads-help-status",
             "pads-help-visibility",
+            "pads-help-live",
             "pads-help-profiles",
             "pads-help-info",
         ],

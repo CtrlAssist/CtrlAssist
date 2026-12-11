@@ -386,6 +386,13 @@ impl Pad {
         matches!(self.raw, Some(Raw::Whole(_))) || matches!(self.unread, Some(Raw::Whole(_)))
     }
 
+    /// Whether the pad is read from its raw node and nothing else now:
+    /// a Steam Controller whose raw node is read, and so both its
+    /// trackpads.
+    pub(crate) fn is_read_wholly_raw(&self) -> bool {
+        matches!(self.raw, Some(Raw::Whole(_)))
+    }
+
     /// What tells this pad from others.
     #[must_use]
     pub fn identifiers(&self) -> &Identifiers {

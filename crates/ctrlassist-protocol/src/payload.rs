@@ -1,5 +1,6 @@
 //! What the daemon publishes as state.
 
+use ctrlassist_core::{Control, PadState, gamepad};
 use serde::{Deserialize, Serialize};
 
 /// The daemon's own state, published on [`keys::daemon`](crate::keys::daemon).
@@ -279,6 +280,223 @@ pub struct Identity {
     pub available: bool,
 }
 
+/// What a pad holds at one moment, for a client to draw: the mirror of a
+/// pad a running setup has, or of one of a setup's virtual pads, which
+/// is what a game is given. Its key is
+/// [`keys::mirror`](crate::keys::mirror) of
+/// [`keys::pad_id`](crate::keys::pad_id) of the pad's id, a virtual
+/// pad's being `virtual:<setup>/<name>`.
+///
+/// It is a stream and not state: published while something subscribes
+/// its key and not otherwise, at the rate a display draws, from no
+/// cache. Each sample is the whole of what the pad holds, so a client
+/// draws the newest it has and may drop the rest.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Mirror {
+    /// The left stick: across, from -1 at the left to 1 at the right,
+    /// then along, from -1 pushed away to 1 pulled back.
+    pub left: [f32; 2],
+    /// The right stick, as the left.
+    pub right: [f32; 2],
+    /// The left and the right trigger, from 0 at rest to 1 pulled.
+    pub triggers: [f32; 2],
+    /// The buttons held down, in the order of [`MirrorButton`].
+    pub buttons: Vec<MirrorButton>,
+    /// Where a hand rests without pressing, in the order of
+    /// [`MirrorTouch`]: only a pad that senses touch, as a Steam
+    /// Controller does, has any.
+    pub touched: Vec<MirrorTouch>,
+    /// What the motion sensors read. Absent for a pad whose sensors
+    /// aren't read, or that has none, and for a virtual pad that carries
+    /// none to a game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<MirrorMotion>,
+    /// The touchpad's two contacts: a Steam Controller's right trackpad.
+    /// Absent as `motion` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub touchpad: Option<[MirrorContact; 2]>,
+    /// The second touchpad's two contacts: a Steam Controller's left
+    /// trackpad. Absent for a pad with one touchpad or none, and as
+    /// `motion` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_touchpad: Option<[MirrorContact; 2]>,
+}
+
+/// A button of a [`Mirror`], named by where it sits.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum MirrorButton {
+    /// The lower face button.
+    South,
+    /// The right face button.
+    East,
+    /// The upper face button.
+    North,
+    /// The left face button.
+    West,
+    /// The left shoulder button.
+    LeftBumper,
+    /// The right shoulder button.
+    RightBumper,
+    /// The left of the two middle buttons.
+    Select,
+    /// The right of the two middle buttons.
+    Start,
+    /// The maker's button.
+    Mode,
+    /// The left stick, pressed.
+    LeftThumb,
+    /// The right stick, pressed.
+    RightThumb,
+    /// The directional pad, up.
+    DpadUp,
+    /// The directional pad, down.
+    DpadDown,
+    /// The directional pad, left.
+    DpadLeft,
+    /// The directional pad, right.
+    DpadRight,
+    /// The touchpad, pressed: a Steam Controller's right trackpad.
+    Touchpad,
+    /// The upper right back button: a Steam Controller's R4.
+    UpperRightBack,
+    /// The upper left back button: a Steam Controller's L4.
+    UpperLeftBack,
+    /// The lower right back button: a Steam Controller's R5.
+    LowerRightBack,
+    /// The lower left back button: a Steam Controller's L5.
+    LowerLeftBack,
+    /// The second touchpad, pressed: a Steam Controller's left trackpad.
+    SecondTouchpad,
+}
+
+/// Where a [`Mirror`]'s pad senses a hand resting on it, without moving
+/// or pressing anything.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum MirrorTouch {
+    /// A thumb on the left stick.
+    LeftStick,
+    /// A thumb on the right stick.
+    RightStick,
+    /// A hand on the left grip.
+    LeftGrip,
+    /// A hand on the right grip.
+    RightGrip,
+}
+
+impl MirrorTouch {
+    /// Every touch, in order, with the control it is in a pad state.
+    pub const ALL: [(Self, Control); 4] = [
+        (Self::LeftStick, gamepad::LEFT_STICK_TOUCH),
+        (Self::RightStick, gamepad::RIGHT_STICK_TOUCH),
+        (Self::LeftGrip, gamepad::LEFT_GRIP_TOUCH),
+        (Self::RightGrip, gamepad::RIGHT_GRIP_TOUCH),
+    ];
+}
+
+impl MirrorButton {
+    /// Every button, in order, with the control it is in a pad state.
+    pub const ALL: [(Self, Control); 21] = [
+        (Self::South, gamepad::SOUTH),
+        (Self::East, gamepad::EAST),
+        (Self::North, gamepad::NORTH),
+        (Self::West, gamepad::WEST),
+        (Self::LeftBumper, gamepad::LEFT_BUMPER),
+        (Self::RightBumper, gamepad::RIGHT_BUMPER),
+        (Self::Select, gamepad::SELECT),
+        (Self::Start, gamepad::START),
+        (Self::Mode, gamepad::MODE),
+        (Self::LeftThumb, gamepad::LEFT_THUMB),
+        (Self::RightThumb, gamepad::RIGHT_THUMB),
+        (Self::DpadUp, gamepad::DPAD_UP),
+        (Self::DpadDown, gamepad::DPAD_DOWN),
+        (Self::DpadLeft, gamepad::DPAD_LEFT),
+        (Self::DpadRight, gamepad::DPAD_RIGHT),
+        (Self::Touchpad, gamepad::TOUCHPAD),
+        (Self::UpperRightBack, gamepad::PADDLE_1),
+        (Self::UpperLeftBack, gamepad::PADDLE_2),
+        (Self::LowerRightBack, gamepad::PADDLE_3),
+        (Self::LowerLeftBack, gamepad::PADDLE_4),
+        (Self::SecondTouchpad, gamepad::SECOND_TOUCHPAD),
+    ];
+}
+
+/// What a pad's motion sensors read, in the pad's own axes: held in
+/// front of the player, x to their right, y up and z toward them.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct MirrorMotion {
+    /// How fast the pad turns about x, y and z, in degrees a second.
+    pub gyro: [f32; 3],
+    /// The acceleration along x, y and z, in g, gravity included: a pad
+    /// lying flat and still reads 1 on y.
+    pub accel: [f32; 3],
+}
+
+/// One finger's place on a touchpad.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct MirrorContact {
+    /// Whether the finger is down.
+    pub down: bool,
+    /// How far across, from 0 at the left to 1 at the right: where the
+    /// finger is, or where it left.
+    pub x: f32,
+    /// How far down, from 0 at the top to 1 at the bottom.
+    pub y: f32,
+}
+
+impl Mirror {
+    /// What `state` holds, with its motion if `motion` says the state's
+    /// is a reading of sensors, its touchpad likewise, and its second
+    /// touchpad if `second_touchpad` says the pad has one that is read.
+    #[must_use]
+    pub fn of(state: &PadState, motion: bool, touchpad: bool, second_touchpad: bool) -> Self {
+        let pair = |x, y| [state.get(x), state.get(y)];
+        let contacts = |touchpad: ctrlassist_core::Touchpad| {
+            touchpad.contacts().map(|contact| MirrorContact {
+                down: contact.down(),
+                x: contact.x(),
+                y: contact.y(),
+            })
+        };
+        Self {
+            left: pair(gamepad::LEFT_X, gamepad::LEFT_Y),
+            right: pair(gamepad::RIGHT_X, gamepad::RIGHT_Y),
+            triggers: pair(gamepad::LEFT_TRIGGER, gamepad::RIGHT_TRIGGER),
+            buttons: MirrorButton::ALL
+                .iter()
+                .filter(|(_, control)| state.get(*control) > 0.0)
+                .map(|(button, _)| *button)
+                .collect(),
+            touched: MirrorTouch::ALL
+                .iter()
+                .filter(|(_, control)| state.get(*control) > 0.0)
+                .map(|(touch, _)| *touch)
+                .collect(),
+            motion: motion.then(|| MirrorMotion {
+                gyro: state.motion().gyro(),
+                accel: state.motion().accel(),
+            }),
+            touchpad: touchpad.then(|| contacts(state.touchpad())),
+            second_touchpad: second_touchpad.then(|| contacts(state.second_touchpad())),
+        }
+    }
+
+    /// Whether `button` is held.
+    #[must_use]
+    pub fn holds(&self, button: MirrorButton) -> bool {
+        self.buttons.contains(&button)
+    }
+
+    /// Whether a hand rests on `touch`.
+    #[must_use]
+    pub fn touches(&self, touch: MirrorTouch) -> bool {
+        self.touched.contains(&touch)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,5 +537,136 @@ mod tests {
         let located: Problem = Schema::check("preset = 1").unwrap_err().into();
         assert_eq!(located.at, "line 1");
         assert!(located.to_string().starts_with("line 1: "), "{located}");
+    }
+}
+
+#[cfg(test)]
+mod mirror_tests {
+    use ctrlassist_core::{Contact, Motion, Touchpad};
+
+    use super::*;
+
+    fn busy() -> PadState {
+        PadState::NEUTRAL
+            .with(gamepad::LEFT_X, -0.5)
+            .with(gamepad::LEFT_Y, 0.25)
+            .with(gamepad::RIGHT_Y, 1.0)
+            .with(gamepad::RIGHT_TRIGGER, 0.75)
+            .with(gamepad::SOUTH, 1.0)
+            .with(gamepad::DPAD_LEFT, 1.0)
+            .with(gamepad::TOUCHPAD, 1.0)
+            .with_motion(Motion::new([1.5, -2.0, 0.25], [0.0, 1.0, 0.5], 7, 4000))
+            .with_touchpad(Touchpad::new([Contact::new(true, 0.25, 0.75), Contact::UP]))
+    }
+
+    /// A Steam Controller in someone's hands: a thumb on the left
+    /// trackpad, pressing it, an upper back button held, and a hand on
+    /// the right grip.
+    fn steam() -> PadState {
+        busy()
+            .with(gamepad::SECOND_TOUCHPAD, 1.0)
+            .with(gamepad::PADDLE_2, 1.0)
+            .with(gamepad::RIGHT_GRIP_TOUCH, 1.0)
+            .with_second_touchpad(Touchpad::new([Contact::new(true, 0.5, 0.125), Contact::UP]))
+    }
+
+    #[test]
+    fn a_mirror_comes_back_off_the_wire_as_it_went() {
+        for (motion, touchpad, second) in [
+            (true, true, true),
+            (true, true, false),
+            (false, false, false),
+            (true, false, false),
+        ] {
+            let mirror = Mirror::of(&steam(), motion, touchpad, second);
+            let text = serde_json::to_string(&mirror).unwrap();
+            assert_eq!(serde_json::from_str::<Mirror>(&text).unwrap(), mirror);
+        }
+    }
+
+    #[test]
+    fn a_mirror_is_what_the_pad_holds_by_name() {
+        let mirror = Mirror::of(&busy(), true, true, false);
+        assert_eq!(
+            serde_json::to_value(&mirror).unwrap(),
+            serde_json::json!({
+                "left": [-0.5, 0.25],
+                "right": [0.0, 1.0],
+                "triggers": [0.0, 0.75],
+                "buttons": ["south", "dpad-left", "touchpad"],
+                "touched": [],
+                "motion": {"gyro": [1.5, -2.0, 0.25], "accel": [0.0, 1.0, 0.5]},
+                "touchpad": [
+                    {"down": true, "x": 0.25, "y": 0.75},
+                    {"down": false, "x": 0.0, "y": 0.0},
+                ],
+            })
+        );
+        assert!(mirror.holds(MirrorButton::South) && !mirror.holds(MirrorButton::East));
+    }
+
+    #[test]
+    fn a_steam_controller_s_mirror_has_its_left_trackpad_back_buttons_and_touch() {
+        let mirror = Mirror::of(&steam(), true, true, true);
+        let value = serde_json::to_value(&mirror).unwrap();
+        assert_eq!(
+            value["buttons"],
+            serde_json::json!([
+                "south",
+                "dpad-left",
+                "touchpad",
+                "upper-left-back",
+                "second-touchpad"
+            ])
+        );
+        assert_eq!(value["touched"], serde_json::json!(["right-grip"]));
+        assert_eq!(
+            value["second_touchpad"],
+            serde_json::json!([
+                {"down": true, "x": 0.5, "y": 0.125},
+                {"down": false, "x": 0.0, "y": 0.0},
+            ])
+        );
+        assert!(
+            mirror.holds(MirrorButton::UpperLeftBack) && !mirror.holds(MirrorButton::LowerLeftBack)
+        );
+        assert!(mirror.touches(MirrorTouch::RightGrip) && !mirror.touches(MirrorTouch::LeftStick));
+    }
+
+    #[test]
+    fn a_pad_without_sensors_or_a_touchpad_says_nothing_of_them() {
+        let mirror = Mirror::of(&steam(), false, false, false);
+        let value = serde_json::to_value(&mirror).unwrap();
+        for absent in ["motion", "touchpad", "second_touchpad"] {
+            assert!(value.get(absent).is_none(), "{absent}: {value}");
+        }
+        assert_eq!(
+            (mirror.motion, mirror.touchpad, mirror.second_touchpad),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn a_mirror_without_its_touches_is_refused() {
+        let mut value = serde_json::to_value(Mirror::of(&busy(), false, false, false)).unwrap();
+        value.as_object_mut().unwrap().remove("touched");
+        assert!(serde_json::from_value::<Mirror>(value).is_err());
+    }
+
+    #[test]
+    fn every_button_and_touch_is_listed_once_in_its_order() {
+        let mut all = PadState::NEUTRAL;
+        let buttons = MirrorButton::ALL.map(|(_, control)| control);
+        let touches = MirrorTouch::ALL.map(|(_, control)| control);
+        for control in buttons.into_iter().chain(touches) {
+            all.set(control, 1.0);
+        }
+        let mirror = Mirror::of(&all, false, false, false);
+        assert_eq!(mirror.buttons.len(), MirrorButton::ALL.len());
+        assert!(mirror.buttons.is_sorted());
+        assert!(mirror.buttons.windows(2).all(|pair| pair[0] != pair[1]));
+        assert_eq!(mirror.touched.len(), MirrorTouch::ALL.len());
+        assert!(mirror.touched.is_sorted());
+        assert!(mirror.touched.windows(2).all(|pair| pair[0] != pair[1]));
     }
 }

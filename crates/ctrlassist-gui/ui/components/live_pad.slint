@@ -1,0 +1,369 @@
+// A pad drawn as it is held now: sticks, triggers and buttons, and its
+// touchpad and motion sensors where it has them; a Steam Controller as
+// one, with its two trackpads, its back buttons and where a hand rests.
+// Only to look at: it takes no pointer, no key and no focus.
+
+import { Theme } from "../theme.slint";
+import { Design } from "../design.slint";
+import { LiveState } from "../globals/live.slint";
+
+// A button: lit while held.
+component Lamp inherits Rectangle {
+    in property <bool> held;
+    background: root.held ? Theme.accent : Theme.chip;
+    border-width: Design.border-thin;
+    border-color: root.held ? Theme.accent : Theme.border-strong;
+}
+
+// A stick: a ring, and a dot where the stick is; the ring lit while the
+// stick is pressed, and shaded while a thumb rests on it, for a pad that
+// senses that.
+component Stick inherits Rectangle {
+    in property <float> across;
+    in property <float> along;
+    in property <bool> pressed;
+    in property <bool> touched;
+    // One of the drawing's units, which a narrow card makes less than a
+    // pixel.
+    in property <length> u: 1px;
+    width: 44 * root.u;
+    height: 44 * root.u;
+    border-radius: self.width / 2;
+    background: root.touched ? Theme.accent-soft : Theme.chip;
+    border-width: root.pressed ? 2px : Design.border-thin;
+    border-color: root.pressed ? Theme.accent : Theme.border-strong;
+    Rectangle {
+        width: 12 * root.u;
+        height: 12 * root.u;
+        border-radius: self.width / 2;
+        x: (parent.width - self.width) / 2 + clamp(root.across, -1, 1) * 15 * root.u;
+        y: (parent.height - self.height) / 2 + clamp(root.along, -1, 1) * 15 * root.u;
+        background: root.across != 0 || root.along != 0 ? Theme.accent : Theme.text-dim;
+    }
+}
+
+// A trigger: a bar that fills as it is pulled.
+component Trigger inherits Rectangle {
+    in property <float> pulled;
+    // Whether it fills from its right end, as the right trigger does.
+    in property <bool> from-right;
+    in property <length> u: 1px;
+    width: 72 * root.u;
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.border;
+    Rectangle {
+        width: clamp(root.pulled, 0, 1) * parent.width;
+        x: root.from-right ? parent.width - self.width : 0;
+        height: parent.height;
+        border-radius: 3px;
+        background: Theme.accent;
+    }
+}
+
+// One sensor axis: its letter, and a bar that grows from its middle
+// toward the side the reading is on.
+component AxisBar inherits HorizontalLayout {
+    in property <string> axis;
+    in property <string> bar-id;
+    horizontal-stretch: 1;
+    // The reading, as a part of the range drawn: -1 to 1.
+    in property <float> reading;
+    property <float> part: clamp(root.reading, -1, 1);
+    spacing: Design.gap-form;
+    Text {
+        text: root.axis;
+        color: Theme.text-dim;
+        font-size: Design.font-mini;
+        vertical-alignment: center;
+    }
+    // The bar takes its share of what room the row has, down to a
+    // stub in a card too narrow for more.
+    Rectangle {
+        horizontal-stretch: 1;
+        min-width: 8px;
+        preferred-width: 56px;
+        accessible-role: AccessibleRole.image;
+        accessible-label: root.axis;
+        accessible-id: root.bar-id;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.border;
+                Rectangle {
+                    width: abs(root.part) * parent.width / 2;
+                    x: root.part < 0 ? parent.width / 2 - self.width : parent.width / 2;
+                    height: parent.height;
+                    background: Theme.accent;
+                }
+                Rectangle {
+                    x: parent.width / 2;
+                    width: 1px;
+                    height: parent.height;
+                    background: Theme.text-dim;
+                }
+            }
+        }
+    }
+}
+
+component SensorRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <float> x-reading;
+    in property <float> y-reading;
+    in property <float> z-reading;
+    in property <string> id-prefix;
+    spacing: Design.gap-meta;
+    // As wide as the longer of the two labels where there is room, so
+    // the bars of the two rows stand under each other, and cut short
+    // where there isn't: the row never asks for more than its card has.
+    Text {
+        horizontal-stretch: 0;
+        min-width: 0px;
+        preferred-width: 96px;
+        max-width: 96px;
+        text: root.label;
+        color: Theme.text-dim;
+        font-size: Design.font-helper;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    AxisBar { axis: "X"; reading: root.x-reading; bar-id: root.id-prefix + "-x"; }
+    AxisBar { axis: "Y"; reading: root.y-reading; bar-id: root.id-prefix + "-y"; }
+    AxisBar { axis: "Z"; reading: root.z-reading; bar-id: root.id-prefix + "-z"; }
+}
+
+// A trackpad or a touchpad: a rounded square, its border lit while it
+// is clicked, and a dot for each finger on it.
+component Pad inherits Rectangle {
+    in property <length> u: 1px;
+    in property <bool> click;
+    in property <bool> touch-1;
+    in property <float> touch-1-x;
+    in property <float> touch-1-y;
+    in property <bool> touch-2;
+    in property <float> touch-2-x;
+    in property <float> touch-2-y;
+    border-radius: Design.radius-card;
+    background: Theme.chip;
+    border-width: root.click ? 2px : Design.border-thin;
+    border-color: root.click ? Theme.accent : Theme.border-strong;
+    accessible-role: AccessibleRole.image;
+    if root.touch-1: Rectangle {
+        width: 8 * root.u;
+        height: 8 * root.u;
+        border-radius: 4 * root.u;
+        x: 4 * root.u + clamp(root.touch-1-x, 0, 1) * (parent.width - 16 * root.u);
+        y: 4 * root.u + clamp(root.touch-1-y, 0, 1) * (parent.height - 16 * root.u);
+        background: Theme.accent;
+    }
+    if root.touch-2: Rectangle {
+        width: 8 * root.u;
+        height: 8 * root.u;
+        border-radius: 4 * root.u;
+        x: 4 * root.u + clamp(root.touch-2-x, 0, 1) * (parent.width - 16 * root.u);
+        y: 4 * root.u + clamp(root.touch-2-y, 0, 1) * (parent.height - 16 * root.u);
+        background: Theme.accent;
+    }
+}
+
+// One of a pad's buttons that a reader names, as the back buttons:
+// lit while held.
+component NamedLamp inherits Lamp {
+    in property <string> label;
+    in property <string> lamp-id;
+    accessible-role: AccessibleRole.image;
+    accessible-label: root.label;
+    accessible-id: root.lamp-id;
+}
+
+// A grip: shaded while a hand rests on it. It has nothing to press.
+component Grip inherits Rectangle {
+    in property <bool> touched;
+    in property <string> label;
+    in property <string> grip-id;
+    background: root.touched ? Theme.accent-soft : Theme.chip;
+    border-width: Design.border-thin;
+    border-color: Theme.border-strong;
+    accessible-role: AccessibleRole.image;
+    accessible-label: root.label;
+    accessible-id: root.grip-id;
+}
+
+// Every pad but a Steam Controller, drawn alike: 296 units by 128.
+component GamepadDrawing inherits Rectangle {
+    in property <LiveState> state;
+    in property <string> id-prefix;
+    in property <length> u: 1px;
+    width: 296 * root.u;
+    height: 128 * root.u;
+    accessible-role: AccessibleRole.image;
+    accessible-label: @tr("What this pad is doing now");
+    accessible-id: root.id-prefix + "pads-live-pad";
+
+    // The left hand: trigger, shoulder, stick, and the directional pad
+    // under it.
+    Trigger { x: 8 * root.u; y: 0 * root.u; u: root.u; pulled: root.state.left-trigger; }
+    Lamp { x: 8 * root.u; y: 10 * root.u; width: 72 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.left-bumper; }
+    Stick { x: 22 * root.u; y: 26 * root.u; u: root.u; across: root.state.left-x; along: root.state.left-y; pressed: root.state.left-thumb; }
+    Lamp { x: 39 * root.u; y: 84 * root.u; width: 10 * root.u; height: 12 * root.u; border-radius: 2 * root.u; held: root.state.dpad-up; }
+    Lamp { x: 39 * root.u; y: 108 * root.u; width: 10 * root.u; height: 12 * root.u; border-radius: 2 * root.u; held: root.state.dpad-down; }
+    Lamp { x: 25 * root.u; y: 97 * root.u; width: 12 * root.u; height: 10 * root.u; border-radius: 2 * root.u; held: root.state.dpad-left; }
+    Lamp { x: 51 * root.u; y: 97 * root.u; width: 12 * root.u; height: 10 * root.u; border-radius: 2 * root.u; held: root.state.dpad-right; }
+
+    // The middle: the two small buttons with the maker's between them,
+    // and the touchpad of a pad that has one.
+    Lamp { x: 116 * root.u; y: 30 * root.u; width: 16 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.select; }
+    Lamp { x: 142 * root.u; y: 28 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.mode; }
+    Lamp { x: 164 * root.u; y: 30 * root.u; width: 16 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.start; }
+    if root.state.has-touchpad: Pad {
+        x: 98 * root.u;
+        y: 52 * root.u;
+        width: 100 * root.u;
+        height: 52 * root.u;
+        u: root.u;
+        click: root.state.touchpad-click;
+        touch-1: root.state.touch-1;
+        touch-1-x: root.state.touch-1-x;
+        touch-1-y: root.state.touch-1-y;
+        touch-2: root.state.touch-2;
+        touch-2-x: root.state.touch-2-x;
+        touch-2-y: root.state.touch-2-y;
+        accessible-label: @tr("Touchpad");
+        accessible-id: root.id-prefix + "pads-live-touchpad";
+    }
+
+    // The right hand: trigger, shoulder, the four face buttons by where
+    // they sit, and the stick under them.
+    Trigger { x: 216 * root.u; y: 0 * root.u; u: root.u; pulled: root.state.right-trigger; from-right: true; }
+    Lamp { x: 216 * root.u; y: 10 * root.u; width: 72 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.right-bumper; }
+    Lamp { x: 246 * root.u; y: 26 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.north; }
+    Lamp { x: 246 * root.u; y: 54 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.south; }
+    Lamp { x: 232 * root.u; y: 40 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.west; }
+    Lamp { x: 260 * root.u; y: 40 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.east; }
+    Stick { x: 230 * root.u; y: 80 * root.u; u: root.u; across: root.state.right-x; along: root.state.right-y; pressed: root.state.right-thumb; }
+}
+
+// A Steam Controller, as it is laid out: 296 units by 136. The back
+// buttons stand at its outer edges, beside the hands' upper half, and
+// the grips under them; the directional pad and the face buttons are
+// outside the sticks, and a trackpad is under each hand's pair.
+component SteamDrawing inherits Rectangle {
+    in property <LiveState> state;
+    in property <string> id-prefix;
+    in property <length> u: 1px;
+    width: 296 * root.u;
+    height: 136 * root.u;
+    accessible-role: AccessibleRole.image;
+    accessible-label: @tr("What this pad is doing now");
+    accessible-id: root.id-prefix + "pads-live-pad";
+
+    // The left hand.
+    Trigger { x: 8 * root.u; y: 0 * root.u; u: root.u; pulled: root.state.left-trigger; }
+    Lamp { x: 8 * root.u; y: 10 * root.u; width: 72 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.left-bumper; }
+    NamedLamp { x: 0 * root.u; y: 26 * root.u; width: 6 * root.u; height: 20 * root.u; border-radius: 3 * root.u; held: root.state.upper-left-back; label: @tr("Upper left back button"); lamp-id: root.id-prefix + "pads-live-upper-left-back"; }
+    NamedLamp { x: 0 * root.u; y: 52 * root.u; width: 6 * root.u; height: 20 * root.u; border-radius: 3 * root.u; held: root.state.lower-left-back; label: @tr("Lower left back button"); lamp-id: root.id-prefix + "pads-live-lower-left-back"; }
+    Grip { x: 0 * root.u; y: 80 * root.u; width: 22 * root.u; height: 52 * root.u; border-radius: 8 * root.u; touched: root.state.left-grip-touch; label: @tr("Left grip"); grip-id: root.id-prefix + "pads-live-left-grip"; }
+    Lamp { x: 29 * root.u; y: 26 * root.u; width: 10 * root.u; height: 12 * root.u; border-radius: 2 * root.u; held: root.state.dpad-up; }
+    Lamp { x: 29 * root.u; y: 50 * root.u; width: 10 * root.u; height: 12 * root.u; border-radius: 2 * root.u; held: root.state.dpad-down; }
+    Lamp { x: 15 * root.u; y: 39 * root.u; width: 12 * root.u; height: 10 * root.u; border-radius: 2 * root.u; held: root.state.dpad-left; }
+    Lamp { x: 41 * root.u; y: 39 * root.u; width: 12 * root.u; height: 10 * root.u; border-radius: 2 * root.u; held: root.state.dpad-right; }
+    Stick { x: 62 * root.u; y: 22 * root.u; u: root.u; across: root.state.left-x; along: root.state.left-y; pressed: root.state.left-thumb; touched: root.state.left-stick-touch; }
+    Pad {
+        x: 32 * root.u;
+        y: 76 * root.u;
+        width: 58 * root.u;
+        height: 58 * root.u;
+        u: root.u;
+        click: root.state.second-touchpad-click;
+        touch-1: root.state.second-touch;
+        touch-1-x: root.state.second-touch-x;
+        touch-1-y: root.state.second-touch-y;
+        accessible-label: @tr("Left trackpad");
+        accessible-id: root.id-prefix + "pads-live-left-trackpad";
+    }
+
+    // The middle: the two small buttons with the Steam button between.
+    Lamp { x: 116 * root.u; y: 30 * root.u; width: 16 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.select; }
+    Lamp { x: 142 * root.u; y: 28 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.mode; }
+    Lamp { x: 164 * root.u; y: 30 * root.u; width: 16 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.start; }
+
+    // The right hand.
+    Trigger { x: 216 * root.u; y: 0 * root.u; u: root.u; pulled: root.state.right-trigger; from-right: true; }
+    Lamp { x: 216 * root.u; y: 10 * root.u; width: 72 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.right-bumper; }
+    NamedLamp { x: 290 * root.u; y: 26 * root.u; width: 6 * root.u; height: 20 * root.u; border-radius: 3 * root.u; held: root.state.upper-right-back; label: @tr("Upper right back button"); lamp-id: root.id-prefix + "pads-live-upper-right-back"; }
+    NamedLamp { x: 290 * root.u; y: 52 * root.u; width: 6 * root.u; height: 20 * root.u; border-radius: 3 * root.u; held: root.state.lower-right-back; label: @tr("Lower right back button"); lamp-id: root.id-prefix + "pads-live-lower-right-back"; }
+    Grip { x: 274 * root.u; y: 80 * root.u; width: 22 * root.u; height: 52 * root.u; border-radius: 8 * root.u; touched: root.state.right-grip-touch; label: @tr("Right grip"); grip-id: root.id-prefix + "pads-live-right-grip"; }
+    Lamp { x: 256 * root.u; y: 22 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.north; }
+    Lamp { x: 256 * root.u; y: 50 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.south; }
+    Lamp { x: 242 * root.u; y: 36 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.west; }
+    Lamp { x: 270 * root.u; y: 36 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.east; }
+    Stick { x: 190 * root.u; y: 22 * root.u; u: root.u; across: root.state.right-x; along: root.state.right-y; pressed: root.state.right-thumb; touched: root.state.right-stick-touch; }
+    Pad {
+        x: 206 * root.u;
+        y: 76 * root.u;
+        width: 58 * root.u;
+        height: 58 * root.u;
+        u: root.u;
+        click: root.state.touchpad-click;
+        touch-1: root.state.touch-1;
+        touch-1-x: root.state.touch-1-x;
+        touch-1-y: root.state.touch-1-y;
+        accessible-label: @tr("Right trackpad");
+        accessible-id: root.id-prefix + "pads-live-right-trackpad";
+    }
+}
+
+export component LivePad inherits VerticalLayout {
+    in property <LiveState> state;
+    in property <string> id-prefix;
+    // The fastest turning drawn, in degrees a second, and the strongest
+    // pull, in g: a reading beyond either fills its bar.
+    property <float> gyro-range: 360;
+    property <float> accel-range: 2;
+    spacing: Design.gap-block;
+
+    // The drawing is 296 units wide, a unit a pixel where the card has
+    // room for that and less where it hasn't, so the whole pad stays
+    // inside a narrow card. A Steam Controller has a drawing of its own,
+    // a little taller.
+    drawn := Rectangle {
+        property <length> u: min(296px, self.width) / 296;
+        height: (root.state.steam ? 136 : 128) * self.u;
+        if !root.state.steam: GamepadDrawing {
+            x: (parent.width - self.width) / 2;
+            u: drawn.u;
+            state: root.state;
+            id-prefix: root.id-prefix;
+        }
+        if root.state.steam: SteamDrawing {
+            x: (parent.width - self.width) / 2;
+            u: drawn.u;
+            state: root.state;
+            id-prefix: root.id-prefix;
+        }
+    }
+
+    if root.state.has-motion: VerticalLayout {
+        spacing: Design.gap-tight;
+        accessible-role: AccessibleRole.groupbox;
+        accessible-label: @tr("Motion sensors");
+        accessible-id: root.id-prefix + "pads-live-motion";
+        SensorRow {
+            id-prefix: root.id-prefix + "pads-live-gyro";
+            label: @tr("Gyroscope");
+            x-reading: root.state.gyro-x / root.gyro-range;
+            y-reading: root.state.gyro-y / root.gyro-range;
+            z-reading: root.state.gyro-z / root.gyro-range;
+        }
+        SensorRow {
+            id-prefix: root.id-prefix + "pads-live-accel";
+            label: @tr("Accelerometer");
+            x-reading: root.state.accel-x / root.accel-range;
+            y-reading: root.state.accel-y / root.accel-range;
+            z-reading: root.state.accel-z / root.accel-range;
+        }
+    }
+}

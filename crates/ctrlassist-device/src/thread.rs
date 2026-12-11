@@ -19,7 +19,8 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, channel, sync_channel}
 use std::thread::JoinHandle;
 
 use ctrlassist_core::{
-    Effect, EffectKey, Graph, Level, MAX_SOURCES, NodeId, Router, SinkId, SourceId, SourceSet,
+    Effect, EffectKey, Graph, Level, MAX_SOURCES, NodeId, PadState, Router, SinkId, SourceId,
+    SourceSet,
 };
 use rustix::event::epoll::{self, EventData, EventFlags};
 use rustix::event::{EventfdFlags, eventfd};
@@ -28,7 +29,7 @@ use rustix::time::{
     timerfd_create, timerfd_settime,
 };
 
-use crate::{Pad, PadError, Request, VirtualPad, queue, realtime};
+use crate::{Identity, Pad, PadError, Request, Seen, Views, VirtualPad, queue, realtime};
 
 /// The most setups that run at once.
 const SETUPS: usize = 8;
@@ -306,6 +307,74 @@ impl Drop for Held<'_> {
     }
 }
 
+/// What a missing pad is seen as.
+const AT_REST: Seen = Seen {
+    state: PadState::NEUTRAL,
+    motion: false,
+    touchpad: false,
+    second_touchpad: false,
+};
+
+/// What a pad holds, and whether its sensors and touchpads are read:
+/// the sensors and the first touchpad are, through its raw node, or
+/// neither; the second too for a Steam Controller, whose raw node is all
+/// that is read of it.
+fn seen_of(pad: &Pad) -> Seen {
+    let read = pad.raw_node().is_some();
+    Seen {
+        state: *pad.state(),
+        motion: read,
+        touchpad: read,
+        second_touchpad: pad.is_read_wholly_raw(),
+    }
+}
+
+/// What a virtual pad is given: only one that passes as a DualSense or a
+/// Steam Controller carries motion and a touchpad to a game, and only a
+/// Steam Controller a second touchpad.
+fn seen_by(sink: &VirtualPad, state: &PadState) -> Seen {
+    let identity = sink.identity();
+    let carried = matches!(identity, Identity::DualSense | Identity::SteamController);
+    Seen {
+        state: *state,
+        motion: carried,
+        touchpad: carried,
+        second_touchpad: identity == Identity::SteamController,
+    }
+}
+
+/// Leaves what each watched virtual pad is given where whoever watches
+/// reads it.
+fn offer_sinks(views: &Views, sinks: &[VirtualPad], graph: &Graph) {
+    let watched = views.sinks().iter().zip(sinks).enumerate();
+    for (index, (view, sink)) in watched.filter(|(_, (view, _))| view.watched()) {
+        view.put(&seen_by(sink, graph.sink(SinkId(index))));
+    }
+}
+
+/// Leaves one frame of a pad where whoever watches the pad, or a
+/// virtual pad, reads it: each frame is put, the last one read being
+/// what a look finds. `read` says what of the pad is read, as
+/// [`seen_of`] does; its state is the frame's.
+fn offer_frame(
+    views: &Views,
+    index: usize,
+    state: &PadState,
+    read: &Seen,
+    sinks: &[VirtualPad],
+    graph: &Graph,
+) {
+    if let Some(view) = views.source(SourceId(index))
+        && view.watched()
+    {
+        view.put(&Seen {
+            state: *state,
+            ..*read
+        });
+    }
+    offer_sinks(views, sinks, graph);
+}
+
 /// Names a setup to the input thread.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct SetupId(pub u32);
@@ -338,6 +407,8 @@ pub struct Setup {
     /// Whether each virtual pad was sent an output report in the
     /// handling under way, by sink number.
     fresh: Vec<bool>,
+    /// What each pad and each virtual pad holds, for whoever watches.
+    views: Arc<Views>,
     /// What passed through its feedback in the handling under way.
     taps: [Option<Tap>; TAPS],
     failed: bool,
@@ -357,6 +428,7 @@ impl Setup {
         let buzz = vec![None; pads.len()];
         let passed = vec![SourceSet::EMPTY; sinks.len()];
         let fresh = vec![false; sinks.len()];
+        let views = Arc::new(Views::new(sinks.len()));
         Self {
             graph,
             router,
@@ -368,9 +440,28 @@ impl Setup {
             buzz,
             passed,
             fresh,
+            views,
             taps: [None; TAPS],
             failed: false,
         }
+    }
+
+    /// Its views: what each of its pads and virtual pads holds, read
+    /// without the input thread knowing. They stay the setup's through
+    /// every graph it takes.
+    #[must_use]
+    pub fn views(&self) -> Arc<Views> {
+        Arc::clone(&self.views)
+    }
+
+    /// Leaves what each watched pad and virtual pad holds now where
+    /// whoever watches reads it. A pad that is missing is at rest.
+    fn offer(&self) {
+        let sources = self.views.sources().iter().zip(&self.pads);
+        for (view, pad) in sources.filter(|(view, _)| view.watched()) {
+            view.put(&pad.as_deref().map_or(AT_REST, seen_of));
+        }
+        offer_sinks(&self.views, &self.sinks, &self.graph);
     }
 
     /// The pads, by source number.
@@ -457,9 +548,11 @@ impl Setup {
             pads,
             sinks,
             failed,
+            views,
             ..
         } = self;
         let pad = pads.get_mut(index)?.as_mut()?;
+        let sensed = seen_of(pad);
         let read = pad.read(|state| {
             // One report frame is one step, written at once, so a press
             // and a release in separate frames both reach the game.
@@ -469,6 +562,7 @@ impl Setup {
                     *failed = true;
                 }
             }
+            offer_frame(views, index, state, &sensed, sinks, graph);
         });
         match read {
             Ok(()) => None,
@@ -488,9 +582,11 @@ impl Setup {
             pads,
             sinks,
             failed,
+            views,
             ..
         } = self;
         let pad = pads.get_mut(index)?.as_mut()?;
+        let sensed = seen_of(pad);
         let read = pad.read_raw(|state| {
             graph.update(SourceId(index), *state, &mut |_| {});
             for (index, sink) in sinks.iter_mut().enumerate() {
@@ -498,6 +594,7 @@ impl Setup {
                     *failed = true;
                 }
             }
+            offer_frame(views, index, state, &sensed, sinks, graph);
         });
         match read {
             Ok(()) => None,
@@ -666,6 +763,8 @@ impl Setup {
             *place = self.graph.selected(NodeId(index));
         }
         std::mem::swap(&mut self.selected, &mut new.selected);
+        // The pads are numbered anew: whoever watches one says so again.
+        self.views.unwatch_sources();
         self.write();
         true
     }
@@ -925,6 +1024,10 @@ pub enum Command {
         /// Which input or output.
         index: usize,
     },
+    /// Have a running setup leave what its watched pads and virtual pads
+    /// hold in their [views](Setup::views) at once: for a view watched
+    /// just now, whose pad may do nothing for a while.
+    Look(SetupId),
     /// Have a running setup take a new graph, and with it other pads if
     /// it says so, its virtual pads staying as they are. The graph it
     /// replaces comes back in a [`Report::GraphTaken`].
@@ -1033,7 +1136,8 @@ fn owed_by(command: &Command) -> usize {
         Command::Stop(_)
         | Command::Buzz { .. }
         | Command::Switch { .. }
-        | Command::Select { .. } => 0,
+        | Command::Select { .. }
+        | Command::Look(_) => 0,
     }
 }
 
@@ -1505,6 +1609,7 @@ impl State {
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             let gone = work(setup, epoll);
             setup.feedback(now);
+            setup.offer();
             gone
         }));
         // Said only to someone listening: a game can ask for rumble
@@ -1655,6 +1760,11 @@ impl State {
                         setup.buzz(source.0, level, millis, now);
                         None
                     });
+                }
+            }
+            Command::Look(id) => {
+                if let Some(slot) = self.slot_of(id) {
+                    self.guarded(slot, now, |_, _| None);
                 }
             }
             Command::Switch { setup, node } => {

@@ -87,6 +87,19 @@ pub fn pad_id(name: &str) -> String {
     format!("{hash:016x}")
 }
 
+/// A pad's mirror, a [`Mirror`](crate::payload::Mirror): a stream,
+/// published while something subscribes it and from no cache. `id` is
+/// [`pad_id`] of the id of a pad a running setup has, or of
+/// `virtual:<setup>/<name>` for one of a setup's virtual pads.
+pub fn mirror(id: &str) -> String {
+    format!("ctrlassist/mirror/{id}")
+}
+
+/// Parse a [`mirror`] key into its id.
+pub fn parse_mirror(key: &str) -> Option<&str> {
+    segment(key.strip_prefix("ctrlassist/mirror/")?)
+}
+
 /// An identity's state, an [`Identity`](crate::payload::Identity): a
 /// cached publish. `id` is the identity's name as a profile writes it.
 pub fn identity(id: &str) -> String {
@@ -188,6 +201,16 @@ fn segment(rest: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mirror_s_key_is_one_pad_s_and_parses_back() {
+        let id = pad_id("virtual:couch/virtual");
+        let key = mirror(&id);
+        assert_eq!(key, format!("ctrlassist/mirror/{id}"));
+        assert_eq!(parse_mirror(&key), Some(id.as_str()));
+        assert_eq!(parse_mirror(&pad(&id)), None);
+        assert_eq!(parse_mirror("ctrlassist/mirror/a/b"), None);
+    }
 
     #[test]
     fn an_rpc_key_parses_back_to_its_verb_and_matches_its_wildcard() {

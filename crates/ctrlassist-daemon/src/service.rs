@@ -59,10 +59,7 @@ pub fn main(args: Args) -> Result<()> {
 }
 
 async fn run(args: Args, input: InputThread, reports: Reports) -> Result<()> {
-    crate::logging::init(
-        "ctrlassist-daemon",
-        &["ctrlassist_daemon=info", "ctrlassist_protocol=info"],
-    )?;
+    crate::logging::init("ctrlassist-daemon", &[])?;
     let defaults = Paths::default_for_user();
     let paths = Paths {
         socket: args.socket.unwrap_or(defaults.socket),

@@ -48,7 +48,7 @@ Controller assist: let several game controllers act as one, or one as several
 
 ###### **Options:**
 
-* `--socket <SOCKET>` — The daemon's socket, in place of the one in the user's runtime directory
+* `--socket <SOCKET>` — The daemon's socket, in place of the one in the user's runtime directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no other default
 
 
 
@@ -301,7 +301,7 @@ The daemon: owns the pads and virtual pads, and serves the clients
 
 ###### **Options:**
 
-* `--socket <SOCKET>` — The socket to listen on, in place of the one in the user's runtime directory
+* `--socket <SOCKET>` — The socket to listen on, in place of the one in the user's runtime directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no other default
 * `--state-dir <DIRECTORY>` — The directory for what the daemon remembers between runs, in place of the one in the user's state directory
 * `--config-dir <DIRECTORY>` — The directory the profiles are kept under, in place of the one in the user's configuration directory
 * `--hider-socket <SOCKET>` — The hiding service's socket, in place of the installed one
@@ -316,5 +316,5 @@ The system tray: what is running, start and stop, each profile's settings, and n
 
 ###### **Options:**
 
-* `--socket <SOCKET>` — The daemon's socket, in place of the one in the user's runtime directory
+* `--socket <SOCKET>` — The daemon's socket, in place of the one in the user's runtime directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no other default
 * `--config <CONFIG>` — The tray's own file, which keeps its notification switches, in place of `tray.toml` beside the daemon's files

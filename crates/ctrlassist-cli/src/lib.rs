@@ -17,7 +17,8 @@ use ctrlassist::{DaemonClient, StateEvent, StateWatcher, StateWatcherConfig};
 #[command(name = "ctrlassist", version)]
 pub struct Cli {
     /// The daemon's socket, in place of the one in the user's runtime
-    /// directory.
+    /// directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no
+    /// other default.
     #[arg(long, global = true)]
     pub socket: Option<PathBuf>,
 
@@ -185,21 +186,24 @@ const COMPLETION_BUDGET: Duration = Duration::from_millis(600);
 
 /// The pads the daemon knows, by id.
 fn pad_completions() -> ArgValueCandidates {
-    ArgValueCandidates::new(|| candidates(&default_socket(), pads))
+    ArgValueCandidates::new(|| candidates(default_socket().as_deref(), pads))
 }
 
 /// The profiles the daemon keeps, by name.
 fn profile_completions() -> ArgValueCandidates {
-    ArgValueCandidates::new(|| candidates(&default_socket(), profiles))
+    ArgValueCandidates::new(|| candidates(default_socket().as_deref(), profiles))
 }
 
 /// The setups that exist, by name.
 fn setup_completions() -> ArgValueCandidates {
-    ArgValueCandidates::new(|| candidates(&default_socket(), setups))
+    ArgValueCandidates::new(|| candidates(default_socket().as_deref(), setups))
 }
 
-fn default_socket() -> PathBuf {
-    ctrlassist::default_socket_path()
+/// None for a user with no runtime directory, who is then offered no
+/// names: a daemon given its socket by hand isn't one completion can
+/// find.
+fn default_socket() -> Option<PathBuf> {
+    ctrlassist::default_socket_path().ok()
 }
 
 fn pads(client: &DaemonClient) -> Vec<CompletionCandidate> {
@@ -256,11 +260,14 @@ pub fn printable(text: &str) -> String {
 /// Reads candidates from the daemon on `socket`, on a runtime of its own:
 /// completers run before any runtime exists. Any failure (no daemon, a
 /// wedged daemon, the budget spent) yields no candidates rather than
-/// holding the prompt.
+/// holding the prompt, as does having no socket to ask on.
 fn candidates(
-    socket: &Path,
+    socket: Option<&Path>,
     read: fn(&DaemonClient) -> Vec<CompletionCandidate>,
 ) -> Vec<CompletionCandidate> {
+    let Some(socket) = socket else {
+        return Vec::new();
+    };
     blocking(async {
         let client = hydrated(socket).await?;
         Some(read(&client))
@@ -328,11 +335,20 @@ mod tests {
         // asking for one.
         for read in [pads, profiles, setups] {
             let start = Instant::now();
-            assert!(candidates(dead, read).is_empty());
+            assert!(candidates(Some(dead), read).is_empty());
             assert!(
                 start.elapsed() < COMPLETION_BUDGET,
                 "completion should fail fast on an unreachable daemon"
             );
+        }
+    }
+
+    /// A user with no runtime directory has no socket completion could
+    /// ask on, and is offered nothing.
+    #[test]
+    fn candidates_are_none_without_a_socket() {
+        for read in [pads, profiles, setups] {
+            assert!(candidates(None, read).is_empty());
         }
     }
 

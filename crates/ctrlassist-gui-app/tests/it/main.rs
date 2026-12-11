@@ -9,5 +9,6 @@ mod profiles_pane;
 mod running_profiles;
 mod settings_pane;
 mod shell;
+mod start;
 mod state;
 mod support;

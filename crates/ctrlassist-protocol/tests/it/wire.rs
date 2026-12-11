@@ -264,12 +264,20 @@ fn every_way_a_call_can_fail_says_which_rpc_and_how() {
 
 #[test]
 fn the_daemon_s_socket_is_in_the_user_s_runtime_directory() {
-    let path = bootstrap::default_socket_path();
-    assert!(
-        path.ends_with("ctrlassist/zenoh.sock"),
-        "{}",
-        path.display()
-    );
+    // Whatever this run was given: the socket is under the runtime
+    // directory if there is one, and there is none otherwise.
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|directory| directory.is_absolute());
+    match (bootstrap::default_socket_path(), runtime) {
+        (Ok(path), Some(runtime)) => {
+            assert_eq!(path, runtime.join("ctrlassist/zenoh.sock"));
+        }
+        (Err(error), None) => {
+            assert!(error.to_string().contains("XDG_RUNTIME_DIR"), "{error}");
+        }
+        (found, runtime) => unreachable!("{found:?} with the runtime directory {runtime:?}"),
+    }
     // A path zenoh can't name is a typed error that says so.
     use std::os::unix::ffi::OsStrExt;
     let odd = std::path::Path::new(std::ffi::OsStr::from_bytes(b"/tmp/\xff.sock"));

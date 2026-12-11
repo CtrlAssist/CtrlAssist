@@ -25,7 +25,7 @@ pub mod state;
 pub mod status;
 mod toast;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use clap::Parser;
 use slint::{ComponentHandle, SharedString};
 use tracing::{debug, info, warn};
@@ -75,7 +75,8 @@ pub const APP_ID: &str = ctrlassist_protocol::APP_ID;
 #[derive(Parser, Debug)]
 #[command(name = "ctrlassist-gui", version, about)]
 struct Args {
-    /// The daemon's socket (default: $XDG_RUNTIME_DIR/ctrlassist/zenoh.sock).
+    /// The daemon's socket (default: $XDG_RUNTIME_DIR/ctrlassist/zenoh.sock;
+    /// required when XDG_RUNTIME_DIR is unset).
     #[arg(long)]
     socket: Option<std::path::PathBuf>,
 }
@@ -88,9 +89,16 @@ pub fn run() -> Result<()> {
     bind_catalog();
 
     let args = Args::parse();
-    let socket = args
-        .socket
-        .unwrap_or_else(ctrlassist_protocol::bootstrap::default_socket_path);
+    // Before anything is claimed or opened: with no runtime directory
+    // and no socket named there is no daemon of the user's own to show,
+    // and nothing here looks for one where other users could answer.
+    let socket = ctrlassist_daemon::given_or(
+        args.socket,
+        ctrlassist_protocol::bootstrap::default_socket_path,
+        "--socket",
+    )?;
+    let gui_config_path = couch::default_config_path()
+        .map_err(|error| anyhow!("{error}, where the window keeps its preferences"))?;
     info!(socket = %socket.display(), "ctrlassist-gui starting");
 
     // Slint's event loop owns the main thread once `run()` is called. A
@@ -109,7 +117,6 @@ pub fn run() -> Result<()> {
     // hands its activation to the window that has it, and ends without
     // a window of its own. With no session bus there is nothing to
     // claim, and the window opens all the same.
-    let gui_config_path = couch::default_config_path();
     let claimed = rt.block_on(dbus::try_claim_and_serve(Some(gui_config_path.clone())));
     let (gui_dbus, activation) = match claimed {
         Ok((dbus::ClaimResult::Primary(connection), activation)) => {

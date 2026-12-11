@@ -175,11 +175,12 @@ fn schema() -> u32 {
 
 /// Where the tray keeps its settings when it isn't told: `tray.toml`
 /// beside the daemon's files.
-#[must_use]
-pub fn default_config_path() -> PathBuf {
-    ctrlassist_daemon::Paths::default_for_user()
-        .config
-        .join("tray.toml")
+///
+/// # Errors
+///
+/// Fails if the user has no configuration directory.
+pub fn default_config_path() -> Result<PathBuf, ctrlassist_daemon::NoUserDirectory> {
+    Ok(ctrlassist_daemon::default_config_dir()?.join("tray.toml"))
 }
 
 /// Reads the switches from `path`. A file that isn't there is the

@@ -14,7 +14,8 @@ use crate::{Daemon, Paths, Reports};
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct Args {
     /// The socket to listen on, in place of the one in the user's runtime
-    /// directory.
+    /// directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no
+    /// other default.
     #[arg(long)]
     pub socket: Option<PathBuf>,
     /// The directory for what the daemon remembers between runs, in place
@@ -34,19 +35,55 @@ pub struct Args {
     pub test_pads: bool,
 }
 
+impl Args {
+    /// Where the daemon keeps what it needs: each path as it was given,
+    /// or else the user's own.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a path wasn't given and the user has no directory for
+    /// it, naming the flag that gives one: nothing is then put where
+    /// other users could have put something first.
+    fn paths(self) -> Result<Paths> {
+        // A daemon that takes the tests' pads isn't one in use, and
+        // leaves Steam's files alone.
+        let test_pads = self.test_pads || std::env::var_os("CTRLASSIST_TEST_PADS").is_some();
+        Ok(Paths {
+            socket: crate::given_or(
+                self.socket,
+                ctrlassist_protocol::bootstrap::default_socket_path,
+                "--socket",
+            )?,
+            state: crate::given_or(self.state_dir, crate::default_state_dir, "--state-dir")?,
+            config: crate::given_or(self.config_dir, crate::default_config_dir, "--config-dir")?,
+            hider: self
+                .hider_socket
+                .unwrap_or_else(crate::default_hider_socket),
+            steam: if test_pads {
+                Vec::new()
+            } else {
+                crate::steam_for_user()
+            },
+            test_pads,
+        })
+    }
+}
+
 /// Runs the daemon until it is told to stop, on a runtime of its own.
 ///
 /// # Errors
 ///
-/// Fails if the input thread, the runtime or the daemon can't start.
+/// Fails if a path the daemon needs wasn't given and has no default, or
+/// the input thread, the runtime or the daemon can't start.
 pub fn main(args: Args) -> Result<()> {
+    let paths = args.paths()?;
     // Before the runtime: the input thread shares nothing with it but
     // its queues, and asks for real-time scheduling for itself alone.
     let (input, reports) = Daemon::input_thread().context("starting the input thread")?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let ran = runtime.block_on(run(args, input, reports));
+    let ran = runtime.block_on(run(&paths, input, reports));
     // The daemon has stopped, and waits on nothing it let go: work still
     // out, as a virtual DualSense whose driver never answers or a request
     // to a hiding service that never does, is left to the process's end
@@ -58,29 +95,9 @@ pub fn main(args: Args) -> Result<()> {
     ran
 }
 
-async fn run(args: Args, input: InputThread, reports: Reports) -> Result<()> {
+async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> {
     crate::logging::init("ctrlassist-daemon", &[])?;
-    let defaults = Paths::default_for_user();
-    let paths = Paths {
-        socket: args.socket.unwrap_or(defaults.socket),
-        state: args.state_dir.unwrap_or(defaults.state),
-        config: args.config_dir.unwrap_or(defaults.config),
-        hider: args.hider_socket.unwrap_or(defaults.hider),
-        test_pads: args.test_pads || std::env::var_os("CTRLASSIST_TEST_PADS").is_some(),
-        steam: defaults.steam,
-    };
-    // A daemon that takes the tests' pads isn't one in use, and leaves
-    // Steam's files alone.
-    let paths = Paths {
-        steam: if paths.test_pads {
-            Vec::new()
-        } else {
-            paths.steam
-        },
-        ..paths
-    };
-    let mut daemon = Daemon::start(&paths, input, reports).await?;
-
+    let mut daemon = Daemon::start(paths, input, reports).await?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let ended = tokio::select! {

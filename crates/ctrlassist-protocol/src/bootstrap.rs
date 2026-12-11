@@ -3,6 +3,7 @@
 //! pinned off in every config: the topology is explicit endpoints only,
 //! never LAN discovery.
 
+use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -49,15 +50,43 @@ impl std::error::Error for ConfigError {
 
 type Result<T> = std::result::Result<T, ConfigError>;
 
-/// The daemon's socket: `$XDG_RUNTIME_DIR/ctrlassist/zenoh.sock`, falling
-/// back to the system temp dir when no runtime dir is available. The
-/// runtime dir is the user's alone, which is what keeps other users out.
-pub fn default_socket_path() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
+/// There is no socket in the user's runtime directory, because there is
+/// no such directory: `XDG_RUNTIME_DIR` isn't set, or isn't an absolute
+/// path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NoRuntimeDirectory;
+
+impl fmt::Display for NoRuntimeDirectory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("XDG_RUNTIME_DIR isn't set to an absolute path, so there is no default socket")
+    }
+}
+
+impl std::error::Error for NoRuntimeDirectory {}
+
+/// The daemon's socket under the runtime directory `XDG_RUNTIME_DIR`
+/// names, which counts only as an absolute path (the XDG base-directory
+/// rules ignore any other value).
+fn runtime_socket(xdg_runtime_dir: Option<OsString>) -> Option<PathBuf> {
+    let directory = xdg_runtime_dir
         .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("ctrlassist")
-        .join("zenoh.sock")
+        .filter(|directory| directory.is_absolute())?;
+    Some(directory.join("ctrlassist").join("zenoh.sock"))
+}
+
+/// The daemon's socket: `$XDG_RUNTIME_DIR/ctrlassist/zenoh.sock`. The
+/// login manager makes the runtime directory for one user alone, which
+/// is what keeps other users out, so nowhere else stands in for it: a
+/// fixed path in a directory users share could be bound by another user
+/// first.
+///
+/// # Errors
+///
+/// Fails if `XDG_RUNTIME_DIR` isn't set to an absolute path. The daemon
+/// must then be told where to listen, and its clients where to connect.
+pub fn default_socket_path() -> std::result::Result<PathBuf, NoRuntimeDirectory> {
+    runtime_socket(std::env::var_os("XDG_RUNTIME_DIR")).ok_or(NoRuntimeDirectory)
 }
 
 /// Router-mode config listening on `socket` — the daemon side. A
@@ -150,6 +179,22 @@ mod tests {
             list,
             r#"["unixsock-stream//run/user/1000/ctrlassist/zenoh.sock"]"#
         );
+    }
+
+    /// The socket is under a runtime directory or nowhere: with
+    /// `XDG_RUNTIME_DIR` unset, empty or relative there is none, and no
+    /// shared directory stands in.
+    #[test]
+    fn the_default_socket_needs_an_absolute_runtime_directory() {
+        assert_eq!(
+            runtime_socket(Some("/run/user/1000".into())),
+            Some(PathBuf::from("/run/user/1000/ctrlassist/zenoh.sock"))
+        );
+        for absent in [None, Some(OsString::new()), Some("run/user/1000".into())] {
+            assert_eq!(runtime_socket(absent), None);
+        }
+        let said = NoRuntimeDirectory.to_string();
+        assert!(said.contains("XDG_RUNTIME_DIR"), "{said}");
     }
 
     #[test]

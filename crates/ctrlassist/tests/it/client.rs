@@ -635,7 +635,9 @@ async fn presence_is_known_as_available_for_a_daemon_already_up() {
     // against the mirror's first lifetime anew.
     for _ in 0..20 {
         let daemon = DaemonClient::connect(&socket).await.unwrap();
-        assert!(!daemon.is_available() || daemon.is_presence_known());
+        // Known first: it is set only once the client reads as available.
+        let known = daemon.is_presence_known();
+        assert!(!known || daemon.is_available(), "known as absent");
         tokio::time::timeout(CONVERGE, daemon.presence_known())
             .await
             .expect("a running daemon is found");
@@ -675,7 +677,8 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
         .unwrap();
     for _ in 0..20 {
         let tray = ctrlassist::TrayClient::connect(&socket).await.unwrap();
-        assert!(!tray.is_available() || tray.is_presence_known());
+        let known = tray.is_presence_known();
+        assert!(!known || tray.is_available(), "known as absent");
         tokio::time::timeout(CONVERGE, tray.presence_known())
             .await
             .expect("a running tray is found");

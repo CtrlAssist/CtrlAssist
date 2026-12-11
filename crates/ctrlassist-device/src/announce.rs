@@ -836,6 +836,56 @@ mod tests {
         assert_eq!(listener.wait_for_hid(phys, quiet.as_fd()).unwrap(), None);
     }
 
+    /// A driver may make two HID devices that say the one `phys`, as the
+    /// Steam Controller's does: both bindings are given, one a call,
+    /// though both were waiting when the listener was first read, and the
+    /// one with the raw node under it is told from the other by that.
+    #[test]
+    fn both_bindings_at_one_phys_are_given_though_read_together() {
+        use std::io::Write as _;
+        use std::os::fd::AsFd as _;
+        const TEST: &str = "both_bindings_at_one_phys_are_given_though_read_together";
+        if !ctrlassist_test::can_make_steam_pads(TEST) {
+            return;
+        }
+        let mut listener = Announcements::listen(&["hid"]).unwrap();
+        let fake = ctrlassist_test::FakeSteamController::new().unwrap();
+        let raw = fake.raw_node().unwrap();
+        // Once udev is done with the raw node and the gamepad, it has
+        // announced both bindings, and neither has been read yet.
+        let _ = ctrlassist_test::may_open_once_udev_is_done(&raw, false);
+        let gamepad = fake.gamepad().unwrap();
+        let _ = ctrlassist_test::may_open_once_udev_is_done(&gamepad.event, false);
+        // The other side speaks first, so that a binding that was lost
+        // is a `None` here and not a wait without end.
+        let (quiet, mut other) = std::os::unix::net::UnixStream::pair().unwrap();
+        other.write_all(&[1]).unwrap();
+        let first = listener
+            .wait_for_hid(fake.phys(), quiet.as_fd())
+            .unwrap()
+            .unwrap();
+        let second = listener
+            .wait_for_hid(fake.phys(), quiet.as_fd())
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.driver, "hid-steam");
+        assert_eq!(second.driver, "hid-steam");
+        let raws: Vec<_> = [&first, &second]
+            .iter()
+            .filter_map(|bound| bound.raw.clone())
+            .collect();
+        assert_eq!(
+            raws,
+            [raw],
+            "one of the two has the raw node: {first:?} {second:?}"
+        );
+        // And nothing is given twice.
+        assert_eq!(
+            listener.wait_for_hid(fake.phys(), quiet.as_fd()).unwrap(),
+            None
+        );
+    }
+
     /// A pad that goes before udev has announced it ends the wait for it,
     /// with an error: here one that went before it was waited for at all.
     #[test]

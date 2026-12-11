@@ -175,6 +175,10 @@ msgid "{0} (remembered)"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/menu.rs
+msgid "Buzzed only while a profile uses it"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/menu.rs
 msgid "No rumble to buzz with"
 msgstr ""
 
@@ -398,11 +402,29 @@ msgstr ""
 
 #: crates/ctrlassist-tray/src/state.rs
 #, rust-format
+msgid "{0}: its Steam Controller is grabbed, not hidden"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "A Steam Controller is hidden only on its cable: Steam, and games that read it through SDL, still see it beside the virtual pad."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
+msgid "{0}: its Steam Controllers are grabbed, not hidden"
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+msgid "A Steam Controller is hidden only on its cable: Steam, and games that read it through SDL, still see them beside the virtual pad."
+msgstr ""
+
+#: crates/ctrlassist-tray/src/state.rs
+#, rust-format
 msgid "{0}: its pads are grabbed, not hidden"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/state.rs
-msgid "The hiding service isn't there. A program that reads a pad some other way, as Steam reads a PlayStation pad, still sees it beside the virtual pad."
+msgid "The hiding service isn't there. A program that reads a pad some other way, as Steam reads a PlayStation pad or a Steam Controller, still sees it beside the virtual pad."
 msgstr ""
 
 #: crates/ctrlassist-tray/src/state.rs

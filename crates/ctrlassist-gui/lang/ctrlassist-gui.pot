@@ -73,7 +73,7 @@ msgstr ""
 #: crates/ctrlassist-gui-app/src/about.rs
 msgid ""
 "A setup's pads are only grabbed: a program that reads a pad some other way, "
-"as Steam reads a PlayStation pad, still sees it"
+"as Steam reads a PlayStation pad or a Steam Controller, still sees it"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/about.rs
@@ -194,6 +194,10 @@ msgid "Yes"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/pads.rs
+msgid "In a profile"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/pads.rs
 msgid "No"
 msgstr ""
 
@@ -230,6 +234,11 @@ msgstr ""
 
 #: crates/ctrlassist-gui-app/src/profiles.rs
 msgid "Connected"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid "Held: {0}. Its virtual pad stays, and the rest plays on."
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/profiles.rs
@@ -626,6 +635,13 @@ msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
+msgid ""
+"Its system gives it no rumble of its own: it can be buzzed while a profile "
+"uses it."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
 msgid "This pad has no rumble to buzz with."
 msgstr ""
 
@@ -643,6 +659,16 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
 msgid "Visibility"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid ""
+"Whether games can see this controller beside the virtual one. While a "
+"running profile uses a Steam Controller, games that read controllers the "
+"usual way don't see it, whatever the profile chooses. Hidden, which it can "
+"be only on its cable, Steam and games that read it through SDL don't either; "
+"grabbed, they still do."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint

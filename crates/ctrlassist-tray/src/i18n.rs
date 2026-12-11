@@ -95,7 +95,7 @@ pub(crate) mod tests {
     use crate::menu::{self, Entry};
     use crate::notify::{NotificationSettings, Notifier};
     use crate::settings::{Failure, Step};
-    use crate::state::tests::{profile, view};
+    use crate::state::tests::{profile, view, with_steam};
     use crate::state::{self, Toast, View};
     use crate::tray::{Action, PadTray};
 
@@ -118,11 +118,12 @@ pub(crate) mod tests {
     /// daemon says in its own words, and the brand: the only letters a
     /// shown text may hold outside a message. The longer of two that
     /// overlap comes first.
-    const DATA: [&str; 19] = [
+    const DATA: [&str; 20] = [
         "a virtual pad refused a write",
         "mode: no such preset",
         "/dev/input/event31",
         "address:dualsense",
+        "Steam Controller",
         "address:8bitdo",
         "8BitDo Pro 2",
         "serial:xbox",
@@ -372,6 +373,19 @@ pub(crate) mod tests {
             quiet.setups[0].sources[1].pad = Some("address:8bitdo".to_string());
             said(quiet.news(&stopped), &mut shown);
         }
+        // Steam Controllers the hiding service can't hide: one, and two;
+        // and one in the pads' menu, which buzzes only through a profile.
+        for steam in [1, 2] {
+            let none = with_steam(None, Hiding::Service, steam);
+            said(
+                with_steam(Some(Phase::Running), Hiding::Service, steam).news(&none),
+                &mut shown,
+            );
+        }
+        let mut steam = numbered(with_steam(None, Hiding::Service, 1));
+        steam.pads[0].connected = true;
+        steam.pads[0].rumble = Some(false);
+        shown_by(steam, true, &mut shown);
         // A pad no setup uses, coming and going.
         let mut left = stopped.clone();
         left.pads[1].connected = false;

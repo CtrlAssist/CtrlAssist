@@ -726,8 +726,9 @@ flatpak-build: licenses-html flatpak-sources
         --state-dir={{ flatpak_dir }}/state --repo={{ flatpak_dir }}/repo \
         {{ flatpak_dir }}/app packaging/flatpak/{{ flatpak_id }}.yml
 
-# The one file a release would carry. `flatpak install --user` takes it,
-# and finds the runtime at Flathub by the address written into it.
+# The one file a release carries, there under the release's version.
+# `flatpak install --user` takes it, and finds the runtime at Flathub by
+# the address written into it.
 #
 # Write the Flatpak as a bundle, one file to install
 [group('package')]
@@ -803,7 +804,9 @@ sbom-check: sbom
 #     (what an installed system has), and each binary's SBOM attestation,
 #     both looked up on GitHub and checked from the release's Sigstore
 #     bundles alone;
-#   - that each SBOM asset is the SBOM that was signed.
+#   - that each SBOM asset is the SBOM that was signed;
+#   - provenance for the Flatpak bundle, the same two ways. It has no
+#     SBOM, and is not unpacked.
 # release.yml runs it before it creates the draft, and `just
 # verify-release` runs it on the draft. The signer path is also in
 # build-packages.yml's header; keep the two in step. TisVlay's recipe.
@@ -874,6 +877,10 @@ verify-assets dir ref:
             echo "$arch/$bin: SBOM OK, for it and its packages; $sbom is the signed one"
         done
     done
+    flatpak=ctrlassist-$version-x86_64.flatpak
+    gh attestation verify "$flatpak" "${identity[@]}" > /dev/null
+    gh attestation verify "$flatpak" "${identity[@]}" --bundle "$flatpak.sigstore.json" > /dev/null
+    echo "$flatpak: provenance OK"
 
 # It downloads into target/verify/<tag>/ (a draft too, with your gh
 # login), runs `just verify-assets` on that, and runs the cosign check

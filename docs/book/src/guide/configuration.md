@@ -46,17 +46,17 @@ managed = true       # optional
 
 `rumble` is who feels what a game rumbles, for the three presets of two controllers: `both` (the default), `primary`, `assist` or `none`. See [Rumble](./profiles.md#rumble).
 
-`assist-gyro` is the assist's button that gives a game the assist's motion sensors while it is held, for the `priority` and `average` presets: a [button's name](#button-names), or `none`, the default. See [Gyro](./profiles.md#gyro).
+`assist-gyro` is the assist's button that gives a game the assist's motion sensors while it is held, for the `priority` and `average` presets: a [button's name](#button-names), a thumb or hand resting on a [Steam Controller](./steam-controller.md#what-carries-over) (`left-stick-touch`, `right-stick-touch`, `left-grip-touch`, `right-grip-touch`), or `none`, the default. See [Gyro](./profiles.md#gyro).
 
 `hide` is how the real controllers are kept from games while the arrangement runs, in any profile, a preset or not: `full` (the default), `grab` or `none`, which the GUI calls Hidden, Grabbed and Visible. See [Visibility](./profiles.md#visibility).
 
-`identity` is what the virtual controller presents itself as: `generic` (the default), `xbox` or `dualsense`; `ctrlassist identities` lists them and whether each can be made on this machine. See [Identity](./profiles.md#identity).
+`identity` is what the virtual controller presents itself as: `generic` (the default), `xbox`, `dualsense` or `steam-controller`; `ctrlassist identities` lists them and whether each can be made on this machine. See [Identity](./profiles.md#identity).
 
 `managed = true` has the daemon start the profile whenever its controllers are connected. See [Managed](./profiles.md#managed).
 
 ### Button names
 
-Where a profile names a button, it is one of `south`, `east`, `north`, `west`, `left-bumper`, `right-bumper`, `select`, `start`, `mode`, `left-thumb`, `right-thumb`, `dpad-up`, `dpad-down`, `dpad-left`, `dpad-right` or `touchpad`.
+Where a profile names a button, it is one of `south`, `east`, `north`, `west`, `left-bumper`, `right-bumper`, `select`, `start`, `mode`, `left-thumb`, `right-thumb`, `dpad-up`, `dpad-down`, `dpad-left`, `dpad-right` or `touchpad`, or one of a [Steam Controller](./steam-controller.md#what-carries-over)'s back buttons, `paddle-1` to `paddle-4`.
 
 The four face buttons are named by where they sit, not by what is printed on them, so a name is the same place on every controller:
 
@@ -66,6 +66,8 @@ The four face buttons are named by where they sit, not by what is printed on the
 | `east` | B | circle | A |
 | `north` | Y | triangle | X |
 | `west` | X | square | Y |
+
+A [Steam Controller](./steam-controller.md)'s four are marked and placed as an Xbox controller's.
 
 ## Naming a controller
 

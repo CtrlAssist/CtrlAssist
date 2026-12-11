@@ -2,7 +2,58 @@
 
 Everything the tray does, the `ctrlassist` command does too, which suits scripts and remote sessions.
 
-Every command is a short request to the daemon, except `service daemon` and `service tray`, which *are* the daemon and the tray. With no daemon running a command says so at once and exits with status 1.
+Every command is a short request to the daemon, except `service daemon` and `service tray`, which *are* the daemon and the tray, and `tui`, which stays open. With no daemon running a command says so at once and exits with status 1.
+
+## The terminal interface
+
+```sh
+ctrlassist tui
+```
+
+The GUI's everyday use, in a terminal: for a machine reached over SSH, a session with no desktop, or anyone who would sooner stay where they are. It shows what the daemon reports and asks it for what you pick, as the GUI and the tray do, so leaving it changes nothing that runs.
+
+```text
+ CtrlAssist  [Profiles]  Pads                                       daemon ● 0.5.0 · hiding service
+┌Profiles────────────────────────────┐┌ couch ▶ Running ───────────────────────────────────────────┐
+│› ▶ couch                           ││STATUS                                                      │
+│    default                         ││  Stop…        games see its virtual controller             │
+│    graph                           ││                                                            │
+│                                    ││HAS CONTROL                                                 │
+│                                    ││  mux          primary  DualSense Wireless Controller ·4e:14│
+│                                    ││                                                            │
+│                                    ││RUNNING WITH                                                │
+│                                    ││  assist       Xbox Wireless Controller ·:3039              │
+│                                    ││  primary      DualSense Wireless Controller ·4e:14         │
+│                                    ││  virtual      ◆ xbox /dev/input/event27                    │
+│                                    ││                                                            │
+│                                    ││SETTINGS                                                    │
+│                                    ││  Mode         Toggle                                       │
+│                                    ││  Primary      DualSense Wireless Controller ·4e:14         │
+│                                    ││  Assist       Xbox Wireless Controller ·:3039              │
+│                                    ││  Identity     Xbox                                         │
+└────────────────────────────────────┘└────────────────────────────────────────────────────────────┘
+ ↑↓ move  → open  s start/stop  n new  r reload  Tab pads  ? keys  q quit
+```
+
+Two pages, switched with **Tab**:
+
+- **Profiles** lists every profile, the running ones first, each with the tray's mark: ▶ running, ⏸ waiting for a controller that left, ■ failed, ⟳ starting, ○ controllers still to choose, ! something wrong in its file. The profile under the cursor shows on the right: **Start** or **Stop**, **Update…** when the profile has changed since it started, who **has control** where there are turns, what it runs with, and its settings. Each setting is picked from a list and kept at once, as in the GUI; what a setting means is on [Profiles](./profiles.md). A profile written by hand in the [full form](./configuration.md#the-full-form) shows its file in place of settings.
+- **Pads** lists every controller: ● connected, ○ remembered, ▶ in a running profile, and ◆ for each virtual controller. The one under the cursor shows what tells it from others, the profiles that name it, and **Identify**, which buzzes it.
+
+| Key | What it does |
+|---|---|
+| **↑ ↓**, or **k j** | Move. |
+| **→**, **Enter**, or **l** | From the list to the page beside it; on a row, pick it. |
+| **←**, **Esc**, or **h** | Back. |
+| **Tab** | The other page. |
+| **s** | Start the profile under the cursor, or stop it after asking. |
+| **n** | A new profile; type its name. |
+| **i**, **f** | Identify a controller; forget one that isn't connected, after asking. |
+| **r** | Have the daemon read its profiles again, after a file was edited by hand. |
+| **?** | The keys. |
+| **q**, **Ctrl-C** | Leave. |
+
+A remote that sends arrows, OK and Back drives it. What the daemon refuses is said on the last line until the next key. The marks need a terminal font that has them, as most do.
 
 ## Which command does what the tray does
 
@@ -32,6 +83,16 @@ A request the daemon refuses ends with a code in brackets that a script can matc
 ## Completions
 
 The packages install completions for bash, zsh and fish. They complete the command's own words, and the names of your controllers, profiles and setups, read from the running daemon as you press Tab.
+
+## From the Flatpak
+
+The [Flatpak](../getting-started/installation.md#flatpak-experimental) puts no `ctrlassist` on your path. The command is there under a longer name, with the same words after it:
+
+```sh
+flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist status
+```
+
+Everything on this page then reads the same, with that in place of `ctrlassist`. A shell alias shortens it, such as `alias ctrlassist='flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist'`. It has no completions.
 
 ## Reference
 

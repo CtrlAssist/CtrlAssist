@@ -34,6 +34,7 @@ jobs:
     outputs:
       code: ${{ steps.classify.outputs.code }}
       packaging: ${{ steps.classify.outputs.packaging }}
+      flatpak: ${{ steps.classify.outputs.flatpak }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,7 +50,7 @@ jobs:
         run: |
           # Fail open: no diff, or an empty one, runs everything.
           if ! files=$(git diff --name-only "$BASE" HEAD) || [ -z "$files" ]; then
-            printf 'code=true\npackaging=true\n' >> "$GITHUB_OUTPUT"
+            printf 'code=true\npackaging=true\nflatpak=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Docs-only paths. Crate READMEs are not: they're doctests. Nor
@@ -64,12 +65,22 @@ jobs:
           # workspace's and the packaged crate's metadata, the toolchain,
           # and the workflows that build them for a release. Not what no
           # package holds or is built by: Nix's own packaging and the VM
-          # checks beside it, another crate's manifest, whose dependencies
-          # are in the lock file when they change, and this workflow.
+          # checks beside it, the Flatpak's manifest, another crate's
+          # manifest, whose dependencies are in the lock file when they
+          # change, and this workflow.
           packaging='^(justfile$|packaging/|Cargo\.lock$|Cargo\.toml$|crates/ctrlassist-cli/Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(build-packages|release)\.yml$)'
-          kept=$(grep -vE '^packaging/nix/' <<< "$files" || true)
+          kept=$(grep -vE '^packaging/(nix|flatpak)/' <<< "$files" || true)
           built=false; grep -qE "$packaging" <<< "$kept" && built=true
           printf 'packaging=%s\n' "$built" >> "$GITHUB_OUTPUT"
+          # The same for the Flatpak: its manifest and what the manifest
+          # installs from the packages' files, the recipes, the locked
+          # dependencies, the workspace's and the two built crates'
+          # metadata, the flake its tools come from, the toolchain, which
+          # is the cargo that writes the license bundle, and the workflows
+          # that build it for a release.
+          flatpak='^(justfile$|packaging/(flatpak|freedesktop|licensing)/|packaging/systemd/io\.github\.ctrlassist\.CtrlAssist\.service$|packaging/nix/cargo-about\.nix$|flake\.(nix|lock)$|Cargo\.lock$|Cargo\.toml$|crates/ctrlassist-(cli|gui-app)/Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(build-packages|release)\.yml$)'
+          bundled=false; grep -qE "$flatpak" <<< "$files" && bundled=true
+          printf 'flatpak=%s\n' "$bundled" >> "$GITHUB_OUTPUT"
 
   # File checks, spelling, the workflow linters and the validation of the
   # metainfo and the desktop entry on every run, drafts and docs-only
@@ -154,7 +165,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libudev-dev libsystemd-dev libfontconfig1-dev pkg-config
+            libudev-dev libsystemd-dev libfontconfig1-dev libsdl3-dev pkg-config
 
       - name: Toolchain
         run: rustup component add llvm-tools-preview && rustup show
@@ -210,7 +221,13 @@ jobs:
       # machine, and make a test that still can't make a fake pad fail
       # instead of skipping. The PlayStation driver, which a fake DualSense
       # is bound by, is in the kernel's extra modules where the runner's
-      # image leaves them out.
+      # image leaves them out. Nothing is loaded for a fake Steam
+      # Controller: only Linux 7.3's hid-steam knows it, which the runner's
+      # kernel is older than, and its tests skip by the kernel's module
+      # aliases, required or not. On a newer image whose installed
+      # hid-steam knows it, udev loads the module for the first fake by
+      # its alias, as for a real pad. The device virtual machine check
+      # drives the fake through the fixture on 7.3 meanwhile.
       - name: Let the tests make fake pads
         run: |
           sudo modprobe uinput
@@ -294,7 +311,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libudev-dev libsystemd-dev libfontconfig1-dev pkg-config
+            libudev-dev libsystemd-dev libfontconfig1-dev libsdl3-dev pkg-config
 
       # The floor is read from Cargo.toml, padded to x.y.z for rustup.
       - name: Toolchain
@@ -327,7 +344,7 @@ jobs:
           persist-credentials: false
 
       - name: System libraries
-        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libudev-dev libsystemd-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libudev-dev libsystemd-dev libsdl3-dev pkg-config
 
       - name: Toolchain
         run: rustup show
@@ -407,12 +424,52 @@ jobs:
       - name: SBOMs
         run: just sbom-check
 
+  # The Flatpak's bundle, built as the release builds it and not signed,
+  # when a change touches what it is built from. Its steps are
+  # build-packages.yml's flatpak job's, and the pins are kept in step with
+  # it. Its tools are the flake's `flatpak` shell, the ones the recipes
+  # run with at a desk; the runtime and the Sdk come from Flathub. The
+  # bundle is built and kept for a look, not installed or run here.
+  flatpak:
+    needs: changes
+    if: needs.changes.outputs.flatpak == 'true' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      # flatpak-builder builds inside bubblewrap, which makes a user
+      # namespace. Ubuntu's AppArmor gives one made by a program with no
+      # profile of its own, as the flake's bubblewrap is, no privilege
+      # inside it, and the build then stops at "bwrap: loopback: Failed
+      # RTM_NEWADDR: Operation not permitted".
+      - name: Let bubblewrap make a user namespace
+        run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Bundle
+        run: nix develop .#flatpak --command just flatpak-bundle
+
+      # The bundle this change builds, to install and try by hand.
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-bundle
+          if-no-files-found: error
+          path: target/flatpak/ctrlassist-x86_64.flatpak
+          retention-days: 14
+
   # The one check a branch ruleset needs to require: it passes only if
   # every job above passed or was skipped.
   ci-result:
     name: CI result
     if: ${{ always() }}
-    needs: [changes, checks, ci, msrv, docs, packages]
+    needs: [changes, checks, ci, msrv, docs, packages, flatpak]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

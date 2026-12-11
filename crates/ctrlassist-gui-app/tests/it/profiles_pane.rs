@@ -1118,8 +1118,8 @@ fn a_dropdown_in_a_virtual_pad_s_row_lives_through_a_daemon_change() {
     crate::support::press(&app, Key::Escape);
 }
 
-/// A dropdown made anew while its list is open, its profile's detail
-/// rebuilt, still takes the pick: it is routed by the control's key, the
+/// A dropdown made anew while its list is open, its card's rows made
+/// again, still takes the pick: it is routed by the control's key, the
 /// same for the one made in its place, not by the button that opened it.
 #[test]
 fn a_pick_lands_on_a_dropdown_made_anew_while_its_list_was_open() {
@@ -1129,19 +1129,23 @@ fn a_pick_lands_on_a_dropdown_made_anew_while_its_list_was_open() {
     let asked = record_set_field(&app);
     app.global::<Profiles>().invoke_select("couch".into());
     settle();
-    focus_by_keys(&app, "profiles-field-identity");
+    focus_by_keys(&app, "profiles-field-hide");
+    let opener = find_by_accessible_id(&app, "profiles-field-hide").unwrap();
     crate::support::press(&app, Key::Return);
     let select = app.global::<Select>();
     assert!(select.get_open());
-    // The profile goes and comes back: its row and its detail, and the
-    // dropdown in it, are made anew.
-    let mut without = known();
-    without.profiles.retain(|profile| profile.name != "couch");
-    profiles::show(&app, without);
+    // The profile is given another preset from elsewhere: the card has
+    // other rows, and those it keeps are made anew with it.
+    let mut now = known();
+    let couch = now
+        .profiles
+        .iter_mut()
+        .find(|profile| profile.name == "couch")
+        .unwrap();
+    couch.toml = COUCH.replace("priority", "toggle");
+    profiles::show(&app, now);
     settle();
-    profiles::show(&app, known());
-    app.global::<Profiles>().invoke_select("couch".into());
-    settle();
+    assert!(!opener.is_valid(), "the dropdown is another one now");
     assert!(select.get_open());
     let values: Vec<String> = select
         .get_values()
@@ -1150,11 +1154,11 @@ fn a_pick_lands_on_a_dropdown_made_anew_while_its_list_was_open() {
         .collect();
     let at = values
         .iter()
-        .position(|value| value == "dualsense")
-        .expect("an identity to pick");
+        .position(|value| value == "none")
+        .expect("another way to hide to pick");
     select.invoke_pick(i32::try_from(at).unwrap());
     settle();
-    assert_eq!(*asked.borrow(), ["couch identity dualsense"]);
+    assert_eq!(*asked.borrow(), ["couch hide none"]);
 }
 
 /// A pad list puts connected pads first, so it may change order while
@@ -1828,4 +1832,174 @@ fn a_profile_renamed_by_keys_stays_shown_under_its_new_name() {
     }
     assert_eq!(nav.get_focus_id(), "profiles-start");
     assert_eq!(shown(&app), "den");
+}
+
+/// A dropdown with more options than its list shows opens scrolled to
+/// its current choice, and stays there under the pointer: a row hovered
+/// takes the cursor, and the list doesn't move under it, so a click
+/// lands on the row aimed at. A step by keys past the list's edge still
+/// scrolls it.
+#[test]
+fn hovering_a_long_dropdown_list_moves_its_cursor_and_not_the_list() {
+    use ctrlassist_gui::Select;
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::{Key, WindowEvent};
+    let app = app();
+    let mut known_now = known();
+    known_now.pads = (0..10)
+        .map(|n| {
+            pad(
+                &format!("address:0a:1b:2c:3d:4e:{n:02x}"),
+                &format!("Pad {n}"),
+                true,
+            )
+        })
+        .collect();
+    known_now.profiles.push(profile(
+        "den",
+        "mode = \"priority\"\nprimary = \"address:0a:1b:2c:3d:4e:08\"\nassist = \"address:0a:1b:2c:3d:4e:09\"\n",
+    ));
+    profiles::show(&app, known_now);
+    app.global::<Profiles>().invoke_select("den".into());
+    settle();
+    focus_by_keys(&app, "profiles-field-primary");
+    crate::support::press(&app, Key::Return);
+    let select = app.global::<Select>();
+    assert_eq!(select.get_options().row_count(), 10);
+    assert_eq!(select.get_highlight(), 8, "it opens on its ninth option");
+
+    // Six rows show, the current choice the last of them: the fourth
+    // option is the first in view, the third above the list's top edge.
+    let list_top = ElementHandle::find_by_element_id(&app, "SelectOverlay::flyout")
+        .next()
+        .expect("Return opened the list")
+        .absolute_position()
+        .y;
+    let row = |at: usize| {
+        let label = select.get_options().row_data(at).unwrap();
+        ElementHandle::find_by_accessible_label(&app, &label)
+            .next()
+            .expect("the list has a row for the option")
+    };
+    let opened_at = row(3).absolute_position().y;
+    assert!(
+        opened_at >= list_top && row(2).absolute_position().y < list_top,
+        "the fourth option is the first in view"
+    );
+
+    let (at, size) = (row(3).absolute_position(), row(3).size());
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0),
+    });
+    settle();
+    assert_eq!(select.get_highlight(), 3, "the row hovered has the cursor");
+    assert_eq!(
+        row(3).absolute_position().y,
+        opened_at,
+        "and is where it was"
+    );
+
+    // Up from the first row in view brings the one above it in.
+    crate::support::press(&app, Key::UpArrow);
+    assert_eq!(select.get_highlight(), 2);
+    assert!(
+        row(2).absolute_position().y >= list_top,
+        "the keys scrolled the list to their cursor"
+    );
+    crate::support::press(&app, Key::Escape);
+}
+
+/// A dropdown's list is drawn over the window, outside its button, and
+/// the button closes it. A button that goes away under its open list,
+/// its profile deleted from elsewhere, takes the list with it: nothing
+/// is left to pick for.
+#[test]
+fn a_dropdown_whose_profile_is_removed_closes_its_open_list() {
+    use ctrlassist_gui::Select;
+    use slint::platform::Key;
+    let app = app();
+    let asked = record_set_field(&app);
+    app.global::<Profiles>().invoke_select("couch".into());
+    settle();
+    focus_by_keys(&app, "profiles-field-identity");
+    crate::support::press(&app, Key::Return);
+    let select = app.global::<Select>();
+    assert!(select.get_open());
+
+    let mut without = known();
+    without.profiles.retain(|profile| profile.name != "couch");
+    profiles::show(&app, without);
+    for _ in 0..4 {
+        settle();
+    }
+    assert!(!select.get_open(), "the list went with its dropdown");
+    assert!(asked.borrow().is_empty());
+}
+
+/// The same when the daemon goes, and every profile with it.
+#[test]
+fn a_dropdown_closes_its_open_list_as_the_daemon_goes() {
+    use ctrlassist_gui::Select;
+    use slint::platform::Key;
+    let app = app();
+    let asked = record_set_field(&app);
+    app.global::<Profiles>().invoke_select("couch".into());
+    settle();
+    focus_by_keys(&app, "profiles-field-identity");
+    crate::support::press(&app, Key::Return);
+    let select = app.global::<Select>();
+    assert!(select.get_open());
+
+    app.set_daemon_available(false);
+    setups::show(&app, setups::rows(&[], &[]));
+    profiles::show(&app, Known::default());
+    for _ in 0..4 {
+        settle();
+    }
+    assert_eq!(app.global::<Profiles>().get_rows().row_count(), 0);
+    assert!(!select.get_open(), "the list went with its dropdown");
+    assert!(asked.borrow().is_empty());
+}
+
+/// A number row whose key the profile's file doesn't have shows the
+/// preset's own value. Return in it with nothing typed writes nothing:
+/// the value shown isn't made the profile's own.
+#[test]
+fn return_in_an_untouched_number_field_writes_nothing() {
+    use slint::platform::Key;
+    let app = app();
+    let (writer, mut asked) = profiles::Writer::detached();
+    profiles::bind_edits(&app, &writer);
+    let mut known_now = known();
+    known_now.profiles.push(profile(
+        "den",
+        "mode = \"unicast\"\npad = \"address:0a:1b:2c:3d:4e:14\"\n",
+    ));
+    profiles::show(&app, known_now);
+    app.global::<Profiles>().invoke_select("den".into());
+    settle();
+    let den = |app: &AppWindow| {
+        let rows: Vec<ProfileRow> = app.global::<Profiles>().get_rows().iter().collect();
+        let den = row(&rows, "den");
+        (den.word.to_string(), fields(den))
+    };
+    let before = den(&app);
+    focus_by_keys(&app, "profiles-field-outputs");
+    crate::support::press(&app, Key::Return);
+    assert!(
+        asked.try_recv().is_err(),
+        "nothing is asked of the daemon for a value nobody typed"
+    );
+    assert!(before == den(&app), "and the window holds no change");
+
+    // The same key after a digit does write: the number typed, as the
+    // profile's own.
+    crate::support::press_text(&app, "3".into());
+    crate::support::press(&app, Key::Return);
+    match asked.try_recv() {
+        Ok(profiles::Op::Put(change)) => {
+            assert!(change.toml.contains("outputs = 3"), "{}", change.toml);
+        }
+        other => unreachable!("a typed number asks for the change, not {other:?}"),
+    }
 }

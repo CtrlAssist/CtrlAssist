@@ -99,7 +99,7 @@ zizmor:
 
 # Run every local gate
 [group('check')]
-check: deny shear typos actionlint zizmor licenses-html i18n-check fmt build clippy doc test
+check: deny shear typos actionlint zizmor metainfo desktop-entry licenses-html i18n-check fmt build clippy doc test
 
 # --- CI ------------------------------------------------------------------
 #
@@ -340,31 +340,41 @@ gui_domain := "ctrlassist-gui"
 # left out, and a string says which file it is from and not which line,
 # which every edit above it would move.
 #
-# Rewrite the settings window's translation template from its sources
-[group('check')]
-i18n-extract:
-    @mkdir -p {{ gui_lang_dir }}
+# The settings window's template, written to `pot`
+[private]
+_i18n-pot pot:
+    @mkdir -p "$(dirname {{ pot }})"
     xgettext --language=Rust --keyword=gettext --keyword=ngettext:1,2 \
         --from-code=UTF-8 --force-po --package-name={{ gui_domain }} \
         --copyright-holder='CtrlAssist contributors' \
-        --output={{ gui_pot }} \
+        --output={{ pot }} \
         $(find crates/ctrlassist-gui-app/src -name '*.rs' | LC_ALL=C sort)
     slint-tr-extractor --join-existing --default-domain={{ gui_domain }} \
         --package-name={{ gui_domain }} \
-        -o {{ gui_pot }} \
+        -o {{ pot }} \
         $(find crates/ctrlassist-gui/ui -name '*.slint' | LC_ALL=C sort)
     sed --in-place \
         -e '/^"POT-Creation-Date: /d' \
         -e 's/charset=CHARSET/charset=UTF-8/' \
-        {{ gui_pot }}
-    msgcat --add-location=file --output-file={{ gui_pot }} {{ gui_pot }}
+        {{ pot }}
+    msgcat --add-location=file --output-file={{ pot }} {{ pot }}
+
+# Rewrite the settings window's translation template from its sources
+[group('check')]
+i18n-extract: (_i18n-pot gui_pot)
     @echo "Wrote {{ gui_pot }}: review and commit."
 
+_i18n_check_pot := "target/i18n-check/ctrlassist-gui.pot"
+
+# It extracts beside the build output and compares with the tracked
+# file, so it changes nothing in the tree: a stale template fails and
+# stays as it was, for `just i18n-extract` to rewrite.
+#
 # Fail if the translation template is stale
 [group('check')]
-i18n-check: i18n-extract
-    git diff --exit-code -- {{ gui_pot }}
-    test -z "$(git ls-files --others --exclude-standard -- {{ gui_pot }})"
+i18n-check: (_i18n-pot _i18n_check_pot)
+    diff --unified {{ gui_pot }} {{ _i18n_check_pot }} \
+        || { echo "{{ gui_pot }} is stale: run \`just i18n-extract\` and commit it" >&2; exit 1; }
 
 # The catalog is every string of the template with its vowels accented
 # and brackets around it, for a locale named `xx` that is nobody's, kept

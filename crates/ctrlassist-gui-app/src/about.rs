@@ -197,7 +197,7 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         (_, ServiceHealth::Offline, _) => (
             gettext("offline"),
             gettext(
-                "A setup's pads are only grabbed: a program that reads a pad some other way, as Steam reads a PlayStation pad, still sees it",
+                "A setup's pads are only grabbed: a program that reads a pad some other way, as Steam reads a PlayStation pad or a Steam Controller, still sees it",
             ),
         ),
         (_, ServiceHealth::Looking, _) => (

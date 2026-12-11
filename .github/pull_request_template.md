@@ -19,4 +19,4 @@ See the [contributing guide](https://github.com/CtrlAssist/CtrlAssist/blob/main/
 - [ ] `prek run -a` passes, or the docs-only check for a docs change.
 - [ ] Tests cover the change, where it applies.
 - [ ] Generated docs (`just docs-gen`) are regenerated, if the command line changed.
-- [ ] The translation template (`just i18n-extract`) is rewritten, if a string the settings window shows changed.
+- [ ] The translation templates (`just i18n-extract`) are rewritten, if a string the settings window or the tray shows changed.

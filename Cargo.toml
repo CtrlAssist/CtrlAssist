@@ -94,10 +94,12 @@ png = "0.18"
 # here.
 sdl3-sys = { version = "0.7", default-features = false, features = ["use-pkg-config"] }
 
-# The window's own words, looked up in the catalog Slint's `@tr()` reads:
-# the release Slint's `gettext` feature brings in, so the graph holds
-# one. TisVlay's pin.
-gettext-rs = "0.8"
+# The window's own words, looked up in the catalog Slint's `@tr()` reads,
+# and the tray's: the release Slint's `gettext` feature brings in, so the
+# graph holds one. `gettext-system` is glibc's own gettext, as Slint asks
+# for it: without the feature a build that leaves the window out compiles
+# GNU gettext from source and links it statically. TisVlay's pin.
+gettext-rs = { version = "0.8", features = ["gettext-system"] }
 
 # The system's monospace family for the window (the font library Slint
 # uses; kept on the version Slint pins so the graph holds one copy).

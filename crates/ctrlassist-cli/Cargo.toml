@@ -58,6 +58,14 @@ contents = [
     { src = "packaging/completions/ctrlassist.bash", dst = "/usr/share/bash-completion/completions/ctrlassist" },
     { src = "packaging/completions/ctrlassist.zsh", dst = "/usr/share/zsh/site-functions/_ctrlassist" },
     { src = "packaging/completions/ctrlassist.fish", dst = "/usr/share/fish/vendor_completions.d/ctrlassist.fish" },
+    # The tray's translations, compiled by `just i18n-compile` (a package-*
+    # prerequisite), go here: a line for each language, from
+    # target/share/locale/<locale>/LC_MESSAGES/ctrlassist-tray.mo to the
+    # same path under /usr/share/locale. `just package-build` fails on a
+    # compiled catalog with no line. There is no language yet. Not one
+    # `type = "tree"` line for them all: nfpm writes a tree's directories
+    # with the build tree's times and a mode that pacman takes for a change
+    # to /usr/share/locale's own, and warns of at every install.
 ]
 
 [package.metadata.nfpm.scripts]

@@ -161,11 +161,15 @@ jobs:
 
       # libudev for the udev crate, libsystemd for the hiding service's
       # session check, fontconfig for the settings window, which links it.
+      # gettext's msgfmt and a locale that isn't C: the tray's test of a
+      # real catalog lookup compiles one and reads it under en_US.UTF-8.
       - name: System libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libudev-dev libsystemd-dev libfontconfig1-dev libsdl3-dev pkg-config
+            libudev-dev libsystemd-dev libfontconfig1-dev libsdl3-dev pkg-config \
+            gettext locales
+          sudo locale-gen en_US.UTF-8
 
       - name: Toolchain
         run: rustup component add llvm-tools-preview && rustup show
@@ -199,7 +203,7 @@ jobs:
       # under coverage itself. The workflow linters and the validation of
       # the metainfo and the desktop entry ran in the checks job, and this
       # one doesn't install their tools.
-      # The translation template isn't checked here: the runner's gettext
+      # The translation templates aren't checked here: the runner's gettext
       # is from before xgettext could read Rust, so the hook runs only
       # where the dev shell's is, at a commit.
       - name: Lint
@@ -391,11 +395,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # gettext's msgfmt compiles the tray's translations (`just
+      # i18n-compile`).
       - name: Libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libudev-dev libsystemd-dev libfontconfig1-dev pkg-config uuid-runtime
+            libudev-dev libsystemd-dev libfontconfig1-dev pkg-config uuid-runtime \
+            gettext
 
       - name: Toolchain
         run: rustup show

@@ -5834,6 +5834,20 @@ mod tests {
         follow(&mut rig.reactor, 7, Phase::Held);
         assert_eq!(rig.reactor.book.user(PRIMARY), Some("couch"));
         assert_eq!(rig.reactor.rumble_now(PRIMARY), Some(false), "waited for");
+        // Asked to buzz meanwhile, it says when it could be.
+        let identify = |pad: &str| rpc::IdentifyRequest {
+            pad: pad.to_string(),
+            millis: 100,
+        };
+        let refused = rig.reactor.buzzable(&identify(PRIMARY)).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::PadWithoutRumble);
+        assert!(
+            refused
+                .message
+                .contains("while a running profile is using it"),
+            "{}",
+            refused.message
+        );
 
         fn slot(rig: &mut Rig) -> &mut Slot {
             &mut rig.reactor.setups.entries.get_mut("couch").unwrap().slots[1]
@@ -5854,6 +5868,13 @@ mod tests {
         );
         rig.reactor.setups.entries.get_mut("couch").unwrap().slots[0].present = true;
         assert_eq!(rig.reactor.rumble_now(ASSIST), Some(false), "no rumble");
+        let refused = rig.reactor.buzzable(&identify(ASSIST)).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::PadWithoutRumble);
+        assert!(
+            refused.message.ends_with("has no rumble to buzz with"),
+            "{}",
+            refused.message
+        );
         finish(&mut rig.reactor).await;
     }
 
@@ -6037,6 +6058,134 @@ mod tests {
             .unwrap();
         assert!(token.is_some(), "hidden");
         assert_eq!(hides(), 2);
+    }
+
+    /// A pad whose raw node a setup holds is away while the hold has its
+    /// event node, and gone only once the input thread says it was lost,
+    /// which is said once. A hold that took nothing leaves the node's
+    /// going the pad's own. What the holds say reaches the book on the
+    /// hotplug watch's queue. A pad whose raw node changed is taken in as
+    /// one that arrived.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pad_held_by_its_raw_node_is_gone_once_lost_and_not_as_its_node_goes() {
+        let mut rig = rig().await;
+        let (seen, mut heard) = tokio::sync::mpsc::unbounded_channel();
+        let holds = Holds::new(seen);
+        let node = "/nowhere/event1";
+        let syspath = place(PRIMARY, node);
+        let connected = |rig: &Rig| rig.reactor.book.pad(PRIMARY).unwrap().connected;
+        rig.reactor
+            .saw(Seen::RawNodeChanged(connecting(PRIMARY, node)))
+            .await;
+        assert!(connected(&rig), "taken in");
+
+        holds.holding(&syspath);
+        rig.reactor.saw(heard.try_recv().unwrap()).await;
+        rig.reactor.saw(Seen::Left(syspath.clone())).await;
+        assert!(connected(&rig), "away for the hold");
+        for said in ["lost", "said once"] {
+            holds.lost(PRIMARY);
+            rig.reactor.saw(heard.try_recv().unwrap()).await;
+            assert!(!connected(&rig), "{said}");
+        }
+
+        rig.reactor
+            .saw(Seen::Arrived(connecting(PRIMARY, node)))
+            .await;
+        assert!(connected(&rig), "plugged in again");
+        holds.holding(&syspath);
+        holds.not_holding(&syspath);
+        for _ in 0..2 {
+            rig.reactor.saw(heard.try_recv().unwrap()).await;
+        }
+        rig.reactor.saw(Seen::Left(syspath)).await;
+        assert!(!connected(&rig), "its node's going is its own");
+        finish(&mut rig.reactor).await;
+    }
+
+    /// A virtual Steam Controller's serial is the same each time its
+    /// setup runs, another for every other sink, setup and daemon, and
+    /// one the kernel's driver can name the pad's battery by: a capital
+    /// `F` and twelve hex digits.
+    #[test]
+    fn a_virtual_steam_controller_s_serial_is_its_own_and_kept() {
+        let home = Path::new("/home/sam/.local/state/ctrlassist");
+        let serial = serial_of(home, "couch", "virtual");
+        assert_eq!(serial, serial_of(home, "couch", "virtual"));
+        assert_eq!(serial.len(), 13, "{serial}");
+        assert!(serial.starts_with('F'), "{serial}");
+        assert!(
+            serial
+                .chars()
+                .skip(1)
+                .all(|digit| digit.is_ascii_digit() || ('A'..='F').contains(&digit)),
+            "{serial}"
+        );
+        for other in [
+            serial_of(home, "couch", "assist"),
+            serial_of(home, "den", "virtual"),
+            serial_of(
+                Path::new("/home/kim/.local/state/ctrlassist"),
+                "couch",
+                "virtual",
+            ),
+        ] {
+            assert_ne!(other, serial);
+        }
+    }
+
+    /// A pad wanted by a setup stopped as it started isn't taken: the
+    /// hiding service isn't asked to hide it, nothing grabs it, and why
+    /// is the setup's stop. Needs a pad to open.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pad_wanted_by_a_setup_stopped_as_it_started_is_left_as_it_is() {
+        const TEST: &str = "a_pad_wanted_by_a_setup_stopped_as_it_started_is_left_as_it_is";
+        const NAME: &str = "Daemon Stopped Pad";
+        let Some((fake, held)) = a_pad(TEST, NAME) else {
+            return;
+        };
+        drop(held);
+        let found = ctrlassist_device::connected()
+            .unwrap()
+            .into_iter()
+            .find(|found| found.node == fake.event_node())
+            .unwrap();
+        let wanted = Wanted {
+            id: found.identifiers.id().to_string(),
+            node: found.node,
+        };
+        let dir = tempfile::Builder::new()
+            .prefix("ca")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let path = dir.path().join("hider.sock");
+        let hider = FakeHider::scripted(&path, Script::default()).unwrap();
+        let hiding = Arc::new(Hiding::new(&path));
+        let errand = Arc::new(Errand::default());
+        hiding.end(&errand);
+
+        let untaken = tokio::task::spawn_blocking(move || {
+            hiding.look();
+            let holds = Holds::new(tokio::sync::mpsc::unbounded_channel().0);
+            take(
+                &wanted,
+                &Database::parse(""),
+                ((&hiding, &errand), &holds),
+                Hide::Full,
+            )
+            .map(|_| ())
+        })
+        .await
+        .unwrap()
+        .unwrap_err();
+        assert!(matches!(untaken, Untaken::Missing(_)), "{untaken:?}");
+        assert_eq!(untaken.why(), STOPPED);
+        let hide = ctrlassist_test::Asked::Hide(String::new());
+        assert!(!hider.asked().contains(&hide), "{:?}", hider.asked());
+        let mut bystander = open(fake.event_node())
+            .and_then(|fd| read(fd, fake.event_node(), &Database::parse("")))
+            .unwrap();
+        bystander.grab().unwrap();
     }
 
     /// A Steam Controller is held by its raw node and never grabbed, so

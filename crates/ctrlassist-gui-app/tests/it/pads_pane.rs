@@ -446,6 +446,24 @@ fn virtual_pads_follow_the_real_ones() {
         ("ctrlassist", "Generic")
     );
     assert!(!own.connected, "not made yet");
+
+    // One that presents itself as a Steam Controller is Valve's, and goes
+    // by that name where the daemon names no identity.
+    let mut steam = quick();
+    steam.sinks = vec![SetupSink {
+        name: "virtual".to_string(),
+        identity: "steam-controller".to_string(),
+        node: None,
+    }];
+    let valve = &rows(&[], &[steam], &[], &[])[0];
+    assert_eq!(
+        (
+            valve.maker.as_str(),
+            valve.name.as_str(),
+            valve.identity.as_str()
+        ),
+        ("valve", "Steam Controller", "Steam Controller")
+    );
 }
 
 #[test]

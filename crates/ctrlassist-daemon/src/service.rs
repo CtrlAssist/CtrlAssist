@@ -112,3 +112,77 @@ async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> 
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::process::Command;
+
+    use super::*;
+
+    const CHILD: &str = "CTRLASSIST_DAEMON_PATHS_CHILD";
+
+    /// A daemon told only its sockets keeps its files in its user's own
+    /// directories and looks for Steam's where the user's session and
+    /// Steam's Flatpak keep them, each read from the environment, where a
+    /// variable that isn't an absolute path counts as unset. One that
+    /// takes the tests' pads leaves Steam's files alone. It runs in a
+    /// child process, as a second run of this test, so that the
+    /// environment it reads is the test's own and this process's stays as
+    /// every other test expects it.
+    #[test]
+    fn a_daemon_told_only_its_sockets_keeps_its_files_in_its_user_s_directories() {
+        if std::env::var_os(CHILD).is_some() {
+            let args = Args {
+                socket: Some(PathBuf::from("/run/sam/pads.sock")),
+                hider_socket: Some(PathBuf::from("/run/sam/hider.sock")),
+                ..Args::default()
+            };
+            let paths = args.clone().paths().unwrap();
+            assert_eq!(paths.socket, Path::new("/run/sam/pads.sock"));
+            assert_eq!(paths.hider, Path::new("/run/sam/hider.sock"));
+            assert_eq!(paths.state, Path::new("/home/sam/.local/state/ctrlassist"));
+            assert_eq!(paths.config, Path::new("/srv/config/ctrlassist"));
+            assert!(!paths.test_pads);
+            assert_eq!(
+                paths.steam,
+                [
+                    "/data/sam/Steam/config/config.vdf",
+                    "/home/sam/.local/share/Steam/config/config.vdf",
+                    "/home/sam/.var/app/com.valvesoftware.Steam/.local/share/Steam/config/config.vdf",
+                ]
+                .map(PathBuf::from)
+            );
+            let testing = Args {
+                test_pads: true,
+                ..args
+            }
+            .paths()
+            .unwrap();
+            assert!(testing.test_pads);
+            assert!(testing.steam.is_empty());
+            return;
+        }
+
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "service::tests::a_daemon_told_only_its_sockets_keeps_its_files_in_its_user_s_directories",
+            ])
+            .env(CHILD, "1")
+            .env("HOME", "/home/sam")
+            .env_remove("XDG_STATE_HOME")
+            .env("XDG_CONFIG_HOME", "/srv/config")
+            .env("XDG_DATA_HOME", "data")
+            .env("HOST_XDG_DATA_HOME", "/data/sam")
+            .env_remove("CTRLASSIST_TEST_PADS")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && said.contains("1 passed"),
+            "the child's run of this test: {said}{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+    }
+}

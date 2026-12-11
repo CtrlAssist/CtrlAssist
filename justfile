@@ -253,7 +253,7 @@ daemon-start:
 
 # Start the tray against the dev daemon
 [group('dev')]
-tray-start:
+tray-start: i18n-compile
     cargo run --profile {{ _dev_profile }} --bin ctrlassist -- service tray --socket "{{ socket }}"
 
 # GUI_MCP and GUI_LIVE (both on unless set to "false") build with
@@ -323,11 +323,12 @@ licenses-html:
 
 # --- Translations -------------------------------------------------------
 #
-# One crate is translatable: `ctrlassist-gui`, the settings window. It
-# owns its gettext domain and the template, which Slint's `@tr("…")` in
-# the `.slint` files and `gettext("…")` in the code that drives them
-# share. The tray's words are not translated. Only English ships: what
-# a first translation needs is in docs/i18n.md.
+# Two crates are translatable, each with a gettext domain and a template
+# of its own: `ctrlassist-gui`, the settings window, whose template
+# Slint's `@tr("…")` in the `.slint` files and `gettext("…")` in the code
+# that drives them share, and `ctrlassist-tray`, whose recipes follow
+# the window's. Only English ships: what a first translation needs is
+# in docs/i18n.md.
 
 gui_lang_dir := "crates/ctrlassist-gui/lang"
 gui_pot := gui_lang_dir + "/ctrlassist-gui.pot"
@@ -359,22 +360,25 @@ _i18n-pot pot:
         {{ pot }}
     msgcat --add-location=file --output-file={{ pot }} {{ pot }}
 
-# Rewrite the settings window's translation template from its sources
+# Rewrite the settings window's and the tray's translation templates from their sources
 [group('check')]
-i18n-extract: (_i18n-pot gui_pot)
-    @echo "Wrote {{ gui_pot }}: review and commit."
+i18n-extract: (_i18n-pot gui_pot) (_i18n-tray-pot tray_pot)
+    @echo "Wrote {{ gui_pot }} and {{ tray_pot }}: review and commit."
 
 _i18n_check_pot := "target/i18n-check/ctrlassist-gui.pot"
+_i18n_check_tray_pot := "target/i18n-check/ctrlassist-tray.pot"
 
-# It extracts beside the build output and compares with the tracked
-# file, so it changes nothing in the tree: a stale template fails and
-# stays as it was, for `just i18n-extract` to rewrite.
+# It extracts both beside the build output and compares each with the
+# tracked file, so it changes nothing in the tree: a stale template
+# fails and stays as it was, for `just i18n-extract` to rewrite.
 #
-# Fail if the translation template is stale
+# Fail if a translation template is stale
 [group('check')]
-i18n-check: (_i18n-pot _i18n_check_pot)
+i18n-check: (_i18n-pot _i18n_check_pot) (_i18n-tray-pot _i18n_check_tray_pot)
     diff --unified {{ gui_pot }} {{ _i18n_check_pot }} \
         || { echo "{{ gui_pot }} is stale: run \`just i18n-extract\` and commit it" >&2; exit 1; }
+    diff --unified {{ tray_pot }} {{ _i18n_check_tray_pot }} \
+        || { echo "{{ tray_pot }} is stale: run \`just i18n-extract\` and commit it" >&2; exit 1; }
 
 # The catalog is every string of the template with its vowels accented
 # and brackets around it, for a locale named `xx` that is nobody's, kept
@@ -394,6 +398,86 @@ i18n-pseudo out="target/i18n-pseudo":
     LANGUAGE=xx cargo run --package ctrlassist-gui-app \
         --features screenshots --bin ctrlassist-screenshots -- {{ out }}
     @echo "Drew {{ out }}/ in the made-up language: look at each picture."
+
+tray_lang_dir := "crates/ctrlassist-tray/lang"
+tray_domain := "ctrlassist-tray"
+tray_pot := tray_lang_dir / tray_domain + ".pot"
+
+# `gettext` is the only keyword: the crate's own lookup, which every
+# message goes through. A comment that starts with "Translators:" above
+# a call goes to the translator. Made the same from the same sources, as
+# the window's is, and unwrapped, so that a message is one line.
+#
+# The tray's template, written to `pot`
+[private]
+_i18n-tray-pot pot:
+    @mkdir -p "$(dirname {{ pot }})"
+    xgettext --language=Rust --keyword --keyword=gettext \
+        --add-comments=Translators: --no-wrap \
+        --from-code=UTF-8 --force-po --package-name={{ tray_domain }} \
+        --copyright-holder='CtrlAssist contributors' \
+        --output={{ pot }} \
+        $(find crates/ctrlassist-tray/src -name '*.rs' | LC_ALL=C sort)
+    sed --in-place \
+        -e '/^"POT-Creation-Date: /d' \
+        -e 's/charset=CHARSET/charset=UTF-8/' \
+        {{ pot }}
+    msgcat --add-location=file --no-wrap --output-file={{ pot }} {{ pot }}
+
+# Where the compiled catalogs go: `share/locale` beside the build's
+# profile directories, which is where a binary under `target/` looks for
+# them (its prefix's `share/locale`), and where the packages take each
+# from for /usr/share/locale.
+locale_dir := "target/share/locale"
+
+# Starts from nothing each time, so a language that left the tree leaves
+# the directory too; a catalog that doesn't pass `msgfmt --check` fails
+# it. With no language in the tree it makes the directory alone.
+#
+# Compile the tray's .po files into the catalogs a dev tray and the packages read
+[group('check')]
+i18n-compile:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rm -rf "{{ locale_dir }}"
+    mkdir -p "{{ locale_dir }}"
+    for po in {{ tray_lang_dir }}/*/LC_MESSAGES/{{ tray_domain }}.po; do
+        [ -f "$po" ] || continue
+        messages="{{ locale_dir }}/$(basename "$(dirname "$(dirname "$po")")")/LC_MESSAGES"
+        mkdir -p "$messages"
+        msgfmt --check -o "$messages/{{ tray_domain }}.mo" "$po"
+    done
+
+# nfpm takes a catalog by its own line in the command's Cargo.toml, so a
+# language compiled and not listed there would be left out of the deb,
+# the rpm and the Arch package without a word.
+#
+# Fail if a compiled catalog isn't among the packages' contents
+[private]
+_i18n-packaged: i18n-compile
+    @for mo in $(find {{ locale_dir }} -name '*.mo' | LC_ALL=C sort); do \
+        grep --quiet --fixed-strings "src = \"$mo\"" crates/ctrlassist-cli/Cargo.toml \
+            || { echo "$mo has no line in the nfpm contents of crates/ctrlassist-cli/Cargo.toml" >&2; exit 1; }; \
+    done
+
+# The window's made-up language, for the tray: its catalog is written
+# under `out`, and one test of the tray's reads it through gettext as an
+# installed tray would and writes what a tray shows of a few states,
+# title, tooltip, menu and notifications, to `out`/tray.txt. Nothing is
+# put on a panel, so it shows what isn't a message and not what is cut
+# short. It needs a session locale other than C, as `i18n-pseudo` does.
+#
+# Write what the tray shows in a made-up language
+[group('dev')]
+i18n-pseudo-tray out="target/i18n-pseudo":
+    @mkdir -p {{ out }}/locale/xx/LC_MESSAGES
+    msgen {{ tray_pot }} \
+        | LC_ALL=C.UTF-8 msgfilter --keep-header sed \
+            -e 'y/aeiouAEIOU/áéíóúÁÉÍÓÚ/' -e '1s/^/[/' -e '$s/$/]/' \
+        | msgfmt --output-file={{ out }}/locale/xx/LC_MESSAGES/{{ tray_domain }}.mo -
+    CTRLASSIST_TRAY_I18N_PSEUDO="$(realpath {{ out }})" LANGUAGE=xx cargo test --package ctrlassist-tray --lib \
+        -- --ignored --exact i18n::tests::the_tray_in_a_made_up_language
+    @echo "Wrote {{ out }}/tray.txt in the made-up language: read it."
 
 # --- Docs ----------------------------------------------------------------
 #
@@ -481,7 +565,7 @@ docs-tray-shots:
 #
 # Set the tray's scene on this desktop, to look at by hand
 [group('docs')]
-docs-tray-stage state="running":
+docs-tray-stage state="running": i18n-compile
     #!/usr/bin/env bash
     set -euo pipefail
     case "{{ state }}" in
@@ -571,7 +655,7 @@ _package_triple := package_arch + "-unknown-linux-gnu"
 # baseline. Which crates are built comes from `default-members` in the
 # root Cargo.toml. cargo-auditable embeds each binary's dependency list.
 [private]
-package-build:
+package-build: _i18n-packaged
     cargo auditable zigbuild --profile dist \
         --target {{ _package_triple }}.{{ glibc_baseline }}
     ln -sfn {{ _package_triple }}/dist target/nfpm-dist

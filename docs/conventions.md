@@ -8,6 +8,7 @@ These are the rules the lints can't fully express. The lint policy and its reaso
 - **Nothing on the input thread can panic from outside input.** A profile, a pad's report, a controller-database line and a game's request are all checked before they reach it; building a graph rejects what a step couldn't handle.
 - **Errors:** library crates expose typed errors callers can match on, `#[non_exhaustive]`. Binaries and their glue may use `anyhow`.
 - **Logging:** through `tracing`, with structured fields rather than values formatted into the message, and never from the input thread. No `println!` or `eprintln!` anywhere (lint-enforced): they panic on a closed pipe, and a panic in the daemon drops every virtual pad. Command output is written with `writeln!` and the error handled.
+- **Text the tray or the window shows is a gettext message,** a whole sentence per case, with a value put in by `gettext("… {0}").replace("{0}", …)` and never `format!`; nothing compares or parses a label. The rules are in [i18n.md](i18n.md#what-to-translate-and-what-not).
 - **Handles whose drop stops work** (a running setup, a hidden pad, a virtual pad) carry `#[must_use = "…"]` saying what dropping them does.
 - **Allowances:** reasoned `#[expect(lint, reason = "…")]`. Use `#[allow]` with a reason only where the lint depends on features or tests.
 - **`unsafe`:** only in files that carry a reasoned `#![expect(unsafe_code)]`, one operation per block, each with a `// SAFETY:` comment.

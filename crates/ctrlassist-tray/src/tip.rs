@@ -8,7 +8,8 @@ use ctrlassist::form::{self, Kind, PRESET};
 use ctrlassist::{Pad, Phase, Profile, Setup};
 use ctrlassist_protocol::profile::{DEFAULT, PadRef, Profile as Checked};
 
-use crate::menu::{self, capitalized, short, virtual_name};
+use crate::i18n::gettext;
+use crate::menu::{self, capitalized, pair, short, virtual_name};
 use crate::state::View;
 
 /// The mark before the profile a middle click acts on, as TisVlay's
@@ -38,21 +39,36 @@ fn mode(view: &View, profile: &Profile) -> Option<String> {
         .map(|choice| choice.label.clone())
 }
 
+/// A setup's first line: its name with its phase, as the window says
+/// the phase, and its mode where it has one. The mode's label is the
+/// daemon's own text.
+fn setup_line(name: &str, phase: Phase, mode: Option<&str>) -> String {
+    let line = match (phase, mode.is_some()) {
+        (Phase::Running, false) => gettext("{0}: Running"),
+        (Phase::Running, true) => gettext("{0}: Running · {1}"),
+        (Phase::Held, false) => gettext("{0}: Held"),
+        (Phase::Held, true) => gettext("{0}: Held · {1}"),
+        (Phase::Failed, false) => gettext("{0}: Failed"),
+        (Phase::Failed, true) => gettext("{0}: Failed · {1}"),
+        (_, false) => gettext("{0}: Starting"),
+        (_, true) => gettext("{0}: Starting · {1}"),
+    };
+    line.replace("{0}", name)
+        .replace("{1}", mode.unwrap_or_default())
+}
+
 /// A setup's lines: its name, phase and mode, then why it failed, or
 /// its pads and its virtual pads.
 fn setup_lines(view: &View, setup: &Setup, target: Option<&str>, lines: &mut Vec<String>) {
-    let (phase, _) = menu::phase_label(setup.phase);
     let mode = view
         .profiles
         .iter()
         .find(|profile| profile.name == setup.name)
-        .and_then(|profile| mode(view, profile))
-        .map(|mode| format!(" · {mode}"))
-        .unwrap_or_default();
+        .and_then(|profile| mode(view, profile));
     lines.push(format!(
-        "{} {}: {phase}{mode}",
+        "{} {}",
         marked(&setup.name, target),
-        setup.name
+        setup_line(&setup.name, setup.phase, mode.as_deref())
     ));
     if let Some(reason) = &setup.reason {
         lines.push(format!("    {reason}"));
@@ -69,19 +85,21 @@ fn setup_lines(view: &View, setup: &Setup, target: Option<&str>, lines: &mut Vec
         } else {
             " "
         };
-        let pad = match (&source.pad, source.present) {
-            (Some(pad), true) => short(view.pad_name(pad)),
-            (Some(_), false) => "disconnected".to_string(),
-            (None, _) => "waiting for a pad that fits".to_string(),
+        let part = capitalized(&source.name);
+        let line = match (&source.pad, source.present) {
+            (Some(pad), true) => pair(&part, &short(view.pad_name(pad))),
+            (Some(_), false) => gettext("{0}: disconnected").replace("{0}", &part),
+            (None, _) => gettext("{0}: waiting for a pad that fits").replace("{0}", &part),
         };
-        lines.push(format!("    {mark} {}: {pad}", capitalized(&source.name)));
+        lines.push(format!("    {mark} {line}"));
     }
     for sink in &setup.sinks {
-        let name = match sink.node {
-            Some(_) => short(&virtual_name(view, &sink.identity)),
-            None => "not made".to_string(),
+        let part = capitalized(&sink.name);
+        let line = match sink.node {
+            Some(_) => pair(&part, &short(&virtual_name(view, &sink.identity))),
+            None => gettext("{0}: not made").replace("{0}", &part),
         };
-        lines.push(format!("      {}: {name}", capitalized(&sink.name)));
+        lines.push(format!("      {line}"));
     }
 }
 
@@ -203,23 +221,31 @@ pub fn target<'a>(view: &'a View, remembered: Option<&str>) -> Option<&'a str> {
 #[must_use]
 pub fn description(view: &View, target: Option<&str>) -> String {
     if !view.alive {
-        return "The daemon isn't running".to_string();
+        return gettext("The daemon isn't running");
     }
     if let Some(theirs) = &view.mismatch {
         return menu::mismatch_text(theirs);
     }
     let mut lines = Vec::new();
     if view.setups.is_empty() {
-        lines.push("Nothing is running".to_string());
+        lines.push(gettext("Nothing is running"));
         let connected = view.pads.iter().filter(|pad| pad.connected).count();
-        lines.push(format!("{connected} of {} pads connected", view.pads.len()));
+        lines.push(
+            gettext("{0} of {1} pads connected")
+                .replace("{0}", &connected.to_string())
+                .replace("{1}", &view.pads.len().to_string()),
+        );
     }
     // In the wheel's order. A profile that could start has a line of
     // its own, so the mark has somewhere to be.
     for name in candidates(view) {
         match view.setup(name) {
             Some(setup) => setup_lines(view, setup, target, &mut lines),
-            None => lines.push(format!("{} {name}: Ready", marked(name, target))),
+            None => lines.push(format!(
+                "{} {}",
+                marked(name, target),
+                gettext("{0}: Ready").replace("{0}", name)
+            )),
         }
     }
     lines.join("\n")

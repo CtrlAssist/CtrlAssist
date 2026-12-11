@@ -108,6 +108,16 @@ The testing backend has no event loop and no key helper, but `slint::Window::dis
 
 `i-slint-backend-testing` is pinned exactly to Slint's release, since its API carries no semver promise and moves helpers between modules across minor releases. A Slint bump re-pins it deliberately.
 
+## The tray's translations
+
+Two tests in [`crates/ctrlassist-tray/src/i18n.rs`](../crates/ctrlassist-tray/src/i18n.rs), and one rule for every other test:
+
+- **Every string shown is a message in the template.** In the crate's unit tests a thread-local switch makes the tray's `gettext` return its message between `⟦` and `⟧` and remember it. The test renders the title, tooltip, menu and notifications across the tray's states, with the daemon's own words for a preset's form made numbers. It fails on a letter outside the brackets that isn't a fixture's name or the brand (a string that bypassed `gettext`), on a message asked for that the committed template lacks (one the extraction can't read, or a stale template, which CI has no other check of), and on a template message nothing showed. A new state or message is added to its fixtures.
+- **A bound catalog translates.** The real lookup, through glibc: the test compiles a catalog with `msgfmt` and reads it in a child process, a second run of itself under `en_US.UTF-8`, so its own process's locale is never set. It needs gettext's `msgfmt` on `PATH` and that locale installed, and fails without them: the dev shell has `msgfmt` and takes the locale from the machine it is on, and the `ci` job installs both.
+- **No test sets the locale in its own process.** That is why a test that finds a menu row by its English label passes on any machine ([i18n.md](i18n.md#the-trays-domain)).
+
+A third, ignored, is run by `just i18n-pseudo-tray` alone: it writes what the tray shows in a made-up language as a page to read ([i18n.md](i18n.md#a-look-at-it-in-another-language)).
+
 ## zenoh in tests
 
 - **A multi-threaded runtime.** zenoh refuses Tokio's current-thread scheduler, so every test that opens a session is `#[tokio::test(flavor = "multi_thread")]`.

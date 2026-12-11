@@ -46,6 +46,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`more-identities.md`](more-identities.md) — more virtual pad identities.
 - [`virtual-steam-controller.md`](virtual-steam-controller.md) — a virtual Steam Controller identity: what other projects have shown, what Steam does with one, what it would take.
 - [`custom-modes.md`](custom-modes.md) — documenting custom modes.
+- [`translation-followups.md`](translation-followups.md) — what the first translation still needs, the window's installed catalogs among it, and what of the tray's is unchecked on a desktop and in CI.
 
 ## Feedback
 

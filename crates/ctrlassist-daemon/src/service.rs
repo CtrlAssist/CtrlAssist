@@ -96,10 +96,7 @@ pub fn main(args: Args) -> Result<()> {
 }
 
 async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> {
-    crate::logging::init(
-        "ctrlassist-daemon",
-        &["ctrlassist_daemon=info", "ctrlassist_protocol=info"],
-    )?;
+    crate::logging::init("ctrlassist-daemon", &[])?;
     let mut daemon = Daemon::start(paths, input, reports).await?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;

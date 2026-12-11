@@ -61,10 +61,7 @@ pub fn main(args: Args) -> anyhow::Result<()> {
         .block_on(async {
             // journald when run as a service, stderr at a terminal;
             // RUST_LOG overrides these defaults.
-            ctrlassist_daemon::logging::init(
-                "ctrlassist-tray",
-                &["ctrlassist_tray=info", "zbus=warn", "ksni=warn"],
-            )?;
+            ctrlassist_daemon::logging::init("ctrlassist-tray", &["zbus=warn", "ksni=warn"])?;
             crate::run(options).await
         })
 }

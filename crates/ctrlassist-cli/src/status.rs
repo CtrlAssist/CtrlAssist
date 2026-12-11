@@ -32,9 +32,30 @@ async fn present(session: &Session) -> Result<bool> {
     Ok(matches!(replies.recv_async().await, Ok(reply) if reply.result().is_ok()))
 }
 
+/// Why the daemon isn't alive, as `--json` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reason {
+    /// The socket didn't open: nothing listens there, or it refused the
+    /// caller.
+    Unreachable,
+    /// The socket opened, and what answers there holds no daemon's
+    /// liveliness token, as a daemon that is stopping doesn't.
+    NoToken,
+}
+
+impl Reason {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Unreachable => "unreachable",
+            Self::NoToken => "no-token",
+        }
+    }
+}
+
 /// What `status` found.
 struct Found {
-    alive: bool,
+    /// `None` for a daemon that is alive, and otherwise why it isn't.
+    reason: Option<Reason>,
     release: Option<String>,
     /// Why what was found is short of a running daemon's release, when
     /// something failed rather than nothing being there.
@@ -44,40 +65,32 @@ struct Found {
 /// Asks the daemon on `socket`. A socket nothing listens on is a daemon
 /// that isn't running, not an error.
 async fn ask(socket: &Path) -> Found {
-    let failed = |error: anyhow::Error| Found {
-        alive: false,
+    let absent = |reason: Reason, error: Option<anyhow::Error>| Found {
+        reason: Some(reason),
         release: None,
-        error: Some(format!("{error:#}")),
+        error: error.map(|error| format!("{error:#}")),
     };
     let config = match bootstrap::client_config(socket) {
         Ok(config) => config,
-        Err(error) => return failed(error.into()),
+        Err(error) => return absent(Reason::Unreachable, Some(error.into())),
     };
     let Ok(session) = zenoh::open(config).await else {
-        return Found {
-            alive: false,
-            release: None,
-            error: None,
-        };
+        return absent(Reason::Unreachable, None);
     };
     let found = match present(&session).await {
-        Err(error) => failed(error),
-        Ok(false) => Found {
-            alive: false,
-            release: None,
-            error: None,
-        },
+        Err(error) => absent(Reason::NoToken, Some(error)),
+        Ok(false) => absent(Reason::NoToken, None),
         Ok(true) => match Caller::new(session.clone())
             .call::<daemon::Info>(&(), &())
             .await
         {
             Ok(info) => Found {
-                alive: true,
+                reason: None,
                 release: Some(info.version),
                 error: None,
             },
             Err(error) => Found {
-                alive: true,
+                reason: None,
                 release: None,
                 error: Some(format!("the daemon didn't say its release: {error}")),
             },
@@ -111,10 +124,11 @@ pub(crate) fn no_socket(error: &anyhow::Error) -> Result<()> {
 
 pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
     let Found {
-        alive,
+        reason,
         release,
         error,
     } = ask(socket).await;
+    let alive = reason.is_none();
     let is_compatible = release
         .as_deref()
         .map(|release| compatible(VERSION, release));
@@ -125,6 +139,7 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
             "{}",
             json!({
                 "alive": alive,
+                "reason": reason.map(Reason::as_str),
                 // A path that isn't UTF-8 has no JSON string of its own;
                 // `error` then says that it isn't.
                 "socket": socket.to_string_lossy(),
@@ -142,11 +157,17 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
         }
         return Ok(());
     }
-    if !alive {
-        match error {
-            Some(error) => bail!("{error}"),
-            None => bail!("no daemon is running on {}", socket.display()),
-        }
+    match (reason, &error) {
+        (None, _) => {}
+        (Some(_), Some(error)) => bail!("{error}"),
+        (Some(Reason::Unreachable), None) => bail!(
+            "no daemon is running on {}: the socket doesn't open",
+            socket.display()
+        ),
+        (Some(Reason::NoToken), None) => bail!(
+            "no daemon is running on {}: the socket opens, but no daemon has announced itself there, as one that is stopping hasn't",
+            socket.display()
+        ),
     }
     writeln!(io::stdout(), "daemon alive at {}", socket.display())?;
     let Some(release) = &release else {

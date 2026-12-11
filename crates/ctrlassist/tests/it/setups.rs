@@ -94,7 +94,7 @@ async fn setup_once(client: &DaemonClient, name: &str, wanted: impl Fn(&Setup) -
 
 /// Reads a virtual pad as a game would: once udev has announced it, by
 /// when its node can be opened.
-async fn game(setup: &Setup) -> Pad {
+pub(crate) async fn game(setup: &Setup) -> Pad {
     let node = setup.sinks[0].node.clone().unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     loop {
@@ -335,8 +335,10 @@ async fn a_setup_that_cannot_start_says_why_and_leaves_nothing() {
     let refused = client.start_setup("half").await.unwrap_err();
     assert_eq!(refused.rpc_code(), Some(ErrorCode::InvalidProfile));
     assert!(refused.to_string().starts_with("mode: "), "{refused}");
-    assert!(client.list_setups().unwrap().is_empty());
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // The daemon answers in the order it was asked: by this answer, all
+    // the start did is done.
+    let after = client.update_setup("half", false).await.unwrap_err();
+    assert_eq!(after.rpc_code(), Some(ErrorCode::UnknownSetup));
     assert!(client.list_setups().unwrap().is_empty());
     daemon.stop().await;
 }
@@ -613,16 +615,22 @@ async fn with_the_hiding_service_a_setup_s_pads_are_hidden_reopened_and_restored
     // Almost always. The daemon can hear from the input thread that the
     // pad went, and find a pad on its node again, before udev has told
     // anyone the pad is back: the service then says it is absent, and
-    // the daemon hides it afresh and gives up the old name, which leaves
-    // the pad hidden once all the same.
-    let all = asked(&hider);
-    let reopened = all.last() == Some(&Asked::Reopen(assist_id.clone()));
-    let afresh = all.ends_with(&[
-        Asked::Reopen(assist_id.clone()),
-        Asked::Hide(assist_id.clone()),
-        Asked::Restore(assist_id.clone()),
-    ]);
-    assert!(reopened || afresh, "everything asked: {all:?}");
+    // the daemon hides it afresh and gives up the old name, by closing
+    // the connection it was hidden on, which the service hears a moment
+    // after: the pad is left hidden once all the same.
+    let as_it_should = |all: &[Asked]| {
+        let reopened = all.last() == Some(&Asked::Reopen(assist_id.clone()));
+        let afresh = all.ends_with(&[
+            Asked::Reopen(assist_id.clone()),
+            Asked::Hide(assist_id.clone()),
+            Asked::Closed,
+        ]);
+        reopened || afresh
+    };
+    eventually("the service was never asked as it should be", async || {
+        as_it_should(&asked(&hider))
+    })
+    .await;
     assist.south(true).unwrap();
     south_is(&mut game, true).await;
 
@@ -850,10 +858,17 @@ async fn a_profile_that_asks_to_starts_by_itself_once_its_pads_are_there() {
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
     let profile = format!("{}managed = true\n", priority(0x8201, 0x8202));
+    // The daemon answers in the order it was asked, and starts what a
+    // put or a pad lets it before it takes the next request: its answer
+    // here says whether it started anything.
     let absent = async |client: &DaemonClient| {
-        // Long enough for a start to have shown, had one been coming.
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        assert_eq!(client.setup("couch").unwrap(), None);
+        let asked = client.update_setup("couch", false).await.unwrap_err();
+        assert_eq!(asked.rpc_code(), Some(ErrorCode::UnknownSetup));
+        eventually(
+            "a setup the daemon doesn't have stayed listed",
+            async || client.setup("couch").unwrap().is_none(),
+        )
+        .await;
     };
 
     // Put with a pad missing, it waits: started by hand it would be held,
@@ -862,6 +877,11 @@ async fn a_profile_that_asks_to_starts_by_itself_once_its_pads_are_there() {
     absent(&client).await;
     // A pad it doesn't name changes nothing.
     let _bystander = FakePad::new("Auto Bystander", VENDOR, 0x8203).unwrap();
+    eventually("the bystander never was listed", async || {
+        let pads = client.list_pads().unwrap();
+        pads.iter().any(|pad| pad.name == "Auto Bystander")
+    })
+    .await;
     absent(&client).await;
 
     // Its last pad connects: it starts, and runs.
@@ -938,15 +958,9 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     let toggle = blended.replace("priority", "toggle");
     client.put_profile("couch", &toggle).await.unwrap();
     // But the setup now says the kept profile is another than it runs.
-    eventually("the setup never said its profile had changed", async || {
-        client
-            .setup("couch")
-            .unwrap()
-            .is_some_and(|setup| setup.stale)
-    })
-    .await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(client.setup("couch").unwrap().unwrap().nodes.is_empty());
+    // It says so once the put is done with, and what it runs with it.
+    let stale = setup_once(&client, "couch", |setup| setup.stale).await;
+    assert!(stale.nodes.is_empty());
     // Asked what an update would cost, the daemon says, and does nothing:
     // the same pads into the same virtual pad is no restart.
     assert!(
@@ -1639,8 +1653,9 @@ async fn a_reload_brings_a_running_setup_up_to_its_profile() {
     std::fs::write(&file, "mode = \"priority\"\npad = \"model:1209:8d01\"\n").unwrap();
     let reloaded = client.reload().await.unwrap();
     assert_eq!(reloaded.wrong.len(), 1);
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    let still = client.setup("couch").unwrap().unwrap();
+    // The last the reload does to the setup is to say that it runs
+    // another text than is kept, and what it runs goes out with that.
+    let still = setup_once(&client, "couch", |setup| setup.stale).await;
     assert_eq!(still.phase, Phase::Running);
     assert_eq!(still.sinks[0].identity, "xbox");
     daemon.stop().await;

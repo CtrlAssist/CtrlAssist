@@ -78,10 +78,9 @@ in
       example = "debug";
       description = ''
         Log level for each user's daemon and tray, given to them as the
-        `RUST_LOG` environment variable. Unset, each logs at its own
-        defaults, which say less of the libraries they use than of
-        themselves; a level set here replaces those defaults for
-        everything. For a finer filter (`"debug,zenoh=warn"`), set
+        `RUST_LOG` environment variable. Unset, each logs `info` and up
+        from CtrlAssist's own crates and less from the libraries they
+        use; a level set here replaces those defaults for everything. For a finer filter (`"debug,zenoh=warn"`), set
         `RUST_LOG` in a drop-in instead. The hiding service takes no
         level.
       '';
@@ -113,6 +112,8 @@ in
       # A virtual DualSense is this driver's pad, and the driver has to
       # be there before the pad is.
       "hid-playstation"
+      # And a virtual Steam Controller this one's, from Linux 7.3.
+      "hid-steam"
     ];
     services.udev.packages = [ cfg.package ];
     # udev applies a rule to a device at the device's next event. A switch

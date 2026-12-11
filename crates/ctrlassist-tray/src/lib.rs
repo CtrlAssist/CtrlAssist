@@ -86,6 +86,10 @@ fn snapshot(daemon: &DaemonClient, lifetime: u64) -> View {
 /// the client's events, and says what changed that is worth saying.
 /// `watching` is how the events are watched for: a fallback poll in it is
 /// a look like any other, with nothing heard.
+///
+/// The tray says the daemon is away only once the client knows its
+/// presence: a client that has just started reads no daemon before it
+/// has looked.
 pub(crate) async fn follow(
     daemon: DaemonClient,
     handle: Handle,
@@ -105,7 +109,10 @@ pub(crate) async fn follow(
     let mut lifetime = 0;
     // A preset's fields, asked once of each daemon that comes.
     let mut fields = Vec::new();
+    let mut answered = std::pin::pin!(daemon.presence_known());
     loop {
+        // Before the view is read: known first, the view then agrees.
+        let known = daemon.is_presence_known();
         if !daemon.is_available() {
             fields.clear();
         } else if fields.is_empty() {
@@ -128,6 +135,9 @@ pub(crate) async fn follow(
                     !tray.view.setups.is_empty(),
                 ));
                 tray.see(view);
+                if known {
+                    tray.hear();
+                }
                 (news, alive)
             })
             .await
@@ -138,10 +148,15 @@ pub(crate) async fn follow(
         if alive || was_alive.is_some() {
             was_alive = Some(alive);
         }
-        match watcher.next().await {
-            None => return,
-            Some(StateEvent::DaemonAppeared) => lifetime += 1,
-            Some(_) => {}
+        tokio::select! {
+            event = watcher.next() => match event {
+                None => return,
+                Some(StateEvent::DaemonAppeared) => lifetime += 1,
+                Some(_) => {}
+            },
+            // The answer that no daemon is there comes with no event to
+            // look again on.
+            () = &mut answered, if !known => {}
         }
     }
 }
@@ -479,6 +494,8 @@ mod tests {
         _dir: tempfile::TempDir,
         daemon: Option<Daemon>,
         paths: Paths,
+        /// The client the tray follows the daemon through.
+        client: DaemonClient,
         tray: Arc<Mutex<PadTray>>,
         toasts: mpsc::UnboundedReceiver<Toast>,
     }
@@ -570,7 +587,7 @@ mod tests {
             watching,
         ));
         tokio::spawn(act(
-            client,
+            client.clone(),
             clicked,
             notifier,
             Arc::new(Notify::new()),
@@ -581,6 +598,7 @@ mod tests {
             _dir: dir,
             daemon,
             paths,
+            client,
             tray,
             toasts,
         }
@@ -901,6 +919,98 @@ mod tests {
         );
         rig.daemon = Some(start_daemon(&rig.paths).await);
         rig.told("daemon is back").await;
+    }
+
+    /// What the tray says of the daemon where a desktop shows it: its
+    /// title and its menu.
+    async fn said_of_the_daemon(tray: &Mutex<PadTray>) -> (String, String) {
+        let tray = tray.lock().await;
+        (ksni::Tray::title(&*tray), outline(&tray.entries()))
+    }
+
+    /// A tray started with the daemon already up never says the daemon
+    /// isn't running: its client reads no daemon until its link is up
+    /// and the daemon's keys subscribed, and until the daemon's presence
+    /// is known the tray says only that it is reading.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tray_started_beside_a_running_daemon_never_says_it_is_away() {
+        let (_dir, paths) = place(0);
+        let _daemon = start_daemon(&paths).await;
+        // Each tray's client dials a link of its own, so each run races
+        // the first looks against the daemon being found anew.
+        for _ in 0..10 {
+            let client = DaemonClient::connect(&paths.socket).await.unwrap();
+            let (actions, _clicked) = mpsc::unbounded_channel();
+            let (notifier, _toasts) = Notifier::capturing(notify::NotificationSettings::default());
+            let tray = Arc::new(Mutex::new(PadTray::new(actions)));
+            let following = tokio::spawn(follow(
+                client,
+                Handle::Headless(Arc::clone(&tray)),
+                notifier,
+                StateWatcherConfig::default(),
+            ));
+            tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    let (title, menu) = said_of_the_daemon(&tray).await;
+                    assert!(!title.contains("not running"), "the tray said {title:?}");
+                    assert!(!menu.contains("isn't running"), "the menu said:\n{menu}");
+                    if tray.lock().await.view.alive {
+                        return;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("the tray never found the daemon");
+            following.abort();
+        }
+    }
+
+    /// A tray started with no daemon says only that it is reading until
+    /// its client's lookup has answered that none is there, and that the
+    /// daemon isn't running from then. No event comes with that answer:
+    /// the tray looks again for it. The daemon's coming after that is
+    /// said by no notification.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tray_with_no_daemon_says_so_once_the_lookup_has_answered_and_not_that_it_came() {
+        let (dir, paths) = place(0);
+        // No poll: only the answer has the tray look again.
+        let mut watching = StateWatcherConfig::default();
+        watching.fallback_poll_interval = Duration::ZERO;
+        let mut rig = tray_at(dir, paths, None, watching).await;
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                // The tray before the client: a tray that says the daemon
+                // is away was told so once its presence was known, and
+                // known stays known.
+                let (title, menu) = said_of_the_daemon(&rig.tray).await;
+                let known = rig.client.is_presence_known();
+                let away = title == "CtrlAssist [daemon not running]";
+                assert!(known || !away, "away before the lookup answered");
+                assert_eq!(
+                    away,
+                    menu.starts_with("- The CtrlAssist daemon isn't running\n"),
+                    "{title:?} over:\n{menu}"
+                );
+                if away {
+                    return;
+                }
+                assert_eq!(title, "CtrlAssist");
+                assert!(menu.starts_with("- Reading from the daemon…\n"), "{menu}");
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the tray never said the daemon isn't running");
+
+        rig.daemon = Some(start_daemon(&rig.paths).await);
+        rig.shows("default ✓").await;
+        rig.daemon.take().unwrap().stop().await;
+        let heard = rig.heard_until("daemon stopped").await;
+        assert!(
+            !heard.iter().any(|said| said.contains("daemon is back")),
+            "{heard:?}"
+        );
     }
 
     /// Picks that undo each other send a text twice, so only the daemon's

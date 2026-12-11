@@ -226,12 +226,15 @@ component PadList inherits Rectangle {
                 width: 100%;
                 alignment: center;
                 padding: Design.gap-pane;
+                // Offline only once that is known: a daemon not found
+                // yet is loading.
+                property <bool> offline: !root.daemon-available && !root.daemon-loading;
                 Text {
-                    text: !root.daemon-available ? @tr("Daemon offline")
+                    text: parent.offline ? @tr("Daemon offline")
                         : root.daemon-health == ServiceHealth.incompatible ? @tr("Pads hidden: version mismatch")
                         : root.daemon-loading ? @tr("Loading")
                         : @tr("No pads known. Plug one in.");
-                    color: !root.daemon-available || root.daemon-health == ServiceHealth.incompatible
+                    color: parent.offline || root.daemon-health == ServiceHealth.incompatible
                         ? Theme.danger-text : Theme.text-faint;
                     font-size: Design.font-body;
                     horizontal-alignment: center;
@@ -562,6 +565,7 @@ component PadDetail inherits Rectangle {
                             Text {
                                 text: root.pad.is-virtual ? @tr("Rumbles this pad as a game would, so the pads behind it buzz as {} sends it on.", root.pad.setup)
                                     : !root.pad.connected ? @tr("Remembered from when it was last connected.")
+                                    : root.pad.without-rumble && root.pad.steam-controller ? @tr("Its system gives it no rumble of its own: it can be buzzed while a profile uses it.")
                                     : root.pad.without-rumble ? @tr("This pad has no rumble to buzz with.")
                                     : @tr("Buzzes this pad, so you can tell which it is.");
                                 color: Theme.text-dim;
@@ -581,7 +585,8 @@ component PadDetail inherits Rectangle {
                         id-prefix: root.id-prefix + "pads-";
                         label: @tr("Visibility");
                         key: "visibility";
-                        help: @tr("Whether games can see this controller beside the virtual one: Hidden, Grabbed, which a program that reads controllers another way still sees, or Visible. The profile that is running with it decides, by its Visibility choice.");
+                        help: root.pad.steam-controller ? @tr("Whether games can see this controller beside the virtual one. While a running profile uses a Steam Controller, games that read controllers the usual way don't see it, whatever the profile chooses. Hidden, which it can be only on its cable, Steam and games that read it through SDL don't either; grabbed, they still do.")
+                            : @tr("Whether games can see this controller beside the virtual one: Hidden, Grabbed, which a program that reads controllers another way still sees, or Visible. The profile that is running with it decides, by its Visibility choice.");
                         VerticalLayout {
                             horizontal-stretch: 1;
                             alignment: center;

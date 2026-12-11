@@ -99,6 +99,7 @@ fn run() -> Result<()> {
                     choice,
                 } => setups::select(&socket, &setup, &node, choice.as_deref()).await,
                 Command::Reload => setups::reload(&socket).await,
+                Command::Tui => ctrlassist_tui::run(&socket).await,
                 Command::Service(_) => Ok(()),
             }
         })

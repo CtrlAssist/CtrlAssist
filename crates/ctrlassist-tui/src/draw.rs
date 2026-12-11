@@ -156,6 +156,8 @@ fn draw_header(frame: &mut Frame, area: Rect, view: &View, app: &App) {
         }
     };
     let daemon = match (&view.daemon, view.alive) {
+        // Not found yet is not away.
+        (_, false) if !view.known => Span::raw("daemon ○ looking…"),
         (_, false) => Span::styled("daemon ○ not running", Style::new().fg(Color::Yellow)),
         (Some(daemon), true) => Span::raw(format!(
             "daemon ● {} · {}",
@@ -194,6 +196,8 @@ fn draw_absent(frame: &mut Frame, area: Rect, view: &View) {
         ]
     } else if view.alive {
         vec![Line::raw("Reading what the daemon has…")]
+    } else if !view.known {
+        vec![Line::raw("Looking for the daemon…")]
     } else {
         vec![
             Line::raw("The daemon isn't running. Nothing is lost: this fills in when it starts."),
@@ -813,7 +817,16 @@ pub(crate) mod tests {
     #[test]
     fn without_the_daemon_it_says_so_and_how_to_start_it() {
         let app = App::default();
-        let gone = View::default();
+        // Not found yet: looked for, and not said to be away.
+        let unknown = screen(&View::default(), &app, 100, 12);
+        assert_shows(&unknown, "daemon ○ looking…");
+        assert_shows(&unknown, "Looking for the daemon…");
+        assert!(!shows(&unknown, "not running"));
+        assert!(!shows(&unknown, "systemctl"));
+        let gone = View {
+            known: true,
+            ..View::default()
+        };
         let screen_gone = screen(&gone, &app, 100, 12);
         assert_shows(&screen_gone, "daemon ○ not running");
         assert_shows(&screen_gone, "systemctl --user start ctrlassist-daemon");
@@ -822,6 +835,7 @@ pub(crate) mod tests {
         let screen_other = screen(&other, &app, 100, 12);
         assert_shows(&screen_other, "The daemon is release 0.4.0");
         let arriving = View {
+            known: true,
             alive: true,
             ..View::default()
         };

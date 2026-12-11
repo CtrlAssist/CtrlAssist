@@ -50,9 +50,8 @@ where
     .ok();
 }
 
-/// Loads the window's icons from the desktop's theme, for the screenshot
-/// tool, which fills a window of its own.
-#[cfg(feature = "screenshots")]
+/// Loads the window's icons from the desktop's theme, for a window made
+/// elsewhere than [`run`]: the screenshot tool's, and the tests'.
 pub fn load_icons(app: &AppWindow) {
     icons::load(app);
 }

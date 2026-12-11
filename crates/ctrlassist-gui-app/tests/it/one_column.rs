@@ -492,3 +492,19 @@ fn a_profile_s_detail_takes_the_list_s_place_and_a_click_through_lands_in_one() 
     assert_eq!(nav.get_focus_id(), "pads-profile-couch");
     assert!(!shown(&app, DUALSENSE_ROW));
 }
+
+/// The way back's arrow is the desktop theme's, as the window's other
+/// glyphs are: drawn where the theme has one, and nothing where it has
+/// none, the button's tip and label still saying what it does.
+#[test]
+fn the_way_back_is_drawn_with_the_theme_s_arrow() {
+    let app = app();
+    ctrlassist_gui::load_icons(&app);
+    let themed = ctrlassist_icons::resolve(
+        &["go-previous", "draw-arrow-back"],
+        ctrlassist_icons::Variant::Symbolic,
+    )
+    .is_some();
+    let drawn = app.global::<ctrlassist_gui::Icons>().get_back().size();
+    assert_eq!(drawn.width > 0 && drawn.height > 0, themed, "{drawn:?}");
+}

@@ -76,13 +76,23 @@ A remote that sends arrows, OK and Back drives it. What the daemon refuses is sa
 ctrlassist setups --json | jq -r '.[] | "\(.name) \(.phase)"'
 ```
 
-`ctrlassist status --json` exits with status 1 when the daemon is missing, doesn't say its release, or runs a release this command can't talk to, after printing its JSON, with nothing on standard error.
+`ctrlassist status --json` exits with status 1 when the daemon is missing, doesn't say its release, or runs a release this command can't talk to, after printing its JSON, with nothing on standard error. When its `alive` is `false`, `reason` says why: `unreachable` when the daemon's socket doesn't open, as when no daemon is running, and `no-token` when the socket opens but no daemon has announced itself there, as while a daemon is stopping. `reason` is `null` for a daemon that is alive, and `error` has the detail when something failed.
 
 A request the daemon refuses ends with a code in brackets that a script can match on, such as `(unknown-pad)`, `(pad-in-use)`, `(invalid-profile)` or `(setup-exists)`.
 
 ## Completions
 
 The packages install completions for bash, zsh and fish. They complete the command's own words, and the names of your controllers, profiles and setups, read from the running daemon as you press Tab.
+
+## From the Flatpak
+
+The [Flatpak](../getting-started/installation.md#flatpak-experimental) puts no `ctrlassist` on your path. The command is there under a longer name, with the same words after it:
+
+```sh
+flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist status
+```
+
+Everything on this page then reads the same, with that in place of `ctrlassist`. A shell alias shortens it, such as `alias ctrlassist='flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist'`. It has no completions.
 
 ## Reference
 

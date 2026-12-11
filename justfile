@@ -99,7 +99,7 @@ zizmor:
 
 # Run every local gate
 [group('check')]
-check: deny shear typos actionlint zizmor licenses-html i18n-check fmt build clippy doc test
+check: deny shear typos actionlint zizmor metainfo desktop-entry licenses-html i18n-check fmt build clippy doc test
 
 # --- CI ------------------------------------------------------------------
 #
@@ -341,31 +341,44 @@ gui_domain := "ctrlassist-gui"
 # left out, and a string says which file it is from and not which line,
 # which every edit above it would move.
 #
-# Rewrite the settings window's translation template from its sources
-[group('check')]
-i18n-extract: (_i18n-tray-pot tray_pot)
-    @mkdir -p {{ gui_lang_dir }}
+# The settings window's template, written to `pot`
+[private]
+_i18n-pot pot:
+    @mkdir -p "$(dirname {{ pot }})"
     xgettext --language=Rust --keyword=gettext --keyword=ngettext:1,2 \
         --from-code=UTF-8 --force-po --package-name={{ gui_domain }} \
         --copyright-holder='CtrlAssist contributors' \
-        --output={{ gui_pot }} \
+        --output={{ pot }} \
         $(find crates/ctrlassist-gui-app/src -name '*.rs' | LC_ALL=C sort)
     slint-tr-extractor --join-existing --default-domain={{ gui_domain }} \
         --package-name={{ gui_domain }} \
-        -o {{ gui_pot }} \
+        -o {{ pot }} \
         $(find crates/ctrlassist-gui/ui -name '*.slint' | LC_ALL=C sort)
     sed --in-place \
         -e '/^"POT-Creation-Date: /d' \
         -e 's/charset=CHARSET/charset=UTF-8/' \
-        {{ gui_pot }}
-    msgcat --add-location=file --output-file={{ gui_pot }} {{ gui_pot }}
-    @echo "Wrote {{ gui_pot }}: review and commit."
+        {{ pot }}
+    msgcat --add-location=file --output-file={{ pot }} {{ pot }}
 
-# Fail if the translation template is stale
+# Rewrite the settings window's and the tray's translation templates from their sources
 [group('check')]
-i18n-check: i18n-extract _i18n-tray-check
-    git diff --exit-code -- {{ gui_pot }}
-    test -z "$(git ls-files --others --exclude-standard -- {{ gui_pot }})"
+i18n-extract: (_i18n-pot gui_pot) (_i18n-tray-pot tray_pot)
+    @echo "Wrote {{ gui_pot }} and {{ tray_pot }}: review and commit."
+
+_i18n_check_pot := "target/i18n-check/ctrlassist-gui.pot"
+_i18n_check_tray_pot := "target/i18n-check/ctrlassist-tray.pot"
+
+# It extracts both beside the build output and compares each with the
+# tracked file, so it changes nothing in the tree: a stale template
+# fails and stays as it was, for `just i18n-extract` to rewrite.
+#
+# Fail if a translation template is stale
+[group('check')]
+i18n-check: (_i18n-pot _i18n_check_pot) (_i18n-tray-pot _i18n_check_tray_pot)
+    diff --unified {{ gui_pot }} {{ _i18n_check_pot }} \
+        || { echo "{{ gui_pot }} is stale: run \`just i18n-extract\` and commit it" >&2; exit 1; }
+    diff --unified {{ tray_pot }} {{ _i18n_check_tray_pot }} \
+        || { echo "{{ tray_pot }} is stale: run \`just i18n-extract\` and commit it" >&2; exit 1; }
 
 # The catalog is every string of the template with its vowels accented
 # and brackets around it, for a locale named `xx` that is nobody's, kept
@@ -410,13 +423,6 @@ _i18n-tray-pot pot:
         -e 's/charset=CHARSET/charset=UTF-8/' \
         {{ pot }}
     msgcat --add-location=file --no-wrap --output-file={{ pot }} {{ pot }}
-
-# The tray's half of `i18n-check`, after `i18n-extract` has rewritten
-# its template.
-[private]
-_i18n-tray-check:
-    git diff --exit-code -- {{ tray_pot }}
-    test -z "$(git ls-files --others --exclude-standard -- {{ tray_pot }})"
 
 # Where the compiled catalogs go: `share/locale` beside the build's
 # profile directories, which is where a binary under `target/` looks for
@@ -804,8 +810,9 @@ flatpak-build: licenses-html flatpak-sources
         --state-dir={{ flatpak_dir }}/state --repo={{ flatpak_dir }}/repo \
         {{ flatpak_dir }}/app packaging/flatpak/{{ flatpak_id }}.yml
 
-# The one file a release would carry. `flatpak install --user` takes it,
-# and finds the runtime at Flathub by the address written into it.
+# The one file a release carries, there under the release's version.
+# `flatpak install --user` takes it, and finds the runtime at Flathub by
+# the address written into it.
 #
 # Write the Flatpak as a bundle, one file to install
 [group('package')]
@@ -881,7 +888,9 @@ sbom-check: sbom
 #     (what an installed system has), and each binary's SBOM attestation,
 #     both looked up on GitHub and checked from the release's Sigstore
 #     bundles alone;
-#   - that each SBOM asset is the SBOM that was signed.
+#   - that each SBOM asset is the SBOM that was signed;
+#   - provenance for the Flatpak bundle, the same two ways. It has no
+#     SBOM, and is not unpacked.
 # release.yml runs it before it creates the draft, and `just
 # verify-release` runs it on the draft. The signer path is also in
 # build-packages.yml's header; keep the two in step. TisVlay's recipe.
@@ -952,6 +961,10 @@ verify-assets dir ref:
             echo "$arch/$bin: SBOM OK, for it and its packages; $sbom is the signed one"
         done
     done
+    flatpak=ctrlassist-$version-x86_64.flatpak
+    gh attestation verify "$flatpak" "${identity[@]}" > /dev/null
+    gh attestation verify "$flatpak" "${identity[@]}" --bundle "$flatpak.sigstore.json" > /dev/null
+    echo "$flatpak: provenance OK"
 
 # It downloads into target/verify/<tag>/ (a draft too, with your gh
 # login), runs `just verify-assets` on that, and runs the cosign check

@@ -176,7 +176,7 @@ async fn a_watcher_built_late_hears_what_already_happened() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dropped_client_closes_its_link() {
     let (_dir, socket) = socket();
-    let daemon = FakeDaemon::start(&socket, VERSION).await;
+    let mut daemon = FakeDaemon::start(&socket, VERSION).await;
     let client = DaemonClient::connect(&socket).await.unwrap();
     let copy = client.clone();
     eventually("the client never linked", async || {
@@ -184,8 +184,20 @@ async fn a_dropped_client_closes_its_link() {
     })
     .await;
 
+    // What the daemon publishes once the first copy has gone still
+    // reaches the other: the link is up, and followed.
     drop(client);
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(copy.daemon_state().unwrap(), None);
+    daemon
+        .put(
+            &keys::daemon(),
+            &json!({"version": VERSION, "realtime": false, "hiding": "grab"}),
+        )
+        .await;
+    eventually("the remaining copy stopped following", async || {
+        copy.daemon_state().unwrap().is_some()
+    })
+    .await;
     assert_eq!(daemon.peers().await, 1, "a remaining copy keeps the link");
     drop(copy);
     eventually("the dropped client's link stayed up", async || {
@@ -590,8 +602,12 @@ async fn try_next_drains_without_waiting() {
     let mut silent = StateWatcher::new(&client, None, config.clone());
     config.fallback_poll_interval = Duration::from_millis(20);
     let mut polling = StateWatcher::new(&client, None, config);
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(polling.try_next(), Some(StateEvent::FallbackPoll));
+    // A poll that zero hadn't turned off would have come due no later
+    // than this one.
+    eventually("the fallback poll never came due", || {
+        std::future::ready(polling.try_next() == Some(StateEvent::FallbackPoll))
+    })
+    .await;
     assert!(silent.try_next().is_none(), "zero turns the poll off");
 }
 

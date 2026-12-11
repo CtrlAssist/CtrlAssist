@@ -325,10 +325,13 @@ fn seen_of(pad: &Pad) -> Seen {
     }
 }
 
-/// What a virtual pad is given: only one that passes as a DualSense
-/// carries motion and a touchpad to a game.
+/// What a virtual pad is given: only one that passes as a DualSense or a
+/// Steam Controller carries motion and a touchpad to a game.
 fn seen_by(sink: &VirtualPad, state: &PadState) -> Seen {
-    let carried = sink.identity() == Identity::DualSense;
+    let carried = matches!(
+        sink.identity(),
+        Identity::DualSense | Identity::SteamController
+    );
     Seen {
         state: *state,
         motion: carried,

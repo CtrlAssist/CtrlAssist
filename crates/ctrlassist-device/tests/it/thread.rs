@@ -127,7 +127,7 @@ fn two_pads_reach_the_game_as_one_with_the_assist_outranking_the_primary() {
 
 /// Looks at a view until it holds what was waited for, or as often as a
 /// failing test should before it ends.
-fn seen_until(view: &View, enough: impl Fn(&Seen) -> bool) -> Option<Seen> {
+pub(crate) fn seen_until(view: &View, enough: impl Fn(&Seen) -> bool) -> Option<Seen> {
     for _ in 0..2_000_000 {
         let seen = view.seen().map(|(_, seen)| seen);
         if seen.as_ref().is_some_and(&enough) {

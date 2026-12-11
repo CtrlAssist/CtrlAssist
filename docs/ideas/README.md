@@ -6,7 +6,6 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 ## Clients
 
 - [`gui.md`](gui.md) — a settings window.
-- [`tui.md`](tui.md) — a terminal interface.
 - [`cli-watch.md`](cli-watch.md) — a verb that stays running and prints each change.
 - [`graph-editor.md`](graph-editor.md) — editing a graph visually.
 - [`switch-chords.md`](switch-chords.md) — a button chord as the switch.
@@ -24,6 +23,8 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`show-who-has-the-motion.md`](show-who-has-the-motion.md) — the tray and the window saying whose motion sensors the game has, as they say who has control.
 - [`touchpad-movement-blended.md`](touchpad-movement-blended.md) — in average, one finger that moves by the mean of both pads' fingers' movement.
 - [`larger-pad-state.md`](larger-pad-state.md) — more than 64 buttons or 16 axes.
+- [`steam-controller-extras-to-games.md`](steam-controller-extras-to-games.md) — a Steam Controller's left trackpad, back buttons and capacitive touch reaching a game.
+- [`steam-controller-held-by-steam.md`](steam-controller-held-by-steam.md) — finding a Steam Controller that Steam already holds, by its HID device.
 - [`divide-controls.md`](divide-controls.md) — one pad's controls shared out among several virtual pads, as a flight stick's as two.
 - [`help-each-other.md`](help-each-other.md) — two players who each step over to assist the other, and something that shows who is where.
 
@@ -43,8 +44,10 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`hider-reload-on-upgrade.md`](hider-reload-on-upgrade.md) — a reload that has the hiding service exit once its last connection closes, so an upgrade shows no hidden pad.
 - [`steam-blacklist-consent.md`](steam-blacklist-consent.md) — a way to keep CtrlAssist out of Steam's config.
 - [`more-identities.md`](more-identities.md) — more virtual pad identities.
+- [`virtual-steam-controller.md`](virtual-steam-controller.md) — a virtual Steam Controller identity: what other projects have shown, what Steam does with one, what it would take.
 - [`custom-modes.md`](custom-modes.md) — documenting custom modes.
 
 ## Feedback
 
 - [`rumble-routing-model.md`](rumble-routing-model.md) — the alternatives to level-based rumble routing and the prior art behind the choice, kept in case it is revisited.
+- [`steam-controller-haptics.md`](steam-controller-haptics.md) — a Haptics choice of its own beside Rumble, for a trackpad's clicks to go to whoever touches it.

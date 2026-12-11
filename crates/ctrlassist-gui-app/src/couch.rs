@@ -106,10 +106,12 @@ const SCHEMA_VERSION: u32 = 1;
 
 /// Where `gui.toml` lives: the user's config directory, beside the
 /// daemon's files.
-pub(crate) fn default_config_path() -> PathBuf {
-    ctrlassist_daemon::Paths::default_for_user()
-        .config
-        .join("gui.toml")
+///
+/// # Errors
+///
+/// Fails if the user has no configuration directory.
+pub(crate) fn default_config_path() -> Result<PathBuf, ctrlassist_daemon::NoUserDirectory> {
+    Ok(ctrlassist_daemon::default_config_dir()?.join("gui.toml"))
 }
 
 /// The file as it parses.

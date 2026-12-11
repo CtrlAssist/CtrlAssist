@@ -27,6 +27,7 @@ use zenoh::bytes::Encoding;
 use zenoh::query::Query;
 use zenoh_ext::{AdvancedPublisherBuilderExt, CacheConfig, MissDetectionConfig};
 
+use crate::i18n::gettext;
 use crate::state::Toast;
 
 /// How often the settings' publisher says it is still there to a
@@ -90,11 +91,11 @@ impl Notifier {
 
     /// Shows a toast whatever the switches say: what the settings' test
     /// button asks for.
-    fn notify_test(&self) {
+    pub(crate) fn notify_test(&self) {
         let _ = self.tx.send(Toast {
             category: Category::Refused,
-            summary: "Test notification".to_string(),
-            body: "CtrlAssist's notifications are working.".to_string(),
+            summary: gettext("Test notification"),
+            body: gettext("CtrlAssist's notifications are working."),
             icon: "applications-games",
         });
     }
@@ -174,11 +175,12 @@ fn schema() -> u32 {
 
 /// Where the tray keeps its settings when it isn't told: `tray.toml`
 /// beside the daemon's files.
-#[must_use]
-pub fn default_config_path() -> PathBuf {
-    ctrlassist_daemon::Paths::default_for_user()
-        .config
-        .join("tray.toml")
+///
+/// # Errors
+///
+/// Fails if the user has no configuration directory.
+pub fn default_config_path() -> Result<PathBuf, ctrlassist_daemon::NoUserDirectory> {
+    Ok(ctrlassist_daemon::default_config_dir()?.join("tray.toml"))
 }
 
 /// Reads the switches from `path`. A file that isn't there is the

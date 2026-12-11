@@ -11,7 +11,7 @@ use ctrlassist::{DaemonClient, StateWatcher, StateWatcherConfig, default_socket_
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let daemon = DaemonClient::connect(&default_socket_path()).await?;
+    let daemon = DaemonClient::connect(&default_socket_path()?).await?;
     // The client mirrors the daemon's published state in the background;
     // wait for that state to arrive (`StateEvent::Hydrated`) before
     // reading it, so an absent value means absent.

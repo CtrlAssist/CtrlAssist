@@ -206,11 +206,13 @@
             cargo-zigbuild
             zig
             nfpm
-            # The settings window's translation template (`just
-            # i18n-extract`): xgettext reads the Rust `gettext()` calls,
-            # slint-tr-extractor the `@tr()` strings of the `.slint`
-            # files, and msgcat makes one template of the two. msgen,
-            # msgfilter and msgfmt make the catalog of `just i18n-pseudo`.
+            # The translation templates (`just i18n-extract`): xgettext
+            # reads the Rust `gettext()` calls of the settings window and
+            # of the tray, slint-tr-extractor the `@tr()` strings of the
+            # `.slint` files, and msgcat makes the window's template of
+            # its two. msgen, msgfilter and msgfmt make the catalogs of
+            # `just i18n-pseudo` and `i18n-pseudo-tray`, and msgfmt
+            # compiles the tray's (`just i18n-compile`).
             gettext
             slint-tr-extractor
             # The release's supply-chain checks. cargo-cyclonedx writes one

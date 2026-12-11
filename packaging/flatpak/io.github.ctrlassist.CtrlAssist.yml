@@ -76,6 +76,18 @@ modules:
       # service isn't built.
       - cargo --offline build --locked --profile dist --package ctrlassist-cli --package ctrlassist-gui-app
       - install -Dm0755 -t ${FLATPAK_DEST}/bin target/dist/ctrlassist target/dist/ctrlassist-gui
+      # The tray's translations, where it looks for them: share/locale
+      # under its own prefix, there with no language in the tree too. The
+      # loop is `just i18n-compile`'s, which the sandbox can't run; a
+      # catalog that doesn't pass the check fails the build.
+      - |
+        mkdir -p ${FLATPAK_DEST}/share/locale
+        for po in crates/ctrlassist-tray/lang/*/LC_MESSAGES/ctrlassist-tray.po; do
+          [ -f "$po" ] || continue
+          messages="${FLATPAK_DEST}/share/locale/$(basename "$(dirname "$(dirname "$po")")")/LC_MESSAGES"
+          mkdir -p "$messages"
+          msgfmt --check -o "$messages/ctrlassist-tray.mo" "$po"
+        done
       # The packages' desktop entry and metainfo. A Flatpak exports an
       # icon only under the app ID, and the metainfo can't be composed
       # without one, so this copy of the entry names the app ID where

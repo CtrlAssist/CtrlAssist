@@ -5,6 +5,11 @@
 //! `main` ends a run whose reader has gone quietly, and says an error
 //! with its control characters made printable.
 
+#![expect(
+    unsafe_code,
+    reason = "`service tray` must start before any thread exists"
+)]
+
 mod pads;
 mod profiles;
 mod setups;
@@ -61,13 +66,23 @@ fn run() -> Result<()> {
         }
         Command::Service(Service::Tray(mut args)) => {
             args.socket = args.socket.or(cli.socket);
-            return ctrlassist_tray::service::main(args);
+            // SAFETY: neither completion nor argument parsing starts a
+            // thread, so this is the process's only one.
+            return unsafe { ctrlassist_tray::service::main(args) };
         }
         command => command,
     };
-    let socket = cli
-        .socket
-        .unwrap_or_else(ctrlassist_protocol::bootstrap::default_socket_path);
+    let socket = ctrlassist_daemon::given_or(
+        cli.socket,
+        ctrlassist_protocol::bootstrap::default_socket_path,
+        "--socket",
+    );
+    let socket = match (socket, &command) {
+        (Ok(socket), _) => socket,
+        // The one verb whose answer is an object whatever it found.
+        (Err(error), Command::Status { json: true }) => return status::no_socket(&error),
+        (Err(error), _) => return Err(error),
+    };
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?

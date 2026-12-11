@@ -100,6 +100,30 @@ async fn ask(socket: &Path) -> Found {
     found
 }
 
+/// What `status --json` prints when it was given no socket and the user
+/// has no runtime directory for the default one to be in: `error` says
+/// so, and no socket was asked. The daemon is `unreachable`, as behind a
+/// socket that doesn't open: there is no socket to open.
+pub(crate) fn no_socket(error: &anyhow::Error) -> Result<()> {
+    writeln!(
+        io::stdout(),
+        "{}",
+        json!({
+            "alive": false,
+            "reason": Reason::Unreachable.as_str(),
+            "socket": null,
+            "release": null,
+            "compatible": null,
+            "error": format!("{error:#}"),
+        })
+    )?;
+    #[expect(
+        clippy::exit,
+        reason = "`status --json` reports a daemon it has no socket to ask on as exit code 1 after printing its JSON, with no error text"
+    )]
+    std::process::exit(1);
+}
+
 pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
     let Found {
         reason,

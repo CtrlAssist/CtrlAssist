@@ -146,13 +146,14 @@ fn what_is_at(node: &Path, opened: &Device) -> String {
         },
     );
     format!(
-        "opened as {:?} with force feedback {:?}; sysfs has it at {place}, name {:?}, uniq {:?}, ev bits {:?}, ff bits {:?}, driver {driver:?}; under the same parent: {beside}",
+        "opened as {:?} with force feedback {:?}; sysfs has it at {place}, name {:?}, uniq {:?}, ev bits {:?}, ff bits {:?}, driver {driver:?}; under the same parent: {beside}; {}",
         opened.name(),
         opened.supported_ff(),
         read("name"),
         read("uniq"),
         read("capabilities/ev"),
         read("capabilities/ff"),
+        ctrlassist_test::playstation_driver_build().evidence,
     )
 }
 
@@ -557,13 +558,16 @@ fn a_virtual_dualsense_s_nodes_open_the_moment_the_pad_is_made() {
 /// A virtual DualSense is bound by the kernel's PlayStation driver as a
 /// real one is: what is written reads back through the driver's own pad,
 /// and a game's rumble comes back as levels, whichever way the driver
-/// marks it for the pad's firmware.
+/// marks it for the pad's firmware. The rumble is left out where the
+/// kernel's driver was built without it, which the kernel says and not
+/// the pad.
 #[test]
 fn a_virtual_dualsense_is_a_dualsense_to_the_kernel_s_driver() {
     const TEST: &str = "a_virtual_dualsense_is_a_dualsense_to_the_kernel_s_driver";
     if !ctrlassist_test::can_make_hid_pads(TEST) {
         return;
     }
+    let rumbles = ctrlassist_test::can_rumble_dualsense(TEST);
     // Made from a copied pad's data and nothing else.
     assert!(VirtualPad::create(Identity::DualSense).is_err());
     for (newer, last) in [(false, 0x01u32), (true, 0x02)] {
@@ -640,13 +644,17 @@ fn a_virtual_dualsense_is_a_dualsense_to_the_kernel_s_driver() {
         let twice = VirtualPad::dualsense(&data, address).unwrap_err();
         assert_eq!(twice.kind(), std::io::ErrorKind::AlreadyExists, "{twice}");
 
+        if !rumbles {
+            continue;
+        }
         // A game rumbles the pad through the driver, and stops.
         let game = move || {
             let mut pad = game_opens(&node);
             let uploaded = pad.upload_ff_effect(rumble(0x8000, 0x4000, 0, 0));
-            // Refused now and then where the tests run for a pull request,
-            // with ENOSYS, which the kernel answers for a node that takes no
-            // force feedback. What the node was is said, to find out why.
+            // Refused with ENOSYS, which the kernel answers for a node that
+            // takes no force feedback, as where the driver was built
+            // without it and nothing here said so. What the node was and
+            // how the driver was built are said.
             let mut effect = uploaded.unwrap_or_else(|error| {
                 panic!(
                     "the upload was refused ({error}) at {}, newer firmware: {newer}: {}",

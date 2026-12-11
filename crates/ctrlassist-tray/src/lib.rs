@@ -4,6 +4,7 @@
 
 mod badge;
 mod desktop;
+mod i18n;
 mod lanes;
 pub mod menu;
 pub mod notify;
@@ -24,6 +25,7 @@ use tracing::{info, warn};
 
 pub use desktop::{TrayOptions, run};
 
+use i18n::gettext;
 use lanes::Settled;
 use notify::Notifier;
 use state::{Toast, View};
@@ -236,15 +238,12 @@ pub(crate) async fn act(
                 Action::Settings if !opening.swap(true, Ordering::AcqRel) => {
                     let (opening, notifier) = (Arc::clone(&opening), notifier.clone());
                     tokio::spawn(async move {
-                        if let Err(error) = settings::open().await {
-                            warn!(
-                                error = format!("{error:#}"),
-                                "the settings window didn't open"
-                            );
+                        if let Err(failure) = settings::open().await {
+                            warn!(error = %failure, "the settings window didn't open");
                             notifier.notify(Toast {
                                 category: notify::Category::Refused,
-                                summary: "Couldn't open CtrlAssist's settings".to_string(),
-                                body: format!("{error:#}"),
+                                summary: settings_summary(),
+                                body: failure.said(),
                                 icon: "dialog-error",
                             });
                         }
@@ -303,6 +302,28 @@ pub(crate) async fn act(
     lanes::dispatch(clicked, now, job, settled).await;
 }
 
+/// What is said of a settings window that didn't open, as a notification's
+/// summary.
+fn settings_summary() -> String {
+    gettext("Couldn't open CtrlAssist's settings")
+}
+
+/// What is said of `action` when it didn't happen, as a notification's
+/// summary; nothing for one that asks nothing of the daemon.
+fn couldnt(action: &Action) -> Option<String> {
+    Some(match action {
+        Action::Start(name) => gettext("Couldn't start {0}").replace("{0}", name),
+        Action::Stop(name) => gettext("Couldn't stop {0}").replace("{0}", name),
+        Action::Select { setup, choice, .. } => gettext("Couldn't hand {0} over to {1}")
+            .replace("{0}", setup)
+            .replace("{1}", choice),
+        Action::Identify(_) => gettext("Couldn't buzz the pad"),
+        Action::Forget(_) => gettext("Couldn't forget the pad"),
+        Action::Put { name, .. } => gettext("Couldn't change {0}").replace("{0}", name),
+        Action::Aim(_) | Action::Settings | Action::Quit => return None,
+    })
+}
+
 /// Does one action from a lane, and says what came of it that is news.
 /// What it failed at, for one whose failure is said.
 async fn perform(
@@ -312,7 +333,8 @@ async fn perform(
     handle: &Handle,
     action: Action,
 ) -> Option<Failure> {
-    let (what, outcome, of_the_setup) = match action {
+    let what = couldnt(&action);
+    let (outcome, of_the_setup) = match action {
         // Kept, and nothing said of it.
         Action::Aim(name) => {
             if let Some(config) = &config {
@@ -323,32 +345,20 @@ async fn perform(
         Action::Start(name) => {
             let outcome = daemon.start_setup(&name).await;
             answered_mark(handle, daemon, notifier, &name, state::Mark::Start).await;
-            (format!("Couldn't start {name}"), outcome, true)
+            (outcome, true)
         }
         Action::Stop(name) => {
             let outcome = daemon.stop_setup(&name).await;
             answered_mark(handle, daemon, notifier, &name, state::Mark::Stop).await;
-            (format!("Couldn't stop {name}"), outcome, true)
+            (outcome, true)
         }
         Action::Select {
             setup,
             node,
             choice,
-        } => (
-            format!("Couldn't hand {setup} over to {choice}"),
-            daemon.select(&setup, &node, Some(&choice)).await,
-            true,
-        ),
-        Action::Identify(pad) => (
-            "Couldn't buzz the pad".to_string(),
-            daemon.identify_pad(&pad, BUZZ).await,
-            false,
-        ),
-        Action::Forget(pad) => (
-            "Couldn't forget the pad".to_string(),
-            daemon.forget_pad(&pad).await,
-            false,
-        ),
+        } => (daemon.select(&setup, &node, Some(&choice)).await, true),
+        Action::Identify(pad) => (daemon.identify_pad(&pad, BUZZ).await, false),
+        Action::Forget(pad) => (daemon.forget_pad(&pad).await, false),
         Action::Put { name, toml } => {
             // The daemon the change is asked of: one that comes after
             // has nothing of it to answer.
@@ -388,9 +398,7 @@ async fn perform(
             }
             match outcome {
                 Ok(_) => return None,
-                Err(Unapplied::Refused(error)) => {
-                    (format!("Couldn't change {name}"), Err(error), false)
-                }
+                Err(Unapplied::Refused(error)) => (Err(error), false),
                 Err(Unapplied::Untaken(error)) => {
                     warn!(%error, setup = name, "a change was kept but not taken");
                     return Some(Failure {
@@ -404,7 +412,7 @@ async fn perform(
         Action::Settings | Action::Quit => return None,
     };
     let error = outcome.err()?;
-    Some(refused(what, &error, of_the_setup))
+    Some(refused(what?, &error, of_the_setup))
 }
 
 /// What came of a pick that was kept.

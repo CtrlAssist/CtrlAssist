@@ -925,7 +925,7 @@ fn without_a_runtime_directory_nothing_runs_unless_told_its_socket() {
     let at = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
     let (state, config, hider, tray) =
         (at("state"), at("config"), at("hider.sock"), at("tray.toml"));
-    let commands: [&[&str]; 5] = [
+    let commands: [&[&str]; 6] = [
         &[
             "service",
             "daemon",
@@ -941,6 +941,9 @@ fn without_a_runtime_directory_nothing_runs_unless_told_its_socket() {
         &["pads"],
         &["status"],
         &["profile", "list"],
+        // Before it takes the terminal: what it says is on a screen
+        // left as it was.
+        &["tui"],
     ];
     for value in NO_RUNTIME_DIRECTORY {
         for arguments in commands {

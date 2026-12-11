@@ -75,12 +75,13 @@ One workspace, one shared version.
 |---|---|
 | `ctrlassist-core` | Controls, pad state, groups, layouts; the mux and demux nodes; the graph; the feedback router. No device, async or serialization code, and no dependencies. |
 | `ctrlassist-protocol` | The key space, wire payloads, the rpc table, the profile schema, typed wire errors, session configuration. |
-| `ctrlassist` | The client SDK: a daemon client, a state watcher, and the lanes a client asks on. |
+| `ctrlassist` | The client SDK: a daemon client, a state watcher, the lanes a client asks on, and the picks it holds until the daemon publishes them. |
 | `ctrlassist-device` | Everything that touches the kernel: pads from descriptors, uinput and uhid virtual pads, the controller database, hotplug, the input thread, and the grab that is the unprivileged hiding fallback. |
 | `ctrlassist-hider` | The hiding service: a library holding its wire types and its client, which the daemon uses, and the service's binary. |
 | `ctrlassist-daemon` | The control side: profile store, setup lifecycle, the zenoh bridge. A library that the CLI's `service daemon` verb runs. |
 | `ctrlassist-cli` | The `ctrlassist` binary and its clap tree as a library. |
 | `ctrlassist-tray` | The ksni tray and notifications. |
+| `ctrlassist-tui` | The terminal interface, `ctrlassist tui`: the client's mirror as a snapshot, the interface's state moved by keys, and drawing with ratatui. |
 | `ctrlassist-gui` | The settings window's compiled Slint UI: tokens, theme, widgets and panes. It owns the gettext domain, which Slint names after the package. |
 | `ctrlassist-gui-app` | The code that drives the settings window, its tests, and the `ctrlassist-gui` binary. Split from the UI so that a change to the Rust doesn't recompile the Slint. |
 | `ctrlassist-icons` | Freedesktop icon-theme lookup for the tray and the window: an icon's name, with fallbacks, to a file in the desktop's theme. |

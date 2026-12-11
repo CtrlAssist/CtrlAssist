@@ -198,6 +198,109 @@ fn hid_steam_binds() -> bool {
     })
 }
 
+/// How the running kernel's PlayStation driver was built, as far as can
+/// be told here: whether it gives the DualSense it binds rumble, which it
+/// does for every one or none, and what says so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayStationDriverBuild {
+    /// Whether the driver rumbles a DualSense, or `None` where nothing
+    /// here says.
+    pub rumbles: Option<bool>,
+    /// What was read, to say why.
+    pub evidence: String,
+}
+
+/// How the running kernel's PlayStation driver was built: with rumble
+/// (`CONFIG_PLAYSTATION_FF`) or without, as Ubuntu builds its kernel for
+/// AWS. Read from the kernel, never from a pad: the kernel's
+/// configuration in `/boot`, where a distribution keeps it readable, and
+/// the loaded driver's hold on `ff_memless`, which a driver built with
+/// rumble takes. The loaded driver is the one that binds, so it outranks
+/// the configuration.
+#[must_use]
+pub fn playstation_driver_build() -> PlayStationDriverBuild {
+    let release = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+        .map_or_else(|_| String::new(), |text| text.trim().to_string());
+    let config_file = format!("/boot/config-{release}");
+    // Each is in sysfs only while loaded as a module, ff_memless with the
+    // modules that use it listed under it.
+    let holders = Path::new("/sys/module/ff_memless/holders");
+    let loaded = Path::new("/sys/module/hid_playstation/refcnt").exists();
+    let uses_ff_memless =
+        (loaded && holders.is_dir()).then(|| holders.join("hid_playstation").exists());
+    driver_build(
+        &release,
+        &config_file,
+        std::fs::read_to_string(&config_file),
+        uses_ff_memless,
+    )
+}
+
+/// How the PlayStation driver of Linux `release` was built, from its
+/// configuration as read from `config_file`, and whether the loaded
+/// driver uses `ff_memless`, where both are loaded as modules.
+fn driver_build(
+    release: &str,
+    config_file: &str,
+    config: std::io::Result<String>,
+    uses_ff_memless: Option<bool>,
+) -> PlayStationDriverBuild {
+    let (from_config, config) = match config {
+        Ok(text) => {
+            if text.lines().any(|line| line == "CONFIG_PLAYSTATION_FF=y") {
+                (
+                    Some(true),
+                    format!("{config_file} has CONFIG_PLAYSTATION_FF=y"),
+                )
+            } else if text
+                .lines()
+                .any(|line| line == "# CONFIG_PLAYSTATION_FF is not set")
+            {
+                (
+                    Some(false),
+                    format!("{config_file} has CONFIG_PLAYSTATION_FF not set"),
+                )
+            } else {
+                (
+                    None,
+                    format!("{config_file} has no CONFIG_PLAYSTATION_FF line"),
+                )
+            }
+        }
+        Err(error) => (None, format!("{config_file} can't be read: {error}")),
+    };
+    let module = match uses_ff_memless {
+        Some(true) => "the loaded hid_playstation uses ff_memless",
+        Some(false) => "the loaded hid_playstation doesn't use the loaded ff_memless",
+        None => "hid_playstation and ff_memless aren't both loaded as modules",
+    };
+    PlayStationDriverBuild {
+        rumbles: uses_ff_memless.or(from_config),
+        evidence: format!("Linux {release}: {module}; {config}"),
+    }
+}
+
+/// Whether `test` can have a game rumble a virtual DualSense through the
+/// kernel's PlayStation driver here. Where the running kernel's driver
+/// was built without rumble, this says so on standard error and the test
+/// should leave its rumble out, even where fake pads are required: CI's
+/// runners hosted on AWS boot such a kernel. Where nothing here says how
+/// the driver was built, the rumble is tried.
+#[must_use]
+pub fn can_rumble_dualsense(test: &str) -> bool {
+    use std::io::Write as _;
+    let build = playstation_driver_build();
+    if build.rumbles != Some(false) {
+        return true;
+    }
+    let _ = writeln!(
+        std::io::stderr(),
+        "SKIPPED {test}'s rumble: the kernel's PlayStation driver was built without it ({})",
+        build.evidence
+    );
+    false
+}
+
 /// Whether `test` can open the raw node `raw` of a pad it made, for
 /// writing as well if `write`. udev opens a pad's raw node to the seat's
 /// user only where a rule says so, which a machine may lack. Where it
@@ -232,4 +335,38 @@ pub fn can_open_raw(test: &str, raw: &Path, write: bool) -> bool {
 #[must_use]
 pub fn uhid_available() -> bool {
     can_open(Path::new("/dev/uhid"), true) && ctrlassist_device::udev_runs()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rumbles(config: Option<&str>, uses_ff_memless: Option<bool>) -> Option<bool> {
+        let config = config
+            .map(str::to_string)
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        driver_build(
+            "7.0.0-1021-aws",
+            "/boot/config-7.0.0-1021-aws",
+            config,
+            uses_ff_memless,
+        )
+        .rumbles
+    }
+
+    #[test]
+    fn the_driver_s_rumble_is_read_from_the_kernel_and_unknown_where_nothing_says() {
+        let with = "CONFIG_HID_PLAYSTATION=m\nCONFIG_PLAYSTATION_FF=y\n";
+        let without = "CONFIG_HID_PLAYSTATION=m\n# CONFIG_PLAYSTATION_FF is not set\n";
+        assert_eq!(rumbles(Some(with), None), Some(true));
+        assert_eq!(rumbles(Some(without), None), Some(false));
+        // Nothing to read, or nothing said: unknown, so the rumble is tried.
+        assert_eq!(rumbles(None, None), None);
+        assert_eq!(rumbles(Some("CONFIG_HID_PLAYSTATION=m\n"), None), None);
+        // The loaded driver is the one that binds, so it outranks the
+        // configuration either way.
+        assert_eq!(rumbles(Some(without), Some(true)), Some(true));
+        assert_eq!(rumbles(Some(with), Some(false)), Some(false));
+        assert_eq!(rumbles(None, Some(false)), Some(false));
+    }
 }

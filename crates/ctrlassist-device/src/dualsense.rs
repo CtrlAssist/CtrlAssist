@@ -32,6 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use ctrlassist_core::{Contact, FeedbackError, Level, PadState, Touchpad, gamepad};
+use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::OFlags;
 
 use crate::announce::Announcements;
@@ -643,6 +644,9 @@ const FLAG0: usize = 1;
 const FLAG1: usize = 2;
 /// The third: the lightbar's setup and the newer rumble.
 const FLAG2: usize = 39;
+/// The first flag byte's mark of the audio control, which the kernel's
+/// driver sets as it routes the pad's audio.
+const AUDIO_CONTROL: u8 = 0x80;
 
 /// The settings a report carries that are kept, each as the flag bit
 /// that marks it and the bytes it sets.
@@ -657,7 +661,7 @@ const SETTINGS: [(usize, u8, std::ops::Range<usize>); 11] = [
     (FLAG0, 0x10, 5..6),
     (FLAG0, 0x20, 6..7),
     (FLAG0, 0x40, 7..8),
-    (FLAG0, 0x80, 8..9),
+    (FLAG0, AUDIO_CONTROL, 8..9),
     // The kernel's microphone mute LED and power save control, which
     // mutes the microphone.
     (FLAG1, 0x01, 9..10),
@@ -1204,6 +1208,46 @@ fn u16_at(bytes: &[u8], at: usize) -> u16 {
         .map_or(0, |bytes| u16::from_ne_bytes(*bytes))
 }
 
+/// Whether `event` is an output report that sets the pad's audio
+/// control, as the driver's answer to the pad's first report does.
+fn sets_audio(event: &[u8]) -> bool {
+    u32_at(event, 0) == UHID_OUTPUT
+        && event.get(4) == Some(&OUTPUT_REPORT)
+        && event
+            .get(4 + FLAG0)
+            .is_some_and(|flags| flags & AUDIO_CONTROL != 0)
+}
+
+/// Whether the kernel's driver routes the pad's audio by its headset
+/// jack, the HID device it bound being at `syspath`: such a driver makes
+/// the jack an input device of the pad's that says when headphones go
+/// in, and answers the pad's first report on USB, as the emulator is,
+/// with the route.
+fn routes_audio(syspath: &Path) -> bool {
+    // `SW_HEADPHONE_INSERT`, the switch numbered 2, in the last word of
+    // the input device's switches, which sysfs writes in hex.
+    const HEADPHONES: u64 = 1 << 2;
+    std::fs::read_dir(syspath.join("input"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|input| {
+            std::fs::read_to_string(input.path().join("capabilities/sw"))
+                .ok()
+                .and_then(|words| {
+                    let last = words.split_whitespace().last()?;
+                    u64::from_str_radix(last, 16).ok()
+                })
+                .is_some_and(|switches| switches & HEADPHONES != 0)
+        })
+}
+
+/// What the pad is asked while it is being made, which nobody is there
+/// to hear.
+fn unheard(_: Request) -> Result<(), FeedbackError> {
+    Ok(())
+}
+
 /// What one uhid event asks of the emulator.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Asked {
@@ -1335,7 +1379,7 @@ impl Emulator {
         loop {
             let Some(bound) = watch.wait_for_hid(&phys, pad.uhid.as_fd())? else {
                 // The driver asked something of the pad.
-                pad.serve(|_| Ok(()))?;
+                pad.serve(unheard)?;
                 if std::mem::take(&mut pad.stopped) {
                     // It bound and then gave the pad up, as for an
                     // address it already has.
@@ -1365,8 +1409,42 @@ impl Emulator {
                 ));
             };
             pad.event_node = node.node;
+            // A real pad reports from the moment its driver has bound it,
+            // and a driver that routes the pad's audio by its headset jack
+            // answers the pad's first report with a report of its own,
+            // which marks no rumble and so ends any. Left until a setup
+            // first writes to the pad, on the input thread, the answer
+            // would come whenever that thread and the kernel got there,
+            // after a game's rumble perhaps, and end it. Sent and answered
+            // here, before the pad is handed out, the answer is behind
+            // whatever a game sends the pad from then on. The driver sends
+            // the pad's reports in turn, so the lights it set as it bound
+            // have come before the answer.
+            pad.beat(monotonic_us() / 1000)?;
+            pad.await_answer(routes_audio(&bound.syspath))?;
             return Ok(pad);
         }
+    }
+
+    /// Answers what the kernel asks of the pad until the driver's answer
+    /// to the pad's first report has come, if it `answers`, and leaves
+    /// whatever came after it to [`serve`](Self::serve). A driver that
+    /// lets the pad go meanwhile ends the wait with an error.
+    fn await_answer(&mut self, answers: bool) -> io::Result<()> {
+        let answered = std::cell::Cell::new(!answers);
+        let answer = |event: &[u8]| {
+            answered.set(sets_audio(event));
+            answered.get()
+        };
+        while !answered.get() {
+            let mut ready = [PollFd::new(&self.uhid, PollFlags::IN)];
+            rustix::io::retry_on_intr(|| poll(&mut ready, None))?;
+            self.serve_until(unheard, answer)?;
+            if std::mem::take(&mut self.stopped) {
+                return Err(io::Error::other("the PlayStation driver let the pad go"));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn event_node(&self) -> &Path {
@@ -1474,7 +1552,17 @@ impl Emulator {
     /// rumble to `handle`. Returns when nothing is left.
     pub(crate) fn serve(
         &mut self,
+        handle: impl FnMut(Request) -> Result<(), FeedbackError>,
+    ) -> io::Result<()> {
+        self.serve_until(handle, |_| false)
+    }
+
+    /// As [`serve`](Self::serve), returning also once it has answered an
+    /// event that `last` says is the last to answer for now.
+    fn serve_until(
+        &mut self,
         mut handle: impl FnMut(Request) -> Result<(), FeedbackError>,
+        last: impl Fn(&[u8]) -> bool,
     ) -> io::Result<()> {
         loop {
             match self.uhid.read(self.event.as_mut_slice()) {
@@ -1483,6 +1571,7 @@ impl Emulator {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
                 Err(error) => return Err(error),
             }
+            let last = last(self.event.as_slice());
             self.keep_output();
             match asked(self.event.as_slice()) {
                 // The driver let the pad go. That is the pad's end only
@@ -1540,6 +1629,9 @@ impl Emulator {
                     self.uhid.write_all(&reply)?;
                 }
                 Asked::Rumble(_) | Asked::Nothing => {}
+            }
+            if last {
+                return Ok(());
             }
         }
     }

@@ -647,6 +647,11 @@ msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetailHeader"
+msgid "Back to the pads"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetailHeader"
 msgid "Forget pad"
 msgstr ""
 
@@ -932,6 +937,11 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "FieldRow"
 msgid "Reset to the default"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
+msgid "Back to the profiles"
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint

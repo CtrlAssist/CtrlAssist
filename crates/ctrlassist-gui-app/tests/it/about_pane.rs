@@ -222,6 +222,55 @@ fn the_pane_shows_the_rows_the_window_holds() {
     assert_eq!(app.get_tray_health(), ServiceHealth::Ok);
 }
 
+/// The pane fits a narrow window as it fits a wide one: couch mode's
+/// least, a desktop window tiled narrower than its own least (as KDE
+/// Plasma tiles one), and the least a desktop declares. The header's
+/// column and the notices link go below what they stand beside, a
+/// part's address gives up its room first, and nothing is drawn past
+/// the window's edge, nor a label past its button.
+#[test]
+fn the_pane_fits_a_narrow_window() {
+    use ctrlassist_gui::Couch;
+    use slint::ComponentHandle;
+
+    use crate::support::{overruns, settle};
+
+    i_slint_backend_testing::init_no_event_loop();
+    let app = AppWindow::new().expect("the window builds on the testing backend");
+    app.set_gui_version(VERSION.into());
+    refresh(&app);
+    // Every part running, each with its files, so that each row has all
+    // it can show.
+    Snapshot {
+        presence: Presence::Up,
+        hydrated: true,
+        version: Some(VERSION.to_string()),
+        hiding: Some(Hiding::Service),
+        hider: Some(VERSION.to_string()),
+        config: "/home/someone/.config/ctrlassist".to_string(),
+        realtime: true,
+        tray_presence: Presence::Up,
+        tray: Some(VERSION.to_string()),
+        tray_config: "/home/someone/.config/ctrlassist/tray.toml".to_string(),
+        ..Snapshot::default()
+    }
+    .show(&app);
+    app.set_active_pane(Pane::About);
+    app.show().expect("the testing backend shows a window");
+    for (couch, width) in [(true, 480.0), (false, 587.0), (false, 720.0)] {
+        app.global::<Couch>().set_active(couch);
+        // Tall enough that nothing scrolls out of the tree.
+        app.window()
+            .set_size(slint::LogicalSize::new(width, 1600.0));
+        settle();
+        assert_eq!(
+            overruns(&app, width),
+            Vec::<String>::new(),
+            "couch {couch} at {width}"
+        );
+    }
+}
+
 /// A Copy the clipboard refuses says so, naming what wasn't copied. The
 /// clipboard itself isn't driven here: it is the desktop's own.
 #[test]

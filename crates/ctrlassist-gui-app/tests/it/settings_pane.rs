@@ -302,3 +302,33 @@ fn couch_mode_is_set_from_the_pane() {
     // Where the file is kept is About's to say, not this pane's.
     assert!(find_by_accessible_id(&app, "settings-couch-path").is_none());
 }
+
+/// The pane fits a narrow window as the About pane does: couch mode's
+/// least, a desktop window tiled narrower than its own least, and the
+/// least a desktop declares, with nothing drawn past the window's edge,
+/// nor a label past its button.
+#[test]
+fn the_pane_fits_a_narrow_window() {
+    let app = app();
+    Snapshot {
+        presence: Presence::Up,
+        tray_presence: Presence::Up,
+        tray_config: "/somewhere/tray.toml".to_string(),
+        notifications: Some(NotificationSettings::default()),
+        ..Snapshot::default()
+    }
+    .show(&app);
+    app.show().expect("the testing backend shows a window");
+    for (couch, width) in [(true, 480.0), (false, 587.0), (false, 720.0)] {
+        app.global::<ctrlassist_gui::Couch>().set_active(couch);
+        app.window()
+            .set_size(slint::LogicalSize::new(width, 1600.0));
+        settle();
+        assert!(find_by_accessible_id(&app, "settings-notify-refused").is_some());
+        assert_eq!(
+            crate::support::overruns(&app, width),
+            Vec::<String>::new(),
+            "couch {couch} at {width}"
+        );
+    }
+}

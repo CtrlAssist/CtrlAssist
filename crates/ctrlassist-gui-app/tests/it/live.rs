@@ -3,6 +3,8 @@
 //! states draws the newest alone.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -13,6 +15,7 @@ use ctrlassist::{
 use ctrlassist_gui::live::{Newest, draw, state_of, wire_with};
 use ctrlassist_gui::pads::{rows, show};
 use ctrlassist_gui::{AppWindow, Live, Pads, Pane, keys, nav};
+use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use slint::platform::Key;
 use slint::{ComponentHandle, Model as _};
 
@@ -334,14 +337,26 @@ fn the_live_group_is_passed_by_keys_through_its_help_alone() {
     );
 }
 
-/// The left and right edges of the one showing element of that id.
-fn edges(app: &AppWindow, id: &str) -> (f32, f32) {
-    let element = find_all_by_accessible_id(app, id)
-        .into_iter()
-        .find(|element| element.computed_opacity() > 0.0)
-        .unwrap_or_else(|| unreachable!("no `{id}` is showing"));
-    let left = element.absolute_position().x;
-    (left, left + element.size().width)
+/// The left and right edges of every element shown that has an id, the
+/// first of each id (Slint passes an id down to an element's children),
+/// in one walk of the window's tree.
+fn all_edges(app: &AppWindow) -> HashMap<String, (f32, f32)> {
+    let root = ElementQuery::from_root(app)
+        .find_first()
+        .expect("the window has a root");
+    let mut edges = HashMap::new();
+    root.visit_descendants(|element: ElementHandle| {
+        if let Some(id) = element.accessible_id().filter(|id| !id.is_empty())
+            && element.computed_opacity() > 0.0
+        {
+            let left = element.absolute_position().x;
+            edges
+                .entry(id.to_string())
+                .or_insert((left, left + element.size().width));
+        }
+        ControlFlow::<()>::Continue(())
+    });
+    edges
 }
 
 /// What a Steam Controller's drawing has that no other pad's has.
@@ -397,7 +412,7 @@ fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
     for (mirror, drawn) in [(everything(), every), (steam(), steam_drawn)] {
         draw(&app, PRIMARY, &mirror);
         // The window at its opening width, wider, and at the least a
-        // couch has it, where the detail is a narrow column.
+        // couch has it, where the detail takes the list's place.
         for (couch, width) in [
             (false, 720.0),
             (false, 1000.0),
@@ -407,23 +422,29 @@ fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
             app.global::<ctrlassist_gui::Couch>().set_active(couch);
             app.window()
                 .set_size(slint::LogicalSize::new(width, 1600.0));
+            // With focus in the detail, which one column shows.
+            app.global::<ctrlassist_gui::Nav>().invoke_request_column(2);
             settle();
+            let edges = all_edges(&app);
+            let at = |id: &str| -> (f32, f32) {
+                *edges
+                    .get(id)
+                    .unwrap_or_else(|| unreachable!("{width}, couch {couch}: no `{id}` is showing"))
+            };
             // The sensors' group is as wide as the card has room: it ends
-            // where the row above the card ends, at its "i". (In a couch's
-            // narrowest window the detail itself is wider than the window
-            // has room for, whatever is in it, so the window's edge is no
-            // measure here.)
-            let (left, right) = edges(&app, "pads-live-motion");
-            let row_end = edges(&app, "pads-help-visibility").1;
+            // where the row above the card ends, at its "i", inside the
+            // window.
+            let (left, right) = at("pads-live-motion");
+            let row_end = at("pads-help-visibility").1;
             assert!(
-                left < right && (right - row_end).abs() < 0.5,
+                left < right && (right - row_end).abs() < 0.5 && right <= width,
                 "{width}, couch {couch}: the group spans {left} to {right}, the row above ends at {row_end}"
             );
             let bars = ["gyro", "accel"].iter().flat_map(|sensor| {
                 ["x", "y", "z"].map(|axis| format!("pads-live-{sensor}-{axis}"))
             });
             for id in drawn.iter().map(|id| (*id).to_string()).chain(bars) {
-                let (from, to) = edges(&app, &id);
+                let (from, to) = at(&id);
                 assert!(
                     from >= left - 0.5 && to <= right + 0.5 && from < to,
                     "{width}, couch {couch}: {id} spans {from} to {to}, its card {left} to {right}"
@@ -431,8 +452,8 @@ fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
             }
             // The two rows' bars stand under each other.
             for axis in ["x", "y", "z"] {
-                let gyro = edges(&app, &format!("pads-live-gyro-{axis}"));
-                let accel = edges(&app, &format!("pads-live-accel-{axis}"));
+                let gyro = at(&format!("pads-live-gyro-{axis}"));
+                let accel = at(&format!("pads-live-accel-{axis}"));
                 assert!(
                     (gyro.0 - accel.0).abs() < 0.5 && (gyro.1 - accel.1).abs() < 0.5,
                     "{width}, couch {couch}: {axis} at {gyro:?} and {accel:?}"

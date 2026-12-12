@@ -858,15 +858,16 @@ mod tests {
         }
     }
 
-    /// The protocol's list of the PlayStation pads' numbers, which the
-    /// window draws a pad by, is the device crate's.
+    /// Every pad whose raw node the device crate reads and writes is in
+    /// the protocol's list of PlayStation pads, which the window draws a
+    /// pad by.
     #[test]
-    fn the_clients_know_a_playstation_pad_as_the_daemon_does() {
+    fn a_pad_whose_raw_node_the_daemon_handles_is_drawn_as_a_playstation_pad() {
         for vendor in [0x054c, 0x28de] {
             for product in 0..=u16::MAX {
-                assert_eq!(
-                    payload::is_playstation(vendor, product),
-                    ctrlassist_device::is_playstation_model(vendor, product),
+                assert!(
+                    !ctrlassist_device::handles_playstation_raw_node(vendor, product)
+                        || payload::is_playstation(vendor, product),
                     "{vendor:04x}:{product:04x}"
                 );
             }

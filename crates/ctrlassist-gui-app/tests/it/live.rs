@@ -31,6 +31,8 @@ const UNKNOWN: &str = "address:4a:5b:6c:7d:8e:ee";
 const STEAM: &str = "serial:28de:1302:FX12345678";
 const VIRTUAL_DUALSENSE: &str = "virtual:couch/twin";
 const VIRTUAL_STEAM: &str = "virtual:couch/deck";
+const EDGE: &str = "address:5a:6b:7c:8d:9e:df";
+const ADAPTER: &str = "address:6a:7b:8c:9d:ae:a0";
 
 /// A DualSense.
 fn pad(id: &str, name: &str, setup: Option<&str>) -> Pad {
@@ -513,7 +515,12 @@ fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
 
 #[test]
 fn a_pad_is_drawn_by_its_model_and_a_virtual_pad_by_what_it_presents() {
-    let rows = rows(&pads(true), &[couch()], &kept(), &identities());
+    let mut all = pads(true);
+    all.extend([
+        model(EDGE, "H DualSense Edge", (0x054c, 0x0df2), None),
+        model(ADAPTER, "I DualShock 4 adapter", (0x054c, 0x0ba0), None),
+    ]);
+    let rows = rows(&all, &[couch()], &kept(), &identities());
     let drawing = |id: &str| {
         rows.iter()
             .find(|row| row.id == id)
@@ -523,6 +530,8 @@ fn a_pad_is_drawn_by_its_model_and_a_virtual_pad_by_what_it_presents() {
     for (id, expected) in [
         (PRIMARY, PadDrawing::Playstation),
         (DUALSHOCK, PadDrawing::Playstation),
+        (EDGE, PadDrawing::Playstation),
+        (ADAPTER, PadDrawing::Playstation),
         (XBOX, PadDrawing::Gamepad),
         (UNKNOWN, PadDrawing::Gamepad),
         (STEAM, PadDrawing::SteamController),

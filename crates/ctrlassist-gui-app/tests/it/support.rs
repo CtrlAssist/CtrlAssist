@@ -92,22 +92,33 @@ pub(crate) fn press_with_alt(app: &AppWindow, key: Key) {
     settle();
 }
 
-/// What is drawn where it can't be seen or read whole: a focusable or a
-/// text past the window's left or right edge, in one walk of what is
-/// shown, and a control's text past the control's own edges, as a label
-/// squeezed out of its button is. Each by its element and the last
-/// `accessible-id` the walk passed.
+/// The panes, one of which the window shows beside its sidebar.
+const PANES: [&str; 4] = ["PadsPane", "ProfilesPane", "SettingsPane", "AboutPane"];
+
+/// What the pane shown draws where it can't be seen or read whole: a
+/// focusable or a text past the window's left or right edge, in one walk
+/// of what is shown, and a control's text past the control's own edges,
+/// as a label squeezed out of its button is. Each by its element and the
+/// last `accessible-id` the walk passed. The pane alone, as it is what a
+/// narrower window narrows: the sidebar keeps its width whatever the
+/// window's.
 ///
 /// The walk, as every query, passes over what isn't shown, so a window
 /// checked with it is made tall enough that nothing scrolls.
 pub(crate) fn overruns(app: &AppWindow, width: f32) -> Vec<String> {
-    let root = ElementQuery::from_root(app)
+    let pane = ElementQuery::from_root(app)
+        .match_descendants()
+        .match_predicate(|element| {
+            element
+                .type_name()
+                .is_some_and(|kind| PANES.contains(&kind.as_str()))
+        })
         .find_first()
-        .expect("the window has a root");
+        .expect("the window shows a pane");
     let mut named = String::new();
     let mut controls = Vec::new();
     let mut out = Vec::new();
-    root.visit_descendants(|element: ElementHandle| {
+    pane.visit_descendants(|element: ElementHandle| {
         if let Some(id) = element.accessible_id().filter(|id| !id.is_empty()) {
             named = id.to_string();
         }

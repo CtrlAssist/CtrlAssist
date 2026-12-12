@@ -94,7 +94,6 @@ pub fn state_of(mirror: &Mirror) -> LiveState {
         touch_2: second.down,
         touch_2_x: second.x,
         touch_2_y: second.y,
-        steam: mirror.second_touchpad.is_some(),
         second_touch: left.down,
         second_touch_x: left.x,
         second_touch_y: left.y,

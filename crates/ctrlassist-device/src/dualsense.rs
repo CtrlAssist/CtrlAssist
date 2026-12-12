@@ -853,6 +853,14 @@ fn over_bluetooth(usb: [u8; OUTPUT_SIZE], sequence: u8) -> [u8; BLUETOOTH_OUTPUT
 
 /// The DualShock 4's product numbers: the first model and the second.
 const DUALSHOCK4: [u16; 2] = [0x05c4, 0x09cc];
+
+/// Whether `vendor` and `product` are a DualSense's or a DualShock 4's,
+/// on whichever bus: the pads whose raw node this reads and writes.
+#[must_use]
+pub fn is_model(vendor: u16, product: u16) -> bool {
+    vendor == VENDOR && (product == PRODUCT || DUALSHOCK4.contains(&product))
+}
+
 /// The bus type for Bluetooth, from linux/input.h.
 const BUS_BLUETOOTH: u16 = 5;
 /// The size of the output report a DualShock 4 takes over Bluetooth.
@@ -951,9 +959,7 @@ impl Kind {
 
     /// Whether a pad with these numbers is one [`of`](Self::of) takes.
     pub(crate) fn takes(bus: u16, vendor: u16, product: u16) -> bool {
-        vendor == VENDOR
-            && (product == PRODUCT || DUALSHOCK4.contains(&product))
-            && (bus == BUS_USB || bus == BUS_BLUETOOTH)
+        is_model(vendor, product) && (bus == BUS_USB || bus == BUS_BLUETOOTH)
     }
 
     /// Whether a game's report says anything this pad is sent: all of it

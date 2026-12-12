@@ -293,7 +293,11 @@ fn nothing_is_drawn_outside_a_narrow_window_on_either_side_of_the_switch() {
     let [(pads_at, profiles_at), desktop] = switches[..] else {
         unreachable!("a switch measured in each mode")
     };
-    assert_eq!(desktop, (pads_at, profiles_at), "couch mode's, then a desktop's");
+    assert_eq!(
+        desktop,
+        (pads_at, profiles_at),
+        "couch mode's, then a desktop's"
+    );
     assert!(
         pads_at > TILED && pads_at <= DESK && profiles_at > TILED && profiles_at <= DESK,
         "the pads switch at {pads_at}, the profiles at {profiles_at}"
@@ -586,8 +590,7 @@ fn a_profile_s_detail_takes_the_list_s_place_and_a_click_through_lands_in_one_in
 }
 
 #[test]
-fn a_profile_s_detail_takes_the_list_s_place_and_a_click_through_lands_in_one_on_a_tiled_desktop()
-{
+fn a_profile_s_detail_takes_the_list_s_place_and_a_click_through_lands_in_one_on_a_tiled_desktop() {
     a_profile_s_detail_takes_the_list_s_place_and_a_click_through_lands_in_one(false);
 }
 

@@ -86,7 +86,7 @@ What no virtual machine has is checked by hand on real pads, through the real se
 
 `tests/it/contextual_help.rs` drives the help: each "i" in the tree with its text, a pin made and taken away by a click and by keys, and an icon's tip under resting focus ([gui/contextual-help.md](gui/contextual-help.md)).
 
-`tests/it/one_column.rs` holds couch mode's narrow window ([gui/remote-navigation.md](gui/remote-navigation.md#one-column)): every focusable of the Pads and Profiles panes inside the window on both sides of the switch to one column, and the keys, a pointer and a resize across it. A test that reads where many elements are walks the tree once and keeps what it needs (`ElementHandle::visit_descendants`): every `find_by_accessible_id` is a walk of its own, which made a geometry test take seconds. The walk, as every query, passes over what isn't shown, so what it finds is what is drawn.
+`tests/it/one_column.rs` holds the narrow window, couch mode's and a desktop's tiled narrower than it declares ([gui/remote-navigation.md](gui/remote-navigation.md#one-column)): nothing of the Pads and Profiles panes drawn outside the window on either side of the switch to one column, the switch at the same width in both modes, and the keys, a pointer and a resize across it in each. `support::overruns` finds what is drawn past the window's edge, and a label squeezed past its button. A test that reads where many elements are walks the tree once and keeps what it needs (`ElementHandle::visit_descendants`): every `find_by_accessible_id` is a walk of its own, which made a geometry test take seconds. The walk, as every query, passes over what isn't shown, so what it finds is what is drawn.
 
 ### Required build setting
 

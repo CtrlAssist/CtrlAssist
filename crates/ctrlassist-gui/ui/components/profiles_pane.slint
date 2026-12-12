@@ -15,7 +15,6 @@ import { Icons } from "../globals/icons.slint";
 import { Setups, SetupRow } from "../globals/setups.slint";
 import { ThemedSelect } from "../globals/select.slint";
 import { Help, HelpScrollView, HelpTrigger } from "../globals/help.slint";
-import { Couch } from "../globals/couch.slint";
 import { ServiceHealth } from "../globals/health.slint";
 import { Errors } from "../globals/errors.slint";
 import { Nav } from "../globals/nav.slint";
@@ -1173,10 +1172,10 @@ export component ProfilesPane {
     }
 
     // One column, as the Pads pane has it: where the list and the least
-    // width of the widest profile's detail don't fit side by side in
-    // couch mode, one of the two takes the pane's whole width.
+    // width of the widest profile's detail don't fit side by side, one of
+    // the two takes the pane's whole width.
     property <length> list-width: Design.width-master + 60px;
-    property <bool> one-column: Couch.active && root.width < root.list-width + details.min-width;
+    property <bool> one-column: root.width < root.list-width + details.min-width;
     property <bool> detail-open;
     property <bool> list-shown: !root.one-column || !root.detail-open;
     property <bool> detail-shown: !root.one-column || root.detail-open;

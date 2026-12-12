@@ -80,7 +80,7 @@ Under Plasma Bigscreen, a gamepad's D-pad, Cross and Circle are the arrows, OK a
 
 **Couch mode.** On a TV across the room the GUI opens maximized and scaled up, and the keys are arranged for a remote: a text field or a number waits for OK before it takes the arrows, Tab and Shift+Tab step between the pages, and Back on the sidebar closes the GUI. It turns on by itself under Plasma Bigscreen. To use it on an ordinary desktop driving a TV, or to keep it off, set **Couch mode** on the Settings page; **Scale** makes everything larger or smaller on top of the display's own scale. It changes this GUI only: not the tray, and not what a profile does.
 
-When the GUI is too narrow for a list and its page side by side, as on a small TV at a large scale, the Pads and Profiles pages show one at a time, as a phone does: OK on a controller or a profile opens its page in place of the list, and Back, **←** from the start of a row, or the arrow in place of its picture takes you back to the list.
+When the GUI is too narrow for a list and its page side by side, as on a small TV at a large scale or in a window tiled to a narrow part of the screen, the Pads and Profiles pages show one at a time, as a phone does: OK on a controller or a profile opens its page in place of the list, and Back, **←** from the start of a row, or the arrow in place of its picture takes you back to the list.
 
 ## The tray
 

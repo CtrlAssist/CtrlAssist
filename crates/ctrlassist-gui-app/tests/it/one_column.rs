@@ -1,10 +1,9 @@
-//! One column in couch mode (docs/gui/remote-navigation.md): where a
-//! pane's list and its detail don't fit side by side, the pane shows one
-//! of the two. Where the switch falls, that nothing focusable is drawn
-//! outside the window on either side of it, and the keys, a pointer and
-//! a resize between the two.
-
-use std::ops::ControlFlow;
+//! One column (docs/gui/remote-navigation.md): where a pane's list and
+//! its detail don't fit side by side, the pane shows one of the two, in
+//! couch mode and on a desktop alike. Where the switch falls, that
+//! nothing is drawn outside the window on either side of it, and the
+//! keys, a pointer and a resize between the two, in couch mode's least
+//! window and in a desktop window tiled narrower than its own least.
 
 use ctrlassist::{
     Identity, Mirror, MirrorButton, MirrorContact, MirrorMotion, NotificationSettings, Pad, Phase,
@@ -14,24 +13,34 @@ use ctrlassist_gui::state::{Presence, Snapshot};
 use ctrlassist_gui::{
     AppWindow, Couch, Help, Live, Nav, Pads, Pane, Profiles, keys, live, nav, pads, profiles,
 };
-use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use slint::platform::Key;
 use slint::{ComponentHandle, Model as _};
 
-use crate::support::{find_by_accessible_id, press, press_with_alt, settle};
+use crate::support::{find_by_accessible_id, overruns, press, press_with_alt, settle};
 
 const DUALSENSE: &str = "address:0a:1b:2c:3d:4e:14";
 const DUALSENSE_ROW: &str = "pads-row-address-0a-1b-2c-3d-4e-14";
 const STEAM: &str = "serial:28de:1302:FX12345678";
 const STEAM_ROW: &str = "pads-row-serial-28de-1302-FX12345678";
 const XBOX: &str = "address:1a:2b:3c:4d:5e:da";
+const XBOX_ROW: &str = "pads-row-address-1a-2b-3c-4d-5e-da";
 
-/// The least window couch mode allows, and tall enough that no detail
-/// scrolls: what a scroll view clips isn't in the tree the walk reads.
+/// The least window couch mode allows.
 const LEAST: f32 = 480.0;
-const TALL: f32 = 1600.0;
-/// The least window a desktop allows.
+/// The least window a desktop declares.
 const DESK: f32 = 720.0;
+/// A desktop window narrower than it declares it can be, as KDE Plasma
+/// tiles one: the width it was seen at.
+const TILED: f32 = 587.0;
+/// Tall enough that no detail scrolls: what a scroll view clips isn't
+/// in the tree the walk reads.
+const TALL: f32 = 1600.0;
+
+/// The narrowest window of a mode: couch mode's least, or a desktop
+/// window tiled narrower than its own.
+fn narrowest(couch: bool) -> f32 {
+    if couch { LEAST } else { TILED }
+}
 
 fn pad(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str>) -> Pad {
     Pad {
@@ -149,9 +158,9 @@ fn held(steam: bool) -> Mirror {
     }
 }
 
-/// The window in couch mode at its least width, on the Pads page, with
+/// The window in couch mode or not, at a width, on the Pads page, with
 /// the links between the two panes wired.
-fn app() -> AppWindow {
+fn app(couch: bool, width: f32) -> AppWindow {
     i_slint_backend_testing::init_no_event_loop();
     profiles::forget_held();
     let app = AppWindow::new().expect("the window builds on the testing backend");
@@ -160,8 +169,8 @@ fn app() -> AppWindow {
     profiles::bind_local(&app, &handles);
     pads::bind_links(&app, &handles);
     snapshot().show(&app);
-    app.global::<Couch>().set_active(true);
-    resize(&app, LEAST);
+    app.global::<Couch>().set_active(couch);
+    resize(&app, width);
     app.show().expect("the testing backend shows a window");
     settle();
     app
@@ -191,33 +200,6 @@ fn shown(app: &AppWindow, id: &str) -> bool {
     find_by_accessible_id(app, id).is_some()
 }
 
-/// Every focusable drawn past the window's left or right edge, by its
-/// element and the last `accessible-id` the walk passed, in one walk of
-/// what is shown.
-fn outside(app: &AppWindow, width: f32) -> Vec<String> {
-    let root = ElementQuery::from_root(app)
-        .find_first()
-        .expect("the window has a root");
-    let mut named = String::new();
-    let mut out = Vec::new();
-    root.visit_descendants(|element: ElementHandle| {
-        if let Some(id) = element.accessible_id().filter(|id| !id.is_empty()) {
-            named = id.to_string();
-        }
-        let focusable = element
-            .type_name()
-            .is_some_and(|name| name == "FocusScope" || name == "TextInput");
-        let left = element.absolute_position().x;
-        let right = left + element.size().width;
-        if focusable && (left < -0.5 || right > width + 0.5) {
-            let element = element.id().unwrap_or_default();
-            out.push(format!("{element} after {named} spans {left} to {right}"));
-        }
-        ControlFlow::<()>::Continue(())
-    });
-    out
-}
-
 /// The least window width at which the pane shows its list and its
 /// detail side by side, with focus in the list: a probe of the pane's
 /// own measure, which the window's tree doesn't carry.
@@ -240,77 +222,155 @@ fn threshold(app: &AppWindow, detail_probe: &str) -> f32 {
     two
 }
 
-/// In couch mode, at the least window, at the widest window that shows
-/// one column and at the narrowest that shows two, every focusable of
-/// the Pads pane and the Profiles pane is inside the window, the list
-/// and the detail alike: a DualSense's and a Steam Controller's with
-/// what they hold drawn, a running profile's and another's.
+/// In couch mode and on a desktop, at the mode's narrowest window, at
+/// the widest window that shows one column and at the narrowest that
+/// shows two, nothing of the Pads pane and the Profiles pane is drawn
+/// outside the window, the list and the detail alike: a DualSense's and
+/// a Steam Controller's with what they hold drawn, a running profile's
+/// and another's. The switch is the window's width alone, at the same
+/// width in both modes, and a desktop's declared least has room for
+/// both columns.
 #[test]
-fn nothing_focusable_is_drawn_outside_the_window_in_couch_mode() {
-    let app = app();
+fn nothing_is_drawn_outside_a_narrow_window_on_either_side_of_the_switch() {
+    let app = app(true, LEAST);
     let nav = app.global::<Nav>();
     let mut wrong = Vec::new();
     let mut check = |app: &AppWindow, what: &str, width: f32| {
-        for spans in outside(app, width) {
+        for spans in overruns(app, width) {
             wrong.push(format!("{what} at {width}: {spans}"));
         }
     };
 
-    // The pads, from their list. The list is focused, so the switch is
-    // found with the list shown in one column.
-    app.invoke_focus_active_sidebar_item();
-    press(&app, Key::RightArrow);
-    select_pad(&app, DUALSENSE, false);
-    let pads_at = threshold(&app, "pads-help-status");
-    for (pad, steam) in [(DUALSENSE, false), (STEAM, true)] {
-        for width in [LEAST, pads_at - 1.0, pads_at] {
-            resize(&app, width);
-            nav.invoke_request_column(1);
-            select_pad(&app, pad, steam);
-            check(&app, &format!("{pad}'s list"), width);
-            nav.invoke_request_column(2);
-            settle();
-            assert!(shown(&app, "pads-live-pad"), "{pad} at {width}");
-            check(&app, &format!("{pad}'s detail"), width);
-        }
-    }
+    let mut switches = Vec::new();
+    for couch in [true, false] {
+        app.global::<Couch>().set_active(couch);
+        let narrowest = narrowest(couch);
 
-    // The profiles.
-    app.set_active_pane(Pane::Profiles);
-    settle();
-    app.invoke_focus_active_sidebar_item();
-    press(&app, Key::RightArrow);
-    let profiles_at = threshold(&app, "profiles-help-status");
-    for name in ["couch", "desk"] {
-        for width in [LEAST, profiles_at - 1.0, profiles_at] {
-            resize(&app, width);
-            nav.invoke_request_column(1);
-            app.global::<Profiles>().invoke_select(name.into());
-            settle();
-            check(&app, &format!("{name}'s list"), width);
-            nav.invoke_request_column(2);
-            settle();
-            assert!(shown(&app, "profiles-help-inputs"), "{name} at {width}");
-            check(&app, &format!("{name}'s detail"), width);
+        // The pads, from their list. The list is focused, so the switch
+        // is found with the list shown in one column.
+        app.set_active_pane(Pane::Pads);
+        settle();
+        app.invoke_focus_active_sidebar_item();
+        press(&app, Key::RightArrow);
+        select_pad(&app, DUALSENSE, false);
+        let pads_at = threshold(&app, "pads-help-status");
+        for (pad, steam) in [(DUALSENSE, false), (STEAM, true)] {
+            for width in [narrowest, pads_at - 1.0, pads_at] {
+                resize(&app, width);
+                nav.invoke_request_column(1);
+                select_pad(&app, pad, steam);
+                check(&app, &format!("couch {couch}, {pad}'s list"), width);
+                nav.invoke_request_column(2);
+                settle();
+                assert!(shown(&app, "pads-live-pad"), "{pad} at {width}");
+                check(&app, &format!("couch {couch}, {pad}'s detail"), width);
+            }
         }
+
+        // The profiles.
+        app.set_active_pane(Pane::Profiles);
+        settle();
+        app.invoke_focus_active_sidebar_item();
+        press(&app, Key::RightArrow);
+        let profiles_at = threshold(&app, "profiles-help-status");
+        for name in ["couch", "desk"] {
+            for width in [narrowest, profiles_at - 1.0, profiles_at] {
+                resize(&app, width);
+                nav.invoke_request_column(1);
+                app.global::<Profiles>().invoke_select(name.into());
+                settle();
+                check(&app, &format!("couch {couch}, {name}'s list"), width);
+                nav.invoke_request_column(2);
+                settle();
+                assert!(shown(&app, "profiles-help-inputs"), "{name} at {width}");
+                check(&app, &format!("couch {couch}, {name}'s detail"), width);
+            }
+        }
+        switches.push((pads_at, profiles_at));
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 
-    // One column is couch mode's least window's, and a desktop's least
-    // window has room for both.
+    let [(pads_at, profiles_at), desktop] = switches[..] else {
+        unreachable!("a switch measured in each mode")
+    };
+    assert_eq!(desktop, (pads_at, profiles_at), "couch mode's, then a desktop's");
     assert!(
-        pads_at > LEAST && pads_at <= DESK && profiles_at > LEAST && profiles_at <= DESK,
+        pads_at > TILED && pads_at <= DESK && profiles_at > TILED && profiles_at <= DESK,
         "the pads switch at {pads_at}, the profiles at {profiles_at}"
     );
+}
+
+/// A desktop window at the least width it declares, or wider, shows
+/// each pane's list and detail side by side, for every real pad and
+/// every profile.
+#[test]
+fn a_desktop_window_at_its_declared_least_or_wider_never_switches() {
+    let app = app(false, DESK);
+    for width in [DESK, 1000.0] {
+        resize(&app, width);
+        app.set_active_pane(Pane::Pads);
+        settle();
+        for (pad, row, steam) in [
+            (DUALSENSE, DUALSENSE_ROW, false),
+            (STEAM, STEAM_ROW, true),
+            (XBOX, XBOX_ROW, false),
+        ] {
+            select_pad(&app, pad, steam);
+            assert!(
+                shown(&app, row) && shown(&app, "pads-help-status"),
+                "{pad} at {width}"
+            );
+        }
+        app.set_active_pane(Pane::Profiles);
+        settle();
+        for name in ["couch", "desk"] {
+            app.global::<Profiles>().invoke_select(name.into());
+            settle();
+            assert!(
+                shown(&app, &format!("profiles-row-{name}")) && shown(&app, "profiles-help-status"),
+                "{name} at {width}"
+            );
+        }
+    }
+}
+
+/// A desktop window tiled narrower than its declared least (Plasma
+/// tiles one so, whatever it declares) shows each pane in one column,
+/// as couch mode's narrow window does, with nothing past its edge: the
+/// list alone, and a row's detail alone once it is opened.
+#[test]
+fn a_desktop_window_tiled_narrower_than_its_least_shows_one_column() {
+    let app = app(false, TILED);
+    let nav = app.global::<Nav>();
+    app.invoke_focus_active_sidebar_item();
+    press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), DUALSENSE_ROW);
+    assert!(!shown(&app, "pads-help-status"));
+    assert_eq!(overruns(&app, TILED), Vec::<String>::new());
+    press(&app, Key::Return);
+    assert_eq!(nav.get_focus_id(), "pads-identify");
+    assert!(!shown(&app, DUALSENSE_ROW) && shown(&app, "pads-back"));
+    assert_eq!(overruns(&app, TILED), Vec::<String>::new());
+
+    app.invoke_navigate(Pane::Profiles);
+    settle();
+    app.invoke_focus_active_sidebar_item();
+    press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-row-couch");
+    assert!(!shown(&app, "profiles-help-status"));
+    assert_eq!(overruns(&app, TILED), Vec::<String>::new());
+    press(&app, Key::Return);
+    assert_eq!(nav.get_focus_id(), "profiles-stop");
+    assert!(!shown(&app, "profiles-row-couch") && shown(&app, "profiles-back"));
+    assert_eq!(overruns(&app, TILED), Vec::<String>::new());
 }
 
 /// In one column a pad chosen from the list shows its detail in the
 /// list's place, by Return or Right; Escape, Left at the row's start and
 /// the way back in the header bring the list back with the same row
 /// focused, and Escape closes a help bubble before it leaves.
-#[test]
-fn a_pad_s_detail_takes_the_list_s_place_and_the_keys_bring_the_list_back() {
-    let app = app();
+fn a_pad_s_detail_takes_the_list_s_place_by_keys(couch: bool) {
+    let app = app(couch, narrowest(couch));
     let nav = app.global::<Nav>();
     let list = app.global::<Pads>();
     app.invoke_focus_active_sidebar_item();
@@ -376,11 +436,20 @@ fn a_pad_s_detail_takes_the_list_s_place_and_the_keys_bring_the_list_back() {
     assert!(shown(&app, STEAM_ROW));
 }
 
+#[test]
+fn a_pad_s_detail_takes_the_list_s_place_by_keys_in_couch_mode() {
+    a_pad_s_detail_takes_the_list_s_place_by_keys(true);
+}
+
+#[test]
+fn a_pad_s_detail_takes_the_list_s_place_by_keys_on_a_tiled_desktop() {
+    a_pad_s_detail_takes_the_list_s_place_by_keys(false);
+}
+
 /// A pointer has neither Escape nor Left: a click on a row opens its
 /// detail, and the button in the tile's place brings the list back.
-#[test]
-fn a_click_opens_a_detail_and_its_back_button_closes_it() {
-    let app = app();
+fn a_click_opens_a_detail_and_its_back_button_closes_it(couch: bool) {
+    let app = app(couch, narrowest(couch));
     let nav = app.global::<Nav>();
     crate::support::activate_shown(&app, DUALSENSE_ROW);
     assert_eq!(nav.get_column(), 2);
@@ -395,11 +464,20 @@ fn a_click_opens_a_detail_and_its_back_button_closes_it() {
     assert!(shown(&app, "pads-identify") && !shown(&app, "pads-back"));
 }
 
+#[test]
+fn a_click_opens_a_detail_and_its_back_button_closes_it_in_couch_mode() {
+    a_click_opens_a_detail_and_its_back_button_closes_it(true);
+}
+
+#[test]
+fn a_click_opens_a_detail_and_its_back_button_closes_it_on_a_tiled_desktop() {
+    a_click_opens_a_detail_and_its_back_button_closes_it(false);
+}
+
 /// Resizing across the switch keeps the selection, and the side focus
 /// is on is the side shown.
-#[test]
-fn crossing_the_switch_keeps_the_selection_and_shows_the_side_focus_is_on() {
-    let app = app();
+fn crossing_the_switch_keeps_the_selection_and_shows_the_side_focus_is_on(couch: bool) {
+    let app = app(couch, narrowest(couch));
     let nav = app.global::<Nav>();
     let list = app.global::<Pads>();
     app.invoke_focus_active_sidebar_item();
@@ -433,13 +511,22 @@ fn crossing_the_switch_keeps_the_selection_and_shows_the_side_focus_is_on() {
     assert!(shown(&app, STEAM_ROW) && !shown(&app, "pads-identify"));
 }
 
+#[test]
+fn crossing_the_switch_keeps_the_selection_and_shows_the_side_focus_is_on_in_couch_mode() {
+    crossing_the_switch_keeps_the_selection_and_shows_the_side_focus_is_on(true);
+}
+
+#[test]
+fn crossing_the_switch_keeps_the_selection_and_shows_the_side_focus_is_on_on_a_tiled_desktop() {
+    crossing_the_switch_keeps_the_selection_and_shows_the_side_focus_is_on(false);
+}
+
 /// The Profiles pane is the Pads pane's shape: a profile opened from
 /// the list takes its place, and comes back on Escape; a pad's profile
 /// opened from its detail lands in that profile's detail, and history
 /// back lands on the pencil that opened it, in the pad's.
-#[test]
-fn a_profile_s_detail_takes_the_list_s_place_and_a_click_through_lands_in_one() {
-    let app = app();
+fn a_profile_s_detail_takes_the_list_s_place_and_a_click_through_lands_in_one(couch: bool) {
+    let app = app(couch, narrowest(couch));
     let nav = app.global::<Nav>();
     app.invoke_navigate(Pane::Profiles);
     settle();
@@ -493,12 +580,23 @@ fn a_profile_s_detail_takes_the_list_s_place_and_a_click_through_lands_in_one() 
     assert!(!shown(&app, DUALSENSE_ROW));
 }
 
+#[test]
+fn a_profile_s_detail_takes_the_list_s_place_and_a_click_through_lands_in_one_in_couch_mode() {
+    a_profile_s_detail_takes_the_list_s_place_and_a_click_through_lands_in_one(true);
+}
+
+#[test]
+fn a_profile_s_detail_takes_the_list_s_place_and_a_click_through_lands_in_one_on_a_tiled_desktop()
+{
+    a_profile_s_detail_takes_the_list_s_place_and_a_click_through_lands_in_one(false);
+}
+
 /// The way back's arrow is the desktop theme's, as the window's other
 /// glyphs are: drawn where the theme has one, and nothing where it has
 /// none, the button's tip and label still saying what it does.
 #[test]
 fn the_way_back_is_drawn_with_the_theme_s_arrow() {
-    let app = app();
+    let app = app(true, LEAST);
     ctrlassist_gui::load_icons(&app);
     let themed = ctrlassist_icons::resolve(
         &["go-previous", "draw-arrow-back"],

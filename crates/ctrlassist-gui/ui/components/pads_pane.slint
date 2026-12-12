@@ -14,7 +14,6 @@ import { Theme } from "../theme.slint";
 import { Design } from "../design.slint";
 import { ListRow, Group, Chip, ThemedButton, CopyBtn, IconBtn, BackBtn, ConfirmDialog, InlineError, Focusable, PadTile, FormRow, ListCaption, ToneText, ToneDot, SlideText, Share } from "../widgets.slint";
 import { Icons } from "../globals/icons.slint";
-import { Couch } from "../globals/couch.slint";
 import { Help, HelpScrollView } from "../globals/help.slint";
 import { Health, ServiceHealth } from "../globals/health.slint";
 import { Errors } from "../globals/errors.slint";
@@ -788,14 +787,14 @@ export component PadsPane {
     property <string> pending-forget-id: "";
     property <string> pending-forget-name: "";
 
-    // One column (docs/gui/remote-navigation.md): in couch mode, where
-    // the list and the least width a detail is drawn at don't fit side by
-    // side, the pane shows one of the two in its whole width, as a phone
-    // does: the list, or the detail of the pad chosen from it. The least
-    // width is the widest of every pad's detail, so stepping along the
-    // list never switches the layout.
+    // One column (docs/gui/remote-navigation.md): where the list and the
+    // least width a detail is drawn at don't fit side by side, the pane
+    // shows one of the two in its whole width, as a phone does: the list,
+    // or the detail of the pad chosen from it. The least width is the
+    // widest of every pad's detail, so stepping along the list never
+    // switches the layout.
     property <length> list-width: Design.width-master + 60px;
-    property <bool> one-column: Couch.active && root.width < root.list-width + details.min-width;
+    property <bool> one-column: root.width < root.list-width + details.min-width;
     // Which of the two one column shows. Set wherever focus is sent:
     // into the detail (a row chosen, a request for the detail's column,
     // a landing there) or back to the list.

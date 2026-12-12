@@ -854,8 +854,10 @@ fn over_bluetooth(usb: [u8; OUTPUT_SIZE], sequence: u8) -> [u8; BLUETOOTH_OUTPUT
 /// The DualShock 4's product numbers: the first model and the second.
 const DUALSHOCK4: [u16; 2] = [0x05c4, 0x09cc];
 
-/// Whether `vendor` and `product` are a DualSense's or a DualShock 4's,
-/// on whichever bus: the pads whose raw node this reads and writes.
+/// Whether `vendor` and `product` are those of a pad whose raw node this
+/// reads and writes, on whichever bus: a DualSense, not the Edge, or
+/// either model of the DualShock 4 on its own, not behind Sony's USB
+/// wireless adapter.
 #[must_use]
 pub fn is_model(vendor: u16, product: u16) -> bool {
     vendor == VENDOR && (product == PRODUCT || DUALSHOCK4.contains(&product))

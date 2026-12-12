@@ -111,13 +111,15 @@ pub const fn is_steam_controller(vendor: u16, product: u16) -> bool {
     vendor == 0x28de && matches!(product, 0x1302..=0x1305)
 }
 
-/// Whether `vendor` and `product` are a PlayStation pad's the daemon
-/// knows as one: a DualSense, or either model of the DualShock 4. The
-/// device crate has the same list, which it reads the raw node of and
-/// writes to, and which the daemon's tests hold this one to.
+/// Whether `vendor` and `product` are a PlayStation pad's, shaped as
+/// one and drawn as one by the window: a DualSense or a DualSense Edge,
+/// either model of the DualShock 4, or Sony's USB wireless adapter for
+/// a DualShock 4. The device crate reads and writes the raw node of only
+/// some of these, by a list of its own that the daemon's tests hold to
+/// be a part of this one.
 #[must_use]
 pub const fn is_playstation(vendor: u16, product: u16) -> bool {
-    vendor == 0x054c && matches!(product, 0x0ce6 | 0x05c4 | 0x09cc)
+    vendor == 0x054c && matches!(product, 0x0ce6 | 0x0df2 | 0x05c4 | 0x09cc | 0x0ba0)
 }
 
 /// A profile the daemon keeps. Its key is

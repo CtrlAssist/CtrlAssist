@@ -4,13 +4,16 @@
 use std::time::Duration;
 
 use ctrlassist::{DaemonClient, Pad, Profile, Setup};
+use ctrlassist_protocol::payload;
 use ctrlassist_protocol::profile::{Hide, Plan};
 use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tracing::warn;
 
 use crate::nav::NavHandles;
-use crate::{AppWindow, ErrorState, Errors, PadProfileRow, PadRow, Pads, on_ui, status};
+use crate::{
+    AppWindow, ErrorState, Errors, PadDrawing, PadProfileRow, PadRow, Pads, on_ui, status,
+};
 
 /// How long Identify buzzes a pad: the command line's default.
 const IDENTIFY: Duration = Duration::from_millis(600);
@@ -54,6 +57,21 @@ fn maker_of(vendor: u16) -> &'static str {
         0x2dc8 => "8bitdo",
         0x28de => "valve",
         _ => "",
+    }
+}
+
+/// How the LIVE group draws a pad with these numbers: as a PlayStation
+/// pad or a Steam Controller where it is one, and as an Xbox pad is laid
+/// out otherwise. A virtual pad goes by the numbers it presents to a
+/// game, so a virtual DualSense is drawn as a DualSense.
+#[must_use]
+pub fn drawing_of(vendor: u16, product: u16) -> PadDrawing {
+    if payload::is_steam_controller(vendor, product) {
+        PadDrawing::SteamController
+    } else if payload::is_playstation(vendor, product) {
+        PadDrawing::Playstation
+    } else {
+        PadDrawing::Gamepad
     }
 }
 
@@ -113,6 +131,9 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
                     "dualsense" => "sony",
                     "steam-controller" => "valve",
                     _ => "ctrlassist",
+                }),
+                drawing: known.map_or(PadDrawing::Gamepad, |known| {
+                    drawing_of(known.vendor, known.product)
                 }),
                 word: SharedString::from(gettext("In {0}").replace("{0}", &setup.name)),
                 tone: SharedString::from(if node.is_some() { "success" } else { "neutral" }),
@@ -213,6 +234,7 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                 identity: SharedString::default(),
                 node: SharedString::default(),
                 maker: SharedString::from(maker_of(pad.vendor)),
+                drawing: drawing_of(pad.vendor, pad.product),
                 word: SharedString::from(word),
                 tone: SharedString::from(tone),
                 visibility: SharedString::from(visibility),

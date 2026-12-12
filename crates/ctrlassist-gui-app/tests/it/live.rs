@@ -3,18 +3,18 @@
 //! states draws the newest alone.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use ctrlassist::{
-    Mirror, MirrorButton, MirrorContact, MirrorMotion, MirrorTouch, Pad, Phase, Profile, Setup,
-    SetupSink, SetupSource,
+    Identity, Mirror, MirrorButton, MirrorContact, MirrorMotion, MirrorTouch, Pad, Phase, Profile,
+    Setup, SetupSink, SetupSource,
 };
 use ctrlassist_gui::live::{Newest, draw, state_of, wire_with};
 use ctrlassist_gui::pads::{rows, show};
-use ctrlassist_gui::{AppWindow, Live, Pads, Pane, keys, nav};
+use ctrlassist_gui::{AppWindow, Couch, Live, Nav, PadDrawing, Pads, Pane, keys, nav};
 use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use slint::platform::Key;
 use slint::{ComponentHandle, Model as _};
@@ -25,13 +25,24 @@ const PRIMARY: &str = "address:0a:1b:2c:3d:4e:14";
 const ASSIST: &str = "address:1a:2b:3c:4d:5e:da";
 const FREE: &str = "model:1209:0001";
 const VIRTUAL: &str = "virtual:couch/game";
+const DUALSHOCK: &str = "address:2a:3b:4c:5d:6e:09";
+const XBOX: &str = "address:3a:4b:5c:6d:7e:0b";
+const UNKNOWN: &str = "address:4a:5b:6c:7d:8e:ee";
+const STEAM: &str = "serial:28de:1302:FX12345678";
+const VIRTUAL_DUALSENSE: &str = "virtual:couch/twin";
+const VIRTUAL_STEAM: &str = "virtual:couch/deck";
 
+/// A DualSense.
 fn pad(id: &str, name: &str, setup: Option<&str>) -> Pad {
+    model(id, name, (0x054c, 0x0ce6), setup)
+}
+
+fn model(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str>) -> Pad {
     Pad {
         id: id.to_string(),
         name: name.to_string(),
-        vendor: 0x054c,
-        product: 0x0ce6,
+        vendor,
+        product,
         connected: true,
         hidden: setup.is_some(),
         setup: setup.map(str::to_string),
@@ -46,6 +57,27 @@ fn pads(running: bool) -> Vec<Pad> {
         pad(PRIMARY, "A primary", couch),
         pad(ASSIST, "B assist", couch),
         pad(FREE, "C free", None),
+        model(DUALSHOCK, "D DualShock 4", (0x054c, 0x09cc), couch),
+        model(XBOX, "E Xbox", (0x045e, 0x0b13), couch),
+        model(UNKNOWN, "F unknown", (0x1209, 0x5eee), couch),
+        model(STEAM, "G Steam Controller", (0x28de, 0x1302), couch),
+    ]
+}
+
+/// The identities a game may see a virtual pad as, with their numbers.
+fn identities() -> Vec<Identity> {
+    let identity = |id: &str, vendor: u16, product: u16| Identity {
+        id: id.to_string(),
+        name: id.to_string(),
+        vendor,
+        product,
+        available: true,
+    };
+    vec![
+        identity("generic", 0x1209, 0x5eed),
+        identity("xbox", 0x045e, 0x0b12),
+        identity("dualsense", 0x054c, 0x0ce6),
+        identity("steam-controller", 0x28de, 0x1302),
     ]
 }
 
@@ -55,17 +87,29 @@ fn couch() -> Setup {
         pad: Some(pad.to_string()),
         present: true,
     };
+    let sink = |name: &str, identity: &str, node: u8| SetupSink {
+        name: name.to_string(),
+        identity: identity.to_string(),
+        node: Some(format!("/dev/input/event{node}")),
+    };
     Setup {
         name: "couch".to_string(),
         start: 1,
         phase: Phase::Running,
         reason: None,
-        sources: vec![source("primary", PRIMARY), source("assist", ASSIST)],
-        sinks: vec![SetupSink {
-            name: "game".to_string(),
-            identity: "generic".to_string(),
-            node: Some("/dev/input/event27".to_string()),
-        }],
+        sources: vec![
+            source("primary", PRIMARY),
+            source("assist", ASSIST),
+            source("third", DUALSHOCK),
+            source("fourth", XBOX),
+            source("fifth", UNKNOWN),
+            source("sixth", STEAM),
+        ],
+        sinks: vec![
+            sink("game", "generic", 27),
+            sink("twin", "dualsense", 28),
+            sink("deck", "steam-controller", 29),
+        ],
         nodes: Vec::new(),
         stale: false,
     }
@@ -105,7 +149,7 @@ fn app() -> (AppWindow, Asked) {
         record.borrow_mut().push(pad.to_string());
         Following(pad.to_string(), record.clone())
     });
-    show(&app, rows(&pads(true), &[couch()], &kept(), &[]));
+    show(&app, rows(&pads(true), &[couch()], &kept(), &identities()));
     settle();
     (app, asked)
 }
@@ -315,7 +359,7 @@ fn the_live_group_is_passed_by_keys_through_its_help_alone() {
     app.invoke_focus_active_sidebar_item();
     press(&app, Key::RightArrow);
     press(&app, Key::RightArrow);
-    let nav = app.global::<ctrlassist_gui::Nav>();
+    let nav = app.global::<Nav>();
     assert_eq!(nav.get_column(), 2);
     let mut stops = vec![nav.get_focus_id().to_string()];
     for _ in 0..8 {
@@ -374,8 +418,8 @@ const STEAM_PARTS: [&str; 8] = [
 #[test]
 fn a_steam_controller_is_drawn_as_one() {
     let (app, _asked) = app();
-    select(&app, PRIMARY);
-    draw(&app, PRIMARY, &steam());
+    select(&app, STEAM);
+    draw(&app, STEAM, &steam());
     settle();
     for id in STEAM_PARTS
         .iter()
@@ -386,31 +430,35 @@ fn a_steam_controller_is_drawn_as_one() {
     assert!(!shown(&app, "pads-live-touchpad"));
     let state = app.global::<Live>().get_state();
     assert_eq!(state, state_of(&steam()));
-    assert!(state.steam && state.second_touch && state.second_touchpad_click);
+    assert!(state.second_touch && state.second_touchpad_click);
     assert_eq!((state.second_touch_x, state.second_touch_y), (0.75, 0.25));
     assert!(state.upper_left_back && !state.lower_left_back);
     assert!(!state.upper_right_back && !state.lower_right_back);
     assert!(state.right_stick_touch && state.left_grip_touch);
     assert!(!state.left_stick_touch && !state.right_grip_touch);
 
-    // Any other pad's state is drawn as every other pad is.
-    draw(&app, PRIMARY, &everything());
+    // Any other pad is drawn as itself, whatever its state carries.
+    select(&app, XBOX);
+    draw(&app, XBOX, &steam());
     settle();
-    assert!(shown(&app, "pads-live-touchpad"));
+    assert!(shown(&app, "pads-live-pad"));
     assert!(STEAM_PARTS.iter().all(|id| !shown(&app, id)));
-    assert!(!app.global::<Live>().get_state().steam);
 }
 
 #[test]
 fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
     let (app, _asked) = app();
-    select(&app, PRIMARY);
     // Every pad's drawing, then a Steam Controller's.
     let every = vec!["pads-live-pad", "pads-live-touchpad"];
     let mut steam_drawn = vec!["pads-live-pad"];
     steam_drawn.extend(STEAM_PARTS);
-    for (mirror, drawn) in [(everything(), every), (steam(), steam_drawn)] {
-        draw(&app, PRIMARY, &mirror);
+    for (pad, mirror, drawn) in [
+        (PRIMARY, everything(), every.clone()),
+        (XBOX, everything(), every),
+        (STEAM, steam(), steam_drawn),
+    ] {
+        select(&app, pad);
+        draw(&app, pad, &mirror);
         // The window at its opening width, wider, and at the least a
         // couch has it, where the detail takes the list's place.
         for (couch, width) in [
@@ -419,11 +467,11 @@ fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
             (true, 480.0),
             (true, 720.0),
         ] {
-            app.global::<ctrlassist_gui::Couch>().set_active(couch);
+            app.global::<Couch>().set_active(couch);
             app.window()
                 .set_size(slint::LogicalSize::new(width, 1600.0));
             // With focus in the detail, which one column shows.
-            app.global::<ctrlassist_gui::Nav>().invoke_request_column(2);
+            app.global::<Nav>().invoke_request_column(2);
             settle();
             let edges = all_edges(&app);
             let at = |id: &str| -> (f32, f32) {
@@ -460,5 +508,382 @@ fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn a_pad_is_drawn_by_its_model_and_a_virtual_pad_by_what_it_presents() {
+    let rows = rows(&pads(true), &[couch()], &kept(), &identities());
+    let drawing = |id: &str| {
+        rows.iter()
+            .find(|row| row.id == id)
+            .unwrap_or_else(|| unreachable!("`{id}` is listed"))
+            .drawing
+    };
+    for (id, expected) in [
+        (PRIMARY, PadDrawing::Playstation),
+        (DUALSHOCK, PadDrawing::Playstation),
+        (XBOX, PadDrawing::Gamepad),
+        (UNKNOWN, PadDrawing::Gamepad),
+        (STEAM, PadDrawing::SteamController),
+        (VIRTUAL_DUALSENSE, PadDrawing::Playstation),
+        (VIRTUAL_STEAM, PadDrawing::SteamController),
+        (VIRTUAL, PadDrawing::Gamepad),
+    ] {
+        assert_eq!(drawing(id), expected, "{id}");
+    }
+}
+
+/// A rectangle in the window: its left, top, width and height.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+}
+
+impl Place {
+    fn of(element: &ElementHandle) -> Self {
+        let (at, size) = (element.absolute_position(), element.size());
+        Self {
+            x: at.x,
+            y: at.y,
+            width: size.width,
+            height: size.height,
+        }
+    }
+
+    fn right(self) -> f32 {
+        self.x + self.width
+    }
+
+    fn bottom(self) -> f32 {
+        self.y + self.height
+    }
+
+    fn middle(self) -> (f32, f32) {
+        (self.x + self.width / 2.0, self.y + self.height / 2.0)
+    }
+
+    fn holds(self, other: Self) -> bool {
+        other.x >= self.x - 0.5
+            && other.y >= self.y - 0.5
+            && other.right() <= self.right() + 0.5
+            && other.bottom() <= self.bottom() + 0.5
+    }
+
+    fn overlaps(self, other: Self) -> bool {
+        let across = self.right().min(other.right()) - self.x.max(other.x);
+        let down = self.bottom().min(other.bottom()) - self.y.max(other.y);
+        across > 0.5 && down > 0.5
+    }
+}
+
+/// The drawing shown: its component's name, where it is, and each of
+/// its parts by name with where it is and whether it is lit, from one
+/// walk of the drawing.
+struct Drawn {
+    kind: String,
+    place: Place,
+    parts: HashMap<String, Place>,
+    lit: BTreeSet<String>,
+}
+
+fn drawn(app: &AppWindow) -> Drawn {
+    let drawing = find_all_by_accessible_id(app, "pads-live-pad")
+        .into_iter()
+        .find(|element| element.computed_opacity() > 0.0)
+        .expect("a drawing is shown");
+    let kind = drawing
+        .type_name()
+        .expect("the drawing has a type")
+        .to_string();
+    let own = format!("{kind}::");
+    let mut parts = HashMap::new();
+    let mut handles = Vec::new();
+    drawing.visit_descendants(|element: ElementHandle| {
+        if let Some(name) = element
+            .id()
+            .and_then(|id| id.strip_prefix(own.as_str()).map(str::to_string))
+            && !parts.contains_key(&name)
+        {
+            parts.insert(name.clone(), Place::of(&element));
+            handles.push((name, element));
+        }
+        ControlFlow::<()>::Continue(())
+    });
+    // What lights a part: a button's fill, a stick's ring, a touchpad's
+    // border, each there only while it is lit.
+    let lit = handles
+        .into_iter()
+        .filter(|(_, part)| {
+            ["Lamp::lit", "Stick::pressed", "Pad::clicked"]
+                .iter()
+                .any(|light| {
+                    part.query_descendants()
+                        .match_id(*light)
+                        .find_first()
+                        .is_some()
+                })
+        })
+        .map(|(name, _)| name)
+        .collect();
+    Drawn {
+        kind,
+        place: Place::of(&drawing),
+        parts,
+        lit,
+    }
+}
+
+/// The window, in couch mode or not, at `width`, with a pad's detail
+/// shown, which one column shows in place of the list.
+fn at_width(app: &AppWindow, couch: bool, width: f32) {
+    app.global::<Couch>().set_active(couch);
+    app.window()
+        .set_size(slint::LogicalSize::new(width, 1600.0));
+    app.global::<Nav>().invoke_request_column(2);
+    settle();
+}
+
+/// The window sizes the Pads pane is drawn at: a desktop's opening width
+/// and a wider one, a desktop tiled narrower than it declares and the
+/// least a couch has it, both one column, and a couch at the opening
+/// width.
+const WIDTHS: [(bool, f32); 5] = [
+    (false, 720.0),
+    (false, 1000.0),
+    (false, 587.0),
+    (true, 480.0),
+    (true, 720.0),
+];
+
+/// Every part a drawing has, by name.
+const BUTTONS: [&str; 18] = [
+    "left-trigger",
+    "right-trigger",
+    "left-bumper",
+    "right-bumper",
+    "left-stick",
+    "right-stick",
+    "dpad-up",
+    "dpad-down",
+    "dpad-left",
+    "dpad-right",
+    "north",
+    "south",
+    "east",
+    "west",
+    "select",
+    "start",
+    "mode",
+    "touchpad",
+];
+
+/// That a drawing's parts are all there, none over another, all inside
+/// the drawing, and the drawing inside the window.
+fn assert_laid_out(drawn: &Drawn, names: &[&str], at: &str, width: f32) {
+    let place = |name: &str| {
+        *drawn
+            .parts
+            .get(name)
+            .unwrap_or_else(|| unreachable!("{at}: no {name} in the {}", drawn.kind))
+    };
+    assert!(
+        drawn.place.x >= -0.5 && drawn.place.right() <= width + 0.5,
+        "{at}: the drawing spans {:?}",
+        drawn.place
+    );
+    for (n, a) in names.iter().enumerate() {
+        assert!(
+            drawn.place.holds(place(a)),
+            "{at}: {a} at {:?} is outside the drawing at {:?}",
+            place(a),
+            drawn.place
+        );
+        for b in &names[n + 1..] {
+            assert!(
+                !place(a).overlaps(place(b)),
+                "{at}: {a} at {:?} is over {b} at {:?}",
+                place(a),
+                place(b)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_playstation_pad_is_laid_out_as_one() {
+    let (app, _asked) = app();
+    for pad in [PRIMARY, DUALSHOCK, VIRTUAL_DUALSENSE] {
+        select(&app, pad);
+        draw(&app, pad, &everything());
+        for (couch, width) in WIDTHS {
+            at_width(&app, couch, width);
+            let at = format!("{pad} at {width}, couch {couch}");
+            let drawn = drawn(&app);
+            assert_eq!(drawn.kind, "PlayStationDrawing", "{at}");
+            assert_laid_out(&drawn, &BUTTONS, &at, width);
+            let part = |name: &str| drawn.parts[name];
+            let (left, right) = (part("left-stick"), part("right-stick"));
+            let touchpad = part("touchpad");
+            // The directional pad high at the left, over the left stick,
+            // and the face buttons high at the right, over the right.
+            assert!(part("dpad-down").bottom() <= left.y, "{at}");
+            assert!(part("dpad-right").right() <= left.right(), "{at}");
+            assert!(part("south").bottom() <= right.y, "{at}");
+            assert!(part("west").x >= right.x, "{at}");
+            // The sticks low and inboard, alike either side of the middle.
+            let middle = drawn.place.middle().0;
+            assert!(
+                (left.middle().0 + right.middle().0 - 2.0 * middle).abs() < 0.5
+                    && (left.y - right.y).abs() < 0.5,
+                "{at}: the sticks at {left:?} and {right:?}"
+            );
+            assert!(
+                left.x > part("dpad-left").x && right.right() < part("east").right(),
+                "{at}"
+            );
+            // The touchpad in the middle at the top, Create and Options
+            // at its upper corners, and the PS button under it, between
+            // the sticks.
+            assert!((touchpad.middle().0 - middle).abs() < 0.5, "{at}");
+            assert!(
+                touchpad.y <= part("dpad-up").y && touchpad.bottom() <= left.y,
+                "{at}"
+            );
+            let (create, options) = (part("select"), part("start"));
+            assert!(
+                create.right() <= touchpad.x && options.x >= touchpad.right(),
+                "{at}"
+            );
+            assert!(
+                (create.y - touchpad.y).abs() < 0.5 && (options.y - touchpad.y).abs() < 0.5,
+                "{at}"
+            );
+            let ps = part("mode");
+            assert!(ps.y >= touchpad.bottom(), "{at}");
+            assert!(ps.x >= left.right() && ps.right() <= right.x, "{at}");
+            assert!((ps.middle().0 - middle).abs() < 0.5, "{at}");
+            // A DualSense's mute button reaches no reader: none is drawn.
+            assert!(
+                drawn.parts.keys().all(|name| !name.contains("mute")),
+                "{at}"
+            );
+        }
+    }
+}
+
+#[test]
+fn any_other_pad_is_laid_out_as_an_xbox_pad() {
+    let (app, _asked) = app();
+    for pad in [XBOX, UNKNOWN, VIRTUAL] {
+        select(&app, pad);
+        draw(&app, pad, &everything());
+        for (couch, width) in WIDTHS {
+            at_width(&app, couch, width);
+            let at = format!("{pad} at {width}, couch {couch}");
+            let drawn = drawn(&app);
+            assert_eq!(drawn.kind, "GamepadDrawing", "{at}");
+            assert_laid_out(&drawn, &BUTTONS, &at, width);
+            let part = |name: &str| drawn.parts[name];
+            // The left stick high, over the directional pad, and the
+            // face buttons over the right stick.
+            assert!(part("left-stick").bottom() <= part("dpad-up").y, "{at}");
+            assert!(part("south").bottom() <= part("right-stick").y, "{at}");
+        }
+    }
+}
+
+#[test]
+fn a_steam_controller_is_laid_out_inside_its_drawing() {
+    let (app, _asked) = app();
+    let mut names: Vec<&str> = BUTTONS
+        .iter()
+        .copied()
+        .filter(|name| *name != "touchpad")
+        .collect();
+    names.extend([
+        "left-trackpad",
+        "right-trackpad",
+        "upper-left-back",
+        "lower-left-back",
+        "upper-right-back",
+        "lower-right-back",
+        "left-grip",
+        "right-grip",
+    ]);
+    for pad in [STEAM, VIRTUAL_STEAM] {
+        select(&app, pad);
+        draw(&app, pad, &steam());
+        for (couch, width) in WIDTHS {
+            at_width(&app, couch, width);
+            let at = format!("{pad} at {width}, couch {couch}");
+            let drawn = drawn(&app);
+            assert_eq!(drawn.kind, "SteamDrawing", "{at}");
+            assert_laid_out(&drawn, &names, &at, width);
+        }
+    }
+}
+
+#[test]
+fn the_drawing_follows_the_pad_and_not_what_its_state_carries() {
+    let (app, _asked) = app();
+    // A Steam Controller whose left trackpad isn't read is still one.
+    select(&app, STEAM);
+    draw(&app, STEAM, &plain());
+    settle();
+    assert_eq!(drawn(&app).kind, "SteamDrawing");
+    // A pad with a second touchpad in its state is drawn as what it is.
+    for (pad, kind) in [(PRIMARY, "PlayStationDrawing"), (UNKNOWN, "GamepadDrawing")] {
+        select(&app, pad);
+        draw(&app, pad, &steam());
+        settle();
+        assert_eq!(drawn(&app).kind, kind, "{pad}");
+    }
+}
+
+#[test]
+fn each_button_of_a_playstation_pad_lights_its_own_part() {
+    let (app, _asked) = app();
+    select(&app, PRIMARY);
+    let resting = Mirror {
+        buttons: Vec::new(),
+        ..everything()
+    };
+    draw(&app, PRIMARY, &resting);
+    settle();
+    assert_eq!(drawn(&app).lit, BTreeSet::new(), "nothing held");
+    for (button, part) in [
+        (MirrorButton::South, "south"),
+        (MirrorButton::East, "east"),
+        (MirrorButton::North, "north"),
+        (MirrorButton::West, "west"),
+        (MirrorButton::LeftBumper, "left-bumper"),
+        (MirrorButton::RightBumper, "right-bumper"),
+        (MirrorButton::Select, "select"),
+        (MirrorButton::Start, "start"),
+        (MirrorButton::Mode, "mode"),
+        (MirrorButton::LeftThumb, "left-stick"),
+        (MirrorButton::RightThumb, "right-stick"),
+        (MirrorButton::DpadUp, "dpad-up"),
+        (MirrorButton::DpadDown, "dpad-down"),
+        (MirrorButton::DpadLeft, "dpad-left"),
+        (MirrorButton::DpadRight, "dpad-right"),
+        (MirrorButton::Touchpad, "touchpad"),
+    ] {
+        draw(
+            &app,
+            PRIMARY,
+            &Mirror {
+                buttons: vec![button],
+                ..resting.clone()
+            },
+        );
+        settle();
+        let drawn = drawn(&app);
+        assert_eq!(drawn.kind, "PlayStationDrawing");
+        assert_eq!(drawn.lit, BTreeSet::from([part.to_string()]), "{button:?}");
     }
 }

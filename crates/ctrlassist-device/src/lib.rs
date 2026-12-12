@@ -39,6 +39,7 @@ pub use anchor::Anchor;
 pub use announce::{Announcements, Bound, NotAnnounced, build_announced, udev_runs};
 pub use database::Database;
 pub use dualsense::DualSenseData;
+pub use dualsense::is_model as is_playstation_model;
 pub use hotplug::{
     Change, Found, Monitor, SteamRaw, SteamRawError, anchors, connected, event_node_gone,
     open_node, steam_raw_node,

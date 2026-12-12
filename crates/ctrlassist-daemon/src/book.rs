@@ -858,6 +858,21 @@ mod tests {
         }
     }
 
+    /// The protocol's list of the PlayStation pads' numbers, which the
+    /// window draws a pad by, is the device crate's.
+    #[test]
+    fn the_clients_know_a_playstation_pad_as_the_daemon_does() {
+        for vendor in [0x054c, 0x28de] {
+            for product in 0..=u16::MAX {
+                assert_eq!(
+                    payload::is_playstation(vendor, product),
+                    ctrlassist_device::is_playstation_model(vendor, product),
+                    "{vendor:04x}:{product:04x}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_remembered_pad_that_returns_changed_is_remembered_anew() {
         let known = Known {

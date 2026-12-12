@@ -1229,6 +1229,100 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
     unreachable!("no report set both: {:?}", real.outputs());
 }
 
+/// A pad's audio is routed by its own driver, by its own headset jack.
+/// The virtual DualSense's driver routes the virtual pad's by a jack that
+/// isn't there, and a report that sets a route, the driver's or a game's,
+/// changes nothing of the audio of the pad behind it; the rumble and the
+/// lights in the same report and the next reach it.
+#[test]
+fn a_pad_behind_a_virtual_dualsense_keeps_the_audio_route_its_own_driver_sets() {
+    const TEST: &str = "a_pad_behind_a_virtual_dualsense_keeps_the_audio_route_its_own_driver_sets";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let real = ctrlassist_test::FakeDualSense::new(0x34).unwrap();
+    let data = ctrlassist_test::synthetic_dualsense(true);
+    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b03)).unwrap();
+    let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
+    let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
+    if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
+        || !ctrlassist_test::can_open_raw(TEST, &sink_raw, true)
+    {
+        return;
+    }
+    let wait_for = |what: &str, found: &dyn Fn(&Vec<u8>) -> bool| {
+        for _ in 0..400 {
+            if real.outputs().iter().any(found) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        unreachable!("{what} never reached the pad: {:02x?}", real.outputs());
+    };
+    // What the fake's own driver sent it as it bound it, its own audio
+    // route among them on a kernel that routes by the jack, comes before
+    // anything the setup writes.
+    wait_for("its own driver's report", &|_| true);
+    let before = real.outputs().len();
+    let mut pad = writable(real.event_node());
+    let raw: OwnedFd = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&real_raw)
+        .unwrap()
+        .into();
+    pad.set_raw(raw).unwrap();
+    let graph = Graph::build(GraphSpec {
+        switches: Vec::new(),
+        sources: vec![source()],
+        nodes: vec![],
+        sinks: vec![Input::Source(PRIMARY)],
+    })
+    .unwrap();
+    let setup = Setup::new(graph, vec![Some(pad)], vec![sink]);
+    let (thread, _reports) = InputThread::spawn().unwrap();
+    thread.send(Command::Start(ID, Box::new(setup))).unwrap();
+
+    use std::io::Write as _;
+    let mut game = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&sink_raw)
+        .unwrap();
+    // The route the kernel's driver sends a pad with nothing in its jack:
+    // audio to the speaker at its full volume, with its preamp's gain;
+    // and in the same report rumble, marked the newer way, and a color.
+    let mut routed = [0u8; 48];
+    routed[0] = 0x02;
+    (routed[1], routed[2], routed[39]) = (0x80 | 0x20 | 0x02, 0x80 | 0x04, 0x04);
+    (routed[3], routed[4]) = (0x40, 0x80);
+    (routed[6], routed[8], routed[38]) = (0x64, 0x30, 0x02);
+    (routed[45], routed[46], routed[47]) = (1, 2, 3);
+    game.write_all(&routed).unwrap();
+    wait_for("the rumble", &|sent| {
+        sent[1] & 0x02 != 0 && sent[39] & 0x04 != 0 && sent[3..5] == [0x40, 0x80]
+    });
+    wait_for("the color", &|sent| {
+        sent[2] & 0x04 != 0 && sent[45..48] == [1, 2, 3]
+    });
+    // The next report sets the player LEDs alone.
+    let mut players = [0u8; 48];
+    players[0] = 0x02;
+    (players[2], players[44]) = (0x10, 0x05);
+    game.write_all(&players).unwrap();
+    wait_for("the player LEDs", &|sent| {
+        sent[2] & 0x14 == 0x14 && sent[44] == 0x05 && sent[45..48] == [1, 2, 3]
+    });
+
+    let written = real.outputs().split_off(before);
+    let routes: Vec<_> = written
+        .iter()
+        .filter(|sent| {
+            sent[1] & (0x80 | 0x20) != 0 || sent[2] & 0x80 != 0 || sent[6] | sent[8] | sent[38] != 0
+        })
+        .collect();
+    assert!(routes.is_empty(), "the pad's audio was set: {routes:02x?}");
+}
+
 /// A game asking for rumble many times over while the control side reads
 /// nothing fills the input thread's queue with taps, and the reports that
 /// hand something back still find room: each pad's as it goes, and the

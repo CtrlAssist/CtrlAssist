@@ -650,18 +650,25 @@ const AUDIO_CONTROL: u8 = 0x80;
 
 /// The settings a report carries that are kept, each as the flag bit
 /// that marks it and the bytes it sets.
-const SETTINGS: [(usize, u8, std::ops::Range<usize>); 11] = [
+///
+/// The audio route is none of them: the kernel's audio control (the
+/// first flag byte's bit 7, at 8), its second audio control (the second
+/// flag byte's bit 7, at 38) and the speaker's volume (the first flag
+/// byte's bit 5, at 6), which the kernel's driver sets together as it
+/// routes a pad's audio by its headset jack. A pad behind a virtual one
+/// is routed by its own driver, which sees the pad's jack; the virtual
+/// pad's driver routes by a jack that isn't there. So a route is passed
+/// on from no report, the virtual pad's driver's or a game's.
+const SETTINGS: [(usize, u8, std::ops::Range<usize>); 8] = [
     // SDL's right and left trigger effects, 11 bytes each, at 10 and 21
     // of the common block; marked by bits 2 and 3, as SDL's test program
     // sets them.
     (FLAG0, 0x04, 11..22),
     (FLAG0, 0x08, 22..33),
     // The headphone volume (bit 4, as SDL's test program marks it), and
-    // the kernel's speaker volume, microphone volume and audio control.
+    // the kernel's microphone volume.
     (FLAG0, 0x10, 5..6),
-    (FLAG0, 0x20, 6..7),
     (FLAG0, 0x40, 7..8),
-    (FLAG0, AUDIO_CONTROL, 8..9),
     // The kernel's microphone mute LED and power save control, which
     // mutes the microphone.
     (FLAG1, 0x01, 9..10),
@@ -669,8 +676,6 @@ const SETTINGS: [(usize, u8, std::ops::Range<usize>); 11] = [
     // The kernel's lightbar color and player LEDs.
     (FLAG1, 0x04, 45..48),
     (FLAG1, 0x10, 44..45),
-    // The kernel's second audio control.
-    (FLAG1, 0x80, 38..39),
 ];
 
 /// The lightbar's color and the player LEDs, which a report that gives
@@ -1144,7 +1149,7 @@ impl Composer {
     /// The last report a pad is written, as its setup lets it go: its
     /// motors stopped, a DualSense's trigger effects off, and the lights
     /// its driver keeps, where they are known. Whatever else a game set,
-    /// its audio and its microphone's LED, is left as it is: the driver
+    /// a volume and its microphone's LED, is left as it is: the driver
     /// keeps no state of those to put back.
     pub(crate) fn rest(&mut self, lights: Lights) -> ([u8; RAW_SIZE], usize) {
         match self.kind {
@@ -2361,6 +2366,7 @@ mod tests {
             .iter()
             .map(|(_, _, bytes)| bytes.clone())
             .chain(OTHER_BYTES)
+            .chain(ROUTE_BYTES)
             .chain([3..5, LIGHTBAR_SETUP_BYTE..LIGHTBAR_SETUP_BYTE + 1]);
         for at in places.flatten() {
             assert!(!claimed[at], "byte {at} is claimed twice");
@@ -2371,6 +2377,32 @@ mod tests {
             .filter(|at| !claimed[*at] && !flags.contains(at))
             .collect();
         assert!(unclaimed.is_empty(), "{unclaimed:?}");
+    }
+
+    /// The bytes of the audio route, which no setting claims.
+    const ROUTE_BYTES: [std::ops::Range<usize>; 3] = [6..7, 8..9, 38..39];
+
+    /// The route the kernel's driver sends a pad whose jack it has seen
+    /// emptied, the speaker's: its path, its volume and its preamp's gain,
+    /// each marked. Nothing of it is kept, from that report or one that
+    /// sets more beside it, which is kept but for the route.
+    #[test]
+    fn no_audio_route_is_kept() {
+        let route = marked([0x80 | 0x20, 0x80, 0], &[(6, 0x64), (8, 0x30), (38, 0x02)]);
+        let mut settings = Settings::NONE;
+        settings.take(&route);
+        assert_eq!(settings.kept(), Some(marked([0; 3], &[])));
+        let mut more = route;
+        (more[FLAG0], more[FLAG1]) = (0x80 | 0x20 | 0x10 | 0x40, 0x80 | 0x04);
+        (more[5], more[7], more[45]) = (0x30, 0x20, 9);
+        settings.take(&more);
+        assert_eq!(
+            settings.kept(),
+            Some(marked(
+                [0x10 | 0x40, 0x04, 0],
+                &[(5, 0x30), (7, 0x20), (45, 9)]
+            ))
+        );
     }
 
     /// What neither source names is kept as one setting, whole from the

@@ -8,7 +8,7 @@ Open it from your application menu, or with **Settings** in the tray's menu, or 
 
 A sidebar on the left has the GUI's four pages. Under them, each profile that is running has a line of its own, whichever page is open: a green ▶ while it runs, a blue ⏸ while it waits for a controller that left, a red ■ if it failed, and a dim ⟳ in the moment it is starting. Click one to open that profile. Under those, **Reload** has the daemon read its profiles again, and the tray its settings, for when a file was edited outside the GUI. The three dots at the bottom say whether the **Daemon**, the **Hiding** service and the **Tray** are running: filled for one that is, hollow for one that isn't, and dotted gray for one the GUI is still looking for, as in the moment it opens. [About](#about) says more of each.
 
-The GUI follows your desktop's light or dark theme and its accent color. An **ⓘ** beside a section's title or at the end of a row explains it. A name too long for its place is cut short with an ellipsis; point at it, or move to it with the keys, and it slides to show the rest.
+The GUI follows your desktop's light or dark theme and its accent color. An **ⓘ** beside a section's title or at the end of a row explains it. A name too long for its place is cut short with an ellipsis; point at it, or move to it with the keys, and it slides to show the rest. The mouse wheel changes a number only while you're in its field, having clicked it or moved to it with the keys (in couch mode, having pressed OK on it); anywhere else the wheel scrolls the page, even with the pointer over a number.
 
 ### Pads
 

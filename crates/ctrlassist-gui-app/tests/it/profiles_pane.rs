@@ -2003,3 +2003,88 @@ fn return_in_an_untouched_number_field_writes_nothing() {
         other => unreachable!("a typed number asks for the change, not {other:?}"),
     }
 }
+
+/// A wheel notch over a profile's unfocused number field scrolls the
+/// detail and writes nothing: the field steps only while it has focus.
+#[test]
+fn a_wheel_notch_over_an_unfocused_number_field_scrolls_the_detail_and_writes_nothing() {
+    let app = app();
+    app.show().expect("the testing backend shows a window");
+    let (writer, mut asked) = profiles::Writer::detached();
+    profiles::bind_edits(&app, &writer);
+    let numbers: Rc<RefCell<Vec<String>>> = Rc::default();
+    let set = numbers.clone();
+    app.global::<Profiles>()
+        .on_set_number(move |name, key, number| {
+            set.borrow_mut().push(format!("{name} {key} {number}"));
+        });
+    let mut known_now = known();
+    known_now.profiles.push(profile(
+        "den",
+        "mode = \"unicast\"\npad = \"address:0a:1b:2c:3d:4e:14\"\noutputs = 3\n",
+    ));
+    profiles::show(&app, known_now);
+    app.global::<Profiles>().invoke_select("den".into());
+    // Short enough that the detail scrolls, with the Outputs row in view.
+    app.window()
+        .set_size(slint::LogicalSize::new(1000.0, 560.0));
+    settle();
+    let outputs =
+        find_by_accessible_id(&app, "profiles-field-outputs").expect("the Outputs row is in view");
+    let (before_y, before) = (outputs.absolute_position().y, outputs.accessible_value());
+    assert_eq!(before.as_deref(), Some("3"));
+    crate::support::wheel(&app, crate::support::middle(&outputs), -60.0);
+    assert!(
+        numbers.borrow().is_empty(),
+        "no number was set: {:?}",
+        numbers.borrow()
+    );
+    assert!(
+        asked.try_recv().is_err(),
+        "nothing is asked of the daemon for a wheel over an unfocused field"
+    );
+    let outputs = find_by_accessible_id(&app, "profiles-field-outputs")
+        .expect("the Outputs row is still in view");
+    assert_eq!(
+        outputs.accessible_value(),
+        before,
+        "the field shows the value it had"
+    );
+    assert!(
+        outputs.absolute_position().y < before_y,
+        "the detail scrolled down under the pointer: the field stayed at {before_y}"
+    );
+}
+
+/// A profile's focused number field is the user's to change: a wheel
+/// notch over it steps the number, up or down, and each step asks the
+/// daemon for the profile with it.
+#[test]
+fn a_wheel_notch_steps_a_focused_number_field() {
+    let app = app();
+    let (writer, mut asked) = profiles::Writer::detached();
+    profiles::bind_edits(&app, &writer);
+    let mut known_now = known();
+    known_now.profiles.push(profile(
+        "den",
+        "mode = \"unicast\"\npad = \"address:0a:1b:2c:3d:4e:14\"\noutputs = 3\n",
+    ));
+    profiles::show(&app, known_now);
+    app.global::<Profiles>().invoke_select("den".into());
+    settle();
+    focus_by_keys(&app, "profiles-field-outputs");
+    let outputs = find_by_accessible_id(&app, "profiles-field-outputs").expect("in view");
+    let at = crate::support::middle(&outputs);
+    let mut put = |delta_y: f32| {
+        crate::support::wheel(&app, at, delta_y);
+        match asked.try_recv() {
+            Ok(profiles::Op::Put(change)) => change.toml,
+            other => unreachable!("a step asks for the change, not {other:?}"),
+        }
+    };
+    let up = put(60.0);
+    assert!(up.contains("outputs = 4"), "{up}");
+    let down = put(-60.0);
+    assert!(down.contains("outputs = 3"), "{down}");
+    assert!(asked.try_recv().is_err(), "one change asked for each notch");
+}

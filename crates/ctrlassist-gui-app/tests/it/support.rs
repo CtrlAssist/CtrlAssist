@@ -64,6 +64,28 @@ pub(crate) fn elapse(millis: u64) {
     slint::platform::update_timers_and_animations();
 }
 
+/// One wheel event at `at` in the window, as a pointer resting there
+/// sends it, then the wheel scroll's animation run out. A notch of a
+/// mouse wheel is 60 logical pixels in Slint's winit backend; a
+/// touchpad sends a stream of a few pixels each.
+pub(crate) fn wheel(app: &AppWindow, at: slint::LogicalPosition, delta_y: f32) {
+    let window = app.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position: at });
+    window.dispatch_event(WindowEvent::PointerScrolled {
+        position: at,
+        delta_x: 0.0,
+        delta_y,
+    });
+    elapse(300);
+}
+
+/// The middle of an element, in the window.
+pub(crate) fn middle(element: &ElementHandle) -> slint::LogicalPosition {
+    let at = element.absolute_position();
+    let size = element.size();
+    slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0)
+}
+
 /// Shift+Tab, the way a keyboard or a gamepad's left shoulder sends it:
 /// Shift held around a Tab. Slint turns that into backtab itself; the
 /// `Backtab` key code never arrives from a real window.

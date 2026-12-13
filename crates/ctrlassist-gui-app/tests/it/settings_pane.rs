@@ -7,10 +7,12 @@ use std::rc::Rc;
 use ctrlassist::{ErrorCode, NotificationSettings, NotificationSettingsPatch};
 use ctrlassist_gui::settings::{not_set, patch, shown};
 use ctrlassist_gui::state::{Presence, Snapshot};
-use ctrlassist_gui::{AppWindow, Pane, Tray};
+use ctrlassist_gui::{AppWindow, Couch, Pane, Tray};
+use i_slint_backend_testing::ElementHandle;
 use slint::ComponentHandle;
+use slint::platform::Key;
 
-use crate::support::{find_by_accessible_id, settle};
+use crate::support::{find_by_accessible_id, middle, press, settle, wheel};
 
 /// The window on the Settings pane, tall enough that nothing of the
 /// pane is scrolled out of the element tree.
@@ -265,9 +267,6 @@ fn a_switch_shows_the_tray_s_setting_and_not_what_was_asked() {
 #[test]
 fn keys_into_the_pane_land_on_its_first_control() {
     use ctrlassist_gui::{Nav, keys, nav};
-    use slint::platform::Key;
-
-    use crate::support::press;
     let app = app();
     let _ = nav::wire(&app);
     keys::bind_key_router(&app);
@@ -320,7 +319,7 @@ fn the_pane_fits_a_narrow_window() {
     .show(&app);
     app.show().expect("the testing backend shows a window");
     for (couch, width) in [(true, 480.0), (false, 587.0), (false, 720.0)] {
-        app.global::<ctrlassist_gui::Couch>().set_active(couch);
+        app.global::<Couch>().set_active(couch);
         app.window()
             .set_size(slint::LogicalSize::new(width, 1600.0));
         settle();
@@ -331,4 +330,193 @@ fn the_pane_fits_a_narrow_window() {
             "couch {couch} at {width}"
         );
     }
+}
+
+/// Every scale the Scale spin box asks for, each taken up as the
+/// window's own handler takes it, so the box is shown what it asked.
+fn record_scale(app: &AppWindow) -> Rc<RefCell<Vec<i32>>> {
+    let asked: Rc<RefCell<Vec<i32>>> = Rc::default();
+    let set = asked.clone();
+    let weak = app.as_weak();
+    app.global::<Couch>().on_scale_changed(move |percent| {
+        set.borrow_mut().push(percent);
+        if let Some(app) = weak.upgrade() {
+            app.global::<Couch>().set_scale_percent(percent);
+        }
+    });
+    asked
+}
+
+/// The Scale spin box focused by keys, as a remote or a keyboard moves
+/// to it: from the sidebar into the pane, then down its rows.
+fn focus_scale_by_keys(app: &AppWindow) -> ElementHandle {
+    use ctrlassist_gui::{Nav, keys, nav};
+    let _ = nav::wire(app);
+    keys::bind_key_router(app);
+    app.show().expect("the testing backend shows a window");
+    app.global::<Tray>().set_available(false);
+    app.invoke_focus_active_sidebar_item();
+    settle();
+    press(app, Key::RightArrow);
+    let focus = app.global::<Nav>();
+    for _ in 0..4 {
+        if focus.get_focus_id() == SCALE {
+            break;
+        }
+        press(app, Key::DownArrow);
+    }
+    assert_eq!(focus.get_focus_id(), SCALE);
+    find_by_accessible_id(app, SCALE).expect("the Scale row is in view")
+}
+
+const SCALE: &str = "settings-couch-scale";
+
+/// The scale the Scale spin box shows.
+fn scale_shown(app: &AppWindow) -> Option<String> {
+    find_by_accessible_id(app, SCALE)
+        .expect("the Scale row is in view")
+        .accessible_value()
+        .map(|value| value.to_string())
+}
+
+/// The Settings pane scrolled to its end in a window too short for it,
+/// with what the Scale spin box asks of the window recorded and the box
+/// itself, unfocused, under nothing but the pointer.
+fn scrolled_to_scale() -> (AppWindow, Rc<RefCell<Vec<i32>>>) {
+    use i_slint_backend_testing::ElementQuery;
+    let app = app();
+    app.show().expect("the testing backend shows a window");
+    app.window()
+        .set_size(slint::LogicalSize::new(1000.0, 420.0));
+    settle();
+    let asked = record_scale(&app);
+    // The pane's own padding, left of every row: nothing there but the
+    // scroll view.
+    let pane = ElementQuery::from_root(&app)
+        .match_descendants()
+        .match_type_name("SettingsPane")
+        .find_first()
+        .expect("the window shows the Settings pane");
+    let margin = slint::LogicalPosition::new(pane.absolute_position().x + 8.0, 200.0);
+    wheel(&app, margin, -5000.0);
+    assert!(
+        find_by_accessible_id(&app, SCALE).is_some(),
+        "the pane's end, with the Scale row, is in view"
+    );
+    (app, asked)
+}
+
+/// A wheel notch over the unfocused Scale spin box scrolls the pane and
+/// changes nothing: the box steps only while it has focus.
+#[test]
+fn a_wheel_notch_over_the_unfocused_scale_scrolls_the_pane_and_sets_nothing() {
+    let (app, asked) = scrolled_to_scale();
+    let scale = find_by_accessible_id(&app, SCALE).expect("in view");
+    let (before_y, before) = (scale.absolute_position().y, scale.accessible_value());
+    wheel(&app, middle(&scale), 60.0);
+    let scale = find_by_accessible_id(&app, SCALE).expect("still in view");
+    assert_eq!(asked.borrow().as_slice(), &[] as &[i32], "no scale was set");
+    assert_eq!(
+        scale.accessible_value(),
+        before,
+        "the box shows the scale it had"
+    );
+    assert!(
+        scale.absolute_position().y > before_y,
+        "the pane scrolled up under the pointer: the box stayed at {before_y}"
+    );
+}
+
+/// A touchpad's stream of small deltas over the unfocused Scale spin box
+/// scrolls the pane by their sum and changes nothing, rather than one
+/// step per event.
+#[test]
+fn a_touchpad_scroll_over_the_unfocused_scale_scrolls_the_pane_and_sets_nothing() {
+    let (app, asked) = scrolled_to_scale();
+    let scale = find_by_accessible_id(&app, SCALE).expect("in view");
+    let (before_y, before) = (scale.absolute_position().y, scale.accessible_value());
+    let at = middle(&scale);
+    for _ in 0..8 {
+        wheel(&app, at, 3.0);
+    }
+    let scale = find_by_accessible_id(&app, SCALE).expect("still in view");
+    assert_eq!(asked.borrow().as_slice(), &[] as &[i32], "no scale was set");
+    assert_eq!(
+        scale.accessible_value(),
+        before,
+        "the box shows the scale it had"
+    );
+    assert!(
+        scale.absolute_position().y > before_y,
+        "the pane scrolled up under the pointer: the box stayed at {before_y}"
+    );
+}
+
+/// The focused Scale spin box is the user's to change: a wheel notch
+/// over it steps the scale, up or down, and each step is set at once.
+#[test]
+fn a_wheel_notch_steps_the_focused_scale() {
+    let app = app();
+    let asked = record_scale(&app);
+    let scale = focus_scale_by_keys(&app);
+    let at = middle(&scale);
+    wheel(&app, at, 60.0);
+    wheel(&app, at, 60.0);
+    wheel(&app, at, -60.0);
+    assert_eq!(asked.borrow().as_slice(), [150, 160, 150]);
+    assert_eq!(scale_shown(&app).as_deref(), Some("150"));
+}
+
+/// At a bound a step has nowhere to go, and sets nothing: not the wheel,
+/// not the arrow keys, not a screen reader's increment or decrement. The
+/// scale it would set again is the one already kept and applied.
+#[test]
+fn a_step_past_a_bound_of_the_scale_sets_nothing() {
+    let app = app();
+    let asked = record_scale(&app);
+    let couch = app.global::<Couch>();
+    couch.set_scale_percent(couch.get_scale_max_percent());
+    let scale = focus_scale_by_keys(&app);
+    let at = middle(&scale);
+    wheel(&app, at, 60.0);
+    press(&app, Key::RightArrow);
+    scale.invoke_accessible_increment_action();
+    settle();
+    assert_eq!(asked.borrow().as_slice(), &[] as &[i32], "past the maximum");
+    // A step that changes the scale still sets it.
+    wheel(&app, at, -60.0);
+    assert_eq!(asked.borrow().as_slice(), [240]);
+
+    couch.set_scale_percent(couch.get_scale_min_percent());
+    settle();
+    wheel(&app, at, -60.0);
+    press(&app, Key::LeftArrow);
+    scale.invoke_accessible_decrement_action();
+    settle();
+    assert_eq!(asked.borrow().as_slice(), [240], "past the minimum");
+    assert_eq!(scale_shown(&app).as_deref(), Some("100"));
+}
+
+/// In couch mode the Scale spin box walked onto is idle, its row's stop:
+/// the wheel over it steps nothing until Return enters it, the rule Left
+/// and Right follow, and nothing again once Escape has left it.
+#[test]
+fn in_couch_mode_the_wheel_steps_the_scale_only_while_entered() {
+    let app = app();
+    let asked = record_scale(&app);
+    app.global::<Couch>().set_active(true);
+    let scale = focus_scale_by_keys(&app);
+    let at = middle(&scale);
+    wheel(&app, at, 60.0);
+    assert_eq!(
+        asked.borrow().as_slice(),
+        &[] as &[i32],
+        "the wheel set the scale of an idle box"
+    );
+    press(&app, Key::Return);
+    wheel(&app, at, 60.0);
+    assert_eq!(asked.borrow().as_slice(), [150]);
+    press(&app, Key::Escape);
+    wheel(&app, at, 60.0);
+    assert_eq!(asked.borrow().as_slice(), [150], "after Escape");
 }

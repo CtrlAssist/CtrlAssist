@@ -120,6 +120,33 @@ with subtest("stopped, the stream has its own pads again"):
     retry(lambda _last: open_in(stream_pads("alice"), "Moonshine") == set(alices))
     assert not [name for name in stream_pads("alice") if not name.startswith("Moonshine")]
 
+with subtest("a setup of a stream's pad and a desk pad: its virtual pad in the stream, the desk pad hidden by the service"):
+    machine.succeed("systemd-run --unit pad-desk ctrlassist-fixture fake-hid --pulse 20")
+    machine.wait_until_succeeds("ctrlassist-fixture pads | grep -q 'Fixture Fake HID Pad'")
+    machine.succeed("udevadm settle")
+    retry(lambda _last: any(pad["name"] == DESK and pad["connected"] for pad in known("alice")))
+    put_profile("alice", "both", ['mode = "priority"', 'primary = "00:11:03:e8:00:00"', 'assist = "02:00:00:00:00:01"'])
+    cli("alice", "start", "both")
+    phase_is("alice", "both", "running")
+    machine.succeed("udevadm settle")
+    both = setups("alice")["both"]
+    say("alice's setup", json.dumps(both, indent=1))
+    node = both["sinks"][0]["node"]
+    alone("alice", node)
+    pads = {pad["name"]: pad for pad in known("alice") if pad["connected"]}
+    assert pads[DESK]["hidden"], pads[DESK]
+    desk = [kinds for name, kinds in nodes("alice") if name == DESK]
+    say("the desk pad, as alice", str(desk))
+    assert desk and desk[0]["event"][1] != "open", desk
+    # The stream keeps the client's other pad, which the setup doesn't have.
+    retry(lambda _last: VIRTUAL in stream_pads("alice") and open_in(stream_pads("alice"), "Moonshine") < set(alices), 60)
+    seen = stream_pads("alice")
+    say("alice's stream", json.dumps(seen, indent=1))
+    assert (node, "open") in seen[VIRTUAL], seen
+    cli("alice", "stop", "both")
+    machine.succeed("systemctl stop pad-desk")
+    retry(lambda _last: open_in(stream_pads("alice"), "Moonshine") == set(alices), 60)
+
 with subtest("a client pad's motion reaches a virtual DualSense, read from the raw node that was handed over"):
     remove_pad("alice", 1)
     retry(lambda _last: not any(pad["id"] == "address:00:11:03:e8:01:00" and pad["connected"] for pad in known("alice")))

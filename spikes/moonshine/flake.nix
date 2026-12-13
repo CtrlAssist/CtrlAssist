@@ -20,28 +20,8 @@
       inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
     };
 
-    # A session's devices its user's own by the tag, and its client pads
-    # withheld by an option.
-    moonshine-tag = {
-      url = "github:CtrlAssist/moonshine/spike/tag";
-      inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
-    };
-
-    # The same, with a remapper on the host asked which of a session's client
-    # pads it has, in place of the option.
-    moonshine-claim = {
-      url = "github:CtrlAssist/moonshine/spike/claim";
-      inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
-    };
-
-    # The same, with a session's devices given to its user by an ACL.
-    moonshine-acl = {
-      url = "github:CtrlAssist/moonshine/spike/acl";
-      inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
-    };
-
-    # The same, with a client's pads handed to the daemon and nothing taken
-    # into a sandbox for its tag alone.
+    # A client's pads handed to the daemon, a session's devices closed by an ACL, and
+    # nothing taken into a sandbox for its tag alone.
     moonshine-handoff = {
       url = "github:CtrlAssist/moonshine/spike/handoff";
       inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
@@ -55,9 +35,6 @@
       ctrlassist,
       ctrlassist-base,
       moonshine-main,
-      moonshine-tag,
-      moonshine-claim,
-      moonshine-acl,
       moonshine-handoff,
     }:
     let
@@ -102,24 +79,6 @@
           moonshine = moonshine-main.packages.${system}.moonshine;
           script = ./baseline.py;
         };
-        # By the tag: see the plan's spike A.
-        tag = harness {
-          name = "tag";
-          moonshine = moonshine-tag.packages.${system}.moonshine;
-          script = ./tag.py;
-        };
-        # By a claim: see the plan's spike B.
-        claim = harness {
-          name = "claim";
-          moonshine = moonshine-claim.packages.${system}.moonshine;
-          script = ./claim.py;
-        };
-        # What the two left unrun, with the ACL.
-        gaps = harness {
-          name = "gaps";
-          moonshine = moonshine-acl.packages.${system}.moonshine;
-          script = ./gaps.py;
-        };
         # By a hand-off: the pads closed to their own user and handed to the daemon.
         handoff = harness {
           name = "handoff";
@@ -127,7 +86,6 @@
           script = ./handoff.py;
           groups = true;
         };
-        # The same where no user has a group of their own: the pads are their user's.
         # What the server itself does with a stream's pads, short of a GPU and a client.
         server = harness {
           name = "server";
@@ -135,6 +93,7 @@
           script = ./server.py;
           groups = true;
         };
+        # The same where no user has a group of their own: the pads are their user's.
         handoff-plain = harness {
           name = "handoff-plain";
           moonshine = moonshine-handoff.packages.${system}.moonshine;
@@ -150,6 +109,6 @@
       };
 
       # `nix build --impure .#fast.<check>`; see fast.nix.
-      fast = nixpkgs.lib.genAttrs [ "tag" "claim" "gaps" "handoff" "handoff-plain" "server" ] fastHarness;
+      fast = nixpkgs.lib.genAttrs [ "handoff" "handoff-plain" "server" ] fastHarness;
     };
 }

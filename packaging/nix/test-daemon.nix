@@ -746,7 +746,7 @@ pkgs.testers.runNixOSTest {
         )
         assert not alice_can_open(PLAIN)
         retry(lambda _last: known()[PLAIN].get("closed"))
-        assert "closed to you" in cli("pads"), cli("pads")
+        assert "no access" in cli("pads"), cli("pads")
         # Its other pad plugged in again prompts it, and nothing starts.
         hid_node = nodes()[HID]["event"][0]
         hid = machine.succeed(f"basename $(readlink -f /sys/class/input/{hid_node.split('/')[-1]}/device/device)").strip()

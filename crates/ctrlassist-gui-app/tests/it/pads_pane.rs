@@ -178,7 +178,7 @@ fn rows_put_connected_pads_first_and_say_what_each_is() {
     let row = &rows(&[theirs], &[], &[], &[])[0];
     assert_eq!(
         (row.word.as_str(), row.tone.as_str()),
-        ("Closed to you", "neutral")
+        ("No access", "neutral")
     );
     assert!(!row.steam_controller);
 

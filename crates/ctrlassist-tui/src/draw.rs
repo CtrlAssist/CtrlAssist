@@ -316,7 +316,7 @@ fn draw_pads(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App
 fn known_pad<'a>(shown: &mut Detail<'a>, view: &'a View, pad: &'a Pad) {
     let state = match (&pad.setup, pad.connected) {
         (Some(setup), _) => format!("▶ In {setup}"),
-        (None, true) if pad.closed => "● Connected, closed to you".to_string(),
+        (None, true) if pad.closed => "● Connected, no access".to_string(),
         (None, true) => "● Connected, free".to_string(),
         (None, false) => "○ Disconnected, remembered".to_string(),
     };
@@ -818,7 +818,7 @@ pub(crate) mod tests {
             }
         }
         let closed = screen(&theirs, &app, 100, 30);
-        assert_shows(&closed, "● Connected, closed to you");
+        assert_shows(&closed, "● Connected, no access");
 
         app.pad = Some("virtual:couch/virtual".to_string());
         let made = screen(&view, &app, 100, 30);

@@ -216,7 +216,7 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                 (_, false) => (gettext("Remembered"), "neutral"),
                 (Some(setup), true) => (gettext("In {0}").replace("{0}", setup), "success"),
                 // Translators: the state of a pad that is connected and that this user may not open, as another user's is
-                (None, true) if pad.closed => (gettext("Closed to you"), "neutral"),
+                (None, true) if pad.closed => (gettext("No access"), "neutral"),
                 (None, true) => (gettext("Free"), "info"),
             };
             // What its setup's profile asks, and what came of it.

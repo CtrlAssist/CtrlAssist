@@ -72,10 +72,10 @@ fn yes_no(value: bool) -> &'static str {
 }
 
 /// Whether `pad` is connected, as the CONNECTED column says it: one that
-/// is, and that this user may not open, says so rather than `yes`.
+/// is, and that this user may not open, says `no access` rather than `yes`.
 fn connected_word(pad: &ctrlassist::Pad) -> &'static str {
     match (pad.connected, pad.closed) {
-        (true, true) => "closed to you",
+        (true, true) => "no access",
         (connected, _) => yes_no(connected),
     }
 }
@@ -220,7 +220,7 @@ mod tests {
             bus: None,
         };
         assert_eq!(connected_word(&pad(true, false)), "yes");
-        assert_eq!(connected_word(&pad(true, true)), "closed to you");
+        assert_eq!(connected_word(&pad(true, true)), "no access");
         assert_eq!(connected_word(&pad(false, false)), "no");
     }
 }

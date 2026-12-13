@@ -13,6 +13,7 @@
 - [Profiles](./guide/profiles.md)
 - [Recipes](./guide/recipes.md)
 - [Steam Controller](./guide/steam-controller.md)
+- [Streaming with Moonshine](./guide/moonshine.md)
 
 # Help
 

@@ -49,6 +49,12 @@ The daemon runs as a systemd user service and its input thread asks for first-in
 
 The drop-in is the narrowest that works, user services only, priority 10 only, with no group to join and no CPU-time limit, and is what openSUSE ships for PipeWire. Not tried: Debian, Fedora or Arch themselves, a Flatpak, the portal. The spike that measured this, a NixOS test of five machines, is in the history at `cf28e7a` under `spikes/realtime/`.
 
+## With Moonshine
+
+Nothing is installed for a game-streaming host. The daemon listens for one on a socket in the user's runtime directory whenever it runs ([the stream protocol](../docs/book/src/reference/stream-protocol.md)), and what closes a stream's controllers to everyone else is the host's to install: for Moonshine, with the changes offered to it, its udev rule and the helper that rule runs, and `moonshine-group@.service`, by which systemd makes a group for each user's Moonshine alone. CtrlAssist's packages and its NixOS module carry none of that, and need none: where the group isn't there, a stream's controllers are their user's and the daemon opens them itself. What a user sets is one line of Moonshine's configuration, which [the guide](../docs/book/src/guide/moonshine.md) has.
+
+A user who streams to a machine nobody is logged in at needs lingering, as Moonshine's own service does: the daemon is a user service, and starts with the user's manager.
+
 ## Trying a package
 
 `just package-test` installs each package with its distribution's own package manager in a clean container (Debian 13, Ubuntu 24.04 as the oldest glibc covered, Fedora, Arch) and checks that the command runs there, reports no daemon, completes its own words, that the hiding service runs and refuses what isn't a pad, and that every shipped file is in place. It needs docker. The containers have no systemd, so the units are checked for being there, not for starting; the NixOS VM check `daemon` starts them.

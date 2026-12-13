@@ -118,8 +118,14 @@ with subtest("the daemon has them, handed or opened, and its virtual pad is name
     said = sdl_says("alice", ["button ", " down"])
     assert "CtrlAssist" in said, said
 
+    # A game that was running all along, with the client's pads open, has the virtual pad now
+    # and hears the client's pads no more.
+    stays = held_has("alice", 0, {entry for entry, _state in seen[VIRTUAL]}, 1)
+    say("the SDL that stays, with alice's setup started in the middle of the stream", held("alice"))
+
 with subtest("each other identity is one SDL in the stream takes for what it is"):
     for identity, numbers in (("xbox", "vid=045e"), ("dualsense", "pid=0ce6"), ("steam-controller", "vid=28de")):
+        before = held_mark("alice")
         cli("alice", "stop", "couch")
         made = merged("alice", "couch", identity)
         node = made["sinks"][0]["node"]
@@ -130,11 +136,19 @@ with subtest("each other identity is one SDL in the stream takes for what it is"
         assert any((node, "open") in nodes_ for nodes_ in seen.values()), (node, seen)
         said = sdl_says("alice", ["added ", numbers])
         say(f"SDL in alice's stream with the {identity} identity", said)
+        # The game that was running all along has this one too, and it alone.
+        theirs = {entry for name, entries in seen.items() if not name.startswith("Moonshine") for entry, _state in entries}
+        held_has("alice", before, theirs, 1)
 
 with subtest("stopped, the stream has its own pads again"):
+    stays = held_mark("alice")
     cli("alice", "stop", "couch")
     retry(lambda _last: open_in(stream_pads("alice"), "Moonshine") == set(alices))
     assert not [name for name in stream_pads("alice") if not name.startswith("Moonshine")]
+
+    # And the game that was running all along has the client's two pads again, and no other.
+    held_has("alice", stays, set(alices), 2)
+    say("the SDL that stays, with alice's setup stopped", held("alice"))
 
 with subtest("a setup of a stream's pad and a desk pad: its virtual pad in the stream, the desk pad hidden by the service"):
     machine.succeed("systemd-run --unit pad-desk ctrlassist-fixture fake-hid --pulse 20")

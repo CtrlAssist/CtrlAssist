@@ -6,6 +6,9 @@ PATH=/run/current-system/sw/bin
 out="$HOME/stream-view"
 # Asked to, makes a pad of its own as a game's input layer does, through the /dev/uinput the
 # sandbox has.
+# And one SDL that stays for as long as the stream does, as a game's does: it keeps the pads it
+# opened open, and looks for pads only when it is prompted to.
+SDL_VIDEODRIVER=dummy ctrlassist-sdl-probe 100000000 >"$HOME/stream-sdl-held" 2>&1 &
 made=
 while :; do
   if [ -z "$made" ] && [ -e "$HOME/stream-make-pad" ]; then

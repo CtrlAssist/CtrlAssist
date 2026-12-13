@@ -667,7 +667,8 @@ pub(crate) enum Done {
     Stranger {
         stream: u64,
         index: u8,
-        verdict: crate::streams::Verdict,
+        /// Nothing where it couldn't be told.
+        verdict: Option<crate::streams::Verdict>,
     },
     /// A start's pads are open and its virtual pads made, or not.
     Started {
@@ -883,20 +884,46 @@ fn read(fd: OwnedFd, node: &Path, database: &Database) -> Result<Pad, String> {
     Pad::with_database(fd, database).map_err(|error| format!("reading {}: {error}", node.display()))
 }
 
+/// The device a node handed over is of, by its place in sysfs: the HID
+/// device of a raw node, and of an event node the device above its input
+/// device, which is the HID device of a pad that has one.
+fn device_of(node: &Path) -> Option<PathBuf> {
+    let name = node.file_name()?;
+    let class = if name.to_str()?.starts_with("hidraw") {
+        Path::new("/sys/class/hidraw").join(name).join("device")
+    } else {
+        Path::new("/sys/class/input")
+            .join(name)
+            .join("device/device")
+    };
+    std::fs::canonicalize(class).ok()
+}
+
 /// What the pad a stream handed `nodes` of is, among the pads `connected`
-/// now: the one whose event node is among them, by the name the book has
-/// or will have it by; or none the book will have, where the daemon sets
-/// that pad aside, as its own virtual pads and, unless it takes them, its
-/// tests' pads, or takes it for no pad at all.
-fn stranger(nodes: &[PathBuf], connected: &[Found], test_pads: bool) -> crate::streams::Verdict {
+/// now: the one whose event node is among them, or is under the device
+/// one of them is of, by the name the book has or will have it by; or
+/// none the book will have, where the daemon sets that pad aside, as its
+/// own virtual pads and, unless it takes them, its tests' pads. Nothing
+/// where no pad connected is it: udev may not have finished with it, or
+/// the daemon takes it for no pad, and which can't be told.
+fn stranger(
+    nodes: &[PathBuf],
+    connected: &[Found],
+    test_pads: bool,
+) -> Option<crate::streams::Verdict> {
     use crate::streams::Verdict;
 
-    match connected.iter().find(|found| nodes.contains(&found.node)) {
-        Some(found) if found.is_own_output() || (found.identifiers.is_test_pad() && !test_pads) => {
-            Verdict::Aside
-        }
-        Some(found) => Verdict::Known(found.identifiers.id().to_string()),
-        None => Verdict::Aside,
+    let devices: Vec<PathBuf> = nodes.iter().filter_map(|node| device_of(node)).collect();
+    let found = connected.iter().find(|found| {
+        nodes.contains(&found.node)
+            || devices
+                .iter()
+                .any(|device| found.syspath.starts_with(device))
+    })?;
+    if found.is_own_output() || (found.identifiers.is_test_pad() && !test_pads) {
+        Some(Verdict::Aside)
+    } else {
+        Some(Verdict::Known(found.identifiers.id().to_string()))
     }
 }
 
@@ -3419,7 +3446,11 @@ impl Reactor {
                 stream,
                 index,
                 verdict,
-            } => self.streams.looked(stream, index, verdict),
+            } => {
+                if let Some(verdict) = verdict {
+                    self.streams.looked(stream, index, verdict);
+                }
+            }
             Done::Started {
                 name,
                 outcome,
@@ -5138,26 +5169,27 @@ mod tests {
         let connected = [pad, marked(ctrlassist_device::OWN_MARKER)];
         assert_eq!(
             stranger(&handed("/dev/input/event5"), &connected, false),
-            Verdict::Known(PRIMARY.to_string())
+            Some(Verdict::Known(PRIMARY.to_string()))
         );
-        // The daemon's own, and a node that is no pad's to it.
+        // The daemon's own; and a node that is no pad's the daemon has, which
+        // it can say nothing of.
         assert_eq!(
             stranger(&handed("/dev/input/event6"), &connected, false),
-            Verdict::Aside
+            Some(Verdict::Aside)
         );
         assert_eq!(
             stranger(&handed("/dev/input/event7"), &connected, false),
-            Verdict::Aside
+            None
         );
         // A test's pad, unless the daemon takes those.
         let connected = [marked(ctrlassist_device::TEST_MARKER)];
         assert_eq!(
             stranger(&handed("/dev/input/event6"), &connected, false),
-            Verdict::Aside
+            Some(Verdict::Aside)
         );
         assert!(matches!(
             stranger(&handed("/dev/input/event6"), &connected, true),
-            Verdict::Known(_)
+            Some(Verdict::Known(_))
         ));
     }
 
@@ -5230,7 +5262,7 @@ mod tests {
             .done(Done::Stranger {
                 stream: 1,
                 index: 2,
-                verdict: crate::streams::Verdict::Aside,
+                verdict: Some(crate::streams::Verdict::Aside),
             })
             .await;
         rig.reactor.tell_streams();

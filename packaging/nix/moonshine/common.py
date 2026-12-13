@@ -246,3 +246,39 @@ def given_to(node):
     named = re.findall(r"^(user|group):([^:]+):rw-", acl, re.M)
     closed = stat(node).startswith("root:root ") and "group::---" in acl and "other::---" in acl
     return f"{named[0][0]}:{named[0][1]}" if len(named) == 1 and closed else f"acl {acl!r}"
+
+
+def held(user):
+    """What the one SDL that stays in the user's stream has said since it started."""
+    return machine.succeed(f"cat /home/{user}/stream-sdl-held 2>/dev/null || true")
+
+
+def held_from(user, mark):
+    """What the SDL that stays said after its first `mark` lines: the pads it added, as {id: path}, and the ids whose buttons it heard."""
+    lines = held(user).splitlines()[mark:]
+    added = dict(re.findall(r"^added id=(\d+) .* path=(\S+) ", "\n".join(lines), re.M))
+    pressed = set(re.findall(r"^button id=(\d+) ", "\n".join(lines), re.M))
+    return added, pressed
+
+
+def held_mark(user):
+    return len(held(user).splitlines())
+
+
+def held_has(user, mark, nodes, count):
+    """Waits until the SDL that stays has, since `mark`, added `count` pads on `nodes` and heard a button of each, and then hears no other pad's. Returns where its lines stand."""
+
+    def has(_last):
+        added, pressed = held_from(user, mark)
+        ours = {pad for pad, path in added.items() if path in nodes}
+        return len(ours) == count and ours <= pressed
+
+    retry(has, 60)
+    # From here on, only those pads speak.
+    later = held_mark(user)
+    machine.sleep(3)
+    added, _ = held_from(user, mark)
+    ours = {pad for pad, path in added.items() if path in nodes}
+    _, pressed = held_from(user, later)
+    assert pressed and pressed <= ours, (pressed, ours, held(user))
+    return held_mark(user)

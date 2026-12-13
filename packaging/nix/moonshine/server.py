@@ -84,6 +84,25 @@ with subtest("a setup on the client's two controllers takes them out and puts it
             hid = machine.succeed(f"readlink -f /sys/class/input/{node.split('/')[-1]}/device/device").strip()
             machine.succeed(f"cd {hid}/leds/*:rgb:indicator && echo '10 200 30' > multi_intensity && echo 255 > brightness")
             retry(lambda _last: re.search(r"^feedback: .*10.*200.*30", stream_journal("alice"), re.M), 60)
+            # A finger drawn across the client's touchpad, as the client says it: down, moved
+            # in twelve steps, and lifted. Each step is to reach the virtual pad's touchpad.
+            touchpad = "/dev/input/" + machine.succeed(
+                f"for d in {hid}/input/input*; do if grep -q 'Touchpad$' $d/name; then ls $d | grep '^event'; fi; done"
+            ).strip()
+            machine.succeed(f"systemd-run --unit drag-read /run/current-system/sw/bin/stdbuf -oL /run/current-system/sw/bin/evtest {touchpad}")
+            machine.wait_until_succeeds("journalctl --sync && journalctl -u drag-read -o cat | grep -q 'Testing'")
+            steps = [round(0.2 + 0.05 * step, 2) for step in range(13)]
+            tell("alice", f"touch 0 1 {steps[0]} 0.5")
+            for x in steps[1:]:
+                tell("alice", f"touch 0 3 {x} 0.5")
+            tell("alice", f"touch 0 2 {steps[-1]} 0.5")
+            wanted = [round(x * 1919) for x in steps]
+            drawn = lambda: [int(x) for x in re.findall(r"\(ABS_MT_POSITION_X\), value (\d+)", machine.succeed("journalctl --sync && journalctl -u drag-read -o cat"))]
+            retry(lambda _last: "ABS_MT_TRACKING_ID), value -1" in machine.succeed("journalctl --sync && journalctl -u drag-read -o cat"), 60)
+            say("a drag as the virtual pad's touchpad had it", f"wanted {wanted}\ngot    {drawn()}")
+            missed = [x for x in wanted if not any(abs(x - got) <= 2 for got in drawn())]
+            assert not missed, (missed, drawn())
+            machine.succeed("systemctl stop drag-read")
         cli("alice", "stop", "couch")
     say("what the server would send the client", "\n".join(sorted(set(re.findall(r"^feedback: .*$", stream_journal("alice"), re.M)))))
 

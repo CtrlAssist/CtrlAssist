@@ -53,6 +53,8 @@ Asked on 2026-12-12, before this revision.
 - **Which identities must work in a stream:** all four, the generic pad, Xbox, DualSense and Steam Controller.
 - **A setup of a stream's pad and a desk pad together:** its virtual pad goes into the stream. The desk pad is hidden by the hiding service as today.
 - **The fork:** `github.com/CtrlAssist/moonshine`, free to carry whatever proves the idea. What is offered to Moonshine is decided after something works.
+- **A stream with no setup on its pads,** there being no daemon, no profile that names them, or a daemon that died: its applications get the client pads, as with Moonshine unchanged. A stream is never left without a pad.
+- **Whether an application may have a client pad for a moment before a setup takes it:** not settled. Either it never does, Moonshine holding the pads back until a daemon has taken them or is known not to be there, or it does briefly and sees the pad leave and the virtual pad come. The spikes are to show what holding back costs an application's start.
 - **Where the spikes live:** in this repository, the fork a flake input pinned to a spike's branch, checked in NixOS virtual machines as the rest is.
 
 ## Decisions
@@ -81,7 +83,7 @@ Both run in one harness: a NixOS virtual machine with two users who each have a 
 - The fork's rule gives a pad to the user its tag names, in place of the group, so the owner's daemon opens it with no grant and nobody else's does.
 - An application's option keeps the client pads out of its sandbox. It is set in Moonshine's configuration, so Moonshine doesn't know whether a daemon is there.
 - The daemon makes a sink with the tag of its sources' session as `phys`, or HID `phys` for the uhid identities, through the host's own `/dev/uinput` and `/dev/uhid`. Moonshine mounts it by the tag.
-- To be answered: whether a rule can take an owner from a tag safely; what a user gains by making a device with another user's tag, which the rule would give to that user and Moonshine mount in their stream; what an application sees when the option is set and no setup runs, which is no pad at all.
+- To be answered: whether a rule can take an owner from a tag safely; what a user gains by making a device with another user's tag, which the rule would give to that user and Moonshine mount in their stream; and how, with no word from the daemon, Moonshine could know to mount the client pads when no setup has them, which the maintainer asked for. An option set in its configuration leaves such a stream with no pad at all, and waiting a while for a setup is a timeout.
 
 **B. By a hand-off.** Moonshine serves a socket in its user's runtime directory, which only that user can reach.
 
@@ -90,7 +92,7 @@ Both run in one harness: a NixOS virtual machine with two users who each have a 
 - When the daemon goes, Moonshine mounts the client pads again, so a stream is never left without a pad.
 - To be answered: how the daemon takes a pad it didn't open by path, its book listing pads from udev today; whether Moonshine can hold an application's start until the daemon has answered, or the application sees the pad first; whether the raw node passed this way is enough for the daemon's DualSense and Steam Controller reads without the hiding service's `raw`.
 
-**What each is judged by,** in this order: two users kept apart by permissions; the four identities found and usable by an SDL reader in the sandbox; no moment in which an application has a client pad that a setup then takes; the desk user changing a running setup on their own stream's pads; what happens when the daemon stops or is killed mid-stream; how much of each side changes; and what of it Moonshine could plausibly be offered.
+**What each is judged by,** in this order: two users kept apart by permissions; the four identities found and usable by an SDL reader in the sandbox; a stream with no setup on its pads, or whose daemon stops or is killed, having the client pads; whether an application can be kept from ever having a client pad that a setup then takes, and what that costs its start; the desk user changing a running setup on their own stream's pads; how much of each side changes; and what of it Moonshine could plausibly be offered.
 
 ## Steps
 

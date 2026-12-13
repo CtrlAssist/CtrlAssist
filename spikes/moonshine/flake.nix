@@ -33,6 +33,12 @@
       url = "github:CtrlAssist/moonshine/spike/claim";
       inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
     };
+
+    # The same, with a session's devices given to its user by an ACL.
+    moonshine-acl = {
+      url = "github:CtrlAssist/moonshine/spike/acl";
+      inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
+    };
   };
 
   outputs =
@@ -44,6 +50,7 @@
       moonshine-main,
       moonshine-tag,
       moonshine-claim,
+      moonshine-acl,
     }:
     let
       system = "x86_64-linux";
@@ -93,6 +100,12 @@
           moonshine = moonshine-claim.packages.${system}.moonshine;
           script = ./claim.py;
         };
+        # What the two left unrun, with the ACL.
+        gaps = harness {
+          name = "gaps";
+          moonshine = moonshine-acl.packages.${system}.moonshine;
+          script = ./gaps.py;
+        };
       };
 
       # What fast.nix's Moonshine is built in, so that it links what the
@@ -103,6 +116,6 @@
       };
 
       # `nix build --impure .#fast.<check>`; see fast.nix.
-      fast = nixpkgs.lib.genAttrs [ "tag" "claim" ] fastHarness;
+      fast = nixpkgs.lib.genAttrs [ "tag" "claim" "gaps" ] fastHarness;
     };
 }

@@ -82,7 +82,7 @@ def start_stream(user, *options):
     machine.wait_until_succeeds(f"test -s /home/{user}/stream-view")
 
 
-def start_pad(user, index, kind="dualsense", session=None, unit=None):
+def start_pad(user, index, kind="dualsense", session=None, unit=None, tag=None):
     """A client's pad in the user's stream, pressing a button every second. Returns its nodes on the host."""
     uid = USERS[user]
     unit = unit or f"pad-{user}-{index}"
@@ -91,6 +91,7 @@ def start_pad(user, index, kind="dualsense", session=None, unit=None):
         f"systemd-run --unit {unit} -p User={user} -p SupplementaryGroups=moonshine "
         f"-E XDG_RUNTIME_DIR=/run/user/{uid} -E PATH=/run/current-system/sw/bin "
         f"moonshine-pad-test --kind {kind} --index {index} --session {session} --seconds 100000 --buttons 0x1000"
+        + (f" --tag {tag}" if tag else "")
     )
     machine.wait_until_succeeds(f"journalctl --sync && journalctl -u {unit} -o cat | grep -q '^nodes: '")
     machine.succeed("udevadm settle")
@@ -193,3 +194,14 @@ def merged(user, name, identity=None):
     phase_is(user, name, "running")
     machine.succeed("udevadm settle")
     return setups(user)[name]
+
+
+def owner(node):
+    """Whose a stream's node is: the one user it is given to, by its owner or, on a node that is root's, by an ACL that names that user and nobody else. With an ACL the mode's middle digit is the ACL's mask, not the group's."""
+    if stat(node).startswith("root:root "):
+        acl = machine.succeed(f"getfacl -pc {node}")
+        named = re.findall(r"^user:([^:]+):rw-", acl, re.M)
+        closed = "group::---" in acl and "other::---" in acl and "group:" not in acl.replace("group::", "")
+        return named[0] if len(named) == 1 and closed else f"acl {acl!r}"
+    owned = re.fullmatch(r"(\w+):moonshine 600", stat(node))
+    return owned.group(1) if owned else stat(node)

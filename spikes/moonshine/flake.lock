@@ -91,6 +91,23 @@
         "type": "github"
       }
     },
+    "ferriscope_4": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796632639,
+        "narHash": "sha256-HSxNXoUQab5WBqu3769TQzLAANiIeO9aAwpm/pVxLZM=",
+        "owner": "hgaiser",
+        "repo": "ferriscope",
+        "rev": "4dd5e47309563f11cd725a31fc0537a547491b89",
+        "type": "github"
+      },
+      "original": {
+        "owner": "hgaiser",
+        "ref": "v0.5.1",
+        "repo": "ferriscope",
+        "type": "github"
+      }
+    },
     "flake-compat": {
       "flake": false,
       "locked": {
@@ -123,9 +140,32 @@
         "type": "github"
       }
     },
-    "moonshine-claim": {
+    "moonshine-acl": {
       "inputs": {
         "ferriscope": "ferriscope",
+        "nixpkgs": [
+          "ctrlassist",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797147119,
+        "narHash": "sha256-blBiO+kpu84tmhd4v37cDK+GRpV/Y6vhvmeLj86MsWk=",
+        "owner": "CtrlAssist",
+        "repo": "moonshine",
+        "rev": "0764ab0de21af0ca601397c5950821c6146951de",
+        "type": "github"
+      },
+      "original": {
+        "owner": "CtrlAssist",
+        "ref": "spike/acl",
+        "repo": "moonshine",
+        "type": "github"
+      }
+    },
+    "moonshine-claim": {
+      "inputs": {
+        "ferriscope": "ferriscope_2",
         "nixpkgs": [
           "ctrlassist",
           "nixpkgs"
@@ -148,7 +188,7 @@
     },
     "moonshine-main": {
       "inputs": {
-        "ferriscope": "ferriscope_2",
+        "ferriscope": "ferriscope_3",
         "nixpkgs": [
           "ctrlassist",
           "nixpkgs"
@@ -171,7 +211,7 @@
     },
     "moonshine-tag": {
       "inputs": {
-        "ferriscope": "ferriscope_3",
+        "ferriscope": "ferriscope_4",
         "nixpkgs": [
           "ctrlassist",
           "nixpkgs"
@@ -212,6 +252,7 @@
       "inputs": {
         "ctrlassist": "ctrlassist",
         "ctrlassist-base": "ctrlassist-base",
+        "moonshine-acl": "moonshine-acl",
         "moonshine-claim": "moonshine-claim",
         "moonshine-main": "moonshine-main",
         "moonshine-tag": "moonshine-tag",

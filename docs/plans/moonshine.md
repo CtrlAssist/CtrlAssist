@@ -96,7 +96,7 @@ Both run in one harness: a NixOS virtual machine with two users who each have a 
 
 ## What the spikes showed
 
-Run on 2026-12-13 in the harness, [`spikes/moonshine`](../../spikes/moonshine/README.md), against the fork's branches `spike/tag` (`a5d116a`) and `spike/claim` (`b9483d7`), which is the first with more on it. All of it is of Moonshine's sandbox and pad tools and two daemons in one virtual machine: no Moonlight client, no GPU, and not Moonshine's server. The choice between the two is the maintainer's and is not made here.
+Run on 2026-12-13 in the harness, [`spikes/moonshine`](../../spikes/moonshine/README.md), against the fork's branches `spike/tag` (`a5d116a`), `spike/claim` (`b9483d7`), which is the first with more on it, and `spike/acl`, which is the second with more again. All of it is of Moonshine's sandbox and pad tools and two daemons in one virtual machine: no Moonlight client, no GPU, and not Moonshine's server. The choice between the two is the maintainer's and is not made here.
 
 **The two turned out not to be alternatives.** Once a stream's devices are their user's own, that user's daemon opens the pads by their paths as it opens any, so nothing has to be handed over, and spike B passes no descriptors. What is left of it is the asking: Moonshine asks the daemon which pads a setup has. B is A with that in place of A's option, and both deliver the virtual pad by the tag.
 
@@ -124,18 +124,21 @@ A fails the first thing the maintainer asked of a stream with no setup, and noth
 
 **Found on the way:**
 
-- **udev says a device node owned by an ordinary user is on its way out.** Every node the rule gives logs `Support for device node ownership by non-system accounts is deprecated and will be removed in the future`, on the systemd the harness has. Both spikes stand on that rule. An ACL for the user, set by the rule, is the likely replacement, and is not tried.
+- **udev says a device node owned by an ordinary user is on its way out,** and an ACL does in its place. Every node the rule gave to a user logged `Support for device node ownership by non-system accounts is deprecated and will be removed in the future`, on the systemd the harness has. On the fork's `spike/acl` the rule leaves a session's nodes root's, closed to group and others, and gives the user its tag names each node by an ACL, as the seat's user is given a device. The whole of B's check passes on it, and udev says nothing.
 - **A HID device's `phys` holds 63 bytes.** The tag, the daemon's marker and a DualSense's own ending came to 73 with the session name Moonshine's sandbox tool has. The kernel cut it short, the daemon waited for a `phys` that never came, and the start never ended. The checks use a short session name. With the server's own, `moonshine`, the three come to 60 for a process number of three digits and over 63 for one of seven. The marker for a stream has to be shorter, and a `phys` too long has to be refused, not waited for.
 - **Every daemon lists every user's stream pads,** and can open only its own. A managed profile that named another user's pad would start and be held: the plan's decision on pads that can't be opened is needed.
 - **A two-pad profile can't keep its first pad from the application until the second has come,** unless it claims a pad before it can start, which would leave a client with one pad no pad at all. As built, a pad is claimed when a setup has it.
 - **An answer waits on udev telling the daemon of the pad.** Were that never to come, the pad would be held back for good: nothing ends the wait.
 - **A stream's pad isn't copied for the DualSense identity,** which is made from the shipped data: only a DualSense on USB is copied, through the hiding service.
 
+**Run since, in the `gaps` check, on the ACL:**
+
+- **A setup of a stream's pad and a desk pad together.** Its virtual pad is in the stream and its user's alone, the desk pad is hidden by the hiding service as any is, and the stream's own pad is taken out of the stream. SDL in the stream reads what is pressed through the virtual pad.
+- **A pad another user makes with a stream's tag is taken into that stream.** bob made a pad with alice's tag. The rule gave it to alice, bob himself could not open it, Moonshine added it to alice's stream, and SDL there read the button bob's program pressed. One user can put input into another's stream, and can read nothing of it. Moonshine has this without the fork, for anyone on the machine; the fork's tag only makes it one user's stream that is named.
+
 **Not run, and still owed:**
 
 - Moonshine's server, a Moonlight client and Steam. The fork's change to the tag is in what the server and the tools share; the server's own use of it is read, not run.
-- A device made with another user's tag. By the rule as written it would be given to that user and taken into their stream: a way for one user to put input into another's stream, not to read it. Read, not run.
-- A setup of a stream's pad and a desk pad together.
 - A client pad's motion and touchpad reaching a virtual DualSense. The daemon is given a pad's raw node by the hiding service alone, which refuses these: read, not run.
 - Whether the desktop's compositor leaves a stream's devices alone, the fork's rule setting `LIBINPUT_IGNORE_DEVICE` on all of them.
 

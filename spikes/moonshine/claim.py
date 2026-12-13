@@ -26,7 +26,7 @@ with subtest("a stream's pads are its user's alone to open"):
     start_stream("alice", asked("alice"))
     alices = start_pad("alice", 0) + start_pad("alice", 1)
     for node in alices:
-        assert stat(node) == "alice:moonshine 600", (node, stat(node))
+        assert owner(node) == "alice", (node, stat(node))
         assert can_open("alice", node) and not can_open("bob", node), node
 
 with subtest("with no setup on them, the stream has them"):
@@ -41,7 +41,7 @@ with subtest("with no setup on them, the stream has them"):
 with subtest("a setup started takes them out of the stream and puts its virtual pad in"):
     couch = merged("alice", "couch")
     node = couch["sinks"][0]["node"]
-    assert stat(node) == "alice:moonshine 600", stat(node)
+    assert owner(node) == "alice", stat(node)
     assert not can_open("bob", node)
     retry(lambda _last: list(stream_pads("alice")) == [VIRTUAL])
     seen = stream_pads("alice")
@@ -55,7 +55,7 @@ with subtest("each other identity is one SDL in the stream takes for what it is"
         cli("alice", "stop", "couch")
         made = merged("alice", "couch", identity)
         node = made["sinks"][0]["node"]
-        assert stat(node) == "alice:moonshine 600", (identity, node, stat(node))
+        assert owner(node) == "alice", (identity, node, stat(node))
         retry(lambda _last: not client_pads(stream_pads("alice")))
         seen = stream_pads("alice")
         say(f"alice's stream with the {identity} identity", json.dumps(seen, indent=1))
@@ -91,12 +91,12 @@ with subtest("a profile that starts by itself has a pad before the stream's appl
 
 with subtest("a second user streaming at once has their own pads and virtual pad alone"):
     for node in bobs + [theirs]:
-        assert stat(node) == "bob:moonshine 600", (node, stat(node))
+        assert owner(node) == "bob", (node, stat(node))
         assert not can_open("alice", node), node
     for node in alices:
         assert not can_open("bob", node), node
-    assert stat("/dev/moonshine-uinput-1000-" + SESSION) == "alice:moonshine 600"
-    assert stat("/dev/moonshine-uinput-1001-" + SESSION) == "bob:moonshine 600"
+    assert owner("/dev/moonshine-uinput-1000-" + SESSION) == "alice"
+    assert owner("/dev/moonshine-uinput-1001-" + SESSION) == "bob"
     seen_by_bob = stream_pads("bob")
     seen_by_alice = stream_pads("alice")
     say("bob's stream", json.dumps(seen_by_bob, indent=1))

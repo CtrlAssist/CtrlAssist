@@ -39,5 +39,6 @@ in
     install -m755 ${built "${theirs}/dist/moonshine-device-owner"} $out/lib/udev/moonshine-device-owner
     substituteInPlace $out/lib/udev/rules.d/60-moonshine.rules $out/lib/udev/rules.d/72-moonshine-isolation.rules \
       --replace-quiet /usr/lib/udev/moonshine-device-owner $out/lib/udev/moonshine-device-owner
+    substituteInPlace $out/lib/udev/moonshine-device-owner --replace-quiet @setfacl@ ${pkgs.acl}/bin/setfacl
   '';
 }

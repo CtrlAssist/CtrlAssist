@@ -27,6 +27,10 @@ pkgs.testers.runNixOSTest {
       inherit package;
     };
 
+    # The checks' desk pads are the test crate's fake ones, which a daemon
+    # takes for pads only when asked to.
+    systemd.user.services.ctrlassist-daemon.environment.CTRLASSIST_TEST_PADS = "1";
+
     # What Moonshine's NixOS module does for the one user it is given,
     # done here for two, without its server.
     users.groups.moonshine = { };

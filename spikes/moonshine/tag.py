@@ -10,7 +10,7 @@ with subtest("a stream's pads are its user's alone to open"):
     alices = start_pad("alice", 0) + start_pad("alice", 1)
     say("alice's pads on the host", "\n".join(f"{node} {stat(node)} {tags(node)}" for node in alices))
     for node in alices:
-        assert stat(node) == "alice:moonshine 600", (node, stat(node))
+        assert owner(node) == "alice", (node, stat(node))
         assert "uaccess" not in tags(node), tags(node)
         assert can_open("alice", node) and not can_open("bob", node), node
 
@@ -24,7 +24,7 @@ with subtest("a setup of them runs, its virtual pad in the stream and its user's
     say("alice's setup", json.dumps(couch, indent=1))
     node = couch["sinks"][0]["node"]
     say("its virtual pad", f"{node} {stat(node)} {tags(node)}")
-    assert stat(node) == "alice:moonshine 600", stat(node)
+    assert owner(node) == "alice", stat(node)
     assert not can_open("bob", node)
     seen = stream_pads("alice")
     say("alice's stream", json.dumps(seen, indent=1))
@@ -40,7 +40,7 @@ with subtest("each other identity is one SDL in the stream takes for what it is"
         made = merged("alice", "couch", identity)
         assert [sink["identity"] for sink in made["sinks"]] == [identity], made
         node = made["sinks"][0]["node"]
-        assert stat(node) == "alice:moonshine 600", (identity, node, stat(node))
+        assert owner(node) == "alice", (identity, node, stat(node))
         seen = stream_pads("alice")
         say(f"alice's stream with the {identity} identity", json.dumps(seen, indent=1))
         assert not [name for name in seen if name.startswith("Moonshine")], seen
@@ -52,16 +52,16 @@ with subtest("a second user streaming at once has their own pads and virtual pad
     start_stream("bob", WITHHELD)
     bobs = start_pad("bob", 0) + start_pad("bob", 1)
     for node in bobs:
-        assert stat(node) == "bob:moonshine 600", (node, stat(node))
+        assert owner(node) == "bob", (node, stat(node))
         assert can_open("bob", node) and not can_open("alice", node), node
     for node in alices:
         assert not can_open("bob", node), node
     say("the uinput stand-ins", machine.succeed("ls -l /dev/moonshine-uinput-*"))
-    assert stat("/dev/moonshine-uinput-1000-" + SESSION) == "alice:moonshine 600"
-    assert stat("/dev/moonshine-uinput-1001-" + SESSION) == "bob:moonshine 600"
+    assert owner("/dev/moonshine-uinput-1000-" + SESSION) == "alice"
+    assert owner("/dev/moonshine-uinput-1001-" + SESSION) == "bob"
     den = merged("bob", "den")
     theirs = den["sinks"][0]["node"]
-    assert stat(theirs) == "bob:moonshine 600", stat(theirs)
+    assert owner(theirs) == "bob", stat(theirs)
     assert not can_open("alice", theirs)
     seen_by_bob = stream_pads("bob")
     seen_by_alice = stream_pads("alice")

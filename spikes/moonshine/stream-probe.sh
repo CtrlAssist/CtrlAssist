@@ -4,7 +4,14 @@
 # makes of them.
 PATH=/run/current-system/sw/bin
 out="$HOME/stream-view"
+# Asked to, makes a pad of its own as a game's input layer does, through the /dev/uinput the
+# sandbox has.
+made=
 while :; do
+  if [ -z "$made" ] && [ -e "$HOME/stream-make-pad" ]; then
+    stream-make-pad >"$HOME/stream-made" 2>&1 &
+    made=1
+  fi
   {
     for node in /dev/input/event* /dev/input/js* /dev/hidraw*; do
       [ -e "$node" ] || continue

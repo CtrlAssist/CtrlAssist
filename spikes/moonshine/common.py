@@ -220,10 +220,10 @@ def start_controlled_stream(user, *options):
     start_stream(user, f"--control {control(user)}", *options)
 
 
-def add_pad(user, index, gyro=False):
+def add_pad(user, index, gyro=False, touch=False):
     """Has the user's stream make a client's pad. Returns its nodes on the host."""
     before = machine.succeed(f"journalctl --sync; journalctl -u stream-{user} -o cat | grep -c '^nodes {index}: ' || true").strip()
-    machine.succeed(f"echo 'add {index}{' gyro' if gyro else ''}' > {control(user)}")
+    machine.succeed(f"echo 'add {index}{' gyro' if gyro else ''}{' touch' if touch else ''}' > {control(user)}")
     machine.wait_until_succeeds(
         f"journalctl --sync; test $(journalctl -u stream-{user} -o cat | grep -c '^nodes {index}: ') -gt {before}"
     )

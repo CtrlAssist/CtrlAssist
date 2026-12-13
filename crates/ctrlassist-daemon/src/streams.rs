@@ -98,9 +98,15 @@ pub(crate) enum Said {
 pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
     let (said, heard) = unbounded_channel();
     tokio::spawn(async move {
-        // One left by a daemon that died.
-        let _ = std::fs::remove_file(&path);
-        let listener = match UnixListener::bind(&path) {
+        // Bound beside its place and moved there once it listens: a stream
+        // connects when it sees the socket appear, and one bound in place
+        // appears before it listens, refusing whoever is that quick. The
+        // move also takes the place of one left by a daemon that died.
+        let beside = path.with_extension("sock.new");
+        let _ = std::fs::remove_file(&beside);
+        let bound = UnixListener::bind(&beside)
+            .and_then(|listener| std::fs::rename(&beside, &path).map(|()| listener));
+        let listener = match bound {
             Ok(listener) => listener,
             Err(error) => {
                 warn!(path = %path.display(), %error, "no socket for Moonshine's streams");

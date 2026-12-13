@@ -89,7 +89,7 @@
           name = "${name}-fast";
           groups = name == "handoff";
           inherit (fast) moonshine package;
-          script = ./. + "/${name}.py";
+          script = if name == "handoff-plain" then ./handoff.py else ./. + "/${name}.py";
           inherit (ctrlassist-base.packages.${system}) fixture sdl-probe;
           module = ctrlassist.nixosModules.default;
         };
@@ -127,6 +127,12 @@
           script = ./handoff.py;
           groups = true;
         };
+        # The same where no user has a group of their own: the pads are their user's.
+        handoff-plain = harness {
+          name = "handoff-plain";
+          moonshine = moonshine-handoff.packages.${system}.moonshine;
+          script = ./handoff.py;
+        };
       };
 
       # What fast.nix's Moonshine is built in, so that it links what the
@@ -137,6 +143,6 @@
       };
 
       # `nix build --impure .#fast.<check>`; see fast.nix.
-      fast = nixpkgs.lib.genAttrs [ "tag" "claim" "gaps" "handoff" ] fastHarness;
+      fast = nixpkgs.lib.genAttrs [ "tag" "claim" "gaps" "handoff" "handoff-plain" ] fastHarness;
     };
 }

@@ -2,9 +2,10 @@
 # user's own programs, and nothing taken into a stream for its tag alone.
 SESSION = "test"
 STREAM_OPTIONS = "--session test"
-# Each user's Moonshine has a group of that user's own, which the user's
-# other programs, the daemon among them, do not.
-STREAM_GROUPS = "moonshine moonshine-{uid}"
+# Where each user that streams has a group of their own (`GROUPS`, which the
+# harness says), that user's Moonshine has it and the user's other programs,
+# the daemon among them, do not.
+STREAM_GROUPS = "moonshine moonshine-{uid}" if GROUPS else "moonshine"
 DESK = "Fixture Fake HID Pad"
 
 
@@ -24,17 +25,50 @@ def client_pads(seen):
     return {name: nodes_ for name, nodes_ in seen.items() if name.startswith("Moonshine")}
 
 
+def alone(user, node):
+    """A stream's node is closed on the host: to everyone, its own user too, where that user has a group for their Moonshine, and to everyone but its user where not."""
+    other = "bob" if user == "alice" else "alice"
+    if GROUPS:
+        assert given_to(node) == f"group:moonshine-{USERS[user]}", (node, given_to(node))
+        assert not can_open(user, node), node
+    else:
+        assert given_to(node) == f"user:{user}", (node, given_to(node))
+        assert can_open(user, node), node
+    assert not can_open(other, node), node
+
+
 def open_in(seen, kind=None):
     return {node for name, nodes_ in seen.items() for node, state in nodes_ if state == "open" and (kind is None or name.startswith(kind))}
 
 
-with subtest("a stream's pads are closed to everyone on the host, their own user too"):
+with subtest("a user's group cannot be made by the service that is to run with it, and can by a unit before it"):
+    groupadd = machine.succeed("command -v groupadd").strip()
+    machine.fail(
+        "systemd-run --wait --pipe -p User=alice -p SupplementaryGroups=moonshine-late "
+        f"-p 'ExecStartPre=+{groupadd} -rf moonshine-late' id -Gn"
+    )
+    machine.fail("systemd-run --wait --pipe -p User=alice -p SupplementaryGroups=64123 id -G")
+    machine.succeed(
+        "mkdir -p /run/systemd/system",
+        "printf '[Service]\\nType=oneshot\\nRemainAfterExit=yes\\nExecStart=%s -rf late-%%i\\n' "
+        f"{groupadd} > /run/systemd/system/late-group@.service",
+        "printf '[Unit]\\nRequires=late-group@%%i.service\\nAfter=late-group@%%i.service\\n"
+        "[Service]\\nType=oneshot\\nUser=%%i\\nSupplementaryGroups=late-%%i\\nExecStart=/run/current-system/sw/bin/id -Gn\\n' "
+        "> /run/systemd/system/late@.service",
+        "systemctl daemon-reload",
+        "systemctl start late@alice.service",
+    )
+    had = machine.succeed("journalctl --sync && journalctl -u late@alice.service -o cat")
+    say("the groups of a service whose group a unit before it made", had)
+    assert "late-alice" in had.split(), had
+    assert "late-alice" not in machine.succeed("su -l alice -c 'id -Gn'").split()
+
+with subtest("a stream's pads are closed on the host, to their own user too where that user has a group for their Moonshine"):
     start_controlled_stream("alice", asked("alice"))
     alices = add_pad("alice", 0) + add_pad("alice", 1)
     say("alice's pads on the host", "\n".join(f"{node} {stat(node)} {given_to(node)}" for node in alices))
     for node in alices:
-        assert given_to(node) == "group:moonshine-1000", (node, given_to(node))
-        assert not can_open("alice", node) and not can_open("bob", node), node
+        alone("alice", node)
 
 with subtest("with no setup on them, the stream has them"):
     retry(lambda _last: open_in(stream_pads("alice"), "Moonshine") == set(alices))
@@ -42,14 +76,13 @@ with subtest("with no setup on them, the stream has them"):
     sdl_says("alice", ["added ", "pid=0ce6"])
     say("how long the stream waited for each answer, in microseconds", str(waits("alice")))
 
-with subtest("the daemon takes them as handed, and its virtual pad is named to the stream and closed to its own user"):
+with subtest("the daemon has them, handed or opened, and its virtual pad is named to the stream and closed as they are"):
     couch = merged("alice", "couch")
     say("alice's setup", json.dumps(couch, indent=1))
     assert all(source["present"] for source in couch["sources"]), couch
     node = couch["sinks"][0]["node"]
     say("its virtual pad", f"{node} {stat(node)} {given_to(node)}")
-    assert given_to(node) == "group:moonshine-1000", given_to(node)
-    assert not can_open("alice", node) and not can_open("bob", node), node
+    alone("alice", node)
     retry(lambda _last: list(stream_pads("alice")) == [VIRTUAL])
     seen = stream_pads("alice")
     say("alice's stream with her setup running", json.dumps(seen, indent=1))
@@ -62,7 +95,7 @@ with subtest("each other identity is one SDL in the stream takes for what it is"
         cli("alice", "stop", "couch")
         made = merged("alice", "couch", identity)
         node = made["sinks"][0]["node"]
-        assert given_to(node) == "group:moonshine-1000", (identity, node, given_to(node))
+        alone("alice", node)
         retry(lambda _last: not client_pads(stream_pads("alice")))
         seen = stream_pads("alice")
         say(f"alice's stream with the {identity} identity", json.dumps(seen, indent=1))
@@ -78,7 +111,7 @@ with subtest("stopped, the stream has its own pads again"):
 with subtest("a client pad's motion reaches a virtual DualSense, read from the raw node that was handed over"):
     remove_pad("alice", 1)
     retry(lambda _last: not any(pad["id"] == "address:00:11:03:e8:01:00" and pad["connected"] for pad in known("alice")))
-    alices = add_pad("alice", 0 + 1, gyro=True) + [node for node in alices if can_open("root", node)]
+    alices = add_pad("alice", 0 + 1, gyro=True, touch=True) + [node for node in alices if can_open("root", node)]
     retry(lambda _last: sum(pad["connected"] for pad in known("alice") if pad["id"].startswith("address:00:11:03:e8:")) == 2)
     put_profile("alice", "motion", ['mode = "priority"', 'primary = "00:11:03:e8:01:00"', 'assist = "00:11:03:e8:00:00"', 'identity = "dualsense"'])
     cli("alice", "start", "motion")
@@ -93,11 +126,46 @@ with subtest("a client pad's motion reaches a virtual DualSense, read from the r
     machine.wait_until_succeeds("journalctl --sync && journalctl -u motion-read -o cat | grep -E '\\(ABS_R[XYZ]\\), value -?[1-9]'", timeout=40)
     say("the virtual DualSense's sensors", machine.succeed("journalctl -u motion-read -o cat | grep -E 'ABS_R[XYZ]' | tail -4"))
     machine.succeed("systemctl stop motion-read")
+
+with subtest("its touchpad reaches the virtual DualSense too"):
+    touchpad = "/dev/input/" + machine.succeed(
+        f"for d in {hid}/input/input*; do if grep -q 'Touchpad$' $d/name; then ls $d | grep '^event'; fi; done"
+    ).strip()
+    machine.succeed(f"systemd-run --unit touch-read /run/current-system/sw/bin/stdbuf -oL /run/current-system/sw/bin/evtest {touchpad}")
+    # The client's pad taps at three tenths and at seven tenths of the way across, by turns.
+    places = lambda: {int(x) for x in re.findall(r"\(ABS_MT_POSITION_X\), value (\d+)", machine.succeed("journalctl --sync && journalctl -u touch-read -o cat"))}
+    retry(lambda _last: any(500 < x < 650 for x in places()) and any(1250 < x < 1450 for x in places()), 40)
+    say("the virtual DualSense's touchpad", machine.succeed("journalctl -u touch-read -o cat | grep -E '^Event.*(ABS_MT_|BTN_TOUCH)' | tail -8"))
+    machine.succeed("systemctl stop touch-read")
+
+with subtest("what a game sends the virtual DualSense reaches the client's pad"):
+    machine.succeed(f"cd {hid}/leds/*:rgb:indicator && echo '10 200 30' > multi_intensity && echo 255 > brightness")
+    retry(lambda _last: re.search(r"^feedback \d: Led \{ red: 10, green: 200, blue: 30 \}", stream_journal("alice"), re.M), 60)
+    machine.succeed(f"systemd-run --unit rumble-send -E PATH=/run/current-system/sw/bin sh -c '(echo 4; sleep 3; echo -1) | fftest {sink}'")
+    retry(lambda _last: re.search(r"^feedback \d: Rumble \{ low_frequency: [1-9]", stream_journal("alice"), re.M), 60)
+    say("what alice's stream was sent for its pads", "\n".join(sorted(set(re.findall(r"^feedback .*$", stream_journal("alice"), re.M)))))
     cli("alice", "stop", "motion")
 
 with subtest("a pad another user makes with a stream's tag is not taken into that stream"):
     forged = start_pad("bob", 5, unit="pad-forged", tag="moonshine/1000/test/")
     say("the pad bob made, on the host", "\n".join(f"{node} {stat(node)} {given_to(node)}" for node in forged))
+    fresh_view("alice")
+    seen = fresh_view("alice")
+    assert not set(forged) & set(seen), (forged, seen)
+
+with subtest("a pad an application in the stream makes is the stream's, and one made on the host with such a pad's tag is not"):
+    machine.succeed("su -l alice -c 'touch ~/stream-make-pad'")
+    machine.wait_until_succeeds("test -s /home/alice/stream-made")
+    said = machine.succeed("cat /home/alice/stream-made")
+    say("what making a pad in alice's stream said", said)
+    assert said.startswith("made"), said
+    retry(lambda _last: any(state == "open" for _node, state in stream_pads("alice").get("Stream Made Pad", [])))
+    made = [node for node, _state in stream_pads("alice")["Stream Made Pad"]]
+    say("the pad an application in alice's stream made, on the host", "\n".join(f"{node} {stat(node)} {given_to(node)}" for node in made))
+    for node in made:
+        alone("alice", node)
+    forged = start_pad("bob", 6, unit="pad-forged-made", tag="moonshine/1000/test/uinput")
+    say("the pad bob made with such a tag, on the host", "\n".join(f"{node} {stat(node)} {given_to(node)}" for node in forged))
     fresh_view("alice")
     seen = fresh_view("alice")
     assert not set(forged) & set(seen), (forged, seen)
@@ -119,8 +187,7 @@ with subtest("a profile that starts by itself has a pad before the stream's appl
 
 with subtest("a second user streaming at once has their own pads and virtual pad alone"):
     for node in bobs + theirs:
-        assert given_to(node) == "group:moonshine-1001", (node, given_to(node))
-        assert not can_open("alice", node) and not can_open("bob", node), node
+        alone("bob", node)
     seen_by_bob = stream_pads("bob")
     seen_by_alice = stream_pads("alice")
     say("bob's stream", json.dumps(seen_by_bob, indent=1))

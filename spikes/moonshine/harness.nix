@@ -87,16 +87,21 @@ pkgs.testers.runNixOSTest {
 
     environment.systemPackages = [
       (pkgs.writeShellScriptBin "stream-probe" (builtins.readFile ./stream-probe.sh))
+      (pkgs.writeCBin "stream-make-pad" (builtins.readFile ./make-pad.c))
       fixture
       sdl-probe
       moonshine
       pkgs.bubblewrap
       pkgs.acl
       pkgs.evtest
+      pkgs.linuxConsoleTools
     ];
   };
 
   skipTypeCheck = true;
 
-  testScript = builtins.readFile ./common.py + builtins.readFile script;
+  testScript =
+    builtins.readFile ./common.py
+    + "GROUPS = ${if groups then "True" else "False"}\n"
+    + builtins.readFile script;
 }

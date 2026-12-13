@@ -1011,9 +1011,34 @@ fn a_buzz_outranks_a_game_s_rumble_and_then_gives_the_pad_back_to_it() {
             })
             .unwrap();
     }
+    // The virtual pad buzzed, with nothing of it opened: the pads its
+    // rumble goes to play the buzz, and then what the game wants again.
+    let through = ctrlassist_core::Level {
+        strong: 0x9000,
+        weak: 0x9000,
+    };
+    thread
+        .send(Command::BuzzSink {
+            setup: ID,
+            sink: SinkId(0),
+            level: through,
+            millis: 100,
+        })
+        .unwrap();
+    wait_for(5);
+    assert_eq!(levels()[3..], [(0x9000, 0x9000), (0x6000, 0x3000)]);
+    // One the setup doesn't have is nothing.
+    thread
+        .send(Command::BuzzSink {
+            setup: ID,
+            sink: SinkId(4),
+            level: through,
+            millis: 50,
+        })
+        .unwrap();
     game.thread().unpark();
     game.join().unwrap();
-    assert_eq!(levels().len(), 3);
+    assert_eq!(levels().len(), 5);
 }
 
 /// A pad another program makes through uinput, as Steam Input or a

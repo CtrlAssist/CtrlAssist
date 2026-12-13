@@ -976,6 +976,20 @@ impl Setup {
             *slot = Some((level, now_ms + u64::from(millis)));
         }
     }
+
+    /// Starts a buzz on each pad the virtual pad `sink` sends its rumble
+    /// to now. A virtual pad the setup doesn't have sends it to none.
+    fn buzz_sink(&mut self, sink: SinkId, level: Level, millis: u32, now_ms: u64) {
+        if sink.0 >= self.sinks.len() {
+            return;
+        }
+        let targets = self.graph.feedback_targets(sink);
+        for source in 0..self.pads.len() {
+            if targets.contains(SourceId(source)) {
+                self.buzz(source, level, millis, now_ms);
+            }
+        }
+    }
 }
 
 /// What the control side asks of the input thread.
@@ -1003,6 +1017,20 @@ pub enum Command {
         setup: SetupId,
         /// Which of its pads.
         source: SourceId,
+        /// How hard.
+        level: Level,
+        /// For how long, in milliseconds: the asker's own duration.
+        millis: u32,
+    },
+    /// Buzz the pads a running setup's virtual pad sends its rumble to, as
+    /// a game that rumbled the virtual pad would have them buzz: for a
+    /// virtual pad whose node the control side can't open to rumble it as
+    /// a game does.
+    BuzzSink {
+        /// The setup.
+        setup: SetupId,
+        /// Which of its virtual pads.
+        sink: SinkId,
         /// How hard.
         level: Level,
         /// For how long, in milliseconds: the asker's own duration.
@@ -1135,6 +1163,7 @@ fn owed_by(command: &Command) -> usize {
         // What these end or fail is already counted with the setup.
         Command::Stop(_)
         | Command::Buzz { .. }
+        | Command::BuzzSink { .. }
         | Command::Switch { .. }
         | Command::Select { .. }
         | Command::Look(_) => 0,
@@ -1758,6 +1787,19 @@ impl State {
                 if let Some(slot) = self.slot_of(setup) {
                     self.guarded(slot, now, |setup, _| {
                         setup.buzz(source.0, level, millis, now);
+                        None
+                    });
+                }
+            }
+            Command::BuzzSink {
+                setup,
+                sink,
+                level,
+                millis,
+            } => {
+                if let Some(slot) = self.slot_of(setup) {
+                    self.guarded(slot, now, |setup, _| {
+                        setup.buzz_sink(sink, level, millis, now);
                         None
                     });
                 }

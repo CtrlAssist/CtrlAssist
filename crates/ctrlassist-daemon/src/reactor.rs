@@ -140,6 +140,9 @@ impl std::fmt::Debug for Reactor {
 pub(crate) struct ToBuzz {
     node: PathBuf,
     syspath: Option<PathBuf>,
+    /// What was handed over open: a stream's pad, closed to this user,
+    /// is buzzed on what its stream handed over.
+    handed: crate::book::Handed,
 }
 
 /// Starts a pad buzzing and keeps it buzzing for `millis`. The reply
@@ -148,11 +151,15 @@ pub(crate) struct ToBuzz {
 async fn buzz(to: ToBuzz, millis: u32, responder: Responder<pad::Identify>) {
     let started = tokio::task::spawn_blocking(move || {
         let options = OpenOptions::new().read(true).write(true).clone();
-        let file = match &to.syspath {
-            Some(syspath) => ctrlassist_device::open_node(&to.node, syspath, &options)?,
-            None => options.open(&to.node)?,
+        let opened = match &to.syspath {
+            Some(syspath) => ctrlassist_device::open_node(&to.node, syspath, &options),
+            None => options.open(&to.node),
         };
-        let mut pad = Pad::from_fd(OwnedFd::from(file))?;
+        let fd = match opened {
+            Ok(file) => OwnedFd::from(file),
+            Err(error) => to.handed.open(&to.node).ok_or(error)?,
+        };
+        let mut pad = Pad::from_fd(fd)?;
         pad.rumble(BUZZ)?;
         Ok::<_, ctrlassist_device::PadError>(pad)
     })
@@ -730,15 +737,25 @@ impl Reactor {
         // A setup's virtual pad is rumbled as a game rumbles it, on its
         // own node: what the setup makes of that is the point.
         if let Some((setup, sink)) = rpc::parse_virtual_pad(&request.pad) {
-            let node = self
-                .setups
-                .setup(setup)
-                .and_then(|setup| setup.sinks.into_iter().find(|made| made.name == sink))
-                .and_then(|made| made.node);
-            return match node {
-                Some(node) => Ok(Some(ToBuzz {
+            let made = self.setups.setup(setup).and_then(|setup| {
+                let at = setup.sinks.iter().position(|made| made.name == sink)?;
+                Some((at, setup.sinks.into_iter().nth(at)?.node?))
+            });
+            return match made {
+                // One made for a game-streaming host's stream is closed to
+                // every user, this one too: the pads its rumble goes to
+                // are buzzed through the input thread, with nothing of it
+                // opened.
+                Some((at, node))
+                    if crate::setups::closed_to_us(Path::new(&node), &self.book.handed()) =>
+                {
+                    self.buzz_sink(setup, at, BUZZ, request.millis)
+                        .map(|()| None)
+                }
+                Some((_, node)) => Ok(Some(ToBuzz {
                     node: PathBuf::from(node),
                     syspath: None,
+                    handed: self.book.handed(),
                 })),
                 None => Err(WireError::refusal(
                     ErrorCode::UnknownPad,
@@ -786,6 +803,7 @@ impl Reactor {
         Ok(Some(ToBuzz {
             node: node.to_path_buf(),
             syspath: Some(syspath.to_path_buf()),
+            handed: self.book.handed(),
         }))
     }
 

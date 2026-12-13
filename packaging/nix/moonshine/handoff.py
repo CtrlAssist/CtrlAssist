@@ -123,6 +123,14 @@ with subtest("the daemon has them, handed or opened, and its virtual pad is name
     stays = held_has("alice", 0, {entry for entry, _state in seen[VIRTUAL]}, 1)
     say("the SDL that stays, with alice's setup started in the middle of the stream", held("alice"))
 
+with subtest("the virtual pad is buzzed with nothing of it opened, its pads feeling it"):
+    def rumbles():
+        return len(re.findall(r"^feedback \d: Rumble \{ low_frequency: [1-9]", stream_journal("alice"), re.M))
+
+    before = rumbles()
+    cli("alice", "identify", "virtual:couch/virtual")
+    retry(lambda _last: rumbles() > before, 60)
+
 with subtest("each other identity is one SDL in the stream takes for what it is"):
     for identity, numbers in (("xbox", "vid=045e"), ("dualsense", "pid=0ce6"), ("steam-controller", "vid=28de")):
         before = held_mark("alice")
@@ -145,6 +153,11 @@ with subtest("stopped, the stream has its own pads again"):
     cli("alice", "stop", "couch")
     retry(lambda _last: open_in(stream_pads("alice"), "Moonshine") == set(alices))
     assert not [name for name in stream_pads("alice") if not name.startswith("Moonshine")]
+
+    # A pad no setup has is buzzed too, on what its stream handed over where it is closed.
+    before = rumbles()
+    cli("alice", "identify", "00:11:03:e8:00:00")
+    retry(lambda _last: rumbles() > before, 60)
 
     # And the game that was running all along has the client's two pads again, and no other.
     held_has("alice", stays, set(alices), 2)

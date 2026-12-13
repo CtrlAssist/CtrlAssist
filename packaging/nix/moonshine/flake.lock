@@ -138,11 +138,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797193738,
-        "narHash": "sha256-HYjsFko7TWu3FcLsjiHzMLOP7zLo1HinWqJ3VBknGAs=",
+        "lastModified": 1797195504,
+        "narHash": "sha256-yp9iuu4L0Tip6cMCNLv9dW5L5DK3ii/+zDdJnTfAWtY=",
         "owner": "CtrlAssist",
         "repo": "moonshine",
-        "rev": "37cae9cb2d78c6f807c0326dcc89061cfafdb797",
+        "rev": "702be295b9af76e553d7a148df5d6fcd9d1e2127",
         "type": "github"
       },
       "original": {

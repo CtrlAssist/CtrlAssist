@@ -2767,6 +2767,38 @@ impl Reactor {
         })
     }
 
+    /// Buzzes the pads a running setup's virtual pad sends its rumble to,
+    /// through the input thread: for a virtual pad whose node can't be
+    /// opened to rumble it as a game does.
+    pub(crate) fn buzz_sink(
+        &self,
+        setup: &str,
+        sink: usize,
+        level: Level,
+        millis: u32,
+    ) -> Result<(), WireError> {
+        let running = self
+            .setups
+            .entries
+            .get(setup)
+            .filter(|entry| entry.phase == Phase::Running && entry.taking.is_none());
+        let Some(entry) = running else {
+            return Err(WireError::refusal(
+                ErrorCode::PadRefused,
+                format!("{setup} isn't running: its virtual pad buzzes nothing now"),
+            ));
+        };
+        let command = Command::BuzzSink {
+            setup: entry.id,
+            sink: ctrlassist_core::SinkId(sink),
+            level,
+            millis,
+        };
+        send(&self.input, command).map_err(|error| {
+            WireError::internal(format!("the input thread didn't take the request: {error}"))
+        })
+    }
+
     /// Asks the input thread to have a node select as `request` says.
     fn select(&self, request: &rpc::SelectRequest) -> Result<(), WireError> {
         let entry = self

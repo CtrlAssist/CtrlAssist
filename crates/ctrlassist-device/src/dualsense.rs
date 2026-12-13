@@ -1322,7 +1322,11 @@ impl Emulator {
     /// the pad's event node. A driver that starts on the pad and then
     /// refuses it, as for an address it already has, lets the pad go
     /// before it is bound, which ends the wait with an error.
-    pub(crate) fn create(data: &DualSenseData, address: [u8; 6]) -> io::Result<Self> {
+    pub(crate) fn create(
+        data: &DualSenseData,
+        address: [u8; 6],
+        stream: Option<&crate::moonshine::Stream>,
+    ) -> io::Result<Self> {
         let firmware: [u8; FIRMWARE_SIZE] = data
             .firmware
             .as_slice()
@@ -1351,7 +1355,7 @@ impl Emulator {
         // number from there, and a program may look for the pad by it.
         let phys = format!(
             "{}{}/hid/{number}/input3",
-            crate::sink::own_marker(),
+            crate::sink::own_marker(stream),
             std::process::id()
         );
         // Listening before the pad is made, so its arrival isn't missed.
@@ -2570,7 +2574,7 @@ mod tests {
         };
         for broken in [short, empty, other, corrupt] {
             assert!(!broken.is_whole());
-            assert!(Emulator::create(&broken, [2, 0, 0, 0, 0, 1]).is_err());
+            assert!(Emulator::create(&broken, [2, 0, 0, 0, 0, 1], None).is_err());
         }
     }
 

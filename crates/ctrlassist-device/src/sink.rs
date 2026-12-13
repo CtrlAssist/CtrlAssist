@@ -24,60 +24,14 @@ use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 /// creator set and nothing else on the machine uses.
 pub const OWN_MARKER: &str = "ctrlassist/virtual/";
 
-/// What starts the `phys` of every device of a Moonshine stream.
-const STREAM_MARKER: &str = "moonshine/";
-
-thread_local! {
-    /// The tag of the stream the virtual pads this thread makes are for.
-    static STREAM: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Makes virtual pads for a Moonshine stream: each one `make` makes on
-/// this thread has the stream's `tag` before its own marker in its
-/// `phys`, by which Moonshine takes it into the stream's sandbox and its
-/// udev rule keeps it from everyone but the stream's user. With no tag
-/// they are made as any are.
-pub fn in_stream<T>(tag: Option<&str>, make: impl FnOnce() -> T) -> T {
-    STREAM.with(|stream| *stream.borrow_mut() = tag.map(str::to_string));
-    let made = make();
-    STREAM.with(|stream| *stream.borrow_mut() = None);
-    made
-}
-
 /// What a virtual pad's `phys` starts with: the marker, after the tag
-/// of the stream it is made for where there is one.
-pub(crate) fn own_marker() -> String {
-    STREAM.with(|stream| match stream.borrow().as_deref() {
-        Some(tag) => format!("{tag}{OWN_MARKER}"),
+/// of the Moonshine stream it is made for where there is one, by which
+/// Moonshine's udev rule closes it as it does the stream's own devices.
+pub(crate) fn own_marker(stream: Option<&crate::moonshine::Stream>) -> String {
+    match stream {
+        Some(stream) => format!("{}{OWN_MARKER}", stream.tag()),
         None => OWN_MARKER.to_string(),
-    })
-}
-
-/// The tag of the Moonshine stream the pad at `event_node` is of, where
-/// it is one's: the start of its `phys`, or of its HID device's where a
-/// HID driver left its own empty, through the user and the session.
-#[must_use]
-pub fn stream_of(event_node: &Path) -> Option<String> {
-    let name = event_node.file_name()?;
-    let input = Path::new("/sys/class/input").join(name).join("device");
-    let own = std::fs::read_to_string(input.join("phys"))
-        .ok()
-        .map(|phys| phys.trim().to_string())
-        .filter(|phys| !phys.is_empty());
-    let phys = own.or_else(|| {
-        let uevent = std::fs::read_to_string(input.join("device/uevent")).ok()?;
-        let line = uevent
-            .lines()
-            .find_map(|line| line.strip_prefix("HID_PHYS="))?;
-        Some(line.to_string())
-    })?;
-    let mut parts = phys.strip_prefix(STREAM_MARKER)?.split('/');
-    let (user, session) = (parts.next()?, parts.next()?);
-    // One of this daemon's own, made for a stream, is not a stream's pad.
-    if phys.contains(OWN_MARKER) || parts.next().is_none() {
-        return None;
     }
-    Some(format!("{STREAM_MARKER}{user}/{session}/"))
 }
 
 /// How the daemon's virtual pads made through uhid are told from every
@@ -301,13 +255,17 @@ struct Uinput {
 }
 
 impl Uinput {
-    fn create(identity: Identity) -> io::Result<Self> {
+    fn create(identity: Identity, stream: Option<&crate::moonshine::Stream>) -> io::Result<Self> {
         let keys = AttributeSet::from_iter(buttons().map(|(key, _)| key));
         // The process and a count tell virtual pads apart in the marker.
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let phys = CString::new(format!("{}{}/{number}", own_marker(), std::process::id()))
-            .map_err(io::Error::other)?;
+        let phys = CString::new(format!(
+            "{}{}/{number}",
+            own_marker(stream),
+            std::process::id()
+        ))
+        .map_err(io::Error::other)?;
         let mut builder = VirtualDevice::builder()?
             .name(identity.name())
             .input_id(identity.id())
@@ -513,6 +471,20 @@ impl VirtualPad {
     /// [`dualsense`](Self::dualsense) and
     /// [`steam_controller`](Self::steam_controller).
     pub fn create(identity: Identity) -> io::Result<Self> {
+        Self::create_for(identity, None)
+    }
+
+    /// [`create`](Self::create), for a Moonshine stream where one is given:
+    /// the pad carries the stream's tag before its own marker, and is
+    /// closed on the host as the stream's own devices are.
+    ///
+    /// # Errors
+    ///
+    /// As [`create`](Self::create).
+    pub fn create_for(
+        identity: Identity,
+        stream: Option<&crate::moonshine::Stream>,
+    ) -> io::Result<Self> {
         let through_uhid = match identity {
             Identity::Generic | Identity::Xbox => None,
             Identity::DualSense => Some("a DualSense is made from a connected one's copied data"),
@@ -524,7 +496,7 @@ impl VirtualPad {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, why));
         }
         Ok(Self {
-            kind: Kind::Uinput(Box::new(Uinput::create(identity)?)),
+            kind: Kind::Uinput(Box::new(Uinput::create(identity, stream)?)),
         })
     }
 
@@ -538,8 +510,22 @@ impl VirtualPad {
     /// Fails if uhid can't be opened, the data isn't whole, or the
     /// kernel's PlayStation driver doesn't take the pad.
     pub fn dualsense(data: &DualSenseData, address: [u8; 6]) -> io::Result<Self> {
+        Self::dualsense_for(data, address, None)
+    }
+
+    /// [`dualsense`](Self::dualsense), for a Moonshine stream where one is
+    /// given: see [`create_for`](Self::create_for).
+    ///
+    /// # Errors
+    ///
+    /// As [`dualsense`](Self::dualsense).
+    pub fn dualsense_for(
+        data: &DualSenseData,
+        address: [u8; 6],
+        stream: Option<&crate::moonshine::Stream>,
+    ) -> io::Result<Self> {
         Ok(Self {
-            kind: Kind::DualSense(Box::new(Emulator::create(data, address)?)),
+            kind: Kind::DualSense(Box::new(Emulator::create(data, address, stream)?)),
         })
     }
 
@@ -562,8 +548,22 @@ impl VirtualPad {
     /// the kernel has no driver for the pad, as before Linux 7.3, or it
     /// doesn't take the pad.
     pub fn steam_controller(serial: &str, firmware: u32) -> io::Result<Self> {
+        Self::steam_controller_for(serial, firmware, None)
+    }
+
+    /// [`steam_controller`](Self::steam_controller), for a Moonshine stream
+    /// where one is given: see [`create_for`](Self::create_for).
+    ///
+    /// # Errors
+    ///
+    /// As [`steam_controller`](Self::steam_controller).
+    pub fn steam_controller_for(
+        serial: &str,
+        firmware: u32,
+        stream: Option<&crate::moonshine::Stream>,
+    ) -> io::Result<Self> {
         Ok(Self {
-            kind: Kind::Steam(Box::new(SteamEmulator::create(serial, firmware)?)),
+            kind: Kind::Steam(Box::new(SteamEmulator::create(serial, firmware, stream)?)),
         })
     }
 

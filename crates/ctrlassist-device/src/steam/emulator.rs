@@ -385,7 +385,11 @@ impl Emulator {
     /// pad, the generic one leaving it to the driver that knows it; so a
     /// stop is the driver undoing its own start, its probe having
     /// failed, and nothing binds after.
-    pub(crate) fn create(serial: &str, firmware: u32) -> io::Result<Self> {
+    pub(crate) fn create(
+        serial: &str,
+        firmware: u32,
+        stream: Option<&crate::moonshine::Stream>,
+    ) -> io::Result<Self> {
         // With the driver there, it is the one to bind. Without, the
         // generic driver would, and the pad would be no Steam Controller
         // to anything.
@@ -400,7 +404,7 @@ impl Emulator {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let phys = format!(
             "{}{}/steam/{number}",
-            crate::sink::own_marker(),
+            crate::sink::own_marker(stream),
             std::process::id()
         );
         // Listening before the pad is made, so its arrival isn't missed,

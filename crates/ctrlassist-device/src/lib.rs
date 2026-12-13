@@ -25,6 +25,7 @@ mod hidraw;
 mod hotplug;
 mod layout;
 mod mailbox;
+pub mod moonshine;
 mod motion;
 mod output;
 mod pad;
@@ -48,8 +49,7 @@ pub use layout::{AxisRange, Mapping};
 pub use output::{Rested, Writes};
 pub use pad::{Identifiers, Pad, PadError, PadId};
 pub use sink::{
-    Identity, OWN_ADDRESS, OWN_MARKER, Request, TEST_ADDRESS, TEST_MARKER, VirtualPad, in_stream,
-    own_address, stream_of,
+    Identity, OWN_ADDRESS, OWN_MARKER, Request, TEST_ADDRESS, TEST_MARKER, VirtualPad, own_address,
 };
 pub use steam::Haptic;
 pub use steam::emulator::KNOWN_FIRMWARE as STEAM_CONTROLLER_FIRMWARE;

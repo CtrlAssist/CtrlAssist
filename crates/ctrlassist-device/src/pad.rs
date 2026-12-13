@@ -135,12 +135,16 @@ impl Identifiers {
         let marked = |text: &Option<String>, marker: &str| {
             text.as_deref().is_some_and(|text| text.starts_with(marker))
         };
-        // A uinput pad by its `phys`, where one made for a stream has the
-        // stream's tag before the marker. The kernel's PlayStation driver
-        // gives its pads none, so a uhid pad by its address.
-        self.port
-            .as_deref()
-            .is_some_and(|port| port.contains(crate::OWN_MARKER))
+        // A uinput pad by its `phys`, where one made for a Moonshine
+        // stream has the stream's tag before the marker. The kernel's
+        // PlayStation driver gives its pads none, so a uhid pad by its
+        // address.
+        let after_a_tag = self.port.as_deref().is_some_and(|port| {
+            crate::moonshine::Stream::of_phys(port)
+                .is_some_and(|(_, rest)| rest.starts_with(crate::OWN_MARKER))
+        });
+        marked(&self.port, crate::OWN_MARKER)
+            || after_a_tag
             || marked(&self.address, crate::OWN_ADDRESS)
     }
 

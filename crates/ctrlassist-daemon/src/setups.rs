@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ctrlassist_core::{Graph, Input, Level, NodeId, NodeSpec, SourceId};
+use ctrlassist_device::moonshine::Stream;
 use ctrlassist_device::{
     Command, Database, DualSenseData, Found, InputThread, NewGraph, Pad, Place, Report, Rested,
     SendError, Setup, SetupId, SteamRawError, Views, VirtualPad, Writes, own_address,
@@ -1216,7 +1217,7 @@ fn take(
     // it, where any other pad's is the hiding service's to give: opened
     // here, its motion, touchpad and what a game sends it are read and
     // written as a hidden pad's are.
-    if ctrlassist_device::stream_of(node).is_some()
+    if Stream::of_pad(node).is_some()
         && pad.could_take_output()
         && let Some(raw) = stream_raw(node)
         && let Err(error) = pad.set_raw(raw)
@@ -1345,19 +1346,22 @@ fn make_sink(
     identity: Identity,
     dualsense: &(PathBuf, DualSenseData),
     steam: &[PathBuf],
+    stream: Option<&Stream>,
 ) -> std::io::Result<VirtualPad> {
     let (home, data) = dualsense;
     match identity {
-        Identity::DualSense => VirtualPad::dualsense(data, address_of(home, setup, name)),
+        Identity::DualSense => {
+            VirtualPad::dualsense_for(data, address_of(home, setup, name), stream)
+        }
         Identity::SteamController => {
             // What the installed Steam has for the pad, read as the pad
             // is made, so that Steam has nothing to offer it.
             let firmware = crate::blacklist::steam_controller_firmware(steam)
                 .unwrap_or(ctrlassist_device::STEAM_CONTROLLER_FIRMWARE);
-            VirtualPad::steam_controller(&serial_of(home, setup, name), firmware)
+            VirtualPad::steam_controller_for(&serial_of(home, setup, name), firmware, stream)
         }
         identity @ (Identity::Generic | Identity::Xbox) => {
-            VirtualPad::create(device_identity(identity))
+            VirtualPad::create_for(device_identity(identity), stream)
         }
     }
 }
@@ -1448,7 +1452,7 @@ fn make(
     let stream = nodes
         .iter()
         .flatten()
-        .find_map(|wanted| ctrlassist_device::stream_of(&wanted.node));
+        .find_map(|wanted| Stream::of_pad(&wanted.node));
     let mut sinks = Vec::new();
     for sink in &plan.sinks {
         // Nor does one stopped as it makes its virtual pads, each of which
@@ -1459,9 +1463,14 @@ fn make(
         let made = caught(
             "making a virtual pad",
             || {
-                ctrlassist_device::in_stream(stream.as_deref(), || {
-                    make_sink(setup, &sink.name, sink.identity, dualsense, &steam)
-                })
+                make_sink(
+                    setup,
+                    &sink.name,
+                    sink.identity,
+                    dualsense,
+                    &steam,
+                    stream.as_ref(),
+                )
             },
             || Err(std::io::Error::other("making it panicked")),
         );

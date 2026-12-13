@@ -2848,13 +2848,17 @@ impl Reactor {
                 .is_some_and(|node| closed_to_us(node, &self.book.handed()))
     }
 
-    /// Asks again of every pad whether it is closed to the daemon's user:
-    /// of `node` as it has just come or changed, and of each that was
-    /// closed when last asked. Each pad of which that is news is
-    /// published, and a profile waiting for one now open may start.
-    pub(crate) async fn look_at_closed(&mut self, node: Option<(&Path, &Path)>) {
-        let mut asked = self.book.closed_nodes();
-        asked.extend(node.map(|(node, syspath)| (node.to_path_buf(), syspath.to_path_buf())));
+    /// Asks again whether pads are closed to the daemon's user: of `every`
+    /// connected pad, as when a seat has changed hands, or only of each
+    /// that was closed when last asked, as when one may have been handed
+    /// over. Each pad of which that is news is published, and a profile
+    /// waiting for one now open may start.
+    pub(crate) async fn look_at_closed(&mut self, every: bool) {
+        let asked = if every {
+            self.book.nodes()
+        } else {
+            self.book.closed_nodes()
+        };
         for (node, syspath) in asked {
             let closed = closed_to_us(&node, &self.book.handed());
             if let Some(id) = self.book.set_closed(&node, &syspath, closed) {
@@ -4900,6 +4904,18 @@ mod tests {
         mode(0o600).unwrap();
         assert!(rig.reactor.ready(&toggle(primary, model)));
         assert!(rig.reactor.ready(&toggle(model, model)));
+
+        // A seat changing hands closes and opens a pad with no word of
+        // the pad's: each is asked of again, and what is published of it
+        // follows.
+        assert!(!rig.reactor.book.pad(PRIMARY).unwrap().closed);
+        mode(0).unwrap();
+        rig.reactor.saw(Seen::SeatChanged).await;
+        assert!(rig.reactor.book.pad(PRIMARY).unwrap().closed);
+        assert!(!rig.reactor.book.pad(OTHER).unwrap().closed);
+        mode(0o600).unwrap();
+        rig.reactor.saw(Seen::SeatChanged).await;
+        assert!(!rig.reactor.book.pad(PRIMARY).unwrap().closed);
     }
 
     /// A node closed to this user that was handed over open is opened

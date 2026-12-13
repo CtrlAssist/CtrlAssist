@@ -582,6 +582,15 @@ impl Book {
             .collect()
     }
 
+    /// Every node a pad is connected on, with its place in sysfs.
+    pub(crate) fn nodes(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.rows
+            .values()
+            .flat_map(|row| &row.nodes)
+            .map(|held| (held.node.clone(), held.syspath.clone()))
+            .collect()
+    }
+
     /// Whether a node of the pad `id` being closed to the daemon's user
     /// would say anything of it: it is free and shown. A pad the hiding
     /// service has hidden is closed to every user by that, and one a

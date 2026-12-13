@@ -553,6 +553,9 @@ impl Reactor {
                     self.look_for_the_hiding_service();
                 }
             }
+            // logind has given the seat's pads to whoever is in front of
+            // it now, with no word from udev of any of them.
+            Seen::SeatChanged => self.look_at_closed(true).await,
             Seen::Rumble {
                 node,
                 syspath,
@@ -857,7 +860,7 @@ impl Reactor {
                         self.pad_arrived(&pad, true).await;
                     }
                     // A pad closed to this user is open to it once handed.
-                    self.look_at_closed(None).await;
+                    self.look_at_closed(false).await;
                 }
                 // A finished buzz has nothing to say, unless it panicked.
                 Some(joined) = self.buzzes.join_next() => {

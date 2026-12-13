@@ -768,6 +768,28 @@ pkgs.testers.runNixOSTest {
         assert not known()[PLAIN].get("closed"), known()[PLAIN]
         assert "a pad is open to this user" in since_stop(), since_stop()
 
+    with subtest("a seat changing hands is heard: a profile waiting for a pad starts as its user comes back to the seat"):
+        cli("stop", "couch")
+        retry(lambda _last: not known()[HID]["hidden"])
+        machine.wait_until_succeeds('test -z "$(ls -A /run/ctrlassist/hide)"')
+        machine.succeed("udevadm settle")
+        assert setup() is None, setup()
+        assert alice_can_open(PLAIN) and alice_can_open(HID)
+        # Another terminal in front: logind takes the seat's pads from
+        # alice, and udev says nothing of them.
+        front = machine.succeed("cat /sys/class/tty/tty0/active").strip()
+        other = "3" if front == "tty2" else "2"
+        machine.succeed(f"chvt {other}")
+        retry(lambda _last: known()[PLAIN].get("closed") and known()[HID].get("closed"))
+        assert not alice_can_open(PLAIN) and not alice_can_open(HID)
+        assert setup() is None, setup()
+        assert "a profile starts by itself" not in since_stop(), since_stop()
+        # Back in front, they are hers again, and the profile starts.
+        machine.succeed(f"chvt {front.removeprefix('tty')}")
+        phase_is("running")
+        assert not known()[PLAIN].get("closed"), known()[PLAIN]
+        assert "a pad is open to this user" in since_stop(), since_stop()
+
     def socket_invocation():
         return machine.succeed("systemctl show -p InvocationID --value ctrlassist-hider.socket").strip()
 

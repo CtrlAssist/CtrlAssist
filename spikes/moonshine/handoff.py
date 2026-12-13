@@ -63,6 +63,22 @@ with subtest("a user's group cannot be made by the service that is to run with i
     assert "late-alice" in had.split(), had
     assert "late-alice" not in machine.succeed("su -l alice -c 'id -Gn'").split()
 
+with subtest("systemd can give the group its number: a unit before with a dynamic user of that name"):
+    machine.succeed(
+        "printf '[Service]\\nType=oneshot\\nRemainAfterExit=yes\\nDynamicUser=yes\\nUser=dyn-%%i\\nExecStart=/run/current-system/sw/bin/true\\n' "
+        "> /run/systemd/system/dyn-group@.service",
+        "printf '[Unit]\\nRequires=dyn-group@%%i.service\\nAfter=dyn-group@%%i.service\\n"
+        "[Service]\\nType=oneshot\\nUser=%%i\\nSupplementaryGroups=dyn-%%i\\nExecStart=/run/current-system/sw/bin/id -G -n\\nExecStart=/run/current-system/sw/bin/id -G\\n' "
+        "> /run/systemd/system/dyn@.service",
+        "systemctl daemon-reload",
+        "systemctl start dyn@alice.service",
+    )
+    had = machine.succeed("journalctl --sync && journalctl -u dyn@alice.service -o cat")
+    say("the groups of a service whose group systemd numbered", had)
+    assert "dyn-alice" in had.split(), had
+    machine.succeed("touch /tmp/dyn && setfacl -m g:dyn-alice:rw /tmp/dyn && getfacl -pc /tmp/dyn | grep -q '^group:dyn-alice:rw-'")
+    assert "dyn-alice" not in machine.succeed("su -l alice -c 'id -Gn'").split()
+
 with subtest("a group that is a record under /run/userdb, in no file of groups, does as well"):
     machine.succeed(
         "mkdir -p /run/userdb",

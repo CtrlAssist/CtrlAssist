@@ -59,3 +59,15 @@ with subtest("a second user's stream is not kept apart from the first's"):
     assert bobs_event in seen_by_alice and seen_by_alice[bobs_event][1] == "open", seen_by_alice
     assert any(node in seen_by_bob and seen_by_bob[node][1] == "open" for node in events), seen_by_bob
     say("the uinput stand-ins", machine.succeed("ls -l /dev/moonshine-uinput-* 2>&1 || true"))
+
+with subtest("a pad any user makes with a stream's tag is taken into that stream"):
+    # bob's own program, with none of Moonshine's groups: only the right to make a device, which
+    # a user at a seat with Steam's rules has, as has one in the group Moonshine's notes name.
+    machine.succeed(
+        "systemd-run --unit pad-forged -p User=bob -E PATH=/run/current-system/sw/bin "
+        f"stream-make-pad moonshine/{SESSION}/9 'Forged Pad'"
+    )
+    retry(lambda _last: "Forged Pad" in stream_pads("alice"), 60)
+    seen = stream_pads("alice")
+    say("alice's stream, with the pad bob made", json.dumps(seen, indent=1))
+    assert all(state == "open" for _node, state in seen["Forged Pad"]), seen

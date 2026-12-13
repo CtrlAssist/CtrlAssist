@@ -120,7 +120,7 @@ pub(crate) struct Reactor {
     /// What says a pad's raw node is about to be held, ahead of what udev
     /// says of that.
     pub(crate) holds: Holds,
-    /// Spike: the Moonshine streams asking about their pads.
+    /// The game-streaming host's streams asking about their pads.
     pub(crate) streams: crate::streams::Streams,
 }
 
@@ -851,7 +851,7 @@ impl Reactor {
                 },
                 Some(seen) = seen.recv() => self.saw(seen).await,
                 Some(said) = streams.recv() => {
-                    // Spike: a pad a stream has just handed over is one a
+                    // A pad a stream has just asked about or handed over is one a
                     // setup may be waiting to open.
                     if let Some(pad) = self.streams.said(said, &self.book.handed()) {
                         self.pad_arrived(&pad, true).await;
@@ -866,7 +866,7 @@ impl Reactor {
                     }
                 }
             }
-            // Spike: whatever just happened, each stream is told what it
+            // Whatever just happened, each stream is told what it
             // hasn't been of its pads and of the virtual pads made for it.
             self.tell_streams();
         }

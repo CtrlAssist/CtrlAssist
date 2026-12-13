@@ -2871,7 +2871,7 @@ impl Reactor {
         }
     }
 
-    /// Spike: tells each Moonshine stream which of its pads a setup has,
+    /// Tells each stream which of its pads a setup has,
     /// and names it the virtual pads of the setups that have them. A pad
     /// the book hasn't heard of from udev yet is answered once it has, by
     /// when a profile that starts by itself has taken it.
@@ -5055,6 +5055,70 @@ mod tests {
                 .iter()
                 .all(|slot| !slot.returning && !slot.present)
         );
+    }
+
+    /// A stream is told of each pad it asks about once the book knows the
+    /// pad: that a setup has it, with the setup's virtual pad named first,
+    /// or that none does; once, and again when that changes. A pad the
+    /// book hasn't heard of is not answered for.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stream_is_told_which_of_its_pads_a_setup_has_and_named_its_virtual_pad() {
+        use ctrlassist_protocol::stream::{self, FromHost, ToHost};
+
+        use crate::streams::Said;
+
+        let mut rig = rig().await;
+        let handed = rig.reactor.book.handed();
+        let (say, mut sent) = tokio::sync::mpsc::unbounded_channel();
+        let mut told =
+            move || -> Vec<ToHost> { std::iter::from_fn(|| sent.try_recv().ok()).collect() };
+        rig.reactor.streams.said(Said::Connected(1, say), &handed);
+        let hello = FromHost::Hello {
+            version: stream::VERSION,
+            tag: "moonshine/1000/moonshine/".to_string(),
+        };
+        rig.reactor
+            .streams
+            .said(Said::Message(1, hello, None), &handed);
+        for (index, pad) in [(0, PRIMARY), (1, ASSIST), (2, OTHER)] {
+            let asks = FromHost::Pad {
+                index,
+                address: pad.strip_prefix("address:").unwrap().to_string(),
+            };
+            let waited = rig
+                .reactor
+                .streams
+                .said(Said::Message(1, asks, None), &handed);
+            assert_eq!(waited.as_deref(), Some(pad));
+        }
+        // The book has heard of none of them yet.
+        rig.reactor.tell_streams();
+        assert_eq!(told(), []);
+
+        // A setup starting has the primary, named, and not yet the assist.
+        follow(&mut rig.reactor, 7, Phase::Starting);
+        for (id, node) in [(PRIMARY, "/nowhere/event1"), (ASSIST, "/nowhere/event2")] {
+            rig.reactor.book.arrived(&connecting(id, node));
+            rig.reactor.pad_arrived(id, true).await;
+        }
+        rig.reactor.tell_streams();
+        rig.reactor.tell_streams();
+        assert_eq!(
+            told(),
+            [
+                ToHost::Output {
+                    path: PathBuf::from("/dev/input/event99")
+                },
+                ToHost::Claim { index: 0 },
+                ToHost::Keep { index: 1 },
+            ]
+        );
+
+        // The setup gone, its pad is the stream's again.
+        rig.reactor.setups.entries.remove("couch");
+        rig.reactor.book.release("couch");
+        rig.reactor.tell_streams();
+        assert_eq!(told(), [ToHost::Keep { index: 0 }]);
     }
 
     /// A pad asked for while it is being opened may have come back

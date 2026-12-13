@@ -27,5 +27,6 @@
 
 - [How It Works](./reference/how-it-works.md)
 - [Requirements](./reference/requirements.md)
+- [The Stream Protocol](./reference/stream-protocol.md)
 - [Security & Supply Chain](./reference/security-supply-chain.md)
 - [FAQ](./reference/faq.md)

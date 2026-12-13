@@ -510,7 +510,7 @@ impl Daemon {
         };
         let (stop, stopped) = oneshot::channel();
         // Spike: where a Moonshine stream of this user's asks about its pads.
-        let streams = streams::listen(socket.with_file_name("moonshine.sock"));
+        let streams = streams::listen(socket.with_file_name(ctrlassist_protocol::stream::SOCKET));
         let reactor = tokio::spawn(reactor.run(rpcs, seen, streams, reports, stopped));
         info!(socket = %socket.display(), state = %state_dir.display(), version = VERSION, realtime, "the daemon is up");
         Ok(Self {

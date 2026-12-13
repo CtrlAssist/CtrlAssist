@@ -1353,11 +1353,7 @@ impl Emulator {
         // It ends as a real pad's does on USB, where the pad is the fourth
         // interface of its device: Wine takes a raw HID device's interface
         // number from there, and a program may look for the pad by it.
-        let phys = format!(
-            "{}{}/hid/{number}/input3",
-            crate::sink::own_marker(stream),
-            std::process::id()
-        );
+        let phys = crate::sink::own_phys(stream, number, "/input3")?;
         // Listening before the pad is made, so its arrival isn't missed.
         let mut watch = Announcements::listen(&["hid"])?;
         let uhid = OpenOptions::new()

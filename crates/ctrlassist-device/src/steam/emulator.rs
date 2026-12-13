@@ -402,11 +402,7 @@ impl Emulator {
         // The process and a count tell virtual pads apart in the marker.
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let phys = format!(
-            "{}{}/steam/{number}",
-            crate::sink::own_marker(stream),
-            std::process::id()
-        );
+        let phys = crate::sink::own_phys(stream, number, "/steam")?;
         // Listening before the pad is made, so its arrival isn't missed,
         // and before uhid is opened, so that nothing is made where udev
         // isn't running to announce it.

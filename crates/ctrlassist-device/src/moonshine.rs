@@ -171,6 +171,30 @@ mod tests {
         assert!(!with_port("usb-1/ctrlassist/virtual/7/0").is_own_output());
     }
 
+    /// A virtual pad's `phys` fits what a device holds, for a stream of
+    /// Moonshine's server and a process numbered as high as they go, each
+    /// kind's ending with it; one that wouldn't is refused, not cut short.
+    #[test]
+    fn a_virtual_pad_s_phys_fits_a_device_or_is_refused() {
+        let (stream, _) = Stream::of_phys("moonshine/4294967295/moonshine/0").unwrap();
+        for tail in ["", "/input3", "/steam"] {
+            let phys = crate::sink::own_phys_of(Some(&stream), 4_194_304, 9, tail).unwrap();
+            assert!(phys.len() <= 63, "{phys}");
+            assert!(phys.ends_with(tail));
+            let (of, rest) = Stream::of_phys(&phys).unwrap();
+            assert_eq!(of, stream);
+            assert!(rest.starts_with(crate::OWN_MARKER));
+        }
+        assert_eq!(
+            crate::sink::own_phys_of(None, 2_165_038, 12, "/input3").unwrap(),
+            "ctrlassist/virtual/1aejy12/input3"
+        );
+        let (long, _) =
+            Stream::of_phys("moonshine/1000/a-session-with-a-very-long-name/0").unwrap();
+        let refused = crate::sink::own_phys_of(Some(&long), 1, 0, "/input3").unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
     #[test]
     fn a_client_pad_s_address_says_whose_it_is_and_which() {
         assert_eq!(client_pad("00:11:03:e8:00:00"), Some((1000, 0)));

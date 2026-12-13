@@ -34,6 +34,60 @@ pub(crate) fn own_marker(stream: Option<&crate::moonshine::Stream>) -> String {
     }
 }
 
+/// The most bytes a device's `phys` holds: the kernel keeps 64, the last
+/// a NUL, and cuts a longer one short without saying so.
+const PHYS_MAX: usize = 63;
+
+/// The `phys` of a virtual pad this process makes, its `number`th: the
+/// marker, after the stream's tag where it is made for one; the process
+/// and the number, which tell virtual pads apart; and `tail`, what a
+/// kind of pad ends its own with. The process is five digits of base 36,
+/// which hold every process number Linux gives, and the number follows
+/// with nothing between: a stream's tag leaves little room, and with a
+/// user numbered in ten digits leaves just this much.
+///
+/// # Errors
+///
+/// Fails if it would be longer than a device holds, as after a tag with a
+/// long session name: cut short, it would be another string than the one
+/// the pad is then waited for by.
+pub(crate) fn own_phys(
+    stream: Option<&crate::moonshine::Stream>,
+    number: u32,
+    tail: &str,
+) -> io::Result<String> {
+    own_phys_of(stream, std::process::id(), number, tail)
+}
+
+pub(crate) fn own_phys_of(
+    stream: Option<&crate::moonshine::Stream>,
+    process: u32,
+    number: u32,
+    tail: &str,
+) -> io::Result<String> {
+    let phys = format!("{}{}{number}{tail}", own_marker(stream), base36(process));
+    if phys.len() > PHYS_MAX {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "a virtual pad's phys, {phys}, is {} bytes, and a device holds {PHYS_MAX}",
+                phys.len()
+            ),
+        ));
+    }
+    Ok(phys)
+}
+
+/// `value` in base 36, in five digits or as many more as it needs.
+fn base36(mut value: u32) -> String {
+    let mut digits = Vec::new();
+    while value > 0 || digits.len() < 5 {
+        digits.push(char::from_digit(value % 36, 36).unwrap_or('0'));
+        value /= 36;
+    }
+    digits.iter().rev().collect()
+}
+
 /// How the daemon's virtual pads made through uhid are told from every
 /// other pad: the start of the address each reports, which is marked as
 /// locally administered, so no pad's maker gave it out. The kernel's
@@ -260,12 +314,7 @@ impl Uinput {
         // The process and a count tell virtual pads apart in the marker.
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let phys = CString::new(format!(
-            "{}{}/{number}",
-            own_marker(stream),
-            std::process::id()
-        ))
-        .map_err(io::Error::other)?;
+        let phys = CString::new(own_phys(stream, number, "")?).map_err(io::Error::other)?;
         let mut builder = VirtualDevice::builder()?
             .name(identity.name())
             .input_id(identity.id())

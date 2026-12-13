@@ -82,7 +82,7 @@ def start_stream(user, *options):
     machine.wait_until_succeeds(f"test -s /home/{user}/stream-view")
 
 
-def start_pad(user, index, kind="dualsense", session=None, unit=None, tag=None):
+def start_pad(user, index, kind="dualsense", session=None, unit=None, tag=None, extra=""):
     """A client's pad in the user's stream, pressing a button every second. Returns its nodes on the host."""
     uid = USERS[user]
     unit = unit or f"pad-{user}-{index}"
@@ -92,6 +92,7 @@ def start_pad(user, index, kind="dualsense", session=None, unit=None, tag=None):
         f"-E XDG_RUNTIME_DIR=/run/user/{uid} -E PATH=/run/current-system/sw/bin "
         f"moonshine-pad-test --kind {kind} --index {index} --session {session} --seconds 100000 --buttons 0x1000"
         + (f" --tag {tag}" if tag else "")
+        + (f" {extra}" if extra else "")
     )
     machine.wait_until_succeeds(f"journalctl --sync && journalctl -u {unit} -o cat | grep -q '^nodes: '")
     machine.succeed("udevadm settle")

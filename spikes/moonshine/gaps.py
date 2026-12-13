@@ -52,6 +52,28 @@ with subtest("a setup of a stream's pad and a desk pad: its virtual pad in the s
     cli("alice", "stop", "both")
     retry(lambda _last: len(client_pads(stream_pads("alice"))) > 0)
 
+with subtest("a client pad's motion reaches a virtual DualSense in its stream"):
+    # A second pad of alice's, turning about one axis.
+    # At rest for a while first, so that its turning is a change the reader sees come.
+    start_pad("alice", 1, extra="--gyro 0,90,0 --rest 14")
+    put_profile("alice", "motion", ['mode = "priority"', 'primary = "00:11:03:e8:01:00"', 'assist = "00:11:03:e8:00:00"', 'identity = "dualsense"'])
+    cli("alice", "start", "motion")
+    phase_is("alice", "motion", "running")
+    machine.succeed("udevadm settle")
+    sink = setups("alice")["motion"]["sinks"][0]["node"]
+    hid = machine.succeed(f"readlink -f /sys/class/input/{sink.split('/')[-1]}/device/device").strip()
+    sensors = "/dev/input/" + machine.succeed(
+        f"for d in {hid}/input/input*; do if grep -q 'Motion Sensors$' $d/name; then ls $d | grep '^event'; fi; done"
+    ).strip()
+    assert owner(sensors) == "alice", (sensors, owner(sensors))
+    machine.succeed(f"systemd-run --unit motion-read /run/current-system/sw/bin/stdbuf -oL /run/current-system/sw/bin/evtest {sensors}")
+    # The kernel's driver makes the sensors' events of the virtual pad's reports: a turn that isn't zero is the client pad's.
+    machine.wait_until_succeeds("journalctl --sync && journalctl -u motion-read -o cat | grep -E '\\(ABS_R[XYZ]\\), value -?[1-9]'", timeout=30)
+    say("the virtual DualSense's sensors", machine.succeed("journalctl -u motion-read -o cat | grep -E 'ABS_R[XYZ]' | tail -6"))
+    machine.succeed("systemctl stop motion-read")
+    say("alice's daemon", daemon_journal("alice")[-1500:])
+    cli("alice", "stop", "motion")
+
 with subtest("found: a pad another user makes with a stream's tag is taken into that stream"):
     # bob, who can make a device as anyone at a desk can, gives one alice's tag.
     forged = start_pad("bob", 5, unit="pad-forged", session=None, tag="moonshine/1000/test/")

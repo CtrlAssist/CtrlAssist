@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -1194,7 +1195,35 @@ fn take(
         }
         warn!(node = %node.display(), %error, "a pad couldn't be grabbed; games will see it beside the virtual pad");
     }
+    // Spike: a Moonshine stream's pad is its user's to open, its raw node with
+    // it, where any other pad's is the hiding service's to give: opened
+    // here, its motion, touchpad and what a game sends it are read and
+    // written as a hidden pad's are.
+    if ctrlassist_device::stream_of(node).is_some()
+        && pad.could_take_output()
+        && let Some(raw) = stream_raw(node)
+        && let Err(error) = pad.set_raw(raw)
+    {
+        warn!(node = %node.display(), %error, "a stream's pad's raw node can't be read; its motion and touchpad stay at rest");
+    }
     Ok((pad, None))
+}
+
+/// Spike: the raw node of the stream pad at `event_node`, opened as the
+/// hiding service opens one: the one under the pad's HID device.
+fn stream_raw(event_node: &Path) -> Option<OwnedFd> {
+    let name = event_node.file_name()?;
+    let raws = Path::new("/sys/class/input")
+        .join(name)
+        .join("device/device/hidraw");
+    let raw = std::fs::read_dir(raws).ok()?.flatten().next()?.file_name();
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags((rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::CLOEXEC).bits() as i32)
+        .open(Path::new("/dev").join(raw))
+        .ok()
+        .map(OwnedFd::from)
 }
 
 /// Takes back a pad that returned. One the service still has hidden is

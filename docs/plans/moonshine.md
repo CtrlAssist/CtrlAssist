@@ -57,6 +57,12 @@ Asked on 2026-12-12, before this revision.
 - **Whether an application may have a client pad for a moment before a setup takes it:** not settled. Either it never does, Moonshine holding the pads back until a daemon has taken them or is known not to be there, or it does briefly and sees the pad leave and the virtual pad come. The spikes are to show what holding back costs an application's start.
 - **Where the spikes live:** in this repository, the fork a flake input pinned to a spike's branch, checked in NixOS virtual machines as the rest is.
 
+Asked on 2026-12-13, after the spikes:
+
+- **How the daemon reads a stream's pads,** opening them itself as built or being handed their descriptors by Moonshine: not chosen until the hand-off has been spiked too.
+- **The first pad of a profile of two that starts by itself:** the application has it until the second comes and the setup starts, as built. A client with one pad always has a pad.
+- **A pad made with another user's tag:** to be closed, in the fork. Moonshine takes into a sandbox the pads it made itself and what the user's daemon names to it, and nothing for its tag alone.
+
 ## Decisions
 
 Each is the draft's, for the maintainer to keep or strike. Those the answers above settle say so.
@@ -136,10 +142,12 @@ A fails the first thing the maintainer asked of a stream with no setup, and noth
 - **A setup of a stream's pad and a desk pad together.** Its virtual pad is in the stream and its user's alone, the desk pad is hidden by the hiding service as any is, and the stream's own pad is taken out of the stream. SDL in the stream reads what is pressed through the virtual pad.
 - **A pad another user makes with a stream's tag is taken into that stream.** bob made a pad with alice's tag. The rule gave it to alice, bob himself could not open it, Moonshine added it to alice's stream, and SDL there read the button bob's program pressed. One user can put input into another's stream, and can read nothing of it. Moonshine has this without the fork, for anyone on the machine; the fork's tag only makes it one user's stream that is named.
 
+- **A client pad's motion reaches a virtual DualSense in its stream,** once the daemon opens the pad's raw node itself, which the ACL lets it and the hiding service, refusing the pad, doesn't do for it. The client's pad was turned and the virtual pad's sensors, as the kernel's driver makes them, turned with it; with that opening taken out again, they stayed at rest.
+
 **Not run, and still owed:**
 
 - Moonshine's server, a Moonlight client and Steam. The fork's change to the tag is in what the server and the tools share; the server's own use of it is read, not run.
-- A client pad's motion and touchpad reaching a virtual DualSense. The daemon is given a pad's raw node by the hiding service alone, which refuses these: read, not run.
+- A client pad's touchpad reaching a virtual DualSense, and what a game sends a virtual DualSense reaching the client's pad: the same raw node carries both, and only the motion was read.
 - Whether the desktop's compositor leaves a stream's devices alone, the fork's rule setting `LIBINPUT_IGNORE_DEVICE` on all of them.
 
 ## Steps

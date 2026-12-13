@@ -87,6 +87,7 @@ pkgs.testers.runNixOSTest {
       moonshine
       pkgs.bubblewrap
       pkgs.acl
+      pkgs.evtest
     ];
   };
 

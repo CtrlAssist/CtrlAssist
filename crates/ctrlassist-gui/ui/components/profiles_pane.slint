@@ -347,6 +347,10 @@ component FieldRow inherits Rectangle {
     property <string> control-id: root.id-prefix + "profiles-field-" + root.field.key;
     // Set to something other than what leaving it out means.
     property <bool> set-here: root.field.default-value != "" && !root.field.at-default;
+    // Bumped to hand focus to the row's control, whichever kind it is:
+    // a reset is disabled once its field is at its default, and focus
+    // left on it would rest on a stop that does nothing.
+    property <int> control-focus-tick;
 
     height: column.preferred-height;
 
@@ -378,6 +382,8 @@ component FieldRow inherits Rectangle {
                     horizontal-stretch: 1;
                     accessible-label: root.field.label;
                     accessible-id: root.control-id;
+                    property <int> focus-mirror: root.control-focus-tick;
+                    changed focus-mirror => { self.focus(); }
                     key: root.profile + "/" + root.control-id;
                     nav-row: row.row-id;
                     enabled: root.enabled;
@@ -406,6 +412,8 @@ component FieldRow inherits Rectangle {
                     horizontal-stretch: 1;
                     accessible-label: root.field.label;
                     accessible-id: root.control-id;
+                    property <int> focus-mirror: root.control-focus-tick;
+                    changed focus-mirror => { self.focus(); }
                     nav-row: row.row-id;
                     enabled: root.enabled;
                     value: root.field.number;
@@ -423,6 +431,8 @@ component FieldRow inherits Rectangle {
                         ThemedSwitch {
                             accessible-label: root.field.label;
                             accessible-id: root.control-id;
+                            property <int> focus-mirror: root.control-focus-tick;
+                            changed focus-mirror => { self.focus(); }
                             nav-row: row.row-id;
                             enabled: root.enabled;
                             checked: root.field.checked;
@@ -454,7 +464,19 @@ component FieldRow inherits Rectangle {
                     accessible-label: @tr("Reset {} to its default", root.field.label);
                     tip: @tr("Reset to the default");
                     accessible-id: root.id-prefix + "profiles-reset-" + root.field.key;
-                    clicked => { Profiles.reset-field(root.profile, root.field.key); }
+                    // The field back at its default, focus goes to its
+                    // control, by keys or a click; also when the field
+                    // gets there by another way (the daemon's copy of a
+                    // change made elsewhere) while the reset has focus.
+                    clicked => {
+                        Profiles.reset-field(root.profile, root.field.key);
+                        root.control-focus-tick += 1;
+                    }
+                    changed enabled => {
+                        if (!self.enabled && self.focused && root.enabled) {
+                            root.control-focus-tick += 1;
+                        }
+                    }
                 }
             }
         }

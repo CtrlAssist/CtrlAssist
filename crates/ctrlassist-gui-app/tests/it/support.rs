@@ -196,6 +196,18 @@ pub(crate) fn find_all_by_accessible_id(app: &AppWindow, id: &str) -> Vec<Elemen
     query_by_id(app, id).find_all()
 }
 
+/// Whether the control of that id shows its focus ring.
+pub(crate) fn ring_shown(app: &AppWindow, id: &str) -> bool {
+    find_by_accessible_id(app, id)
+        .and_then(|control| {
+            control
+                .query_descendants()
+                .match_type_name("FocusRing")
+                .find_first()
+        })
+        .is_some_and(|ring| ring.computed_opacity() > 0.0)
+}
+
 /// Activates the one control of that id that is showing.
 pub(crate) fn activate_shown(app: &AppWindow, id: &str) {
     find_all_by_accessible_id(app, id)

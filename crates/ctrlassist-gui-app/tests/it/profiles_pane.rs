@@ -2188,6 +2188,190 @@ fn a_number_field_reached_by_keys_is_only_a_ring() {
     assert_eq!(outputs_shown(&app).as_deref(), Some("3"));
 }
 
+/// The one change asked of the daemon since the last call, which a
+/// reset of `key` makes: the profile without the key, its default.
+fn reset_asked(asked: &mut UnboundedReceiver<profiles::Op>, key: &str) {
+    match asked.try_recv() {
+        Ok(profiles::Op::Put(change)) => {
+            assert!(
+                !change.toml.contains(&format!("{key} =")),
+                "{}",
+                change.toml
+            );
+        }
+        other => unreachable!("a reset asks for the change, not {other:?}"),
+    }
+    assert!(asked.try_recv().is_err(), "the reset asked once");
+}
+
+/// Return on a number field's reset puts the default back and lands on
+/// the field, ringed and not entered. From there the keys go as from the
+/// field reached any other way: Return enters it rather than resetting
+/// again, Right stays (the reset has nothing to do now), Down and Up
+/// step the rows and Left goes to the list.
+#[test]
+fn a_reset_lands_on_its_number_field_as_a_ring() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    let (app, mut asked) = den();
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, OUTPUTS);
+    crate::support::press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-reset-outputs");
+    crate::support::press(&app, Key::Return);
+    reset_asked(&mut asked, "outputs");
+    assert_eq!(nav.get_focus_id(), OUTPUTS, "the reset landed on the field");
+    assert!(crate::support::ring_shown(&app, OUTPUTS), "with its ring");
+    assert!(nav.get_value_idle() && !nav.get_number_entered());
+    assert_eq!(outputs_shown(&app).as_deref(), Some("2"));
+
+    crate::support::press(&app, Key::Return);
+    assert!(nav.get_number_entered(), "Return entered the field");
+    crate::support::press(&app, Key::Escape);
+    assert!(asked.try_recv().is_err(), "and asked nothing");
+    crate::support::press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), OUTPUTS, "Right had nowhere to go");
+    crate::support::press(&app, Key::DownArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-field-identity");
+    crate::support::press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), OUTPUTS);
+    crate::support::press(&app, Key::LeftArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-row-den");
+}
+
+/// In couch mode as on a desktop: the field a reset lands on is a ring,
+/// and the on-screen keyboard has no editable field to rise for.
+#[test]
+fn in_couch_mode_a_reset_lands_on_its_number_field_as_a_ring() {
+    use ctrlassist_gui::{Couch, Nav};
+    use slint::platform::Key;
+    let (app, mut asked) = den();
+    app.global::<Couch>().set_active(true);
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, OUTPUTS);
+    crate::support::press(&app, Key::RightArrow);
+    crate::support::press(&app, Key::Return);
+    reset_asked(&mut asked, "outputs");
+    assert_eq!(nav.get_focus_id(), OUTPUTS);
+    assert!(crate::support::ring_shown(&app, OUTPUTS));
+    assert!(nav.get_value_idle() && !nav.get_number_entered());
+}
+
+/// Return on a dropdown's reset lands on the dropdown with its list
+/// closed; Return there opens the list, as on any dropdown.
+#[test]
+fn a_reset_lands_on_its_dropdown_closed() {
+    use ctrlassist_gui::{Nav, Select};
+    use slint::platform::Key;
+    const HIDE: &str = "profiles-field-hide";
+    let app = app();
+    let (writer, mut asked) = profiles::Writer::detached();
+    profiles::bind_edits(&app, &writer);
+    app.global::<Profiles>().invoke_select("couch".into());
+    settle();
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, HIDE);
+    crate::support::press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-reset-hide");
+    crate::support::press(&app, Key::Return);
+    reset_asked(&mut asked, "hide");
+    assert_eq!(nav.get_focus_id(), HIDE);
+    assert!(crate::support::ring_shown(&app, HIDE));
+    let select = app.global::<Select>();
+    assert!(!select.get_open(), "the list stayed closed");
+    crate::support::press(&app, Key::Return);
+    assert!(select.get_open(), "Return opened it");
+    crate::support::press(&app, Key::Escape);
+    assert!(asked.try_recv().is_err());
+}
+
+/// Return on a switch's reset lands on the switch, turned back to its
+/// default.
+#[test]
+fn a_reset_lands_on_its_switch() {
+    use ctrlassist::form::{Field, Kind};
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    const LIGHTS: &str = "profiles-field-lights";
+    let app = app();
+    let (writer, mut asked) = profiles::Writer::detached();
+    profiles::bind_edits(&app, &writer);
+    let mut known_now = known();
+    known_now.fields.push(Field {
+        key: "lights".to_string(),
+        label: "Lights".to_string(),
+        help: String::new(),
+        kind: Kind::Switch,
+        presets: Vec::new(),
+        default: "false".to_string(),
+        group: form::ARRANGEMENT.to_string(),
+    });
+    let couch = known_now
+        .profiles
+        .iter_mut()
+        .find(|profile| profile.name == "couch")
+        .expect("the fixture has couch");
+    couch.toml = format!("{COUCH}lights = true\n");
+    profiles::show(&app, known_now);
+    app.global::<Profiles>().invoke_select("couch".into());
+    settle();
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, LIGHTS);
+    crate::support::press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-reset-lights");
+    crate::support::press(&app, Key::Return);
+    reset_asked(&mut asked, "lights");
+    assert_eq!(nav.get_focus_id(), LIGHTS);
+    assert!(crate::support::ring_shown(&app, LIGHTS));
+    let switch = find_by_accessible_id(&app, LIGHTS).expect("the switch is in view");
+    assert_eq!(switch.accessible_checked(), Some(false));
+}
+
+/// A click on a reset lands on the row's control too, with no ring,
+/// the pointer's, and the number field not entered.
+#[test]
+fn a_click_on_a_reset_lands_on_the_row_s_control() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::PointerEventButton;
+    let (app, mut asked) = den();
+    app.show().expect("the testing backend shows a window");
+    let nav = app.global::<Nav>();
+    find_by_accessible_id(&app, "profiles-reset-outputs")
+        .expect("the reset is in view")
+        .mock_single_click(PointerEventButton::Left);
+    settle();
+    reset_asked(&mut asked, "outputs");
+    assert_eq!(nav.get_focus_id(), OUTPUTS);
+    assert!(!nav.get_focus_visible() && !crate::support::ring_shown(&app, OUTPUTS));
+    assert!(!nav.get_number_entered());
+}
+
+/// A field put back at its default by another way while its reset has
+/// focus (here the daemon's copy of a change made elsewhere) moves
+/// focus to the row's control as well, rather than leaving it on a
+/// reset that does nothing now.
+#[test]
+fn a_reset_that_turns_off_under_focus_hands_it_to_the_row_s_control() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    let (app, mut asked) = den();
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, OUTPUTS);
+    crate::support::press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-reset-outputs");
+    let mut known_now = known();
+    known_now.profiles.push(profile(
+        "den",
+        "mode = \"unicast\"\npad = \"address:0a:1b:2c:3d:4e:14\"\n",
+    ));
+    profiles::show(&app, known_now);
+    settle();
+    assert_eq!(nav.get_focus_id(), OUTPUTS);
+    assert!(crate::support::ring_shown(&app, OUTPUTS));
+    assert_eq!(outputs_shown(&app).as_deref(), Some("2"));
+    assert!(asked.try_recv().is_err(), "nothing was asked");
+}
+
 /// Return enters a number field: Up and Down step its value, Up
 /// increasing, and stay on the field. Each step is written as it's
 /// made, so leaving (here with Escape) writes nothing more, and the

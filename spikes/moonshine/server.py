@@ -3,7 +3,7 @@
 # application, the session name it uses, and its own handling of a client's
 # controller messages, which `moonshine-session-test` is told line by line.
 SESSION = "moonshine"
-GROUP = "moonshine moonshine-{uid}" if GROUPS else "moonshine"
+GROUP = "moonshine moonshine-{user}" if GROUPS else "moonshine"
 # Moonlight's numbers: a PlayStation pad that rumbles and has a touchpad, an
 # accelerometer and a gyroscope.
 PLAYSTATION, ABLE = 2, 0x02 | 0x08 | 0x10 | 0x20
@@ -17,11 +17,12 @@ def tell(user, line):
     machine.succeed(f"echo '{line}' > {control(user)}")
 
 
-def start_server(user):
+def start_server(user, remapper=None):
     uid = USERS[user]
+    remapper = remapper or f"/run/user/{uid}/ctrlassist/moonshine.sock"
     config = [
         "[sandbox]",
-        f'remapper = "/run/user/{uid}/ctrlassist/moonshine.sock"',
+        f'remapper = "{remapper}"',
         "[[application]]",
         'title = "Probe"',
         f'command = ["{PROBE}"]',
@@ -29,7 +30,7 @@ def start_server(user):
     machine.succeed(
         f"su -l {user} -c 'mkfifo {control(user)}'",
         "printf '%s\\n' " + " ".join(shlex.quote(line) for line in config) + f" > /home/{user}/moonshine.toml",
-        f"systemd-run --unit stream-{user} -p User={user} -p 'SupplementaryGroups={GROUP.format(uid=uid)}' "
+        f"systemd-run --unit stream-{user} -p User={user} -p 'SupplementaryGroups={GROUP.format(user=user)}' "
         "-p Delegate=yes -p DelegateSubgroup=main "
         f"-E XDG_RUNTIME_DIR=/run/user/{uid} -E DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus "
         f"-E HOME=/home/{user} -E PATH=/run/current-system/sw/bin -E MOONSHINE_LOG=debug "
@@ -91,3 +92,20 @@ with subtest("a controller the client says has gone leaves the daemon and the st
     tell("alice", "update 0 1 0")
     retry(lambda _last: len(own_pads("alice")) == 1, 60)
     say("alice's stream with one controller gone", json.dumps(stream_pads("alice"), indent=1))
+
+with subtest("a remapper that takes a connection and never answers costs the client no pad"):
+    # In the daemon's place for bob's stream, something that listens and says nothing.
+    silent = "/run/user/1001/silent.sock"
+    machine.succeed(
+        "systemd-run --unit silent -p User=bob -E PATH=/run/current-system/sw/bin "
+        f"socat UNIX-LISTEN:{silent},fork EXEC:'sleep 100000'"
+    )
+    machine.wait_until_succeeds(f"test -S {silent}")
+    start_server("bob", remapper=silent)
+    retry(lambda _last: "Connected to the remapper" in stream_journal("bob"), 60)
+    tell("bob", f"arrive 0 {PLAYSTATION} {ABLE}")
+    retry(lambda _last: PAD in stream_pads("bob"), 60)
+    seen = stream_pads("bob")
+    say("bob's stream, its remapper silent", json.dumps(seen, indent=1))
+    assert all(state == "open" for _node, state in seen[PAD]), seen
+    assert "The remapper has not answered for a pad" in stream_journal("bob")

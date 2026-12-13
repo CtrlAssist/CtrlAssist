@@ -16,7 +16,7 @@
   sdl-probe,
   package,
   module,
-  # Whether each user that streams has a group of their own, `moonshine-<user ID>`, which
+  # Whether each user that streams has a group of their Moonshine's own, `moonshine-<user>`, which
   # the fork's rule then gives a stream's devices to in place of the user.
   groups ? false,
 }:
@@ -37,8 +37,18 @@ pkgs.testers.runNixOSTest {
     # What Moonshine's NixOS module does for the one user it is given,
     # done here for two, without its server.
     users.groups.moonshine = { };
-    users.groups."moonshine-1000" = pkgs.lib.mkIf groups { };
-    users.groups."moonshine-1001" = pkgs.lib.mkIf groups { };
+    # As the fork's `dist/moonshine-group@.service` and its NixOS module make it: a group
+    # systemd makes and numbers for as long as the unit is active, of which the user is no
+    # member. A check with `groups` starts the unit for each user that streams.
+    systemd.services."moonshine-group@" = {
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        DynamicUser = true;
+        User = "moonshine-%i";
+        ExecStart = "${pkgs.coreutils}/bin/true";
+      };
+    };
     services.udev.packages = [ moonshine ];
     hardware.uinput.enable = true;
     # The first release whose hid-steam knows the 2026 Steam Controller, as
@@ -95,13 +105,14 @@ pkgs.testers.runNixOSTest {
       pkgs.acl
       pkgs.evtest
       pkgs.linuxConsoleTools
+      pkgs.socat
     ];
   };
 
   skipTypeCheck = true;
 
   testScript =
-    builtins.readFile ./common.py
-    + "GROUPS = ${if groups then "True" else "False"}\n"
+    "GROUPS = ${if groups then "True" else "False"}\n"
+    + builtins.readFile ./common.py
     + builtins.readFile script;
 }

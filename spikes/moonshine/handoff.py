@@ -5,7 +5,7 @@ STREAM_OPTIONS = "--session test"
 # Where each user that streams has a group of their own (`GROUPS`, which the
 # harness says), that user's Moonshine has it and the user's other programs,
 # the daemon among them, do not.
-STREAM_GROUPS = "moonshine moonshine-{uid}" if GROUPS else "moonshine"
+STREAM_GROUPS = "moonshine moonshine-{user}" if GROUPS else "moonshine"
 DESK = "Fixture Fake HID Pad"
 
 
@@ -29,7 +29,7 @@ def alone(user, node):
     """A stream's node is closed on the host: to everyone, its own user too, where that user has a group for their Moonshine, and to everyone but its user where not."""
     other = "bob" if user == "alice" else "alice"
     if GROUPS:
-        assert given_to(node) == f"group:moonshine-{USERS[user]}", (node, given_to(node))
+        assert given_to(node) == f"group:moonshine-{user}", (node, given_to(node))
         assert not can_open(user, node), node
     else:
         assert given_to(node) == f"user:{user}", (node, given_to(node))

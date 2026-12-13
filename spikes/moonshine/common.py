@@ -75,7 +75,7 @@ def start_stream(user, *options):
     """A stream of the user's: the sandbox an application gets, with the probe in it, as Moonshine's service would run it."""
     uid = USERS[user]
     machine.succeed(
-        f"systemd-run --unit stream-{user} -p User={user} -p 'SupplementaryGroups={STREAM_GROUPS.format(uid=uid)}' "
+        f"systemd-run --unit stream-{user} -p User={user} -p 'SupplementaryGroups={STREAM_GROUPS.format(user=user)}' "
         "-p Delegate=yes -p DelegateSubgroup=main "
         f"-E XDG_RUNTIME_DIR=/run/user/{uid} -E DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus "
         f"-E HOME=/home/{user} -E PATH=/run/current-system/sw/bin -E MOONSHINE_LOG=debug "
@@ -157,6 +157,9 @@ machine.wait_for_unit("sockets.target")
 machine.wait_for_unit("user@1001.service")
 for user in USERS:
     daemon_is_up(user)
+    # The group of the user's Moonshine, where the check has each user have one.
+    if GROUPS:
+        machine.succeed(f"systemctl start moonshine-group@{user}.service")
 
 
 def can_open(user, node):

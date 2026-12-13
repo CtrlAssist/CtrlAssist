@@ -22,8 +22,8 @@
 
     # A client's pads handed to the daemon, a session's devices closed by an ACL, and
     # nothing taken into a sandbox for its tag alone.
-    moonshine-handoff = {
-      url = "github:CtrlAssist/moonshine/spike/handoff";
+    moonshine-remapper = {
+      url = "github:CtrlAssist/moonshine/remapper";
       inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
     };
   };
@@ -35,7 +35,7 @@
       ctrlassist,
       ctrlassist-base,
       moonshine-main,
-      moonshine-handoff,
+      moonshine-remapper,
     }:
     let
       system = "x86_64-linux";
@@ -82,21 +82,21 @@
         # By a hand-off: the pads closed to their own user and handed to the daemon.
         handoff = harness {
           name = "handoff";
-          moonshine = moonshine-handoff.packages.${system}.moonshine;
+          moonshine = moonshine-remapper.packages.${system}.moonshine;
           script = ./handoff.py;
           groups = true;
         };
         # What the server itself does with a stream's pads, short of a GPU and a client.
         server = harness {
           name = "server";
-          moonshine = moonshine-handoff.packages.${system}.moonshine;
+          moonshine = moonshine-remapper.packages.${system}.moonshine;
           script = ./server.py;
           groups = true;
         };
         # The same where no user has a group of their own: the pads are their user's.
         handoff-plain = harness {
           name = "handoff-plain";
-          moonshine = moonshine-handoff.packages.${system}.moonshine;
+          moonshine = moonshine-remapper.packages.${system}.moonshine;
           script = ./handoff.py;
         };
       };

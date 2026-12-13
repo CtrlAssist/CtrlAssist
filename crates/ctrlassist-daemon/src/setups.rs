@@ -662,6 +662,13 @@ pub(crate) struct Owing(u64);
 /// Work done off the reactor, come back to it.
 #[derive(Debug)]
 pub(crate) enum Done {
+    /// What a pad a stream asked about, and the book doesn't know, was
+    /// found to be.
+    Stranger {
+        stream: u64,
+        index: u8,
+        verdict: crate::streams::Verdict,
+    },
     /// A start's pads are open and its virtual pads made, or not.
     Started {
         name: String,
@@ -874,6 +881,23 @@ pub(crate) fn closed_to_us(node: &Path, handed: &Handed) -> bool {
 
 fn read(fd: OwnedFd, node: &Path, database: &Database) -> Result<Pad, String> {
     Pad::with_database(fd, database).map_err(|error| format!("reading {}: {error}", node.display()))
+}
+
+/// What the pad a stream handed `nodes` of is, among the pads `connected`
+/// now: the one whose event node is among them, by the name the book has
+/// or will have it by; or none the book will have, where the daemon sets
+/// that pad aside, as its own virtual pads and, unless it takes them, its
+/// tests' pads, or takes it for no pad at all.
+fn stranger(nodes: &[PathBuf], connected: &[Found], test_pads: bool) -> crate::streams::Verdict {
+    use crate::streams::Verdict;
+
+    match connected.iter().find(|found| nodes.contains(&found.node)) {
+        Some(found) if found.is_own_output() || (found.identifiers.is_test_pad() && !test_pads) => {
+            Verdict::Aside
+        }
+        Some(found) => Verdict::Known(found.identifiers.id().to_string()),
+        None => Verdict::Aside,
+    }
 }
 
 /// A pad to take: what it is known by, and the node it was last seen on.
@@ -2875,6 +2899,24 @@ impl Reactor {
         }
     }
 
+    /// Looks, off the reactor, at each pad a stream asked about that the
+    /// book doesn't know: by the nodes handed over for it, among the pads
+    /// connected now.
+    pub(crate) fn look_at_strangers(&mut self) {
+        let book = &self.book;
+        let test_pads = self.test_pads;
+        for (stream, index, nodes) in self.streams.strangers(|pad| book.node(pad).is_some()) {
+            self.work.spawn_blocking(move || {
+                let connected = ctrlassist_device::connected().unwrap_or_default();
+                Done::Stranger {
+                    stream,
+                    index,
+                    verdict: stranger(&nodes, &connected, test_pads),
+                }
+            });
+        }
+    }
+
     /// Tells each stream which of its pads a setup has,
     /// and names it the virtual pads of the setups that have them. A pad
     /// the book hasn't heard of from udev yet is answered once it has, by
@@ -3373,6 +3415,11 @@ impl Reactor {
 
     async fn done_inner(&mut self, done: Done) {
         match done {
+            Done::Stranger {
+                stream,
+                index,
+                verdict,
+            } => self.streams.looked(stream, index, verdict),
             Done::Started {
                 name,
                 outcome,
@@ -5073,6 +5120,47 @@ mod tests {
         );
     }
 
+    /// A pad a stream handed over is told by its event node among the
+    /// pads connected: known by the name the daemon has it by, or none
+    /// the book will have, where the daemon sets it aside or takes it for
+    /// no pad.
+    #[test]
+    fn a_pad_a_stream_handed_over_is_told_by_its_node_among_the_pads_connected() {
+        use crate::streams::Verdict;
+
+        let pad = connecting(PRIMARY, "/dev/input/event5");
+        let marked = |marker: &str| {
+            let mut found = connecting(OTHER, "/dev/input/event6");
+            found.identifiers.port = Some(format!("{marker}1/0"));
+            found
+        };
+        let handed = |node: &str| vec![PathBuf::from("/dev/hidraw1"), PathBuf::from(node)];
+        let connected = [pad, marked(ctrlassist_device::OWN_MARKER)];
+        assert_eq!(
+            stranger(&handed("/dev/input/event5"), &connected, false),
+            Verdict::Known(PRIMARY.to_string())
+        );
+        // The daemon's own, and a node that is no pad's to it.
+        assert_eq!(
+            stranger(&handed("/dev/input/event6"), &connected, false),
+            Verdict::Aside
+        );
+        assert_eq!(
+            stranger(&handed("/dev/input/event7"), &connected, false),
+            Verdict::Aside
+        );
+        // A test's pad, unless the daemon takes those.
+        let connected = [marked(ctrlassist_device::TEST_MARKER)];
+        assert_eq!(
+            stranger(&handed("/dev/input/event6"), &connected, false),
+            Verdict::Aside
+        );
+        assert!(matches!(
+            stranger(&handed("/dev/input/event6"), &connected, true),
+            Verdict::Known(_)
+        ));
+    }
+
     /// A stream is told of each pad it asks about once the book knows the
     /// pad: that a setup has it, with the setup's virtual pad named first,
     /// or that none does; once, and again when that changes. A pad the
@@ -5135,6 +5223,18 @@ mod tests {
         rig.reactor.book.release("couch");
         rig.reactor.tell_streams();
         assert_eq!(told(), [ToHost::Keep { index: 0 }]);
+
+        // The pad the book never heard of, found to be none it will
+        // have, is the stream's too.
+        rig.reactor
+            .done(Done::Stranger {
+                stream: 1,
+                index: 2,
+                verdict: crate::streams::Verdict::Aside,
+            })
+            .await;
+        rig.reactor.tell_streams();
+        assert_eq!(told(), [ToHost::Keep { index: 2 }]);
     }
 
     /// A pad asked for while it is being opened may have come back

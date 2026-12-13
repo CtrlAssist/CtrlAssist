@@ -1,11 +1,11 @@
-# A stream's pad the daemon never hears of is never answered for
+# A streaming host waits on the daemon's answer for as long as the daemon is silent
 
-A streaming host that asks the daemon about a client's pad keeps the pad from the game until it is answered ([the stream protocol](../book/src/reference/stream-protocol.md)). The daemon answers once its book knows the pad, which it learns from udev and not from the host's asking, so that the answer is about the pad the book will go on hearing of. Nothing ends the wait. A pad the host asked about that udev never announces to the daemon, or that the daemon takes for no pad of its own to use, is held back from the game for as long as the stream's connection lasts.
+A streaming host that asks the daemon about a client's pad keeps the pad from the game until it is answered ([the stream protocol](../book/src/reference/stream-protocol.md)). The daemon answers once its book knows the pad, and for a pad the book will never have, one it sets aside or takes for no pad, it answers that the stream keeps it: it looks at what the pad is by the nodes handed over, among the pads connected then. So a daemon that works answers for every pad it is handed a node of.
 
-Seen where it would be: a host's pad the daemon sets aside. The daemon leaves alone the pads its tests make unless told otherwise, and its own virtual pads, and a host that asked about either would wait. Neither is a pad a host makes for a client. Not seen with a pad udev failed to announce.
+What is left is a daemon that doesn't: one hung, or wrong, or asked about a pad it was handed no node of. Nothing in the daemon ends the host's wait, and nothing can: the wait is the host's.
 
-**Risk.** Low. It takes the daemon running and reachable, and a pad it never lists; then that controller does nothing in the stream until the stream is started again or the daemon stops, which gives every pad back. With no daemon, or a daemon that has gone, the host keeps nothing back.
+**Risk.** Low. It takes a fault in the daemon while a stream runs. That controller then does nothing in the stream until the stream is started again or the daemon stops, which gives every pad back.
 
-**Mitigation.** None in the daemon. The host's own log says a pad was held back for the remapper and that none has answered.
+**Mitigation.** The daemon's answer for a pad it will never have, above. The host's own log says a pad was held back for the remapper and that none has answered.
 
-**Closes when.** The daemon answers `keep` for a pad it was asked about and has set aside, and the host, or the protocol, bounds the wait for one udev never announces by something other than a clock of the daemon's: the pad's nodes being handed over is word enough that it is there.
+**Closes when.** The host bounds its own wait: Moonshine, with the changes offered to it, gives a pad to the game when no answer has come in a short while, and says so. That is in the plan for the fork ([the plan](../plans/moonshine.md)).

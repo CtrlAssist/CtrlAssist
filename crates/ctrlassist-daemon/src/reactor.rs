@@ -859,6 +859,8 @@ impl Reactor {
                     if let Some(pad) = self.streams.said(said, &self.book.handed()) {
                         self.pad_arrived(&pad, true).await;
                     }
+                    // One the book doesn't know is looked at, by what was handed.
+                    self.look_at_strangers();
                     // A pad closed to this user is open to it once handed.
                     self.look_at_closed(false).await;
                 }

@@ -162,7 +162,25 @@ struct Asked {
     id: String,
     /// What the stream was last told: whether a setup has it.
     told: Option<bool>,
+    /// Whether what it is has been looked for, the book not knowing it.
+    looked: bool,
+    /// Whether it is no pad the book will ever have: the stream's.
+    aside: bool,
 }
+
+/// What a look at a pad a stream asked about found it to be.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    /// A pad the book has, or will: by this name.
+    Known(String),
+    /// None the book will have: one the daemon sets aside, or takes for
+    /// no pad. No setup can have it.
+    Aside,
+}
+
+/// A pad a stream asked about that the book doesn't know, to look at:
+/// the stream, the pad's index in it, and the nodes handed over for it.
+pub(crate) type Stranger = (u64, u8, Vec<PathBuf>);
 
 /// One stream's connection.
 struct Stream {
@@ -246,6 +264,8 @@ impl Streams {
                             Asked {
                                 id: pad,
                                 told: None,
+                                looked: false,
+                                aside: false,
                             },
                         );
                         return Some(waited);
@@ -277,6 +297,54 @@ impl Streams {
         None
     }
 
+    /// The pads asked about that the book doesn't know, as `knows` says,
+    /// and that have nodes handed over to tell what they are by: each
+    /// once, to be looked at off the reactor. A stream's pad is handed
+    /// over only once udev has finished with it, so one the book will
+    /// hear of can be found by then.
+    pub(crate) fn strangers(&mut self, knows: impl Fn(&str) -> bool) -> Vec<Stranger> {
+        let mut strangers = Vec::new();
+        for (&id, stream) in &mut self.streams {
+            for (&index, asked) in &mut stream.pads {
+                let nodes = stream.nodes.get(&index).filter(|nodes| !nodes.is_empty());
+                if let Some(nodes) = nodes
+                    && !asked.looked
+                    && !knows(&asked.id)
+                {
+                    asked.looked = true;
+                    strangers.push((id, index, nodes.clone()));
+                }
+            }
+        }
+        strangers
+    }
+
+    /// Takes what a look at the `index`th pad of the stream `id` found: the
+    /// name the book has it by, which the address it was asked about by
+    /// may not be, or that it is none the book will have. Nothing, for a
+    /// pad or a stream gone meanwhile.
+    pub(crate) fn looked(&mut self, id: u64, index: u8, verdict: Verdict) {
+        let Some(asked) = self
+            .streams
+            .get_mut(&id)
+            .and_then(|stream| stream.pads.get_mut(&index))
+        else {
+            return;
+        };
+        match verdict {
+            Verdict::Known(pad) => asked.id = pad,
+            Verdict::Aside => {
+                info!(
+                    stream = id,
+                    index,
+                    pad = asked.id,
+                    "a stream's pad is none the daemon takes: the stream keeps it"
+                );
+                asked.aside = true;
+            }
+        }
+    }
+
     /// Tells each stream what it hasn't been told of its pads. `has` says
     /// whether a setup has a pad, or nothing while that can't be said.
     /// `made` says the nodes of the virtual pads of the setups that have
@@ -305,7 +373,13 @@ impl Streams {
             }
             stream.named = now;
             for (&index, asked) in &mut stream.pads {
-                let Some(taken) = has(&asked.id) else {
+                // One the book will never have is the stream's.
+                let known = if asked.aside {
+                    Some(false)
+                } else {
+                    has(&asked.id)
+                };
+                let Some(taken) = known else {
                     continue;
                 };
                 if asked.told == Some(taken) {
@@ -471,6 +545,45 @@ mod tests {
         assert!(!handed.has(&first) && !handed.has(&second) && handed.has(&other));
         streams.said(Said::Closed(1), &handed);
         assert!(!handed.has(&other));
+    }
+
+    #[test]
+    fn a_pad_the_book_does_not_know_is_looked_at_once_and_kept_if_it_never_will() {
+        let dir = tempfile::tempdir().unwrap();
+        let handed = Handed::default();
+        let mut streams = Streams::default();
+        let mut to_host = connected(&mut streams, 1);
+        streams.said(hello(stream::VERSION), &handed);
+        streams.said(asks(0), &handed);
+        // With nothing handed over there is nothing to tell it by.
+        assert_eq!(streams.strangers(|_| false), []);
+        let node = dir.path().join("event5");
+        streams.said(hands(0, &node), &handed);
+        // One the book knows is no stranger; one it doesn't is, once.
+        assert_eq!(streams.strangers(|pad| pad == PAD), []);
+        assert_eq!(streams.strangers(|_| false), [(1, 0, vec![node])]);
+        assert_eq!(streams.strangers(|_| false), []);
+
+        // Found under another name, it is answered for by that one.
+        streams.looked(1, 0, Verdict::Known("serial:054c:0ce6:x".to_string()));
+        streams.answer(|pad| (pad == PAD).then_some(true), |_| Vec::new());
+        assert_eq!(sent(&mut to_host), []);
+        streams.answer(
+            |pad| (pad == "serial:054c:0ce6:x").then_some(true),
+            |_| Vec::new(),
+        );
+        assert_eq!(sent(&mut to_host), [ToHost::Claim { index: 0 }]);
+
+        // Found to be none the book will have, it is the stream's,
+        // whatever the book says of that name.
+        streams.looked(1, 0, Verdict::Aside);
+        streams.answer(|_| None, |_| Vec::new());
+        streams.answer(|_| Some(true), |_| Vec::new());
+        assert_eq!(sent(&mut to_host), [ToHost::Keep { index: 0 }]);
+
+        // What was found of a pad or a stream gone meanwhile is dropped.
+        streams.looked(1, 7, Verdict::Aside);
+        streams.looked(9, 0, Verdict::Aside);
     }
 
     #[test]

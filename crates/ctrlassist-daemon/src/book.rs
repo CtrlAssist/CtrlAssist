@@ -63,7 +63,9 @@
 //! was marked, so that the node come is the pad back.
 
 use std::collections::BTreeMap;
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use ctrlassist_device::{Anchor, Found};
 use ctrlassist_protocol::error::{ErrorCode, WireError};
@@ -224,6 +226,52 @@ pub(crate) struct Book {
     rows: BTreeMap<String, Row>,
     /// How many connections have been seen.
     connections: u64,
+    /// The nodes handed over open.
+    handed: Handed,
+}
+
+/// The nodes of pads that a game-streaming host handed the daemon open,
+/// by their paths: a stream's pads, which their host may keep closed to
+/// every user, the daemon's own among them. A node here is opened by a
+/// descriptor of its own on what was handed, where opening its path is
+/// refused. Shared with the work that opens pads off the reactor, which
+/// holds it only to copy a descriptor.
+#[derive(Clone, Default, Debug)]
+pub(crate) struct Handed(Arc<Mutex<BTreeMap<PathBuf, OwnedFd>>>);
+
+impl Handed {
+    fn nodes(&self) -> std::sync::MutexGuard<'_, BTreeMap<PathBuf, OwnedFd>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Keeps `descriptor`, open on `node`, in place of any kept for it.
+    pub(crate) fn hand(&self, node: PathBuf, descriptor: OwnedFd) {
+        self.nodes().insert(node, descriptor);
+    }
+
+    /// Lets go of what was handed for each of `nodes`: their pad has
+    /// gone, or the stream that handed them has.
+    pub(crate) fn let_go(&self, nodes: &[PathBuf]) {
+        let mut kept = self.nodes();
+        for node in nodes {
+            kept.remove(node);
+        }
+    }
+
+    /// Whether `node` was handed over and is kept.
+    pub(crate) fn has(&self, node: &Path) -> bool {
+        self.nodes().contains_key(node)
+    }
+
+    /// A descriptor of its own on `node`, where it was handed over: what
+    /// opening the node would give, were it this user's to open.
+    pub(crate) fn open(&self, node: &Path) -> Option<OwnedFd> {
+        self.nodes()
+            .get(node)
+            .and_then(|descriptor| descriptor.try_clone().ok())
+    }
 }
 
 impl Book {
@@ -236,7 +284,13 @@ impl Book {
         Self {
             rows,
             connections: 0,
+            handed: Handed::default(),
         }
+    }
+
+    /// The nodes handed over open, to hand to and to open from.
+    pub(crate) fn handed(&self) -> Handed {
+        self.handed.clone()
     }
 
     /// What to remember: every pad, connected or not.

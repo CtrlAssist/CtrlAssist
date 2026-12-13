@@ -586,7 +586,7 @@ impl Reactor {
         // Before anything is published of it or started for it, and again
         // at each change of a node already here, which is how a rule that
         // opens or closes it to this user is heard.
-        let closed = crate::setups::closed_to_us(&found.node);
+        let closed = crate::setups::closed_to_us(&found.node, &self.book.handed());
         if let Some(id) = self.book.set_closed(&found.node, &found.syspath, closed) {
             if closed {
                 info!(pad = id, "a pad is closed to this user");
@@ -853,7 +853,7 @@ impl Reactor {
                 Some(said) = streams.recv() => {
                     // Spike: a pad a stream has just handed over is one a
                     // setup may be waiting to open.
-                    if let Some(pad) = self.streams.said(said) {
+                    if let Some(pad) = self.streams.said(said, &self.book.handed()) {
                         self.pad_arrived(&pad, true).await;
                     }
                     // A pad closed to this user is open to it once handed.

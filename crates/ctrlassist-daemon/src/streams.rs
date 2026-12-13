@@ -17,44 +17,17 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem::MaybeUninit;
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::path::PathBuf;
 
 use ctrlassist_protocol::stream::{self, FromHost, ToHost};
+
+use crate::book::Handed;
 use rustix::io::IoSliceMut;
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
 use tokio::io::{AsyncWriteExt as _, Interest};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tracing::{debug, info, warn};
-
-/// The nodes a stream handed over open, which are closed to this user:
-/// the pads of a stream whose Moonshine keeps them to a group of its own.
-static HANDED: Mutex<BTreeMap<PathBuf, OwnedFd>> = Mutex::new(BTreeMap::new());
-
-fn hand(node: PathBuf, descriptor: OwnedFd) {
-    HANDED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(node, descriptor);
-}
-
-fn unhand(node: &Path) {
-    HANDED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .remove(node);
-}
-
-/// A descriptor of its own on `node`, where a stream handed that node
-/// over: what opening the node would give, were it this user's to open.
-pub(crate) fn handed(node: &Path) -> Option<OwnedFd> {
-    HANDED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(node)
-        .and_then(|descriptor| descriptor.try_clone().ok())
-}
 
 /// Reads what has come on a stream's connection: bytes, and the
 /// descriptors passed beside them.
@@ -81,8 +54,9 @@ fn receive(socket: BorrowedFd<'_>) -> std::io::Result<(Vec<u8>, Vec<OwnedFd>)> {
 pub(crate) enum Said {
     /// A stream connected: what to send it messages by.
     Connected(u64, UnboundedSender<ToHost>),
-    /// A message from it.
-    Message(u64, FromHost),
+    /// A message from it, with the descriptor passed beside it if one
+    /// was: a node's has its node open.
+    Message(u64, FromHost, Option<OwnedFd>),
     /// It has gone.
     Closed(u64),
 }
@@ -136,7 +110,6 @@ pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
                 // descriptors that came beside lines not yet read: each
                 // `node` line has the next one.
                 let (mut pending, mut passed) = (Vec::new(), VecDeque::new());
-                let mut mine = Vec::new();
                 'reading: loop {
                     if read.readable().await.is_err() {
                         break;
@@ -168,20 +141,13 @@ pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
                             }
                         };
                         // Each node's line has the next descriptor passed.
-                        if let FromHost::Node { path, .. } = &message
-                            && let Some(descriptor) = passed.pop_front()
-                        {
-                            mine.push(path.clone());
-                            hand(path.clone(), descriptor);
-                        }
-                        if said.send(Said::Message(id, message)).is_err() {
+                        let beside = matches!(message, FromHost::Node { .. })
+                            .then(|| passed.pop_front())
+                            .flatten();
+                        if said.send(Said::Message(id, message, beside)).is_err() {
                             break 'reading;
                         }
                     }
-                }
-                // What this stream handed over is its own to take back.
-                for node in mine {
-                    unhand(&node);
                 }
                 let _ = said.send(Said::Closed(id));
             });
@@ -208,6 +174,8 @@ struct Stream {
     named: BTreeSet<PathBuf>,
     /// The pads it has asked about, by their index in the stream.
     pads: BTreeMap<u8, Asked>,
+    /// The nodes it has handed over open, by the index of their pad.
+    nodes: BTreeMap<u8, Vec<PathBuf>>,
 }
 
 /// The streams connected now.
@@ -217,10 +185,11 @@ pub(crate) struct Streams {
 }
 
 impl Streams {
-    /// Takes what a stream said. Says back a pad a node of which the stream
-    /// has just handed over, or asked about: one a setup may be waiting to
-    /// open.
-    pub(crate) fn said(&mut self, said: Said) -> Option<String> {
+    /// Takes what a stream said: a node it hands over open is kept in
+    /// `handed` until its pad has gone or the stream has. Says back a pad
+    /// a node of which the stream has just handed over, or asked about:
+    /// one a setup may be waiting to open.
+    pub(crate) fn said(&mut self, said: Said, handed: &Handed) -> Option<String> {
         match said {
             Said::Connected(id, say) => {
                 self.streams.insert(
@@ -230,15 +199,21 @@ impl Streams {
                         tag: None,
                         pads: BTreeMap::new(),
                         named: BTreeSet::new(),
+                        nodes: BTreeMap::new(),
                     },
                 );
             }
             Said::Closed(id) => {
-                if let Some(Stream { tag: Some(tag), .. }) = self.streams.remove(&id) {
+                let stream = self.streams.remove(&id)?;
+                // What it handed over is its own to take back.
+                for nodes in stream.nodes.values() {
+                    handed.let_go(nodes);
+                }
+                if let Some(tag) = stream.tag {
                     info!(stream = tag, "a Moonshine stream has gone");
                 }
             }
-            Said::Message(id, FromHost::Hello { version, tag }) => {
+            Said::Message(id, FromHost::Hello { version, tag }, _) => {
                 if version == stream::VERSION {
                     info!(stream = tag, "a Moonshine stream connected");
                     self.streams.get_mut(&id)?.tag = Some(tag);
@@ -255,7 +230,7 @@ impl Streams {
                     });
                 }
             }
-            Said::Message(id, message) => {
+            Said::Message(id, message, beside) => {
                 let stream = self.streams.get_mut(&id)?;
                 let Some(tag) = stream.tag.as_deref() else {
                     warn!(stream = id, "a stream said something before its hello");
@@ -275,11 +250,23 @@ impl Streams {
                         );
                         return Some(waited);
                     }
-                    FromHost::Node { index, .. } => {
+                    FromHost::Node { index, path } => {
+                        let Some(descriptor) = beside else {
+                            warn!(
+                                stream = tag,
+                                index, "a stream named a node and passed nothing open on it"
+                            );
+                            return None;
+                        };
+                        handed.hand(path.clone(), descriptor);
+                        stream.nodes.entry(index).or_default().push(path);
                         return stream.pads.get(&index).map(|asked| asked.id.clone());
                     }
                     FromHost::Gone { index } => {
                         stream.pads.remove(&index);
+                        if let Some(nodes) = stream.nodes.remove(&index) {
+                            handed.let_go(&nodes);
+                        }
                     }
                     // A hello is taken above, and what a later release
                     // adds to the protocol is nothing to this one.
@@ -354,24 +341,44 @@ mod tests {
 
     const PAD: &str = "address:00:11:03:e8:00:00";
 
-    fn hello(version: u32) -> FromHost {
-        FromHost::Hello {
+    fn hello(version: u32) -> Said {
+        said(FromHost::Hello {
             version,
             tag: "moonshine/1000/moonshine/".to_string(),
-        }
+        })
     }
 
-    fn asks(index: u8) -> FromHost {
-        FromHost::Pad {
+    fn asks(index: u8) -> Said {
+        said(FromHost::Pad {
             index,
             address: "00:11:03:E8:00:00".to_string(),
-        }
+        })
+    }
+
+    /// What the stream numbered 1 said, with nothing passed beside it.
+    fn said(message: FromHost) -> Said {
+        Said::Message(1, message, None)
+    }
+
+    /// A node of the stream numbered 1's pad `index` handed over: a file
+    /// of the test's own stands for the node.
+    fn hands(index: u8, node: &std::path::Path) -> Said {
+        std::fs::write(node, b"").unwrap();
+        let open = OwnedFd::from(std::fs::File::open(node).unwrap());
+        let message = FromHost::Node {
+            index,
+            path: node.to_path_buf(),
+        };
+        Said::Message(1, message, Some(open))
     }
 
     /// A stream connected to `streams` as `id`, and what it is sent.
     fn connected(streams: &mut Streams, id: u64) -> UnboundedReceiver<ToHost> {
         let (say, sent) = unbounded_channel();
-        assert_eq!(streams.said(Said::Connected(id, say)), None);
+        assert_eq!(
+            streams.said(Said::Connected(id, say), &Handed::default()),
+            None
+        );
         sent
     }
 
@@ -381,13 +388,13 @@ mod tests {
 
     #[test]
     fn a_pad_asked_about_is_answered_once_and_again_when_that_changes() {
+        let handed = Handed::default();
         let mut streams = Streams::default();
         let mut to_host = connected(&mut streams, 1);
-        assert_eq!(streams.said(Said::Message(1, hello(stream::VERSION))), None);
+        assert_eq!(streams.said(hello(stream::VERSION), &handed), None);
         // The pad it asks about is one a setup may be waiting for, by the
         // name the book has it under.
-        let waited = streams.said(Said::Message(1, asks(0)));
-        assert_eq!(waited.as_deref(), Some(PAD));
+        assert_eq!(streams.said(asks(0), &handed).as_deref(), Some(PAD));
 
         // Nothing while the book can't say, then the answer, once.
         streams.answer(|_| None, |_| Vec::new());
@@ -418,15 +425,9 @@ mod tests {
         streams.answer(|_| Some(true), made);
         assert_eq!(sent(&mut to_host).len(), 2);
 
-        // A node of it handed over prompts the same pad; gone, it is
-        // answered for no more.
-        let node = FromHost::Node {
-            index: 0,
-            path: PathBuf::from("/dev/input/event5"),
-        };
-        assert_eq!(streams.said(Said::Message(1, node)).as_deref(), Some(PAD));
+        // Gone, it is answered for no more.
         assert_eq!(
-            streams.said(Said::Message(1, FromHost::Gone { index: 0 })),
+            streams.said(said(FromHost::Gone { index: 0 }), &handed),
             None
         );
         streams.answer(|_| Some(false), |_| Vec::new());
@@ -434,30 +435,66 @@ mod tests {
     }
 
     #[test]
+    fn a_node_handed_over_is_kept_until_its_pad_or_its_stream_has_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second, other) = (
+            dir.path().join("event5"),
+            dir.path().join("hidraw2"),
+            dir.path().join("event6"),
+        );
+        let handed = Handed::default();
+        let mut streams = Streams::default();
+        let _to_host = connected(&mut streams, 1);
+        streams.said(hello(stream::VERSION), &handed);
+
+        // Handed before the pad is asked about, as a host does, it
+        // prompts nothing yet; after, it prompts the pad.
+        assert_eq!(streams.said(hands(0, &first), &handed), None);
+        assert!(handed.has(&first) && handed.open(&first).is_some());
+        streams.said(asks(0), &handed);
+        assert_eq!(
+            streams.said(hands(0, &second), &handed).as_deref(),
+            Some(PAD)
+        );
+        streams.said(hands(1, &other), &handed);
+
+        // A node named with nothing passed beside it is no node handed.
+        let bare = FromHost::Node {
+            index: 1,
+            path: dir.path().join("event7"),
+        };
+        assert_eq!(streams.said(said(bare), &handed), None);
+        assert!(!handed.has(&dir.path().join("event7")));
+
+        // A pad gone takes its own nodes, and the stream gone the rest.
+        streams.said(said(FromHost::Gone { index: 0 }), &handed);
+        assert!(!handed.has(&first) && !handed.has(&second) && handed.has(&other));
+        streams.said(Said::Closed(1), &handed);
+        assert!(!handed.has(&other));
+    }
+
+    #[test]
     fn a_stream_is_taken_from_only_after_a_hello_of_this_version() {
+        let handed = Handed::default();
         let mut streams = Streams::default();
         // Before its hello, nothing it asks is kept.
         let mut early = connected(&mut streams, 1);
-        assert_eq!(streams.said(Said::Message(1, asks(0))), None);
+        assert_eq!(streams.said(asks(0), &handed), None);
         streams.answer(|_| Some(false), |_| Vec::new());
         assert_eq!(sent(&mut early), []);
 
         // Another version is told which is spoken, and is then no stream.
-        let mut newer = connected(&mut streams, 2);
+        assert_eq!(streams.said(hello(stream::VERSION + 1), &handed), None);
         assert_eq!(
-            streams.said(Said::Message(2, hello(stream::VERSION + 1))),
-            None
-        );
-        assert_eq!(
-            sent(&mut newer),
+            sent(&mut early),
             [ToHost::Unsupported {
                 version: stream::VERSION
             }]
         );
-        assert_eq!(streams.said(Said::Message(2, asks(0))), None);
+        assert_eq!(streams.said(asks(0), &handed), None);
         streams.answer(|_| Some(false), |_| Vec::new());
-        assert_eq!(sent(&mut newer), []);
-        assert!(newer.is_closed(), "nothing more is said to it");
+        assert_eq!(sent(&mut early), []);
+        assert!(early.is_closed(), "nothing more is said to it");
     }
 
     /// Over a socket, as a host speaks: lines in, a descriptor beside a
@@ -476,19 +513,23 @@ mod tests {
             panic!("no connection heard");
         };
 
+        let greeting = FromHost::Hello {
+            version: stream::VERSION,
+            tag: "moonshine/1000/moonshine/".to_string(),
+        };
         // A descriptor on a file of the test's own stands for a node's.
         let node = dir.path().join("event5");
         std::fs::write(&node, b"").unwrap();
         let open = std::fs::File::open(&node).unwrap();
-        host.write_all(stream::line(&hello(stream::VERSION)).as_bytes())
-            .unwrap();
+        host.write_all(stream::line(&greeting).as_bytes()).unwrap();
         host.write_all(b"pad 0 00:11:03:e8:00:00\n").unwrap();
         host.write_all(b"{\"type\":\"battery\",\"index\":0}\n")
             .unwrap();
-        let line = stream::line(&FromHost::Node {
+        let names = FromHost::Node {
             index: 0,
             path: node.clone(),
-        });
+        };
+        let line = stream::line(&names);
         let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
         let mut control = SendAncillaryBuffer::new(&mut space);
         let descriptors = [open.as_fd()];
@@ -501,24 +542,25 @@ mod tests {
         )
         .unwrap();
 
-        let mut messages = Vec::new();
-        while messages.len() < 2 {
-            match heard.recv().await {
-                Some(Said::Message(from, message)) if from == id => messages.push(message),
-                _ => panic!("the connection ended"),
+        // The hello with nothing beside it, and the node with its
+        // descriptor, which is on the file handed.
+        match heard.recv().await {
+            Some(Said::Message(from, message, None)) => {
+                assert_eq!((from, message), (id, greeting));
             }
+            _ => panic!("no hello heard"),
         }
-        assert_eq!(
-            messages,
-            [
-                hello(stream::VERSION),
-                FromHost::Node {
-                    index: 0,
-                    path: node.clone()
-                }
-            ]
-        );
-        assert!(handed(&node).is_some(), "the node's descriptor is kept");
+        match heard.recv().await {
+            Some(Said::Message(from, message, Some(beside))) => {
+                assert_eq!((from, message), (id, names));
+                let (theirs, ours) = (
+                    rustix::fs::fstat(&beside).unwrap(),
+                    rustix::fs::fstat(&open).unwrap(),
+                );
+                assert_eq!((theirs.st_dev, theirs.st_ino), (ours.st_dev, ours.st_ino));
+            }
+            _ => panic!("no node heard"),
+        }
 
         say.send(ToHost::Claim { index: 0 }).unwrap();
         let mut back = String::new();
@@ -527,9 +569,7 @@ mod tests {
             .unwrap();
         assert_eq!(back, "{\"type\":\"claim\",\"index\":0}\n");
 
-        // Gone, what it handed over is kept no longer.
         drop(host);
         assert!(matches!(heard.recv().await, Some(Said::Closed(from)) if from == id));
-        assert!(handed(&node).is_none());
     }
 }

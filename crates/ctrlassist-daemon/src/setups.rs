@@ -30,7 +30,7 @@ use tracing::{error, info, warn};
 use zenoh::query::Query;
 
 use crate::blacklist::Blacklist;
-use crate::book::Book;
+use crate::book::{Book, Handed};
 use crate::device_identity;
 use crate::hiding::{Errand, Hidden, Hiding, Reading, Token, Unhidden};
 use crate::hotplug::Holds;
@@ -845,16 +845,16 @@ fn drop_before(dropped: impl Send, mut shows: Vec<Show>) -> Vec<Show> {
 
 /// Opens a pad for writing too: rumble is written to the node it is
 /// read from.
-fn open(node: &Path) -> Result<OwnedFd, String> {
+fn open(node: &Path, handed: &Handed) -> Result<OwnedFd, String> {
     OpenOptions::new()
         .read(true)
         .write(true)
         .open(node)
         .or_else(|_| File::open(node))
         .map(OwnedFd::from)
-        // Spike: a node closed to this user that a Moonshine stream handed
-        // over open is taken as handed.
-        .or_else(|error| crate::streams::handed(node).ok_or(error))
+        // A node closed to this user that a stream handed over open is
+        // read from what was handed.
+        .or_else(|error| handed.open(node).ok_or(error))
         .map_err(|error| format!("opening {}: {error}", node.display()))
 }
 
@@ -862,14 +862,14 @@ fn open(node: &Path) -> Result<OwnedFd, String> {
 /// refused it for who the user is. Asked of the node's mode and ACL, with
 /// nothing opened, so it waits on nothing; what else may refuse an open
 /// is found by opening.
-pub(crate) fn closed_to_us(node: &Path) -> bool {
+pub(crate) fn closed_to_us(node: &Path, handed: &Handed) -> bool {
     use rustix::fs::{Access, AtFlags, CWD, accessat};
     use rustix::io::Errno;
 
     matches!(
         accessat(CWD, node, Access::READ_OK, AtFlags::empty()),
         Err(Errno::ACCESS | Errno::PERM)
-    ) && crate::streams::handed(node).is_none()
+    ) && !handed.has(node)
 }
 
 fn read(fd: OwnedFd, node: &Path, database: &Database) -> Result<Pad, String> {
@@ -881,6 +881,8 @@ fn read(fd: OwnedFd, node: &Path, database: &Database) -> Result<Pad, String> {
 pub(crate) struct Wanted {
     id: String,
     node: PathBuf,
+    /// What was handed over open, its node perhaps among it.
+    handed: Handed,
 }
 
 /// The hiding service, and the errand of the setup a piece of work asks
@@ -915,7 +917,7 @@ fn give_raw(pad: &mut Pad, token: Token, (hiding, errand): Asking<'_>) {
 /// taken for the pad wanted.
 fn opened(wanted: &Wanted, database: &Database) -> Result<(OwnedFd, Pad), String> {
     let node = wanted.node.as_path();
-    let fd = open(node)?;
+    let fd = open(node, &wanted.handed)?;
     let dup = fd.try_clone().map_err(|error| error.to_string())?;
     let opened = read(dup, node, database)?;
     let found = opened.identifiers().id().to_string();
@@ -1213,13 +1215,13 @@ fn take(
         }
         warn!(node = %node.display(), %error, "a pad couldn't be grabbed; games will see it beside the virtual pad");
     }
-    // Spike: a Moonshine stream's pad is its user's to open, its raw node with
-    // it, where any other pad's is the hiding service's to give: opened
-    // here, its motion, touchpad and what a game sends it are read and
-    // written as a hidden pad's are.
+    // A Moonshine stream's pad is never hidden, so its raw node isn't the
+    // hiding service's to give: it is handed over with the pad's other
+    // nodes, or the user's to open. With it, the pad's motion, touchpad and
+    // what a game sends it are read and written as a hidden pad's are.
     if Stream::of_pad(node).is_some()
         && pad.could_take_output()
-        && let Some(raw) = stream_raw(node)
+        && let Some(raw) = stream_raw(node, &wanted.handed)
         && let Err(error) = pad.set_raw(raw)
     {
         warn!(node = %node.display(), %error, "a stream's pad's raw node can't be read; its motion and touchpad stay at rest");
@@ -1227,16 +1229,17 @@ fn take(
     Ok((pad, None))
 }
 
-/// Spike: the raw node of the stream pad at `event_node`, opened as the
-/// hiding service opens one: the one under the pad's HID device.
-fn stream_raw(event_node: &Path) -> Option<OwnedFd> {
+/// The raw node of the stream pad at `event_node`, as it was handed over
+/// or failing that opened, found as the
+/// hiding service finds one: the one under the pad's HID device.
+fn stream_raw(event_node: &Path, handed: &Handed) -> Option<OwnedFd> {
     let name = event_node.file_name()?;
     let raws = Path::new("/sys/class/input")
         .join(name)
         .join("device/device/hidraw");
     let raw = std::fs::read_dir(raws).ok()?.flatten().next()?.file_name();
     let raw = Path::new("/dev").join(raw);
-    if let Some(handed) = crate::streams::handed(&raw) {
+    if let Some(handed) = handed.open(&raw) {
         return Some(handed);
     }
     OpenOptions::new()
@@ -1683,9 +1686,10 @@ impl Reactor {
         self.copying = true;
         let node = found.node.clone();
         let hiding = Arc::clone(&self.hiding);
+        let handed = self.book.handed();
         self.work.spawn_blocking(move || {
             let copy = || {
-                let raw = open(&node)
+                let raw = open(&node, &handed)
                     .ok()
                     .and_then(|pad| hiding.raw(pad.as_fd()));
                 raw.and_then(|raw| {
@@ -1916,6 +1920,7 @@ impl Reactor {
                 Some(Wanted {
                     id: pad.to_string(),
                     node: self.book.node(pad)?.to_path_buf(),
+                    handed: self.book.handed(),
                 })
             })
             .collect();
@@ -2331,6 +2336,7 @@ impl Reactor {
                         Some(Wanted {
                             id: pad.to_string(),
                             node: self.book.node(pad)?.to_path_buf(),
+                            handed: self.book.handed(),
                         })
                     })
                     .collect();
@@ -2835,7 +2841,11 @@ impl Reactor {
     /// what the book last heard, which a seat changing hands makes stale
     /// with no event to say so.
     fn closed_now(&self, id: &str) -> bool {
-        self.book.tells_by_its_node(id) && self.book.node(id).is_some_and(closed_to_us)
+        self.book.tells_by_its_node(id)
+            && self
+                .book
+                .node(id)
+                .is_some_and(|node| closed_to_us(node, &self.book.handed()))
     }
 
     /// Asks again of every pad whether it is closed to the daemon's user:
@@ -2846,7 +2856,7 @@ impl Reactor {
         let mut asked = self.book.closed_nodes();
         asked.extend(node.map(|(node, syspath)| (node.to_path_buf(), syspath.to_path_buf())));
         for (node, syspath) in asked {
-            let closed = closed_to_us(&node);
+            let closed = closed_to_us(&node, &self.book.handed());
             if let Some(id) = self.book.set_closed(&node, &syspath, closed) {
                 if closed {
                     info!(pad = id, "a pad is closed to this user");
@@ -2971,6 +2981,7 @@ impl Reactor {
             Some(Wanted {
                 id: pad.to_string(),
                 node: self.book.node(pad)?.to_path_buf(),
+                handed: self.book.handed(),
             })
         });
         let Some(wanted) = wanted else {
@@ -3195,6 +3206,7 @@ impl Reactor {
                 let wanted = Wanted {
                     id: pad.to_string(),
                     node: node.to_path_buf(),
+                    handed: self.book.handed(),
                 };
                 wanting.push((name.clone(), entry.id, Arc::clone(&entry.errand), wanted));
             }
@@ -4185,7 +4197,7 @@ mod tests {
             fake.event_node(),
             true
         ));
-        let pad = open(fake.event_node())
+        let pad = open(fake.event_node(), &Handed::default())
             .and_then(|fd| read(fd, fake.event_node(), &Database::parse("")))
             .unwrap();
         Some((fake, Box::new(pad)))
@@ -4868,8 +4880,9 @@ mod tests {
         let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
         mode(0).unwrap();
         // A node that isn't there is not one closed to anybody.
-        assert!(!closed_to_us(Path::new("/nowhere/event1")));
-        if !closed_to_us(&node) {
+        let none = Handed::default();
+        assert!(!closed_to_us(Path::new("/nowhere/event1"), &none));
+        if !closed_to_us(&node, &none) {
             return;
         }
         let primary = PRIMARY.strip_prefix("address:").unwrap();
@@ -4887,6 +4900,42 @@ mod tests {
         mode(0o600).unwrap();
         assert!(rig.reactor.ready(&toggle(primary, model)));
         assert!(rig.reactor.ready(&toggle(model, model)));
+    }
+
+    /// A node closed to this user that was handed over open is opened
+    /// from what was handed, each opening a descriptor of its own, and is
+    /// no pad closed to the user; let go of, it is closed again. Nothing
+    /// is closed to root, who is shown nothing.
+    #[test]
+    fn a_node_handed_over_open_is_opened_though_its_path_is_closed() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("event9");
+        std::fs::write(&node, b"").unwrap();
+        let kept = OwnedFd::from(File::open(&node).unwrap());
+        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let handed = Handed::default();
+        if !closed_to_us(&node, &handed) {
+            return;
+        }
+        assert!(open(&node, &handed).is_err());
+
+        handed.hand(node.clone(), kept);
+        assert!(!closed_to_us(&node, &handed));
+        let (first, second) = (open(&node, &handed).unwrap(), open(&node, &handed).unwrap());
+        let on = |fd: &OwnedFd| {
+            let stat = rustix::fs::fstat(fd).unwrap();
+            (stat.st_dev, stat.st_ino)
+        };
+        assert_eq!(on(&first), on(&second));
+        assert_ne!(
+            std::os::fd::AsRawFd::as_raw_fd(&first),
+            std::os::fd::AsRawFd::as_raw_fd(&second)
+        );
+
+        handed.let_go(std::slice::from_ref(&node));
+        assert!(closed_to_us(&node, &handed) && open(&node, &handed).is_err());
     }
 
     /// Each pad a part names exactly is that part's: a part named by
@@ -6141,6 +6190,7 @@ mod tests {
             Wanted {
                 id: found.identifiers.id().to_string(),
                 node: found.node,
+                handed: Handed::default(),
             }
         };
         let Some((fake, held)) = a_pad(TEST, NAME) else {
@@ -6201,7 +6251,7 @@ mod tests {
         let (pad, token) = taken(back, &errand).await.unwrap().unwrap();
         assert_eq!(token, None);
         assert_eq!(hides(), 1, "asked once for this setup");
-        let mut bystander = open(fake.event_node())
+        let mut bystander = open(fake.event_node(), &Handed::default())
             .and_then(|fd| read(fd, fake.event_node(), &Database::parse("")))
             .unwrap();
         assert!(bystander.grab().is_err(), "the setup's pad holds the grab");
@@ -6310,6 +6360,7 @@ mod tests {
         let wanted = Wanted {
             id: found.identifiers.id().to_string(),
             node: found.node,
+            handed: Handed::default(),
         };
         let dir = tempfile::Builder::new()
             .prefix("ca")
@@ -6339,7 +6390,7 @@ mod tests {
         assert_eq!(untaken.why(), STOPPED);
         let hide = ctrlassist_test::Asked::Hide(String::new());
         assert!(!hider.asked().contains(&hide), "{:?}", hider.asked());
-        let mut bystander = open(fake.event_node())
+        let mut bystander = open(fake.event_node(), &Handed::default())
             .and_then(|fd| read(fd, fake.event_node(), &Database::parse("")))
             .unwrap();
         bystander.grab().unwrap();
@@ -6364,13 +6415,14 @@ mod tests {
             let ours =
                 may_open_once_udev_is_done(&node, false) && may_open_once_udev_is_done(&raw, true);
             ours.then(|| {
-                let pad = open(&node)
+                let pad = open(&node, &Handed::default())
                     .and_then(|fd| read(fd, &node, &Database::parse("")))
                     .unwrap();
                 assert!(pad.identifiers().is_steam_controller());
                 Wanted {
                     id: pad.identifiers().id().to_string(),
                     node,
+                    handed: Handed::default(),
                 }
             })
         };

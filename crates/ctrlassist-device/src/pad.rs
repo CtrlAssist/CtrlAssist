@@ -135,9 +135,13 @@ impl Identifiers {
         let marked = |text: &Option<String>, marker: &str| {
             text.as_deref().is_some_and(|text| text.starts_with(marker))
         };
-        // A uinput pad by its `phys`. The kernel's PlayStation driver
+        // A uinput pad by its `phys`, where one made for a stream has the
+        // stream's tag before the marker. The kernel's PlayStation driver
         // gives its pads none, so a uhid pad by its address.
-        marked(&self.port, crate::OWN_MARKER) || marked(&self.address, crate::OWN_ADDRESS)
+        self.port
+            .as_deref()
+            .is_some_and(|port| port.contains(crate::OWN_MARKER))
+            || marked(&self.address, crate::OWN_ADDRESS)
     }
 
     /// Whether this is a fake pad made by the tests.

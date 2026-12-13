@@ -14,10 +14,10 @@ while :; do
         *) name=$(cat "/sys/class/input/$base/device/name" 2>/dev/null) ;;
       esac
       if (: <"$node") 2>/dev/null; then state=open; else state=closed; fi
-      echo "$node|$name|$state"
+      printf '%s\t%s\t%s\n' "$node" "$name" "$state"
     done
   } >"$out.tmp"
   mv "$out.tmp" "$out"
-  ctrlassist-sdl-probe 1200 >"$HOME/stream-sdl.tmp" 2>&1
+  SDL_VIDEODRIVER=dummy ctrlassist-sdl-probe 1200 >"$HOME/stream-sdl.tmp" 2>&1
   mv "$HOME/stream-sdl.tmp" "$HOME/stream-sdl"
 done

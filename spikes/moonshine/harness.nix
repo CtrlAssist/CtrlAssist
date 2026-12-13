@@ -32,7 +32,11 @@ pkgs.testers.runNixOSTest {
     users.groups.moonshine = { };
     services.udev.packages = [ moonshine ];
     hardware.uinput.enable = true;
+    # The first release whose hid-steam knows the 2026 Steam Controller, as
+    # in the daemon check: a virtual one is bound by it.
+    boot.kernelPackages = pkgs.linuxPackages_7_3;
     boot.kernelModules = [
+      "hid-steam"
       "uhid"
       "cuse"
       "joydev"

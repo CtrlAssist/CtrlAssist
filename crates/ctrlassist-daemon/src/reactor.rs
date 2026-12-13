@@ -120,6 +120,8 @@ pub(crate) struct Reactor {
     /// What says a pad's raw node is about to be held, ahead of what udev
     /// says of that.
     pub(crate) holds: Holds,
+    /// Spike: the Moonshine streams asking about their pads.
+    pub(crate) streams: crate::streams::Streams,
 }
 
 impl std::fmt::Debug for Reactor {
@@ -214,6 +216,7 @@ impl Reactor {
             looking: false,
             look_again: false,
             holds,
+            streams: crate::streams::Streams::default(),
         }
     }
 
@@ -800,6 +803,7 @@ impl Reactor {
         mut self,
         rpcs: Rpcs,
         mut seen: UnboundedReceiver<Seen>,
+        mut streams: UnboundedReceiver<crate::streams::Said>,
         mut reports: crate::Reports,
         mut stop: oneshot::Receiver<()>,
     ) {
@@ -831,6 +835,7 @@ impl Reactor {
                     Err(error) => error!(%error, "work done off the reactor was lost"),
                 },
                 Some(seen) = seen.recv() => self.saw(seen).await,
+                Some(said) = streams.recv() => self.streams.said(said),
                 // A finished buzz has nothing to say, unless it panicked.
                 Some(joined) = self.buzzes.join_next() => {
                     if let Err(error) = joined {
@@ -838,6 +843,13 @@ impl Reactor {
                     }
                 }
             }
+            // Spike: whatever just happened, each stream is told what it
+            // hasn't been of its pads. A pad the book hasn't heard of
+            // from udev yet is answered once it has, by when a profile
+            // that starts by itself has taken it.
+            let book = &self.book;
+            self.streams
+                .answer(|pad| book.node(pad).map(|_| book.user(pad).is_some()));
         }
         let Rpcs {
             daemon,

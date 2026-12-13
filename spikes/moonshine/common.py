@@ -6,6 +6,8 @@ import shlex
 USERS = {"alice": 1000, "bob": 1001}
 # The session name Moonshine's sandbox tool uses, which the tag is made of.
 SESSION = "moonshine-sandbox-test"
+# What every stream's sandbox tool is also given, where a check's Moonshine takes it.
+STREAM_OPTIONS = ""
 PROBE = "/run/current-system/sw/bin/stream-probe"
 PAD = "Moonshine PS5 controller (sandbox)"
 VIRTUAL = "CtrlAssist Virtual Pad"
@@ -75,15 +77,16 @@ def start_stream(user, *options):
         "-p Delegate=yes -p DelegateSubgroup=main "
         f"-E XDG_RUNTIME_DIR=/run/user/{uid} -E DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus "
         f"-E HOME=/home/{user} -E PATH=/run/current-system/sw/bin -E MOONSHINE_LOG=debug "
-        f"moonshine-sandbox-test --no-pads {' '.join(options)} -- {PROBE}"
+        f"moonshine-sandbox-test --no-pads {STREAM_OPTIONS} {' '.join(options)} -- {PROBE}"
     )
     machine.wait_until_succeeds(f"test -s /home/{user}/stream-view")
 
 
-def start_pad(user, index, kind="dualsense", session=SESSION, unit=None):
+def start_pad(user, index, kind="dualsense", session=None, unit=None):
     """A client's pad in the user's stream, pressing a button every second. Returns its nodes on the host."""
     uid = USERS[user]
     unit = unit or f"pad-{user}-{index}"
+    session = session or SESSION
     machine.succeed(
         f"systemd-run --unit {unit} -p User={user} -p SupplementaryGroups=moonshine "
         f"-E XDG_RUNTIME_DIR=/run/user/{uid} -E PATH=/run/current-system/sw/bin "
@@ -99,7 +102,7 @@ def view(user):
     """What the user's stream has, as the probe in its sandbox last saw it: {node: (name, state)}."""
     seen = {}
     for line in machine.succeed(f"cat /home/{user}/stream-view").splitlines():
-        node, name, state = line.split("|")
+        node, name, state = line.split("\t")
         seen[node] = (name, state)
     return seen
 
@@ -150,3 +153,43 @@ machine.wait_for_unit("sockets.target")
 machine.wait_for_unit("user@1001.service")
 for user in USERS:
     daemon_is_up(user)
+
+
+def can_open(user, node):
+    return machine.succeed(f"su -l {user} -c 'head -c0 {node}' >/dev/null 2>&1 && echo yes || echo no").strip() == "yes"
+
+
+def sdl_says(user, wanted):
+    """Waits until SDL in the user's stream says a line with every one of `wanted` in it, and returns what it said."""
+
+    def said(_last):
+        return any(all(part in line for part in wanted) for line in sdl(user).splitlines())
+
+    retry(said)
+    return sdl(user)
+
+
+def stream_pads(user):
+    """The pads' nodes the user's stream has, by name: {name: [(node, state)]}, its raw nodes too."""
+    found = {}
+    for node, (name, state) in fresh_view(user).items():
+        # The machine's own pointer has a raw node, which is no pad.
+        if name and not name.startswith("QEMU"):
+            found.setdefault(name, []).append((node, state))
+    return found
+
+
+def merged(user, name, identity=None):
+    """Keeps a profile of the user's two stream pads, one assisting the other, and starts it."""
+    # The user's own: every daemon lists the other user's too, by the user in their address.
+    own = "address:00:11:%02x:%02x:" % (USERS[user] >> 8, USERS[user] & 0xFF)
+    pads = sorted(pad["id"] for pad in known(user) if pad["id"].startswith(own) and pad["connected"])
+    assert len(pads) == 2, known(user)
+    lines = ['mode = "priority"', f'primary = "{pads[0].removeprefix("address:")}"', f'assist = "{pads[1].removeprefix("address:")}"']
+    if identity:
+        lines.append(f'identity = "{identity}"')
+    put_profile(user, name, lines)
+    cli(user, "start", name)
+    phase_is(user, name, "running")
+    machine.succeed("udevadm settle")
+    return setups(user)[name]

@@ -48,7 +48,7 @@ toml = "1"
 
 # The control plane. Every link is a Unix socket, so zenoh's default
 # transports are switched off, as in TisVlay, whose pin this is.
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 zenoh = { version = "1.10", default-features = false, features = ["transport_unixsock-stream"] }
 # Tilde, not caret: `unstable` switches on zenoh's unstable and internal
 # APIs (the cached publishers and history subscribers state rides on),

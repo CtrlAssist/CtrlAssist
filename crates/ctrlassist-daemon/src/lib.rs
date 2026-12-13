@@ -18,6 +18,7 @@ mod reactor;
 pub mod service;
 mod setups;
 mod store;
+mod streams;
 
 use std::ffi::OsString;
 use std::fs::OpenOptions;
@@ -508,7 +509,9 @@ impl Daemon {
             }
         };
         let (stop, stopped) = oneshot::channel();
-        let reactor = tokio::spawn(reactor.run(rpcs, seen, reports, stopped));
+        // Spike: where a Moonshine stream of this user's asks about its pads.
+        let streams = streams::listen(socket.with_file_name("moonshine.sock"));
+        let reactor = tokio::spawn(reactor.run(rpcs, seen, streams, reports, stopped));
         info!(socket = %socket.display(), state = %state_dir.display(), version = VERSION, realtime, "the daemon is up");
         Ok(Self {
             blacklist,

@@ -1393,6 +1393,12 @@ fn make(
         pads.push(pad);
     }
     let steam = blacklist.configs();
+    // A setup with a pad of a Moonshine stream makes its virtual pads for
+    // that stream.
+    let stream = nodes
+        .iter()
+        .flatten()
+        .find_map(|wanted| ctrlassist_device::stream_of(&wanted.node));
     let mut sinks = Vec::new();
     for sink in &plan.sinks {
         // Nor does one stopped as it makes its virtual pads, each of which
@@ -1402,7 +1408,11 @@ fn make(
         }
         let made = caught(
             "making a virtual pad",
-            || make_sink(setup, &sink.name, sink.identity, dualsense, &steam),
+            || {
+                ctrlassist_device::in_stream(stream.as_deref(), || {
+                    make_sink(setup, &sink.name, sink.identity, dualsense, &steam)
+                })
+            },
             || Err(std::io::Error::other("making it panicked")),
         );
         match made {

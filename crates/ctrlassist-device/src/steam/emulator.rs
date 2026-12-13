@@ -47,7 +47,7 @@ use super::{
     WIRELESS, WIRELESS_SIZE,
 };
 use crate::announce::{Announcements, Bound};
-use crate::sink::{OWN_MARKER, Request};
+use crate::sink::Request;
 
 /// The name a Steam Controller's HID device has on its cable. The
 /// kernel's driver names the gamepad it makes itself.
@@ -398,7 +398,11 @@ impl Emulator {
         // The process and a count tell virtual pads apart in the marker.
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let phys = format!("{OWN_MARKER}{}/steam/{number}", std::process::id());
+        let phys = format!(
+            "{}{}/steam/{number}",
+            crate::sink::own_marker(),
+            std::process::id()
+        );
         // Listening before the pad is made, so its arrival isn't missed,
         // and before uhid is opened, so that nothing is made where udev
         // isn't running to announce it.

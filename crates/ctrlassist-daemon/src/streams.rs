@@ -50,6 +50,58 @@ fn receive(socket: BorrowedFd<'_>) -> std::io::Result<(Vec<u8>, Vec<OwnedFd>)> {
     Ok((bytes[..got.bytes].to_vec(), descriptors))
 }
 
+/// Which line each descriptor passed on a connection is beside.
+///
+/// A descriptor comes with the bytes of the one write it was passed
+/// beside, and a read ends with those bytes: it may begin with bytes
+/// written before, which carried none, and never goes on into what was
+/// written after. So what a read brings is beside the last byte it read,
+/// and is the line's that has that byte, which may end in a later read.
+#[derive(Debug)]
+struct Beside<T> {
+    /// Each not yet a line's, with how many bytes came before the byte
+    /// it is beside.
+    passed: VecDeque<(u64, T)>,
+    /// How many bytes were read, and how many of them are lines taken.
+    read_to: u64,
+    taken_to: u64,
+}
+
+impl<T> Default for Beside<T> {
+    fn default() -> Self {
+        Self {
+            passed: VecDeque::new(),
+            read_to: 0,
+            taken_to: 0,
+        }
+    }
+}
+
+impl<T> Beside<T> {
+    /// Takes one read: its bytes, by their count, and what came with it.
+    fn read(&mut self, bytes: usize, descriptors: Vec<T>) {
+        self.read_to += bytes as u64;
+        let last = self.read_to.saturating_sub(1);
+        self.passed
+            .extend(descriptors.into_iter().map(|passed| (last, passed)));
+    }
+
+    /// Takes the next line, by its length with its newline: what was
+    /// passed beside a byte of it.
+    fn line(&mut self, length: usize) -> Vec<T> {
+        self.taken_to += length as u64;
+        let mut beside = Vec::new();
+        while self
+            .passed
+            .front()
+            .is_some_and(|(at, _)| *at < self.taken_to)
+        {
+            beside.extend(self.passed.pop_front().map(|(_, passed)| passed));
+        }
+        beside
+    }
+}
+
 /// What a stream's connection said, or that it came or went.
 pub(crate) enum Said {
     /// A stream connected: what to send it messages by.
@@ -114,13 +166,9 @@ pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
             });
             let said = said.clone();
             tokio::spawn(async move {
-                // What was read and not yet a whole line, and the
-                // descriptors passed, each with how many bytes had been
-                // read before the bytes it came beside: a descriptor is
-                // the line's that those bytes are of.
-                let (mut pending, mut passed) = (Vec::new(), VecDeque::<(u64, OwnedFd)>::new());
-                // The bytes read, and those of them taken as lines.
-                let (mut read_to, mut taken_to) = (0_u64, 0_u64);
+                // What was read and not yet a whole line, and which line
+                // each descriptor passed is beside.
+                let (mut pending, mut passed) = (Vec::new(), Beside::default());
                 'reading: loop {
                     if read.readable().await.is_err() {
                         break;
@@ -134,20 +182,15 @@ pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
                         Err(_) => break,
                     };
-                    passed.extend(descriptors.into_iter().map(|passed| (read_to, passed)));
-                    read_to += bytes.len() as u64;
+                    passed.read(bytes.len(), descriptors);
                     pending.extend_from_slice(&bytes);
                     while let Some(end) = pending.iter().position(|&byte| byte == b'\n') {
                         let line: Vec<u8> = pending.drain(..=end).collect();
-                        taken_to += line.len() as u64;
                         // What came beside this line: a node's has its node
                         // open, and any other is dropped with its line, so
                         // that a line not understood costs no later line
                         // its descriptor.
-                        let mut beside = Vec::new();
-                        while passed.front().is_some_and(|(at, _)| *at < taken_to) {
-                            beside.extend(passed.pop_front().map(|(_, passed)| passed));
-                        }
+                        let beside = passed.line(line.len());
                         let line = String::from_utf8_lossy(&line);
                         let message = match stream::read::<FromHost>(line.trim()) {
                             Ok(Some(message)) => message,
@@ -607,6 +650,40 @@ mod tests {
         // What was found of a pad or a stream gone meanwhile is dropped.
         streams.looked(1, 7, Verdict::Aside);
         streams.looked(9, 0, Verdict::Aside);
+    }
+
+    #[test]
+    fn a_descriptor_is_the_line_s_that_the_read_it_came_with_ends_in() {
+        // A line with nothing, and a node's with its descriptor, each
+        // read by itself.
+        let mut beside = Beside::default();
+        beside.read(10, vec![]);
+        assert_eq!(beside.line(10), Vec::<char>::new());
+        beside.read(20, vec!['a']);
+        assert_eq!(beside.line(20), ['a']);
+
+        // Both in the one read, as when the host wrote them close
+        // together: the descriptor is the second's, not the first's.
+        let mut beside = Beside::default();
+        beside.read(30, vec!['a']);
+        assert_eq!(beside.line(10), []);
+        assert_eq!(beside.line(20), ['a']);
+
+        // A node's line cut by a short read, its end coming with the
+        // next node's: each has its own.
+        let mut beside = Beside::default();
+        beside.read(12, vec!['a']);
+        beside.read(8 + 20, vec!['b']);
+        assert_eq!(beside.line(20), ['a']);
+        assert_eq!(beside.line(20), ['b']);
+
+        // One beside a line that isn't a node's is that line's to drop,
+        // and the next node's is still its own.
+        let mut beside = Beside::default();
+        beside.read(10, vec!['x']);
+        beside.read(20, vec!['a']);
+        assert_eq!(beside.line(10), ['x']);
+        assert_eq!(beside.line(20), ['a']);
     }
 
     #[test]

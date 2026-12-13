@@ -252,6 +252,20 @@ with subtest("a pad an application in the stream makes is the stream's, and one 
     seen = fresh_view("alice")
     assert not set(forged) & set(seen), (forged, seen)
 
+with subtest("a device named to have root open a file to its maker opens nothing"):
+    # A `phys` with a space and a path after it: udev splits a rule's command line at spaces.
+    machine.succeed(
+        "systemd-run --unit pad-injecting -p User=bob -E PATH=/run/current-system/sw/bin "
+        "stream-make-pad 'moonshine/1001/x /etc/shadow' 'Injecting Pad'"
+    )
+    machine.wait_until_succeeds("ctrlassist-fixture pads | grep -q 'Injecting Pad'")
+    machine.succeed("udevadm settle")
+    acl = machine.succeed("getfacl -pc /etc/shadow")
+    say("the file it named", acl)
+    assert "bob" not in acl and "1001" not in acl, acl
+    assert not can_open("bob", "/etc/shadow")
+    machine.succeed("systemctl stop pad-injecting")
+
 with subtest("a profile that starts by itself has a pad before the stream's applications ever do"):
     put_profile("bob", "den", ['mode = "unicast"', 'pad = "00:11:03:e9:00:00"', "managed = true"])
     start_controlled_stream("bob", asked("bob"))

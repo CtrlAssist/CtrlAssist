@@ -12,7 +12,7 @@ use i_slint_backend_testing::ElementHandle;
 use slint::ComponentHandle;
 use slint::platform::Key;
 
-use crate::support::{find_by_accessible_id, middle, press, settle, wheel};
+use crate::support::{find_by_accessible_id, middle, press, press_text, settle, wheel};
 
 /// The window on the Settings pane, tall enough that nothing of the
 /// pane is scrolled out of the element tree.
@@ -452,37 +452,57 @@ fn a_touchpad_scroll_over_the_unfocused_scale_scrolls_the_pane_and_sets_nothing(
     );
 }
 
-/// The focused Scale spin box is the user's to change: a wheel notch
-/// over it steps the scale, up or down, and each step is set at once.
+/// On a desktop as in couch mode, the wheel steps the Scale spin box
+/// only while it's entered: over the box reached by keys it passes on,
+/// over the box entered with Return it steps the scale, up or down, each
+/// step set at once, and once Escape has left the box it passes on
+/// again.
 #[test]
-fn a_wheel_notch_steps_the_focused_scale() {
+fn the_wheel_steps_the_scale_only_while_entered() {
     let app = app();
     let asked = record_scale(&app);
     let scale = focus_scale_by_keys(&app);
     let at = middle(&scale);
     wheel(&app, at, 60.0);
+    assert_eq!(
+        asked.borrow().as_slice(),
+        &[] as &[i32],
+        "the wheel set the scale of a box the keys reached"
+    );
+    press(&app, Key::Return);
+    wheel(&app, at, 60.0);
     wheel(&app, at, 60.0);
     wheel(&app, at, -60.0);
     assert_eq!(asked.borrow().as_slice(), [150, 160, 150]);
     assert_eq!(scale_shown(&app).as_deref(), Some("150"));
+    press(&app, Key::Escape);
+    wheel(&app, at, 60.0);
+    assert_eq!(asked.borrow().as_slice(), [150, 160, 150], "after Escape");
 }
 
 /// At a bound a step has nowhere to go, and sets nothing: not the wheel,
-/// not the arrow keys, not a screen reader's increment or decrement. The
-/// scale it would set again is the one already kept and applied.
+/// not Up or Down in the entered box, not a screen reader's increment or
+/// decrement. The scale it would set again is the one already kept and
+/// applied, and Up or Down at the bound stays in the box rather than
+/// walking to the row beside it.
 #[test]
 fn a_step_past_a_bound_of_the_scale_sets_nothing() {
+    use ctrlassist_gui::Nav;
     let app = app();
     let asked = record_scale(&app);
     let couch = app.global::<Couch>();
     couch.set_scale_percent(couch.get_scale_max_percent());
     let scale = focus_scale_by_keys(&app);
     let at = middle(&scale);
+    let nav = app.global::<Nav>();
+    press(&app, Key::Return);
     wheel(&app, at, 60.0);
-    press(&app, Key::RightArrow);
+    press(&app, Key::UpArrow);
     scale.invoke_accessible_increment_action();
     settle();
     assert_eq!(asked.borrow().as_slice(), &[] as &[i32], "past the maximum");
+    assert_eq!(nav.get_focus_id(), SCALE, "Up at the maximum stayed");
+    assert!(nav.get_number_entered(), "in the entered box");
     // A step that changes the scale still sets it.
     wheel(&app, at, -60.0);
     assert_eq!(asked.borrow().as_slice(), [240]);
@@ -490,16 +510,95 @@ fn a_step_past_a_bound_of_the_scale_sets_nothing() {
     couch.set_scale_percent(couch.get_scale_min_percent());
     settle();
     wheel(&app, at, -60.0);
-    press(&app, Key::LeftArrow);
+    press(&app, Key::DownArrow);
     scale.invoke_accessible_decrement_action();
     settle();
     assert_eq!(asked.borrow().as_slice(), [240], "past the minimum");
     assert_eq!(scale_shown(&app).as_deref(), Some("100"));
+    assert_eq!(nav.get_focus_id(), SCALE, "Down at the minimum stayed");
+}
+
+/// The Scale spin box entered with Return moves the caret on Left and
+/// Right, as any text does, and sets nothing until Return: the digit
+/// typed after them lands where they put it.
+#[test]
+fn left_and_right_in_the_entered_scale_move_the_caret() {
+    let app = app();
+    let asked = record_scale(&app);
+    focus_scale_by_keys(&app);
+    press(&app, Key::Return);
+    // "140": the start, two on, one back: between the 1 and the 4,
+    // where Delete takes the 4 and the digit typed goes in its place.
+    press(&app, Key::Home);
+    press(&app, Key::RightArrow);
+    press(&app, Key::RightArrow);
+    press(&app, Key::LeftArrow);
+    assert_eq!(
+        asked.borrow().as_slice(),
+        &[] as &[i32],
+        "Left and Right set a scale"
+    );
+    press(&app, Key::Delete);
+    press_text(&app, "2".into());
+    press(&app, Key::Return);
+    assert_eq!(asked.borrow().as_slice(), [120]);
+}
+
+/// Couch mode's Scale spin box follows the desktop's rule: reached by
+/// the arrows it's a ring, Return enters it, Up and Down step it, typing
+/// edits it, Return commits and Escape reverts, and either leaves it with
+/// focus on it, the arrows walking the rows again.
+#[test]
+fn in_couch_mode_the_scale_steps_and_types_only_after_return() {
+    use ctrlassist_gui::Nav;
+    let app = app();
+    let asked = record_scale(&app);
+    app.global::<Couch>().set_active(true);
+    focus_scale_by_keys(&app);
+    let nav = app.global::<Nav>();
+    // A ring: typed digits are ignored, Right walks the row (alone in
+    // it, the box stays), and Up walks to the row above.
+    press_text(&app, "9".into());
+    press(&app, Key::RightArrow);
+    assert_eq!(asked.borrow().as_slice(), &[] as &[i32], "while a ring");
+    assert_eq!(nav.get_focus_id(), SCALE, "Right stayed on the row");
+    press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), "settings-couch-mode", "Up walked a row");
+    press(&app, Key::DownArrow);
+    assert_eq!(nav.get_focus_id(), SCALE);
+    // Return enters: Up steps, staying on the box, typing replaces the
+    // scale, Return commits.
+    press(&app, Key::Return);
+    press(&app, Key::UpArrow);
+    assert_eq!(asked.borrow().as_slice(), [150], "Up stepped once entered");
+    assert_eq!(nav.get_focus_id(), SCALE, "and stayed on the box");
+    press(&app, Key::Escape);
+    press(&app, Key::Return);
+    for digit in ["2", "0", "0"] {
+        press_text(&app, digit.into());
+    }
+    press(&app, Key::Return);
+    assert_eq!(asked.borrow().as_slice(), [150, 200]);
+    // Escape reverts what was typed.
+    press(&app, Key::Return);
+    press_text(&app, "3".into());
+    press(&app, Key::Escape);
+    assert_eq!(
+        asked.borrow().as_slice(),
+        [150, 200],
+        "Escape reverted the typed scale"
+    );
+    assert_eq!(scale_shown(&app).as_deref(), Some("200"));
+    // Left: Up walks the rows again.
+    assert_eq!(nav.get_focus_id(), SCALE);
+    press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), "settings-couch-mode");
+    assert_eq!(asked.borrow().len(), 2, "{:?}", asked.borrow());
 }
 
 /// In couch mode the Scale spin box walked onto is idle, its row's stop:
-/// the wheel over it steps nothing until Return enters it, the rule Left
-/// and Right follow, and nothing again once Escape has left it.
+/// the wheel over it steps nothing until Return enters it, as on a
+/// desktop, and nothing again once Escape has left it.
 #[test]
 fn in_couch_mode_the_wheel_steps_the_scale_only_while_entered() {
     let app = app();

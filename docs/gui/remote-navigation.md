@@ -68,7 +68,7 @@ Every transition names where focus lands:
 |---|---|
 | Dialog closes | Its opener; the selected list row or active sidebar item if the opener is gone (a forgotten pad, a deleted profile) |
 | Cancel on the "Unfinished profile" dialog | The opener's column, where the draft is selected again: its row in the list, its first stop in the detail. Not the opener itself, which a step along the list makes the row stepped to, and focus on a row selects it (`ConfirmDialog.forget-opener`) |
-| Field reset | That row's control |
+| Field reset, by Return or a click | The reset itself, which stays in its row, disabled now that the field is at its default; Left is the way back to the row's control |
 | Return or Right on a sidebar item | The pane's selected row, or its first stop |
 | Return or Right on a list row | The detail's first stop, in the list's place in [one column](#one-column) |
 | The way back in a detail's header, in one column | Its list's selected row, as Escape and Left from the detail |

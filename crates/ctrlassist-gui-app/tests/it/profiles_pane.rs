@@ -2188,6 +2188,36 @@ fn a_number_field_reached_by_keys_is_only_a_ring() {
     assert_eq!(outputs_shown(&app).as_deref(), Some("3"));
 }
 
+/// Return on a row's reset puts the field back to its default and
+/// leaves focus on the reset, still in its row but disabled now: a
+/// second Return asks nothing, and Left goes back to the row's control.
+#[test]
+fn a_reset_keeps_focus_on_itself_and_left_goes_back_to_the_control() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    const RESET: &str = "profiles-reset-outputs";
+    let (app, mut asked) = den();
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, OUTPUTS);
+    crate::support::press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), RESET);
+    crate::support::press(&app, Key::Return);
+    match asked.try_recv() {
+        Ok(profiles::Op::Put(change)) => {
+            assert!(!change.toml.contains("outputs"), "{}", change.toml);
+        }
+        other => unreachable!("a reset asks for the change, not {other:?}"),
+    }
+    assert_eq!(outputs_shown(&app).as_deref(), Some("2"));
+    let reset = find_by_accessible_id(&app, RESET).expect("the reset stays in its row");
+    assert_eq!(reset.accessible_enabled(), Some(false));
+    assert_eq!(nav.get_focus_id(), RESET, "focus stayed on the reset");
+    crate::support::press(&app, Key::Return);
+    assert!(asked.try_recv().is_err(), "a second Return asks nothing");
+    crate::support::press(&app, Key::LeftArrow);
+    assert_eq!(nav.get_focus_id(), OUTPUTS, "Left went back to the control");
+}
+
 /// Return enters a number field: Up and Down step its value, Up
 /// increasing, and stay on the field. Each step is written as it's
 /// made, so leaving (here with Escape) writes nothing more, and the

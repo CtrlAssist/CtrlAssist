@@ -36,7 +36,6 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use ctrlassist_core::{FeedbackError, Level, PadState};
 use rustix::fs::OFlags;
@@ -313,6 +312,9 @@ pub(crate) struct Emulator {
     kept: usize,
     /// Kept between calls so that serving allocates nothing.
     event: Box<[u8; UHID_EVENT]>,
+    /// Its number among the virtual pads this process has, kept while it is.
+    #[allow(dead_code, reason = "held for its drop, which frees the number")]
+    number: crate::sink::Number,
 }
 
 /// What udev has announced of a virtual pad being made. The kernel's
@@ -399,10 +401,8 @@ impl Emulator {
                 "the kernel's Steam Controller driver isn't loaded, or is older than Linux 7.3",
             ));
         }
-        // The process and a count tell virtual pads apart in the marker.
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let phys = crate::sink::own_phys(stream, number, "/steam")?;
+        // The process and a number tell virtual pads apart in the marker.
+        let (number, phys) = crate::sink::numbered(stream, "/steam")?;
         // Listening before the pad is made, so its arrival isn't missed,
         // and before uhid is opened, so that nothing is made where udev
         // isn't running to announce it.
@@ -428,6 +428,7 @@ impl Emulator {
             first: 0,
             kept: 0,
             event: Box::new([0; UHID_EVENT]),
+            number,
         };
         let uniq = pad.serial.clone();
         pad.uhid.write_all(&create2(&phys, &uniq, &descriptor()))?;
@@ -851,6 +852,7 @@ mod tests {
             first: 0,
             kept: 0,
             event: Box::new([0; UHID_EVENT]),
+            number: crate::sink::Number::fresh(),
         };
         (pad, kernel)
     }

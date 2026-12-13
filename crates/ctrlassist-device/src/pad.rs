@@ -793,13 +793,27 @@ impl Drop for Pad {
         // while that thread's update or erase holds it, which for a pad
         // another program makes lasts until that program answers. Whoever
         // drops the pad waits for none of that.
-        if let (Ok(output), Some(device)) = (&mut self.output, self.device.take()) {
-            if output.is_raw() {
-                self.device = Some(device);
-            } else {
-                output.leave_after(Box::new(device));
+        match (&mut self.output, self.device.take()) {
+            (Ok(output), Some(device)) if !output.is_raw() => {
+                output.leave_after(Box::new(Released(device)));
             }
+            (_, device) => drop(device.map(Released)),
         }
+    }
+}
+
+/// A pad's event node as it is let go: any grab of it taken back before
+/// it is closed. Closing takes a grab back by itself only where nothing
+/// else holds the same open node, and a node a game-streaming host handed
+/// over is one the daemon holds a second descriptor on for as long as the
+/// stream lasts: left grabbed, the pad given back to the stream's games
+/// would say nothing to those that read its event node.
+struct Released(Device);
+
+impl Drop for Released {
+    fn drop(&mut self) {
+        // One that was never grabbed has nothing to take back, and says so.
+        let _ = self.0.ungrab();
     }
 }
 

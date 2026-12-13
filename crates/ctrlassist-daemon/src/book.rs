@@ -237,26 +237,31 @@ pub(crate) struct Book {
 /// refused. Shared with the work that opens pads off the reactor, which
 /// holds it only to copy a descriptor.
 #[derive(Clone, Default, Debug)]
-pub(crate) struct Handed(Arc<Mutex<BTreeMap<PathBuf, OwnedFd>>>);
+pub(crate) struct Handed(Arc<Mutex<BTreeMap<PathBuf, (u64, OwnedFd)>>>);
 
 impl Handed {
-    fn nodes(&self) -> std::sync::MutexGuard<'_, BTreeMap<PathBuf, OwnedFd>> {
+    fn nodes(&self) -> std::sync::MutexGuard<'_, BTreeMap<PathBuf, (u64, OwnedFd)>> {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Keeps `descriptor`, open on `node`, in place of any kept for it.
-    pub(crate) fn hand(&self, node: PathBuf, descriptor: OwnedFd) {
-        self.nodes().insert(node, descriptor);
+    /// Keeps `descriptor`, open on `node`, as the stream `by` handed it, in
+    /// place of any kept for that path: the kernel gives a path to the
+    /// next device once one has gone.
+    pub(crate) fn hand(&self, by: u64, node: PathBuf, descriptor: OwnedFd) {
+        self.nodes().insert(node, (by, descriptor));
     }
 
-    /// Lets go of what was handed for each of `nodes`: their pad has
-    /// gone, or the stream that handed them has.
-    pub(crate) fn let_go(&self, nodes: &[PathBuf]) {
+    /// Lets go of what the stream `by` handed for each of `nodes`: their
+    /// pad has gone, or the stream has. What another stream has handed
+    /// for the same path since is that stream's, and stays.
+    pub(crate) fn let_go(&self, by: u64, nodes: &[PathBuf]) {
         let mut kept = self.nodes();
         for node in nodes {
-            kept.remove(node);
+            if kept.get(node).is_some_and(|(owner, _)| *owner == by) {
+                kept.remove(node);
+            }
         }
     }
 
@@ -270,7 +275,7 @@ impl Handed {
     pub(crate) fn open(&self, node: &Path) -> Option<OwnedFd> {
         self.nodes()
             .get(node)
-            .and_then(|descriptor| descriptor.try_clone().ok())
+            .and_then(|(_, descriptor)| descriptor.try_clone().ok())
     }
 }
 
@@ -743,13 +748,15 @@ impl Book {
         Ok(id)
     }
 
-    /// The connected pads that `wanted` could mean and that no setup
-    /// uses, in the order they connected.
+    /// The connected pads that `wanted` could mean, that no setup uses and
+    /// that aren't closed to the daemon's user, in the order they connected.
     pub(crate) fn fitting(&self, wanted: &PadRef) -> Vec<&str> {
         let mut fitting: Vec<&Row> = self
             .rows
             .values()
             .filter(|row| !row.nodes.is_empty() && row.setup.is_none())
+            // One closed to the daemon's user is another user's to use.
+            .filter(|row| !row.closed())
             .filter(|row| wanted.matches(&row.known.id, row.known.vendor, row.known.product))
             .collect();
         fitting.sort_by_key(|row| row.connected);

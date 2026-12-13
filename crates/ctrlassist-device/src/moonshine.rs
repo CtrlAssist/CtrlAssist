@@ -20,6 +20,9 @@ use std::path::Path;
 /// What starts the `phys` of every device of a Moonshine stream.
 const MARKER: &str = "moonshine/";
 
+/// The name Moonshine's server gives every session it streams.
+const SERVER_SESSION: &str = "moonshine";
+
 /// What starts the address of every pad Moonshine makes for a client.
 const ADDRESS: &str = "00:11:";
 
@@ -70,6 +73,21 @@ impl Stream {
         })?;
         let (stream, rest) = Self::of_phys(&phys)?;
         (!rest.starts_with(crate::OWN_MARKER)).then_some(stream)
+    }
+
+    /// The stream that the pad known as `id` is of, where `id` is the
+    /// address of a client's pad of the user numbered `user`: known before
+    /// the pad has ever connected, as a profile names it. Moonshine's
+    /// server gives every session the one name, `moonshine`, so the
+    /// tag is known with the user; a pad of another user's, by the two
+    /// bytes of the user's number the address has, is none of this one's.
+    #[must_use]
+    pub fn of_named(id: &str, user: u32) -> Option<Self> {
+        let (theirs, _) = client_pad(id.strip_prefix("address:")?)?;
+        (u32::from(theirs) == user & 0xffff).then(|| Self {
+            user,
+            tag: format!("{MARKER}{user}/{SERVER_SESSION}/"),
+        })
     }
 
     /// The tag: what the `phys` of each of the stream's devices starts
@@ -223,10 +241,45 @@ mod tests {
         assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
     }
 
+    /// A virtual pad's number is one no pad has had, where its `phys` has
+    /// room for that, and otherwise the least none has now: a daemon that
+    /// makes pads all day stays within the one digit a long tag leaves.
+    #[test]
+    fn a_virtual_pad_s_number_is_a_new_one_or_where_there_is_no_room_a_free_one() {
+        let (long, _) = Stream::of_phys("moonshine/4294967295/moonshine/0").unwrap();
+        // With room, never one a pad had before.
+        let (first, _) = crate::sink::numbered(None, "/input3").unwrap();
+        let had = first.get();
+        drop(first);
+        let (second, _) = crate::sink::numbered(None, "/input3").unwrap();
+        assert!(second.get() > had);
+        // With a long tag, a pad made after many have come and gone
+        // still has a `phys` a device holds.
+        for _ in 0..40 {
+            drop(crate::sink::Number::fresh());
+        }
+        let (number, phys) = crate::sink::numbered(Some(&long), "/input3").unwrap();
+        assert!(phys.len() <= 63, "{phys}");
+        assert!(number.get() < 10, "{phys}");
+    }
+
     #[test]
     fn a_client_pad_s_address_says_whose_it_is_and_which() {
         assert_eq!(client_pad("00:11:03:e8:00:00"), Some((1000, 0)));
         assert_eq!(client_pad("00:11:03:e9:0f:00"), Some((1001, 15)));
+        // Named in a profile before it has ever connected, its stream is
+        // known by the user it is of: this one's, or nobody's here.
+        let named = Stream::of_named("address:00:11:03:e8:00:00", 1000).unwrap();
+        assert_eq!(
+            (named.user(), named.tag()),
+            (1000, "moonshine/1000/moonshine/")
+        );
+        assert_eq!(Stream::of_named("address:00:11:03:e8:00:00", 1001), None);
+        assert_eq!(Stream::of_named("address:a4:53:85:12:34:56", 1000), None);
+        assert_eq!(Stream::of_named("serial:054c:0ce6:x", 1000), None);
+        // A user numbered past two bytes is told by the two it has.
+        let long = Stream::of_named("address:00:11:03:e8:00:00", 0x0001_03e8).unwrap();
+        assert_eq!(long.tag(), "moonshine/66536/moonshine/");
         for address in [
             "00:11:03:e8:00",
             "00:11:03:e8:00:01",

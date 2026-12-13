@@ -145,6 +145,20 @@ pub(crate) struct ToBuzz {
     handed: crate::book::Handed,
 }
 
+/// Whether `descriptor` is open on the node at `syspath`, a place in
+/// sysfs: the device number there is the descriptor's.
+fn is_at(descriptor: &OwnedFd, syspath: &Path) -> bool {
+    let Ok(stat) = rustix::fs::fstat(descriptor) else {
+        return false;
+    };
+    let number = format!(
+        "{}:{}",
+        rustix::fs::major(stat.st_rdev),
+        rustix::fs::minor(stat.st_rdev)
+    );
+    std::fs::read_to_string(syspath.join("dev")).is_ok_and(|there| there.trim() == number)
+}
+
 /// Starts a pad buzzing and keeps it buzzing for `millis`. The reply
 /// goes once the pad has taken its effect and been told the level,
 /// which a thread of the pad's own then sends it, or with why it can't.
@@ -157,7 +171,23 @@ async fn buzz(to: ToBuzz, millis: u32, responder: Responder<pad::Identify>) {
         };
         let fd = match opened {
             Ok(file) => OwnedFd::from(file),
-            Err(error) => to.handed.open(&to.node).ok_or(error)?,
+            // Closed to this user: what its stream handed over, if that is
+            // on the pad asked for. Any other failure is the pad's own, a
+            // node that is another pad's now among them.
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                let handed = to.handed.open(&to.node).ok_or(error)?;
+                if let Some(syspath) = &to.syspath
+                    && !is_at(&handed, syspath)
+                {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        "what was handed over for its node is another pad's",
+                    )
+                    .into());
+                }
+                handed
+            }
+            Err(error) => return Err(error.into()),
         };
         let mut pad = Pad::from_fd(fd)?;
         pad.rumble(BUZZ)?;

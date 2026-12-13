@@ -5,7 +5,6 @@ use std::ffi::CString;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use ctrlassist_core::{Control, Effect, FeedbackError, Level, PadState, gamepad};
 
@@ -76,6 +75,78 @@ pub(crate) fn own_phys_of(
         ));
     }
     Ok(phys)
+}
+
+/// The numbers of the virtual pads this process has now, and the next
+/// that none has had.
+static NUMBERS: std::sync::Mutex<(std::collections::BTreeSet<u32>, u32)> =
+    std::sync::Mutex::new((std::collections::BTreeSet::new(), 0));
+
+/// A virtual pad's number among those this process has, free again once
+/// the pad has gone.
+#[derive(Debug)]
+pub(crate) struct Number(u32);
+
+impl Number {
+    fn numbers() -> std::sync::MutexGuard<'static, (std::collections::BTreeSet<u32>, u32)> {
+        NUMBERS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A number no virtual pad of this process has had: so that a pad's
+    /// `phys` is no earlier pad's, which whoever knew that one by it
+    /// would take this one for.
+    pub(crate) fn fresh() -> Self {
+        let mut numbers = Self::numbers();
+        let fresh = numbers.1;
+        numbers.1 = fresh.wrapping_add(1);
+        numbers.0.insert(fresh);
+        Self(fresh)
+    }
+
+    /// The least number no virtual pad of this process has now: for
+    /// where a fresh one has more digits than a `phys` has room for.
+    pub(crate) fn least() -> Self {
+        let mut numbers = Self::numbers();
+        let free = (0..)
+            .find(|number| !numbers.0.contains(number))
+            .unwrap_or(0);
+        numbers.0.insert(free);
+        Self(free)
+    }
+
+    pub(crate) const fn get(&self) -> u32 {
+        self.0
+    }
+}
+
+impl Drop for Number {
+    fn drop(&mut self) {
+        Self::numbers().0.remove(&self.0);
+    }
+}
+
+/// A number for a virtual pad this process is about to make, and the
+/// `phys` it gives the pad with `tail` (see [`own_phys`]): a number no
+/// pad has had, or, where the stream's tag leaves a `phys` no room for
+/// that one's digits, the least no pad has now.
+///
+/// # Errors
+///
+/// Fails if no number makes a `phys` a device holds.
+pub(crate) fn numbered(
+    stream: Option<&crate::moonshine::Stream>,
+    tail: &str,
+) -> io::Result<(Number, String)> {
+    let fresh = Number::fresh();
+    if let Ok(phys) = own_phys(stream, fresh.get(), tail) {
+        return Ok((fresh, phys));
+    }
+    drop(fresh);
+    let least = Number::least();
+    let phys = own_phys(stream, least.get(), tail)?;
+    Ok((least, phys))
 }
 
 /// `value` in base 36, in five digits or as many more as it needs.
@@ -306,15 +377,17 @@ struct Uinput {
     held: PadState,
     /// Kept between calls so that writing and serving allocate nothing.
     scratch: Vec<InputEvent>,
+    /// Its number among the virtual pads this process has, kept while it is.
+    #[allow(dead_code, reason = "held for its drop, which frees the number")]
+    number: Number,
 }
 
 impl Uinput {
     fn create(identity: Identity, stream: Option<&crate::moonshine::Stream>) -> io::Result<Self> {
         let keys = AttributeSet::from_iter(buttons().map(|(key, _)| key));
-        // The process and a count tell virtual pads apart in the marker.
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let phys = CString::new(own_phys(stream, number, "")?).map_err(io::Error::other)?;
+        // The process and a number tell virtual pads apart in the marker.
+        let (number, phys) = numbered(stream, "")?;
+        let phys = CString::new(phys).map_err(io::Error::other)?;
         let mut builder = VirtualDevice::builder()?
             .name(identity.name())
             .input_id(identity.id())
@@ -347,6 +420,7 @@ impl Uinput {
             event_node,
             held: PadState::NEUTRAL,
             scratch: Vec::with_capacity(64),
+            number,
         })
     }
 

@@ -83,8 +83,16 @@ pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
         };
         let mut next = 0_u64;
         loop {
-            let Ok((stream, _)) = listener.accept().await else {
-                continue;
+            let stream = match listener.accept().await {
+                Ok((stream, _)) => stream,
+                // An error that stays, as with no descriptor left to
+                // take a connection on, would be met again at once and
+                // for good: nothing more is listened for, and a stream
+                // that finds nobody answering keeps its pads.
+                Err(error) => {
+                    warn!(%error, "streams can't be listened for any more");
+                    return;
+                }
             };
             next += 1;
             let id = next;
@@ -107,9 +115,12 @@ pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
             let said = said.clone();
             tokio::spawn(async move {
                 // What was read and not yet a whole line, and the
-                // descriptors that came beside lines not yet read: each
-                // `node` line has the next one.
-                let (mut pending, mut passed) = (Vec::new(), VecDeque::new());
+                // descriptors passed, each with how many bytes had been
+                // read before the bytes it came beside: a descriptor is
+                // the line's that those bytes are of.
+                let (mut pending, mut passed) = (Vec::new(), VecDeque::<(u64, OwnedFd)>::new());
+                // The bytes read, and those of them taken as lines.
+                let (mut read_to, mut taken_to) = (0_u64, 0_u64);
                 'reading: loop {
                     if read.readable().await.is_err() {
                         break;
@@ -123,10 +134,20 @@ pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
                         Err(_) => break,
                     };
+                    passed.extend(descriptors.into_iter().map(|passed| (read_to, passed)));
+                    read_to += bytes.len() as u64;
                     pending.extend_from_slice(&bytes);
-                    passed.extend(descriptors);
                     while let Some(end) = pending.iter().position(|&byte| byte == b'\n') {
                         let line: Vec<u8> = pending.drain(..=end).collect();
+                        taken_to += line.len() as u64;
+                        // What came beside this line: a node's has its node
+                        // open, and any other is dropped with its line, so
+                        // that a line not understood costs no later line
+                        // its descriptor.
+                        let mut beside = Vec::new();
+                        while passed.front().is_some_and(|(at, _)| *at < taken_to) {
+                            beside.extend(passed.pop_front().map(|(_, passed)| passed));
+                        }
                         let line = String::from_utf8_lossy(&line);
                         let message = match stream::read::<FromHost>(line.trim()) {
                             Ok(Some(message)) => message,
@@ -140,9 +161,8 @@ pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
                                 continue;
                             }
                         };
-                        // Each node's line has the next descriptor passed.
                         let beside = matches!(message, FromHost::Node { .. })
-                            .then(|| passed.pop_front())
+                            .then(|| beside.into_iter().next())
                             .flatten();
                         if said.send(Said::Message(id, message, beside)).is_err() {
                             break 'reading;
@@ -225,7 +245,7 @@ impl Streams {
                 let stream = self.streams.remove(&id)?;
                 // What it handed over is its own to take back.
                 for nodes in stream.nodes.values() {
-                    handed.let_go(nodes);
+                    handed.let_go(id, nodes);
                 }
                 if let Some(tag) = stream.tag {
                     info!(stream = tag, "a Moonshine stream has gone");
@@ -243,6 +263,9 @@ impl Streams {
                     // Told, and then nothing more is said to it or taken
                     // from it: dropped, its writer ends.
                     let stream = self.streams.remove(&id)?;
+                    for nodes in stream.nodes.values() {
+                        handed.let_go(id, nodes);
+                    }
                     let _ = stream.say.send(ToHost::Unsupported {
                         version: stream::VERSION,
                     });
@@ -278,14 +301,14 @@ impl Streams {
                             );
                             return None;
                         };
-                        handed.hand(path.clone(), descriptor);
+                        handed.hand(id, path.clone(), descriptor);
                         stream.nodes.entry(index).or_default().push(path);
                         return stream.pads.get(&index).map(|asked| asked.id.clone());
                     }
                     FromHost::Gone { index } => {
                         stream.pads.remove(&index);
                         if let Some(nodes) = stream.nodes.remove(&index) {
-                            handed.let_go(&nodes);
+                            handed.let_go(id, &nodes);
                         }
                     }
                     // A hello is taken above, and what a later release
@@ -642,18 +665,26 @@ mod tests {
             index: 0,
             path: node.clone(),
         };
-        let line = stream::line(&names);
-        let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-        let mut control = SendAncillaryBuffer::new(&mut space);
-        let descriptors = [open.as_fd()];
-        assert!(control.push(SendAncillaryMessage::ScmRights(&descriptors)));
-        sendmsg(
-            &host,
-            &[std::io::IoSlice::new(line.as_bytes())],
-            &mut control,
-            SendFlags::empty(),
-        )
-        .unwrap();
+        let pass = |line: &str, beside: &std::fs::File| {
+            let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+            let mut control = SendAncillaryBuffer::new(&mut space);
+            let descriptors = [beside.as_fd()];
+            assert!(control.push(SendAncillaryMessage::ScmRights(&descriptors)));
+            sendmsg(
+                &host,
+                &[std::io::IoSlice::new(line.as_bytes())],
+                &mut control,
+                SendFlags::empty(),
+            )
+            .unwrap();
+        };
+        // A line that isn't understood, and one of a kind not known, each
+        // with a descriptor beside it, on another file: dropped with
+        // their lines, and not taken for the next node's.
+        let other = std::fs::File::open(dir.path()).unwrap();
+        pass("{\"type\":\"node\",\"index\":0}\n", &other);
+        pass("{\"type\":\"battery\",\"index\":0}\n", &other);
+        pass(&stream::line(&names), &open);
 
         // The hello with nothing beside it, and the node with its
         // descriptor, which is on the file handed.

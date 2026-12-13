@@ -1462,6 +1462,16 @@ fn make(
     blacklist: &Blacklist,
 ) -> Result<Made, Unmade> {
     let hide = plan.hide;
+    // The pads the profile names outright: a stream's among them says
+    // which stream the virtual pads are for though it hasn't connected.
+    let named: Vec<String> = plan
+        .sources
+        .iter()
+        .filter_map(|source| match &source.pad {
+            PadRef::Exact(id) => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
     let graph = Graph::build(plan.graph).map_err(|error| Unmade::new(error.to_string()))?;
     let mut pads = Vec::new();
     let mut taken = Vec::new();
@@ -1514,7 +1524,11 @@ fn make(
     let stream = nodes
         .iter()
         .flatten()
-        .find_map(|wanted| Stream::of_pad(&wanted.node));
+        .find_map(|wanted| Stream::of_pad(&wanted.node))
+        .or_else(|| {
+            let user = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata("/proc/self").ok()?);
+            named.iter().find_map(|id| Stream::of_named(id, user))
+        });
     let mut sinks = Vec::new();
     for sink in &plan.sinks {
         // Nor does one stopped as it makes its virtual pads, each of which
@@ -3445,7 +3459,9 @@ impl Reactor {
                     .slots
                     .iter()
                     .position(|slot| slot.pad.is_none() && self.book.fits(id, &slot.wanted))?;
-                (free && runs).then(|| (name.clone(), source))
+                // A pad closed to the daemon's user fits no place that
+                // doesn't name it: it is another user's to use.
+                (free && runs && !self.book.closed(id)).then(|| (name.clone(), source))
             })
         });
         let Some((name, source)) = place else {
@@ -5062,7 +5078,7 @@ mod tests {
         }
         assert!(open(&node, &handed).is_err());
 
-        handed.hand(node.clone(), kept);
+        handed.hand(1, node.clone(), kept);
         assert!(!closed_to_us(&node, &handed));
         let (first, second) = (open(&node, &handed).unwrap(), open(&node, &handed).unwrap());
         let on = |fd: &OwnedFd| {
@@ -5075,7 +5091,9 @@ mod tests {
             std::os::fd::AsRawFd::as_raw_fd(&second)
         );
 
-        handed.let_go(std::slice::from_ref(&node));
+        handed.let_go(2, std::slice::from_ref(&node));
+        assert!(!closed_to_us(&node, &handed), "another stream's to let go");
+        handed.let_go(1, std::slice::from_ref(&node));
         assert!(closed_to_us(&node, &handed) && open(&node, &handed).is_err());
     }
 

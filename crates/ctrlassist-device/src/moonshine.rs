@@ -86,6 +86,22 @@ impl Stream {
     }
 }
 
+/// Whether a pad with these identifiers is a stream's own: a client's
+/// pad, by its address, or a device with a stream's tag that is not a
+/// virtual pad of the daemon's. Such a pad is kept from games by its
+/// stream's host, and from no game by anything the daemon does.
+#[must_use]
+pub fn is_of_a_stream(identifiers: &crate::Identifiers) -> bool {
+    let tagged = identifiers.port.as_deref().is_some_and(|port| {
+        Stream::of_phys(port).is_some_and(|(_, rest)| !rest.starts_with(crate::OWN_MARKER))
+    });
+    tagged
+        || identifiers
+            .address
+            .as_deref()
+            .is_some_and(|address| client_pad(address).is_some())
+}
+
 /// The user and the index of the client's pad with `address`, if it is
 /// the address of a pad Moonshine made for a client: the user by number,
 /// of which the address has the low two bytes.
@@ -169,6 +185,18 @@ mod tests {
         assert!(!with_port("moonshine/1000/test/uinput0").is_own_output());
         assert!(!with_port("moonshine/1000/test/0").is_own_output());
         assert!(!with_port("usb-1/ctrlassist/virtual/7/0").is_own_output());
+
+        // A stream's own: one an application in it made, and a client's
+        // pad, known by its address where a HID driver left it no `phys`.
+        assert!(is_of_a_stream(&with_port("moonshine/1000/test/uinput0")));
+        assert!(!is_of_a_stream(&with_port(&made)));
+        assert!(!is_of_a_stream(&with_port("usb-1/input0")));
+        let client = crate::Identifiers {
+            address: Some("00:11:03:e8:00:00".to_string()),
+            port: None,
+            ..with_port("")
+        };
+        assert!(is_of_a_stream(&client));
     }
 
     /// A virtual pad's `phys` fits what a device holds, for a stream of

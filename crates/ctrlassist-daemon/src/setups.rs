@@ -1436,8 +1436,16 @@ fn listing_key(setup: &str, id: SetupId) -> String {
 /// setup is of that model too, as `presents` says: Steam goes by the
 /// numbers. That is for a pad that was to be hidden and couldn't be: a
 /// profile that asks for less than hiding is left with what it asks.
+/// Nothing for a pad of a game-streaming host's stream, which the host
+/// keeps from the stream's games, and which is no pad of the desktop's
+/// Steam: the list is one file for every Steam the user runs, and its
+/// model there would hide the stream's other pads of that model from the
+/// stream's own Steam.
 fn listing(pad: &Pad, token: Option<Token>, hide: Hide, presents: &[(u16, u16)]) -> Option<String> {
     let ids = pad.identifiers();
+    if ctrlassist_device::moonshine::is_of_a_stream(ids) {
+        return None;
+    }
     let model = (ids.vendor, ids.product);
     let grabbed = hide == Hide::Full && token.is_none();
     (grabbed && !presents.contains(&model)).then(|| crate::blacklist::entry(model.0, model.1))

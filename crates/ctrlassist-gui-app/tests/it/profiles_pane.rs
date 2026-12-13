@@ -13,6 +13,7 @@ use ctrlassist_gui::{
     AppWindow, Pane, ProfileFieldRow, ProfileRow, Profiles, Setups, keys, nav, setups,
 };
 use slint::{ComponentHandle, Model as _, SharedString};
+use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::support::{activate_shown, find_by_accessible_id, settle};
 
@@ -1962,10 +1963,11 @@ fn a_dropdown_closes_its_open_list_as_the_daemon_goes() {
 }
 
 /// A number row whose key the profile's file doesn't have shows the
-/// preset's own value. Return in it with nothing typed writes nothing:
+/// preset's own value. Typed at while only a ring, or entered with
+/// Return and left with Return with nothing typed, it writes nothing:
 /// the value shown isn't made the profile's own.
 #[test]
-fn return_in_an_untouched_number_field_writes_nothing() {
+fn an_untouched_number_field_writes_nothing() {
     use slint::platform::Key;
     let app = app();
     let (writer, mut asked) = profiles::Writer::detached();
@@ -1984,7 +1986,9 @@ fn return_in_an_untouched_number_field_writes_nothing() {
         (den.word.to_string(), fields(den))
     };
     let before = den(&app);
-    focus_by_keys(&app, "profiles-field-outputs");
+    focus_by_keys(&app, OUTPUTS);
+    crate::support::press_text(&app, "3".into());
+    crate::support::press(&app, Key::Return);
     crate::support::press(&app, Key::Return);
     assert!(
         asked.try_recv().is_err(),
@@ -1992,8 +1996,9 @@ fn return_in_an_untouched_number_field_writes_nothing() {
     );
     assert!(before == den(&app), "and the window holds no change");
 
-    // The same key after a digit does write: the number typed, as the
-    // profile's own.
+    // Entered, a digit does write: the number typed, as the profile's
+    // own.
+    crate::support::press(&app, Key::Return);
     crate::support::press_text(&app, "3".into());
     crate::support::press(&app, Key::Return);
     match asked.try_recv() {
@@ -2056,13 +2061,16 @@ fn a_wheel_notch_over_an_unfocused_number_field_scrolls_the_detail_and_writes_no
     );
 }
 
-/// A profile's focused number field is the user's to change: a wheel
-/// notch over it steps the number, up or down, and each step asks the
-/// daemon for the profile with it.
-#[test]
-fn a_wheel_notch_steps_a_focused_number_field() {
+/// The Outputs row's control, the profile form's number field.
+const OUTPUTS: &str = "profiles-field-outputs";
+
+/// The Profiles pane with `den` selected, a unicast preset of three
+/// outputs, which isn't Outputs' default of two, so the row's reset is
+/// lit. Its edits go to a writer that sends nothing; what they ask of
+/// the daemon comes out of the receiver.
+fn den() -> (AppWindow, UnboundedReceiver<profiles::Op>) {
     let app = app();
-    let (writer, mut asked) = profiles::Writer::detached();
+    let (writer, asked) = profiles::Writer::detached();
     profiles::bind_edits(&app, &writer);
     let mut known_now = known();
     known_now.profiles.push(profile(
@@ -2072,19 +2080,335 @@ fn a_wheel_notch_steps_a_focused_number_field() {
     profiles::show(&app, known_now);
     app.global::<Profiles>().invoke_select("den".into());
     settle();
-    focus_by_keys(&app, "profiles-field-outputs");
-    let outputs = find_by_accessible_id(&app, "profiles-field-outputs").expect("in view");
-    let at = crate::support::middle(&outputs);
-    let mut put = |delta_y: f32| {
-        crate::support::wheel(&app, at, delta_y);
-        match asked.try_recv() {
-            Ok(profiles::Op::Put(change)) => change.toml,
-            other => unreachable!("a step asks for the change, not {other:?}"),
-        }
-    };
-    let up = put(60.0);
-    assert!(up.contains("outputs = 4"), "{up}");
-    let down = put(-60.0);
-    assert!(down.contains("outputs = 3"), "{down}");
-    assert!(asked.try_recv().is_err(), "one change asked for each notch");
+    (app, asked)
+}
+
+/// The number of outputs in each change asked of the daemon since the
+/// last call, in order.
+fn outputs_asked(asked: &mut UnboundedReceiver<profiles::Op>) -> Vec<u32> {
+    let mut outputs = Vec::new();
+    while let Ok(op) = asked.try_recv() {
+        let profiles::Op::Put(change) = op else {
+            unreachable!("a number field asks for a change, not {op:?}");
+        };
+        let number = change
+            .toml
+            .lines()
+            .find_map(|line| line.strip_prefix("outputs = "))
+            .expect("the change has its outputs")
+            .parse()
+            .expect("outputs is a number");
+        outputs.push(number);
+    }
+    outputs
+}
+
+/// What the number field shows.
+fn outputs_shown(app: &AppWindow) -> Option<String> {
+    find_by_accessible_id(app, OUTPUTS)
+        .expect("the Outputs row is in view")
+        .accessible_value()
+        .map(|value| value.to_string())
+}
+
+/// A click and release with the left button at the middle height of the
+/// number field, over its text, as a pointer clicks into it.
+fn click_text(app: &AppWindow) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let field = find_by_accessible_id(app, OUTPUTS).expect("the Outputs row is in view");
+    let (at, size) = (field.absolute_position(), field.size());
+    let position = slint::LogicalPosition::new(at.x + 20.0, at.y + size.height / 2.0);
+    let button = PointerEventButton::Left;
+    app.window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    app.window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    settle();
+}
+
+/// A click on the number field's stepper of that label, Increase or
+/// Decrease.
+fn click_stepper(app: &AppWindow, label: &str) {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::PointerEventButton;
+    let label = label.to_string();
+    find_by_accessible_id(app, OUTPUTS)
+        .expect("the Outputs row is in view")
+        .query_descendants()
+        .match_predicate(move |e: &ElementHandle| {
+            e.accessible_label().as_deref() == Some(label.as_str())
+        })
+        .find_first()
+        .expect("the number field has the stepper")
+        .mock_single_click(PointerEventButton::Left);
+    settle();
+}
+
+/// A number field reached by keys is only a ring: typing goes nowhere,
+/// the wheel passes on, the arrows navigate, Right to the row's reset
+/// and Left back, then Left again to the list, and nothing is written.
+#[test]
+fn a_number_field_reached_by_keys_is_only_a_ring() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    let (app, mut asked) = den();
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, OUTPUTS);
+    assert!(
+        nav.get_value_idle(),
+        "a field reached by keys isn't entered"
+    );
+    assert!(!nav.get_number_entered());
+    crate::support::press_text(&app, "9".into());
+    let at = crate::support::middle(&find_by_accessible_id(&app, OUTPUTS).expect("in view"));
+    crate::support::wheel(&app, at, 60.0);
+    crate::support::press(&app, Key::RightArrow);
+    assert_eq!(
+        nav.get_focus_id(),
+        "profiles-reset-outputs",
+        "Right walked the row"
+    );
+    crate::support::press(&app, Key::LeftArrow);
+    assert_eq!(nav.get_focus_id(), OUTPUTS);
+    crate::support::press(&app, Key::DownArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-field-identity");
+    crate::support::press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), OUTPUTS);
+    crate::support::press(&app, Key::LeftArrow);
+    assert_eq!(
+        nav.get_focus_id(),
+        "profiles-row-den",
+        "Left went to the list"
+    );
+    assert_eq!(
+        outputs_asked(&mut asked),
+        [] as [u32; 0],
+        "nothing was written"
+    );
+    assert_eq!(outputs_shown(&app).as_deref(), Some("3"));
+}
+
+/// Return enters a number field: Up and Down step its value, Up
+/// increasing, and stay on the field. Each step is written as it's
+/// made, so leaving (here with Escape) writes nothing more, and the
+/// arrows walk the rows again.
+#[test]
+fn return_enters_a_number_field_and_up_and_down_step_it() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    let (app, mut asked) = den();
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, OUTPUTS);
+    crate::support::press(&app, Key::Return);
+    assert!(nav.get_number_entered(), "Return entered the field");
+    assert!(!nav.get_value_idle());
+    crate::support::press(&app, Key::UpArrow);
+    crate::support::press(&app, Key::UpArrow);
+    crate::support::press(&app, Key::DownArrow);
+    assert_eq!(outputs_asked(&mut asked), [4, 5, 4]);
+    assert_eq!(nav.get_focus_id(), OUTPUTS, "the steps stayed on the field");
+    crate::support::press(&app, Key::Escape);
+    assert!(!nav.get_number_entered(), "Escape left the field");
+    assert_eq!(nav.get_focus_id(), OUTPUTS, "keeping focus on it");
+    crate::support::press(&app, Key::DownArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-field-identity");
+    assert_eq!(outputs_asked(&mut asked), [] as [u32; 0]);
+}
+
+/// Escape leaves an entered number field, putting back what was typed
+/// and writing nothing, with focus kept on the field; the next Escape
+/// goes on along the chain, to the list.
+#[test]
+fn escape_leaves_a_number_field_and_reverts_what_was_typed() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    let (app, mut asked) = den();
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, OUTPUTS);
+    crate::support::press(&app, Key::Return);
+    crate::support::press_text(&app, "7".into());
+    crate::support::press(&app, Key::Escape);
+    assert!(!nav.get_number_entered(), "Escape left the field");
+    assert_eq!(nav.get_focus_id(), OUTPUTS, "keeping focus on it");
+    assert_eq!(outputs_shown(&app).as_deref(), Some("3"));
+    crate::support::press(&app, Key::Escape);
+    assert_eq!(nav.get_focus_id(), "profiles-row-den", "the next Escape");
+    assert_eq!(
+        outputs_asked(&mut asked),
+        [] as [u32; 0],
+        "nothing was written"
+    );
+}
+
+/// What was typed into an entered number field is written as focus
+/// leaves it by Tab, and the field is left; a digit typed at it before
+/// Return entered it went nowhere.
+#[test]
+fn a_typed_number_is_written_as_tab_leaves_the_field() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    let (app, mut asked) = den();
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, OUTPUTS);
+    crate::support::press_text(&app, "8".into());
+    crate::support::press(&app, Key::Return);
+    crate::support::press_text(&app, "5".into());
+    crate::support::press(&app, Key::Tab);
+    assert_eq!(nav.get_focus_id(), "profiles-reset-outputs");
+    assert!(!nav.get_number_entered(), "Tab left the field");
+    assert_eq!(outputs_asked(&mut asked), [5]);
+}
+
+/// A click into a number field's text enters it at once, with no ring,
+/// the pointer's: Up steps it. A click on a stepper steps the value in
+/// place and moves neither focus nor the entered state: focus on the
+/// sidebar stays there, and an entered field stays entered.
+#[test]
+fn a_click_enters_a_number_field_and_a_stepper_click_steps_in_place() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    let (app, mut asked) = den();
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, OUTPUTS);
+    app.invoke_focus_active_sidebar_item();
+    settle();
+    let sidebar = nav.get_focus_id();
+    assert!(sidebar.starts_with("sidebar-"), "{sidebar}");
+
+    click_stepper(&app, "Increase");
+    assert_eq!(outputs_asked(&mut asked), [4]);
+    assert_eq!(nav.get_focus_id(), sidebar, "the stepper took no focus");
+    assert!(!nav.get_number_entered());
+
+    click_text(&app);
+    assert_eq!(nav.get_focus_id(), OUTPUTS);
+    assert!(nav.get_number_entered(), "the click entered the field");
+    assert!(!nav.get_focus_visible(), "with no ring, the pointer's");
+    crate::support::press(&app, Key::UpArrow);
+    assert_eq!(outputs_asked(&mut asked), [5]);
+    assert_eq!(nav.get_focus_id(), OUTPUTS, "Up stepped the field");
+
+    click_stepper(&app, "Decrease");
+    assert_eq!(outputs_asked(&mut asked), [4]);
+    assert!(nav.get_number_entered(), "the field is still entered");
+    crate::support::press(&app, Key::Return);
+    assert!(!nav.get_number_entered(), "Return left it");
+    assert_eq!(outputs_asked(&mut asked), [] as [u32; 0]);
+}
+
+/// On a desktop as in couch mode, the wheel steps a number field only
+/// while it's entered: over a field reached by keys it passes on, and
+/// over one entered it steps the value, up or down, each step asking the
+/// daemon for the profile with it. Once Escape has left the field, it
+/// passes on again.
+#[test]
+fn a_wheel_notch_steps_a_number_field_only_while_entered() {
+    use slint::platform::Key;
+    let (app, mut asked) = den();
+    focus_by_keys(&app, OUTPUTS);
+    let at = crate::support::middle(&find_by_accessible_id(&app, OUTPUTS).expect("in view"));
+    crate::support::wheel(&app, at, 60.0);
+    assert_eq!(outputs_asked(&mut asked), [] as [u32; 0], "a ringed field");
+    crate::support::press(&app, Key::Return);
+    crate::support::wheel(&app, at, 60.0);
+    crate::support::wheel(&app, at, -60.0);
+    assert_eq!(
+        outputs_asked(&mut asked),
+        [4, 3],
+        "one change for each notch"
+    );
+    crate::support::press(&app, Key::Escape);
+    crate::support::wheel(&app, at, 60.0);
+    assert_eq!(outputs_asked(&mut asked), [] as [u32; 0], "after Escape");
+}
+
+/// Couch mode's entered number field moves the caret on Left and Right,
+/// as a desktop's does, writing nothing until Return; and a click into
+/// its text enters it at once there too.
+#[test]
+fn in_couch_mode_left_and_right_move_the_caret_and_a_click_enters() {
+    use ctrlassist_gui::{Couch, Nav};
+    use slint::platform::Key;
+    let (app, mut asked) = den();
+    app.global::<Couch>().set_active(true);
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, OUTPUTS);
+    crate::support::press(&app, Key::Return);
+    // "3": the end, back before the 3, on past it, where Backspace
+    // takes it and the digit typed goes in its place.
+    crate::support::press(&app, Key::End);
+    crate::support::press(&app, Key::LeftArrow);
+    crate::support::press(&app, Key::RightArrow);
+    assert_eq!(
+        outputs_asked(&mut asked),
+        [] as [u32; 0],
+        "Left and Right wrote"
+    );
+    assert_eq!(nav.get_focus_id(), OUTPUTS, "and stayed in the field");
+    crate::support::press(&app, Key::Backspace);
+    crate::support::press_text(&app, "5".into());
+    crate::support::press(&app, Key::Return);
+    assert_eq!(outputs_asked(&mut asked), [5]);
+    assert!(!nav.get_number_entered(), "Return left the field");
+
+    click_text(&app);
+    assert!(nav.get_number_entered(), "the click entered the field");
+    crate::support::press(&app, Key::UpArrow);
+    assert_eq!(outputs_asked(&mut asked), [6]);
+}
+
+/// A dialog opened from an entered number field (a click on Delete while
+/// typing) ends the entered state: what was typed is written on the way
+/// out, and the dialog keeps Up and Down, which step nothing. The keys
+/// back on the field afterwards find it a ring, not entered: Right walks
+/// to its reset and Down on to the next row.
+#[test]
+fn a_dialog_ends_an_entered_number_field_and_it_comes_back_a_ring() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::{Key, PointerEventButton};
+    let (app, mut asked) = den();
+    let nav = app.global::<Nav>();
+    focus_by_keys(&app, OUTPUTS);
+    crate::support::press(&app, Key::Return);
+    crate::support::press_text(&app, "7".into());
+    find_by_accessible_id(&app, "profiles-delete")
+        .expect("the Delete button renders")
+        .mock_single_click(PointerEventButton::Left);
+    nav.set_focus_visible(true);
+    settle();
+    assert_eq!(
+        nav.get_focus_id(),
+        "dialog-cancel",
+        "the dialog has the keys"
+    );
+    assert!(!nav.get_number_entered(), "the field isn't entered");
+    assert_eq!(
+        outputs_asked(&mut asked),
+        [7],
+        "what was typed was written as focus left"
+    );
+    crate::support::press(&app, Key::UpArrow);
+    crate::support::press(&app, Key::DownArrow);
+    assert!(
+        nav.get_focus_id().starts_with("dialog-"),
+        "{}",
+        nav.get_focus_id()
+    );
+    assert_eq!(outputs_asked(&mut asked), [] as [u32; 0]);
+    crate::support::press(&app, Key::Escape);
+    assert_eq!(
+        nav.get_focus_id(),
+        "profiles-delete",
+        "the dialog closed onto its opener"
+    );
+
+    focus_by_keys(&app, OUTPUTS);
+    assert!(nav.get_value_idle(), "the field is a ring");
+    assert!(!nav.get_number_entered());
+    crate::support::press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-reset-outputs");
+    crate::support::press(&app, Key::LeftArrow);
+    crate::support::press(&app, Key::DownArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-field-identity");
+    assert_eq!(outputs_asked(&mut asked), [] as [u32; 0]);
 }

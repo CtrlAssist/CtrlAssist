@@ -2983,7 +2983,14 @@ impl Reactor {
     pub(crate) fn tell_streams(&mut self) {
         let (book, entries) = (&self.book, &self.setups.entries);
         self.streams.answer(
-            |pad| book.node(pad).map(|_| book.user(pad).is_some()),
+            // Nothing is said of a pad the daemon can't read yet, its nodes
+            // still being handed over: a profile that starts by itself may
+            // take it the moment it can.
+            |pad| {
+                (!book.closed(pad))
+                    .then(|| book.node(pad).map(|_| book.user(pad).is_some()))
+                    .flatten()
+            },
             |pads| {
                 entries
                     .values()
@@ -5288,17 +5295,43 @@ mod tests {
         rig.reactor.tell_streams();
         assert_eq!(told(), [ToHost::Keep { index: 0 }]);
 
-        // The pad the book never heard of, found to be none it will
-        // have, is the stream's too.
+        // A pad the daemon can't read yet, its nodes still being handed
+        // over, is not answered for until it can.
+        rig.reactor
+            .book
+            .arrived(&connecting(OTHER, "/nowhere/event3"));
+        let (node, at) = (
+            Path::new("/nowhere/event3"),
+            place(OTHER, "/nowhere/event3"),
+        );
+        rig.reactor.book.set_closed(node, &at, true);
+        rig.reactor.tell_streams();
+        assert_eq!(told(), []);
+        rig.reactor.book.set_closed(node, &at, false);
+        rig.reactor.tell_streams();
+        assert_eq!(told(), [ToHost::Keep { index: 2 }]);
+        rig.reactor.book.left(&at);
+
+        // A pad the book never hears of, found to be none it will have,
+        // is the stream's too.
+        let asks = FromHost::Pad {
+            index: 3,
+            address: "0a:1b:2c:3d:4e:99".to_string(),
+        };
+        rig.reactor
+            .streams
+            .said(Said::Message(1, asks, None), &handed);
+        rig.reactor.tell_streams();
+        assert_eq!(told(), []);
         rig.reactor
             .done(Done::Stranger {
                 stream: 1,
-                index: 2,
+                index: 3,
                 verdict: Some(crate::streams::Verdict::Aside),
             })
             .await;
         rig.reactor.tell_streams();
-        assert_eq!(told(), [ToHost::Keep { index: 2 }]);
+        assert_eq!(told(), [ToHost::Keep { index: 3 }]);
     }
 
     /// A pad asked for while it is being opened may have come back

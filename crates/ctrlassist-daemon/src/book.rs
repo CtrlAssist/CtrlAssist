@@ -582,6 +582,12 @@ impl Book {
             .collect()
     }
 
+    /// Whether the pad `id` is connected and closed to the daemon's user,
+    /// as it is published.
+    pub(crate) fn closed(&self, id: &str) -> bool {
+        self.rows.get(id).is_some_and(Row::closed)
+    }
+
     /// Every node a pad is connected on, with its place in sysfs.
     pub(crate) fn nodes(&self) -> Vec<(PathBuf, PathBuf)> {
         self.rows

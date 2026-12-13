@@ -1,11 +1,11 @@
-# Spikes: a Moonshine stream's pads
+# Checks: a Moonshine stream's pads
 
-Working code for [the plan](../../docs/plans/moonshine.md). Nothing here ships. The plan's choice is made, the hand-off, and these are its checks until they move to where the other VM checks are.
+The virtual machine checks of CtrlAssist with a Moonshine stream, for [the plan](../../../docs/plans/moonshine.md). They build a fork of Moonshine that has the changes offered to it, so they are run by hand and not by CI until Moonshine has them.
 
 It is a flake of its own, so the workspace's lock doesn't carry a fork of Moonshine:
 
 ```sh
-nix build ./spikes/moonshine#checks.x86_64-linux.baseline -L
+just vm-moonshine baseline
 ```
 
 Each check is one NixOS virtual machine, [`harness.nix`](harness.nix): two users who each stream, alice with a graphical session at the seat and bob with none, each with a CtrlAssist daemon of their own started by lingering. There is no Moonlight client and no GPU. A stream is Moonshine's own `moonshine-sandbox-test`, the sandbox an application gets with [`stream-probe.sh`](stream-probe.sh) in it in place of a game, and a client's pad is its `moonshine-pad-test`. What Moonshine's server adds to that, a session's name and an application's options, is not run.
@@ -19,15 +19,15 @@ Each check is one NixOS virtual machine, [`harness.nix`](harness.nix): two users
 
 [`common.py`](common.py) is every check's helpers; each check's own script follows it.
 
-## Working on a spike
+## Working on one
 
 A check builds both projects from nothing at every change. [`fast.nix`](fast.nix) runs one from what cargo built in the two working trees, laid over packages built once:
 
 ```sh
 cargo build -p ctrlassist-cli                                    # here, in the dev shell
-nix develop ./spikes/moonshine#moonshine -c cargo build -p moonshine-tools   # in the fork's checkout
+nix develop ./packaging/nix/moonshine#moonshine -c cargo build -p moonshine-tools   # in the fork's checkout
 SPIKE_CTRLASSIST=$PWD/target/debug SPIKE_MOONSHINE=<the fork's checkout> \
-  nix build --impure ./spikes/moonshine#fast.handoff -L
+  nix build --impure ./packaging/nix/moonshine#fast.handoff -L
 ```
 
 The fork is built in this flake's own shell for it, so that it links what the machine has. Nothing is recorded from a fast run.

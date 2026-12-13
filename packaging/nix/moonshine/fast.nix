@@ -1,5 +1,5 @@
 # The checks again from binaries cargo built in the two working trees, for
-# working on a spike: a change costs a cargo build and the machine's run,
+# working on a change: it costs a cargo build and the machine's run,
 # not both projects built from nothing. Impure, and never what a result is
 # recorded from: `--impure`, with
 #
@@ -8,8 +8,8 @@
 #   SPIKE_MOONSHINE   the Moonshine checkout, built with `cargo build -p moonshine-tools`
 #
 # Each stands on a package built purely once: CtrlAssist as packaged at
-# `base`, and Moonshine as its `main` has it. Only the binaries the spikes
-# change are laid over them, and Moonshine's udev rules.
+# `base`, and Moonshine as its `main` has it. Only the binaries a change
+# touches are laid over them, and Moonshine's udev rules.
 {
   pkgs,
   base,

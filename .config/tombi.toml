@@ -10,4 +10,4 @@ indent-width = 4
 enabled = false
 
 [files]
-exclude = ["target/**", "spikes/**/target/**"]
+exclude = ["target/**"]

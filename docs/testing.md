@@ -70,6 +70,17 @@ Each `packaging/nix/test-*.nix` is a NixOS test exposed as a flake check and run
 | `hider-old-kernel` | The hiding service on Linux 6.12, before the kernel could refuse descriptors to a connection not yet admitted: it starts with the socket unit's setting unknown to the kernel, says so, and hides a pad; a connection over the cap that carries a socket whose close lingers is closed on the closer, off the main thread, and the user at the seat is served meanwhile |
 | `platform` | A seat user can open a pad's event and js nodes, and can't open `/dev/uinput`, `/dev/uhid` or a hidraw node; both kinds of fake pad deliver what they are sent |
 
+### With a Moonshine stream
+
+[`packaging/nix/moonshine`](../packaging/nix/moonshine/README.md) has the checks of CtrlAssist with a game-streaming host: a flake of their own, since they build a fork of [Moonshine](https://github.com/hgaiser/moonshine) with the changes offered to it, which the workspace's lock doesn't carry. They are run by hand, `just vm-moonshine <check>`, and not by CI until Moonshine has those changes. Each is one machine with two users who each stream and each have a daemon of their own; there is no GPU and no Moonlight client, a stream being the fork's own tools.
+
+| Check | Asserts |
+|---|---|
+| `baseline` | Moonshine as released, which the others are compared with: a stream's pads are closed to the user's daemon, a setup of them is held and its virtual pad isn't in the stream, two users' streams share their pads, and a pad any user who may make a device gives a stream's tag is taken into that stream |
+| `handoff` | With the fork: a stream's pads are closed on the host to everyone but the user's Moonshine, by a group systemd makes for it; the daemon is handed them and a setup reads them; its virtual pad is in the stream, for each identity, and closed as the stream's pads are; a stream with no setup has its pads, and a setup stopped gives them back; a setup of a stream's pad and a desk pad; a pad's motion and touchpad reach a virtual DualSense, and what a game sends it reaches the client's pads; a pad made on the host with a stream's tag is left out, and one an application in the stream makes is in; a profile that starts by itself has a pad before the application does; two users at once each have their own alone; a daemon killed leaves the stream its pads and is handed them again |
+| `handoff-plain` | The same where no user has such a group: a stream's pads are their user's, and the rest holds |
+| `server` | What Moonshine's server itself does, short of a GPU and a client: its configuration names the daemon's socket, its own launch of an application connects, a controller the client says has arrived is in the stream, a setup of each identity takes two controllers out and puts its virtual pad in, a lightbar color comes back for the client, and a remapper that takes a connection and never answers costs the client no pad |
+
 ## Hardware checks
 
 What no virtual machine has is checked by hand on real pads, through the real service: `just hider-dev` runs the hiding service from the build tree as its own user, and `just hide-pad <node>` hides a pad through it and holds it hidden until Ctrl-C.

@@ -1,10 +1,10 @@
 {
-  description = "Spikes: a Moonshine stream's pads as a CtrlAssist setup's (docs/plans/moonshine.md)";
+  description = "Checks: a Moonshine stream's pads as a CtrlAssist setup's (docs/plans/moonshine.md)";
 
   # A flake of its own, so that the workspace's lock doesn't carry a fork
   # of Moonshine for work that may be thrown away.
   inputs = {
-    ctrlassist.url = "path:../..";
+    ctrlassist.url = "path:../../..";
     nixpkgs.follows = "ctrlassist/nixpkgs";
 
     # CtrlAssist as committed when the harness was, for fast.nix to stand on:
@@ -14,7 +14,7 @@
       inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
     };
 
-    # The fork as Moonshine has it: what the spikes are compared against.
+    # The fork as Moonshine has it: what the checks are compared against.
     moonshine-main = {
       url = "github:CtrlAssist/moonshine/main";
       inputs.nixpkgs.follows = "ctrlassist/nixpkgs";

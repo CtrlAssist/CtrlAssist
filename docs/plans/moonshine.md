@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** steps 1 to 3 are done, on 2026-12-13: the harness and both spikes, each passing its check in a virtual machine. Not reviewed. Nothing that ships is built; the spikes' code is in the crates on this branch and in two branches of the fork, to be deleted or rewritten. No issue is open, here or at Moonshine.
-- **Next action:** the maintainer's choice, step 4, from [What the spikes showed](#what-the-spikes-showed), and the review of the decisions and of [For review](#for-review). The later steps are rewritten for what is chosen.
+- **Next action:** the maintainer's choice, step 4, from [What the spikes showed](#what-the-spikes-showed): by a claim, with the daemon opening a stream's pads itself, or by a hand-off, with the pads closed to their own user. Then the review of the decisions and of [For review](#for-review). The later steps are rewritten for what is chosen.
 - **Owed on hardware:** everything under [On hardware](#on-hardware). The spikes ran Moonshine's sandbox and pad tools, not its server, a client or Steam.
 
 ## Goal
@@ -59,7 +59,7 @@ Asked on 2026-12-12, before this revision.
 
 Asked on 2026-12-13, after the spikes:
 
-- **How the daemon reads a stream's pads,** opening them itself as built or being handed their descriptors by Moonshine: not chosen until the hand-off has been spiked too.
+- **How the daemon reads a stream's pads,** opening them itself as built or being handed their descriptors by Moonshine: not chosen until the hand-off had been spiked too, which it now is.
 - **The first pad of a profile of two that starts by itself:** the application has it until the second comes and the setup starts, as built. A client with one pad always has a pad.
 - **A pad made with another user's tag:** to be closed, in the fork. Moonshine takes into a sandbox the pads it made itself and what the user's daemon names to it, and nothing for its tag alone.
 
@@ -144,8 +144,21 @@ A fails the first thing the maintainer asked of a stream with no setup, and noth
 
 - **A client pad's motion reaches a virtual DualSense in its stream,** once the daemon opens the pad's raw node itself, which the ACL lets it and the hiding service, refusing the pad, doesn't do for it. The client's pad was turned and the virtual pad's sensors, as the kernel's driver makes them, turned with it; with that opening taken out again, they stayed at rest.
 
+**The hand-off, spiked since, in the `handoff` check, on the fork's `spike/handoff`.** The maintainer asked to see it run before choosing how the daemon reads a stream's pads, and for a pad made with another user's tag to be closed. One spike does both.
+
+- **A stream's pads are closed to everyone on the host, their own user too.** Each user that streams has a group of their own, `moonshine-<user ID>`, which Moonshine's service for that user has and nothing else of the user's does. The rule gives a session's nodes to that group by an ACL, where there is such a group, and to the user where there is not. alice can open neither her stream's pads nor the virtual pad her own setup made, bob can open neither, and the applications in alice's stream, which run with the group, open both.
+- **Moonshine hands the daemon each client pad's nodes as open descriptors,** each beside a line naming it, `node <index> <path>`, on the socket the asking already uses. The daemon keeps them by path and takes one where its own opening of that path is refused. A setup runs on pads handed over as it does on pads opened, for the four identities.
+- **The pad's raw node is handed over with the rest,** and a client pad's motion reaches a virtual DualSense read from it.
+- **Moonshine takes into a sandbox nothing for its tag alone.** It takes the client's pads it made itself, by its own word of them; the device of any node the daemon names to it, `output <path>`, which is how a setup's virtual pad comes in; and what was made through its uinput proxy. A pad bob makes with alice's tag is not in alice's stream.
+- **Everything B's check shows, this one shows too:** a stream with no setup has its pads; a setup takes them out and gives them back; a profile that starts by itself has a pad before the application does; two users at once each have their own alone; and a daemon killed leaves the stream its pads, is handed them again when it is back, and its setup runs again.
+
+What it costs beside B: a group for each user that streams, which a package's installer or the NixOS module has to make; about 150 lines more in the daemon, a table of what was handed over and the reading of descriptors off the socket, and as many in Moonshine; and a second way for the daemon to come by a pad, where it has one. What it buys: a user's own desktop programs, Steam at the desk among them, can open nothing of that user's stream, and the daemon needs nothing granted to its user.
+
+Left open in it: what is made through the uinput proxy is still taken by its tag, `<tag>uinput<N>`, which another user can write as well as any other; Moonshine would have to keep its own word of what its proxy made. The daemon names its virtual pad by a path, which Moonshine takes on trust from a socket only its own user reaches. And the harness's pads for this check are made by the stream's own process, as the server makes a client's, where the other checks' are made by a tool beside it.
+
 **Not run, and still owed:**
 
+- With the hand-off: a setup of a stream's pad and a desk pad together, and the settings window's live view of a pad the daemon was handed.
 - Moonshine's server, a Moonlight client and Steam. The fork's change to the tag is in what the server and the tools share; the server's own use of it is read, not run.
 - A client pad's touchpad reaching a virtual DualSense, and what a game sends a virtual DualSense reaching the client's pad: the same raw node carries both, and only the motion was read.
 - Whether the desktop's compositor leaves a stream's devices alone, the fork's rule setting `LIBINPUT_IGNORE_DEVICE` on all of them.
@@ -192,7 +205,7 @@ All owed, on the maintainer's desktop with Moonlight clients, on the fork.
 
 ## Deviations
 
-- **Spike B passes no descriptors.** The plan had Moonshine hand each client pad's open descriptors to the daemon over a socket, and the daemon name its virtual pad by a descriptor. With a stream's devices their user's own, which both spikes were given as a start, the daemon opens the pads itself and the tag delivers the virtual pad, so B was built as the asking alone, on top of A. A hand-off of descriptors would still keep a stream's pads closed to their user's own desktop programs, which the maintainer didn't ask for; it is not built.
+- **Spike B passes no descriptors.** The plan had Moonshine hand each client pad's open descriptors to the daemon over a socket, and the daemon name its virtual pad by a descriptor. With a stream's devices their user's own, which both spikes were given as a start, the daemon opens the pads itself and the tag delivers the virtual pad, so B was built as the asking alone, on top of A. A hand-off of descriptors, which also keeps a stream's pads closed to their user's own desktop programs, was spiked afterwards at the maintainer's asking: see [What the spikes showed](#what-the-spikes-showed).
 - **The socket is the daemon's, and Moonshine connects to it,** where the plan had Moonshine serve it. Moonshine then knows at once whether a daemon is there, by whether it can connect, and waits on nothing where none is.
 - **The spikes' code in CtrlAssist is in the crates,** not under `spikes/moonshine/a` and `b`: a daemon is one binary, and the spike is in what it does with a stream's pads. It is on this branch alone and marked as a spike where it is. `spikes/moonshine` holds the harness and the checks.
 - **The harness is a flake of its own,** `spikes/moonshine/flake.nix`, so the workspace's lock doesn't carry the fork. Its `fast.nix` runs a check from what cargo built in the two working trees, under `--impure`, for working on a spike: a change then costs about a minute, where both projects built from nothing cost ten or more.

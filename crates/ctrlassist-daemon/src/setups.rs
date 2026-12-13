@@ -851,6 +851,9 @@ fn open(node: &Path) -> Result<OwnedFd, String> {
         .open(node)
         .or_else(|_| File::open(node))
         .map(OwnedFd::from)
+        // Spike: a node closed to this user that a Moonshine stream handed
+        // over open is taken as handed.
+        .or_else(|error| crate::streams::handed(node).ok_or(error))
         .map_err(|error| format!("opening {}: {error}", node.display()))
 }
 
@@ -1217,11 +1220,15 @@ fn stream_raw(event_node: &Path) -> Option<OwnedFd> {
         .join(name)
         .join("device/device/hidraw");
     let raw = std::fs::read_dir(raws).ok()?.flatten().next()?.file_name();
+    let raw = Path::new("/dev").join(raw);
+    if let Some(handed) = crate::streams::handed(&raw) {
+        return Some(handed);
+    }
     OpenOptions::new()
         .read(true)
         .write(true)
         .custom_flags((rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::CLOEXEC).bits() as i32)
-        .open(Path::new("/dev").join(raw))
+        .open(raw)
         .ok()
         .map(OwnedFd::from)
 }
@@ -2798,6 +2805,29 @@ impl Reactor {
             };
             pad.inspect(|pad| taken.push(pad)).is_some()
         })
+    }
+
+    /// Spike: tells each Moonshine stream which of its pads a setup has,
+    /// and names it the virtual pads of the setups that have them. A pad
+    /// the book hasn't heard of from udev yet is answered once it has, by
+    /// when a profile that starts by itself has taken it.
+    pub(crate) fn tell_streams(&mut self) {
+        let (book, entries) = (&self.book, &self.setups.entries);
+        self.streams.answer(
+            |pad| book.node(pad).map(|_| book.user(pad).is_some()),
+            |pads| {
+                entries
+                    .values()
+                    .filter(|entry| {
+                        entry
+                            .slots
+                            .iter()
+                            .any(|slot| slot.pad.as_deref().is_some_and(|pad| pads.contains(&pad)))
+                    })
+                    .flat_map(|entry| entry.sinks.iter().filter_map(|sink| sink.node.clone()))
+                    .collect()
+            },
+        );
     }
 
     /// Starts each kept profile that asks to start by itself and now

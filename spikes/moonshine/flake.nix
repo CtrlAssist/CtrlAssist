@@ -39,6 +39,13 @@
       url = "github:CtrlAssist/moonshine/spike/acl";
       inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
     };
+
+    # The same, with a client's pads handed to the daemon and nothing taken
+    # into a sandbox for its tag alone.
+    moonshine-handoff = {
+      url = "github:CtrlAssist/moonshine/spike/handoff";
+      inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
+    };
   };
 
   outputs =
@@ -51,15 +58,21 @@
       moonshine-tag,
       moonshine-claim,
       moonshine-acl,
+      moonshine-handoff,
     }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
       ours = ctrlassist.packages.${system};
       harness =
-        { name, moonshine, script }:
+        {
+          name,
+          moonshine,
+          script,
+          groups ? false,
+        }:
         pkgs.callPackage ./harness.nix {
-          inherit name moonshine script;
+          inherit name moonshine script groups;
           inherit (ours) fixture sdl-probe;
           package = ours.default;
           module = ctrlassist.nixosModules.default;
@@ -74,6 +87,7 @@
         name:
         pkgs.callPackage ./harness.nix {
           name = "${name}-fast";
+          groups = name == "handoff";
           inherit (fast) moonshine package;
           script = ./. + "/${name}.py";
           inherit (ctrlassist-base.packages.${system}) fixture sdl-probe;
@@ -106,6 +120,13 @@
           moonshine = moonshine-acl.packages.${system}.moonshine;
           script = ./gaps.py;
         };
+        # By a hand-off: the pads closed to their own user and handed to the daemon.
+        handoff = harness {
+          name = "handoff";
+          moonshine = moonshine-handoff.packages.${system}.moonshine;
+          script = ./handoff.py;
+          groups = true;
+        };
       };
 
       # What fast.nix's Moonshine is built in, so that it links what the
@@ -116,6 +137,6 @@
       };
 
       # `nix build --impure .#fast.<check>`; see fast.nix.
-      fast = nixpkgs.lib.genAttrs [ "tag" "claim" "gaps" ] fastHarness;
+      fast = nixpkgs.lib.genAttrs [ "tag" "claim" "gaps" "handoff" ] fastHarness;
     };
 }

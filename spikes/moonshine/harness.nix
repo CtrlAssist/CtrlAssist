@@ -16,6 +16,9 @@
   sdl-probe,
   package,
   module,
+  # Whether each user that streams has a group of their own, `moonshine-<user ID>`, which
+  # the fork's rule then gives a stream's devices to in place of the user.
+  groups ? false,
 }:
 pkgs.testers.runNixOSTest {
   name = "ctrlassist-moonshine-${name}";
@@ -34,6 +37,8 @@ pkgs.testers.runNixOSTest {
     # What Moonshine's NixOS module does for the one user it is given,
     # done here for two, without its server.
     users.groups.moonshine = { };
+    users.groups."moonshine-1000" = pkgs.lib.mkIf groups { };
+    users.groups."moonshine-1001" = pkgs.lib.mkIf groups { };
     services.udev.packages = [ moonshine ];
     hardware.uinput.enable = true;
     # The first release whose hid-steam knows the 2026 Steam Controller, as

@@ -8,6 +8,8 @@ USERS = {"alice": 1000, "bob": 1001}
 SESSION = "moonshine-sandbox-test"
 # What every stream's sandbox tool is also given, where a check's Moonshine takes it.
 STREAM_OPTIONS = ""
+# The groups a stream runs with beside its user's own, as Moonshine's service has them.
+STREAM_GROUPS = "moonshine"
 PROBE = "/run/current-system/sw/bin/stream-probe"
 PAD = "Moonshine PS5 controller (sandbox)"
 VIRTUAL = "CtrlAssist Virtual Pad"
@@ -73,7 +75,7 @@ def start_stream(user, *options):
     """A stream of the user's: the sandbox an application gets, with the probe in it, as Moonshine's service would run it."""
     uid = USERS[user]
     machine.succeed(
-        f"systemd-run --unit stream-{user} -p User={user} -p SupplementaryGroups=moonshine "
+        f"systemd-run --unit stream-{user} -p User={user} -p 'SupplementaryGroups={STREAM_GROUPS.format(uid=uid)}' "
         "-p Delegate=yes -p DelegateSubgroup=main "
         f"-E XDG_RUNTIME_DIR=/run/user/{uid} -E DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus "
         f"-E HOME=/home/{user} -E PATH=/run/current-system/sw/bin -E MOONSHINE_LOG=debug "
@@ -206,3 +208,38 @@ def owner(node):
         return named[0] if len(named) == 1 and closed else f"acl {acl!r}"
     owned = re.fullmatch(r"(\w+):moonshine 600", stat(node))
     return owned.group(1) if owned else stat(node)
+
+
+def control(user):
+    return f"/run/user/{USERS[user]}/stream-control"
+
+
+def start_controlled_stream(user, *options):
+    """A stream whose pads are made by the stream's own process, as Moonshine's server makes a client's, when told to through a FIFO."""
+    machine.succeed(f"su -l {user} -c 'mkfifo {control(user)}'")
+    start_stream(user, f"--control {control(user)}", *options)
+
+
+def add_pad(user, index, gyro=False):
+    """Has the user's stream make a client's pad. Returns its nodes on the host."""
+    before = machine.succeed(f"journalctl --sync; journalctl -u stream-{user} -o cat | grep -c '^nodes {index}: ' || true").strip()
+    machine.succeed(f"echo 'add {index}{' gyro' if gyro else ''}' > {control(user)}")
+    machine.wait_until_succeeds(
+        f"journalctl --sync; test $(journalctl -u stream-{user} -o cat | grep -c '^nodes {index}: ') -gt {before}"
+    )
+    machine.succeed("udevadm settle")
+    line = machine.succeed(f"journalctl -u stream-{user} -o cat | grep '^nodes {index}: ' | tail -1").strip()
+    return line.split(": ", 1)[1].split()
+
+
+def remove_pad(user, index):
+    machine.succeed(f"echo 'remove {index}' > {control(user)}")
+    machine.succeed("udevadm settle")
+
+
+def given_to(node):
+    """Who a stream's node is given to by its ACL, as `user:<name>` or `group:<name>`: the one entry it names, on a node that is root's and closed to everyone else."""
+    acl = machine.succeed(f"getfacl -pc {node}")
+    named = re.findall(r"^(user|group):([^:]+):rw-", acl, re.M)
+    closed = stat(node).startswith("root:root ") and "group::---" in acl and "other::---" in acl
+    return f"{named[0][0]}:{named[0][1]}" if len(named) == 1 and closed else f"acl {acl!r}"

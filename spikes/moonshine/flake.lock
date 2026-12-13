@@ -108,6 +108,23 @@
         "type": "github"
       }
     },
+    "ferriscope_5": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796632639,
+        "narHash": "sha256-HSxNXoUQab5WBqu3769TQzLAANiIeO9aAwpm/pVxLZM=",
+        "owner": "hgaiser",
+        "repo": "ferriscope",
+        "rev": "4dd5e47309563f11cd725a31fc0537a547491b89",
+        "type": "github"
+      },
+      "original": {
+        "owner": "hgaiser",
+        "ref": "v0.5.1",
+        "repo": "ferriscope",
+        "type": "github"
+      }
+    },
     "flake-compat": {
       "flake": false,
       "locked": {
@@ -186,9 +203,32 @@
         "type": "github"
       }
     },
-    "moonshine-main": {
+    "moonshine-handoff": {
       "inputs": {
         "ferriscope": "ferriscope_3",
+        "nixpkgs": [
+          "ctrlassist",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797149152,
+        "narHash": "sha256-Y8oQ1yPKMhbwI0D8yUnVq/J2vVSB5jVNRTzXb2hXsJA=",
+        "owner": "CtrlAssist",
+        "repo": "moonshine",
+        "rev": "b76bcdd9a808cce7970c41b7e3ba26bf1539495c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "CtrlAssist",
+        "ref": "spike/handoff",
+        "repo": "moonshine",
+        "type": "github"
+      }
+    },
+    "moonshine-main": {
+      "inputs": {
+        "ferriscope": "ferriscope_4",
         "nixpkgs": [
           "ctrlassist",
           "nixpkgs"
@@ -211,7 +251,7 @@
     },
     "moonshine-tag": {
       "inputs": {
-        "ferriscope": "ferriscope_4",
+        "ferriscope": "ferriscope_5",
         "nixpkgs": [
           "ctrlassist",
           "nixpkgs"
@@ -254,6 +294,7 @@
         "ctrlassist-base": "ctrlassist-base",
         "moonshine-acl": "moonshine-acl",
         "moonshine-claim": "moonshine-claim",
+        "moonshine-handoff": "moonshine-handoff",
         "moonshine-main": "moonshine-main",
         "moonshine-tag": "moonshine-tag",
         "nixpkgs": [

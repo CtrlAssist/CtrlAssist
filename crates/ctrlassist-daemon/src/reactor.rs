@@ -835,7 +835,13 @@ impl Reactor {
                     Err(error) => error!(%error, "work done off the reactor was lost"),
                 },
                 Some(seen) = seen.recv() => self.saw(seen).await,
-                Some(said) = streams.recv() => self.streams.said(said),
+                Some(said) = streams.recv() => {
+                    // Spike: a pad a stream has just handed over is one a
+                    // setup may be waiting to open.
+                    if let Some(pad) = self.streams.said(said) {
+                        self.pad_arrived(&pad, true).await;
+                    }
+                }
                 // A finished buzz has nothing to say, unless it panicked.
                 Some(joined) = self.buzzes.join_next() => {
                     if let Err(error) = joined {
@@ -844,12 +850,8 @@ impl Reactor {
                 }
             }
             // Spike: whatever just happened, each stream is told what it
-            // hasn't been of its pads. A pad the book hasn't heard of
-            // from udev yet is answered once it has, by when a profile
-            // that starts by itself has taken it.
-            let book = &self.book;
-            self.streams
-                .answer(|pad| book.node(pad).map(|_| book.user(pad).is_some()));
+            // hasn't been of its pads and of the virtual pads made for it.
+            self.tell_streams();
         }
         let Rpcs {
             daemon,

@@ -16,6 +16,7 @@ Each check is one NixOS virtual machine, [`harness.nix`](harness.nix): two users
 | `tag` | the fork's `spike/tag` | Spike A: a stream's devices their user's alone by a udev rule, its client pads withheld by an option, and a setup's virtual pad taken into the stream by its tag, for the four identities and for two users at once. And what it can't do: a stream with no setup, or whose daemon was killed, has no pad |
 | `claim` | the fork's `spike/claim` | Spike B: the same, with Moonshine asking the user's daemon which pads a setup has in place of the option. A stream with no setup has its pads, a setup takes them out and gives them back, a profile that starts by itself has a pad before the stream does, and a daemon killed and back is taken up again |
 | `gaps` | the fork's `spike/acl` | What the two left unrun: a stream's devices given to its user by an ACL, which udev has nothing against; a setup of a stream's pad and a desk pad together; a client pad's motion reaching a virtual DualSense; and a pad another user makes with a stream's tag, which is taken into that stream |
+| `handoff` | the fork's `spike/handoff` | The hand-off: a stream's pads closed to everyone on the host, their own user too, by a group of that user's Moonshine alone, and handed to the daemon as open descriptors; the virtual pad named to Moonshine, which takes nothing in for its tag alone; with all that `claim` shows, a client pad's motion, and a pad made with another user's tag left out |
 
 [`common.py`](common.py) is every check's helpers; each check's own script follows it.
 

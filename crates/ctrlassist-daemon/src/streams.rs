@@ -21,13 +21,67 @@
 //! | daemon | `claim <index>` | A setup has the pad: keep it out of the stream. |
 //! | daemon | `keep <index>` | No setup has it: the stream has it. |
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::mem::MaybeUninit;
+use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use rustix::io::IoSliceMut;
+use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
+use tokio::io::{AsyncWriteExt as _, Interest};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tracing::{info, warn};
+
+/// The nodes a stream handed over open, which are closed to this user:
+/// the pads of a stream whose Moonshine keeps them to a group of its own.
+static HANDED: Mutex<BTreeMap<PathBuf, OwnedFd>> = Mutex::new(BTreeMap::new());
+
+fn hand(node: PathBuf, descriptor: OwnedFd) {
+    HANDED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(node, descriptor);
+}
+
+fn unhand(node: &Path) {
+    HANDED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(node);
+}
+
+/// A descriptor of its own on `node`, where a stream handed that node
+/// over: what opening the node would give, were it this user's to open.
+pub(crate) fn handed(node: &Path) -> Option<OwnedFd> {
+    HANDED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(node)
+        .and_then(|descriptor| descriptor.try_clone().ok())
+}
+
+/// Reads what has come on a stream's connection: bytes, and the
+/// descriptors passed beside them.
+fn receive(socket: BorrowedFd<'_>) -> std::io::Result<(Vec<u8>, Vec<OwnedFd>)> {
+    let mut bytes = [0_u8; 1024];
+    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(8))];
+    let mut control = RecvAncillaryBuffer::new(&mut space);
+    let got = recvmsg(
+        socket,
+        &mut [IoSliceMut::new(&mut bytes)],
+        &mut control,
+        RecvFlags::CMSG_CLOEXEC | RecvFlags::DONTWAIT,
+    )?;
+    let mut descriptors = Vec::new();
+    for message in control.drain() {
+        if let RecvAncillaryMessage::ScmRights(passed) = message {
+            descriptors.extend(passed);
+        }
+    }
+    Ok((bytes[..got.bytes].to_vec(), descriptors))
+}
 
 /// What a stream's connection said, or that it came or went.
 pub(crate) enum Said {
@@ -74,11 +128,45 @@ pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
             });
             let said = said.clone();
             tokio::spawn(async move {
-                let mut lines = BufReader::new(read).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    if said.send(Said::Line(id, line)).is_err() {
-                        return;
+                // What was read and not yet a whole line, and the
+                // descriptors that came beside lines not yet read: each
+                // `node` line has the next one.
+                let (mut pending, mut passed) = (Vec::new(), VecDeque::new());
+                let mut mine = Vec::new();
+                'reading: loop {
+                    if read.readable().await.is_err() {
+                        break;
                     }
+                    let got = read
+                        .as_ref()
+                        .try_io(Interest::READABLE, || receive(read.as_ref().as_fd()));
+                    let (bytes, descriptors) = match got {
+                        Ok((bytes, _)) if bytes.is_empty() => break,
+                        Ok(got) => got,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
+                        Err(_) => break,
+                    };
+                    pending.extend_from_slice(&bytes);
+                    passed.extend(descriptors);
+                    while let Some(end) = pending.iter().position(|&byte| byte == b'\n') {
+                        let line: Vec<u8> = pending.drain(..=end).collect();
+                        let line = String::from_utf8_lossy(&line).trim().to_string();
+                        if let Some(node) = line
+                            .strip_prefix("node ")
+                            .and_then(|rest| rest.split_whitespace().nth(1))
+                            && let Some(descriptor) = passed.pop_front()
+                        {
+                            mine.push(PathBuf::from(node));
+                            hand(PathBuf::from(node), descriptor);
+                        }
+                        if said.send(Said::Line(id, line)).is_err() {
+                            break 'reading;
+                        }
+                    }
+                }
+                // What this stream handed over is its own to take back.
+                for node in mine {
+                    unhand(&node);
                 }
                 let _ = said.send(Said::Closed(id));
             });
@@ -99,6 +187,8 @@ struct Asked {
 struct Stream {
     say: UnboundedSender<String>,
     tag: String,
+    /// The virtual pads it has been told are for it, by their nodes.
+    named: BTreeSet<String>,
     /// The pads it has asked about, by their index in the stream.
     pads: BTreeMap<String, Asked>,
 }
@@ -110,8 +200,10 @@ pub(crate) struct Streams {
 }
 
 impl Streams {
-    /// Takes what a stream said.
-    pub(crate) fn said(&mut self, said: Said) {
+    /// Takes what a stream said. Says back a pad a node of which the stream
+    /// has just handed over, or asked about: one a setup may be waiting to
+    /// open.
+    pub(crate) fn said(&mut self, said: Said) -> Option<String> {
         match said {
             Said::Connected(id, say) => {
                 self.streams.insert(
@@ -120,6 +212,7 @@ impl Streams {
                         say,
                         tag: String::new(),
                         pads: BTreeMap::new(),
+                        named: BTreeSet::new(),
                     },
                 );
             }
@@ -129,9 +222,7 @@ impl Streams {
                 }
             }
             Said::Line(id, line) => {
-                let Some(stream) = self.streams.get_mut(&id) else {
-                    return;
-                };
+                let stream = self.streams.get_mut(&id)?;
                 let mut words = line.split_whitespace();
                 match (words.next(), words.next(), words.next()) {
                     (Some("hello"), Some("1"), Some(tag)) => {
@@ -141,6 +232,7 @@ impl Streams {
                     (Some("pad"), Some(index), Some(address)) => {
                         let pad = format!("address:{}", address.to_ascii_lowercase());
                         info!(stream = stream.tag, index, pad, "a stream asks about a pad");
+                        let waited = pad.clone();
                         stream.pads.insert(
                             index.to_string(),
                             Asked {
@@ -148,6 +240,10 @@ impl Streams {
                                 told: None,
                             },
                         );
+                        return Some(waited);
+                    }
+                    (Some("node"), Some(index), Some(_node)) => {
+                        return stream.pads.get(index).map(|asked| asked.id.clone());
                     }
                     (Some("gone"), Some(index), None) => {
                         stream.pads.remove(index);
@@ -159,12 +255,33 @@ impl Streams {
                 }
             }
         }
+        None
     }
 
     /// Tells each stream what it hasn't been told of its pads. `has` says
     /// whether a setup has a pad, or nothing while that can't be said.
-    pub(crate) fn answer(&mut self, has: impl Fn(&str) -> Option<bool>) {
+    /// `made` says the nodes of the virtual pads of the setups that have
+    /// any of the pads given: each is named to the stream, once, as a pad
+    /// for it to take in.
+    pub(crate) fn answer(
+        &mut self,
+        has: impl Fn(&str) -> Option<bool>,
+        made: impl Fn(&[&str]) -> Vec<String>,
+    ) {
         for stream in self.streams.values_mut() {
+            let pads: Vec<&str> = stream
+                .pads
+                .values()
+                .map(|asked| asked.id.as_str())
+                .collect();
+            // A node is named afresh each time a virtual pad is made on it:
+            // the kernel gives a freed node to the next device.
+            let now: BTreeSet<String> = made(&pads).into_iter().collect();
+            for node in now.difference(&stream.named) {
+                info!(stream = stream.tag, node, "a stream is named a virtual pad");
+                let _ = stream.say.send(format!("output {node}\n"));
+            }
+            stream.named = now;
             for (index, asked) in &mut stream.pads {
                 let Some(taken) = has(&asked.id) else {
                     continue;

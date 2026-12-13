@@ -63,6 +63,18 @@ with subtest("a user's group cannot be made by the service that is to run with i
     assert "late-alice" in had.split(), had
     assert "late-alice" not in machine.succeed("su -l alice -c 'id -Gn'").split()
 
+with subtest("a group that is a record under /run/userdb, in no file of groups, does as well"):
+    machine.succeed(
+        "mkdir -p /run/userdb",
+        "printf '{\"groupName\":\"late-record\",\"gid\":64123}' > /run/userdb/late-record.group",
+        "ln -sf late-record.group /run/userdb/64123.group",
+    )
+    had = machine.succeed("systemd-run --wait --pipe -p User=alice -p SupplementaryGroups=late-record id -Gn")
+    say("the groups of a service whose group is a record", had)
+    assert "late-record" in had.split(), had
+    assert "late-record" not in machine.succeed("cat /etc/group")
+    machine.succeed("touch /tmp/late-record && setfacl -m g:late-record:rw /tmp/late-record && getfacl -pc /tmp/late-record | grep -q '^group:late-record:rw-'")
+
 with subtest("a stream's pads are closed on the host, to their own user too where that user has a group for their Moonshine"):
     start_controlled_stream("alice", asked("alice"))
     alices = add_pad("alice", 0) + add_pad("alice", 1)

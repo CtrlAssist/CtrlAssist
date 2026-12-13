@@ -33,6 +33,7 @@ in
     cp -r --no-preserve=mode ${moonshineBase} $out
     install -m755 ${built "${theirs}/target/debug/moonshine-sandbox-test"} $out/bin/moonshine-sandbox-test
     install -m755 ${built "${theirs}/target/debug/moonshine-pad-test"} $out/bin/moonshine-pad-test
+    install -m755 ${built "${theirs}/target/debug/moonshine-session-test"} $out/bin/moonshine-session-test
     chmod 755 $out/bin/*
     install -m644 ${built "${theirs}/dist/60-moonshine.rules"} $out/lib/udev/rules.d/60-moonshine.rules
     install -m644 ${built "${theirs}/dist/72-moonshine-isolation.rules"} $out/lib/udev/rules.d/72-moonshine-isolation.rules

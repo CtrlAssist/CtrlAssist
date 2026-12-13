@@ -132,11 +132,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797141778,
-        "narHash": "sha256-ZJyuIg8c2XMkwdt1XPqo8Wy73obmLN7OHayp81EGVs8=",
+        "lastModified": 1797144404,
+        "narHash": "sha256-ro/duUVx1hTJ1EgiwOCV/+WNQWrbrii1wjSCZ6iuoTc=",
         "owner": "CtrlAssist",
         "repo": "moonshine",
-        "rev": "05d73eb7bc8455135d106d4c731f5f3d3219f515",
+        "rev": "b9483d7969493e36fca35c4f55f6718c2bf92655",
         "type": "github"
       },
       "original": {
@@ -178,11 +178,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797141366,
-        "narHash": "sha256-p9UYy6raDRlMBxr3hEjsy1BNMHWzs1d7w4p0oJJH+Js=",
+        "lastModified": 1797144404,
+        "narHash": "sha256-RfZ/kj1y4hIezlBrbkonzP+bG0yOt7qVRVu3IQFl7W0=",
         "owner": "CtrlAssist",
         "repo": "moonshine",
-        "rev": "5231f1fa09d2bb02055add61e66214abfea30436",
+        "rev": "a5d116a56549c880dd78b77ac3567db1e686a1ef",
         "type": "github"
       },
       "original": {

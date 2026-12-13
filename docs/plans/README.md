@@ -28,6 +28,6 @@ Working space for in-progress plan docs. Which changes need one, and the steps f
 - [`evdev-upstream.md`](evdev-upstream.md) — the fixes carried in `vendor/evdev` moved to a fork, pinned from there, and offered upstream one pull request each.
 - [`review.md`](review.md) — the workspace review made before 0.5.0, which is released: every finding triaged by area, the hiding service without root, and the fix batches. Every finding is ticked; what it leaves to the maintainer is in its State.
 - [`face-buttons.md`](face-buttons.md) — the two upper face buttons by position for every pad family: which drivers report them by label, and the conversion at both edges.
-- [`moonshine.md`](moonshine.md) — a Moonshine stream's pads as a setup's, for two users streaming at once: read from the host, kept from the stream's applications, and the virtual pad delivered into that stream alone. Drafted, not reviewed; two spikes against a fork of Moonshine come first.
+- [`moonshine.md`](moonshine.md) — a Moonshine stream's pads as a setup's, for two users streaming at once: read from the host, kept from the stream's applications, and the virtual pad delivered into that stream alone. The harness and both spikes are run against a fork of Moonshine; the choice between them is the maintainer's, and nothing that ships is built.
 
 Remove the entry when the plan retires and its file deletes (per Convention above). Git history is the archive, so there is no retired-plans list here.

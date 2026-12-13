@@ -13,5 +13,20 @@ Each check is one NixOS virtual machine, [`harness.nix`](harness.nix): two users
 | Check | Moonshine | Shows |
 |---|---|---|
 | `baseline` | the fork's `main`, as Moonshine has it | What the plan found: a stream's pads closed to the user's daemon, a setup of them held, its virtual pad on the host and not in the stream, and a second user's stream given the first's pads |
+| `tag` | the fork's `spike/tag` | Spike A: a stream's devices their user's alone by a udev rule, its client pads withheld by an option, and a setup's virtual pad taken into the stream by its tag, for the four identities and for two users at once. And what it can't do: a stream with no setup, or whose daemon was killed, has no pad |
+| `claim` | the fork's `spike/claim` | Spike B: the same, with Moonshine asking the user's daemon which pads a setup has in place of the option. A stream with no setup has its pads, a setup takes them out and gives them back, a profile that starts by itself has a pad before the stream does, and a daemon killed and back is taken up again |
 
 [`common.py`](common.py) is every check's helpers; each check's own script follows it.
+
+## Working on a spike
+
+A check builds both projects from nothing at every change. [`fast.nix`](fast.nix) runs one from what cargo built in the two working trees, laid over packages built once:
+
+```sh
+cargo build -p ctrlassist-cli                                    # here, in the dev shell
+nix develop ./spikes/moonshine#moonshine -c cargo build -p moonshine-tools   # in the fork's checkout
+SPIKE_CTRLASSIST=$PWD/target/debug SPIKE_MOONSHINE=<the fork's checkout> \
+  nix build --impure ./spikes/moonshine#fast.claim -L
+```
+
+The fork is built in this flake's own shell for it, so that it links what the machine has. Nothing is recorded from a fast run.

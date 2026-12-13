@@ -27,6 +27,7 @@ fn pad(id: &str, name: &str, connected: bool) -> Pad {
         product: 0x0ce6,
         connected,
         hidden: false,
+        closed: false,
         setup: None,
         rumble: Some(true),
         bus: connected.then_some(3),

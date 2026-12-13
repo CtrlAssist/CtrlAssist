@@ -857,6 +857,20 @@ fn open(node: &Path) -> Result<OwnedFd, String> {
         .map_err(|error| format!("opening {}: {error}", node.display()))
 }
 
+/// Whether `node` is closed to the daemon's user: [`open`] would be
+/// refused it for who the user is. Asked of the node's mode and ACL, with
+/// nothing opened, so it waits on nothing; what else may refuse an open
+/// is found by opening.
+pub(crate) fn closed_to_us(node: &Path) -> bool {
+    use rustix::fs::{Access, AtFlags, CWD, accessat};
+    use rustix::io::Errno;
+
+    matches!(
+        accessat(CWD, node, Access::READ_OK, AtFlags::empty()),
+        Err(Errno::ACCESS | Errno::PERM)
+    ) && crate::streams::handed(node).is_none()
+}
+
 fn read(fd: OwnedFd, node: &Path, database: &Database) -> Result<Pad, String> {
     Pad::with_database(fd, database).map_err(|error| format!("reading {}: {error}", node.display()))
 }
@@ -2792,19 +2806,50 @@ impl Reactor {
             .iter()
             .partition(|source| matches!(source.pad, PadRef::Exact(_)));
         exact.into_iter().chain(by_model).all(|source| {
-            let pad = match &source.pad {
-                PadRef::Exact(id) => {
-                    let free = self.book.node(id).is_some() && self.book.user(id).is_none();
-                    (free && !taken.contains(&id.as_str())).then_some(id.as_str())
-                }
-                wanted => self
-                    .book
-                    .fitting(wanted)
-                    .into_iter()
-                    .find(|id| !taken.contains(id) && !named.contains(id)),
-            };
+            let pad =
+                match &source.pad {
+                    PadRef::Exact(id) => {
+                        let free = self.book.node(id).is_some() && self.book.user(id).is_none();
+                        (free && !taken.contains(&id.as_str()) && !self.closed_now(id))
+                            .then_some(id.as_str())
+                    }
+                    wanted => self.book.fitting(wanted).into_iter().find(|id| {
+                        !taken.contains(id) && !named.contains(id) && !self.closed_now(id)
+                    }),
+                };
             pad.inspect(|pad| taken.push(pad)).is_some()
         })
+    }
+
+    /// Whether the pad `id` is closed to the daemon's user, asked now: a
+    /// setup started on it would be held for a pad it can't open. Not
+    /// what the book last heard, which a seat changing hands makes stale
+    /// with no event to say so.
+    fn closed_now(&self, id: &str) -> bool {
+        self.book.tells_by_its_node(id) && self.book.node(id).is_some_and(closed_to_us)
+    }
+
+    /// Asks again of every pad whether it is closed to the daemon's user:
+    /// of `node` as it has just come or changed, and of each that was
+    /// closed when last asked. Each pad of which that is news is
+    /// published, and a profile waiting for one now open may start.
+    pub(crate) async fn look_at_closed(&mut self, node: Option<(&Path, &Path)>) {
+        let mut asked = self.book.closed_nodes();
+        asked.extend(node.map(|(node, syspath)| (node.to_path_buf(), syspath.to_path_buf())));
+        for (node, syspath) in asked {
+            let closed = closed_to_us(&node);
+            if let Some(id) = self.book.set_closed(&node, &syspath, closed) {
+                if closed {
+                    info!(pad = id, "a pad is closed to this user");
+                } else {
+                    info!(pad = id, "a pad is open to this user");
+                }
+                self.publish_pad_logged(&id).await;
+                if !closed {
+                    self.start_what_can(Some(&id)).await;
+                }
+            }
+        }
     }
 
     /// Spike: tells each Moonshine stream which of its pads a setup has,
@@ -4799,6 +4844,40 @@ mod tests {
     /// assist's, then the primary's.
     fn pads_of(slots: &[Slot]) -> Vec<Option<&str>> {
         slots.iter().map(|slot| slot.pad.as_deref()).collect()
+    }
+
+    /// A profile isn't one that would run for a pad whose node this user
+    /// may not open, named exactly or by its model, and is once the node
+    /// is open to it. Nothing is closed to root, who is shown nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pad_closed_to_this_user_is_none_to_start_for_until_it_is_open() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("event9");
+        std::fs::write(&node, b"").unwrap();
+        let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
+        mode(0).unwrap();
+        // A node that isn't there is not one closed to anybody.
+        assert!(!closed_to_us(Path::new("/nowhere/event1")));
+        if !closed_to_us(&node) {
+            return;
+        }
+        let primary = PRIMARY.strip_prefix("address:").unwrap();
+        let model = "model:054c:0ce6";
+        let mut rig = rig().await;
+        rig.reactor
+            .book
+            .arrived(&connecting(PRIMARY, node.to_str().unwrap()));
+        rig.reactor
+            .book
+            .arrived(&connecting(OTHER, "/nowhere/event2"));
+        assert!(!rig.reactor.ready(&toggle(primary, model)));
+        assert!(!rig.reactor.ready(&toggle(model, model)));
+
+        mode(0o600).unwrap();
+        assert!(rig.reactor.ready(&toggle(primary, model)));
+        assert!(rig.reactor.ready(&toggle(model, model)));
     }
 
     /// Each pad a part names exactly is that part's: a part named by

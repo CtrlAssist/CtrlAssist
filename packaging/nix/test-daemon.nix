@@ -727,6 +727,47 @@ pkgs.testers.runNixOSTest {
         assert since_stop().count("a pad disconnected") == 1, since_stop()
         assert "a profile starts by itself" in since_stop(), since_stop()
 
+    with subtest("a profile that starts by itself starts for no pad this user may not open, and does once they may"):
+        cli("stop", "couch")
+        retry(lambda _last: not known()[HID]["hidden"])
+        machine.wait_until_succeeds('test -z "$(ls -A /run/ctrlassist/hide)"')
+        machine.succeed("udevadm settle")
+        assert setup() is None, setup()
+        # Closed as another user's stream's pad is: by a rule, which the
+        # daemon hears applied as a change of the node.
+        node = nodes()[PLAIN]["event"][0]
+        sysnode = "/sys/class/input/" + node.split("/")[-1]
+        machine.succeed(
+            "mkdir -p /run/udev/rules.d",
+            "printf '%s\\n' 'KERNEL==\"event*\", ATTRS{name}==\"Fixture Fake Pad\", MODE:=\"0600\", RUN+=\"${pkgs.acl}/bin/setfacl -b $devnode\"' "
+            "> /run/udev/rules.d/99-closed.rules",
+            "udevadm control --reload",
+            f"udevadm trigger --settle --action=change {sysnode}",
+        )
+        assert not alice_can_open(PLAIN)
+        retry(lambda _last: known()[PLAIN].get("closed"))
+        assert "closed to you" in cli("pads"), cli("pads")
+        # Its other pad plugged in again prompts it, and nothing starts.
+        hid_node = nodes()[HID]["event"][0]
+        hid = machine.succeed(f"basename $(readlink -f /sys/class/input/{hid_node.split('/')[-1]}/device/device)").strip()
+        machine.succeed(f"echo -n {hid} > /sys/bus/hid/devices/{hid}/driver/unbind")
+        retry(lambda _last: not known()[HID]["connected"])
+        machine.succeed(f"echo -n {hid} > /sys/bus/hid/drivers_probe")
+        retry(lambda _last: known()[HID]["connected"])
+        machine.succeed("udevadm settle")
+        assert setup() is None, setup()
+        assert "a profile starts by itself" not in since_stop(), since_stop()
+        # The rule gone and the seat's applied again, the pad is open to
+        # the user, which is what the profile was waiting for.
+        machine.succeed(
+            "rm /run/udev/rules.d/99-closed.rules",
+            "udevadm control --reload",
+            f"udevadm trigger --settle --action=change {sysnode}",
+        )
+        phase_is("running")
+        assert not known()[PLAIN].get("closed"), known()[PLAIN]
+        assert "a pad is open to this user" in since_stop(), since_stop()
+
     def socket_invocation():
         return machine.succeed("systemctl show -p InvocationID --value ctrlassist-hider.socket").strip()
 

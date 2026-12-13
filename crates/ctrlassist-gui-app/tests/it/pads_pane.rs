@@ -20,6 +20,7 @@ fn pad(id: &str, name: &str, connected: bool, setup: Option<&str>) -> Pad {
         product: 0x0ce6,
         connected,
         hidden: setup.is_some(),
+        closed: false,
         setup: setup.map(str::to_string),
         rumble: Some(true),
         bus: connected.then_some(3),
@@ -169,6 +170,16 @@ fn rows_put_connected_pads_first_and_say_what_each_is() {
     let row = &rows(&[still], &[], &[], &[])[0];
     assert!(row.without_rumble);
     assert_eq!(row.rumble, "No");
+    // Connected, and another user's to open.
+    let theirs = Pad {
+        closed: true,
+        ..pad("port:usb-3/input0", "Theirs", true, None)
+    };
+    let row = &rows(&[theirs], &[], &[], &[])[0];
+    assert_eq!(
+        (row.word.as_str(), row.tone.as_str()),
+        ("Closed to you", "neutral")
+    );
     assert!(!row.steam_controller);
 
     // A Steam Controller whose kernel driver has no rumble can be

@@ -672,6 +672,7 @@ impl App {
                     note: match (&pad.setup, pad.connected) {
                         (Some(setup), _) if *setup != profile.name => format!("in {setup}"),
                         (_, false) => "disconnected".to_string(),
+                        (None, true) if pad.closed => "closed to you".to_string(),
                         _ => String::new(),
                     },
                 })

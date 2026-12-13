@@ -1,0 +1,152 @@
+import json
+import re
+import shlex
+
+# Each user that streams, and what a stream of theirs is run as.
+USERS = {"alice": 1000, "bob": 1001}
+# The session name Moonshine's sandbox tool uses, which the tag is made of.
+SESSION = "moonshine-sandbox-test"
+PROBE = "/run/current-system/sw/bin/stream-probe"
+PAD = "Moonshine PS5 controller (sandbox)"
+VIRTUAL = "CtrlAssist Virtual Pad"
+
+
+def env(user):
+    uid = USERS[user]
+    return f"XDG_RUNTIME_DIR=/run/user/{uid} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus"
+
+
+def as_user(user, command):
+    return f"su -l {user} -c " + shlex.quote(env(user) + " " + command)
+
+
+def cli(user, *arguments, fails=False):
+    """Runs the ctrlassist command as the user, against their own daemon."""
+    command = as_user(user, "ctrlassist " + shlex.join(arguments))
+    return machine.fail(command + " 2>&1") if fails else machine.succeed(command)
+
+
+def known(user):
+    """The pads the user's daemon knows, as a list: two streams' pads can share a name."""
+    return json.loads(cli(user, "pads", "--json"))
+
+
+def setups(user):
+    return {setup["name"]: setup for setup in json.loads(cli(user, "setups", "--json"))}
+
+
+def phase_is(user, name, wanted):
+    retry(lambda _last: setups(user).get(name, {}).get("phase") == wanted)
+
+
+def daemon_journal(user):
+    uid = USERS[user]
+    return machine.succeed(
+        f"journalctl --sync && journalctl _UID={uid} _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat"
+    )
+
+
+def field(pattern, text):
+    match = re.search(pattern, text)
+    assert match, f"{pattern!r} not found in {text!r}"
+    return match.group(1)
+
+
+def nodes(user=None):
+    """Every pad the fixture lists on the host, with what the caller can open: (name, {kind: (node, state)})."""
+    command = "ctrlassist-fixture pads"
+    if user:
+        command = f"su -l {user} -c '{command}'"
+    found = []
+    for line in machine.succeed(command).splitlines():
+        if not line.startswith("pad "):
+            continue
+        name = field(r'name="((?:[^"\\]|\\.)*)"', line)
+        kinds = dict(re.findall(r"(event|js|hidraw)=(\S+)", line))
+        found.append((name, {kind: tuple(node.rsplit(":", 1)) for kind, node in kinds.items()}))
+    return found
+
+
+def start_stream(user, *options):
+    """A stream of the user's: the sandbox an application gets, with the probe in it, as Moonshine's service would run it."""
+    uid = USERS[user]
+    machine.succeed(
+        f"systemd-run --unit stream-{user} -p User={user} -p SupplementaryGroups=moonshine "
+        "-p Delegate=yes -p DelegateSubgroup=main "
+        f"-E XDG_RUNTIME_DIR=/run/user/{uid} -E DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus "
+        f"-E HOME=/home/{user} -E PATH=/run/current-system/sw/bin -E MOONSHINE_LOG=debug "
+        f"moonshine-sandbox-test --no-pads {' '.join(options)} -- {PROBE}"
+    )
+    machine.wait_until_succeeds(f"test -s /home/{user}/stream-view")
+
+
+def start_pad(user, index, kind="dualsense", session=SESSION, unit=None):
+    """A client's pad in the user's stream, pressing a button every second. Returns its nodes on the host."""
+    uid = USERS[user]
+    unit = unit or f"pad-{user}-{index}"
+    machine.succeed(
+        f"systemd-run --unit {unit} -p User={user} -p SupplementaryGroups=moonshine "
+        f"-E XDG_RUNTIME_DIR=/run/user/{uid} -E PATH=/run/current-system/sw/bin "
+        f"moonshine-pad-test --kind {kind} --index {index} --session {session} --seconds 100000 --buttons 0x1000"
+    )
+    machine.wait_until_succeeds(f"journalctl --sync && journalctl -u {unit} -o cat | grep -q '^nodes: '")
+    machine.succeed("udevadm settle")
+    line = machine.succeed(f"journalctl -u {unit} -o cat | grep '^nodes: '").strip()
+    return line.split(": ", 1)[1].split()
+
+
+def view(user):
+    """What the user's stream has, as the probe in its sandbox last saw it: {node: (name, state)}."""
+    seen = {}
+    for line in machine.succeed(f"cat /home/{user}/stream-view").splitlines():
+        node, name, state = line.split("|")
+        seen[node] = (name, state)
+    return seen
+
+
+def fresh_view(user):
+    """The view once the probe has looked again, twice: what it holds was all seen after this was asked."""
+    stamp = machine.succeed(f"stat -c %Y.%y /home/{user}/stream-view").strip()
+
+    def moved(_last):
+        return machine.succeed(f"stat -c %Y.%y /home/{user}/stream-view").strip() != stamp
+
+    retry(moved)
+    stamp = machine.succeed(f"stat -c %Y.%y /home/{user}/stream-view").strip()
+    retry(moved)
+    return view(user)
+
+
+def sdl(user):
+    """What SDL in the user's stream made of its pads, the last time the probe asked it."""
+    return machine.succeed(f"cat /home/{user}/stream-sdl 2>/dev/null || true")
+
+
+def stat(node):
+    return machine.succeed(f"stat -c '%U:%G %a' {node}").strip()
+
+
+def tags(node):
+    return machine.succeed(f"udevadm info -q property -n {node} | grep '^CURRENT_TAGS=' || true").strip()
+
+
+def say(title, text):
+    print(f"==== {title}\n{text}\n====")
+
+
+def put_profile(user, name, lines):
+    path = f"/tmp/{user}/{name}.toml"
+    machine.succeed(f"mkdir -p /tmp/{user} && chmod 755 /tmp/{user}")
+    machine.succeed("printf '%s\\n' " + " ".join(shlex.quote(line) for line in lines) + f" > {path} && chmod 644 {path}")
+    cli(user, "profile", "put", path)
+
+
+def daemon_is_up(user):
+    machine.wait_until_succeeds(as_user(user, "ctrlassist status"))
+
+
+machine.wait_for_file("/run/user/1000/wayland-0.lock")
+machine.wait_for_unit("sockets.target")
+machine.wait_for_unit("user@1001.service")
+for user in USERS:
+    daemon_is_up(user)

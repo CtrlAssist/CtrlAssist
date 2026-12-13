@@ -1,0 +1,23 @@
+# Run inside a stream's sandbox, in place of a game: keeps saying, in the
+# user's home where the check can read it, which input and raw nodes the
+# sandbox has, whose they are by name, and whether they open; and what SDL
+# makes of them.
+PATH=/run/current-system/sw/bin
+out="$HOME/stream-view"
+while :; do
+  {
+    for node in /dev/input/event* /dev/input/js* /dev/hidraw*; do
+      [ -e "$node" ] || continue
+      base=${node##*/}
+      case "$base" in
+        hidraw*) name=$(sed -n 's/^HID_NAME=//p' "/sys/class/hidraw/$base/device/uevent" 2>/dev/null) ;;
+        *) name=$(cat "/sys/class/input/$base/device/name" 2>/dev/null) ;;
+      esac
+      if (: <"$node") 2>/dev/null; then state=open; else state=closed; fi
+      echo "$node|$name|$state"
+    done
+  } >"$out.tmp"
+  mv "$out.tmp" "$out"
+  ctrlassist-sdl-probe 1200 >"$HOME/stream-sdl.tmp" 2>&1
+  mv "$HOME/stream-sdl.tmp" "$HOME/stream-sdl"
+done

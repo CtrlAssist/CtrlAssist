@@ -1,0 +1,88 @@
+# One machine, two users who each stream: alice, who also has a graphical
+# session at the seat, and bob, who has none. Each has a CtrlAssist daemon
+# of their own, started by lingering as Moonshine's own service is.
+#
+# No Moonlight client and no GPU: a stream is Moonshine's own
+# `moonshine-sandbox-test`, which runs a command in the sandbox an
+# application gets, and its pads are that tool's or `moonshine-pad-test`'s.
+# What Moonshine's server adds to that (a session's name, an application's
+# options) is not run here.
+{
+  pkgs,
+  name,
+  moonshine,
+  script,
+  fixture,
+  sdl-probe,
+  package,
+  module,
+}:
+pkgs.testers.runNixOSTest {
+  name = "ctrlassist-moonshine-${name}";
+
+  nodes.machine = {
+    imports = [ module ];
+    services.ctrlassist = {
+      enable = true;
+      inherit package;
+    };
+
+    # What Moonshine's NixOS module does for the one user it is given,
+    # done here for two, without its server.
+    users.groups.moonshine = { };
+    services.udev.packages = [ moonshine ];
+    hardware.uinput.enable = true;
+    boot.kernelModules = [
+      "uhid"
+      "cuse"
+      "joydev"
+    ];
+    security.polkit.enable = true;
+
+    users.users.alice = {
+      isNormalUser = true;
+      uid = 1000;
+      password = "alice";
+      linger = true;
+      extraGroups = [
+        "input"
+        "uinput"
+      ];
+    };
+    users.users.bob = {
+      isNormalUser = true;
+      uid = 1001;
+      password = "bob";
+      linger = true;
+      extraGroups = [
+        "input"
+        "uinput"
+      ];
+    };
+
+    # A graphical session for alice on the seat, as in the daemon check.
+    services.cage = {
+      enable = true;
+      user = "alice";
+      program = "${pkgs.coreutils}/bin/sleep infinity";
+    };
+    virtualisation.qemu.options = [ "-vga none -device virtio-gpu-pci" ];
+    systemd.targets.getty.wants = pkgs.lib.mkForce [ ];
+
+    virtualisation.memorySize = 2048;
+    virtualisation.cores = 2;
+
+    environment.systemPackages = [
+      (pkgs.writeShellScriptBin "stream-probe" (builtins.readFile ./stream-probe.sh))
+      fixture
+      sdl-probe
+      moonshine
+      pkgs.bubblewrap
+      pkgs.acl
+    ];
+  };
+
+  skipTypeCheck = true;
+
+  testScript = builtins.readFile ./common.py + builtins.readFile script;
+}

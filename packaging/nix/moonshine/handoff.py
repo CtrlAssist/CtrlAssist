@@ -178,6 +178,8 @@ with subtest("a setup of a stream's pad and a desk pad: its virtual pad in the s
     alone("alice", node)
     pads = {pad["name"]: pad for pad in known("alice") if pad["connected"]}
     assert pads[DESK]["hidden"], pads[DESK]
+    # The service is asked for the desk pad alone: the stream's pad is no pad of its.
+    assert "the hiding service didn't do as asked" not in daemon_journal("alice"), daemon_journal("alice")
     desk = [kinds for name, kinds in nodes("alice") if name == DESK]
     say("the desk pad, as alice", str(desk))
     assert desk and desk[0]["event"][1] != "open", desk

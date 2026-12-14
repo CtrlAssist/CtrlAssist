@@ -1207,9 +1207,12 @@ fn take(
     let node = wanted.node.as_path();
     let (fd, opened) = opened(wanted, database).map_err(Untaken::Missing)?;
     let steam = opened.identifiers().is_steam_controller();
+    // A stream's own pad is kept from its games by the stream's host, and
+    // is no pad the service knows: it is asked of the desk's pads alone.
+    let of_a_stream = ctrlassist_device::moonshine::is_of_a_stream(opened.identifiers());
     // Holding the pad open is what shows the service it is ours to hide.
     let mut refused = false;
-    if hide == Hide::Full {
+    if hide == Hide::Full && !of_a_stream {
         match hiding.hide(errand, &wanted.id, fd.as_fd()) {
             Ok(Hidden { event, hold }) => {
                 drop(opened);

@@ -21,6 +21,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`choice-descriptions.md`](choice-descriptions.md) — a choice's own sentence, where it is chosen.
 - [`restart-warning.md`](restart-warning.md) — saying that a game may need restarting after its virtual pad is replaced.
 - [`relative-controls.md`](relative-controls.md) — gyro, touchpad, mouse and keyboard.
+- [`virtual-pad-battery.md`](virtual-pad-battery.md) — a virtual pad that says its inputs' charge, the lowest of them, in place of a full battery on a cable.
 - [`gyro-bias-at-rest.md`](gyro-bias-at-rest.md) — measuring each pad's gyroscope bias while it lies still, in place of the bias the pad stores.
 - [`show-who-has-the-motion.md`](show-who-has-the-motion.md) — the tray and the window saying whose motion sensors the game has, as they say who has control.
 - [`touchpad-movement-blended.md`](touchpad-movement-blended.md) — in average, one finger that moves by the mean of both pads' fingers' movement.

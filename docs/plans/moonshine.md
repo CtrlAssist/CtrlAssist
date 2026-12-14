@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** steps 1 to 14 are done but for review, on 2026-12-13, step 6 struck. The daemon's part is in the crates on this branch: a pad closed to the user, what is known of Moonshine, the stream protocol and its socket, handed nodes, the answers, and a seat changing hands. Moonshine's part is the fork's branch `remapper`, three commits on Moonshine's `main`. Nothing has run with a GPU, a Moonlight client or Steam. No issue is open, here or at Moonshine.
-- **Next action:** step 15, on hardware: the maintainer's machine, with the fork and this branch. The maintainer's review of everything from step 5 is owed, and is not waited for.
+- **Status:** steps 1 to 15 are done but for the maintainer's review, on 2026-12-13, step 6 struck. The daemon's part is in the crates on this branch and Moonshine's in the fork's branch `remapper`. Both were reviewed by an automated reviewer and changed for what it found, a way for a device's maker to have root open any file among it, in the fork's rule. On the maintainer's machine, with a Moonlight client and Steam: a setup started and stopped in the middle of a stream, the daemon stopped, each identity, a profile changed as it runs, a desk pad with a stream's, `identify`, and a game's lightbar and rumble. Not on hardware: what the two reviews changed, two users at once, motion.
+- **Next action:** the maintainer's review, by [For review](#for-review). Then step 16, what is offered to Moonshine, in two parts: the changes that stand without CtrlAssist, then the remapper.
 - **Owed on hardware:** everything under [On hardware](#on-hardware). The spikes ran Moonshine's sandbox and pad tools, not its server, a client or Steam.
 
 ## Goal
@@ -245,11 +245,48 @@ All owed, on the maintainer's desktop with Moonlight clients, on the fork.
 
 ## For review
 
-- **Two instances need more of Moonshine than a name:** ports of their own, and whatever else two of its services share on one machine. Not yet read. If it is much, the harness shows it first.
-- **Spike A could not meet decision 5,** as feared, and is gone. A tag is whatever its maker writes. If a rule can't give ownership by it without letting one user plant a device in another's stream, A fails on the first thing it is judged by, and B stands alone.
-- **What was chosen is the larger change to offer Moonshine,** and puts a second way of finding pads in the daemon. It is also the only one in which Moonshine knows a daemon is there, which the start of an application and the daemon's end both want.
-- **Nothing here gets the maintainer's own machine playing on Moonshine 0.22.0.** That is a matter for that machine's configuration, or for running the fork there once a spike works.
-- **The Steam Controller identity in a stream** is the least known: Moonshine's own handling of that pad is in the one commit after 0.22.0, and its hidraw node is what Steam reads.
+A guide to the branch for whoever reviews it: 39 commits, 66 files, some 4600 lines over `main`, of which about a third is the daemon, a third the checks and a third words. The fork's side is its branch `remapper`, seven commits on Moonshine's `main`.
+
+**Read in this order.**
+
+1. **The protocol,** `crates/ctrlassist-protocol/src/stream.rs` and `docs/book/src/reference/stream-protocol.md`: what a host and the daemon say. Everything else follows from it.
+2. **What is known of Moonshine,** `crates/ctrlassist-device/src/moonshine.rs`: the tag, whose a stream is, a client pad's address. Small, all parsing, all tested.
+3. **The socket,** `crates/ctrlassist-daemon/src/streams.rs`: the listener, which line a passed descriptor is beside (`Beside`), and what each stream is told (`Streams`). The hardest to get right and the most changed since it was first written.
+4. **Handed nodes,** `Handed` in `crates/ctrlassist-daemon/src/book.rs`, and `open`, `closed_to_us` and `stream_raw` in `setups.rs`: how a setup reads a pad it can't open.
+5. **A pad closed to the user,** `closed` through `book.rs`, `ready()` and `look_at_closed` in `setups.rs`, `took_in` in `reactor.rs`, and `seat.rs`, which hears a seat change hands.
+6. **The rest of the daemon:** `tell_streams`, `look_at_strangers` and `stranger` in `setups.rs`; `buzz_sink` and `Command::BuzzSink`; a virtual pad's `phys` (`own_phys`, `numbered` in `sink.rs`); `Released` in `pad.rs`.
+7. **The clients,** which only show `closed`: the CLI, the TUI, the window, the tray's reckoning of what could start.
+8. **The checks,** `packaging/nix/moonshine` and the two subtests added to `packaging/nix/test-daemon.nix`.
+
+**Where to look hardest.**
+
+- **Unsafe code** is new in one place, `seat.rs`, four calls into systemd's login library, after the hiding service's own use of it.
+- **What runs on the reactor and must wait on nothing:** `closed_to_us` asks a node's mode and ACL and opens nothing; `look_at_strangers` goes off the reactor; the listener's tasks hand the reactor a queue.
+- **What a host is trusted with:** the socket is in the user's runtime directory. A host names a path for each node and passes a descriptor; the daemon reads the pad from the descriptor and takes the path as its name. A host can make the daemon keep descriptors, as many as it passes, for as long as it stays connected.
+- **`Stream::of_named`** takes Moonshine's server to name every session `moonshine`. It does today.
+- **`identify` of a stream's virtual pad** buzzes the pads its rumble goes to and not the virtual pad as a game would.
+
+**How each part is checked.**
+
+| Part | Unit tests | Virtual machine | Hardware |
+|---|---|---|---|
+| Protocol, parsing, which line a descriptor is beside | yes | by use | by use |
+| A pad closed to the user, and a seat changing hands | yes | `daemon` | by use, not by itself |
+| Handed nodes, the answers, the virtual pad named | yes | `handoff`, `handoff-plain`, `server` | played |
+| A setup started and stopped in the middle of a stream | no | `handoff`, with an SDL that stays | played |
+| The daemon stopped in the middle of a stream | no | `handoff` | done |
+| Motion, touchpad, lightbar, rumble | in the device crate, as before | `handoff`, `server` | lightbar and rumble in a game; motion not |
+| `identify` | the input thread's | `handoff` | done, before the review's changes |
+| Two users streaming at once | no | `handoff` | not done |
+| What the two reviews changed | most | yes | not done |
+
+**Known and left.**
+
+- A profile that names a stream's pad by its model alone, started by hand before that pad has connected, makes its virtual pad for no stream.
+- A streaming host that never hears an answer waits as long as it chooses to: [a concern](../concerns/stream-pad-unanswered.md), closed on Moonshine's side by the fork.
+- A drag on a client pad's touchpad comes in fits from the Android client. Whole through Moonshine and the daemon in a virtual machine.
+- An assertion in the device crate's tests of a buzz's length failed once by a third of a millisecond and has passed since; one of the client crate's tests of the tray's presence failed once and has passed since. Neither is of this work.
+- The fork's group for a user's Moonshine is required by its service, fails for a user's name systemd won't make a dynamic user of, and is Moonshine's maintainer's to decide.
 
 ## Deviations
 

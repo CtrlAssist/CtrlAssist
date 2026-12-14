@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** researched, decided and spiked on 2026-12-13, and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates) and [the jack](#found-later-that-day-the-jack). Nothing is built, and the maintainer holds the build. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the maintainer's review of the rewritten steps and the shape, and their word to build. The first step needs no hardware.
+- **Status:** researched, decided and spiked on 2026-12-13, and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). Nothing is built, and the maintainer holds the build. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
+- **Next action:** the maintainer's review of the rewritten steps and the shape, with [what the mute light showed](#found-later-that-day-the-mute-light) of a Bluetooth pad's microphone, and their word to build. The first step needs no hardware.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
 
 ## Goal
@@ -137,6 +137,7 @@ Sorted by when each must be known. What a spike answered is under its finding an
 - **Sound beside a game's lights and rumble on Bluetooth,** for its first step: the audio reports and a setup's whole output reports written to one pad by one writer, with one sequence number or two.
 - **The pad's clock,** for the Bluetooth speaker: whether it drifts from the machine's over minutes, and what the pad does when it runs dry or over.
 - **The delay through PipeWire's PulseAudio server,** for the Bluetooth speaker.
+- **How the kernel's driver is kept from muting a Bluetooth pad's microphone,** for the microphone's step, and whether the step is worth what that takes: [found](#found-later-that-day-the-mute-light) to press the mute button for every loud frame.
 
 **While building, or by a game:**
 
@@ -145,7 +146,7 @@ Sorted by when each must be known. What a spike answered is under its finding an
 - **What links held open cost a pad,** its card streaming silence for as long as a setup runs.
 - **Kernels before 6.18,** where nothing routes the speaker on USB. Whether the daemon sets the route itself for a hidden pad, or the feature has a minimum version.
 - **The Flatpak.** The daemon in the sandbox needs PipeWire's socket, and its PulseAudio server's for a pad on Bluetooth; the manifest grants neither.
-- **Which field unmutes a Bluetooth pad's microphone,** and what the pad's own mute button and its light should do to a microphone a setup routes.
+- ~~Which field unmutes a Bluetooth pad's microphone.~~ [Found](#found-later-that-day-the-mute-light): audio mute, in the ordinary report. What the pad's own mute button and its light should do to a microphone a setup routes is still open.
 
 ## Spike: the engine on USB
 
@@ -275,6 +276,20 @@ With a headset, one plug for stereo and a microphone, in the maintainer's pad, o
 
 **On USB, the maintainer's own listening** agrees with the use case file: "only the right front channel sounded the speaker and the rear left/right channels vibrated the haptics", the front left not known.
 
+### Found later that day: the mute light
+
+Why the pad's mute light came on and flickered, found by writing each kind of report alone and logging every change of the status byte's mute bit, each step followed by a report that clears it. The headset still in, on Bluetooth, in no setup.
+
+**The bit flickers whenever the microphone's stream is on, and at no other time.** The microphone switched on alone: 19 changes in the 1.2 s before it was switched off. The speaker's report with the microphone's bit in its mask: 56 in a second. The haptics report with it: 42. The same haptics report without it, the speaker's without it, and each of the spike's ordinary reports alone, its route, its volumes and its unmute among them: none. One ordinary report that marks audio mute and mutes the microphone sets the bit once, and one that unmutes clears it, so the bit is the pad's own word for a microphone muted through that field.
+
+**It is the kernel's driver pressing the mute button.** `dualsense_parse_report` in `drivers/hid/hid-playstation.c` toggles its `mic_muted` each time the mute button's bit in `buttons[2]` goes from clear to set, and answers with an output report that sets the mute light and the microphone's mute. It reads every `0x31` report so, a microphone's too, where that byte is the ninth of an Opus frame. Of the 399 frames captured while the maintainer blew into the headset, 214 had that bit set; of 800 of silence, 16. Each such frame between two ordinary reports is a press. So while a microphone hears anything, the driver mutes and unmutes it some tens of times a second, the light following, and the stream is left muted or not by chance: which is the silence the spike's captures fell into, the bit found set, the light found on, and the flicker the maintainer saw. The sticks thrown to their ends are the same misreading of other bytes.
+
+**Hiding doesn't help this.** A hidden pad's nodes are kept from games, but its driver is still bound, still parses every report, and still writes the pad. So a setup that switched on a Bluetooth pad's microphone would have the kernel muting it at random under it. The ways out, none tried: the daemon writing the unmute as often as the driver mutes, a race it would lose audibly; the pad's driver unbound for as long as a setup holds it, which the hiding service may already do for a re-bind and which takes the event node the daemon reads the pad's controls from, so the pad would be read whole from its raw node as a Steam Controller is; or the driver taught to tell the two reports apart, which is a patch to the kernel. This is the Bluetooth microphone's first question, ahead of its codec.
+
+**The speaker and the actuators are clear of it.** Their reports, with the microphone's bit clear in the mask, changed nothing in the pad's status, the two that DS5Dongle's layouts differ in, four bytes counted or five, alike.
+
+**Left as it was found:** the mute bit clear, the microphone's stream off, the maintainer having put the light out by the pad's button before this ran.
+
 ## Steps
 
 Commit-sized, in order. The USB half is whole and can ship by itself; Bluetooth follows as steps of its own. Each names how it is checked.
@@ -298,7 +313,7 @@ Each writes to the raw node the hiding service gave a hidden pad, by the pad's o
 10. **The audio reports, as bytes.** Reports `0x32` and `0x36` built and checked: the head, the haptics block, the speaker's or the jack's block, the sequence and the checksum, beside the ordinary report the writer already wraps; and the reader sorting a microphone's `0x31` from the pad's own by its second byte before anything else reads it. Checked by unit tests against the bytes the spike wrote, and by the stand-in pad on that bus.
 11. **Audio haptics by report.** The rear pair's samples, taken from PipeWire's PulseAudio server by the `pulseaudio` crate, brought to 3 kHz and written as `0x32` to the pads feedback reaches, nothing written for a frame with nothing in it. No codec. Checked by the pad's accelerometer, as the spike did, and by hand.
 12. **The speaker and the jack.** `opus-rs` encoding the front pair, written as `0x36`; the output path and the block chosen by the pad's plugged bit; the pad's clock kept. Checked by ear, and by a run of minutes for the drift.
-13. **The microphone.** Switched on only while a setup routes it and off as the setup lets the pad go, its frames decoded and played into the virtual pad's source. Checked by a recording through the virtual pad's source, and by the pad's sticks at rest once the setup has stopped.
+13. **The microphone,** if [the kernel's driver](#found-later-that-day-the-mute-light) can be kept from muting it: decided first, by a spike of the ways out. Then: switched on only while a setup routes it and off as the setup lets the pad go, its frames decoded and played into the virtual pad's source. Checked by a recording through the virtual pad's source that stays unmuted for minutes of speech, and by the pad's sticks at rest and its mute light out once the setup has stopped.
 14. **The packages, the Flatpak and the guide, for Bluetooth.** The two crates' review, PipeWire's PulseAudio socket in the manifest, the daemon's state when that server isn't there, and the guide's page.
 
 ## Set aside

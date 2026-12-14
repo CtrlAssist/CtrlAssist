@@ -15,8 +15,8 @@ crates/
                               # release and mirrors its state, a state watcher, the
                               # lanes a client asks on, the picks a client holds until
                               # the daemon publishes them, and a pad's mirror
-  ctrlassist-core/            # the routing model: controls, pad state, groups, mux and
-                              # demux nodes, the graph, the feedback router. No dependencies.
+  ctrlassist-core/            # the routing model: controls, pad state, groups, mux, demux
+                              # and audio nodes, the graph, the feedback router. No dependencies.
   ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`, `pads`,
                               # `identities`, `identify`, `forget`, `profile`, `start`,
                               # `stop`, `update`, `reload`, `select`, `setups`, `tui`; shell completions

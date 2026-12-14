@@ -83,7 +83,7 @@ One workspace, one shared version.
 
 | Crate | Holds |
 |---|---|
-| `ctrlassist-core` | Controls, pad state, groups, layouts; the mux and demux nodes; the graph; the feedback router. No device, async or serialization code, and no dependencies. |
+| `ctrlassist-core` | Controls, pad state, groups, layouts; the mux and demux nodes; the audio nodes; the graph; the feedback router. No device, async or serialization code, and no dependencies. |
 | `ctrlassist-protocol` | The key space, wire payloads, the rpc table, the profile schema, typed wire errors, session configuration. |
 | `ctrlassist` | The client SDK: a daemon client, a state watcher, the lanes a client asks on, and the picks it holds until the daemon publishes them. |
 | `ctrlassist-device` | Everything that touches the kernel: pads from descriptors, uinput and uhid virtual pads, the controller database, hotplug, the input thread, and the grab that is the unprivileged hiding fallback. |

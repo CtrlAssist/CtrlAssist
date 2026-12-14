@@ -58,6 +58,7 @@ fn a_preset_is_two_pads_a_mux_and_a_virtual_pad() {
     );
 
     let expected = GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source(0.1), source(0.1)],
         nodes: vec![NodeSpec::Mux {
@@ -108,6 +109,7 @@ fn the_full_form_is_the_graph_it_describes() {
     // Only the first of its inputs, `two`, feels this mux's feedback.
     tuned.feedback = MuxFeedback::Inputs(0b01);
     let expected = GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source(0.15), source(0.1), source(0.1)],
         nodes: vec![

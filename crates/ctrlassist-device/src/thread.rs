@@ -1912,6 +1912,7 @@ mod tests {
             layout: Layout::gamepad(),
         };
         Graph::build(GraphSpec {
+            audio: Vec::new(),
             switches: Vec::new(),
             sources: vec![source(), source()],
             nodes: vec![NodeSpec::Mux {
@@ -2108,6 +2109,7 @@ mod tests {
         };
         let nodes = 3 * SWITCHED / 2;
         let graph = Graph::build(GraphSpec {
+            audio: Vec::new(),
             switches: Vec::new(),
             sources: vec![source(), source()],
             nodes: (0..nodes)

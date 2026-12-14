@@ -3,5 +3,6 @@
 #![expect(clippy::unwrap_used, reason = "tests fail loudly")]
 
 mod allocations;
+mod audio;
 mod properties;
 mod scenarios;

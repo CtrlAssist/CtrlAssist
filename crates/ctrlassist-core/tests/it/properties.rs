@@ -145,6 +145,7 @@ fn mux_with(config: MuxConfig) -> Graph {
         layout: Layout::gamepad(),
     };
     Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
@@ -842,6 +843,7 @@ fn nothing_a_profile_or_a_pad_says_can_panic_a_step() {
             .any(|node| matches!(node, NodeSpec::Mux { config, .. } if config.gyro.is_some()));
         let has_switch = !switches.is_empty();
         let Ok(mut graph) = Graph::build(GraphSpec {
+            audio: Vec::new(),
             switches,
             sources,
             nodes,
@@ -912,6 +914,7 @@ fn swap() -> Graph {
         layout: Layout::gamepad(),
     };
     Graph::build(GraphSpec {
+        audio: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![
             NodeSpec::Mux {
@@ -1015,7 +1018,7 @@ proptest! {
         sinks in prop::collection::vec(any_input(), 0..4),
         pokes in prop::collection::vec(any_poke(), 0..40),
     ) {
-        let spec = GraphSpec { sources, nodes, switches: Vec::new(), sinks };
+        let spec = GraphSpec { audio: Vec::new(), sources, nodes, switches: Vec::new(), sinks };
         let Ok(mut graph) = Graph::build(spec.clone()) else {
             return Ok(());
         };
@@ -1034,6 +1037,109 @@ proptest! {
                     walk_back(&spec, &graph, *input),
                     "virtual pad {}", sink
                 );
+            }
+        }
+    }
+}
+
+/// An audio node as a profile might write it, right or wrong.
+fn any_audio() -> impl Strategy<Value = ctrlassist_core::AudioSpec> {
+    use ctrlassist_core::{AudioEnd, AudioMode, AudioSpec, AudioSwitch};
+    let mode = prop_oneof![
+        Just(AudioMode::All),
+        Just(AudioMode::Selected),
+        Just(AudioMode::Active),
+        any_control().prop_map(AudioMode::Held),
+    ];
+    let switch = prop_oneof![
+        4 => Just(None),
+        2 => (prop::option::of(0usize..4), any_control())
+            .prop_map(|(pad, button)| Some(AudioSwitch::Button { pad, button })),
+        1 => (0usize..3).prop_map(|switch| Some(AudioSwitch::Named(switch))),
+    ];
+    (
+        prop::sample::select(vec![AudioEnd::Speaker, AudioEnd::Microphone]),
+        prop_oneof![9 => 0usize..3, 1 => 0usize..40],
+        prop::collection::vec(prop_oneof![9 => 0usize..4, 1 => 0usize..40], 0..5),
+        mode,
+        switch,
+    )
+        .prop_map(|(end, sink, pads, mode, switch)| AudioSpec {
+            end,
+            sink: SinkId(sink),
+            pads: pads.into_iter().map(SourceId).collect(),
+            mode,
+            switch,
+        })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    /// Whatever audio nodes a profile writes, a graph that takes them
+    /// steps without a panic, and what a virtual pad is joined to is
+    /// always of its nodes' own pads and never a pad that is gone.
+    #[test]
+    fn audio_joins_only_a_node_s_own_pads_that_are_there(
+        sources in prop::collection::vec(any_source(), 3..5),
+        nodes in prop::collection::vec(any_node(), 0..4),
+        sinks in prop::collection::vec(any_input(), 0..4),
+        audio in prop::collection::vec(any_audio(), 0..5),
+        named in prop::option::of((any_control(), prop::collection::vec(0usize..4, 0..3))),
+        pokes in prop::collection::vec(any_poke(), 0..40),
+    ) {
+        use ctrlassist_core::{AudioEnd, AudioId};
+        let switches = named
+            .into_iter()
+            .map(|(button, followers)| NamedSwitch {
+                button,
+                followers: followers.into_iter().map(NodeId).collect(),
+            })
+            .collect();
+        let spec = GraphSpec { audio, sources, nodes, switches, sinks };
+        let Ok(mut graph) = Graph::build(spec.clone()) else {
+            return Ok(());
+        };
+        let mut present = vec![true; spec.sources.len()];
+        for poke in pokes {
+            match poke {
+                Poke::Update(source, state) => graph.update(SourceId(source), state, &mut |_| {}),
+                Poke::Present(source, there) => {
+                    graph.set_present(SourceId(source), there, &mut |_| {});
+                    if let Some(slot) = present.get_mut(source) {
+                        *slot = there;
+                    }
+                }
+                // The same pokes, at the audio nodes as well as the others.
+                Poke::Switch(node) => {
+                    graph.switch(NodeId(node), &mut |_| {});
+                    graph.switch_audio(AudioId(node), &mut |_| {});
+                }
+                Poke::Select(node, index) => {
+                    graph.select(NodeId(node), index, &mut |_| {});
+                    graph.select_audio(AudioId(node), index, &mut |_| {});
+                }
+            }
+            for sink in 0..spec.sinks.len() {
+                for (end, joined) in [
+                    (AudioEnd::Speaker, graph.speakers(SinkId(sink))),
+                    (AudioEnd::Microphone, graph.microphones(SinkId(sink))),
+                ] {
+                    let own = spec
+                        .audio
+                        .iter()
+                        .filter(|audio| audio.sink == SinkId(sink) && audio.end == end)
+                        .fold(SourceSet::EMPTY, |pads, audio| pads | SourceSet::of(&audio.pads));
+                    for pad in joined.iter() {
+                        prop_assert!(own.contains(pad), "virtual pad {} joined to a pad of no node of its", sink);
+                        prop_assert!(present[pad.0], "virtual pad {} joined to a pad that is gone", sink);
+                    }
+                }
+            }
+            for (index, audio) in spec.audio.iter().enumerate() {
+                if let Some(selected) = graph.audio_selected(AudioId(index)) {
+                    prop_assert!(selected < audio.pads.len());
+                }
             }
         }
     }

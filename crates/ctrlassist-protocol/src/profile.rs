@@ -1142,6 +1142,7 @@ impl Profile {
             .map(|name| (*name).to_string())
             .collect();
         let graph = GraphSpec {
+            audio: Vec::new(),
             switches,
             sources: specs,
             nodes,

@@ -1,8 +1,9 @@
 //! The graph: sources, nodes and sinks, validated once and then stepped.
 
+use crate::audio::{Audio, AudioEnd, AudioSpec, MAX_AUDIO};
 use crate::control::{AXES, BUTTONS, ButtonBits, Control, Layout, PadState};
 use crate::demux::{Demux, DemuxConfig};
-use crate::ids::{NodeId, SinkId, SourceId, SourceSet};
+use crate::ids::{AudioId, NodeId, SinkId, SourceId, SourceSet};
 use crate::mux::{Mux, MuxConfig};
 
 /// The most inputs one mux may have.
@@ -81,6 +82,10 @@ pub struct GraphSpec {
     pub nodes: Vec<NodeSpec>,
     /// The named switches.
     pub switches: Vec<NamedSwitch>,
+    /// The audio nodes: whose speakers each virtual pad's sound reaches,
+    /// and whose microphones it hears. A virtual pad with none has no
+    /// audio.
+    pub audio: Vec<AudioSpec>,
     /// What each virtual pad follows.
     pub sinks: Vec<Input>,
 }
@@ -109,6 +114,12 @@ pub enum GraphError {
     /// a switch of its own or a gyro button that is the switch's, or has
     /// another number of inputs than the rest.
     BadSwitch,
+    /// An audio node whose virtual pad or one of whose pads doesn't exist,
+    /// that has no pads, too many, or one twice, whose button isn't a
+    /// button, that has a switch though it never selects, or that names a
+    /// pad or a named switch that isn't there; or more audio nodes than a
+    /// graph may have.
+    BadAudio,
 }
 
 impl std::fmt::Display for GraphError {
@@ -127,6 +138,9 @@ impl std::fmt::Display for GraphError {
             }
             Self::BadSwitch => {
                 "a named switch has no button, no node that follows it or no pad to read it from, or a node that follows it is not a toggle that hands over everything, has a switch of its own, follows another, or has another number of inputs than the rest"
+            }
+            Self::BadAudio => {
+                "an audio node names a virtual pad, a pad or a switch that doesn't exist, has no pads, too many or one twice, a button that isn't one, or a switch though it never selects"
             }
         })
     }
@@ -194,6 +208,7 @@ pub struct Graph {
     reach: Vec<SourceSet>,
     sinks: Vec<Input>,
     sink_states: Vec<PadState>,
+    audio: Vec<Audio>,
 }
 
 impl std::fmt::Debug for Graph {
@@ -251,6 +266,9 @@ impl Graph {
         {
             return Err(GraphError::BadArity);
         }
+        if spec.audio.len() > MAX_AUDIO {
+            return Err(GraphError::BadAudio);
+        }
         let output_counts: Vec<usize> = spec
             .nodes
             .iter()
@@ -297,6 +315,10 @@ impl Graph {
             }
         }
 
+        for audio in &spec.audio {
+            audio.validate(spec.sources.len(), spec.sinks.len(), spec.switches.len())?;
+        }
+
         // The named switches. Each follower is a mux whose every control
         // is the selected input's, so that one whose selected pad is gone
         // is at rest, and all of one switch's have as many inputs, so
@@ -337,6 +359,22 @@ impl Graph {
                     }
                 }
             }
+            // The audio nodes that follow it select by the same selection,
+            // so each has as many pads as the muxes have inputs, and the
+            // button is read from their pads as from a mux's.
+            for audio in spec
+                .audio
+                .iter()
+                .filter(|audio| audio.named() == Some(index))
+            {
+                if *choices.get_or_insert(audio.pads.len()) != audio.pads.len() {
+                    return Err(GraphError::BadSwitch);
+                }
+                for pad in &audio.pads {
+                    pads |= (*pad).into();
+                    taken[pad.0] |= bit;
+                }
+            }
             let (Some(choices), false) = (choices, pads.is_empty()) else {
                 return Err(GraphError::BadSwitch);
             };
@@ -348,6 +386,16 @@ impl Graph {
                 down: false,
                 followers,
             });
+        }
+
+        // The buttons the audio nodes read for themselves, a switch's or
+        // the one held, which nothing else in the graph sees.
+        for audio in &spec.audio {
+            if let Some((bit, pads)) = audio.takes() {
+                for pad in pads.iter() {
+                    taken[pad.0] |= bit;
+                }
+            }
         }
 
         // Dependency order: repeatedly take the nodes whose inputs are all
@@ -406,6 +454,7 @@ impl Graph {
             reach: vec![SourceSet::EMPTY; total],
             sink_states: vec![PadState::NEUTRAL; spec.sinks.len()],
             sinks: spec.sinks,
+            audio: spec.audio.into_iter().map(Audio::new).collect(),
         };
         graph.evaluate(&mut |_| {});
         Ok(graph)
@@ -530,6 +579,88 @@ impl Graph {
         })
     }
 
+    /// The pads whose speakers a virtual pad's sound reaches now; none
+    /// for a virtual pad no audio node sends to a speaker, and for one
+    /// that doesn't exist. A pad that is gone is never among them.
+    #[must_use]
+    pub fn speakers(&self, sink: SinkId) -> SourceSet {
+        self.joined(sink, AudioEnd::Speaker)
+    }
+
+    /// The pads whose microphones a virtual pad hears now; none for a
+    /// virtual pad no audio node brings a microphone to, and for one that
+    /// doesn't exist. A pad that is gone is never among them.
+    #[must_use]
+    pub fn microphones(&self, sink: SinkId) -> SourceSet {
+        self.joined(sink, AudioEnd::Microphone)
+    }
+
+    fn joined(&self, sink: SinkId, end: AudioEnd) -> SourceSet {
+        self.audio
+            .iter()
+            .filter(|audio| audio.sink == sink.0 && audio.end == end)
+            .fold(SourceSet::EMPTY, |pads, audio| pads | audio.joined)
+    }
+
+    /// How many audio nodes the graph has.
+    #[must_use]
+    pub fn audio_nodes(&self) -> usize {
+        self.audio.len()
+    }
+
+    /// Which named switch an audio node follows, by its place among the
+    /// graph's. None for one with a switch of its own or none, and for one
+    /// that doesn't exist.
+    #[must_use]
+    pub fn audio_follows(&self, audio: AudioId) -> Option<usize> {
+        self.audio.get(audio.0)?.follows
+    }
+
+    /// Which of its pads an audio node has selected, by its place among
+    /// them. None for a node that doesn't select, and for one that
+    /// doesn't exist.
+    #[must_use]
+    pub fn audio_selected(&self, audio: AudioId) -> Option<usize> {
+        self.audio.get(audio.0)?.selected()
+    }
+
+    /// Raises an audio node's switch, as its button would: its own, or
+    /// the named switch it follows, and with it everything that follows
+    /// that one. A node that doesn't exist is ignored.
+    pub fn switch_audio(&mut self, audio: AudioId, emit: &mut impl FnMut(Change)) {
+        let Some(node) = self.audio.get_mut(audio.0) else {
+            return;
+        };
+        match node
+            .follows
+            .and_then(|switch| self.switches.get_mut(switch))
+        {
+            Some(switch) => switch.selected = (switch.selected + 1) % switch.choices,
+            None => node.switch(&self.present),
+        }
+        self.evaluate(emit);
+    }
+
+    /// Selects one of an audio node's pads by its place among them, as a
+    /// client asks. For a node that follows a named switch it is selected
+    /// for everything that follows it. A repeated request, or one out of
+    /// range, changes nothing; nor does one for a pad that is gone, unless
+    /// the node follows a named switch.
+    pub fn select_audio(&mut self, audio: AudioId, index: usize, emit: &mut impl FnMut(Change)) {
+        let Some(node) = self.audio.get_mut(audio.0) else {
+            return;
+        };
+        match node
+            .follows
+            .and_then(|switch| self.switches.get_mut(switch))
+        {
+            Some(switch) if index < switch.choices => switch.selected = index,
+            Some(_) => {}
+            None => node.select(index, &self.present),
+        }
+        self.evaluate(emit);
+    }
+
     /// The named switch a node follows, if it does.
     fn followed(&mut self, node: NodeId) -> Option<&mut Shared> {
         let switch = (*self.follows.get(node.0)?)?;
@@ -550,6 +681,7 @@ impl Graph {
             reach,
             sinks,
             sink_states,
+            audio,
             ..
         } = self;
         // The named switches, before any node: each is raised when its
@@ -650,6 +782,13 @@ impl Graph {
                 }
             }
             *old = new;
+        }
+        // The audio nodes, last: one that follows the feedback needs
+        // where every node's goes, and none of them feeds anything.
+        for node in audio.iter_mut() {
+            let feedback = reach_of(sinks[node.sink], offsets, reach);
+            let named = node.follows.map(|switch| switches[switch].selected);
+            node.step(states, present, named, feedback);
         }
     }
 }

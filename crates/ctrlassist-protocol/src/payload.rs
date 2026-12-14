@@ -272,12 +272,9 @@ pub struct SetupSink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
     /// The pads whose speakers its sound reaches now, by their names in
-    /// the profile: none for a virtual pad with no audio, and from a
-    /// daemon too old to say.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// the profile: none for a virtual pad with no audio.
     pub speakers: Vec<String>,
     /// The pads whose microphones it hears now, the same way.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub microphones: Vec<String>,
 }
 

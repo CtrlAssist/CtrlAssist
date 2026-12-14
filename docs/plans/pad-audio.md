@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** research and decisions, 2026-12-13, and the first part of [the engine spike](#found-2026-12-13), run that day: what could be measured without ears or hands. Nothing is built. What is under [Decided](#decided) is the maintainer's, answered that day; the schema under [The shape proposed](#the-shape-proposed) is a proposal and not yet reviewed.
-- **Next action:** what the finding still owes with the pad in hand: the actuators felt, and the microphone that gave nothing. Then the steps, whose first needs neither.
+- **Next action:** the maintainer's, who has held the build: the rest of the engine spike (the actuators on a hidden pad, PipeWire restarted, a pad unplugged, two pads), the schema's review, and the Bluetooth spike, before any code.
 - **Owed on hardware:** every spike here needs a real DualSense, and ears: the maintainer's.
 
 ## Goal
@@ -27,7 +27,7 @@ Each was the maintainer's choice on 2026-12-13, among options put to them.
 - **The audio side is a thread in the daemon, on TisVlay's PipeWire client,** `pipewire-native`, a Rust client of PipeWire's protocol that links no libpipewire. Never the input thread.
 - **An audio node's ends are a pad's own audio,** with the schema shaped so another kind of end (any PipeWire node, an assist's headset) could be added later. That is [an idea](#set-aside), not this plan.
 - **USB first; Bluetooth behind a spike.**
-- **PipeWire's links move the samples,** not the daemon, for a pad on USB. [The engine spike](#found-2026-12-13) found them free of delay and of any library beyond TisVlay's client, and unable to fade; the maintainer heard a tone cut and joined six times through the pad's speaker on 2026-12-13 and said of it "Sounds fine". A pad on Bluetooth still needs its samples carried, which is [its spike](#spike-a-dualsense-on-bluetooth)'s.
+- **PipeWire's links move the samples,** not the daemon, for a pad on USB. [The engine spike](#found-2026-12-13) found them free of delay and of any library beyond TisVlay's client, and unable to fade. The maintainer kept them on 2026-12-13 without having judged the click, which is left to be heard in a game. A pad on Bluetooth still needs its samples carried, which is [its spike](#spike-a-dualsense-on-bluetooth)'s.
 
 ## Guardrails
 
@@ -119,9 +119,9 @@ microphone = "active"              # mix, primary, assist, active, push-to-talk,
 
 - **A gain for one route.** A link has none, and a volume is a node's: whether a mix needs a gain for each microphone at all, and if so a node of its own in between for each.
 - **What else `pipewire-native` must do.** It makes the nodes and a link, and they go with the connection. Not yet tried: a volume set, the registry read for a pad's ports, a server that restarts.
-- **Why the pad's microphone gave nothing** on the maintainer's machine, through PipeWire or ALSA.
+- **What had the pad's microphone silent** until it was plugged in again, and how the daemon would know a capture that gives nothing.
 - **What links held open cost a pad,** its card streaming silence for as long as a setup runs.
-- **Rumble and audio haptics on one pad.** The daemon's reports switch a DualSense's haptics to rumble (`dualsense.rs`, "The haptics are switched to rumble, and rumble marked"). Whether the rear pair sounds at all while they are, and what a pad does given both.
+- **Rumble and audio haptics on a hidden pad.** Not hidden, the two [were found](#found-later-that-day) to sound together. The daemon's own reports switch a DualSense's haptics to rumble (`dualsense.rs`, "The haptics are switched to rumble, and rumble marked"), which may be another matter.
 - **The jack on a hidden pad.** Whether the driver still routes by the jack while the daemon writes whole output reports to the same pad, and whether a profile's `speaker` can hold against plugged headphones without the two writers undoing each other.
 - **Kernels before 6.18,** where nothing routes the speaker. Whether the daemon sets the route itself for a hidden pad, or the feature has a minimum version.
 - **A pad and its card.** How a pad the daemon knows by its event node is matched to its PipeWire nodes: by the USB device above both in sysfs, most likely.
@@ -160,14 +160,34 @@ The parts that could be measured without ears or hands, on the maintainer's mach
 
 **The microphone gave nothing,** and this is unexplained. A recorder on the pad's source ran and was handed no sample (`ticks:0`), alone or with the speaker playing; `ffmpeg` on `hw:Controller` blocked in its read until killed, while the card said its capture was `Running` at 48000 Hz. Nothing in the kernel's log. So step 4 was not run, and the actuators couldn't be measured by the pad's own microphone either; the pad's motion node, the other way to measure them, isn't the user's to read.
 
-**What this says of the engine.** Links do the routing with no delay, no new linked library and TisVlay's client. They can't fade, can't give one route a gain without a node of its own in between, and keep the pads' cards awake. Carrying the samples would fix the first two, at the cost of libpipewire and of everything a mixer owns. The choice turned on whether the click is heard as a fault, and the maintainer, having heard it, chose links.
+**What this says of the engine.** Links do the routing with no delay, no new linked library and TisVlay's client. They can't fade, can't give one route a gain without a node of its own in between, and keep the pads' cards awake. Carrying the samples would fix the first two, at the cost of libpipewire and of everything a mixer owns. The choice turns on whether the click is heard as a fault.
 
 **Owed, by the maintainer with the pad in hand:**
 
-- ~~Hear a link moved mid-sound.~~ Heard on 2026-12-13, a 440 Hz tone with three cuts of about a second: "Sounds fine". Links are [decided](#decided).
-- Step 3: whether the rear pair is felt, alone, during a rumble and after one, on a pad hidden and not.
-- Why the microphone gives nothing: whether its mute light is on, and whether it records in any other program on this machine.
-- Step 4, once it does; step 5, PipeWire restarted and the pad unplugged, with the maintainer's own sound stopped first; and a second DualSense for the hand-off between two.
+- ~~Hear a link moved mid-sound.~~ Played twice, and [not judged](#found-later-that-day).
+- Step 3 on a hidden pad, and what the actuators feel like; not hidden, they were [measured](#found-later-that-day).
+- ~~Why the microphone gives nothing.~~ It [records](#found-later-that-day) since the pad was plugged in again.
+- Step 4; step 5, PipeWire restarted and the pad unplugged, with the maintainer's own sound stopped first; and a second DualSense for the hand-off between two.
+
+### Found later that day
+
+After the maintainer had plugged the pad in again, and with it in their hands.
+
+**The microphone records.** Two seconds from the pad's source peaked at -1 dB, and the desktop's meter showed its level. What had it silent before isn't known: the same pad, port and recorder, and only the plugging in between. So a pad's capture can be up and give nothing until the pad is plugged in again, and nothing said so.
+
+**The actuators sound from the rear pair, and a rumble doesn't stop them.** A 250 Hz tone on the rear two channels alone, the front two silent, played to the pad's own sink; the pad's microphone, in a band 20 Hz wide at 250 Hz, measured against a floor of -91 dB:
+
+| | At 250 Hz |
+|---|---|
+| Nothing playing | -91 dB |
+| The tone alone | -66 dB |
+| A strong rumble alone, by the kernel's effect on the pad's event node | -90 dB |
+| The tone during that rumble | -67 dB |
+| The tone after the rumble had ended | -68 dB |
+
+So on USB, with the pad not hidden, the kernel's rumble and audio on the actuators are both there at once and neither turns the other off. This is the pad as its kernel driver rumbles it. A hidden pad is rumbled by the daemon's own whole reports, which may select the haptics otherwise, and wasn't tried; nor was it asked what the maintainer felt, only what the microphone heard.
+
+**The click was played and not judged.** The tone with three cuts played twice through the pad's speaker. The maintainer said of it "Sounds fine", and asked afterward said they hadn't been listening for the click. Links stay decided, on their other merits, and a click is to be judged in a game.
 
 ## Spike: a DualSense on Bluetooth
 

@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** research and decisions, 2026-12-13, and the first part of [the engine spike](#found-2026-12-13), run that day: what could be measured without ears or hands. Nothing is built. What is under [Decided](#decided) is the maintainer's, answered that day; the schema under [The shape proposed](#the-shape-proposed) is a proposal and not yet reviewed.
-- **Next action:** the maintainer's, who has held the build: the rest of the engine spike (the actuators on a hidden pad, PipeWire restarted, a pad unplugged, two pads), the schema's review, and the Bluetooth spike, before any code.
+- **Status:** research and decisions, 2026-12-13, and two spikes run that day as far as measuring goes: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1). Nothing is built. What is under [Decided](#decided) is the maintainer's, answered that day; the schema under [The shape proposed](#the-shape-proposed) is a proposal and not yet reviewed.
+- **Next action:** the maintainer's review of the Bluetooth finding. They have held the build: what both spikes still owe to ears, hands and time, and the schema's review, come before any code.
 - **Owed on hardware:** every spike here needs a real DualSense, and ears: the maintainer's.
 
 ## Goal
@@ -59,7 +59,7 @@ Read on 2026-12-13, on the maintainer's machine (Linux 7.3.8, PipeWire 1.6.11) w
 
 - Output report `0x36`, 398 bytes, holds four parts: a configuration (`0x11`), a state (`0x10`), haptics (`0x12`) and the speaker (`0x13`), or the jack in the speaker's place (`0x16`), closed by a CRC-32 seeded with `0xA2`.
 - The speaker's part is Opus at 48 kHz, stereo, constant bit rate, 200 bytes a frame, one frame every 10.667 ms (512 samples at 48 kHz, resampled to 480). Sent every 10 ms it overruns the pad and stutters.
-- The haptics' part is 64 signed bytes of sound at 6 kHz, one frame's worth.
+- The haptics' part is 64 signed bytes of sound, one frame's worth: 32 frames of two channels at 3 kHz, by DS5Dongle's source, where the README has one channel at 6 kHz.
 - The microphone comes back as Opus, mono at 48 kHz, in input report `0x31`, the number the pad's ordinary input report has on Bluetooth. The kernel's driver reads those as stick movement. A bit of the configuration turns the microphone's stream on.
 
 **CtrlAssist stands well for this.** A hidden DualSense's raw node is the daemon's already, written as whole output reports by a thread of the pad's own and read as raw input reports on the input thread. So the stream needs no new access, and no ownership of the pad's Bluetooth channels. The phantom stick movement lands on event nodes that are hidden from games; the daemon's own reader must tell the two kinds of `0x31` apart, which [the Bluetooth spike](#spike-a-dualsense-on-bluetooth) is to show it can.
@@ -127,7 +127,7 @@ microphone = "active"              # mix, primary, assist, active, push-to-talk,
 - **A pad and its card.** How a pad the daemon knows by its event node is matched to its PipeWire nodes: by the USB device above both in sysfs, most likely.
 - **The Flatpak.** The daemon in the sandbox needs PipeWire's socket, which the manifest doesn't grant.
 - **A test without a DualSense.** The fake pads are uhid and have no card. What stands in: `snd-aloop` or `snd-dummy` in a VM check with PipeWire running, and how a fake pad is tied to a stand-in card.
-- **Everything about Bluetooth** ([its spike](#spike-a-dualsense-on-bluetooth)).
+- **What Bluetooth still owes,** listed under [its finding](#found-2026-12-13-1): the codec and the way to the samples tried in Rust, the drift, and ears.
 
 ## Spike: the engine on USB
 
@@ -201,6 +201,36 @@ After the USB steps are built, or beside them if the maintainer wants it sooner.
 
 The finding says whether Bluetooth is a step of this plan or a plan of its own.
 
+### Found (2026-12-13)
+
+Run on the maintainer's DualSense, paired to their machine (Linux 7.3.8, an Intel adapter on `btusb`) and in no setup, by two throwaway programs that open the pad's raw node, which the seat's user may. Steam was running and the kernel's driver bound, each free to write the pad as well. The layouts are DS5Dongle's (`src/audio.cpp`, `src/main.cpp`; MIT), read for this; nothing was read from the AGPL projects but the README the plan already cites. Measured by the pad itself: its motion sensors, in the input reports the same programs read, and its event node. Nobody listened.
+
+**The actuators take sound over Bluetooth, with no codec.** Report `0x32`, 142 bytes, carries haptics alone: a sequence number in the high half of the second byte, a configuration block (`0x91`, a count, a mask, two buffer lengths, a counter), then `0x92`, 64, and 64 signed bytes that are 32 frames of two channels at 3 kHz, and the CRC-32 the pad's ordinary reports end in, seeded `0xa2`. One every 10.667 ms for three seconds, a 150 Hz tone at half scale, with the pad lying still: the accelerometer's spread went from 9, 10 and 9 counts to 247, 1219 and 1457, and back to 8, 11 and 9 as it ended. All 281 writes were taken and none was late.
+
+**The speaker takes Opus in report `0x36`.** 398 bytes: the same head with a mask of `0xfe` and five lengths, the haptics block, then `0x93`, 200, and one 200-byte Opus frame, after one ordinary output report that set the output path to the speaker, its volume and its preamp. The frames were made beforehand by `ffmpeg`'s libopus: 48 kHz, two channels, 10 ms, constant rate, CELT only, each beginning `0xf4`. With the pad still and the actuators sent silence, the accelerometer's spread rose from 9, 11 and 9 to 19, 33 and 24 for the three seconds and fell back: the speaker shaking the pad. That it was a clean tone, and not noise at that level, is for ears. The jack (`0x96` in the speaker's place) wasn't tried.
+
+**The microphone is switched on by one report and its frames are told apart by one nibble.** Report `0x32` with a mask of `0b11` and nothing else turns it on; `0b10` turns it off. Every input report is `0x31` and 78 bytes. An ordinary one has a second byte whose low half is 1, the high half counting; a microphone's has 2 there, and from the fourth byte a 71-byte Opus frame beginning `0xd4`, 10 ms, mono. With it on they came at 100 a second, 199 in two seconds, among the ordinary ones; with it off, none. So the daemon's reader can sort them by that nibble before it reads anything else, and the plan's worry is answered.
+
+**It comes muted.** Every frame of the first capture was Opus's silence (`d4 ff fe`, then zeros). After one ordinary output report that set the microphone's volume and cleared its mute, 197 of 199 carried something else. Which of the fields it set did that wasn't narrowed, and the frames weren't decoded, so that they hold the room's sound is inferred.
+
+**The kernel's driver does read them as the sticks.** The pad's event node, with nobody touching the pad: its axes within 2 of rest before, at 127 and 253 from it during the two seconds the microphone was on, a stick thrown to its end, and within 2 again as it went off. That is the phantom input the README warns of. A setup's hidden pad has those nodes kept from games and the daemon reads the raw report, so it costs a setup nothing; a pad in no setup must never be left with its microphone on.
+
+**Sound costs the pad's input.** The pad sent 788 ordinary reports a second at rest, and 695 while either stream was written to it, about an eighth fewer. DS5Dongle goes quiet after 300 ms of silence for this reason, and sends the haptics-only report when the speaker has nothing: the same two rules would suit here, and both are durations to ask about.
+
+**Nothing fought over the pad.** The driver's own reports and Steam's shared the node for all of it, with a sequence number of the programs' own, and no write was refused. Not tried: a game setting lights or rumble at the same time, which a setup's whole output reports would be.
+
+**Pacing held for three seconds.** Each write waited for its place on the monotonic clock, 10.667 ms apart. Whether the pad's own clock drifts from the machine's over minutes, and what it does when it runs dry or over, wasn't reached.
+
+**The codec.** libopus does it and is everywhere the packages go; crates.io has bindings to it (`opus` 0.4.0, the most used and current), a transpiled copy (`unsafe-libopus` 0.2.0) and two written in Rust (`opus-rs` 0.1.42, `mousiki` 0.2.1). Only the encoder settings are known to work, from libopus by way of `ffmpeg`; none of the crates was built or tried, and whether the two in Rust can make a constant-rate CELT frame of exactly 200 bytes is the first thing to ask of them. The microphone needs a decoder too.
+
+**The way from PipeWire to the daemon wasn't settled.** `pipewire-native` carries no samples ([above](#what-tisvlays-client-can-do)). The candidates are libpipewire for this alone, or PipeWire's PulseAudio server, which was running here (`/run/user/1000/pulse/native`) and has a client written in Rust (`pulseaudio` 0.3.2 on crates.io) that could record a virtual sink's monitor. Neither was tried; the second couldn't be tried by hand, the machine having no `pactl`.
+
+**What this says.** A DualSense on Bluetooth can be given all of it from where the daemon already stands: the raw node it holds for a hidden pad, a writer thread it already has, and a reader that already sorts that report. What it adds is a codec, a way to the samples, and a clock to keep, none of which the USB half needs. That is enough of its own to be built after the USB half as its own steps, in this plan or the next, the maintainer's to say.
+
+**Owed, to ears and time:** the speaker's tone heard; the jack; a run of minutes for the drift; a game's lights and rumble written beside the sound; the microphone's frames decoded; and the codec and the way to the samples each tried in Rust.
+
+**Left as it was found, but for this:** the pad's output path is set to its speaker and its microphone unmuted, until it next connects. The microphone's stream is off.
+
 ## Steps
 
 Commit-sized, in order, after the engine spike; each names how it is checked. They will be revised by what the spike finds.
@@ -231,3 +261,4 @@ Each becomes a file under `docs/ideas/` when the plan retires, unless built by t
 
 - **The engine spike began with PipeWire's own tools,** not with `pipewire-native` as its first step says: they answer what PipeWire does in minutes, and the client was then tried for the one thing only it can show, that it makes the nodes and the link. Only the parts that need no ears were run, with one DualSense, so a link was removed and made again where the step moves it to a second pad.
 - **The research was wrong about `pro-audio`,** corrected in place under [What was found](#a-dualsense-on-usb): it took vDS's guide for a real pad's case. The spike's third step no longer sets a profile.
+- **The Bluetooth spike ran before the USB half was built,** at the maintainer's word, and on a pad in no setup, opened by its raw node directly, where the plan has it hidden by a running setup. It wrote the actuators first by a report the plan didn't know of, `0x32`, which needs no codec, and made the speaker's frames with `ffmpeg` beforehand, so no codec was linked.

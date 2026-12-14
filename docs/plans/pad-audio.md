@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** research and decisions, 2026-12-13, and two spikes run that day as far as measuring goes: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1). Nothing is built. What is under [Decided](#decided) is the maintainer's, answered that day; the schema under [The shape proposed](#the-shape-proposed) is a proposal and not yet reviewed.
-- **Next action:** the maintainer's review of the Bluetooth finding. They have held the build: what both spikes still owe to ears, hands and time, and the schema's review, come before any code.
+- **Next action:** the maintainer's review of the Bluetooth findings, the second of which tried [the two crates](#found-later-that-day-the-two-crates), and whether the speaker popped at a silence's edges. They have held the build: what both spikes still owe to ears, hands and time, and the schema's review, come before any code.
 - **Owed on hardware:** every spike here needs a real DualSense, and ears: the maintainer's.
 
 ## Goal
@@ -233,6 +233,18 @@ Run on the maintainer's DualSense, paired to their machine (Linux 7.3.8, an Inte
 **Owed, to ears and time:** the speaker's tone heard; the jack; a run of minutes for the drift; a game's lights and rumble written beside the sound; the microphone's frames decoded; and the codec and the way to the samples each tried in Rust.
 
 **Left as it was found, but for this:** the pad's output path is set to its speaker and its microphone unmuted, until it next connects. The microphone's stream is off.
+
+### Found later that day: the two crates
+
+Both of the crates [chosen to be tried first](#decided), each in a throwaway program, fetched from crates.io and built with the project's toolchain. Neither needed a C compiler or a system library.
+
+**`opus-rs` 0.1.42 makes the frame the pad takes, and reads the microphone's.** An encoder at 48 kHz, two channels, `Application::RestrictedLowDelay`, 160 000 bits a second, constant rate, complexity 0, given 480 frames at a time: 600 frames out, every one 200 bytes and beginning `0xf4`, as `ffmpeg`'s libopus made them, in 28 ms for the lot, 47 µs a frame, on the maintainer's machine. Those frames were written to the pad's speaker over Bluetooth, 562 reports with none refused or late, and the pad's accelerometer rose as it had for libopus's. Its decoder, at 48 kHz and one channel, took all 199 of the microphone's 71-byte frames captured earlier and refused none: 480 samples each, peaking at 0.085 of full scale and averaging -45 dB, a quiet room and not silence. So the microphone's frames do hold sound, which the first finding only inferred. Its dependencies are two optional crates, neither used. Not judged: how the speaker sounds beside libopus's, which is for ears.
+
+**The `pulseaudio` crate 0.3.2 brings a sink's samples to a process.** A virtual sink made as before, a tone played into it, and its monitor recorded by the crate over the socket PipeWire's PulseAudio server listens on, the samples copied through the socket, the crate having no shared memory yet. Asked for 16-bit samples and fragments of 512 frames, it was granted them: 330 chunks of 512 frames of four channels, 10.67 ms apart at the median and 10.82 at the longest, the tone on the front pair at the level it was played and nothing on the rear. Asked for 128 frames it was granted 256, every 5.33 ms. That 512 frames at 48 kHz is the pad's own 10.667 ms is PipeWire's quantum of 1024 halved, and luck; the pad's clock is still its own. With no socket the crate says so at once, which is what the daemon's state would say. Not measured: the delay from the sink to the process, beyond that the tone's start came within the 70 ms it took the player to begin. Its dependencies are seven small crates, `mio` and `futures` among them.
+
+**Silence was sent as nothing, and nothing objected.** Six half-second tones with half a second between them in which no report was written at all, the stream starting and stopping six times: every write taken, the pad's reports at 725 a second across the six seconds, between the 750 of rest and the 695 of sound throughout. Whether the speaker pops at an edge is the maintainer's to hear, and wasn't yet said.
+
+**What this says.** A pad on Bluetooth can be built with no C library added: TisVlay's client for the nodes and links, the `pulseaudio` crate for the samples, `opus-rs` for the codec. What that rests on is PipeWire's PulseAudio server being there, and one young port of a codec. Both have a C library to fall back to.
 
 ## Steps
 

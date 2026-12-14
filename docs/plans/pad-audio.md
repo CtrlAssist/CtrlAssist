@@ -28,6 +28,9 @@ Each was the maintainer's choice on 2026-12-13, among options put to them.
 - **An audio node's ends are a pad's own audio,** with the schema shaped so another kind of end (any PipeWire node, an assist's headset) could be added later. That is [an idea](#set-aside), not this plan.
 - **USB first; Bluetooth behind a spike.**
 - **PipeWire's links move the samples,** not the daemon, for a pad on USB. [The engine spike](#found-2026-12-13) found them free of delay and of any library beyond TisVlay's client, and unable to fade. The maintainer kept them on 2026-12-13 without having judged the click, which is left to be heard in a game. A pad on Bluetooth still needs its samples carried, which is [its spike](#spike-a-dualsense-on-bluetooth)'s.
+- **Bluetooth is later steps of this plan,** after the USB half, not a plan of its own: the same graph, schema and raw node, and a codec, a way to the samples and a clock besides.
+- **Rust is tried first for both of those,** on 2026-12-13, with what the crates say of themselves in hand and none of them built: the `pulseaudio` crate, a client of the protocol PipeWire's PulseAudio server speaks, to record a virtual sink's monitor, before libpipewire; and `opus-rs`, a port of libopus that forbids `unsafe`, for the codec, before libopus through the `opus` crate. Each falls back to the C library if a spike shows it can't.
+- **Silence stops a Bluetooth pad's stream at once, if that is clean.** Sound costs the pad an eighth of its input reports, so nothing is sent for a frame with no sound in it. A spike plays sound with gaps and no hold for the maintainer to hear; only if it pops is a hold asked about, with what it took.
 
 ## Guardrails
 

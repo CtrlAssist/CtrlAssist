@@ -1338,9 +1338,12 @@ export component ThemedSpinBox inherits Rectangle {
     // Local optimistic mirror. Re-synced from `value` on the daemon
     // echo; the imperative writes below drop the initial bindings.
     property <int> display: root.value;
+    // A ringed field shows a new value at once, as the default a row's
+    // reset puts back, which arrives once the reset has handed the field
+    // focus; an entered one keeps what is being typed until it's left.
     changed value => {
         root.display = root.value;
-        if (!field.has-focus) {
+        if (!field.has-focus || !root.editing) {
             field.text = root.display;
         }
     }
@@ -1494,8 +1497,8 @@ export component ThemedSpinBox inherits Rectangle {
                     if (root.typed) {
                         root.commit-text(self.text);
                     } else {
-                        // A value that arrived while the field had focus
-                        // (a reset's echo) is shown now that it's left.
+                        // A value that arrived while the field was
+                        // entered is shown now that it's left.
                         self.text = root.display;
                     }
                     root.typed = false;

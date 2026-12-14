@@ -131,8 +131,8 @@ DS5Dongle also has `0x39`, 547 bytes, two frames of each in one report, which it
 |---|---|
 | 3 | The first flags: bit 4 marks the headphone volume, 5 the speaker's, 6 the microphone's, 7 the audio control |
 | 4 | The second flags: bit 0 marks the mute light, 1 the mutes, 7 the second audio control |
-| 7, 8, 9 | Headphone volume (heard at 100, not at 56), speaker volume (the driver sets 100), microphone volume (64 sent) |
-| 10 | The audio control: bits 4 and 5 are the output path, 0 the headphones and 3 the speaker |
+| 7, 8, 9 | Headphone volume, 0 to 127 (heard at 100, not at 56); speaker volume, which the driver sets to 100 and whose author found taken only from 61 to 100; microphone volume, 0 to 64 (64 sent) |
+| 10 | The audio control: bits 4 and 5 are the output path. By the jack series' own table: 0, both channels to the headphones and the speaker mute; 1, the left channel to both ears; 2, the left to both ears and the right to the speaker; 3, the right channel to the speaker and the headphones mute |
 | 11 | The mute light |
 | 12 | The mutes: bit 4 the microphone's |
 | 40 | The second audio control: the speaker's preamp in its low three bits, 2 sent |
@@ -144,7 +144,7 @@ DS5Dongle also has `0x39`, 547 bytes, two frames of each in one report, which it
 | 1, low half | 1 | 2 |
 | 1, high half | A counter | A counter |
 | 2 onward | The pad's state, as on USB from its second byte | From 3 to 73, one 71-byte Opus frame beginning `0xd4`: 10 ms, one channel |
-| 55 | Status: bit 0 headphones plugged, 1 a microphone plugged, 2 the microphone muted | Sound |
+| 55 | Status, the second of three such bytes: bit 0 headphones plugged, 1 a microphone plugged, 2 the microphone muted; `HP_DETECT`, `MIC_DETECT` and `MIC_MUTE` in Sony's datasheets, by the driver's author | Sound |
 | 74 to 77 | The checksum | The checksum |
 
 The kernel patches under review name the low half the same way, `DS_INPUT_TAG_INPUT` 1 and `DS_INPUT_TAG_MIC` 2.
@@ -169,8 +169,10 @@ The kernel patches under review name the low half the same way, `DS_INPUT_TAG_IN
 **The kernel's list,** read through its patchwork, the archive itself refusing a fetch:
 
 - The driver's author, of Sony, on 2021-02-15, in the thread on the mute button's patch: the microphone "is supported using USB, not yet using Bluetooth (uses a custom protocol)", the pad's other audio features "all work using custom protocols", and the work was deferred as "very complicated".
+- The same author on 2025-06-09, reviewing the audio jack series, read in the maintainer's browser on 2026-12-13: he sees no path to Bluetooth audio in the kernel's driver, the pad's Bluetooth audio being Sony's own and compressed, and says it would have to be done "in userspace in something PulseAudio like". That is the suggestion the RFC below cites, and it is what this plan does. On 2025-07-22, in the same thread: Sony was then starting to study Bluetooth audio formally, which he called easier in its plumbing for being all HID; and the console changes a pad's volume by output reports, not at the sound card, so he doubted the USB sound card's own volume was the whole of it.
 - The audio jack series, Cristian Ciocaltea of Collabora, v2 on 2025-06-24 and merged for 6.18, which Phoronix reported on 2025-09-24: it detects the jack and routes "the right channel of the audio source" to the mono speaker, on USB only.
 - Two patches for the microphone's frames read as input, both open on 2026-12-13 and delegated to the HID maintainer: Du Yijie's "HID: playstation: ignore DualSense Bluetooth microphone reports", v1 on 2026-10-26 and v2 on 2026-11-25, which closes [a Fedora bug](https://bugzilla.redhat.com/show_bug.cgi?id=2554570) opened on 2026-10-17 with a program that reproduces it; and Macauley Lim's RFC of 2026-11-13, "Ignore Bluetooth input reports with interleaved microphone data", written while streaming audio to the pad from a userspace daemon through hidraw, as its author says the driver's author suggested, and asking whether Sony is looking at Bluetooth audio itself.
+- Neither patch has had a reply on the list: each thread, and the first patch's v1, is its one message, read in the maintainer's browser on 2026-12-13. The v2 says it renamed things "per maintainer suggestion", which was made somewhere the archive doesn't show.
 - A series for `snd-usb-audio` about the DualSense's input handles, v6 on 2026-12-12, not read.
 
 ### The crates
@@ -189,7 +191,7 @@ Each one's dependency review is owed at the step that adds it ([build.md](../bui
 
 ### What could not be checked
 
-- **The kernel list's own archive,** lore.kernel.org, answers an automated fetch with a challenge, and one mirror of it has moved behind Tor. So the two messages of the driver's author that the RFC cites, a suggestion to stream audio from userspace and a word on Sony's own plans for Bluetooth audio, were not read, nor any reply to the two open patches: patchwork shows none, and the v2 says it was renamed "per maintainer suggestion". A person with a browser can read them from the patches' pages.
+- **The kernel list's own archive,** lore.kernel.org, answers an automated fetch with a challenge, and one mirror of it has moved behind Tor. Its patchwork answers, and the threads themselves were then read through the maintainer's browser, so nothing of the list is left unread that this plan cites. What stays unknown is what isn't there: any reply to the two open patches.
 - **Phoronix** refused a fetch and was read from the Internet Archive's copy.
 - **Taken on a README's word:** the licenses of DS5_Bridge and SAxense, and everything LinuxAudio4Dualsense5 says that a spike didn't repeat, its web interface and its LED analyzer among them.
 - **Read and not tried:** DS5Dongle's two-frame report `0x39`, its resampling of 512 samples to 480, and its rules for silence; DualWave's patch, which was not built.

@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** research and decisions, 2026-12-13. Nothing is built and no spike has run. What is under [Decided](#decided) is the maintainer's, answered that day; the schema under [The shape proposed](#the-shape-proposed) is a proposal and not yet reviewed.
-- **Next action:** the maintainer's review of this plan, then [the engine spike](#spike-the-engine-on-usb).
+- **Status:** research and decisions, 2026-12-13, and the first part of [the engine spike](#found-2026-12-13), run that day: what could be measured without ears or hands. Nothing is built. What is under [Decided](#decided) is the maintainer's, answered that day; the schema under [The shape proposed](#the-shape-proposed) is a proposal and not yet reviewed.
+- **Next action:** the maintainer's review of the finding, and what it owes with the pad in hand: the click heard, the actuators felt, and the microphone that gave nothing. The choice of engine follows.
 - **Owed on hardware:** every spike here needs a real DualSense, and ears: the maintainer's.
 
 ## Goal
@@ -51,7 +51,7 @@ Read on 2026-12-13, on the maintainer's machine (Linux 7.3.8, PipeWire 1.6.11) w
 
 **Hiding doesn't hide the card.** With the pad plugged in, PipeWire lists its sink and its source beside the built-in ones. The card belongs to another USB interface than the one the hiding service's rule marks.
 
-**PipeWire shows the front pair alone by default.** The card's four channels are reachable under its `pro-audio` profile, which vDS's guide has its users set by hand.
+**PipeWire shows all four channels.** It applies alsa-ucm-conf's use case for the pad, `Direct`, which is the card whole; the spike [found](#found-2026-12-13) which channel is what. vDS's guide has its users set `pro-audio` by hand, which its own virtual card needs and a real pad's doesn't.
 
 ### A DualSense on Bluetooth
 
@@ -117,8 +117,10 @@ microphone = "active"              # mix, primary, assist, active, push-to-talk,
 
 ## To find out
 
-- **Whether links are enough.** What a switch sounds like when it is a link unmade and another made, how late sound is through a virtual sink and a link, and whether WirePlumber leaves links it didn't make alone ([the engine spike](#spike-the-engine-on-usb)).
-- **What `pipewire-native` can really make.** A four-channel null sink and a source that outlive nothing but the daemon's connection; a link; a card's profile set to `pro-audio`, and whether setting a profile on the user's card is ours to do at all, given that the card stays the user's.
+- **Whether the click is a fault.** [Found](#found-2026-12-13): a link adds no delay and WirePlumber leaves ours alone, but a link unmade mid-sound is a step, and no volume PipeWire was asked for ramps. Whether that is heard as a fault is for ears.
+- **What else `pipewire-native` must do.** It makes the nodes and a link, and they go with the connection. Not yet tried: a volume set, the registry read for a pad's ports, a server that restarts.
+- **Why the pad's microphone gave nothing** on the maintainer's machine, through PipeWire or ALSA.
+- **What links held open cost a pad,** its card streaming silence for as long as a setup runs.
 - **Rumble and audio haptics on one pad.** The daemon's reports switch a DualSense's haptics to rumble (`dualsense.rs`, "The haptics are switched to rumble, and rumble marked"). Whether the rear pair sounds at all while they are, and what a pad does given both.
 - **The jack on a hidden pad.** Whether the driver still routes by the jack while the daemon writes whole output reports to the same pad, and whether a profile's `speaker` can hold against plugged headphones without the two writers undoing each other.
 - **Kernels before 6.18,** where nothing routes the speaker. Whether the daemon sets the route itself for a hidden pad, or the feature has a minimum version.
@@ -133,12 +135,39 @@ Answers who moves the samples. One DualSense on USB, then two, with the maintain
 
 1. With `pipewire-native`, from a throwaway binary: make a four-channel sink and a two-channel source, link the sink's front pair to the pad's, play a tone, and move the link to a second pad while it plays. Note the click, if any, and whether a volume ramped down before and up after hides it.
 2. Measure the delay from the virtual sink to the pad against playing to the pad directly.
-3. Link the rear pair to the actuators under `pro-audio`, with and without a rumble playing, hidden and not.
+3. Link the rear pair to the actuators, with and without a rumble playing, hidden and not.
 4. Link two pads' microphones to the source, mixed and one at a time.
 5. Restart PipeWire, unplug a pad, and note what is left and what must be made again.
 6. Only if links fail on the click or the delay: the same with a stream of the daemon's own through libpipewire, and what linking it costs the packages.
 
 The finding says links or samples, what `pipewire-native` couldn't do, and what the rumble and the jack did.
+
+### Found (2026-12-13)
+
+The parts that could be measured without ears or hands, on the maintainer's machine (Linux 7.3.8, PipeWire 1.6.11, WirePlumber), one DualSense on USB and not in a setup. Steps 1 and 2 are answered and step 6 was not needed to answer them; steps 3 to 5 are owed. It was made first with PipeWire's own tools (`pw-cli`, `pw-link`, `pw-record`) and then, for what the client can make, with a throwaway program on `pipewire-native` 0.2.0, built in TisVlay's dev shell.
+
+**The nodes can be made, and nothing else in the session reacts.** A four-channel sink (`FL FR RL RR`) and a two-channel source from the `adapter` factory with `support.null-audio-sink` showed in the desktop's list under the names given. WirePlumber linked neither to anything and left both defaults where they were, and links made by hand stood untouched for the five minutes they were watched.
+
+**`pipewire-native` makes them too.** `Core::create_object` made the sink and a link (`link-factory`, by node and port ids), both answered ok and both showed in the graph; when the program exited, both were gone. So a setup's nodes and links end with the daemon's connection with nothing to put back, and nothing is linked beyond what TisVlay links. Not tried with it: a volume set, the registry read for a pad's ports, a server that restarts.
+
+**A virtual sink and a link add no delay.** A burst played into the virtual sink was recorded at its monitor and at the pad's sink in one capture: it arrived at both on the same sample.
+
+**A link unmade is a step, and so is a volume.** A 440 Hz tone through the virtual sink to the pad, recorded as the pad's sink was given it: with the link removed mid-tone, the samples run -438, -453 and then 0, from 88% of the tone's peak to nothing in one sample, on a quantum's boundary (1024 samples here); made again, 0 then 303. Setting the sink's volume to 0 and back did the same, whole blocks at full level beside whole blocks at none, with and without `volumeRampSamples` set. So nothing PipeWire was asked for here fades, and a hand-off in the middle of a sound will click, as loudly as the sound was at that instant. How much that matters is for ears: a switch between two pads that both play the same sound (`both`) changes nothing, and one in a silence clicks not at all.
+
+**A linked sink keeps the pad's stream running.** With the virtual sink linked to the pad and nothing playing, both stayed `running` and the card's playback stayed open (`/proc/asound/card2/stream0`), where an unlinked pad's suspends in seconds; unlinked, it stopped. So links held for as long as a setup runs keep every pad's sound card streaming silence. What that costs a pad, on a battery above all, isn't known.
+
+**The card needs no profile set.** PipeWire applies alsa-ucm-conf's `USB-Audio/Sony/DualSense-PS5.conf`, whose first use case, `Direct` ("keep this use case first - wine compatibility"), is the card as it is, four channels out and two in, and that is what the card was in. Its other use case says which channel is what: the mono speaker is hardware channel 1, the front right; the headphones are channels 0 and 1; the built-in microphone is capture channel 0; and its `Speaker`, `Headphones`, `Mic` and `Headset` devices follow the card's `Headphone Jack` and `Headset Mic Jack` controls. So what the plan said of `pro-audio` was wrong, and a profile's `speaker` and `headphones` are the same two channels: which one sounds is the pad's output path, the kernel driver's to set.
+
+**The microphone gave nothing,** and this is unexplained. A recorder on the pad's source ran and was handed no sample (`ticks:0`), alone or with the speaker playing; `ffmpeg` on `hw:Controller` blocked in its read until killed, while the card said its capture was `Running` at 48000 Hz. Nothing in the kernel's log. So step 4 was not run, and the actuators couldn't be measured by the pad's own microphone either; the pad's motion node, the other way to measure them, isn't the user's to read.
+
+**What this says of the engine.** Links do the routing with no delay, no new linked library and TisVlay's client. They can't fade, can't give one route a gain without a node of its own in between, and keep the pads' cards awake. Carrying the samples would fix the first two, at the cost of libpipewire and of everything a mixer owns. The choice turns on whether the click is heard as a fault, which is the maintainer's to say after hearing one.
+
+**Owed, by the maintainer with the pad in hand:**
+
+- Hear a link moved mid-sound, and say whether the click is acceptable, or acceptable for a first build.
+- Step 3: whether the rear pair is felt, alone, during a rumble and after one, on a pad hidden and not.
+- Why the microphone gives nothing: whether its mute light is on, and whether it records in any other program on this machine.
+- Step 4, once it does; step 5, PipeWire restarted and the pad unplugged, with the maintainer's own sound stopped first; and a second DualSense for the hand-off between two.
 
 ## Spike: a DualSense on Bluetooth
 
@@ -180,4 +209,5 @@ Each becomes a file under `docs/ideas/` when the plan retires, unless built by t
 
 ## Deviations
 
-None yet.
+- **The engine spike began with PipeWire's own tools,** not with `pipewire-native` as its first step says: they answer what PipeWire does in minutes, and the client was then tried for the one thing only it can show, that it makes the nodes and the link. Only the parts that need no ears were run, with one DualSense, so a link was removed and made again where the step moves it to a second pad.
+- **The research was wrong about `pro-audio`,** corrected in place under [What was found](#a-dualsense-on-usb): it took vDS's guide for a real pad's case. The spike's third step no longer sets a profile.

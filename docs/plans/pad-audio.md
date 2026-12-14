@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** research and decisions, 2026-12-13, and two spikes run that day as far as measuring goes: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1). Nothing is built. What is under [Decided](#decided) is the maintainer's, answered that day; the schema under [The shape proposed](#the-shape-proposed) is a proposal and not yet reviewed.
-- **Next action:** the maintainer's review of the Bluetooth findings, the second of which tried [the two crates](#found-later-that-day-the-two-crates), and whether the speaker popped at a silence's edges. They have held the build: what both spikes still owe to ears, hands and time, and the schema's review, come before any code.
-- **Owed on hardware:** every spike here needs a real DualSense, and ears: the maintainer's.
+- **Status:** researched, decided and spiked on 2026-12-13, and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates) and [the jack](#found-later-that-day-the-jack). Nothing is built, and the maintainer holds the build. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
+- **Next action:** the maintainer's review of the rewritten steps and the shape, and their word to build. The first step needs no hardware.
+- **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
 
 ## Goal
 
@@ -18,19 +18,22 @@ Each was the maintainer's choice on 2026-12-13, among options put to them.
 
 - **A game sees PipeWire nodes, not a sound card.** Each virtual pad a profile gives audio gets a PipeWire sink and a source, named for it. A game that looks for the sound card belonging to a DualSense, to send it audio haptics, finds none: a uhid pad has no card, and giving it one means a virtual USB device and, as [vDS](#what-others-do) found, a kernel module. That is [set aside](#set-aside).
 - **All four of a pad's paths are in scope:** the speaker, the headphone jack and its headset microphone, the built-in microphone, and the actuators driven as audio.
+- **A pad's sound follows its jack,** and so does its microphone: a profile names two ends of a pad, `speaker` and `microphone`, and plugged headphones or a headset take each over, as on a console. No profile word tells the speaker from the headphones.
 - **Audio is nodes in the routing graph,** with muxes and fan-outs of their own in a full-form profile, their own inputs, modes and switches. Not a fixed setting beside `rumble`, and not something that only follows it.
 - **Audio haptics go where rumble goes.** They are feedback: the pads a virtual pad's feedback reaches are the pads that feel its audio haptics, and no profile key routes them apart.
 - **The user points sound at the nodes.** They show in the desktop's sound settings and in a game's own device list. CtrlAssist never changes the default device and never moves another program's stream.
 - **A hidden pad's own sound card stays visible.** Nothing is taken from the desktop while a setup runs, so nothing has to be put back.
 - **Presets say nothing of audio unless asked,** and have shorthand that implies the audio nodes, as `mode` implies the mux. The tray, the window and the terminal interface gain those choices.
 - **The microphone modes are mix, switched and push to talk.** Loudest wins was dropped: it needs the samples heard and a hold time that is neither the user's nor the game's.
+- **A mix has no gains at first.** Each microphone at the level its pad gives; a link has no volume of its own, and a gain for each would be a node for each.
 - **The audio side is a thread in the daemon, on TisVlay's PipeWire client,** `pipewire-native`, a Rust client of PipeWire's protocol that links no libpipewire. Never the input thread.
 - **An audio node's ends are a pad's own audio,** with the schema shaped so another kind of end (any PipeWire node, an assist's headset) could be added later. That is [an idea](#set-aside), not this plan.
-- **USB first; Bluetooth behind a spike.**
+- **USB whole, then Bluetooth.** The USB half is built through to its packages and guide and can ship alone; Bluetooth's steps follow it.
 - **PipeWire's links move the samples,** not the daemon, for a pad on USB. [The engine spike](#found-2026-12-13) found them free of delay and of any library beyond TisVlay's client, and unable to fade. The maintainer kept them on 2026-12-13 without having judged the click, which is left to be heard in a game. A pad on Bluetooth still needs its samples carried, which is [its spike](#spike-a-dualsense-on-bluetooth)'s.
 - **Bluetooth is later steps of this plan,** after the USB half, not a plan of its own: the same graph, schema and raw node, and a codec, a way to the samples and a clock besides.
 - **Rust is tried first for both of those,** on 2026-12-13, with what the crates say of themselves in hand and none of them built: the `pulseaudio` crate, a client of the protocol PipeWire's PulseAudio server speaks, to record a virtual sink's monitor, before libpipewire; and `opus-rs`, a port of libopus that forbids `unsafe`, for the codec, before libopus through the `opus` crate. Each falls back to the C library if a spike shows it can't.
 - **Silence stops a Bluetooth pad's stream at once, if that is clean.** Sound costs the pad an eighth of its input reports, so nothing is sent for a frame with no sound in it. A spike plays sound with gaps and no hold for the maintainer to hear; only if it pops is a hold asked about, with what it took.
+- **The click and the pop are judged later, by a game.** Both were played to the maintainer, who left them to be heard with real sound: a link's click on a hand-off, and a speaker's pop where a silence stops its stream. Neither holds a step.
 
 ## Guardrails
 
@@ -79,9 +82,9 @@ Read in `pipewire-native` 0.2.0's source. It has `Core::create_object` (a link, 
 
 ## The shape proposed
 
-A proposal, for the review to change. It follows what feedback does: [the graph answers one question](../architecture.md#feedback), and something beside the input thread applies the answer.
+A proposal still, though its words are now the maintainer's: the ends' names, the jack followed, no gains. It follows what feedback does: [the graph answers one question](../architecture.md#feedback), and something beside the input thread applies the answer.
 
-**The graph answers two more questions,** for each virtual pad with audio: which pads' outputs does its sink reach, right now, and which pads' microphones reach its source, each with a gain. An audio node is a node of the same graph, of a kind of its own, validated with the rest and stepped with it, so it can follow a named switch a toggle follows, rest on a pad that is absent, and select the next when its pad has gone, by the code that does those for controls. A step that changes an answer reports it as a step reports that a node selects another input. The audio thread turns the answer into PipeWire links and volumes, or into its own mixing, as the spike decides.
+**The graph answers two more questions,** for each virtual pad with audio: which pads does its sink's sound reach, right now, and which pads' microphones reach its source. An audio node is a node of the same graph, of a kind of its own, validated with the rest and stepped with it, so it can follow a named switch a toggle follows, rest on a pad that is absent, and select the next when its pad has gone, by the code that does those for controls. A step that changes an answer reports it as a step reports that a node selects another input. The audio thread turns the answer into PipeWire links for a pad on USB, and into which pads' writers are fed for a pad on Bluetooth.
 
 **In a full-form profile,** a sketch:
 
@@ -102,7 +105,9 @@ from = ["one.microphone", "helper.microphone"]
 switch = "hand-off"                # a named switch the controls' toggle follows too
 ```
 
-An end is `<source>.<path>`: a source the profile already has, and one of `speaker`, `headphones`, `microphone`, `headset`. Whether `speaker` and `headphones` can be told apart on USB, where the kernel's driver picks by the jack, is [to find out](#to-find-out). A pad with no such path is skipped as a pad without lights is skipped by a virtual DualSense's lights.
+**A pad has two ends,** `<source>.speaker` and `<source>.microphone`, a source being one the profile already has. Each follows the pad's jack, as the pad does on a console: `speaker` is the pad's sound, out of plugged headphones if there are any and its speaker if not, and `microphone` is a plugged headset's if there is one and the built-in if not. A profile has no word for the headphones or the headset. On USB the kernel's driver does the following; on Bluetooth the daemon does, from the plugged bits the pad's input report carries. A pad with no such end is skipped as a pad without lights is skipped by a virtual DualSense's lights.
+
+**A mix has no gains.** Each microphone is in it at the level its pad gives, which the desktop's sound settings change.
 
 **In a preset,** two keys:
 
@@ -120,17 +125,27 @@ microphone = "active"              # mix, primary, assist, active, push-to-talk,
 
 ## To find out
 
-- **A gain for one route.** A link has none, and a volume is a node's: whether a mix needs a gain for each microphone at all, and if so a node of its own in between for each.
-- **What else `pipewire-native` must do.** It makes the nodes and a link, and they go with the connection. Not yet tried: a volume set, the registry read for a pad's ports, a server that restarts.
-- **What had the pad's microphone silent** until it was plugged in again, and how the daemon would know a capture that gives nothing.
+Sorted by when each must be known. What a spike answered is under its finding and no longer here.
+
+**Before the step that needs it:**
+
+- **A pad and its card,** for the audio thread: how a pad the daemon knows by its event node is matched to its PipeWire nodes, by the USB device above both in sysfs most likely.
+- **What else `pipewire-native` must do,** for the audio thread: the registry read for a pad's ports, and a server that restarts. It makes the nodes and a link, and they go with the connection.
+- **A test without a DualSense,** for the audio thread: the fake pads are uhid and have no card. What stands in, `snd-aloop` or `snd-dummy` in a VM check with PipeWire running, and how a fake pad is tied to a stand-in card.
+- **Rumble and audio haptics on a hidden pad,** for the haptics step. Not hidden, the two [were found](#found-later-that-day) to sound together. The daemon's own reports switch a DualSense's haptics to rumble (`dualsense.rs`, "The haptics are switched to rumble, and rumble marked"), which may be another matter.
+- **The jack on a hidden pad on USB,** for the audio thread: whether the kernel's driver still routes by the jack while the daemon writes whole output reports to the same pad.
+- **Sound beside a game's lights and rumble on Bluetooth,** for its first step: the audio reports and a setup's whole output reports written to one pad by one writer, with one sequence number or two.
+- **The pad's clock,** for the Bluetooth speaker: whether it drifts from the machine's over minutes, and what the pad does when it runs dry or over.
+- **The delay through PipeWire's PulseAudio server,** for the Bluetooth speaker.
+
+**While building, or by a game:**
+
+- **Whether a link's click is a fault,** and whether a Bluetooth pad's speaker pops when its stream stops for a silence. Both were played and neither judged.
+- **What had the pad's microphone silent on USB** until it was plugged in again, and how the daemon would know a capture that gives nothing.
 - **What links held open cost a pad,** its card streaming silence for as long as a setup runs.
-- **Rumble and audio haptics on a hidden pad.** Not hidden, the two [were found](#found-later-that-day) to sound together. The daemon's own reports switch a DualSense's haptics to rumble (`dualsense.rs`, "The haptics are switched to rumble, and rumble marked"), which may be another matter.
-- **The jack on a hidden pad.** Whether the driver still routes by the jack while the daemon writes whole output reports to the same pad, and whether a profile's `speaker` can hold against plugged headphones without the two writers undoing each other.
-- **Kernels before 6.18,** where nothing routes the speaker. Whether the daemon sets the route itself for a hidden pad, or the feature has a minimum version.
-- **A pad and its card.** How a pad the daemon knows by its event node is matched to its PipeWire nodes: by the USB device above both in sysfs, most likely.
-- **The Flatpak.** The daemon in the sandbox needs PipeWire's socket, which the manifest doesn't grant.
-- **A test without a DualSense.** The fake pads are uhid and have no card. What stands in: `snd-aloop` or `snd-dummy` in a VM check with PipeWire running, and how a fake pad is tied to a stand-in card.
-- **What Bluetooth still owes,** listed under [its finding](#found-2026-12-13-1): the codec and the way to the samples tried in Rust, the drift, and ears.
+- **Kernels before 6.18,** where nothing routes the speaker on USB. Whether the daemon sets the route itself for a hidden pad, or the feature has a minimum version.
+- **The Flatpak.** The daemon in the sandbox needs PipeWire's socket, and its PulseAudio server's for a pad on Bluetooth; the manifest grants neither.
+- **Which field unmutes a Bluetooth pad's microphone,** and what the pad's own mute button and its light should do to a microphone a setup routes.
 
 ## Spike: the engine on USB
 
@@ -246,19 +261,45 @@ Both of the crates [chosen to be tried first](#decided), each in a throwaway pro
 
 **What this says.** A pad on Bluetooth can be built with no C library added: TisVlay's client for the nodes and links, the `pulseaudio` crate for the samples, `opus-rs` for the codec. What that rests on is PipeWire's PulseAudio server being there, and one young port of a codec. Both have a C library to fall back to.
 
+### Found later that day: the jack
+
+With a headset, one plug for stereo and a microphone, in the maintainer's pad, on Bluetooth still. The maintainer listened and blew into its microphone.
+
+**The jack is one socket for both,** and the pad says what is in it: bit 0 of the status byte at the report's 56th place is headphones and bit 1 a microphone, both set with the headset in. The kernel's driver reports them as switches on a "Headset Jack" device for a pad on USB and makes no such device for one on Bluetooth, so there the daemon reads the bits itself.
+
+**The jack takes true stereo over Bluetooth.** The speaker's block with `0x96` in place of `0x93`, the output path set to the headphones: a tone in the left channel for a second and then the right was heard by the maintainer as "Left, then right", the pad's accelerometer at rest throughout, the speaker silent. Only at a headphone volume of 100: at 56 nothing was heard, so the scale is steep at its low end.
+
+**The speaker can be chosen against a plugged headset.** A tone addressed to the speaker with the headset in came, the maintainer said, from "the pad's speaker". So following the jack on Bluetooth is the daemon's choice to make and not the pad's, and [forcing the speaker](#set-aside) would cost nothing there.
+
+**With a headset in, the microphone's stream is the headset's.** Four seconds of the maintainer blowing into the headset's microphone decoded to full scale throughout. When nobody made a sound the stream decoded to exact zeros after its first second, three times, so the pad seems to send silence for a quiet headset microphone, where the built-in one in a quiet room sent room noise. Whether the built-in microphone is heard at all with a headset in wasn't tried, the pad's body never being tapped. The status byte's bit 2 was set from some point after the headset went in, which may be the pad's own mute and may not; the mute light wasn't looked at.
+
+**On USB, the maintainer's own listening** agrees with the use case file: "only the right front channel sounded the speaker and the rear left/right channels vibrated the haptics", the front left not known.
+
 ## Steps
 
-Commit-sized, in order, after the engine spike; each names how it is checked. They will be revised by what the spike finds.
+Commit-sized, in order. The USB half is whole and can ship by itself; Bluetooth follows as steps of its own. Each names how it is checked.
 
-1. **The core's audio nodes, as scenario tests first.** A fan-out and a mix, their modes and switches, an absent pad, a named switch shared with a toggle, the answer per virtual pad. Checked by the core's tests alone, no devices.
-2. **The profile schema.** `[audio.*]` in the full form, every problem reported with where it is, and the presets' two keys expanded into it. Checked by the protocol crate's tests.
-3. **The route off the input thread.** The answer reported by a step and published in the daemon's state. Checked by the device crate's tests with fake pads.
-4. **The audio thread.** `pipewire-native` copied from TisVlay with its plugin-directory check, the virtual pad's nodes made and dropped with the setup, a pad matched to its card, links and volumes from the answer; the daemon's state says when PipeWire isn't there. Checked by a VM check with a stand-in card, and by ear on a DualSense.
-5. **Audio haptics with feedback.** The rear pair to the pads feedback reaches, and whatever the spike found rumble needs. Checked by ear and hand.
+### A pad on USB
+
+1. **The core's audio nodes, as scenario tests first.** A fan-out and a mix, their modes (multicast and unicast; mix, switched and push to talk), a switch of their own, a named switch shared with a toggle, an absent pad, and the two answers per virtual pad. Checked by the core's tests alone, no devices.
+2. **The profile schema.** `[audio.*]` in the full form with the two ends a pad has, every problem reported with where it is, and the presets' `speaker` and `microphone` expanded into it. Checked by the protocol crate's tests.
+3. **The route off the input thread.** The answers reported by a step, as a selection is, and published in the daemon's state. Checked by the device crate's tests with fake pads.
+4. **The audio thread.** `pipewire-native` copied from TisVlay with its plugin-directory check; a virtual pad's sink (four channels) and source made and dropped with the setup; a pad matched to its card; links from the answers, the front pair to a pad's speaker end and a pad's capture to the source; the daemon's state says when PipeWire isn't there. Checked by a VM check with a stand-in card, and by ear on a DualSense.
+5. **Audio haptics with feedback.** The rear pair linked to the pads feedback reaches, moved when a switch moves feedback, and whatever a hidden pad's rumble turns out to need. Checked by hand and by the pad's accelerometer.
 6. **`ctrlassist status` and the reference.** What a setup's audio is doing, in words; the generated pages.
 7. **The tray, the window and the terminal interface.** The presets' two keys as choices, each a gettext message; `just i18n-extract`.
 8. **The packages and the Flatpak.** `pipewire` as a build input, the dependency review, the manifest's socket.
-9. **The guide and the architecture.** A page on a pad's audio; the plan's decisions moved to `docs/architecture.md`, what stays untried to `docs/concerns/`, and the rest to `docs/ideas/`.
+9. **The guide and the architecture, for USB.** A page on a pad's audio; what is decided moved to `docs/architecture.md` and what stays untried to `docs/concerns/`.
+
+### A pad on Bluetooth
+
+Each writes to the raw node the hiding service gave a hidden pad, by the pad's own writer thread, never the input thread.
+
+10. **The audio reports, as bytes.** Reports `0x32` and `0x36` built and checked: the head, the haptics block, the speaker's or the jack's block, the sequence and the checksum, beside the ordinary report the writer already wraps; and the reader sorting a microphone's `0x31` from the pad's own by its second byte before anything else reads it. Checked by unit tests against the bytes the spike wrote, and by the stand-in pad on that bus.
+11. **Audio haptics by report.** The rear pair's samples, taken from PipeWire's PulseAudio server by the `pulseaudio` crate, brought to 3 kHz and written as `0x32` to the pads feedback reaches, nothing written for a frame with nothing in it. No codec. Checked by the pad's accelerometer, as the spike did, and by hand.
+12. **The speaker and the jack.** `opus-rs` encoding the front pair, written as `0x36`; the output path and the block chosen by the pad's plugged bit; the pad's clock kept. Checked by ear, and by a run of minutes for the drift.
+13. **The microphone.** Switched on only while a setup routes it and off as the setup lets the pad go, its frames decoded and played into the virtual pad's source. Checked by a recording through the virtual pad's source, and by the pad's sticks at rest once the setup has stopped.
+14. **The packages, the Flatpak and the guide, for Bluetooth.** The two crates' review, PipeWire's PulseAudio socket in the manifest, the daemon's state when that server isn't there, and the guide's page.
 
 ## Set aside
 
@@ -267,6 +308,8 @@ Each becomes a file under `docs/ideas/` when the plan retires, unless built by t
 - **A sound card on the virtual pad,** so a game's audio haptics find it. Would bring it back: a game the maintainer plays that sends audio haptics only to a DualSense's own card, and a way to a virtual USB device without a kernel module of the project's own.
 - **Ends that aren't a pad's:** any PipeWire node a profile names, an assist's headset among them.
 - **Loudest wins,** a microphone mode. Would bring it back: the daemon carrying samples anyway, and a hold time that is a profile's own key.
+- **The speaker forced against plugged headphones,** or the built-in microphone against a headset's. On Bluetooth the choice is the daemon's already; on USB it is the kernel driver's. Would bring it back: someone who wants the pad's speaker for a game's effects while wearing a headset for its voices, as a console allows.
+- **A gain for each microphone in a mix.**
 - **Audio haptics turned into rumble** for a pad behind that isn't a DualSense.
 - **A profile that makes the virtual pad's sink the default,** or copies the desktop's output to the pads.
 - **Hiding a hidden pad's own card** from other programs.
@@ -277,3 +320,5 @@ Each becomes a file under `docs/ideas/` when the plan retires, unless built by t
 - **The engine spike began with PipeWire's own tools,** not with `pipewire-native` as its first step says: they answer what PipeWire does in minutes, and the client was then tried for the one thing only it can show, that it makes the nodes and the link. Only the parts that need no ears were run, with one DualSense, so a link was removed and made again where the step moves it to a second pad.
 - **The research was wrong about `pro-audio`,** corrected in place under [What was found](#a-dualsense-on-usb): it took vDS's guide for a real pad's case. The spike's third step no longer sets a profile.
 - **The Bluetooth spike ran before the USB half was built,** at the maintainer's word, and on a pad in no setup, opened by its raw node directly, where the plan has it hidden by a running setup. It wrote the actuators first by a report the plan didn't know of, `0x32`, which needs no codec, and made the speaker's frames with `ffmpeg` beforehand, so no codec was linked.
+- **The schema lost two of its four ends.** The plan's first sketch had `speaker`, `headphones`, `microphone` and `headset`; the maintainer chose two that follow the jack, after the spikes showed the kernel's driver does the following on USB.
+- **The steps were rewritten on 2026-12-13,** from nine for USB with Bluetooth to be planned, to nine for USB and five for Bluetooth, once its spike had shown what it takes. The Bluetooth spike's own steps 3 to 5, the codec, the way to the samples and the pacing, were answered by trying two crates in Rust and not by settling on libopus or libpipewire.

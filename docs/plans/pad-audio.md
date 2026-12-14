@@ -5,6 +5,7 @@
 - **Status:** researched, decided and spiked on 2026-12-13, and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). Nothing is built, and the maintainer holds the build. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
 - **Next action:** the maintainer's review of the rewritten steps and the shape, with [what the mute light showed](#found-later-that-day-the-mute-light) of a Bluetooth pad's microphone, and their word to build. The first step needs no hardware.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
+- **The spikes' programs** are kept on the branch `spike/pad-audio`, at `62347c1`, as they were run: never for main, and deleted once the Bluetooth steps are built.
 
 ## Goal
 

@@ -2,7 +2,7 @@
 
 ## State
 
-- **Status:** researched, decided and spiked on 2026-12-13, and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). Nothing is built, and the maintainer holds the build. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
+- **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). Nothing is built, and the maintainer holds the build. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
 - **Next action:** the maintainer's review of the rewritten steps and the shape, with [what the mute light showed](#found-later-that-day-the-mute-light) of a Bluetooth pad's microphone, and their word to build. The first step needs no hardware.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
 - **The spikes' programs** are kept on the branch `spike/pad-audio`, at `62347c1`, as they were run: never for main, and deleted once the Bluetooth steps are built.
@@ -81,6 +81,120 @@ Read on 2026-12-13, on the maintainer's machine (Linux 7.3.8, PipeWire 1.6.11) w
 
 Read in `pipewire-native` 0.2.0's source. It has `Core::create_object` (a link, or a node from a factory), `set_param` on a node (a volume) and on a device (a card's profile), metadata, and the registry TisVlay uses. It has no stream and no client node: it cannot carry a sample. So links can be made with it and nothing new linked; a daemon that carries samples needs libpipewire, through the `pipewire` crate, or some other way to the samples.
 
+## Research
+
+What was read for this plan, gathered in one place on 2026-12-13: where each thing came from, what may be taken from it, and what could not be checked. The findings of the spikes are under each spike; this is what they stood on.
+
+### The reports, byte by byte
+
+For a DualSense on Bluetooth, as the spikes wrote and read them on the pad's raw node, where a report begins at its number. The layouts are DS5Dongle's (`src/audio.cpp`, `src/main.cpp`, `src/bt.cpp`); each row was either written to the maintainer's pad with the effect its finding says, or is marked as read only. Every report ends in a CRC-32 of the byte `0xa2` and then the report up to there, least significant byte first, as the pad's ordinary reports do and `dualsense.rs` already computes.
+
+**Report `0x32`, 142 bytes: haptics alone, or the microphone's switch.**
+
+| At | Holds |
+|---|---|
+| 0 | `0x32` |
+| 1 | A sequence number in the high half, 0 to 15, counted across every audio report sent |
+| 2 | `0x91`, the configuration block |
+| 3 | How many bytes of configuration follow the mask: 4 with haptics, 1 for the switch alone |
+| 4 | A mask. Bit 0 is the microphone's stream, on while set. `0x66` with haptics; `0b10` or `0b11` for the switch alone |
+| 5, 6 | A buffer length, twice: 64 as the spike sent it, 48 as DS5Dongle defaults |
+| 7 | A counter, one more each report |
+| 8 | `0x92`, the haptics block (`0xd2` for two frames in one report, read only) |
+| 9 | 64, the block's length |
+| 10 to 73 | 64 signed bytes: 32 frames of two channels at 3 kHz |
+| 138 to 141 | The checksum |
+
+**Report `0x36`, 398 bytes: haptics and one frame for the speaker or the jack.**
+
+| At | Holds |
+|---|---|
+| 0 to 2 | `0x36`, the sequence number, `0x91` |
+| 3 | 7 |
+| 4 | `0xfe`; `0xff` turns the microphone's stream on |
+| 5 to 9 | Five bytes, 48 each as sent. DS5Dongle marks the first three as guesses at volumes that have no effect, and the last two as the buffer length |
+| 10 | The counter |
+| 11, 12 | `0x92`, 64 |
+| 13 to 76 | The haptics' 64 bytes |
+| 77 | `0x93` for the speaker, `0x96` for the jack |
+| 78 | 200, the frame's length |
+| 79 to 278 | One Opus frame |
+| 394 to 397 | The checksum |
+
+DS5Dongle also has `0x39`, 547 bytes, two frames of each in one report, which it sends by default and the spike never wrote.
+
+**The Opus frame out:** 48 kHz, two channels, 10 ms, CELT only (libopus's restricted low delay), constant rate at 160 000 bits a second, complexity 0: 200 bytes, the first `0xf4`. The jack plays both channels; the speaker is one. One report every 10.667 ms, 512 samples of the source at 48 kHz, which DS5Dongle resamples to the frame's 480, the pad playing a little slow of its nominal rate; the spike sent a tone a fifteenth sharp to the same end.
+
+**The ordinary output report, `0x31`, 78 bytes,** which the daemon already writes for a hidden pad's lights and rumble. Its audio fields, by the kernel driver's names and vDS's `ds5_protocol.h`, counted from the report's number:
+
+| At | Holds |
+|---|---|
+| 3 | The first flags: bit 4 marks the headphone volume, 5 the speaker's, 6 the microphone's, 7 the audio control |
+| 4 | The second flags: bit 0 marks the mute light, 1 the mutes, 7 the second audio control |
+| 7, 8, 9 | Headphone volume (heard at 100, not at 56), speaker volume (the driver sets 100), microphone volume (64 sent) |
+| 10 | The audio control: bits 4 and 5 are the output path, 0 the headphones and 3 the speaker |
+| 11 | The mute light |
+| 12 | The mutes: bit 4 the microphone's |
+| 40 | The second audio control: the speaker's preamp in its low three bits, 2 sent |
+
+**The input report, `0x31`, 78 bytes,** two kinds under one number:
+
+| At | The pad's state | A microphone's frame |
+|---|---|---|
+| 1, low half | 1 | 2 |
+| 1, high half | A counter | A counter |
+| 2 onward | The pad's state, as on USB from its second byte | From 3 to 73, one 71-byte Opus frame beginning `0xd4`: 10 ms, one channel |
+| 55 | Status: bit 0 headphones plugged, 1 a microphone plugged, 2 the microphone muted | Sound |
+| 74 to 77 | The checksum | The checksum |
+
+The kernel patches under review name the low half the same way, `DS_INPUT_TAG_INPUT` 1 and `DS_INPUT_TAG_MIC` 2.
+
+**On USB there is nothing to lay out:** a sound card of four channels out and two in, at 48 kHz and 16 bits. By alsa-ucm-conf's `USB-Audio/Sony/DualSense-PS5-HiFi.conf` the headphones are channels 0 and 1, the mono speaker channel 1, the actuators 2 and 3, and the built-in microphone capture channel 0.
+
+### Prior art
+
+| What | Its way | License | Taken from it |
+|---|---|---|---|
+| [DS5Dongle](https://github.com/awalol/DS5Dongle) | A Pico between the pad on Bluetooth and the machine on USB, presenting a USB DualSense | MIT | The report layouts and the encoder's settings, read from its source and then tried. Its rules for silence. It may be copied from, with its notice |
+| [vDS](https://github.com/hurryman2212/vds) | A virtual USB host controller in a kernel module of its own, and the pad's Bluetooth channels taken from BlueZ | MIT | The output report's field names. Why a sound card on a virtual pad is set aside: `dummy_hcd` has no isochronous transfers |
+| [LinuxAudio4Dualsense5](https://github.com/GeorgLegato/LinuxAudio4Dualsense5) | A PipeWire sink and source over the pad's hidraw node, the kernel's driver left in place: nearest to what this plan does | AGPL-3.0 | Its README's account alone, the 10.667 ms interval and the microphone's cost among it. No source read, none copied |
+| [DS5_Bridge](https://github.com/SundayMoments/DS5_Bridge) | DS5Dongle's fork, which the one above credits for the speaker's path | AGPL-3.0, by that README | Nothing; not read |
+| [SAxense](https://github.com/egormanga/SAxense) | Haptics over Bluetooth by hidraw, the first to show it | MPL-2.0, by that README | Nothing; not read |
+| [DualWave](https://github.com/jpbjesus/dualwave), a fork of DSZ | A Rust bridge for the pad's Bluetooth audio and microphone, with the kernel's driver patched through DKMS so microphone frames are not read as input | Not stated by GitHub; its kernel patch GPL-2.0-or-later | That others met [the mute problem](../concerns/dualsense-microphone-frames-read-as-input.md) and sorted reports by the same nibble. Its patch's message and its routing header were read; nothing copied |
+| The kernel's `hid-playstation` | The pad's driver. On USB it picks the speaker or the jack since 6.18 and reports the jack's switches; on Bluetooth it has no audio, and parses every `0x31` report as state | GPL-2.0 | How a report is accepted, the mute button's handling, the flags' names. Read on GitHub's mirror of mainline |
+| SDL, `SDL_hidapi_ps5.c` | The pad as games and Steam read it from its raw node | Zlib | That it too parses a `0x31` report without reading its second byte |
+| alsa-ucm-conf | The use cases PipeWire applies to the pad's card | BSD-3-Clause | Which channel is what, and that the card needs no profile set |
+| TisVlay, `tisvlay-session/src/screencast.rs` at `cab08cc6` | `pipewire-native` on a thread of its own, watching the graph | The template | The client, its plugin-directory check and its thread, to be copied |
+
+**The kernel's list,** read through its patchwork, the archive itself refusing a fetch:
+
+- The driver's author, of Sony, on 2021-02-15, in the thread on the mute button's patch: the microphone "is supported using USB, not yet using Bluetooth (uses a custom protocol)", the pad's other audio features "all work using custom protocols", and the work was deferred as "very complicated".
+- The audio jack series, Cristian Ciocaltea of Collabora, v2 on 2025-06-24 and merged for 6.18, which Phoronix reported on 2025-09-24: it detects the jack and routes "the right channel of the audio source" to the mono speaker, on USB only.
+- Two patches for the microphone's frames read as input, both open on 2026-12-13 and delegated to the HID maintainer: Du Yijie's "HID: playstation: ignore DualSense Bluetooth microphone reports", v1 on 2026-10-26 and v2 on 2026-11-25, which closes [a Fedora bug](https://bugzilla.redhat.com/show_bug.cgi?id=2554570) opened on 2026-10-17 with a program that reproduces it; and Macauley Lim's RFC of 2026-11-13, "Ignore Bluetooth input reports with interleaved microphone data", written while streaming audio to the pad from a userspace daemon through hidraw, as its author says the driver's author suggested, and asking whether Sony is looking at Bluetooth audio itself.
+- A series for `snd-usb-audio` about the DualSense's input handles, v6 on 2026-12-12, not read.
+
+### The crates
+
+| Crate | What it is | By its own page, 2026-12-13 | Here |
+|---|---|---|---|
+| `pipewire-native` 0.2.0 | A client of PipeWire's protocol in Rust, PipeWire's own project | MIT; six releases since 2025-09; its README says sending and receiving audio is further work | Built and run: a node and a link made. TisVlay ships it |
+| `pipewire` 0.10.1 | Bindings to libpipewire | MIT; fourteen releases since 2019 | Not built. The fallback for the nodes and the samples |
+| `pulseaudio` 0.3.2 | A client of PulseAudio's protocol in Rust | MIT; seven releases since 2023-12; no shared memory yet; seven dependencies | Built and run: a sink's monitor recorded |
+| `opus-rs` 0.1.42 | A port of libopus to Rust | BSD-3-Clause; forty releases since 2026-02; says it forbids `unsafe`, needs no allocator and is tested bit for bit against libopus | Built and run: the pad's frame encoded and the microphone's decoded |
+| `opus` 0.4.0 | Bindings to libopus | MIT or Apache-2.0; the most used | Not built. The fallback for the codec; libopus itself was used through `ffmpeg` |
+| `unsafe-libopus` 0.2.0 | libopus 1.3.1 translated to Rust by machine | BSD-3-Clause; last released 2024-11; its README calls its testing weak | Not built |
+| `mousiki` 0.2.1 | Another Opus in Rust | MIT; three releases | Not built; its repository couldn't be read |
+
+Each one's dependency review is owed at the step that adds it ([build.md](../build.md)).
+
+### What could not be checked
+
+- **The kernel list's own archive,** lore.kernel.org, answers an automated fetch with a challenge, and one mirror of it has moved behind Tor. So the two messages of the driver's author that the RFC cites, a suggestion to stream audio from userspace and a word on Sony's own plans for Bluetooth audio, were not read, nor any reply to the two open patches: patchwork shows none, and the v2 says it was renamed "per maintainer suggestion". A person with a browser can read them from the patches' pages.
+- **Phoronix** refused a fetch and was read from the Internet Archive's copy.
+- **Taken on a README's word:** the licenses of DS5_Bridge and SAxense, and everything LinuxAudio4Dualsense5 says that a spike didn't repeat, its web interface and its LED analyzer among them.
+- **Read and not tried:** DS5Dongle's two-frame report `0x39`, its resampling of 512 samples to 480, and its rules for silence; DualWave's patch, which was not built.
+- **Never tried on hardware:** a DualSense Edge, a DualShock 4, a pad with other firmware than the maintainer's, a Bluetooth adapter other than theirs, and two pads at once.
+
 ## The shape proposed
 
 A proposal still, though its words are now the maintainer's: the ends' names, the jack followed, no gains. It follows what feedback does: [the graph answers one question](../architecture.md#feedback), and something beside the input thread applies the answer.
@@ -138,7 +252,7 @@ Sorted by when each must be known. What a spike answered is under its finding an
 - **Sound beside a game's lights and rumble on Bluetooth,** for its first step: the audio reports and a setup's whole output reports written to one pad by one writer, with one sequence number or two.
 - **The pad's clock,** for the Bluetooth speaker: whether it drifts from the machine's over minutes, and what the pad does when it runs dry or over.
 - **The delay through PipeWire's PulseAudio server,** for the Bluetooth speaker.
-- **How the kernel's driver is kept from muting a Bluetooth pad's microphone,** for the microphone's step, and whether the step is worth what that takes: [found](#found-later-that-day-the-mute-light) to press the mute button for every loud frame.
+- **Which kernels read a Bluetooth pad's microphone as its buttons,** for the microphone's step: [the fix](../concerns/dualsense-microphone-frames-read-as-input.md) is under review, and until it is in the kernels users run the step needs another way out or a minimum version, and a way for the daemon to tell which kernel it is on.
 
 **While building, or by a game:**
 
@@ -287,7 +401,7 @@ Why the pad's mute light came on and flickered, found by writing each kind of re
 
 **Hiding doesn't help this.** A hidden pad's nodes are kept from games, but its driver is still bound, still parses every report, and still writes the pad. So a setup that switched on a Bluetooth pad's microphone would have the kernel muting it at random under it. The ways out, none tried: the daemon writing the unmute as often as the driver mutes, a race it would lose audibly; the pad's driver unbound for as long as a setup holds it, which the hiding service may already do for a re-bind and which takes the event node the daemon reads the pad's controls from, so the pad would be read whole from its raw node as a Steam Controller is; or the driver taught to tell the two reports apart, which is a patch to the kernel. This is the Bluetooth microphone's first question, ahead of its codec.
 
-**Others have met it, and none has reported it.** Looked for on 2026-12-13, the maintainer finding it odd that a driver would do this. SDL's DualSense driver parses the report the same way. DualWave, a bridge for the pad's Bluetooth audio on Linux, ships its own copy of the kernel's driver through DKMS with a patch that sorts reports by the same nibble before they are parsed, state at 1 and below and audio at 2. LinuxAudio4Dualsense5 leaves the microphone off for it. DS5Dongle and vDS never meet it, neither having the kernel's driver on the pad's Bluetooth link. Nothing on the kernel's input list, by web search, its archive refusing a fetch; the driver's own audio jack series says Bluetooth audio is not supported. So it is real, it is the driver's, and a fix is a few lines there. The whole of it, with a fourth way out the list above lacks, a HID-BPF program, is [a concern](../concerns/dualsense-microphone-frames-read-as-input.md).
+**Others have met it, and a fix is under review.** Looked for on 2026-12-13, the maintainer finding it odd that a driver would do this, and [gathered](#prior-art) since. SDL's DualSense driver parses the report the same way. DualWave, a bridge for the pad's Bluetooth audio on Linux, ships its own copy of the kernel's driver through DKMS with a patch that sorts reports by the same nibble before they are parsed. LinuxAudio4Dualsense5 leaves the microphone off for it. DS5Dongle and vDS never meet it, neither having the kernel's driver on the pad's Bluetooth link. A first look found nothing on the kernel's input list, by web search; its patchwork has two patches for exactly this, both open, one closing a Fedora bug that reproduces it. So it is real, it is the driver's, and the fix is on its way to it. The whole of it, with a way out the list above lacks, a HID-BPF program, is [a concern](../concerns/dualsense-microphone-frames-read-as-input.md).
 
 **The speaker and the actuators are clear of it.** Their reports, with the microphone's bit clear in the mask, changed nothing in the pad's status, the two that DS5Dongle's layouts differ in, four bytes counted or five, alike.
 
@@ -316,7 +430,7 @@ Each writes to the raw node the hiding service gave a hidden pad, by the pad's o
 10. **The audio reports, as bytes.** Reports `0x32` and `0x36` built and checked: the head, the haptics block, the speaker's or the jack's block, the sequence and the checksum, beside the ordinary report the writer already wraps; and the reader sorting a microphone's `0x31` from the pad's own by its second byte before anything else reads it. Checked by unit tests against the bytes the spike wrote, and by the stand-in pad on that bus.
 11. **Audio haptics by report.** The rear pair's samples, taken from PipeWire's PulseAudio server by the `pulseaudio` crate, brought to 3 kHz and written as `0x32` to the pads feedback reaches, nothing written for a frame with nothing in it. No codec. Checked by the pad's accelerometer, as the spike did, and by hand.
 12. **The speaker and the jack.** `opus-rs` encoding the front pair, written as `0x36`; the output path and the block chosen by the pad's plugged bit; the pad's clock kept. Checked by ear, and by a run of minutes for the drift.
-13. **The microphone,** if the kernel's driver can be kept from muting it ([a concern](../concerns/dualsense-microphone-frames-read-as-input.md)): decided first, by a spike of the ways out. Then: switched on only while a setup routes it and off as the setup lets the pad go, its frames decoded and played into the virtual pad's source. Checked by a recording through the virtual pad's source that stays unmuted for minutes of speech, and by the pad's sticks at rest and its mute light out once the setup has stopped.
+13. **The microphone,** if the kernel's driver can be kept from muting it ([a concern](../concerns/dualsense-microphone-frames-read-as-input.md)): decided first: the fix under review merged and a minimum kernel named, or a spike of another way out. Then: switched on only while a setup routes it and off as the setup lets the pad go, its frames decoded and played into the virtual pad's source. Checked by a recording through the virtual pad's source that stays unmuted for minutes of speech, and by the pad's sticks at rest and its mute light out once the setup has stopped.
 14. **The packages, the Flatpak and the guide, for Bluetooth.** The two crates' review, PipeWire's PulseAudio socket in the manifest, the daemon's state when that server isn't there, and the guide's page.
 
 ## Set aside

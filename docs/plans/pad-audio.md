@@ -185,7 +185,7 @@ After the maintainer had plugged the pad in again, and with it in their hands.
 | The tone during that rumble | -67 dB |
 | The tone after the rumble had ended | -68 dB |
 
-So on USB, with the pad not hidden, the kernel's rumble and audio on the actuators are both there at once and neither turns the other off. This is the pad as its kernel driver rumbles it. A hidden pad is rumbled by the daemon's own whole reports, which may select the haptics otherwise, and wasn't tried; nor was it asked what the maintainer felt, only what the microphone heard.
+So on USB, with the pad not hidden, the kernel's rumble and audio on the actuators are both there at once and neither turns the other off. This is the pad as its kernel driver rumbles it. A hidden pad is rumbled by the daemon's own whole reports, which may select the haptics otherwise, and wasn't tried. In the hands: the maintainer "felt a rumble" in that run, and didn't say whether the tone was felt apart from it, so that the actuators' sound is felt at all rests on the microphone alone.
 
 **The click was played and not judged.** The tone with three cuts played twice through the pad's speaker. The maintainer said of it "Sounds fine", and asked afterward said they hadn't been listening for the click. Links stay decided, on their other merits, and a click is to be judged in a game.
 

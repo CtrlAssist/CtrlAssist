@@ -20,10 +20,16 @@
       inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
     };
 
-    # A client's pads handed to the daemon, a session's devices closed by an ACL, and
-    # nothing taken into a sandbox for its tag alone.
+    # A session's devices closed by an ACL to their own user's Moonshine, nothing taken into a
+    # sandbox for its tag alone, and a sandbox's own list of raw devices.
+    moonshine-isolation = {
+      url = "github:CtrlAssist/moonshine/isolation";
+      inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
+    };
+
+    # And on that, a remapper on the host asked about a client's pads and handed them.
     moonshine-remapper = {
-      url = "github:CtrlAssist/moonshine/remapper";
+      url = "github:CtrlAssist/moonshine/remapper-2";
       inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
     };
   };
@@ -35,6 +41,7 @@
       ctrlassist,
       ctrlassist-base,
       moonshine-main,
+      moonshine-isolation,
       moonshine-remapper,
     }:
     let
@@ -78,6 +85,19 @@
           name = "baseline";
           moonshine = moonshine-main.packages.${system}.moonshine;
           script = ./baseline.py;
+        };
+        # What the fork changes that stands with no remapper, with a group for each user's
+        # Moonshine and with none.
+        isolation = harness {
+          name = "isolation";
+          moonshine = moonshine-isolation.packages.${system}.moonshine;
+          script = ./isolation.py;
+          groups = true;
+        };
+        isolation-plain = harness {
+          name = "isolation-plain";
+          moonshine = moonshine-isolation.packages.${system}.moonshine;
+          script = ./isolation.py;
         };
         # By a hand-off: the pads closed to their own user and handed to the daemon.
         handoff = harness {

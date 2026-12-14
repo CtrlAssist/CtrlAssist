@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** steps 1 to 15 are done but for the maintainer's review, on 2026-12-13, step 6 struck. The daemon's part is in the crates on this branch and Moonshine's in the fork's branch `remapper`. Both were reviewed by an automated reviewer and changed for what it found, a way for a device's maker to have root open any file among it, in the fork's rule. On the maintainer's machine, with a Moonlight client and Steam: a setup started and stopped in the middle of a stream, the daemon stopped, each identity, a profile changed as it runs, a desk pad with a stream's, `identify`, and a game's lightbar and rumble. Not on hardware: what the two reviews changed, two users at once, motion.
-- **Next action:** the maintainer's review, by [For review](#for-review). Then step 16, what is offered to Moonshine, in two parts: the changes that stand without CtrlAssist, then the remapper.
+- **Next action:** the maintainer's review, by [For review](#for-review), and of the two drafts for Moonshine under [`moonshine-offered`](moonshine-offered/README.md), which the maintainer posts: the first, then the second once the first is answered.
 - **Owed on hardware:** everything under [On hardware](#on-hardware). The spikes ran Moonshine's sandbox and pad tools, not its server, a client or Steam.
 
 ## Goal
@@ -225,7 +225,7 @@ One commit each, tests in the same commit. Steps 1 to 4 were the spikes and chan
 13. **The harness kept as a VM check,** done but for review, as `packaging/nix/moonshine` and `just vm-moonshine <check>`, by hand and not in CI as the maintainer chose: `baseline`, `handoff`, `handoff-plain` and `server`, against a pinned commit of the fork until Moonshine has the changes, moved out of `spikes/` to where the other VM checks are.
 14. **Packaging and the book:** done but for review. Nothing of CtrlAssist's packaging changes: the fork's own module and packages bring the group's unit. The packaging notes say so, and the book has a page, Streaming with Moonshine. As planned: the NixOS module's part, which is the group's unit where Moonshine's module doesn't bring it; the packaging notes; and a page on streaming with Moonshine that says which Moonshine is needed and what the group adds.
 15. **On hardware,** everything under [On hardware](#on-hardware), on the maintainer's desktop with the fork from step 12.
-16. **Offered to Moonshine,** from the fork, as a write-up first: what was found, a pad taken into a stream for a tag anyone can write among it as one of the reasons and not a report of its own; the changes; and the VM check that shows them. Drafted here for the maintainer, who posts it.
+16. **Offered to Moonshine,** from the fork, as a write-up first: what was found, a pad taken into a stream for a tag anyone can write among it as one of the reasons and not a report of its own; the changes; and the VM check that shows them. Drafted here for the maintainer, who posts it. **Drafted, not posted,** as two issues under [`moonshine-offered`](moonshine-offered/README.md): what stands without CtrlAssist, on the fork's branch `isolation` (three commits on Moonshine's `main`), and the remapper, on `remapper-2` (one commit on that, its tree the same as `remapper`'s). The checks `isolation` and `isolation-plain` run the first branch by itself and pass, and `handoff`, `handoff-plain` and `server` now build `remapper-2`. Moonshine as released runs no helper from a udev rule, so what the review found in the fork's rule was never Moonshine's.
 
 ## On hardware
 

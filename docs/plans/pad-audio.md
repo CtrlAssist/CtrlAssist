@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** research and decisions, 2026-12-13, and the first part of [the engine spike](#found-2026-12-13), run that day: what could be measured without ears or hands. Nothing is built. What is under [Decided](#decided) is the maintainer's, answered that day; the schema under [The shape proposed](#the-shape-proposed) is a proposal and not yet reviewed.
-- **Next action:** the maintainer's review of the finding, and what it owes with the pad in hand: the click heard, the actuators felt, and the microphone that gave nothing. The choice of engine follows.
+- **Next action:** what the finding still owes with the pad in hand: the actuators felt, and the microphone that gave nothing. Then the steps, whose first needs neither.
 - **Owed on hardware:** every spike here needs a real DualSense, and ears: the maintainer's.
 
 ## Goal
@@ -27,7 +27,7 @@ Each was the maintainer's choice on 2026-12-13, among options put to them.
 - **The audio side is a thread in the daemon, on TisVlay's PipeWire client,** `pipewire-native`, a Rust client of PipeWire's protocol that links no libpipewire. Never the input thread.
 - **An audio node's ends are a pad's own audio,** with the schema shaped so another kind of end (any PipeWire node, an assist's headset) could be added later. That is [an idea](#set-aside), not this plan.
 - **USB first; Bluetooth behind a spike.**
-- **Who moves the samples is a spike's to decide:** PipeWire's links, or the daemon ([the engine spike](#spike-the-engine-on-usb)).
+- **PipeWire's links move the samples,** not the daemon, for a pad on USB. [The engine spike](#found-2026-12-13) found them free of delay and of any library beyond TisVlay's client, and unable to fade; the maintainer heard a tone cut and joined six times through the pad's speaker on 2026-12-13 and said of it "Sounds fine". A pad on Bluetooth still needs its samples carried, which is [its spike](#spike-a-dualsense-on-bluetooth)'s.
 
 ## Guardrails
 
@@ -117,7 +117,7 @@ microphone = "active"              # mix, primary, assist, active, push-to-talk,
 
 ## To find out
 
-- **Whether the click is a fault.** [Found](#found-2026-12-13): a link adds no delay and WirePlumber leaves ours alone, but a link unmade mid-sound is a step, and no volume PipeWire was asked for ramps. Whether that is heard as a fault is for ears.
+- **A gain for one route.** A link has none, and a volume is a node's: whether a mix needs a gain for each microphone at all, and if so a node of its own in between for each.
 - **What else `pipewire-native` must do.** It makes the nodes and a link, and they go with the connection. Not yet tried: a volume set, the registry read for a pad's ports, a server that restarts.
 - **Why the pad's microphone gave nothing** on the maintainer's machine, through PipeWire or ALSA.
 - **What links held open cost a pad,** its card streaming silence for as long as a setup runs.
@@ -160,11 +160,11 @@ The parts that could be measured without ears or hands, on the maintainer's mach
 
 **The microphone gave nothing,** and this is unexplained. A recorder on the pad's source ran and was handed no sample (`ticks:0`), alone or with the speaker playing; `ffmpeg` on `hw:Controller` blocked in its read until killed, while the card said its capture was `Running` at 48000 Hz. Nothing in the kernel's log. So step 4 was not run, and the actuators couldn't be measured by the pad's own microphone either; the pad's motion node, the other way to measure them, isn't the user's to read.
 
-**What this says of the engine.** Links do the routing with no delay, no new linked library and TisVlay's client. They can't fade, can't give one route a gain without a node of its own in between, and keep the pads' cards awake. Carrying the samples would fix the first two, at the cost of libpipewire and of everything a mixer owns. The choice turns on whether the click is heard as a fault, which is the maintainer's to say after hearing one.
+**What this says of the engine.** Links do the routing with no delay, no new linked library and TisVlay's client. They can't fade, can't give one route a gain without a node of its own in between, and keep the pads' cards awake. Carrying the samples would fix the first two, at the cost of libpipewire and of everything a mixer owns. The choice turned on whether the click is heard as a fault, and the maintainer, having heard it, chose links.
 
 **Owed, by the maintainer with the pad in hand:**
 
-- Hear a link moved mid-sound, and say whether the click is acceptable, or acceptable for a first build.
+- ~~Hear a link moved mid-sound.~~ Heard on 2026-12-13, a 440 Hz tone with three cuts of about a second: "Sounds fine". Links are [decided](#decided).
 - Step 3: whether the rear pair is felt, alone, during a rumble and after one, on a pad hidden and not.
 - Why the microphone gives nothing: whether its mute light is on, and whether it records in any other program on this machine.
 - Step 4, once it does; step 5, PipeWire restarted and the pad unplugged, with the maintainer's own sound stopped first; and a second DualSense for the hand-off between two.

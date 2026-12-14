@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). Nothing is built, and the maintainer holds the build. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the maintainer's review of the rewritten steps and the shape, with [what the mute light showed](#found-later-that-day-the-mute-light) of a Bluetooth pad's microphone, and their word to build. The first step needs no hardware.
+- **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). Nothing is built yet; the maintainer lifted their hold on the build on 2026-12-13, and the first step is begun on the branch `feat/pad-audio`. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
+- **Next action:** [the first step](#a-pad-on-usb), the core's audio nodes as scenario tests, which needs no hardware. The shape is the maintainer's to mark up as it is built against.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
 - **The spikes' programs** are kept on the branch `spike/pad-audio`, at `62347c1`, as they were run: never for main, and deleted once the Bluetooth steps are built.
 
@@ -443,6 +443,7 @@ Each becomes a file under `docs/ideas/` when the plan retires, unless built by t
 - **Ends that aren't a pad's:** any PipeWire node a profile names, an assist's headset among them.
 - **Loudest wins,** a microphone mode. Would bring it back: the daemon carrying samples anyway, and a hold time that is a profile's own key.
 - **The speaker forced against plugged headphones,** or the built-in microphone against a headset's. On Bluetooth the choice is the daemon's already; on USB it is the kernel driver's. Would bring it back: someone who wants the pad's speaker for a game's effects while wearing a headset for its voices, as a console allows.
+  The pad has an output path for the two at once, the left channel to both ears and the right to the speaker ([the audio control](#the-reports-byte-by-byte)), which the maintainer chose on 2026-12-13 to leave here with the rest.
 - **A gain for each microphone in a mix.**
 - **Audio haptics turned into rumble** for a pad behind that isn't a DualSense.
 - **A profile that makes the virtual pad's sink the default,** or copies the desktop's output to the pads.

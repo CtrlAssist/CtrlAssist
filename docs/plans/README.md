@@ -28,6 +28,6 @@ Working space for in-progress plan docs. Which changes need one, and the steps f
 - [`evdev-upstream.md`](evdev-upstream.md) — the fixes carried in `vendor/evdev` moved to a fork, pinned from there, and offered upstream one pull request each.
 - [`review.md`](review.md) — the workspace review made before 0.5.0, which is released: every finding triaged by area, the hiding service without root, and the fix batches. Every finding is ticked; what it leaves to the maintainer is in its State.
 - [`face-buttons.md`](face-buttons.md) — the two upper face buttons by position for every pad family: which drivers report them by label, and the conversion at both edges.
-- [`pad-audio.md`](pad-audio.md) — a DualSense's speaker, headphone jack, microphone and audio haptics routed by a profile, as audio nodes in the graph: by PipeWire's links for a pad on USB, then by reports of its own for one on Bluetooth. Researched, spiked on both and its steps written; nothing is built, and the maintainer holds the build.
+- [`pad-audio.md`](pad-audio.md) — a DualSense's speaker, headphone jack, microphone and audio haptics routed by a profile, as audio nodes in the graph: by PipeWire's links for a pad on USB, then by reports of its own for one on Bluetooth. Researched, spiked on both and its steps written; the first step is begun.
 
 Remove the entry when the plan retires and its file deletes (per Convention above). Git history is the archive, so there is no retired-plans list here.

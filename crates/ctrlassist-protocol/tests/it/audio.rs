@@ -295,6 +295,12 @@ fn what_is_wrong_with_an_audio_node_is_said_with_where() {
             "audio.voice.switch.button",
             "no button named `nope`",
         ),
+        // A node's name, which `select` asks by.
+        (
+            full("[audio.share]\nspeaker = \"game\"\npads = [\"one\"]\n"),
+            "audio.share",
+            "is a node's name too",
+        ),
         // A name no table may have, a word no mode is, and a key no
         // table has.
         (

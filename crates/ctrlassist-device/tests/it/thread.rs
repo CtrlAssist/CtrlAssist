@@ -6,8 +6,8 @@ use std::os::fd::OwnedFd;
 use std::sync::mpsc::Receiver;
 
 use ctrlassist_core::{
-    Effect, Graph, GraphSpec, Input, Layout, Mode, MuxConfig, NamedSwitch, NodeId, NodeSpec,
-    PadState, SinkId, SourceId, SourceSpec, gamepad,
+    AudioEnd, AudioId, AudioMode, AudioSpec, Effect, Graph, GraphSpec, Input, Layout, Mode,
+    MuxConfig, NamedSwitch, NodeId, NodeSpec, PadState, SinkId, SourceId, SourceSpec, gamepad,
 };
 use ctrlassist_device::{
     Command, Identity, InputThread, NewGraph, Pad, Place, Report, Request, Seen, Setup, SetupId,
@@ -24,6 +24,7 @@ const EV_ABS: u16 = 3;
 const ABS_X: u16 = 0x00;
 const BTN_SOUTH: u16 = 0x130;
 const BTN_EAST: u16 = 0x131;
+const BTN_MODE: u16 = 0x13c;
 
 pub(crate) const PRIMARY: SourceId = SourceId(0);
 const ASSIST: SourceId = SourceId(1);
@@ -1420,4 +1421,110 @@ fn a_new_graph_carries_a_named_switch_s_selection_as_one_choice() {
     send(&rig, vec![None, as_the_second_was()]);
     taken(&rig);
     assert_eq!(both(&rig), [1, 1]);
+}
+
+/// A toggle over the two pads with audio: its sound to whoever has the
+/// virtual pad, and the microphone of the pad a client selects.
+fn voiced() -> Graph {
+    let audio = |end, mode| AudioSpec {
+        end,
+        sink: SinkId(0),
+        pads: vec![PRIMARY, ASSIST],
+        mode,
+        switch: None,
+    };
+    Graph::build(GraphSpec {
+        audio: vec![
+            audio(AudioEnd::Speaker, AudioMode::Active),
+            audio(AudioEnd::Microphone, AudioMode::Selected),
+        ],
+        switches: Vec::new(),
+        sources: vec![source(), source()],
+        nodes: vec![NodeSpec::Mux {
+            inputs: vec![Input::Source(PRIMARY), Input::Source(ASSIST)],
+            config: MuxConfig::new(Mode::Toggle, &Layout::gamepad()),
+        }],
+        sinks: vec![Input::Node(NodeId(0), 0)],
+    })
+    .unwrap()
+}
+
+#[test]
+fn where_a_virtual_pad_s_audio_is_joined_is_reported_as_it_changes() {
+    if !can_make_pads("where_a_virtual_pad_s_audio_is_joined_is_reported_as_it_changes") {
+        return;
+    }
+    let primary = FakePad::new("Thread Test Primary", 0x1209, 0x5eed).unwrap();
+    let mut assist = FakePad::new("Thread Test Assist", 0x1209, 0x5eed).unwrap();
+    let (sink, _game) = sink();
+    let setup = Setup::new(
+        voiced(),
+        vec![Some(read(&primary)), Some(read(&assist))],
+        vec![sink],
+    );
+    let (thread, reports) = InputThread::spawn().unwrap();
+    thread.send(Command::Start(ID, Box::new(setup))).unwrap();
+    let selected = |want: usize| match reports.recv().unwrap() {
+        Report::Selected { index, .. } => assert_eq!(index, want),
+        other => unreachable!("expected a selection, got {other:?}"),
+    };
+    let joined = |speakers: SourceId, microphones: SourceId| match reports.recv().unwrap() {
+        Report::Joined {
+            setup,
+            sink,
+            speakers: sound,
+            microphones: voice,
+        } => {
+            assert_eq!((setup, sink), (ID, SinkId(0)));
+            assert_eq!((sound, voice), (speakers.into(), microphones.into()));
+        }
+        other => unreachable!("expected where the audio is joined, got {other:?}"),
+    };
+
+    // As the setup starts: what its toggle selects, then where its
+    // audio is joined, which follows from it.
+    selected(0);
+    joined(PRIMARY, PRIMARY);
+
+    // The toggle's own button, the assist's: the sound goes with the
+    // controls, and the microphone stays where it was selected.
+    assist.frame(&[(EV_KEY, BTN_MODE, 1)]).unwrap();
+    selected(1);
+    joined(ASSIST, PRIMARY);
+    assist.frame(&[(EV_KEY, BTN_MODE, 0)]).unwrap();
+
+    // A client moves the microphone, by its pad's place and then on.
+    let audio = AudioId(1);
+    thread
+        .send(Command::SelectAudio {
+            setup: ID,
+            audio,
+            index: 1,
+        })
+        .unwrap();
+    joined(ASSIST, ASSIST);
+    thread
+        .send(Command::SwitchAudio { setup: ID, audio })
+        .unwrap();
+    joined(ASSIST, PRIMARY);
+
+    // A graph with no audio in its place: the graph, what its node
+    // selects, and nothing of audio, a virtual pad of a new graph being
+    // joined to none until it is said.
+    let graph = Box::new(NewGraph::new(toggle([PRIMARY, ASSIST]), vec![None], same()));
+    thread.send(Command::NewGraph { setup: ID, graph }).unwrap();
+    assert!(matches!(
+        reports.recv().unwrap(),
+        Report::GraphTaken { setup: ID, .. }
+    ));
+    selected(0);
+    // And the audio back: said afresh, from the first.
+    let graph = Box::new(NewGraph::new(voiced(), vec![None], same()));
+    thread.send(Command::NewGraph { setup: ID, graph }).unwrap();
+    assert!(matches!(
+        reports.recv().unwrap(),
+        Report::GraphTaken { setup: ID, .. }
+    ));
+    selected(0);
+    joined(PRIMARY, PRIMARY);
 }

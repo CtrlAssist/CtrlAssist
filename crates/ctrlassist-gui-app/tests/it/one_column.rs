@@ -104,6 +104,8 @@ fn snapshot() -> Snapshot {
                 name: "game".to_string(),
                 identity: "dualsense".to_string(),
                 node: Some("/dev/input/event27".to_string()),
+                speakers: Vec::new(),
+                microphones: Vec::new(),
             }],
             nodes: vec![SetupNode {
                 name: "mux".to_string(),

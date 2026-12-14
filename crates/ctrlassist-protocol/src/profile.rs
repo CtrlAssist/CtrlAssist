@@ -1137,6 +1137,14 @@ impl Profile {
         for (name, table) in &full.audio {
             let at = format!("audio.{name}");
             check_name(&at, name)?;
+            if full.node.contains_key(name) {
+                return error(
+                    at,
+                    format!(
+                        "`{name}` is a node's name too, and each is asked to select by its name: call one of them something else"
+                    ),
+                );
+            }
             let (end, key, sink) = match (&table.speaker, &table.microphone) {
                 (Some(sink), None) => (AudioEnd::Speaker, "speaker", sink),
                 (None, Some(sink)) => (AudioEnd::Microphone, "microphone", sink),

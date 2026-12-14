@@ -28,6 +28,8 @@ fn setup(name: &str, phase: Phase) -> Setup {
             name: "virtual".to_string(),
             identity: "dualsense".to_string(),
             node: Some("/dev/input/event261".to_string()),
+            speakers: Vec::new(),
+            microphones: Vec::new(),
         }],
         nodes: vec![SetupNode {
             name: "mux".to_string(),

@@ -235,6 +235,8 @@ fn running(
             name: "game".to_string(),
             identity: identity.to_string(),
             node: Some(node.to_string()),
+            speakers: Vec::new(),
+            microphones: Vec::new(),
         }],
         nodes,
         stale: false,

@@ -91,6 +91,8 @@ fn couch() -> Setup {
         name: name.to_string(),
         identity: identity.to_string(),
         node: Some(format!("/dev/input/event{node}")),
+        speakers: Vec::new(),
+        microphones: Vec::new(),
     };
     Setup {
         name: "couch".to_string(),

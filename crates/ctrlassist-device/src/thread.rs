@@ -19,8 +19,8 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, channel, sync_channel}
 use std::thread::JoinHandle;
 
 use ctrlassist_core::{
-    Effect, EffectKey, Graph, Level, MAX_SOURCES, NodeId, PadState, Router, SinkId, SourceId,
-    SourceSet,
+    AudioId, Effect, EffectKey, Graph, Level, MAX_SOURCES, NodeId, PadState, Router, SinkId,
+    SourceId, SourceSet,
 };
 use rustix::event::epoll::{self, EventData, EventFlags};
 use rustix::event::{EventfdFlags, eventfd};
@@ -396,6 +396,11 @@ pub struct Setup {
     next_ms: Option<u64>,
     /// Each node's selection as last reported, by node number.
     selected: Vec<Option<usize>>,
+    /// The pads each virtual pad's audio is joined to as last reported, by
+    /// sink number: whose speakers its sound reaches, then whose
+    /// microphones it hears. None joined is what a setup starts at, and
+    /// is never reported of one that has joined none since.
+    joined: Vec<(SourceSet, SourceSet)>,
     /// The rumble level the games want of each pad, by source number.
     wanted: Vec<Level>,
     /// A buzz under way on a pad, by source number: its level, and when
@@ -423,6 +428,7 @@ impl Setup {
         let pads: Vec<Option<Box<Pad>>> = pads.into_iter().map(|pad| pad.map(Box::new)).collect();
         // Nothing reported yet, so each node that selects is reported
         // once as the setup starts.
+        let joined = vec![(SourceSet::EMPTY, SourceSet::EMPTY); sinks.len()];
         let selected = vec![None; graph.nodes()];
         let wanted = vec![Level::default(); pads.len()];
         let buzz = vec![None; pads.len()];
@@ -436,6 +442,7 @@ impl Setup {
             sinks,
             next_ms: None,
             selected,
+            joined,
             wanted,
             buzz,
             passed,
@@ -489,6 +496,21 @@ impl Setup {
             }
             *known = now;
             now.map(|now| (NodeId(index), now))
+        })
+    }
+
+    /// A virtual pad whose audio isn't joined to the pads last reported,
+    /// and the pads it is joined to now; that then counts as reported.
+    fn joined_changed(&mut self) -> Option<(SinkId, SourceSet, SourceSet)> {
+        let Self { graph, joined, .. } = self;
+        joined.iter_mut().enumerate().find_map(|(index, known)| {
+            let sink = SinkId(index);
+            let now = (graph.speakers(sink), graph.microphones(sink));
+            if now == *known {
+                return None;
+            }
+            *known = now;
+            Some((sink, now.0, now.1))
         })
     }
 
@@ -763,15 +785,23 @@ impl Setup {
             *place = self.graph.selected(NodeId(index));
         }
         std::mem::swap(&mut self.selected, &mut new.selected);
+        // The same of the audio: what the new graph joins counts as
+        // reported until the control side has been told of the graph.
+        for (index, known) in self.joined.iter_mut().enumerate() {
+            let sink = SinkId(index);
+            *known = (self.graph.speakers(sink), self.graph.microphones(sink));
+        }
         // The pads are numbered anew: whoever watches one says so again.
         self.views.unwatch_sources();
         self.write();
         true
     }
 
-    /// Has every node that selects reported afresh.
+    /// Has every node that selects reported afresh, and every virtual
+    /// pad whose audio is joined to a pad.
     fn forget_reported(&mut self) {
         self.selected.fill(None);
+        self.joined.fill((SourceSet::EMPTY, SourceSet::EMPTY));
     }
 
     /// A game has asked something of a virtual pad.
@@ -1024,6 +1054,23 @@ pub enum Command {
         /// Which input or output.
         index: usize,
     },
+    /// Move an audio node that selects to its next pad.
+    SwitchAudio {
+        /// The setup.
+        setup: SetupId,
+        /// The audio node.
+        audio: AudioId,
+    },
+    /// Move an audio node that selects to one of its pads by its place
+    /// among them.
+    SelectAudio {
+        /// The setup.
+        setup: SetupId,
+        /// The audio node.
+        audio: AudioId,
+        /// Which of its pads.
+        index: usize,
+    },
     /// Have a running setup leave what its watched pads and virtual pads
     /// hold in their [views](Setup::views) at once: for a view watched
     /// just now, whose pad may do nothing for a while.
@@ -1074,6 +1121,22 @@ pub enum Report {
         /// Which of its inputs, for a mux, or its outputs, for a demux.
         index: usize,
     },
+    /// A virtual pad of a running setup has its audio joined to other
+    /// pads than were last reported: a switch moved, a pad came or went,
+    /// a button was held or let go, or the setup has just started or
+    /// taken a graph, from which each virtual pad counts as joined to
+    /// none until it is reported. No sound passes here: this says where
+    /// whoever carries it is to take it.
+    Joined {
+        /// The setup.
+        setup: SetupId,
+        /// The virtual pad.
+        sink: SinkId,
+        /// The pads whose speakers its sound reaches.
+        speakers: SourceSet,
+        /// The pads whose microphones it hears.
+        microphones: SourceSet,
+    },
     /// A running setup took a new graph. The one it replaced is handed
     /// back to be dropped, with the pads the new one has no place for.
     /// Its nodes and pads are numbered by the new graph from here on,
@@ -1116,7 +1179,10 @@ pub enum Report {
 impl Report {
     /// Whether it hands something back, and so must never be dropped.
     fn hands_back(&self) -> bool {
-        !matches!(self, Self::Selected { .. } | Self::Tapped { .. })
+        !matches!(
+            self,
+            Self::Selected { .. } | Self::Joined { .. } | Self::Tapped { .. }
+        )
     }
 }
 
@@ -1137,6 +1203,8 @@ fn owed_by(command: &Command) -> usize {
         | Command::Buzz { .. }
         | Command::Switch { .. }
         | Command::Select { .. }
+        | Command::SwitchAudio { .. }
+        | Command::SelectAudio { .. }
         | Command::Look(_) => 0,
     }
 }
@@ -1640,7 +1708,8 @@ impl State {
             .is_some_and(|running| running.setup.failed)
     }
 
-    /// Tells what a setup's nodes now select, where it isn't what was
+    /// Tells what a setup's nodes now select and which pads its virtual
+    /// pads' audio is joined to, where it isn't what was
     /// last told: a step changes one node's, or with a named switch
     /// that of every node that follows it, and a start each node's once.
     /// With no room to tell one, it is told after a report
@@ -1657,13 +1726,30 @@ impl State {
             };
             let id = running.id;
             let setup = &mut running.setup;
-            match catch_unwind(AssertUnwindSafe(|| setup.selection_changed())) {
-                Ok(Some((node, index))) => {
-                    self.tell(Report::Selected {
+            // The nodes' selections first, then where the audio is joined,
+            // which follows from them.
+            let changed = catch_unwind(AssertUnwindSafe(|| {
+                setup
+                    .selection_changed()
+                    .map(|(node, index)| Report::Selected {
                         setup: id,
                         node,
                         index,
-                    });
+                    })
+                    .or_else(|| {
+                        setup
+                            .joined_changed()
+                            .map(|(sink, speakers, microphones)| Report::Joined {
+                                setup: id,
+                                sink,
+                                speakers,
+                                microphones,
+                            })
+                    })
+            }));
+            match changed {
+                Ok(Some(report)) => {
+                    self.tell(report);
                 }
                 Ok(None) => return,
                 Err(_) => {
@@ -1780,6 +1866,28 @@ impl State {
                 if let Some(slot) = self.slot_of(setup) {
                     self.guarded(slot, now, |setup, _| {
                         setup.graph.select(node, index, &mut |_| {});
+                        setup.write();
+                        None
+                    });
+                }
+            }
+            Command::SwitchAudio { setup, audio } => {
+                if let Some(slot) = self.slot_of(setup) {
+                    self.guarded(slot, now, |setup, _| {
+                        setup.graph.switch_audio(audio, &mut |_| {});
+                        setup.write();
+                        None
+                    });
+                }
+            }
+            Command::SelectAudio {
+                setup,
+                audio,
+                index,
+            } => {
+                if let Some(slot) = self.slot_of(setup) {
+                    self.guarded(slot, now, |setup, _| {
+                        setup.graph.select_audio(audio, index, &mut |_| {});
                         setup.write();
                         None
                     });

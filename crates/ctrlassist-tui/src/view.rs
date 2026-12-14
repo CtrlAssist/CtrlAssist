@@ -429,6 +429,8 @@ pub(crate) mod tests {
                 name: "virtual".to_string(),
                 identity: "xbox".to_string(),
                 node: Some("/dev/input/event27".to_string()),
+                speakers: Vec::new(),
+                microphones: Vec::new(),
             }],
             nodes: vec![SetupNode {
                 name: "mux".to_string(),

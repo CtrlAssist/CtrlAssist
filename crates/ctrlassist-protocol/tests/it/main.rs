@@ -3,6 +3,7 @@
 
 #![expect(clippy::unwrap_used, reason = "tests fail loudly")]
 
+mod audio;
 mod recipes;
 mod wire;
 
@@ -1312,7 +1313,7 @@ fn a_named_switch_that_could_not_work_is_refused_with_where() {
     let table = "[switch.swap]\n";
     let cases: [(String, &str, &str); 10] = [
         // Nothing follows it.
-        (swap(table, "", ""), "switch.swap", "no node follows"),
+        (swap(table, "", ""), "switch.swap", "nothing follows"),
         // A button's name, which a node's `switch` would mean.
         (
             swap("[switch.mode]\n", "switch = \"mode\"\n", ""),

@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the first step is built on the branch `feat/pad-audio`: the core's audio nodes, checked by its tests. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the maintainer's look at the core's audio nodes as built, which settle the shape more than the sketch did ([Deviations](#deviations)); then the second step, the profile schema.
+- **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the first two steps are built on the branch `feat/pad-audio`: the core's audio nodes and the profile schema, checked by their tests. A profile's audio is read and checked and nothing yet carries a sound. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
+- **Next action:** the third step, the route off the input thread into the daemon's state. The schema is the maintainer's to mark up in [the shape](#the-shape-proposed).
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
 - **The spikes' programs** are kept on the branch `spike/pad-audio`, at `62347c1`, as they were run: never for main, and deleted once the Bluetooth steps are built.
 
@@ -25,7 +25,8 @@ Each was the maintainer's choice on 2026-12-13, among options put to them.
 - **The user points sound at the nodes.** They show in the desktop's sound settings and in a game's own device list. CtrlAssist never changes the default device and never moves another program's stream.
 - **A hidden pad's own sound card stays visible.** Nothing is taken from the desktop while a setup runs, so nothing has to be put back.
 - **Presets say nothing of audio unless asked,** and have shorthand that implies the audio nodes, as `mode` implies the mux. The tray, the window and the terminal interface gain those choices.
-- **The microphone modes are mix, switched and push to talk.** Loudest wins was dropped: it needs the samples heard and a hold time that is neither the user's nor the game's.
+- **The modes are one list for both directions:** `all`, `selected`, `active` and `held`, a microphone's mix being `all` and push to talk `held`. Loudest wins was dropped: it needs the samples heard and a hold time that is neither the user's nor the game's.
+- **Push to talk is not in the presets.** A DualSense's own mute button does a player's part of it, with a light. The full form's `held` mode stays for who wants it.
 - **A mix has no gains at first.** Each microphone at the level its pad gives; a link has no volume of its own, and a gain for each would be a node for each.
 - **The audio side is a thread in the daemon, on TisVlay's PipeWire client,** `pipewire-native`, a Rust client of PipeWire's protocol that links no libpipewire. Never the input thread.
 - **An audio node's ends are a pad's own audio,** with the schema shaped so another kind of end (any PipeWire node, an assist's headset) could be added later. That is [an idea](#set-aside), not this plan.
@@ -199,44 +200,56 @@ Each one's dependency review is owed at the step that adds it ([build.md](../bui
 
 ## The shape proposed
 
-A proposal still, though its words are now the maintainer's: the ends' names, the jack followed, no gains. It follows what feedback does: [the graph answers one question](../architecture.md#feedback), and something beside the input thread applies the answer.
+Built as far as the profile: the core's audio nodes and the schema that writes them. Its words are the maintainer's, chosen on 2026-12-13: the ends' names, the jack followed, no gains, one list of modes, the end as a table's key. It follows what feedback does: [the graph answers one question](../architecture.md#feedback), and something beside the input thread applies the answer.
 
-**The graph answers two more questions,** for each virtual pad with audio: which pads does its sink's sound reach, right now, and which pads' microphones reach its source. An audio node is a node of the same graph, of a kind of its own, validated with the rest and stepped with it, so it can follow a named switch a toggle follows, rest on a pad that is absent, and select the next when its pad has gone, by the code that does those for controls. A step that changes an answer reports it as a step reports that a node selects another input. The audio thread turns the answer into PipeWire links for a pad on USB, and into which pads' writers are fed for a pad on Bluetooth.
+**The graph answers two more questions,** for each virtual pad with audio: which pads' speakers does its sound reach, right now, and which pads' microphones does it hear. An audio node is a node of the same graph, of a kind of its own, validated with the rest and stepped with it. It joins one end of one virtual pad to some of the profile's pads, and each step works out which. A step that changes an answer is seen by asking again, as a node that selects another input is. The audio thread turns the answer into PipeWire links for a pad on USB, and into which pads' writers are fed for a pad on Bluetooth.
 
-**In a full-form profile,** a sketch:
+**In a full-form profile,** an `[audio.<name>]` table for each node:
 
 ```toml
 [sink.player-one]
 input = "first"
 identity = "dualsense"
 
+[switch.hand-off]                  # a named switch, which the controls' toggle follows too
+
 [audio.sound]                      # a game's sound, out to pads
-from = "player-one"                # the virtual pad's PipeWire sink
-fanout = "multicast"               # or "unicast", with a switch
-to = ["one.speaker", "helper.speaker"]
+speaker = "player-one"             # the virtual pad, by its sink's name
+pads = ["one", "helper"]           # sources' names; every one of them, with no mode written
 
 [audio.voice]                      # microphones, in to the game
-to = "player-one"                  # the virtual pad's PipeWire source
-mix = "switched"                   # or "mix", or "push-to-talk"
-from = ["one.microphone", "helper.microphone"]
-switch = "hand-off"                # a named switch the controls' toggle follows too
+microphone = "player-one"
+pads = ["one", "helper"]
+mode = "selected"
+switch = "hand-off"                # or a button's name, or { button, input }, or false
 ```
 
-**A pad has two ends,** `<source>.speaker` and `<source>.microphone`, a source being one the profile already has. Each follows the pad's jack, as the pad does on a console: `speaker` is the pad's sound, out of plugged headphones if there are any and its speaker if not, and `microphone` is a plugged headset's if there is one and the built-in if not. A profile has no word for the headphones or the headset. On USB the kernel's driver does the following; on Bluetooth the daemon does, from the plugged bits the pad's input report carries. A pad with no such end is skipped as a pad without lights is skipped by a virtual DualSense's lights.
+**A table is for one end of one virtual pad:** it has `speaker` or `microphone`, never both, naming a sink. A pad's `speaker` is its sound, out of plugged headphones if there are any and its speaker if not, and its `microphone` a plugged headset's if there is one and the built-in if not: each follows the pad's jack, as the pad does on a console, and a profile has no word for the headphones or the headset. On USB the kernel's driver does the following; on Bluetooth the daemon does, from the plugged bits the pad's input report carries. A pad with no such end is skipped as a pad without lights is skipped by a virtual DualSense's lights.
+
+**Four modes, the same whichever way the sound goes:**
+
+| `mode` | The pads joined |
+|---|---|
+| `all`, and none written | Every one of the table's pads |
+| `selected` | The one its `switch` last selected: a button of its own, a named switch's selection, or a client's |
+| `active` | The ones the virtual pad's feedback goes to: whoever a game's rumble reaches, which moves with the controls |
+| `held` | The ones holding the table's `button`, for as long as each holds it |
+
+A pad that is gone is joined to nothing. A button an audio node reads is taken from its pads for every node and every game, as a named switch's is, and a profile where that would keep a node's own button from it is refused with which.
 
 **A mix has no gains.** Each microphone is in it at the level its pad gives, which the desktop's sound settings change.
 
-**In a preset,** two keys:
+**In a preset of two pads,** two keys, each `none`, `both`, `primary`, `assist` or `active`:
 
 ```toml
 mode = "toggle"
 primary = "0a:1b:2c:3d:4e:14"
 assist  = "a4:5e:60:c1:22:07"
-speaker = "both"                   # both, primary, assist, active, none
-microphone = "active"              # mix, primary, assist, active, push-to-talk, none
+speaker = "both"
+microphone = "active"
 ```
 
-`active` is whoever the mux's switch lets through. With neither key a preset makes no audio node and no PipeWire node, as today.
+Each key is an audio node of its name for the preset's one virtual pad. With neither, or with `none`, a preset makes no audio node and no PipeWire node, as today. The presets of one pad and several virtual pads have no audio keys.
 
 **Audio haptics** have no key. The rear pair of a virtual pad's sink goes to the pads its feedback reaches.
 
@@ -418,6 +431,7 @@ Commit-sized, in order. The USB half is whole and can ship by itself; Bluetooth 
 1. **The core's audio nodes, as scenario tests first.** A fan-out and a mix, their modes (multicast and unicast; mix, switched and push to talk), a switch of their own, a named switch shared with a toggle, an absent pad, and the two answers per virtual pad. Checked by the core's tests alone, no devices.
    Built on 2026-12-13: `crates/ctrlassist-core/src/audio.rs`, 27 scenarios in `tests/it/audio.rs`, a property over arbitrary audio nodes, and the no-allocation test stepping one of each mode.
 2. **The profile schema.** `[audio.*]` in the full form with the two ends a pad has, every problem reported with where it is, and the presets' `speaker` and `microphone` expanded into it. Checked by the protocol crate's tests.
+   Built on 2026-12-13: `[audio.*]` tables and the two presets' keys in `crates/ctrlassist-protocol/src/profile.rs`, a plan's list of audio nodes, and `tests/it/audio.rs`.
 3. **The route off the input thread.** The answers reported by a step, as a selection is, and published in the daemon's state. Checked by the device crate's tests with fake pads.
 4. **The audio thread.** `pipewire-native` copied from TisVlay with its plugin-directory check; a virtual pad's sink (four channels) and source made and dropped with the setup; a pad matched to its card; links from the answers, the front pair to a pad's speaker end and a pad's capture to the source; the daemon's state says when PipeWire isn't there. Checked by a VM check with a stand-in card, and by ear on a DualSense.
 5. **Audio haptics with feedback.** The rear pair linked to the pads feedback reaches, moved when a switch moves feedback, and whatever a hidden pad's rumble turns out to need. Checked by hand and by the pad's accelerometer.
@@ -460,3 +474,4 @@ Each becomes a file under `docs/ideas/` when the plan retires, unless built by t
 - **The steps were rewritten on 2026-12-13,** from nine for USB with Bluetooth to be planned, to nine for USB and five for Bluetooth, once its spike had shown what it takes. The Bluetooth spike's own steps 3 to 5, the codec, the way to the samples and the pacing, were answered by trying two crates in Rust and not by settling on libopus or libpipewire.
 - **The core has one audio node, not a fan-out and a mix.** The sketch had two kinds with a mode list each. Built, both directions are one node that joins a virtual pad's speaker end or its microphone end to some of its pads, with four modes that mean the same either way: all of them (multicast, or a mix), the one selected (unicast, or switched), the ones holding a button (push to talk), and a fourth the full form's sketch lacked, the ones the virtual pad's feedback goes to, which is the presets' `active` and needs no switch of its own because it moves with the controls'. A node's pads are pads only, never another node's output, so audio nodes don't chain. The schema step names the modes for a profile; whether it keeps `fanout` and `mix` as its words is that step's.
 - **An audio node's button is taken from its pads for everything,** as a named switch's is: a toggle whose own switch is the same button on the same pad would never see it. So controls and audio that move together follow one named switch, or the audio node is `active`.
+- **The schema's words changed from the sketch,** by the maintainer's choices of 2026-12-13 once the core had one node: `mode` with one list where the sketch had `fanout` and `mix`; `speaker = "<sink>"` or `microphone = "<sink>"` with `pads` where it had `from` and `to` and an end named on every pad; and the presets' `microphone` without `mix` or `push-to-talk`. A named switch may now have audio nodes alone to follow it, and its message for one nothing follows says so.

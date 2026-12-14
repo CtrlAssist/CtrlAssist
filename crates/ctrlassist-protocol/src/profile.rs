@@ -19,9 +19,10 @@
 use std::collections::BTreeMap;
 
 use ctrlassist_core::{
-    Control, DemuxConfig, DemuxFeedback, DemuxMode, Graph, GraphSpec, Input, Kind, Layout,
-    MAX_INPUTS, MAX_NODES, MAX_OUTPUTS, MAX_SINKS, MAX_SOURCES, Mode, MuxConfig, MuxFeedback,
-    NamedSwitch, NodeId, NodeSpec, Rule, SourceId, SourceSpec, Switch, gamepad,
+    AudioEnd, AudioMode, AudioSpec, AudioSwitch, Control, DemuxConfig, DemuxFeedback, DemuxMode,
+    Graph, GraphSpec, Input, Kind, Layout, MAX_AUDIO, MAX_INPUTS, MAX_NODES, MAX_OUTPUTS,
+    MAX_SINKS, MAX_SOURCES, Mode, MuxConfig, MuxFeedback, NamedSwitch, NodeId, NodeSpec, Rule,
+    SinkId, SourceId, SourceSpec, Switch, gamepad,
 };
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +73,14 @@ pub struct Profile {
     /// too.
     #[serde(default)]
     pub assist_gyro: Option<String>,
+    /// Which pads' speakers a mux preset's virtual pad sounds from; none
+    /// if it isn't written, and the virtual pad then has no sound.
+    #[serde(default)]
+    pub speaker: Option<Audio>,
+    /// Whose microphones a mux preset's virtual pad hears; none if it
+    /// isn't written.
+    #[serde(default)]
+    pub microphone: Option<Audio>,
     /// How the setup's pads are kept from games.
     #[serde(default)]
     pub hide: Option<Hide>,
@@ -86,6 +95,9 @@ pub struct Profile {
     /// is its name.
     #[serde(default)]
     pub switch: BTreeMap<String, NamedSwitchTable>,
+    /// The audio nodes, by name.
+    #[serde(default)]
+    pub audio: BTreeMap<String, AudioTable>,
     /// The virtual pads, by name.
     #[serde(default)]
     pub sink: BTreeMap<String, Sink>,
@@ -105,6 +117,98 @@ pub struct NamedSwitchTable {
     /// if it isn't written.
     #[serde(default)]
     pub button: Option<String>,
+}
+
+/// Which of a preset's two pads a virtual pad's sound reaches, or whose
+/// microphones it hears.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Audio {
+    /// Neither: the virtual pad has no such end, as a preset that
+    /// doesn't say has none.
+    #[default]
+    None,
+    /// Both pads.
+    Both,
+    /// The primary alone.
+    Primary,
+    /// The assist alone.
+    Assist,
+    /// Whoever a game's rumble reaches: the pad a toggle has handed the
+    /// controls to, and both where nobody is selected.
+    Active,
+}
+
+impl Audio {
+    /// Every choice, in the order a menu lists them.
+    pub const ALL: [Self; 5] = [
+        Self::None,
+        Self::Both,
+        Self::Primary,
+        Self::Assist,
+        Self::Active,
+    ];
+
+    /// The choice as a profile writes it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Both => "both",
+            Self::Primary => "primary",
+            Self::Assist => "assist",
+            Self::Active => "active",
+        }
+    }
+}
+
+/// An audio node in the full form: which of the profile's pads one end
+/// of a virtual pad's audio is joined to, and when. No sound passes
+/// through a profile; this says where it goes.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct AudioTable {
+    /// The virtual pad whose sound this sends out to the pads: what a
+    /// game plays, to a pad's speaker or the headphones plugged into it.
+    /// A table has this or `microphone`.
+    #[serde(default)]
+    pub speaker: Option<String>,
+    /// The virtual pad that hears the pads through this: a pad's
+    /// microphone, or a plugged headset's.
+    #[serde(default)]
+    pub microphone: Option<String>,
+    /// The pads, by their sources' names.
+    #[serde(default)]
+    pub pads: Vec<String>,
+    /// Which of them are joined; all of them if it isn't written.
+    #[serde(default)]
+    pub mode: Option<AudioModeName>,
+    /// The button that joins a pad while that pad holds it, for the
+    /// `held` mode. No virtual pad sees it.
+    #[serde(default)]
+    pub button: Option<String>,
+    /// What moves the selection, for the `selected` mode: a button's
+    /// name, on any of the pads; a table of `button` and `input`, for one
+    /// pad's; the name of one of the profile's named switches, to select
+    /// with the toggles that follow it; or `false`, which leaving it out
+    /// means too, for a client alone.
+    #[serde(default)]
+    pub switch: Option<SwitchSpec>,
+}
+
+/// Which of its pads an audio node joins.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AudioModeName {
+    /// Every one.
+    #[default]
+    All,
+    /// The one its switch last selected.
+    Selected,
+    /// The ones the virtual pad's feedback goes to.
+    Active,
+    /// The ones holding the table's `button`.
+    Held,
 }
 
 /// Who feels what a game rumbles, in a preset of two pads.
@@ -633,6 +737,8 @@ pub struct Plan {
     pub switches: Vec<String>,
     /// The virtual pads, by sink number.
     pub sinks: Vec<PlannedSink>,
+    /// The audio nodes' names, by their place in the graph's.
+    pub audio: Vec<String>,
     /// Whether to start it without being asked.
     pub managed: bool,
     /// How its pads are kept from games.
@@ -851,6 +957,7 @@ impl Profile {
             ("source", full.source.len(), MAX_SOURCES, "pads"),
             ("node", full.node.len(), MAX_NODES, "nodes"),
             ("sink", full.sink.len(), MAX_SINKS, "virtual pads"),
+            ("audio", full.audio.len(), MAX_AUDIO, "audio nodes"),
         ] {
             if count > most {
                 return error(
@@ -1022,6 +1129,129 @@ impl Profile {
             return error("source", "a profile needs at least one pad");
         }
 
+        // The audio nodes: which pads each end of a virtual pad's audio
+        // is joined to. The named switch one follows is the one its
+        // `switch` names, as a toggle's is.
+        let mut audio = Vec::new();
+        let mut audio_names = Vec::new();
+        for (name, table) in &full.audio {
+            let at = format!("audio.{name}");
+            check_name(&at, name)?;
+            let (end, key, sink) = match (&table.speaker, &table.microphone) {
+                (Some(sink), None) => (AudioEnd::Speaker, "speaker", sink),
+                (None, Some(sink)) => (AudioEnd::Microphone, "microphone", sink),
+                (Some(_), Some(_)) => {
+                    return error(
+                        at,
+                        "an audio node is for a virtual pad's `speaker` or its `microphone`, not both: write two",
+                    );
+                }
+                (None, None) => {
+                    return error(
+                        at,
+                        "an audio node needs `speaker` or `microphone`, naming the virtual pad it is for",
+                    );
+                }
+            };
+            let Some(sink) = full.sink.keys().position(|other| other == sink) else {
+                return error(format!("{at}.{key}"), format!("no sink named `{sink}`"));
+            };
+            if table.pads.is_empty() {
+                return error(format!("{at}.pads"), "an audio node needs at least one pad");
+            }
+            if table.pads.len() > MAX_INPUTS {
+                return error(
+                    format!("{at}.pads"),
+                    format!("an audio node has at most {MAX_INPUTS} pads"),
+                );
+            }
+            let mut pads = Vec::new();
+            for (index, pad) in table.pads.iter().enumerate() {
+                let at = format!("{at}.pads[{index}]");
+                let Some(source) = full.source.keys().position(|source| source == pad) else {
+                    return if full.node.contains_key(pad) {
+                        error(
+                            at,
+                            format!("`{pad}` is a node, and an audio node's pads are sources"),
+                        )
+                    } else {
+                        error(at, format!("no source named `{pad}`"))
+                    };
+                };
+                if pads.contains(&SourceId(source)) {
+                    return error(at, format!("`{pad}` is among these pads already"));
+                }
+                pads.push(SourceId(source));
+            }
+            let mode = match (table.mode.unwrap_or_default(), &table.button) {
+                (AudioModeName::Held, Some(held)) => {
+                    AudioMode::Held(button(&format!("{at}.button"), held)?)
+                }
+                (AudioModeName::Held, None) => {
+                    return error(
+                        format!("{at}.button"),
+                        "the `held` mode needs the button that is held",
+                    );
+                }
+                (_, Some(_)) => {
+                    return error(
+                        format!("{at}.button"),
+                        "only the `held` mode has a button; a `selected` node's is its `switch`",
+                    );
+                }
+                (AudioModeName::All, None) => AudioMode::All,
+                (AudioModeName::Selected, None) => AudioMode::Selected,
+                (AudioModeName::Active, None) => AudioMode::Active,
+            };
+            let switch = match &table.switch {
+                None | Some(SwitchSpec::Off(false)) => None,
+                Some(_) if mode != AudioMode::Selected => {
+                    return error(
+                        format!("{at}.switch"),
+                        "only a node whose mode is `selected` has a switch: the others join the same pads whatever is pressed",
+                    );
+                }
+                Some(SwitchSpec::Off(true)) => {
+                    return error(
+                        format!("{at}.switch"),
+                        "name the button or the named switch, or write `false` for none",
+                    );
+                }
+                Some(SwitchSpec::Button(named)) => {
+                    match switch_names.iter().position(|switch| switch == named) {
+                        Some(switch) => Some(AudioSwitch::Named(switch)),
+                        None => Some(AudioSwitch::Button {
+                            pad: None,
+                            button: button(&format!("{at}.switch"), named)?,
+                        }),
+                    }
+                }
+                Some(SwitchSpec::On {
+                    button: named,
+                    input,
+                }) => {
+                    let Some(pad) = table.pads.iter().position(|pad| pad == input) else {
+                        return error(
+                            format!("{at}.switch.input"),
+                            format!("`{input}` isn't one of this node's pads"),
+                        );
+                    };
+                    Some(AudioSwitch::Button {
+                        pad: Some(pad),
+                        button: button(&format!("{at}.switch.button"), named)?,
+                    })
+                }
+            };
+            audio.push(AudioSpec {
+                end,
+                sink: SinkId(sink),
+                pads,
+                mode,
+                switch,
+            });
+            audio_names.push(name.clone());
+        }
+
         // The named switches, and the buttons each takes from which pads.
         let mut switches = Vec::new();
         let mut taken: Vec<(SourceId, Control, &str)> = Vec::new();
@@ -1047,29 +1277,50 @@ impl Profile {
                 .filter(|(_, (_, node))| followed(node) == Some(index))
                 .map(|(node, (name, _))| (node, name.as_str()))
                 .collect();
-            let Some(&(first, first_name)) = followers.first() else {
-                return error(
-                    at,
-                    format!(
-                        "no node follows this switch: give a toggle `switch = \"{name}\"`, or take the table out"
-                    ),
-                );
-            };
+            // The audio nodes that follow it, which select with the rest.
+            let voices: Vec<(&AudioSpec, &str)> = audio
+                .iter()
+                .zip(&audio_names)
+                .filter(|(spec, _)| spec.switch == Some(AudioSwitch::Named(index)))
+                .map(|(spec, name)| (spec, name.as_str()))
+                .collect();
             // A follower is a mux: a demux that named a switch was
             // refused as the nodes were made.
             let inputs = |node: usize| match nodes.get(node) {
                 Some(NodeSpec::Mux { inputs, .. }) => inputs.as_slice(),
                 Some(NodeSpec::Demux { .. }) | None => &[],
             };
+            // How many choices the switch has, by its first follower.
+            let (choices, first_name, has) = match (followers.first(), voices.first()) {
+                (Some(&(first, first_name)), _) => (inputs(first).len(), first_name, "inputs"),
+                (None, Some(&(first, first_name))) => (first.pads.len(), first_name, "pads"),
+                (None, None) => {
+                    return error(
+                        at,
+                        format!(
+                            "nothing follows this switch: give a toggle or an audio node `switch = \"{name}\"`, or take the table out"
+                        ),
+                    );
+                }
+            };
             if let Some(&(_, odd)) = followers
                 .iter()
-                .find(|(node, _)| inputs(*node).len() != inputs(first).len())
+                .find(|(node, _)| inputs(*node).len() != choices)
             {
                 return error(
                     format!("node.{odd}.inputs"),
                     format!(
-                        "the nodes that follow `{name}` select together, so each needs as many inputs as `{first_name}` has, which is {}",
-                        inputs(first).len()
+                        "what follows `{name}` selects together, so each needs as many inputs as `{first_name}` has{}, which is {choices}",
+                        if has == "inputs" { "" } else { " pads" }
+                    ),
+                );
+            }
+            if let Some(&(_, odd)) = voices.iter().find(|(spec, _)| spec.pads.len() != choices) {
+                return error(
+                    format!("audio.{odd}.pads"),
+                    format!(
+                        "what follows `{name}` selects together, so each needs as many pads as `{first_name}` has{}, which is {choices}",
+                        if has == "pads" { "" } else { " inputs" }
                     ),
                 );
             }
@@ -1079,6 +1330,11 @@ impl Profile {
                     if let Input::Source(source) = *input {
                         taken.push((source, pressed, name));
                     }
+                }
+            }
+            for (spec, _) in &voices {
+                for pad in &spec.pads {
+                    taken.push((*pad, pressed, name));
                 }
             }
             if taken.len() == before {
@@ -1094,6 +1350,21 @@ impl Profile {
                     .map(|(node, _)| NodeId(node))
                     .collect(),
             });
+        }
+        // An audio node's own button is taken the same way: its switch's,
+        // or the one held, from each pad it is read from.
+        let mut heard: Vec<(SourceId, Control, &str)> = Vec::new();
+        for (spec, name) in audio.iter().zip(&audio_names) {
+            let (pressed, pad) = match (spec.mode, spec.switch) {
+                (AudioMode::Held(pressed), _) => (pressed, None),
+                (_, Some(AudioSwitch::Button { pad, button })) => (button, pad),
+                _ => continue,
+            };
+            for (index, source) in spec.pads.iter().enumerate() {
+                if pad.is_none_or(|pad| pad == index) {
+                    heard.push((*source, pressed, name));
+                }
+            }
         }
         // A named switch's button is taken from its pads wherever they
         // are read, so a node's own button there would never be pressed.
@@ -1134,6 +1405,22 @@ impl Profile {
                         ),
                     );
                 }
+                let clash = heard.iter().find(|(source, button, _)| {
+                    Input::Source(*source) == input && *button == pressed
+                });
+                if let Some((source, _, audio)) = clash {
+                    #[expect(
+                        clippy::indexing_slicing,
+                        reason = "a source's number is its place among the profile's sources, and `sources` holds one of each"
+                    )]
+                    let pad = &sources[source.0].name;
+                    return error(
+                        format!("node.{node}"),
+                        format!(
+                            "the audio node `{audio}` takes this node's button from the pad `{pad}`, so it would never be pressed here: give one of the two another button, or have both follow one named switch"
+                        ),
+                    );
+                }
             }
         }
 
@@ -1142,7 +1429,7 @@ impl Profile {
             .map(|name| (*name).to_string())
             .collect();
         let graph = GraphSpec {
-            audio: Vec::new(),
+            audio,
             switches,
             sources: specs,
             nodes,
@@ -1158,6 +1445,7 @@ impl Profile {
             nodes: node_names,
             switches: planned_switches,
             sinks,
+            audio: audio_names,
             managed: full.managed,
             hide: full.hide.unwrap_or_default(),
         })
@@ -1169,7 +1457,8 @@ impl Profile {
         let has_full = !(self.source.is_empty()
             && self.node.is_empty()
             && self.switch.is_empty()
-            && self.sink.is_empty());
+            && self.sink.is_empty()
+            && self.audio.is_empty());
         let Some(preset) = self.preset else {
             for (key, present) in [
                 ("primary", self.primary.is_some()),
@@ -1179,6 +1468,8 @@ impl Profile {
                 ("identity", self.identity.is_some()),
                 ("rumble", self.rumble.is_some()),
                 ("assist-gyro", self.assist_gyro.is_some()),
+                ("speaker", self.speaker.is_some()),
+                ("microphone", self.microphone.is_some()),
             ] {
                 if present {
                     return error(
@@ -1192,7 +1483,7 @@ impl Profile {
         if has_full {
             return error(
                 "mode",
-                "a profile is a preset or names its own sources, nodes, switches and sinks, not both",
+                "a profile is a preset or names its own sources, nodes, switches, sinks and audio nodes, not both",
             );
         }
         let identity = self.identity.unwrap_or_default();
@@ -1259,12 +1550,38 @@ impl Profile {
                 self.node.insert("mux".to_string(), node);
                 self.sink
                     .insert("virtual".to_string(), sink("mux".to_string()));
+                // The audio, each key a node of its own: the virtual
+                // pad's end, and which of the two pads it is joined to.
+                for (key, choice) in [
+                    ("speaker", self.speaker.take()),
+                    ("microphone", self.microphone.take()),
+                ] {
+                    let both = vec!["primary".to_string(), "assist".to_string()];
+                    let (pads, mode) = match choice.unwrap_or_default() {
+                        Audio::None => continue,
+                        Audio::Both => (both, AudioModeName::All),
+                        Audio::Primary => (vec!["primary".to_string()], AudioModeName::All),
+                        Audio::Assist => (vec!["assist".to_string()], AudioModeName::All),
+                        Audio::Active => (both, AudioModeName::Active),
+                    };
+                    let end = Some("virtual".to_string());
+                    let table = AudioTable {
+                        speaker: end.clone().filter(|_| key == "speaker"),
+                        microphone: end.filter(|_| key == "microphone"),
+                        pads,
+                        mode: Some(mode),
+                        ..AudioTable::default()
+                    };
+                    self.audio.insert(key.to_string(), table);
+                }
             }
             Err(mode) => {
                 for (key, present) in [
                     ("primary", self.primary.is_some()),
                     ("assist", self.assist.is_some()),
                     ("rumble", self.rumble.is_some()),
+                    ("speaker", self.speaker.is_some()),
+                    ("microphone", self.microphone.is_some()),
                 ] {
                     if present {
                         return error(

@@ -3,9 +3,9 @@
 ## State
 
 - **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the first three steps are built on the branch `feat/pad-audio`: the core's audio nodes, the profile schema, and the route from the input thread into the daemon's published state, each checked by its tests. A running setup says where each virtual pad's audio is joined and nothing yet carries a sound. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the fourth step, the audio thread, [what it had to know first](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart) having been found and accepted on 2026-12-15.
+- **Next action:** the maintainer's decision on [which client, where its panics are stopped, and when audio is tried again](#found-on-2026-12-15-a-panic-in-the-client-and-which-client), then the fourth step, the audio thread.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
-- **The spikes' programs** are kept on the branch `spike/pad-audio`, at `9e5804e`, as they were run: never for main, and deleted once the Bluetooth steps are built.
+- **The spikes' programs** are kept on the branch `spike/pad-audio`, at `c844f39`, as they were run: never for main, and deleted once the Bluetooth steps are built.
 
 ## Goal
 
@@ -186,7 +186,7 @@ The kernel patches under review name the low half the same way, `DS_INPUT_TAG_IN
 | Crate | What it is | By its own page, 2026-12-13 | Here |
 |---|---|---|---|
 | `pipewire-native` 0.2.0 | A client of PipeWire's protocol in Rust, PipeWire's own project | MIT; six releases since 2025-09; its README says sending and receiving audio is further work | Built and run: a node and a link made. TisVlay ships it |
-| `pipewire` 0.10.1 | Bindings to libpipewire | MIT; fourteen releases since 2019 | Not built. The fallback for the nodes and the samples |
+| `pipewire` 0.10.1 | Bindings to libpipewire | MIT; fourteen releases since 2019 | Built and run on 2026-12-15: nodes, links and a restart. [Compared](#found-on-2026-12-15-a-panic-in-the-client-and-which-client) with the one above |
 | `pulseaudio` 0.3.2 | A client of PulseAudio's protocol in Rust | MIT; seven releases since 2023-12; no shared memory yet; seven dependencies | Built and run: a sink's monitor recorded |
 | `opus-rs` 0.1.42 | A port of libopus to Rust | BSD-3-Clause; forty releases since 2026-02; says it forbids `unsafe`, needs no allocator and is tested bit for bit against libopus | Built and run: the pad's frame encoded and the microphone's decoded |
 | `opus` 0.4.0 | Bindings to libopus | MIT or Apache-2.0; the most used | Not built. The fallback for the codec; libopus itself was used through `ffmpeg` |
@@ -373,7 +373,40 @@ TisVlay's loop sleeps 250 ms between looks at a flag and backs off between attem
 
 - Two DualSenses, and a pad plugged into another port than it left.
 - A restart with a real card in it, where the pad's device comes back only once WirePlumber has found it.
-- The client's handlers for PipeWire's `add_mem` and `remove_mem` are `todo!()`, read in its source: a server that sent either would panic the client's thread. Neither came in these runs, which had no client node to share memory with. The audio thread is kept from taking the daemon with it whatever they do.
+- The client's handlers for PipeWire's `add_mem` and `remove_mem` are `todo!()`, read in its source: a server that sent either would panic the client. Neither came in these runs. What that would do is [found below](#found-on-2026-12-15-a-panic-in-the-client-and-which-client).
+
+### Found on 2026-12-15: a panic in the client, and which client
+
+Looked into before the audio thread was begun, since the plan had the thread kept from taking the daemon with it and a thread turned out not to be enough.
+
+**A panic in `pipewire-native`'s loop ends the process.** Its event loop is PipeWire's own, in C, which calls back through functions declared `extern "C"`, and Rust aborts where a panic would cross one. A callback that panicked under `catch_unwind`, on a thread of its own, ended the program with exit 134 (`abort-probe`). In the daemon that is every virtual pad gone in the middle of a game.
+
+**The two handlers known to panic aren't reached by what the plan does on USB.** PipeWire sends `add_mem` and `remove_mem` when a block joins or leaves a client's memory pool, and in the whole of 1.6.11's source only `module-client-node` puts one there, for a client with a node that carries samples. This plan's daemon makes nodes and links on the server and has no such node. Upstream's main has both handlers unwritten still. What else could panic there is not known; the client has many an `unwrap`.
+
+**There are two clients of PipeWire's own protocol for Rust,** both PipeWire's project's, and nothing else found does the job. The restart above was run through both, with the same result.
+
+| | `pipewire-native` 0.2.0 | `pipewire` 0.10.1 |
+|---|---|---|
+| What it is | The protocol in Rust, with PipeWire's C plugin for its loop | Bindings to libpipewire, the C library every other client uses |
+| Use | 1,800 downloads in 90 days; no published crate but its own tools depends on it; TisVlay ships it | 2.8 million; `cpal`, `ashpd` and `xcap` among some forty that depend on it |
+| Upstream | Says its API will change; last release 2026-09-30, last commit 2026-11-16 | Says its API will change; last release 2026-08-19, last commit 2026-10-02 |
+| A panic in a callback | Aborts, the crate's own code included | Aborts; its own code there is thin, so it is ours that matters |
+| Known faults | An abort on reconnecting, which 0.2.0 has the fix for; no samples | Open reports of use after free from safe code, when a listener outlives its object (103, 109, 121, 123) |
+| To build | pkg-config and PipeWire's plugin directory | libclang and PipeWire's headers as well, in the dev shell, the packages and the Flatpak |
+| To run | `libspa-support.so`, looked for, so the daemon starts without it | `libpipewire-0.3.so` linked, so the daemon doesn't start without it |
+| Samples, for Bluetooth | No | Yes, where the plan has the `pulseaudio` crate |
+
+**The `pulseaudio` crate isn't a third way for USB.** It has no C loop, so its panics could be caught, and it can write the request that loads a module, but its client offers no call for it, and what a module gives is a loopback that copies samples with a delay, not a link.
+
+**Where a panic could be stopped:**
+
+- **In the client,** by a patch: its messages all come through one function, `source_io_trampoline` in `pipewire-native-spa`, where a panic could be caught and the loop told to end. The daemon then drops that connection whole. A few lines, carried as evdev's are and offered upstream. It doesn't stop a crash in C.
+- **In a process,** the daemon starting its own program as a helper and speaking to it over a pipe. It stops everything, a crash in C included, and takes `SPA_PLUGIN_DIR` out of the daemon's environment. It costs messages, a child to look after, and more to explain.
+- **Nowhere,** with the daemon's service restarting it after 5 s (`Restart=on-failure`), which loses every virtual pad and starts again only the setups that start by themselves.
+
+**After a failure,** a server lost is not one: it comes back by an event, as found above. A panic is a fault in the client, met while reading what the server said, and a new connection is told the same things again, so trying again at once most likely meets it again. PipeWire, WirePlumber and this project's services are all restarted by systemd on failure, which limits a loop by counting and by a delay; neither is wanted in the daemon.
+
+**Open, for the maintainer:** which client, where a panic is stopped, and when audio is tried again.
 
 ## Spike: a DualSense on Bluetooth
 

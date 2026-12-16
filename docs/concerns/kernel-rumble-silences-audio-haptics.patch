@@ -17,13 +17,23 @@ Set the rumble flags only while a motor runs. A report without them ends
 the rumble and gives the actuators back to audio. SDL's driver for the pad
 does the same.
 
-Measured on a DualSense over USB, playing a 250 Hz tone to channels 3 and
-4 and recording it with the pad's own microphone:
+Tested on 7.3.7 in a virtual machine given a DualSense over USB (firmware
+0x010f000a), playing a 250 Hz tone to channels 3 and 4 and recording it
+with the pad's own microphone:
 
-  before any rumble                                 -39 dB
-  during a rumble                                   -83 dB
-  after the driver ended the rumble                 -83 dB
-  after an output report without the rumble flags   -39 dB
+                             before    after
+  no rumble yet              -39 dB   -39 dB
+  during a rumble            -81 dB   -78 dB
+  after that rumble          -94 dB   -38 dB
+  after a second rumble      -94 dB   -39 dB
+
+With a DualSense emulated through uhid, reporting update versions on both
+sides of 2.21, only the report that ends a rumble changes. Not tested over
+Bluetooth, nor with a DualSense Edge.
+
+The problem was found, and this patch and its message were written, with
+Claude Code, an AI coding assistant, while adding audio haptics to a
+userspace gamepad tool.
 
 Fixes: 51151098d7ab ("HID: playstation: add DualSense classic rumble support.")
 ---

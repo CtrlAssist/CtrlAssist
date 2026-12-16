@@ -49,6 +49,6 @@ So sound is back as each rumble ends, and a rumble still ends when it is stopped
 **Before it is sent,** which is the maintainer's to do:
 
 1. Make it again on the HID tree's current branch, and run `checkpatch.pl --strict` there. Here, with no kernel tree about it, that said nothing of the code, and of the message only that it has no `Signed-off-by` and that it didn't know the commit `Fixes:` names, which is the one that brought the rumble.
-2. Say in its message that it was found and written with an AI coding assistant, and what was and wasn't tested, as the kernel's [generated-content.rst](https://docs.kernel.org/process/generated-content.html) asks. The message has neither yet, and its figures are of the driver unpatched, the last after a report written through hidraw: the patched driver's, above, are better ones to give.
+2. Read its message over. It says that it was found and written with an AI coding assistant, and what was and wasn't tested, as the kernel's [generated-content.rst](https://docs.kernel.org/process/generated-content.html) asks, and the sender is to stand by every word of it.
 3. Add the sender's own `Signed-off-by`, which [coding-assistants.rst](https://docs.kernel.org/process/coding-assistants.html) forbids an assistant to add.
 4. Send it as an ordinary bug to whom `get_maintainer.pl` names: Roderick Colenbrander at Sony, the driver's maintainer, and linux-input@vger.kernel.org among them.

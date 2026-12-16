@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** steps 1 to 15 are done but for the maintainer's review, on 2026-12-13, step 6 struck. The daemon's part is in the crates on this branch and Moonshine's in the fork's branch `remapper`. Both were reviewed by an automated reviewer and changed for what it found, a way for a device's maker to have root open any file among it, in the fork's rule. On the maintainer's machine, with a Moonlight client and Steam: a setup started and stopped in the middle of a stream, the daemon stopped, each identity, a profile changed as it runs, a desk pad with a stream's, `identify`, and a game's lightbar and rumble. Not on hardware: what the two reviews changed, two users at once, motion.
-- **Next action:** the maintainer's review, by [For review](#for-review), and of the two drafts for Moonshine under [`moonshine-offered`](moonshine-offered/README.md), which the maintainer posts: the first, then the second once the first is answered.
+- **Next action:** the maintainer's review, by [For review](#for-review), and of the two drafts for Moonshine under [`moonshine-offered`](moonshine-offered/README.md), which the maintainer posts together, the second right after the first. This branch stays a draft until Moonshine's maintainer has answered, as what is said over the socket may change.
 - **Owed on hardware:** everything under [On hardware](#on-hardware). The spikes ran Moonshine's sandbox and pad tools, not its server, a client or Steam.
 
 ## Goal
@@ -205,6 +205,21 @@ What the tool leaves out is the session's compositor, video and sound, the clien
 - Moonshine's server with a GPU, a Moonlight client and Steam: its compositor, its video and sound, the client's messages off the network, and Steam as the application.
 - A DualSense's trigger effects and player lights, and anything a game sends an identity other than the DualSense. The lightbar and one rumble were sent, by the kernel's own files and `fftest`, not by a game.
 - Whether the desktop's compositor leaves a stream's devices alone, the fork's rule setting `LIBINPUT_IGNORE_DEVICE` on all of them.
+
+### Varlink in place of the lines of JSON, tried
+
+Tried on 2026-12-16, to know what to say when Moonshine's maintainer is asked which they would rather have: the fork's branch `spike/varlink` (`82ccfa5`, on `remapper-2`) and this repository's `spike/moonshine-varlink` (`f513142`, on this branch), with [zlink](https://crates.io/crates/zlink) 0.10 on both sides. `handoff` and `server` pass against the two, by the fast path. Neither branch is for merging: each drops its tests of the socket and rewrites none.
+
+- **The interface** is `io.github.ctrlassist.Remapper`, a name for the try: `Begin(tag)`, `Pad(index, address)`, `Node(index, path, fd)` with the descriptor beside the call, `Gone(index)`, and `Watch(tag)`, whose replies each say a pad claimed or kept, or name a node of a virtual pad.
+- **Two connections, not one.** A connection that streams replies is read for no further call, in zlink's server as in Varlink's model. `Pad`, `Node` and `Gone` go one way on the first connection and `Watch` streams on the second, which names its stream by the tag.
+- **A stream lasts as long as the connection it was begun on,** the first. zlink's server doesn't learn that a client it only writes to has gone until it next writes, so the connection of `Watch` can't be what a stream's life hangs on. Each connection has a service of its own, zlink's `MultiServer`, new in 0.10, which is dropped with it.
+- **In Moonshine, a task on its tokio runtime holds both connections.** The device task is a thread in `poll`; calls go to the task over a channel and changes come back over another, with a pipe to wake the thread. The sockets are connected from the device thread, so that a pad that comes next is held back as before. zlink has a `block_on` of its own for a program with no runtime, which Moonshine is not.
+- **In the daemon, the server has a thread of its own** with a runtime of one thread, its future being no other thread's to poll. What the reactor takes from the queue is unchanged, `Streams` with it.
+- **What it costs:** `remapper.rs` is 512 lines where it was 421 without its tests; ten crates more are built into Moonshine, which has tokio and serde already, and eight into the daemon; and zlink is at 0.10, with a release that breaks most months.
+- **What it gives:** Moonshine's `sendmsg` by hand goes, one of its two `unsafe` blocks there; the daemon's matching of each descriptor to its line goes, which was wrong twice; the version said in a hello goes, an interface's name standing for it; and the interface describes itself to `varlinkctl`, which was not tried.
+- **As quick:** answers for a pad took a median of ten milliseconds in the one run, against six for the lines of JSON in the last, of five answers each in a virtual machine.
+
+Not chosen and not struck: asked of Moonshine's maintainer in [the second draft](moonshine-offered/remapper.md).
 
 ## Steps
 

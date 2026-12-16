@@ -7,7 +7,7 @@ Drafts of the two issues for [hgaiser/moonshine](https://github.com/hgaiser/moon
 | [`isolation.md`](isolation.md) | [`isolation`](https://github.com/CtrlAssist/moonshine/tree/isolation), three commits | Moonshine's `main` at `f803a21` |
 | [`remapper.md`](remapper.md) | [`remapper-2`](https://github.com/CtrlAssist/moonshine/tree/remapper-2), one commit | `isolation` |
 
-The first stands without CtrlAssist and is posted first. The second is posted once the first has an answer, since it is built on it and its shape depends on what becomes of the first.
+The first stands without CtrlAssist. The second is built on it, and is posted right after it, so that the direction is seen whole: its `#NNN` is the first's number.
 
 `remapper-2` has the same tree as the fork's `remapper`, the branch the work was done and reviewed on, with its seven commits made four. `remapper` stays as it is.
 

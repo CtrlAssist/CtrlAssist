@@ -3,9 +3,9 @@
 ## State
 
 - **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the first five steps are built on the branch `feat/pad-audio`: the core's audio nodes, the profile schema, the route from the input thread into the daemon's published state, and the audio thread, each checked by its tests. A pad on USB plays, is felt and is heard through its virtual pad. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the sixth step, `ctrlassist status` and the reference. The fourth and fifth are still to be heard and felt in a game, and tried with a hidden pad. The kernel's driver is to be given a patch for [its rumble](../concerns/kernel-rumble-silences-audio-haptics.md), drafted and tried here and sent by the maintainer.
+- **Next action:** the sixth step, `ctrlassist status` and the reference. The fourth and fifth are still to be heard and felt in a game, and tried with a hidden pad. A patch for [the kernel driver's rumble](../concerns/kernel-rumble-silences-audio-haptics.md) is filed with its concern, tried with a real pad and for the maintainer to send.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
-- **The spikes' programs** are kept on the branch `spike/pad-audio`, at `6cfc31b`, as they were run: never for main, and deleted once the Bluetooth steps are built.
+- **The spikes' programs** are kept on the branch `spike/pad-audio`, at `8a40cf3`, as they were run: never for main, and deleted once the Bluetooth steps are built.
 
 ## Goal
 

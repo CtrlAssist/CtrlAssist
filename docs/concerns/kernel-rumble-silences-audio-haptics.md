@@ -33,12 +33,22 @@
 
 The report that ends a rumble with it is the one that gave a real pad's actuators back, written by hand. The programs are on the branch `spike/pad-audio`, under `spikes/pad-audio/kernel-rumble` (`vm.nix`, `fake.py`), and the measurement's under `haptics-probe`, until that branch is deleted.
 
-**Not tried:** the patched driver with a real DualSense. A virtual machine can be given the pad, for which the user needs to be let write to its USB node; the pad's tone is then played and recorded in there.
+**Then with a real DualSense,** later that day: the maintainer's, on firmware `0x010f000a`, given to the same kernel in a virtual machine over USB. A 250 Hz tone on the actuators, recorded by the pad's microphone, with rumbles played by the driver on its event node:
+
+| | The driver as it is | Patched |
+|---|---|---|
+| No rumble yet | -39 dB | -39 dB |
+| During the first rumble | -81 dB | -78 dB |
+| After it | -94 dB | -38 dB |
+| During the second | -88 dB | -74 dB |
+| After it | -94 dB | -39 dB |
+| A rumble alone, and after it ended | -82, -93 dB | -79, -100 dB |
+
+So sound is back as each rumble ends, and a rumble still ends when it is stopped. `real.py` and `realvm.nix`, beside the others, are that run; the pad's USB node has to be made writable for whoever runs it. Not tried: a pad over Bluetooth, a DualSense Edge, and real firmware older than 2.21.
 
 **Before it is sent,** which is the maintainer's to do:
 
-1. Run it with a real pad.
-2. Make it again on the HID tree's current branch, and run `checkpatch.pl --strict` there. Here, with no kernel tree about it, that said nothing of the code, and of the message only that it has no `Signed-off-by` and that it didn't know the commit `Fixes:` names, which is the one that brought the rumble.
-3. Say in its message that it was found and written with an AI coding assistant, and what was and wasn't tested, as the kernel's [generated-content.rst](https://docs.kernel.org/process/generated-content.html) asks. The message has neither yet, and the figures in it were measured with the driver unpatched, the last by a report written through hidraw.
-4. Add the sender's own `Signed-off-by`, which [coding-assistants.rst](https://docs.kernel.org/process/coding-assistants.html) forbids an assistant to add.
-5. Send it as an ordinary bug to whom `get_maintainer.pl` names: Roderick Colenbrander at Sony, the driver's maintainer, and linux-input@vger.kernel.org among them.
+1. Make it again on the HID tree's current branch, and run `checkpatch.pl --strict` there. Here, with no kernel tree about it, that said nothing of the code, and of the message only that it has no `Signed-off-by` and that it didn't know the commit `Fixes:` names, which is the one that brought the rumble.
+2. Say in its message that it was found and written with an AI coding assistant, and what was and wasn't tested, as the kernel's [generated-content.rst](https://docs.kernel.org/process/generated-content.html) asks. The message has neither yet, and its figures are of the driver unpatched, the last after a report written through hidraw: the patched driver's, above, are better ones to give.
+3. Add the sender's own `Signed-off-by`, which [coding-assistants.rst](https://docs.kernel.org/process/coding-assistants.html) forbids an assistant to add.
+4. Send it as an ordinary bug to whom `get_maintainer.pl` names: Roderick Colenbrander at Sony, the driver's maintainer, and linux-input@vger.kernel.org among them.

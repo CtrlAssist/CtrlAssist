@@ -3,9 +3,9 @@
 ## State
 
 - **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the first three steps are built on the branch `feat/pad-audio`: the core's audio nodes, the profile schema, and the route from the input thread into the daemon's published state, each checked by its tests. A running setup says where each virtual pad's audio is joined and nothing yet carries a sound. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the fourth step, the audio thread, which is the first to need PipeWire and a DualSense, and [what it must know first](#to-find-out): a pad matched to its card, the registry read, a server that restarts, and a test without a DualSense.
+- **Next action:** the maintainer's review of [what the audio thread had to know first](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart), found on 2026-12-15, then the fourth step, the audio thread.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
-- **The spikes' programs** are kept on the branch `spike/pad-audio`, at `62347c1`, as they were run: never for main, and deleted once the Bluetooth steps are built.
+- **The spikes' programs** are kept on the branch `spike/pad-audio`, at `9e5804e`, as they were run: never for main, and deleted once the Bluetooth steps are built.
 
 ## Goal
 
@@ -262,9 +262,8 @@ Sorted by when each must be known. What a spike answered is under its finding an
 
 **Before the step that needs it:**
 
-- **A pad and its card,** for the audio thread: how a pad the daemon knows by its event node is matched to its PipeWire nodes, by the USB device above both in sysfs most likely.
-- **What else `pipewire-native` must do,** for the audio thread: the registry read for a pad's ports, and a server that restarts. It makes the nodes and a link, and they go with the connection.
-- **A test without a DualSense,** for the audio thread: the fake pads are uhid and have no card. What stands in, `snd-aloop` or `snd-dummy` in a VM check with PipeWire running, and how a fake pad is tied to a stand-in card.
+- **A pad unplugged and plugged in again, and two DualSenses,** for the audio thread, by hand once it is built: the match to a card and the remaking of links [were found](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart) with one pad that stayed.
+- **A card in the VM check,** for the audio thread: whether the private server and the second virtual sink [that stood in](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart) are enough, or a sound card under a USB device can be had in a VM.
 - **Rumble and audio haptics on a hidden pad,** for the haptics step. Not hidden, the two [were found](#found-later-that-day) to sound together. The daemon's own reports switch a DualSense's haptics to rumble (`dualsense.rs`, "The haptics are switched to rumble, and rumble marked"), which may be another matter.
 - **The jack on a hidden pad on USB,** for the audio thread: whether the kernel's driver still routes by the jack while the daemon writes whole output reports to the same pad.
 - **Sound beside a game's lights and rumble on Bluetooth,** for its first step: the audio reports and a setup's whole output reports written to one pad by one writer, with one sequence number or two.
@@ -319,7 +318,7 @@ The parts that could be measured without ears or hands, on the maintainer's mach
 - ~~Hear a link moved mid-sound.~~ Played twice, and [not judged](#found-later-that-day).
 - Step 3 on a hidden pad, and what the actuators feel like; not hidden, they were [measured](#found-later-that-day).
 - ~~Why the microphone gives nothing.~~ It [records](#found-later-that-day) since the pad was plugged in again.
-- Step 4; step 5, PipeWire restarted and the pad unplugged, with the maintainer's own sound stopped first; and a second DualSense for the hand-off between two.
+- Step 4; step 5's pad unplugged, its restart having been [found since](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart); and a second DualSense for the hand-off between two.
 
 ### Found later that day
 
@@ -340,6 +339,35 @@ After the maintainer had plugged the pad in again, and with it in their hands.
 So on USB, with the pad not hidden, the kernel's rumble and audio on the actuators are both there at once and neither turns the other off. This is the pad as its kernel driver rumbles it. A hidden pad is rumbled by the daemon's own whole reports, which may select the haptics otherwise, and wasn't tried. In the hands: the maintainer "felt a rumble" in that run, and didn't say whether the tone was felt apart from it, so that the actuators' sound is felt at all rests on the microphone alone.
 
 **The click was played and not judged.** The tone with three cuts played twice through the pad's speaker. The maintainer said of it "Sounds fine", and asked afterward said they hadn't been listening for the click. Links stay decided, on their other merits, and a click is to be judged in a game.
+
+### Found on 2026-12-15: a pad's card, the registry and a restart
+
+What the audio thread had to know first, with a throwaway program on `pipewire-native` (`registry-probe` on the spikes' branch). The match and the links were made on the maintainer's own server with one DualSense on USB, in no setup, and nothing but silence sent. The restarts were a private PipeWire and WirePlumber 0.5.20 in a directory of their own, WirePlumber in its `policy` profile, which opens no hardware, with a second virtual sink in the pad's place. So the maintainer's sound was never stopped, and no restart was seen with a real card.
+
+**A pad and its card share a USB device in sysfs, and that is the match.** The nearest parent with a `devnum` is the same, `usb1/1-1`, above `/sys/class/input/event8` (interface 3) and above the card (interface 0). PipeWire says where a card is in `device.sysfs.path`, so no name is compared, and two DualSenses, which share their names, should come apart by it; two weren't there to try. The machine's other two cards have no USB device above them and fell out.
+
+**The registry announces all but that path.** A node comes with its `device.id` and `media.class`, a port with its `node.id`, `port.direction`, `audio.channel` and `port.monitor`, none needing a bind. A device's announcement lacks `device.sysfs.path`, so each `Audio/Device` is bound once for its info. From connecting to the pad's sink and source known and four links asked for took 11 ms. The links went monitor to playback, channel by channel, the machine's default sink stayed what it was, and nothing was left when the program ended.
+
+**A made object's id comes by `bound_props`, not `bound`.** The client has a listener for each, and PipeWire 1.6.11 sends only the second: the first run waited on `bound` and linked nothing.
+
+**A lost server is an event, and so is its return.** The client reports the loss at once as an error on the core's proxy, whether the server is killed or stopped, and everything is then made again on a new connection. What to wait for depends on who holds the socket, and neither needs a timer:
+
+- systemd does, as on the maintainer's machine (`pipewire.socket`, `RemoveOnStop=no`): connecting succeeds while the server is down, and the requests wait in the socket until it is up.
+- The server does: the socket goes with it, connecting fails, and inotify on the runtime directory says when it is back, the watch placed before the attempt so that none is missed. 8 ms after a server killed and started at once, and after one left down for 2 s.
+
+TisVlay's loop sleeps 250 ms between looks at a flag and backs off between attempts. The audio thread waits on a channel and on inotify instead.
+
+**A virtual sink has no ports until the session manager gives it some.** With PipeWire alone the sink is made, has an id, and shows no port, so there is nothing to link and no error says so. WirePlumber arriving gave it ports and the links followed. WirePlumber restarted by itself rebuilt every port of both sinks in two passes, 1 ms apart, which took the links with them while the connection stayed up. So links are made from what ports there are whenever one appears or goes, never once at the start; done so, all four came back each time.
+
+**What this says for the audio thread.** One loop over events: the route from the input thread, the registry's objects coming and going, the connection lost. Its state is the registry as plain data and the links it has made, and each event ends in the same question, which links should there be and which are there, so a pad plugged in late, WirePlumber restarted and a switch moved are one case. That function is what the unit tests are for.
+
+**A test without a DualSense is half answered.** A private server, WirePlumber's `policy` and a second virtual sink need no card, no root and no VM, and cover the links and both restarts. The match to a card isn't covered, the stand-in being in no sysfs: its two halves, the walk up to a USB device and a path compared, are plain functions over a directory and a string.
+
+**Not seen:**
+
+- The pad unplugged and plugged in again under the program, and two DualSenses.
+- A restart with a real card in it, where the pad's device comes back only once WirePlumber has found it.
+- The client's handlers for PipeWire's `add_mem` and `remove_mem` are `todo!()`, read in its source: a server that sent either would panic the client's thread. Neither came in these runs, which had no client node to share memory with. The audio thread is kept from taking the daemon with it whatever they do.
 
 ## Spike: a DualSense on Bluetooth
 
@@ -481,3 +509,4 @@ Each becomes a file under `docs/ideas/` when the plan retires, unless built by t
 - **The schema's words changed from the sketch,** by the maintainer's choices of 2026-12-13 once the core had one node: `mode` with one list where the sketch had `fanout` and `mix`; `speaker = "<sink>"` or `microphone = "<sink>"` with `pads` where it had `from` and `to` and an end named on every pad; and the presets' `microphone` without `mix` or `push-to-talk`. A named switch may now have audio nodes alone to follow it, and its message for one nothing follows says so.
 - **A setup publishes the pads joined and not each audio node,** the maintainer's choice of 2026-12-13: a virtual pad's `speakers` and `microphones`, as the names its profile gives the pads, a pad's own id being beside its name in the same setup. An audio node that selects is asked to by `ctrlassist select` with its name, which no node may share, but is not listed, so a client can't yet show or complete it.
 - **An audio node's own selection is not carried over a change of profile taken as a setup runs:** it begins again at its first pad, where a toggle goes on selecting what it had. One that follows a named switch with a toggle goes where the toggle is carried. Carrying it wants the same matching of old to new that nodes have, which the step that shows audio in `ctrlassist status` can bring with the names.
+- **The restart was tried on a private server,** where the engine spike's fifth step had the maintainer's own restarted: it needs nobody's sound stopped, and can be run again at will. What it can't show is a real card coming back.

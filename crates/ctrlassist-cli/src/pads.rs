@@ -71,6 +71,15 @@ fn yes_no(value: bool) -> &'static str {
     if value { "yes" } else { "no" }
 }
 
+/// Whether `pad` is connected, as the CONNECTED column says it: one that
+/// is, and that this user may not open, says `no access` rather than `yes`.
+fn connected_word(pad: &ctrlassist::Pad) -> &'static str {
+    match (pad.connected, pad.closed) {
+        (true, true) => "no access",
+        (connected, _) => yes_no(connected),
+    }
+}
+
 /// Whether `pad` can be rumbled now, as the RUMBLE column says it: a
 /// Steam Controller its kernel driver gives none is rumbled by a running
 /// profile, through its raw node, and says so rather than `no`.
@@ -125,7 +134,7 @@ pub(crate) async fn pads(socket: &Path, json: bool) -> Result<()> {
                 printable(&pad.id),
                 printable(&pad.name),
                 format!("{:04x}:{:04x}", pad.vendor, pad.product),
-                yes_no(pad.connected).to_string(),
+                connected_word(pad).to_string(),
                 rumble_word(pad).to_string(),
             ]
         })
@@ -182,6 +191,7 @@ mod tests {
             product,
             connected: true,
             hidden: false,
+            closed: false,
             setup: None,
             rumble,
             bus: None,
@@ -193,5 +203,24 @@ mod tests {
         assert_eq!(rumble_word(&pad(0x28de, 0x1302, Some(true))), "yes");
         assert_eq!(rumble_word(&pad(0x054c, 0x0ce6, Some(false))), "no");
         assert_eq!(rumble_word(&pad(0x054c, 0x0ce6, None)), "unknown");
+    }
+
+    #[test]
+    fn a_connected_pad_this_user_may_not_open_says_so() {
+        let pad = |connected, closed| ctrlassist::Pad {
+            id: "address:FX12345678".to_string(),
+            name: "Pad".to_string(),
+            vendor: 0x054c,
+            product: 0x0ce6,
+            connected,
+            hidden: false,
+            closed,
+            setup: None,
+            rumble: None,
+            bus: None,
+        };
+        assert_eq!(connected_word(&pad(true, false)), "yes");
+        assert_eq!(connected_word(&pad(true, true)), "no access");
+        assert_eq!(connected_word(&pad(false, false)), "no");
     }
 }

@@ -1848,6 +1848,7 @@ mod tests {
             product: 0x0ce6,
             connected: true,
             hidden: false,
+            closed: false,
             setup: None,
             rumble: Some(true),
             bus: None,

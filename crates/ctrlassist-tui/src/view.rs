@@ -391,6 +391,7 @@ pub(crate) mod tests {
             product: 0x0ce6,
             connected,
             hidden: setup.is_some(),
+            closed: false,
             setup: setup.map(str::to_string),
             rumble: Some(true),
             bus: Some(BUS_USB),

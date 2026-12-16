@@ -186,6 +186,7 @@ mod tests {
             product: 2,
             connected,
             hidden: false,
+            closed: false,
             setup: None,
             rumble: None,
             bus: None,

@@ -76,6 +76,11 @@ pub struct Pad {
     pub connected: bool,
     /// Whether it is hidden from games.
     pub hidden: bool,
+    /// Whether it is connected and closed to the daemon's user: another
+    /// user's, a stream's of theirs among them. No setup can use it, and
+    /// a profile that starts by itself doesn't start for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
     /// The setup that uses it, if one does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<String>,
@@ -523,6 +528,22 @@ mod tests {
         for phase in [Phase::Starting, Phase::Running, Phase::Held, Phase::Failed] {
             assert_eq!(serde_json::to_value(phase).unwrap(), phase.as_str());
         }
+    }
+
+    #[test]
+    fn a_pad_from_a_daemon_that_does_not_say_whether_it_is_closed_reads_as_open() {
+        let older = r#"{"id":"address:aa","name":"Pad","vendor":1356,"product":3302,"connected":true,"hidden":false}"#;
+        let pad: Pad = serde_json::from_str(older).unwrap();
+        assert!(!pad.closed);
+        // An open pad says nothing of it, as before.
+        assert_eq!(serde_json::to_string(&pad).unwrap(), older);
+        let closed = Pad {
+            closed: true,
+            ..pad
+        };
+        let text = serde_json::to_string(&closed).unwrap();
+        assert!(text.contains(r#""closed":true"#), "{text}");
+        assert_eq!(serde_json::from_str::<Pad>(&text).unwrap(), closed);
     }
 
     #[test]

@@ -1,0 +1,30 @@
+--- a/drivers/hid/hid-playstation.c
++++ b/drivers/hid/hid-playstation.c
+@@ -1330,12 +1330,21 @@
+ 
+ 	scoped_guard(spinlock_irqsave, &ds->base.lock) {
+ 		if (ds->update_rumble) {
+-			/* Select classic rumble style haptics and enable it. */
+-			common->valid_flag0 |= DS_OUTPUT_VALID_FLAG0_HAPTICS_SELECT;
+-			if (ds->use_vibration_v2)
+-				common->valid_flag2 |= DS_OUTPUT_VALID_FLAG2_COMPATIBLE_VIBRATION2;
+-			else
+-				common->valid_flag0 |= DS_OUTPUT_VALID_FLAG0_COMPATIBLE_VIBRATION;
++			/*
++			 * Select classic rumble style haptics and enable it, but only
++			 * while a motor runs. The actuators ignore audio for as long as
++			 * it is selected. A report without it ends any rumble, and gives
++			 * them back to audio.
++			 */
++			if (ds->motor_left || ds->motor_right) {
++				common->valid_flag0 |= DS_OUTPUT_VALID_FLAG0_HAPTICS_SELECT;
++				if (ds->use_vibration_v2)
++					common->valid_flag2 |=
++						DS_OUTPUT_VALID_FLAG2_COMPATIBLE_VIBRATION2;
++				else
++					common->valid_flag0 |=
++						DS_OUTPUT_VALID_FLAG0_COMPATIBLE_VIBRATION;
++			}
+ 			common->motor_left = ds->motor_left;
+ 			common->motor_right = ds->motor_right;
+ 			ds->update_rumble = false;

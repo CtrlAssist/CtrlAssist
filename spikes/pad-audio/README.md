@@ -10,5 +10,6 @@ Kept on this branch only, never for main: the programs that produced the finding
 - `abort-probe`: a panic in one of `pipewire-native`'s loop callbacks, under `catch_unwind`, ending the process.
 - `c-probe`: `registry-probe`'s restart through the `pipewire` crate and libpipewire, and with `panic` a panic in a callback of its own. Built in its `shell.nix`, which brings libclang and has that day's path to the project.
 - `haptics-probe`: a tone on a DualSense's actuators over USB, measured by its microphone while `hap.py` writes the daemon's rumble reports to the raw node and `hap2.py` plays the kernel's. Run on 2026-12-15.
+- `kernel-rumble`: a change to the kernel's `hid-playstation`, `fix.diff`, that gives a DualSense's actuators back to audio as a rumble ends, and `vm.nix`, which loads the driver with it or without in a virtual machine and prints the reports a fake DualSense is sent. Run on 2026-12-15; `vm.nix` has that day's path to the project. `um.py` and `um2.py` under `haptics-probe` are what a stereo program puts in four channels.
 
 The report layouts are DS5Dongle's (MIT), read from its `src/audio.cpp` and `src/main.cpp`. `pulse-probe` is adapted from the `pulseaudio` crate's `examples/record.rs` (MIT).

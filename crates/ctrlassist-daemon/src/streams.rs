@@ -7,104 +7,30 @@
 //! daemon answers that a setup has the pad, whose virtual pad the stream
 //! gets instead, or that none does, and says so again when that changes.
 //! A stream whose daemon isn't there, or has gone, keeps its pads, as
-//! Moonshine does unchanged. What passes over the socket is
-//! [`ctrlassist_protocol::stream`]'s.
+//! [`ctrlassist_protocol::stream`]'s, called as a Varlink service's
+//! methods.
 //!
-//! Each connection is read on a task of its own and written on another,
-//! so nothing a host does or fails to do is waited for by the reactor,
-//! which takes what was said from a queue.
+//! The connections are served on a thread of their own, so nothing a
+//! host does or fails to do is waited for by the reactor, which takes
+//! what was said from a queue.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::mem::MaybeUninit;
-use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::fd::OwnedFd;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use ctrlassist_protocol::stream::{self, FromHost, ToHost};
+use futures_util::StreamExt as _;
+use serde::Serialize;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tracing::{info, warn};
+use zlink::{Reply, introspect};
 
 use crate::book::Handed;
-use rustix::io::IoSliceMut;
-use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg};
-use tokio::io::{AsyncWriteExt as _, Interest};
-use tokio::net::UnixListener;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tracing::{debug, info, warn};
-
-/// Reads what has come on a stream's connection: bytes, and the
-/// descriptors passed beside them.
-fn receive(socket: BorrowedFd<'_>) -> std::io::Result<(Vec<u8>, Vec<OwnedFd>)> {
-    let mut bytes = [0_u8; 1024];
-    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(8))];
-    let mut control = RecvAncillaryBuffer::new(&mut space);
-    let got = recvmsg(
-        socket,
-        &mut [IoSliceMut::new(&mut bytes)],
-        &mut control,
-        RecvFlags::CMSG_CLOEXEC | RecvFlags::DONTWAIT,
-    )?;
-    let mut descriptors = Vec::new();
-    for message in control.drain() {
-        if let RecvAncillaryMessage::ScmRights(passed) = message {
-            descriptors.extend(passed);
-        }
-    }
-    Ok((bytes[..got.bytes].to_vec(), descriptors))
-}
-
-/// Which line each descriptor passed on a connection is beside.
-///
-/// A descriptor comes with the bytes of the one write it was passed
-/// beside, and a read ends with those bytes: it may begin with bytes
-/// written before, which carried none, and never goes on into what was
-/// written after. So what a read brings is beside the last byte it read,
-/// and is the line's that has that byte, which may end in a later read.
-#[derive(Debug)]
-struct Beside<T> {
-    /// Each not yet a line's, with how many bytes came before the byte
-    /// it is beside.
-    passed: VecDeque<(u64, T)>,
-    /// How many bytes were read, and how many of them are lines taken.
-    read_to: u64,
-    taken_to: u64,
-}
-
-impl<T> Default for Beside<T> {
-    fn default() -> Self {
-        Self {
-            passed: VecDeque::new(),
-            read_to: 0,
-            taken_to: 0,
-        }
-    }
-}
-
-impl<T> Beside<T> {
-    /// Takes one read: its bytes, by their count, and what came with it.
-    fn read(&mut self, bytes: usize, descriptors: Vec<T>) {
-        self.read_to += bytes as u64;
-        let last = self.read_to.saturating_sub(1);
-        self.passed
-            .extend(descriptors.into_iter().map(|passed| (last, passed)));
-    }
-
-    /// Takes the next line, by its length with its newline: what was
-    /// passed beside a byte of it.
-    fn line(&mut self, length: usize) -> Vec<T> {
-        self.taken_to += length as u64;
-        let mut beside = Vec::new();
-        while self
-            .passed
-            .front()
-            .is_some_and(|(at, _)| *at < self.taken_to)
-        {
-            beside.extend(self.passed.pop_front().map(|(_, passed)| passed));
-        }
-        beside
-    }
-}
-
-/// What a stream's connection said, or that it came or went.
+/// What a stream said, or that it came or went.
 pub(crate) enum Said {
-    /// A stream connected: what to send it messages by.
+    /// A stream began: what to send it messages by.
     Connected(u64, UnboundedSender<ToHost>),
     /// A message from it, with the descriptor passed beside it if one
     /// was: a node's has its node open.
@@ -113,19 +39,186 @@ pub(crate) enum Said {
     Closed(u64),
 }
 
-/// Listens at `path` for streams, each connection read on a task of its
-/// own: what they say comes back on the channel.
+/// What changes for a stream, as a reply of `Watch` says it.
+#[derive(Debug, Serialize, introspect::Type)]
+struct Change {
+    /// A pad of the stream's client a setup has, or has no more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pad: Option<Pad>,
+    /// A node of a virtual pad made for the stream.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output: Option<String>,
+}
+
+/// A client's pad, by its index in the stream, and whether a setup has
+/// it.
+#[derive(Debug, Serialize, introspect::Type)]
+struct Pad {
+    index: u8,
+    claimed: bool,
+}
+
+/// What a call is refused with.
+#[derive(Debug, zlink::ReplyError, introspect::ReplyError)]
+#[zlink(interface = "io.github.ctrlassist.Remapper")]
+enum Refused {
+    /// No stream was begun on the connection, or none has the tag.
+    NoSession,
+}
+
+/// The streams begun and not yet gone, by their tags: what each is yet
+/// to be told, until its `Watch` takes that.
+#[derive(Default)]
+struct Begun {
+    last: u64,
+    by_tag: BTreeMap<String, (u64, Option<UnboundedReceiver<ToHost>>)>,
+}
+
+/// What serves one connection: a stream lasts as long as the connection
+/// it was begun on, which the server drops this with.
+struct Remapper {
+    said: UnboundedSender<Said>,
+    begun: Rc<RefCell<Begun>>,
+    /// The stream begun on this connection.
+    stream: Option<(u64, String)>,
+}
+
+impl Remapper {
+    fn message(&self, message: FromHost, beside: Option<OwnedFd>) -> Result<(), Refused> {
+        let (id, _) = self.stream.as_ref().ok_or(Refused::NoSession)?;
+        let _ = self.said.send(Said::Message(*id, message, beside));
+        Ok(())
+    }
+
+    /// The stream begun on this connection has gone.
+    fn end(&mut self) {
+        let Some((id, tag)) = self.stream.take() else {
+            return;
+        };
+        let mut begun = self.begun.borrow_mut();
+        if begun.by_tag.get(&tag).is_some_and(|(its, _)| *its == id) {
+            begun.by_tag.remove(&tag);
+        }
+        let _ = self.said.send(Said::Closed(id));
+    }
+}
+
+impl Drop for Remapper {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+#[zlink::interface("io.github.ctrlassist.Remapper")]
+impl Remapper {
+    /// A stream, and the tag its devices carry.
+    async fn begin(&mut self, tag: String) {
+        self.end();
+        let (say, changes) = unbounded_channel();
+        let id = {
+            let mut begun = self.begun.borrow_mut();
+            begun.last += 1;
+            let id = begun.last;
+            begun.by_tag.insert(tag.clone(), (id, Some(changes)));
+            id
+        };
+        self.stream = Some((id, tag.clone()));
+        let _ = self.said.send(Said::Connected(id, say));
+        let hello = FromHost::Hello {
+            version: stream::VERSION,
+            tag,
+        };
+        let _ = self.said.send(Said::Message(id, hello, None));
+    }
+
+    /// A client's pad has come.
+    async fn pad(&mut self, index: u8, address: String) -> Result<(), Refused> {
+        self.message(FromHost::Pad { index, address }, None)
+    }
+
+    /// A node of that pad, open: the `fd`th descriptor beside the call
+    /// is on it.
+    async fn node(
+        &mut self,
+        index: u8,
+        path: String,
+        fd: u32,
+        #[zlink(fds)] fds: Vec<OwnedFd>,
+    ) -> Result<(), Refused> {
+        let beside = fds.into_iter().nth(fd as usize);
+        let path = PathBuf::from(path);
+        self.message(FromHost::Node { index, path }, beside)
+    }
+
+    /// That pad has gone.
+    async fn gone(&mut self, index: u8) -> Result<(), Refused> {
+        self.message(FromHost::Gone { index }, None)
+    }
+
+    /// What changes for the stream with that tag, for as long as it
+    /// lasts.
+    #[zlink(more)]
+    async fn watch(
+        &mut self,
+        _more: bool,
+        tag: String,
+    ) -> impl futures_util::Stream<Item = Result<Reply<Change>, Refused>> + Unpin + use<> {
+        let changes = self
+            .begun
+            .borrow_mut()
+            .by_tag
+            .get_mut(&tag)
+            .and_then(|(_, changes)| changes.take());
+        let Some(mut changes) = changes else {
+            return futures_util::stream::iter([Err(Refused::NoSession)]).left_stream();
+        };
+        futures_util::stream::poll_fn(move |context| changes.poll_recv(context))
+            .filter_map(|message| {
+                let change = match message {
+                    ToHost::Claim { index } | ToHost::Keep { index } => Some(Change {
+                        pad: Some(Pad {
+                            index,
+                            claimed: matches!(message, ToHost::Claim { .. }),
+                        }),
+                        output: None,
+                    }),
+                    ToHost::Output { path } => Some(Change {
+                        pad: None,
+                        output: Some(path.to_string_lossy().into_owned()),
+                    }),
+                    // A stream begun here speaks this release's protocol.
+                    _ => None,
+                };
+                std::future::ready(
+                    change.map(|change| Ok(Reply::new(Some(change)).set_continues(Some(true)))),
+                )
+            })
+            .right_stream()
+    }
+}
+
+/// The service a host's Moonshine calls.
+#[derive(zlink::Service)]
+#[zlink(vendor = "CtrlAssist", product = "ctrlassist-daemon")]
+struct Service(Remapper);
+
+/// Listens at `path` for streams: what they say comes back on the
+/// channel. Served on a thread of its own, as the server's future is no
+/// other thread's to poll.
 pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
     let (said, heard) = unbounded_channel();
-    tokio::spawn(async move {
+    let serve = move || async move {
         // Bound beside its place and moved there once it listens: a stream
         // connects when it sees the socket appear, and one bound in place
         // appears before it listens, refusing whoever is that quick. The
         // move also takes the place of one left by a daemon that died.
         let beside = path.with_extension("sock.new");
         let _ = std::fs::remove_file(&beside);
-        let bound = UnixListener::bind(&beside)
-            .and_then(|listener| std::fs::rename(&beside, &path).map(|()| listener));
+        let bound = zlink::tokio::unix::bind(&beside).and_then(|listener| {
+            std::fs::rename(&beside, &path)
+                .map(|()| listener)
+                .map_err(zlink::Error::from)
+        });
         let listener = match bound {
             Ok(listener) => listener,
             Err(error) => {
@@ -133,89 +226,32 @@ pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
                 return;
             }
         };
-        let mut next = 0_u64;
-        loop {
-            let stream = match listener.accept().await {
-                Ok((stream, _)) => stream,
-                // An error that stays, as with no descriptor left to
-                // take a connection on, would be met again at once and
-                // for good: nothing more is listened for, and a stream
-                // that finds nobody answering keeps its pads.
-                Err(error) => {
-                    warn!(%error, "streams can't be listened for any more");
-                    return;
-                }
-            };
-            next += 1;
-            let id = next;
-            let (read, mut write) = stream.into_split();
-            let (messages, mut to_send) = unbounded_channel::<ToHost>();
-            if said.send(Said::Connected(id, messages)).is_err() {
-                return;
-            }
-            tokio::spawn(async move {
-                while let Some(message) = to_send.recv().await {
-                    if write
-                        .write_all(stream::line(&message).as_bytes())
-                        .await
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            });
-            let said = said.clone();
-            tokio::spawn(async move {
-                // What was read and not yet a whole line, and which line
-                // each descriptor passed is beside.
-                let (mut pending, mut passed) = (Vec::new(), Beside::default());
-                'reading: loop {
-                    if read.readable().await.is_err() {
-                        break;
-                    }
-                    let got = read
-                        .as_ref()
-                        .try_io(Interest::READABLE, || receive(read.as_ref().as_fd()));
-                    let (bytes, descriptors) = match got {
-                        Ok((bytes, _)) if bytes.is_empty() => break,
-                        Ok(got) => got,
-                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
-                        Err(_) => break,
-                    };
-                    passed.read(bytes.len(), descriptors);
-                    pending.extend_from_slice(&bytes);
-                    while let Some(end) = pending.iter().position(|&byte| byte == b'\n') {
-                        let line: Vec<u8> = pending.drain(..=end).collect();
-                        // What came beside this line: a node's has its node
-                        // open, and any other is dropped with its line, so
-                        // that a line not understood costs no later line
-                        // its descriptor.
-                        let beside = passed.line(line.len());
-                        let line = String::from_utf8_lossy(&line);
-                        let message = match stream::read::<FromHost>(line.trim()) {
-                            Ok(Some(message)) => message,
-                            // What a later release of the protocol says.
-                            Ok(None) => {
-                                debug!(stream = id, %line, "a stream said what this release doesn't know");
-                                continue;
-                            }
-                            Err(error) => {
-                                warn!(stream = id, %error, "a stream said what isn't understood");
-                                continue;
-                            }
-                        };
-                        let beside = matches!(message, FromHost::Node { .. })
-                            .then(|| beside.into_iter().next())
-                            .flatten();
-                        if said.send(Said::Message(id, message, beside)).is_err() {
-                            break 'reading;
-                        }
-                    }
-                }
-                let _ = said.send(Said::Closed(id));
-            });
+        let begun = Rc::new(RefCell::new(Begun::default()));
+        let server = zlink::MultiServer::new(listener, move |_connection: &mut _| {
+            Service(Remapper {
+                said: said.clone(),
+                begun: begun.clone(),
+                stream: None,
+            })
+        });
+        if let Err(error) = server.run().await {
+            warn!(%error, "streams can't be listened for any more");
         }
-    });
+    };
+    let spawned = std::thread::Builder::new()
+        .name("streams".to_string())
+        .spawn(move || {
+            match tokio::runtime::Builder::new_current_thread()
+                .enable_io()
+                .build()
+            {
+                Ok(runtime) => runtime.block_on(serve()),
+                Err(error) => warn!(%error, "no runtime to listen for streams on"),
+            }
+        });
+    if let Err(error) = spawned {
+        warn!(%error, "no thread to listen for streams on");
+    }
     heard
 }
 
@@ -472,10 +508,6 @@ impl Streams {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{BufRead as _, BufReader, Write as _};
-    use std::os::unix::net::UnixStream;
-
-    use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
 
     use super::*;
 
@@ -653,40 +685,6 @@ mod tests {
     }
 
     #[test]
-    fn a_descriptor_is_the_line_s_that_the_read_it_came_with_ends_in() {
-        // A line with nothing, and a node's with its descriptor, each
-        // read by itself.
-        let mut beside = Beside::default();
-        beside.read(10, vec![]);
-        assert_eq!(beside.line(10), Vec::<char>::new());
-        beside.read(20, vec!['a']);
-        assert_eq!(beside.line(20), ['a']);
-
-        // Both in the one read, as when the host wrote them close
-        // together: the descriptor is the second's, not the first's.
-        let mut beside = Beside::default();
-        beside.read(30, vec!['a']);
-        assert_eq!(beside.line(10), []);
-        assert_eq!(beside.line(20), ['a']);
-
-        // A node's line cut by a short read, its end coming with the
-        // next node's: each has its own.
-        let mut beside = Beside::default();
-        beside.read(12, vec!['a']);
-        beside.read(8 + 20, vec!['b']);
-        assert_eq!(beside.line(20), ['a']);
-        assert_eq!(beside.line(20), ['b']);
-
-        // One beside a line that isn't a node's is that line's to drop,
-        // and the next node's is still its own.
-        let mut beside = Beside::default();
-        beside.read(10, vec!['x']);
-        beside.read(20, vec!['a']);
-        assert_eq!(beside.line(10), ['x']);
-        assert_eq!(beside.line(20), ['a']);
-    }
-
-    #[test]
     fn a_stream_is_taken_from_only_after_a_hello_of_this_version() {
         let handed = Handed::default();
         let mut streams = Streams::default();
@@ -708,89 +706,5 @@ mod tests {
         streams.answer(|_| Some(false), |_| Vec::new());
         assert_eq!(sent(&mut early), []);
         assert!(early.is_closed(), "nothing more is said to it");
-    }
-
-    /// Over a socket, as a host speaks: lines in, a descriptor beside a
-    /// node's, and lines back; what isn't understood is passed over.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_host_s_lines_are_heard_with_the_descriptors_beside_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(stream::SOCKET);
-        let mut heard = listen(path.clone());
-        // Listening by the time it is at its place.
-        while !path.exists() {
-            tokio::task::yield_now().await;
-        }
-        let mut host = UnixStream::connect(&path).unwrap();
-        let Some(Said::Connected(id, say)) = heard.recv().await else {
-            panic!("no connection heard");
-        };
-
-        let greeting = FromHost::Hello {
-            version: stream::VERSION,
-            tag: "moonshine/1000/moonshine/".to_string(),
-        };
-        // A descriptor on a file of the test's own stands for a node's.
-        let node = dir.path().join("event5");
-        std::fs::write(&node, b"").unwrap();
-        let open = std::fs::File::open(&node).unwrap();
-        host.write_all(stream::line(&greeting).as_bytes()).unwrap();
-        host.write_all(b"pad 0 00:11:03:e8:00:00\n").unwrap();
-        host.write_all(b"{\"type\":\"battery\",\"index\":0}\n")
-            .unwrap();
-        let names = FromHost::Node {
-            index: 0,
-            path: node.clone(),
-        };
-        let pass = |line: &str, beside: &std::fs::File| {
-            let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-            let mut control = SendAncillaryBuffer::new(&mut space);
-            let descriptors = [beside.as_fd()];
-            assert!(control.push(SendAncillaryMessage::ScmRights(&descriptors)));
-            sendmsg(
-                &host,
-                &[std::io::IoSlice::new(line.as_bytes())],
-                &mut control,
-                SendFlags::empty(),
-            )
-            .unwrap();
-        };
-        // A line that isn't understood, and one of a kind not known, each
-        // with a descriptor beside it, on another file: dropped with
-        // their lines, and not taken for the next node's.
-        let other = std::fs::File::open(dir.path()).unwrap();
-        pass("{\"type\":\"node\",\"index\":0}\n", &other);
-        pass("{\"type\":\"battery\",\"index\":0}\n", &other);
-        pass(&stream::line(&names), &open);
-
-        // The hello with nothing beside it, and the node with its
-        // descriptor, which is on the file handed.
-        match heard.recv().await {
-            Some(Said::Message(from, message, None)) => {
-                assert_eq!((from, message), (id, greeting));
-            }
-            _ => panic!("no hello heard"),
-        }
-        match heard.recv().await {
-            Some(Said::Message(from, message, Some(beside))) => {
-                assert_eq!((from, message), (id, names));
-                let (theirs, ours) = (
-                    rustix::fs::fstat(&beside).unwrap(),
-                    rustix::fs::fstat(&open).unwrap(),
-                );
-                assert_eq!((theirs.st_dev, theirs.st_ino), (ours.st_dev, ours.st_ino));
-            }
-            _ => panic!("no node heard"),
-        }
-
-        say.send(ToHost::Claim { index: 0 }).unwrap();
-        let mut back = String::new();
-        BufReader::new(host.try_clone().unwrap())
-            .read_line(&mut back)
-            .unwrap();
-        assert_eq!(back, "{\"type\":\"claim\",\"index\":0}\n");
-
-        drop(host);
-        assert!(matches!(heard.recv().await, Some(Said::Closed(from)) if from == id));
     }
 }

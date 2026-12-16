@@ -152,6 +152,7 @@ pub(crate) fn bind<'a>(
         bound[at] = view.pads.iter().find(|pad| {
             names(wanted, pad)
                 && pad.connected
+                && !pad.closed
                 && (pad.setup.is_none() || pad.setup.as_deref() == own)
                 && !named.contains(&pad.id.as_str())
                 && !bound.iter().flatten().any(|taken| taken.id == pad.id)
@@ -175,6 +176,7 @@ pub fn ready(view: &View) -> Vec<&str> {
                 bound.iter().enumerate().all(|(at, pad)| {
                     pad.is_some_and(|pad| {
                         pad.connected
+                            && !pad.closed
                             && pad.setup.is_none()
                             && !bound[..at].iter().flatten().any(|other| other.id == pad.id)
                     })
@@ -407,6 +409,10 @@ mod tests {
         // none, and the profile isn't ready.
         view.pads[1].connected = false;
         view.pads[2].connected = false;
+        assert!(ready(&view).is_empty());
+        // Nor with one that this user may not open.
+        view.pads[1].connected = true;
+        view.pads[1].closed = true;
         assert!(ready(&view).is_empty());
     }
 

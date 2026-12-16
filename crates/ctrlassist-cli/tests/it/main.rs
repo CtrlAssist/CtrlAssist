@@ -264,7 +264,9 @@ async fn pads_lists_a_connected_pad_and_forget_drops_it_once_it_has_left() {
     );
     let row = lines.find(|line| line.contains("1209:7b01")).unwrap();
     assert!(row.starts_with("model:1209:7b01:CLI ?[31mPad  "), "{row}");
-    assert!(row.ends_with("yes        no"), "{row}");
+    // Its last two columns, however wide another pad's words make them.
+    let cells: Vec<&str> = row.split_whitespace().collect();
+    assert_eq!(cells[cells.len() - 2..], ["yes", "no"], "{row}");
     assert!(!said.contains('\u{1b}'), "{said:?}");
 
     // What can't be done says why, as an error.

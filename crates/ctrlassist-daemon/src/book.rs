@@ -96,6 +96,8 @@ struct Held {
     /// Whether a setup is about to read the pad through its raw node, or
     /// does: its driver takes this node away while that is open.
     raw: bool,
+    /// Whether it was closed to the daemon's user when last asked.
+    closed: bool,
 }
 
 impl Held {
@@ -170,6 +172,18 @@ impl Row {
     /// left.
     fn connected(&self) -> bool {
         !self.nodes.is_empty() || !self.away.is_empty()
+    }
+
+    /// Whether a node of the pad being closed to the daemon's user says
+    /// anything of it: see [`Book::tells_by_its_node`].
+    fn tells_by_its_node(&self) -> bool {
+        self.setup.is_none() && !self.hidden && self.showing == 0
+    }
+
+    /// Whether the pad is connected and closed to the daemon's user, as
+    /// it is published: the node a setup would open was, when last asked.
+    fn closed(&self) -> bool {
+        self.tells_by_its_node() && self.nodes.first().is_some_and(|held| held.closed)
     }
 
     /// Notes that no setup uses the pad any more, nor hides it.
@@ -315,6 +329,7 @@ impl Book {
                 anchor: found.anchor.clone(),
                 rebinding: false,
                 raw: false,
+                closed: false,
             });
             row.bus = found.identifiers.bus;
         }
@@ -478,6 +493,52 @@ impl Book {
         news.then(|| id.clone())
     }
 
+    /// Notes whether the node at `syspath` is closed to the daemon's user,
+    /// as it was just found. The pad it is of, if that changes what is
+    /// published of it.
+    pub(crate) fn set_closed(
+        &mut self,
+        node: &Path,
+        syspath: &Path,
+        closed: bool,
+    ) -> Option<String> {
+        let (id, row) = self.rows.iter_mut().find(|(_, row)| {
+            row.nodes
+                .iter()
+                .any(|held| held.node == node && held.syspath == syspath)
+        })?;
+        let was = row.closed();
+        for held in &mut row.nodes {
+            if held.node == node && held.syspath == syspath {
+                held.closed = closed;
+            }
+        }
+        (row.closed() != was).then(|| id.clone())
+    }
+
+    /// Whether the pad `id` is connected and closed to the daemon's user,
+    /// as it is published.
+    pub(crate) fn closed(&self, id: &str) -> bool {
+        self.rows.get(id).is_some_and(Row::closed)
+    }
+
+    /// Every node a pad is connected on, with its place in sysfs.
+    pub(crate) fn nodes(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.rows
+            .values()
+            .flat_map(|row| &row.nodes)
+            .map(|held| (held.node.clone(), held.syspath.clone()))
+            .collect()
+    }
+
+    /// Whether a node of the pad `id` being closed to the daemon's user
+    /// would say anything of it: it is free and shown. A pad the hiding
+    /// service has hidden is closed to every user by that, and one a
+    /// setup uses was opened.
+    pub(crate) fn tells_by_its_node(&self, id: &str) -> bool {
+        self.rows.get(id).is_some_and(Row::tells_by_its_node)
+    }
+
     /// Puts the book right after the hotplug watch lost events: every pad
     /// `connected` now, and every device a pad can be `anchored` to now.
     /// A node not among the connected has gone: the pad is away if the
@@ -616,13 +677,15 @@ impl Book {
         Ok(id)
     }
 
-    /// The connected pads that `wanted` could mean and that no setup
-    /// uses, in the order they connected.
+    /// The connected pads that `wanted` could mean, that no setup uses and
+    /// that aren't closed to the daemon's user, in the order they connected.
     pub(crate) fn fitting(&self, wanted: &PadRef) -> Vec<&str> {
         let mut fitting: Vec<&Row> = self
             .rows
             .values()
             .filter(|row| !row.nodes.is_empty() && row.setup.is_none())
+            // One closed to the daemon's user is another user's to use.
+            .filter(|row| !row.closed())
             .filter(|row| wanted.matches(&row.known.id, row.known.vendor, row.known.product))
             .collect();
         fitting.sort_by_key(|row| row.connected);
@@ -735,6 +798,7 @@ impl Book {
             connected: row.connected(),
             // Until the service has shown it again.
             hidden: row.hidden || row.showing > 0,
+            closed: row.closed(),
             setup: row.setup.clone(),
             rumble: row.known.rumble,
             bus: row.connected().then_some(row.bus),
@@ -871,6 +935,43 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_node_closed_to_this_user_is_said_of_a_free_pad_and_of_no_other() {
+        let mut book = Book::new(Vec::new());
+        let id = book.arrived(&dualsense("/dev/input/event5"))[0].id.clone();
+        let node = Path::new("/dev/input/event5");
+        let at = syspath("/dev/input/event5");
+        assert!(!book.pad(&id).unwrap().closed);
+        // News once, as it closes and as it opens.
+        assert_eq!(book.set_closed(node, &at, true), Some(id.clone()));
+        assert_eq!(book.set_closed(node, &at, true), None);
+        assert!(book.pad(&id).unwrap().closed);
+        let elsewhere = syspath("/dev/input/event6");
+        assert_eq!(
+            book.set_closed(node, &elsewhere, false),
+            None,
+            "another node"
+        );
+
+        // A pad the hiding service has hidden is closed to every user by
+        // that, and one a setup uses was opened: neither is said closed.
+        book.set_hidden(&id, true);
+        assert!(!book.pad(&id).unwrap().closed && !book.tells_by_its_node(&id));
+        book.set_hidden(&id, false);
+        book.claim(&id, "couch");
+        assert!(!book.pad(&id).unwrap().closed && !book.tells_by_its_node(&id));
+        book.release("couch");
+        assert!(book.pad(&id).unwrap().closed && book.tells_by_its_node(&id));
+
+        assert_eq!(book.set_closed(node, &at, false), Some(id.clone()));
+        assert!(!book.pad(&id).unwrap().closed);
+
+        // Gone, it is closed to nobody.
+        book.set_closed(node, &at, true);
+        book.left(&at);
+        assert!(!book.pad(&id).unwrap().closed);
     }
 
     #[test]

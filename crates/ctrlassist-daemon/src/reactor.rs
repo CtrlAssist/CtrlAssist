@@ -571,6 +571,9 @@ impl Reactor {
                     self.look_for_the_hiding_service();
                 }
             }
+            // logind has given the seat's pads to whoever is in front of
+            // it now, with no word from udev of any of them.
+            Seen::SeatChanged => self.look_at_closed().await,
             Seen::Rumble {
                 node,
                 syspath,
@@ -601,6 +604,21 @@ impl Reactor {
         }
         self.copy_from(&found);
         let changed = self.book.arrived(&found);
+        // Before anything is published of it or started for it, and again
+        // at each change of a node already here, which is how a rule that
+        // opens or closes it to this user is heard.
+        let closed = crate::setups::closed_to_us(&found.node);
+        if let Some(id) = self.book.set_closed(&found.node, &found.syspath, closed) {
+            if closed {
+                info!(pad = id, "a pad is closed to this user");
+            } else {
+                info!(pad = id, "a pad is open to this user");
+            }
+            if changed.is_empty() {
+                self.publish_pad_logged(&id).await;
+                self.start_what_can(Some(&id)).await;
+            }
+        }
         // The last is the pad that connected, if one did. One back on the
         // anchor it was away from, as from the hiding service hiding it or
         // showing it again, came back by itself: nobody plugged it in, and

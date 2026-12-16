@@ -266,6 +266,7 @@ fn draw_pads(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App
             PadRow::Known(pad) => {
                 let mark = match (&pad.setup, pad.connected) {
                     (Some(_), _) => Span::styled("▶ ", tone(Status::Running)),
+                    (None, true) if pad.closed => Span::styled("● ", dim()),
                     (None, true) => Span::raw("● "),
                     (None, false) => Span::styled("○ ", dim()),
                 };
@@ -315,6 +316,7 @@ fn draw_pads(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App
 fn known_pad<'a>(shown: &mut Detail<'a>, view: &'a View, pad: &'a Pad) {
     let state = match (&pad.setup, pad.connected) {
         (Some(setup), _) => format!("▶ In {setup}"),
+        (None, true) if pad.closed => "● Connected, no access".to_string(),
         (None, true) => "● Connected, free".to_string(),
         (None, false) => "○ Disconnected, remembered".to_string(),
     };
@@ -807,6 +809,16 @@ pub(crate) mod tests {
         let away = screen(&view, &app, 100, 30);
         assert_shows(&away, "○ Disconnected, remembered");
         assert_shows(&away, "Forget…      drop it from this list");
+
+        // Connected again, and another user's to open.
+        let mut theirs = view.clone();
+        for pad in &mut theirs.pads {
+            if pad.id == EIGHTBITDO {
+                (pad.connected, pad.closed) = (true, true);
+            }
+        }
+        let closed = screen(&theirs, &app, 100, 30);
+        assert_shows(&closed, "● Connected, no access");
 
         app.pad = Some("virtual:couch/virtual".to_string());
         let made = screen(&view, &app, 100, 30);

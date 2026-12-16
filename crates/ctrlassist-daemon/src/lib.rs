@@ -16,6 +16,7 @@ pub mod logging;
 mod mirror;
 mod profiles;
 mod reactor;
+mod seat;
 pub mod service;
 mod setups;
 mod store;
@@ -241,6 +242,8 @@ pub struct Daemon {
     /// The watch on where the hiding service's socket is made, if it
     /// could be started.
     socket_watch: Option<SocketWatch>,
+    /// The watch on logind's seats, if it could be started.
+    seat_watch: Option<seat::SeatWatch>,
     session: Session,
     input: Arc<InputThread>,
 }
@@ -398,6 +401,7 @@ impl Daemon {
         let (changes, seen) = mpsc::unbounded_channel();
         let socket_changes = changes.clone();
         let audio_changes = changes.clone();
+        let seat_changes = changes.clone();
         // What says a pad's raw node is about to be held goes on the same
         // queue as what udev says, ahead of what the holding causes.
         let holds = hotplug::Holds::new(changes.clone());
@@ -432,6 +436,11 @@ impl Daemon {
         let socket_watch = SocketWatch::start(&paths.hider, socket_changes)
             .inspect_err(|error| {
                 warn!(%error, "the hiding service's socket can't be watched; the service is looked for only when it is next needed");
+            })
+            .ok();
+        let seat_watch = seat::SeatWatch::start(seat_changes)
+            .inspect_err(|error| {
+                warn!(%error, "logind's seats can't be watched; a seat changing hands isn't heard");
             })
             .ok();
         let mechanism = hiding.mechanism();
@@ -539,6 +548,7 @@ impl Daemon {
             reactor: Some(reactor),
             watch,
             socket_watch,
+            seat_watch,
             session,
             input,
         })
@@ -577,6 +587,7 @@ impl Daemon {
             reactor,
             watch,
             socket_watch,
+            seat_watch,
             session,
             input,
         } = self;
@@ -605,6 +616,7 @@ impl Daemon {
         let _ = tokio::task::spawn_blocking(move || {
             drop(watch);
             drop(socket_watch);
+            drop(seat_watch);
             drop(input);
             // Nothing runs any more: Steam is left as it was found.
             blacklist.clear();

@@ -763,6 +763,7 @@ pub(crate) mod tests {
             product: 0x0ce6,
             connected,
             hidden: false,
+            closed: false,
             setup: setup.map(str::to_string),
             rumble: Some(name != "8BitDo Pro 2"),
             bus: None,

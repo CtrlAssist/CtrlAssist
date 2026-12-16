@@ -15,7 +15,30 @@
 
 **The ways out.**
 
-- **The kernel's driver.** It would leave the bit out where both motors are to stop. The pad's own stop needs no more: the daemon stops a rumble so. A change that does it is kept on the branch `spike/pad-audio`, under `kernel-rumble`, and was tried on 2026-12-15 on Linux 7.3.7 in a virtual machine with a fake DualSense, of the newer firmware and the older: with it the report that ends a rumble carries none of the rumble's flags, and the ones that start one are as they were. That report is the one that gave a real pad's actuators back. The changed driver itself has not been run with a real pad, and nothing has been sent to the kernel's list.
+- **The kernel's driver.** It would leave the bit out where both motors are to stop. The pad's own stop needs no more: the daemon stops a rumble so. [A patch](kernel-rumble-silences-audio-haptics.patch) does it, and [has not been sent](#the-patch).
 - **The daemon, for a grabbed pad.** One report that sets nothing, after each rumble ends. It needs the pad's raw node, which the packaged rule gives the seat for a Steam Controller alone, and would write to it beside the kernel's driver. Not done, by the maintainer's choice of 2026-12-15: it would mend here what is the driver's.
 
 **Closes when.** The driver gives the actuators back as a rumble ends, in a release of Linux that the guide can name, or the daemon does.
+
+## The patch
+
+[`kernel-rumble-silences-audio-haptics.patch`](kernel-rumble-silences-audio-haptics.patch) is against mainline's `drivers/hid/hid-playstation.c` as it was on 2026-12-15, and is a change to the kernel, so GPL-2.0 as that file is and not under this project's license. It puts one condition around the rumble's flags: they are set only while a motor runs.
+
+**Tried on 2026-12-15,** on Linux 7.3.7 in a virtual machine with a DualSense made through uhid, its firmware newer than 2.21 and older. The first flag byte and the third, of the reports the driver sent:
+
+| | Newer, as it is | Newer, patched | Older, as it is | Older, patched |
+|---|---|---|---|---|
+| A rumble starts, both motors or one | `02`, `04` | `02`, `04` | `03`, `00` | `03`, `00` |
+| It ends | `02`, `04` | `00`, `00` | `03`, `00` | `00`, `00` |
+
+The report that ends a rumble with it is the one that gave a real pad's actuators back, written by hand. The programs are on the branch `spike/pad-audio`, under `spikes/pad-audio/kernel-rumble` (`vm.nix`, `fake.py`), and the measurement's under `haptics-probe`, until that branch is deleted.
+
+**Not tried:** the patched driver with a real DualSense. A virtual machine can be given the pad, for which the user needs to be let write to its USB node; the pad's tone is then played and recorded in there.
+
+**Before it is sent,** which is the maintainer's to do:
+
+1. Run it with a real pad.
+2. Make it again on the HID tree's current branch, and run `checkpatch.pl --strict` there. Here, with no kernel tree about it, that said nothing of the code, and of the message only that it has no `Signed-off-by` and that it didn't know the commit `Fixes:` names, which is the one that brought the rumble.
+3. Say in its message that it was found and written with an AI coding assistant, and what was and wasn't tested, as the kernel's [generated-content.rst](https://docs.kernel.org/process/generated-content.html) asks. The message has neither yet, and the figures in it were measured with the driver unpatched, the last by a report written through hidraw.
+4. Add the sender's own `Signed-off-by`, which [coding-assistants.rst](https://docs.kernel.org/process/coding-assistants.html) forbids an assistant to add.
+5. Send it as an ordinary bug to whom `get_maintainer.pl` names: Roderick Colenbrander at Sony, the driver's maintainer, and linux-input@vger.kernel.org among them.

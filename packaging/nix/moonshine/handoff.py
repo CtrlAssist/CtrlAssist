@@ -98,6 +98,13 @@ with subtest("a stream's pads are closed on the host, to their own user too wher
     for node in alices:
         alone("alice", node)
 
+with subtest("the daemon's socket describes its interface to varlinkctl"):
+    described = machine.succeed(as_user("alice", f"varlinkctl introspect /run/user/{USERS['alice']}/ctrlassist/moonshine.sock io.github.ctrlassist.Remapper"))
+    say("the interface, as the daemon describes it", described)
+    for method in ["Begin", "Pad", "Node", "Gone", "Watch"]:
+        assert f"method {method}(" in described, described
+    assert "error NoSession" in described, described
+
 with subtest("with no setup on them, the stream has them"):
     retry(lambda _last: open_in(stream_pads("alice"), "Moonshine") == set(alices))
     say("alice's stream", json.dumps(stream_pads("alice"), indent=1))

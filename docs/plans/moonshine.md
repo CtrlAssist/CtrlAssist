@@ -206,9 +206,9 @@ What the tool leaves out is the session's compositor, video and sound, the clien
 - A DualSense's trigger effects and player lights, and anything a game sends an identity other than the DualSense. The lightbar and one rumble were sent, by the kernel's own files and `fftest`, not by a game.
 - Whether the desktop's compositor leaves a stream's devices alone, the fork's rule setting `LIBINPUT_IGNORE_DEVICE` on all of them.
 
-### Varlink in place of the lines of JSON, tried
+### Varlink in place of the lines of JSON
 
-Tried on 2026-12-16, to know what to say when Moonshine's maintainer is asked which they would rather have: the fork's branch `spike/varlink` (`82ccfa5`, on `remapper-2`) and this repository's `spike/moonshine-varlink` (`f513142`, on this branch), with [zlink](https://crates.io/crates/zlink) 0.10 on both sides. `handoff` and `server` pass against the two, by the fast path. Neither branch is for merging: each drops its tests of the socket and rewrites none.
+Tried on 2026-12-16, to know what to say when Moonshine's maintainer is asked which they would rather have, and then taken up, the maintainer choosing to offer Varlink first: it is what `remapper-2` (`dd3f127`) and this branch speak now, with their tests of the socket written again for it, and the lines of JSON are the fork's `2d3df30`. As first tried: the fork's branch `spike/varlink` (`82ccfa5`, on `remapper-2`) and this repository's `spike/moonshine-varlink` (`f513142`, on this branch), with [zlink](https://crates.io/crates/zlink) 0.10 on both sides. `handoff` and `server` pass against the two, by the fast path. Neither branch is for merging: each drops its tests of the socket and rewrites none.
 
 - **The interface** is `io.github.ctrlassist.Remapper`, a name for the try: `Begin(tag)`, `Pad(index, address)`, `Node(index, path, fd)` with the descriptor beside the call, `Gone(index)`, and `Watch(tag)`, whose replies each say a pad claimed or kept, or name a node of a virtual pad.
 - **Two connections, not one.** A connection that streams replies is read for no further call, in zlink's server as in Varlink's model. `Pad`, `Node` and `Gone` go one way on the first connection and `Watch` streams on the second, which names its stream by the tag.
@@ -219,7 +219,13 @@ Tried on 2026-12-16, to know what to say when Moonshine's maintainer is asked wh
 - **What it gives:** Moonshine's `sendmsg` by hand goes, one of its two `unsafe` blocks there; the daemon's matching of each descriptor to its line goes, which was wrong twice; the version said in a hello goes, an interface's name standing for it; and the interface describes itself to `varlinkctl`, which was not tried.
 - **As quick:** answers for a pad took a median of ten milliseconds in the one run, against six for the lines of JSON in the last, of five answers each in a virtual machine.
 
-Not chosen and not struck: asked of Moonshine's maintainer in [the second draft](moonshine-offered/remapper.md).
+What taking it up added to the try:
+
+- **`Begin`'s reply is taken either way an empty reply is said.** zlink's proxy takes a reply of no parameters for a method that returns nothing, and fails on the empty object systemd's services send; Moonshine calls `Begin` without the proxy and takes both. Found by the test that answers as systemd would.
+- **The tag comes with the stream,** in the daemon: a stream is begun with it, so there is no hello to wait for, no version in it, and nothing said of a version not spoken. A service that isn't this one answers with Varlink's own error.
+- **`varlinkctl introspect` reads the interface off the daemon's socket,** in `handoff`.
+
+Which of the two Moonshine carries is asked of its maintainer in [the second draft](moonshine-offered/remapper.md), which offers this one.
 
 ## Steps
 

@@ -1,6 +1,6 @@
 # Draft: a remapper on the host for the client's gamepads
 
-For hgaiser/moonshine, as an issue, once [the first](isolation.md) has an answer. Not posted.
+For hgaiser/moonshine, as an issue, right after [the first](isolation.md). Not posted.
 
 ---
 
@@ -19,26 +19,42 @@ A new option names a socket:
 remapper = "/run/user/1000/ctrlassist/moonshine.sock"
 ```
 
-When Moonshine makes a sandbox it connects to that socket, if something is listening. For each gamepad the client connects, it tells the remapper, passes it the gamepad's device nodes as open descriptors, and holds the gamepad back from the sandbox until the remapper answers `claim` or `keep`. The remapper names the nodes of a controller it made, and Moonshine takes that device into the sandbox. With no remapper listening, with one that has gone, or with one that doesn't answer within half a second, the application gets the client's gamepads exactly as it does today.
+When Moonshine makes a sandbox it connects to that socket, if something is listening. For each gamepad the client connects, it tells the remapper, passes it the gamepad's device nodes as open descriptors, and holds the gamepad back from the sandbox until the remapper says whether it has it. The remapper names the nodes of a controller it made, and Moonshine takes that device into the sandbox. With no remapper listening, with one that has gone, or with one that doesn't answer within half a second, the application gets the client's gamepads exactly as it does today.
 
-Nothing about it is CtrlAssist's: the protocol is a few JSON lines, and any remapper could speak it.
+Nothing about it is CtrlAssist's: the remapper is a small [Varlink](https://varlink.org) service, and any remapper could be one.
 
-### The protocol
+### The interface
 
-One JSON object a line, each with a `type`. A reader skips a type or a field it doesn't know.
+The remapper is a Varlink service on that socket:
 
-| From | Message | Says |
-|---|---|---|
-| Moonshine | `{"type":"hello","version":1,"tag":"moonshine/1000/moonshine/"}` | A session, and the tag its devices carry. |
-| Moonshine | `{"type":"node","index":0,"path":"/dev/input/event7"}` | A device node of the client's controller `index`, with an open descriptor on it passed beside the line (`SCM_RIGHTS`). |
-| Moonshine | `{"type":"pad","index":0,"address":"00:11:03:e8:00:00"}` | A controller has come, and is held back until answered. |
-| Moonshine | `{"type":"gone","index":0}` | That controller has gone. |
-| remapper | `{"type":"claim","index":0}` | It has the controller: keep it out of the sandbox. |
-| remapper | `{"type":"keep","index":0}` | It does not: the sandbox gets it. |
-| remapper | `{"type":"output","path":"/dev/input/event9"}` | A node of a controller it made for the session: the sandbox gets every node of that device. |
-| remapper | `{"type":"unsupported","version":1}` | It speaks that version, and not the one in the `hello`. |
+```varlink
+interface io.github.ctrlassist.Remapper
 
-A remapper can change its mind at any time: a `claim` for a gamepad the sandbox already has takes it out, and a `keep` puts it back, so a remapping can start and stop in the middle of a game. The remapper gives its own controller the session's tag at the start of its `phys`, so the udev rule closes it to the desktop like the stream's own.
+# A client's controller, by its index in the session, and whether the remapper has it.
+type Pad (index: int, claimed: bool)
+
+# A session, and the tag its devices carry at the start of their phys. It lasts as long as
+# the connection it was begun on, which the three calls below are made on.
+method Begin(tag: string) -> ()
+# A controller has come, with the address its input device reports. It is held back until
+# Watch says whose it is.
+method Pad(index: int, address: string) -> ()
+# A device node of that controller, open: the fd'th descriptor passed beside the call is on it.
+method Node(index: int, path: string, fd: int) -> ()
+# That controller has gone.
+method Gone(index: int) -> ()
+# What changes for the session with that tag, a reply for each change: a controller the
+# remapper has, or has no more, or a node of a controller it made for the session, which the sandbox gets every node of.
+# [Supports 'more' flag]
+method Watch(tag: string) -> (pad: ?Pad, output: ?string)
+
+# No session was begun on the connection, or none has the tag.
+error NoSession ()
+```
+
+Varlink is call and reply, and a connection whose replies stream takes no further call, so Moonshine makes two connections: one it calls `Begin`, `Pad`, `Node` and `Gone` on, the last three one way, and one for `Watch`. A descriptor is passed as systemd's services pass one, as ancillary data with the first byte of its call. `varlinkctl introspect` on the socket prints the interface.
+
+A remapper can change its mind at any time: a reply that claims a gamepad the sandbox already has takes it out, and one that doesn't puts it back, so a remapping can start and stop in the middle of a game. The remapper gives its own controller the session's tag at the start of its `phys`, so the udev rule closes it to the desktop like the stream's own.
 
 ### Why this shape
 
@@ -49,7 +65,7 @@ A remapper can change its mind at any time: a `claim` for a gamepad the sandbox 
 
 ### The branch
 
-[`remapper-2`](https://github.com/CtrlAssist/moonshine/tree/remapper-2), one commit on `isolation` ([compare](https://github.com/CtrlAssist/moonshine/compare/isolation...remapper-2)): `src/sandbox/remapper.rs` (some 400 lines: the connection, the watch for the socket, the messages), the device task holding back and releasing nodes, the option, and its section in TIPS.md. No new dependency.
+[`remapper-2`](https://github.com/CtrlAssist/moonshine/tree/remapper-2), on `isolation` ([compare](https://github.com/CtrlAssist/moonshine/compare/isolation...remapper-2)): `src/sandbox/remapper.rs` (some 530 lines without its tests: the proxy for the interface, the task that holds the connections, the watch for the socket, and what the device task keeps of each gamepad), the device task holding back and releasing nodes, the option, and its section in TIPS.md. One new dependency, [zlink](https://crates.io/crates/zlink), on the tokio runtime Moonshine already has: ten crates more are built.
 
 ### How it was checked
 
@@ -63,8 +79,8 @@ A remapper can change its mind at any time: a `claim` for a gamepad the sandbox 
 - **Whether you want this in Moonshine at all.** It is an extension point for other people's programs, and yours to carry afterwards.
 - **The option.** A path in the configuration is the least magic. Moonshine could instead look in a well-known place in the user's runtime directory with no configuration, which is friendlier and less explicit.
 - **The half second,** and whether it should be an option.
-- **The protocol's name and versioning.** I called the other side a "remapper" and put a `version` in the `hello`; both are easy to change now and hard later.
-- **JSON lines, or Varlink.** The wire format is deliberately small: one JSON object a line and a descriptor beside it, with nothing new for Moonshine to depend on. [Varlink](https://varlink.org) would be the standard alternative, as systemd passes descriptors over it in its own services, and it would give a remapper's author a described interface, named errors and `varlinkctl` to try it with. I tried it, with [zlink](https://crates.io/crates/zlink) on both sides ([Moonshine's](https://github.com/CtrlAssist/moonshine/tree/spike/varlink), [the remapper's](https://github.com/CtrlAssist/CtrlAssist/tree/spike/moonshine-varlink)), and the same checks pass, with answers as quick. What it took: Varlink is call and reply, and both sides of this speak unprompted, so it is two connections, one that Moonshine calls `Pad`, `Node` and `Gone` on and one whose `Watch` streams back what the remapper claims and names. The device task is a `poll` loop on a thread of its own, so a task on the tokio runtime holds the connections and passes things to and from it. That is about ninety lines more in `remapper.rs` than the lines of JSON take, ten more crates built, and zlink is at 0.10 with a breaking release most months. What it gave back: no `sendmsg` by hand in Moonshine, no matching of descriptors to lines in the remapper (which I got wrong twice), and no version handshake of my own. Either works. I kept to JSON lines for its size and would move to Varlink if you prefer it.
+- **The interface's name.** I called the other side a "remapper" and put the interface under CtrlAssist's name, `io.github.ctrlassist.Remapper`, for want of a better one. It is Moonshine's interface, which remappers serve, so a name of yours would suit it better; it is easy to change now and hard later.
+- **Varlink, or plain lines of JSON.** I built it first as one JSON object a line with a descriptor beside it, on one connection, with nothing new for Moonshine to depend on ([that version](https://github.com/CtrlAssist/moonshine/tree/2d3df30)), and then moved to Varlink. What Varlink took: two connections where there was one, since both sides speak unprompted; a task on the runtime to hold them, the device task being a `poll` loop on a thread of its own; about a hundred lines more; and zlink, which is at 0.10 with a breaking release most months. What it gave: a described interface that `varlinkctl` can read and call, named errors, no `sendmsg` by hand in Moonshine, no matching of descriptors to lines in the remapper (which I got wrong twice), and no version handshake of my own. Answers are as quick either way. I'd go back to the lines if you would rather not carry the dependency.
 - **Rumble and other output to a claimed gamepad** goes through the descriptors the remapper was handed, so Moonshine does nothing for it. I mention it because it is the part I expected to need more and didn't.
 
-CtrlAssist's side of this is on [a branch](https://github.com/CtrlAssist/CtrlAssist/tree/docs/moonshine-plan), with the protocol as its daemon reads it written up in its book.
+CtrlAssist's side of this is on [a branch](https://github.com/CtrlAssist/CtrlAssist/tree/docs/moonshine-plan), with the interface as its daemon serves it written up in its book.

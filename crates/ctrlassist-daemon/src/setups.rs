@@ -5369,7 +5369,7 @@ mod tests {
     /// book hasn't heard of is not answered for.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_stream_is_told_which_of_its_pads_a_setup_has_and_named_its_virtual_pad() {
-        use ctrlassist_protocol::stream::{self, FromHost, ToHost};
+        use ctrlassist_protocol::stream::{FromHost, ToHost};
 
         use crate::streams::Said;
 
@@ -5378,14 +5378,10 @@ mod tests {
         let (say, mut sent) = tokio::sync::mpsc::unbounded_channel();
         let mut told =
             move || -> Vec<ToHost> { std::iter::from_fn(|| sent.try_recv().ok()).collect() };
-        rig.reactor.streams.said(Said::Connected(1, say), &handed);
-        let hello = FromHost::Hello {
-            version: stream::VERSION,
-            tag: "moonshine/1000/moonshine/".to_string(),
-        };
+        let tag = "moonshine/1000/moonshine/".to_string();
         rig.reactor
             .streams
-            .said(Said::Message(1, hello, None), &handed);
+            .said(Said::Connected(1, tag, say), &handed);
         for (index, pad) in [(0, PRIMARY), (1, ASSIST), (2, OTHER)] {
             let asks = FromHost::Pad {
                 index,

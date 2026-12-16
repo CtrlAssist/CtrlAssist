@@ -6,35 +6,51 @@ Nothing released speaks it yet. It is written against [Moonshine](https://github
 
 ## The socket
 
-The daemon listens on a Unix stream socket, `moonshine.sock`, beside its own in your runtime directory (`$XDG_RUNTIME_DIR/ctrlassist/`), which only you can reach. The host connects once for each stream, as it sets the stream up, and keeps the connection for as long as the stream lasts. With no socket there, or once the connection ends, the stream has its controllers as it would with no CtrlAssist installed: a stream is never left without one for want of an answer.
+The daemon is a [Varlink](https://varlink.org) service on a Unix stream socket, `moonshine.sock`, beside its own in your runtime directory (`$XDG_RUNTIME_DIR/ctrlassist/`), which only you can reach. The host connects twice for each stream, as it sets the stream up, and keeps both connections for as long as the stream lasts. With no socket there, or once the connections end, the stream has its controllers as it would with no CtrlAssist installed: a stream is never left without one for want of an answer.
 
 The socket appears at its place only once it is listening, so a host that watches the directory can connect as soon as it sees it.
 
-## Messages
+## The interface
 
-Each message is one JSON object on a line of its own, ending in a newline, with a `type` that says which message it is. A reader skips a message whose `type` it doesn't know and a field it doesn't know, so either side can say more later. What a message means doesn't change within a version.
+```varlink
+interface io.github.ctrlassist.Remapper
 
-From the host:
+# A client's controller, by its index in the stream, and whether the remapper has it.
+type Pad (index: int, claimed: bool)
 
-| Message | Says |
-|---|---|
-| `{"type":"hello","version":1,"tag":"moonshine/1000/moonshine/"}` | First on a connection: the version the host speaks, and the tag the stream's devices carry at the start of their `phys`. |
-| `{"type":"pad","index":0,"address":"00:11:03:e8:00:00"}` | A client's controller has come, the stream's `index`th, with the address its input device reports. The host keeps it from the game until it is answered. |
-| `{"type":"node","index":0,"path":"/dev/input/event7"}` | A device node of that controller, open: one descriptor on it is passed beside this line, as ancillary data (`SCM_RIGHTS`). Sent for each of the controller's nodes, its raw node among them. |
-| `{"type":"gone","index":0}` | That controller has gone. |
+# A stream, and the tag its devices carry at the start of their phys. It lasts as long as
+# the connection it was begun on, which the three calls below are made on.
+method Begin(tag: string) -> ()
+# A controller has come, with the address its input device reports. It is held back until
+# Watch says whose it is.
+method Pad(index: int, address: string) -> ()
+# A device node of that controller, open: the fd'th descriptor passed beside the call is on it.
+method Node(index: int, path: string, fd: int) -> ()
+# That controller has gone.
+method Gone(index: int) -> ()
+# What changes for the stream with that tag, a reply for each change: a controller the
+# remapper has, or has no more, or a node of a controller it made for the stream.
+# [Supports 'more' flag]
+method Watch(tag: string) -> (pad: ?Pad, output: ?string)
 
-From the daemon:
+# No stream was begun on the connection, or none has the tag.
+error NoSession ()
+```
 
-| Message | Says |
-|---|---|
-| `{"type":"claim","index":0}` | A profile has the controller: keep it from the game. |
-| `{"type":"keep","index":0}` | None does: the game has it. Said too of a controller that was claimed, once its profile lets it go. |
-| `{"type":"output","path":"/dev/input/event9"}` | A virtual controller made for the stream, by one of its nodes: the game is to have every node of that device. |
-| `{"type":"unsupported","version":1}` | The host's `hello` said a version the daemon doesn't speak; this is the one it does. The daemon says nothing more on the connection. |
+Varlink is call and reply, and a connection whose replies stream takes no further call, which is why there are two:
+
+- **On the first,** the host calls `Begin` with the stream's tag, and waits for its reply. The stream lasts as long as this connection. Then `Pad` for each controller the client connects, `Node` for each of that controller's device nodes, its raw node among them, and `Gone` when the controller leaves. Those three are one way (`"oneway": true`): nothing is replied.
+- **On the second,** the host calls `Watch` with the same tag and `"more": true`. Each reply says one thing: `pad`, a controller a profile has (`claimed`, keep it from the game) or has no more (the game has it), or `output`, a node of a virtual controller made for the stream, every node of which the game is to have.
+
+A descriptor is passed as systemd's services pass one: as ancillary data (`SCM_RIGHTS`) with the first byte of its call. `fd` is its place among those passed with the call, which is 0 for the one a `Node` has.
+
+A service that isn't this one answers `Begin` with Varlink's own `org.varlink.service.InterfaceNotFound` or `MethodNotFound`, which is how a host learns that nothing here speaks to it. The interface is added to and not changed: a host passes over a field of a reply that it doesn't know, and a method that changed its meaning would be a new one.
+
+`varlinkctl introspect` on the socket prints the interface as the running daemon has it.
 
 ## What each side may count on
 
-- The daemon answers each `pad` with a `claim` or a `keep`, once it knows the controller, and again each time the answer changes. A controller it knows and sets aside, as one of its own making, it answers `keep` for, telling what the controller is by the nodes handed over: so a host hands over a controller's nodes as it asks about it. One it can tell nothing of it doesn't answer for. So a host must not wait for ever on an answer: it gives the game a controller nobody has answered for in a short while. It answered within ten milliseconds where that was measured; a host that waits for the answer before giving a controller to the game never shows the game a controller a profile is about to take.
+- The daemon answers each `Pad` with a reply of `Watch` that says whether it is claimed, once it knows the controller, and again each time the answer changes. A controller it knows and sets aside, as one of its own making, it answers as not claimed, telling what the controller is by the nodes handed over: so a host hands over a controller's nodes as it asks about it. One it can tell nothing of it doesn't answer for. So a host must not wait for ever on an answer: it gives the game a controller nobody has answered for in a short while. It answered within ten milliseconds where that was measured; a host that waits for the answer before giving a controller to the game never shows the game a controller a profile is about to take.
 - A controller the daemon can open for itself it opens; one it can't, it reads through the descriptors it was handed. So a host may keep a stream's controllers closed to everyone, the user's own programs among them, and CtrlAssist still reads them.
-- The daemon keeps what it was handed only for as long as the connection lasts and the controller hasn't `gone`.
+- The daemon keeps what it was handed only for as long as the stream lasts and the controller hasn't gone.
 - The path in an `output` is taken on trust: the socket is reached by the stream's own user and nobody else.

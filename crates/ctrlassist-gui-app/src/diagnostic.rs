@@ -404,6 +404,7 @@ mod tests {
                 product: 0x0b12,
                 connected: true,
                 hidden: false,
+                closed: false,
                 setup: Some("couch".into()),
                 rumble: Some(true),
                 bus: None,

@@ -39,6 +39,13 @@ pkgs.testers.runNixOSTest {
       uid = 1000;
       password = "alice";
     };
+    # A user with no session at the seat, whose daemon runs all the same once the check has
+    # them linger.
+    users.users.bob = {
+      isNormalUser = true;
+      uid = 1001;
+      password = "bob";
+    };
     # What lets the fixture make a fake Steam Controller with its own
     # keyboard and pointer, which can type and point: only in a check.
     environment.etc."ctrlassist-vm-check".text = "";
@@ -151,7 +158,7 @@ pkgs.testers.runNixOSTest {
 
     def daemon_journal():
         """What the daemon has logged so far. journald takes a line in some time after it was logged; asked to sync, it has every line logged before it was asked."""
-        return machine.succeed("journalctl --sync && journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat")
+        return machine.succeed("journalctl --sync && journalctl _UID=1000 _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat")
 
     def since_stop():
         """What the daemon has said since it last stopped a setup, which it says before it answers the stop."""
@@ -180,6 +187,21 @@ pkgs.testers.runNixOSTest {
     machine.wait_until_succeeds("ctrlassist-fixture pads | grep -c '^pad ' | grep -x 2")
     machine.succeed("udevadm settle")
     assert alice_can_open(HID) and alice_can_open(PLAIN)
+
+    with subtest("a user with no session at the seat has a daemon too, which the hiding service refuses with no warning and to which the seat's pads are closed"):
+        # For this subtest alone, and not by the configuration, which a later switch would
+        # start their daemon again from.
+        machine.succeed("loginctl enable-linger bob")
+        machine.wait_for_unit("user@1001.service")
+        bobs = "journalctl --sync && journalctl _UID=1001 _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat"
+        machine.wait_until_succeeds(f"{bobs} | grep -q 'the daemon is up'")
+        machine.wait_until_succeeds(f"{bobs} | grep -q 'the hiding service is for the user in front of a seat'")
+        machine.wait_until_succeeds(f"{bobs} | grep -c 'a pad is closed to this user' | grep -x 2")
+        bob_said = machine.succeed(bobs)
+        assert "didn't do as asked" not in bob_said, bob_said
+        # Gone for the rest: a daemon the service has refused looks for it again whenever its
+        # socket is made, which starts the service where a later subtest has it stopped.
+        machine.succeed("loginctl disable-linger bob", "systemctl stop user@1001.service")
 
     with subtest("the module installs the command, its units, its rule and its completions"):
         machine.succeed("test -x /run/current-system/sw/bin/ctrlassist -a -x /run/current-system/sw/bin/ctrlassist-hider")
@@ -726,6 +748,69 @@ pkgs.testers.runNixOSTest {
         wait_back(times=2)
         assert since_stop().count("a pad disconnected") == 1, since_stop()
         assert "a profile starts by itself" in since_stop(), since_stop()
+
+    with subtest("a profile that starts by itself starts for no pad this user may not open, and does once they may"):
+        cli("stop", "couch")
+        retry(lambda _last: not known()[HID]["hidden"])
+        machine.wait_until_succeeds('test -z "$(ls -A /run/ctrlassist/hide)"')
+        machine.succeed("udevadm settle")
+        assert setup() is None, setup()
+        # Closed as another user's stream's pad is: by a rule, which the
+        # daemon hears applied as a change of the node.
+        node = nodes()[PLAIN]["event"][0]
+        sysnode = "/sys/class/input/" + node.split("/")[-1]
+        machine.succeed(
+            "mkdir -p /run/udev/rules.d",
+            "printf '%s\\n' 'KERNEL==\"event*\", ATTRS{name}==\"Fixture Fake Pad\", MODE:=\"0600\", RUN+=\"${pkgs.acl}/bin/setfacl -b $devnode\"' "
+            "> /run/udev/rules.d/99-closed.rules",
+            "udevadm control --reload",
+            f"udevadm trigger --settle --action=change {sysnode}",
+        )
+        assert not alice_can_open(PLAIN)
+        retry(lambda _last: known()[PLAIN].get("closed"))
+        assert "no access" in cli("pads"), cli("pads")
+        # Its other pad plugged in again prompts it, and nothing starts.
+        hid_node = nodes()[HID]["event"][0]
+        hid = machine.succeed(f"basename $(readlink -f /sys/class/input/{hid_node.split('/')[-1]}/device/device)").strip()
+        machine.succeed(f"echo -n {hid} > /sys/bus/hid/devices/{hid}/driver/unbind")
+        retry(lambda _last: not known()[HID]["connected"])
+        machine.succeed(f"echo -n {hid} > /sys/bus/hid/drivers_probe")
+        retry(lambda _last: known()[HID]["connected"])
+        machine.succeed("udevadm settle")
+        assert setup() is None, setup()
+        assert "a profile starts by itself" not in since_stop(), since_stop()
+        # The rule gone and the seat's applied again, the pad is open to
+        # the user, which is what the profile was waiting for.
+        machine.succeed(
+            "rm /run/udev/rules.d/99-closed.rules",
+            "udevadm control --reload",
+            f"udevadm trigger --settle --action=change {sysnode}",
+        )
+        phase_is("running")
+        assert not known()[PLAIN].get("closed"), known()[PLAIN]
+        assert "a pad is open to this user" in since_stop(), since_stop()
+
+    with subtest("a seat changing hands is heard: a profile waiting for a pad starts as its user comes back to the seat"):
+        cli("stop", "couch")
+        retry(lambda _last: not known()[HID]["hidden"])
+        machine.wait_until_succeeds('test -z "$(ls -A /run/ctrlassist/hide)"')
+        machine.succeed("udevadm settle")
+        assert setup() is None, setup()
+        assert alice_can_open(PLAIN) and alice_can_open(HID)
+        # Another terminal in front: logind takes the seat's pads from
+        # alice, and udev says nothing of them.
+        front = machine.succeed("cat /sys/class/tty/tty0/active").strip()
+        other = "3" if front == "tty2" else "2"
+        machine.succeed(f"chvt {other}")
+        retry(lambda _last: known()[PLAIN].get("closed") and known()[HID].get("closed"))
+        assert not alice_can_open(PLAIN) and not alice_can_open(HID)
+        assert setup() is None, setup()
+        assert "a profile starts by itself" not in since_stop(), since_stop()
+        # Back in front, they are hers again, and the profile starts.
+        machine.succeed(f"chvt {front.removeprefix('tty')}")
+        phase_is("running")
+        assert not known()[PLAIN].get("closed"), known()[PLAIN]
+        assert "a pad is open to this user" in since_stop(), since_stop()
 
     def socket_invocation():
         return machine.succeed("systemctl show -p InvocationID --value ctrlassist-hider.socket").strip()

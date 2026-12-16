@@ -87,6 +87,9 @@ export struct ProfileRow {
     word-tone: string,
     // A line of how it is, beside its Start or Stop.
     note: string,
+    // What keeps its audio from being heard while it runs, a line each;
+    // empty for nothing.
+    audio-note: string,
     // Its mode as a person reads it, for its header: "Toggle", or
     // "Custom" for one written by hand; empty while it has none.
     mode-label: string,
@@ -118,6 +121,8 @@ export struct ProfileRow {
     output-fields: [ProfileFieldRow],
     identity-field: ProfileFieldRow,
     preset-fields: [ProfileFieldRow],
+    // None for a preset that has no audio to choose.
+    audio-fields: [ProfileFieldRow],
 }
 
 export global Profiles {

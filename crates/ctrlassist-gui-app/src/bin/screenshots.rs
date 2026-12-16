@@ -260,6 +260,7 @@ fn made_up() -> Snapshot {
         hider: Some(release.clone()),
         config: "/home/player/.config/ctrlassist".to_string(),
         realtime: true,
+        audio: Some(ctrlassist::Audio::On),
         tray_presence: Presence::Up,
         tray: Some(release),
         tray_config: "/home/player/.config/ctrlassist/tray.toml".to_string(),

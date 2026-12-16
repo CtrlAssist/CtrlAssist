@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
 use ctrlassist::lanes::Lanes;
-use ctrlassist::{DaemonClient, Pad, Profile, Setup, SetupSource};
+use ctrlassist::{Audio, DaemonClient, Pad, Profile, Setup, SetupSource};
 use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
@@ -57,6 +57,8 @@ pub struct Known {
     pub pads: Vec<Pad>,
     /// A preset's fields, as served.
     pub fields: Vec<Field>,
+    /// How the setups' audio is.
+    pub audio: Option<Audio>,
 }
 
 thread_local! {
@@ -254,6 +256,27 @@ fn setup_note(setup: &Setup) -> String {
         }
         _ => gettext("Starting."),
     }
+}
+
+/// What keeps a running profile's audio from being heard, a line each:
+/// that there is none, or which of its controllers have no sound card.
+/// Empty for a profile whose audio has nothing in its way, or that has
+/// none.
+fn audio_note(setup: &Setup, audio: Option<&Audio>) -> String {
+    let mut lines = Vec::new();
+    if let Some(Audio::Off { reason }) = audio
+        && setup.has_audio()
+    {
+        // Why is the daemon's own text.
+        lines.push(gettext("No audio: {0}.").replace("{0}", reason));
+    }
+    for source in setup.sources.iter().filter(|source| source.no_card) {
+        lines.push(
+            gettext("{0} has no sound card, so it carries no audio.")
+                .replace("{0}", &crate::status::capitalized(&source.name)),
+        );
+    }
+    lines.join("\n")
 }
 
 /// A pad a profile names, for the header's link: the pad its setup has
@@ -523,6 +546,11 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                 word: SharedString::from(status.word()),
                 word_tone: SharedString::from(status.tone()),
                 note: SharedString::from(note),
+                audio_note: SharedString::from(
+                    setup
+                        .map(|setup| audio_note(setup, known.audio.as_ref()))
+                        .unwrap_or_default(),
+                ),
                 // A change the window holds says so before it is kept.
                 managed: values
                     .as_ref()
@@ -572,8 +600,9 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                     .cloned()
                     .unwrap_or_default(),
                 preset_fields: in_card(&fields, |group| {
-                    group != form::INPUTS && group != form::OUTPUTS
+                    group != form::INPUTS && group != form::OUTPUTS && group != form::AUDIO
                 }),
+                audio_fields: in_card(&fields, |group| group == form::AUDIO),
             }
         })
         .collect()
@@ -631,6 +660,8 @@ fn render(app: &AppWindow) {
                 crate::models::sync(&old.output_fields, row.output_fields.iter().collect(), same);
             row.preset_fields =
                 crate::models::sync(&old.preset_fields, row.preset_fields.iter().collect(), same);
+            row.audio_fields =
+                crate::models::sync(&old.audio_fields, row.audio_fields.iter().collect(), same);
             // The pads it names and its virtual pads: the first virtual
             // pad's row holds the Identity dropdown.
             row.uses = crate::models::sync(&old.uses, row.uses.iter().collect(), |a, b| {
@@ -1879,6 +1910,7 @@ mod tests {
                     pad("address:1a:2b:3c:4d:5e:da", "Other DualSense"),
                 ],
                 fields: form::fields(),
+                audio: None,
             },
         );
         (app, asked)
@@ -2458,6 +2490,7 @@ mod tests {
                         .iter()
                         .chain(row.output_fields.iter())
                         .chain(row.preset_fields.iter())
+                        .chain(row.audio_fields.iter())
                         .find(|field| field.key == "rumble")
                 })
                 .map(|field| field.value.to_string())

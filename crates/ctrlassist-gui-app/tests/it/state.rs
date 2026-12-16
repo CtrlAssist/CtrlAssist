@@ -232,6 +232,9 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
     assert_eq!(
         snapshot,
         Snapshot {
+            audio: Some(ctrlassist::Audio::Off {
+                reason: "none in a test".to_string(),
+            }),
             presence: Presence::Up,
             hydrated: true,
             version: Some(VERSION.to_string()),

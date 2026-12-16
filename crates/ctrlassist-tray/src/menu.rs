@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 
 use ctrlassist::form::{self, Field, Kind, PRESET, Values};
-use ctrlassist::{Hiding, Pad, Phase, Profile, Setup};
+use ctrlassist::{Audio, Hiding, Pad, Phase, Profile, Setup};
 use ctrlassist_protocol::profile::{DEFAULT, PadRef};
 use ctrlassist_protocol::rpc;
 
@@ -99,6 +99,10 @@ pub mod icon {
     pub const CONTROL: Icon = &["swap-panels", "object-flip-horizontal"];
     /// A profile's mode.
     pub const MODE: Icon = &["media-playlist-shuffle"];
+    /// Whose speaker is heard.
+    pub const SPEAKER: Icon = &["audio-speakers", "audio-volume-high"];
+    /// Whose microphone is.
+    pub const MICROPHONE: Icon = &["audio-input-microphone"];
     /// Rumble, and a buzz.
     pub const RUMBLE: Icon = &["notification-active", "preferences-desktop-notification"];
     /// Whose motion sensors a virtual pad carries.
@@ -225,6 +229,26 @@ pub(crate) fn virtual_name(view: &View, identity: &str) -> String {
         .iter()
         .find(|known| known.id == identity)
         .map_or_else(|| capitalized(identity), |known| known.name.clone())
+}
+
+/// What keeps a running setup's audio from being heard, if anything: that
+/// there is none, or which of its pads have no sound card.
+fn audio_entries(view: &View, setup: &Setup, entries: &mut Vec<Entry>) {
+    let audio = view.daemon.as_ref().map(|daemon| &daemon.audio);
+    let mut lines = Vec::new();
+    if let Some(Audio::Off { reason }) = audio
+        && setup.has_audio()
+    {
+        // Why is the daemon's own text.
+        lines.push(gettext("No audio: {0}").replace("{0}", reason));
+    }
+    for source in setup.sources.iter().filter(|source| source.no_card) {
+        lines.push(gettext("{0} has no sound card").replace("{0}", &capitalized(&source.name)));
+    }
+    if !lines.is_empty() {
+        entries.push(Entry::Separator);
+        entries.extend(lines.into_iter().map(|line| said(icon::NONE, line)));
+    }
 }
 
 /// What a running setup's nodes select between: who has control.
@@ -566,6 +590,8 @@ fn choice_entry(
     let icon = match field.key.as_str() {
         PRESET => icon::MODE,
         "rumble" => icon::RUMBLE,
+        "speaker" => icon::SPEAKER,
+        "microphone" => icon::MICROPHONE,
         "assist-gyro" => icon::GYRO,
         "hide" => icon::HIDE,
         "identity" => icon::IDENTITY,
@@ -635,12 +661,13 @@ fn switch_entry(name: &str, values: &Values, field: &Field) -> Entry {
 fn field_entries(view: &View, name: &str, values: &Values) -> Vec<Entry> {
     let preset = values.get(PRESET).map(String::as_str).unwrap_or_default();
     // In the order of the window's cards: the pads, the virtual pads,
-    // how they are merged, and the rest.
+    // how they are merged, their sound, and the rest.
     let card = |field: &Field| match field.group.as_str() {
         form::INPUTS => 0,
         form::OUTPUTS => 1,
         form::ARRANGEMENT => 2,
-        _ => 3,
+        form::AUDIO => 3,
+        _ => 4,
     };
     let mut fields: Vec<&Field> = view
         .fields
@@ -693,6 +720,7 @@ fn profile_entry(view: &View, name: &str) -> Entry {
                 entries.push(said(icon::NONE, reason.clone()));
             } else {
                 control_entries(setup, &mut entries);
+                audio_entries(view, setup, &mut entries);
             }
             phase_row(&shown, setup.phase)
         }
@@ -1138,6 +1166,18 @@ default ✓ (Not set up) >
     (o) Hidden
     ( ) Grabbed
     ( ) Visible
+  Speaker: Neither >
+    (o) Neither
+    ( ) Both pads
+    ( ) Primary only
+    ( ) Assist only
+    ( ) Active pad
+  Microphone: Neither >
+    (o) Neither
+    ( ) Both pads
+    ( ) Primary only
+    ( ) Assist only
+    ( ) Active pad
   Managed: Off >
     ( ) On
     (o) Off
@@ -1235,6 +1275,26 @@ default ✓ (Not set up) >
     /// A row's icon is a name in the desktop's theme, as plain data: a
     /// profile by how it is, a pad, an action by what it does. A virtual
     /// pad is buzzed by its own name, and a pick names its profile.
+    /// What keeps a running profile's audio from being heard is said in
+    /// its menu: why there is none, where it would have any, and which of
+    /// its pads have no sound card.
+    #[test]
+    fn a_running_profile_s_menu_says_what_keeps_its_audio_from_being_heard() {
+        let mut view = view(Some(Phase::Running), Hiding::Service);
+        view.daemon.as_mut().unwrap().audio = Audio::Off {
+            reason: "PipeWire went away".to_string(),
+        };
+        let said = |view: &View| outline(&menu(view));
+        assert!(!said(&view).contains("No audio"), "it has none to miss");
+        view.setups[0].sinks[0].speakers = vec!["primary".to_string()];
+        assert!(said(&view).contains("- No audio: PipeWire went away\n"));
+        view.daemon.as_mut().unwrap().audio = Audio::On;
+        view.setups[0].sources[0].no_card = true;
+        let menu = said(&view);
+        assert!(menu.contains("- Assist has no sound card\n"), "{menu}");
+        assert!(!menu.contains("No audio"), "{menu}");
+    }
+
     #[test]
     fn rows_carry_their_icons_and_their_commands() {
         let entries = whole(&with_default(Some(Phase::Held)), true);

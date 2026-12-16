@@ -8,7 +8,7 @@
 
 use ctrlassist::form::Field;
 use ctrlassist::{
-    DaemonClient, Hiding, NotificationSettings, Pad, Profile, Setup, StateWatcher,
+    Audio, DaemonClient, Hiding, NotificationSettings, Pad, Profile, Setup, StateWatcher,
     StateWatcherConfig, TrayClient,
 };
 use ctrlassist_protocol::{VERSION, compatible};
@@ -83,6 +83,8 @@ pub struct Snapshot {
     pub config: String,
     /// Whether its input thread has real-time scheduling.
     pub realtime: bool,
+    /// How the setups' audio is, once it has said.
+    pub audio: Option<Audio>,
     /// Whether a tray is there, serving its settings through the daemon.
     /// Away for a window with no client for one.
     pub tray_presence: Presence,
@@ -128,6 +130,7 @@ impl Snapshot {
                 .map(|state| state.config.clone())
                 .unwrap_or_default(),
             realtime: state.as_ref().is_some_and(|state| state.realtime),
+            audio: state.as_ref().map(|state| state.audio.clone()),
             tray_presence,
             tray: tray
                 .and_then(TrayClient::service_info)
@@ -227,6 +230,7 @@ impl Snapshot {
                 setups: self.setups.clone(),
                 pads: self.pads.clone(),
                 fields: self.fields.clone(),
+                audio: self.audio.clone(),
             },
         );
         let banner = match (&self.version, self.daemon_health()) {

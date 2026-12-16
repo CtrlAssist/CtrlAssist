@@ -3,7 +3,7 @@
 //! said by color alone.
 
 use ctrlassist::form::{Field, Kind};
-use ctrlassist::{Pad, Phase, Profile};
+use ctrlassist::{Audio, Pad, Phase, Profile, Setup};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -422,6 +422,11 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
     if let Some(reason) = setup.and_then(|setup| setup.reason.as_deref()) {
         shown.text(Line::raw(format!("  {reason}")));
     }
+    if let Some(setup) = setup {
+        for line in audio_lines(view, setup) {
+            shown.text(Line::raw(format!("  {line}")));
+        }
+    }
     while let Some(row) = rows.next_if(|row| matches!(row, Row::Run | Row::Update)) {
         match row {
             Row::Run if status.exists() => shown.row(
@@ -521,6 +526,20 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
             _ => {}
         }
     }
+}
+
+/// What keeps a setup's audio from being heard, if anything: that there
+/// is none, or which of its pads have no sound card.
+fn audio_lines(view: &View, setup: &Setup) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(Audio::Off { reason }) = view.daemon.as_ref().map(|daemon| &daemon.audio)
+        && setup.has_audio()
+    {
+        lines.push(format!("no audio: {reason}"));
+    }
+    let silent = setup.sources.iter().filter(|source| source.no_card);
+    lines.extend(silent.map(|source| format!("{} has no sound card", source.name)));
+    lines
 }
 
 /// What a field has, as a person reads it.
@@ -743,6 +762,24 @@ pub(crate) mod tests {
         assert_shows(&screen_failed, "│› ■ couch");
         assert_shows(&screen_failed, "the virtual pad couldn't be made");
         assert_shows(&screen_failed, "it failed; stopping clears it");
+    }
+
+    #[test]
+    fn a_setup_s_audio_says_what_keeps_it_from_being_heard() {
+        let mut view = view(Some(Phase::Running));
+        let app = App::default();
+        let said = |view: &View| screen(view, &app, 100, 30);
+        assert_shows(&said(&view), "Speaker      Neither");
+        assert!(!shows(&said(&view), "audio"));
+        view.setups[0].sinks[0].speakers = vec!["primary".to_string()];
+        view.daemon.as_mut().unwrap().audio = Audio::Off {
+            reason: "PipeWire went away".to_string(),
+        };
+        assert_shows(&said(&view), "no audio: PipeWire went away");
+        view.daemon.as_mut().unwrap().audio = Audio::On;
+        view.setups[0].sources[0].no_card = true;
+        let source = view.setups[0].sources[0].name.clone();
+        assert_shows(&said(&view), &format!("{source} has no sound card"));
     }
 
     #[test]

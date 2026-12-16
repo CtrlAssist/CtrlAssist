@@ -754,6 +754,7 @@ component ProfileDetail inherits Rectangle {
     property <int> inputs-row;
     property <int> outputs-row;
     property <int> preset-row;
+    property <int> audio-row;
     init => {
         root.header-row = Nav.next-row-id();
         root.action-row = Nav.next-row-id();
@@ -762,6 +763,7 @@ component ProfileDetail inherits Rectangle {
         root.inputs-row = Nav.next-row-id();
         root.outputs-row = Nav.next-row-id();
         root.preset-row = Nav.next-row-id();
+        root.audio-row = Nav.next-row-id();
     }
 
     background: Theme.surface-alt;
@@ -847,6 +849,15 @@ component ProfileDetail inherits Rectangle {
                                 accessible-id: root.id-prefix + "profiles-note";
                             }
                         }
+                    }
+
+                    if root.profile.audio-note != "": ToneText {
+                        text: root.profile.audio-note;
+                        tone: "warn";
+                        color: Theme.warn-text;
+                        font-size: Design.font-helper;
+                        wrap: word-wrap;
+                        accessible-id: root.id-prefix + "profiles-audio-note";
                     }
 
                     // Whether the daemon starts it by itself, as a
@@ -1158,6 +1169,25 @@ component ProfileDetail inherits Rectangle {
                         font-size: Design.font-helper;
                         wrap: word-wrap;
                         accessible-id: root.id-prefix + "profiles-gone";
+                    }
+                }
+
+                // -- AUDIO --
+                //
+                // Only a preset of two controllers has any to choose.
+                if root.profile.audio-fields.length > 0: Card {
+                    title: @tr("AUDIO");
+                    help: @tr("Whose speaker plays what a game sends to the virtual controller, and whose microphone the game hears. Choosing either makes the virtual controller a sound device as well, named for the profile: pick it in the game, or in the desktop's sound settings. Headphones or a headset plugged into a controller take the place of its speaker and microphone. A controller needs a sound card of its own, as a DualSense has on USB. What a game plays for a DualSense's haptics follows rumble.");
+                    id-prefix: root.id-prefix;
+                    key: "audio";
+                    nav-row: root.audio-row;
+
+                    for field in root.profile.audio-fields: FieldRow {
+                        profile: root.profile.name;
+                        section-row: root.audio-row;
+                        field: field;
+                        enabled: root.daemon-available;
+                        id-prefix: root.id-prefix;
                     }
                 }
             }

@@ -108,6 +108,7 @@ fn known() -> Known {
             pad("address:0a:1b:2c:3d:4e:14", "DualSense", true),
         ],
         fields: form::fields(),
+        audio: None,
     }
 }
 
@@ -125,6 +126,7 @@ fn fields(row: &ProfileRow) -> Vec<ProfileFieldRow> {
     }
     all.extend(row.output_fields.iter());
     all.extend(row.preset_fields.iter());
+    all.extend(row.audio_fields.iter());
     all
 }
 
@@ -143,6 +145,52 @@ fn field(row: &ProfileRow, key: &str) -> ProfileFieldRow {
         .into_iter()
         .find(|field| field.key == key)
         .expect("the form has the field")
+}
+
+/// A preset of two controllers has an audio card, and one of one
+/// controller has none. A running profile says what keeps its audio from
+/// being heard, and nothing of a profile that has none.
+#[test]
+fn a_profile_s_audio_is_a_card_and_what_is_wrong_with_it_a_note() {
+    let mut known = known();
+    known.profiles.push(profile(
+        "solo",
+        "mode = \"unicast\"\npad = \"address:0a:1b:2c:3d:4e:14\"\n",
+    ));
+    let rows = profiles::rows(&known, &BTreeMap::new());
+    let audio = |name: &str| -> Vec<String> {
+        let fields = row(&rows, name).audio_fields.iter();
+        fields
+            .map(|field| format!("{}: {}", field.label, field.value_label))
+            .collect()
+    };
+    assert_eq!(audio("couch"), ["Speaker: Neither", "Microphone: Neither"]);
+    assert!(audio("solo").is_empty() && audio("attic").is_empty());
+
+    let note = |known: &Known| {
+        let rows = profiles::rows(known, &BTreeMap::new());
+        row(&rows, "quick").audio_note.to_string()
+    };
+    let off = Some(ctrlassist::Audio::Off {
+        reason: "PipeWire went away".to_string(),
+    });
+    known.audio.clone_from(&off);
+    assert_eq!(note(&known), "", "it has no audio to miss");
+    known.setups[0].sinks[0].speakers = vec!["primary".to_string()];
+    assert_eq!(note(&known), "No audio: PipeWire went away.");
+    known.audio = Some(ctrlassist::Audio::On);
+    assert_eq!(note(&known), "");
+    known.setups[0].sources[1].no_card = true;
+    let part = profiles_part(&known.setups[0].sources[1].name);
+    assert_eq!(
+        note(&known),
+        format!("{part} has no sound card, so it carries no audio.")
+    );
+}
+
+/// A part's name as the window writes it.
+fn profiles_part(name: &str) -> String {
+    ctrlassist_gui::status::capitalized(name)
 }
 
 #[test]
@@ -174,9 +222,11 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
             "assist-gyro",
             "hide",
             "identity",
+            "microphone",
             "mode",
             "primary",
-            "rumble"
+            "rumble",
+            "speaker"
         ],
         "a preset of two pads has no pad count"
     );
@@ -1000,6 +1050,7 @@ fn a_pick_moves_the_other_parts_as_the_shared_cases_say() {
             setups,
             pads,
             fields: form::fields(),
+            audio: None,
         };
         let mut values = form::from_toml(&known.fields, &toml).unwrap();
         let (key, value) = pairs(given["pick"]).remove(0);

@@ -242,6 +242,17 @@ pub struct Setup {
     pub stale: bool,
 }
 
+impl Setup {
+    /// Whether any of its virtual pads has its audio joined to a pad now,
+    /// whether or not there is anything to carry it.
+    #[must_use]
+    pub fn has_audio(&self) -> bool {
+        self.sinks.iter().any(|sink| {
+            !(sink.speakers.is_empty() && sink.microphones.is_empty() && sink.haptics.is_empty())
+        })
+    }
+}
+
 /// A node of a setup that selects: a mux that follows its switch, or a
 /// demux that sends to one output at a time.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

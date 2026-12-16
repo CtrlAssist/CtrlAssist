@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::profile::{Hide, Identity, NO_BUTTON, Preset, Rumble, SCHEMA, gyro_button_names};
+use crate::profile::{Audio, Hide, Identity, NO_BUTTON, Preset, Rumble, SCHEMA, gyro_button_names};
 
 /// One choice of a field that offers some.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -79,7 +79,7 @@ pub struct Field {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub default: String,
     /// The card a form shows it in: [`INPUTS`], [`OUTPUTS`] or
-    /// [`ARRANGEMENT`]; empty for one a form places by itself, as
+    /// [`ARRANGEMENT`], or [`AUDIO`]; empty for one a form places by itself, as
     /// whether the profile is managed.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
@@ -91,12 +91,15 @@ pub const INPUTS: &str = "inputs";
 pub const OUTPUTS: &str = "outputs";
 /// The group of the fields that say how the two are arranged.
 pub const ARRANGEMENT: &str = "preset";
+/// The group of the fields about the virtual pad's sound.
+pub const AUDIO: &str = "audio";
 
 /// The card a field belongs in, by its key.
 fn group_of(field: &Field) -> &'static str {
     match (&field.kind, field.key.as_str()) {
         (Kind::Pad, _) => INPUTS,
         (_, "identity" | "outputs") => OUTPUTS,
+        (_, "speaker" | "microphone") => AUDIO,
         (_, "managed") => "",
         _ => ARRANGEMENT,
     }
@@ -189,6 +192,34 @@ fn described() -> Vec<Field> {
         default: String::new(),
         group: String::new(),
     };
+    let audio = |key: &str, label: &str, help: &str, none: &str| {
+        Field {
+        key: key.to_string(),
+        label: label.to_string(),
+        help: help.to_string(),
+        kind: Kind::Choice {
+            choices: Audio::ALL
+                .into_iter()
+                .map(|audio| {
+                    let (label, description) = match audio {
+                        Audio::None => ("Neither", none),
+                        Audio::Both => ("Both pads", ""),
+                        Audio::Primary => ("Primary only", ""),
+                        Audio::Assist => ("Assist only", ""),
+                        Audio::Active => (
+                            "Active pad",
+                            "Whoever has control: the pad a toggle is handed to, and both pads in any other mode.",
+                        ),
+                    };
+                    choice(audio.as_str(), label, description)
+                })
+                .collect(),
+        },
+        presets: names(&TWO_PADS),
+        default: Audio::default().as_str().to_string(),
+        group: String::new(),
+    }
+    };
     vec![
         Field {
             key: PRESET.to_string(),
@@ -279,7 +310,7 @@ fn described() -> Vec<Field> {
         Field {
             key: "rumble".to_string(),
             label: "Rumble".to_string(),
-            help: "Who feels what a game rumbles.".to_string(),
+            help: "Who feels what a game rumbles, of the pads that have control: with both, a toggle's rumble goes to the pad it is handed to.".to_string(),
             kind: Kind::Choice {
                 choices: vec![
                     choice(Rumble::Both.as_str(), "Both pads", ""),
@@ -343,6 +374,18 @@ fn described() -> Vec<Field> {
             default: Hide::default().as_str().to_string(),
             group: String::new(),
         },
+        audio(
+            "speaker",
+            "Speaker",
+            "Whose speaker or headphones a game's sound for the virtual pad is heard on. The virtual pad is then a sound device too, for the game to play to. Only a pad with a sound card is heard, as a DualSense on USB.",
+            "The virtual pad is no sound device.",
+        ),
+        audio(
+            "microphone",
+            "Microphone",
+            "Whose microphone the game hears through the virtual pad. A headset plugged into the pad takes its microphone's place.",
+            "The game hears nobody.",
+        ),
         Field {
             key: "managed".to_string(),
             label: "Managed".to_string(),

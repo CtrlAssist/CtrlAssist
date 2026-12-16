@@ -8,7 +8,7 @@ Open it from your application menu, or with **Settings** in the tray's menu, or 
 
 A sidebar on the left has the GUI's four pages. Under them, each profile that is running has a line of its own, whichever page is open: a green ▶ while it runs, a blue ⏸ while it waits for a controller that left, a red ■ if it failed, and a dim ⟳ in the moment it is starting. Click one to open that profile. Under those, **Reload** has the daemon read its profiles again, and the tray its settings, for when a file was edited outside the GUI. The three dots at the bottom say whether the **Daemon**, the **Hiding** service and the **Tray** are running: filled for one that is, hollow for one that isn't, and dotted gray for one the GUI is still looking for, as in the moment it opens. [About](#about) says more of each.
 
-The GUI follows your desktop's light or dark theme and its accent color. An **ⓘ** beside a section's title or at the end of a row explains it. A name too long for its place is cut short with an ellipsis; point at it, or move to it with the keys, and it slides to show the rest.
+The GUI follows your desktop's light or dark theme and its accent color. An **ⓘ** beside a section's title or at the end of a row explains it. A name too long for its place is cut short with an ellipsis; point at it, or move to it with the keys, and it slides to show the rest. The mouse wheel changes a number only while you're in its field, having clicked into it or pressed OK (Enter) on it; anywhere else the wheel scrolls the page, even with the pointer over a number.
 
 ### Pads
 
@@ -69,16 +69,18 @@ The GUI can be driven without a mouse: from a keyboard, or from a TV remote or a
 
 | Key | What it does |
 |---|---|
-| **↑ ↓** | Move along the sidebar, down a list, or between the rows of a page. The sidebar switches pages as you move, and a list shows the controller or profile under the ring. |
+| **↑ ↓** | Move along the sidebar, down a list, or between the rows of a page. The sidebar switches pages as you move, and a list shows the controller or profile under the ring. In a number you've entered with OK, they change it. |
 | **← →** | Move along a row, from its control to the buttons beside it, and between the sidebar, the list and the page. |
-| **OK** / **Enter** | Activate: press a button, flip a switch, open a choice, start typing in a field. |
+| **OK** / **Enter** | Activate: press a button, flip a switch, open a choice, start typing in a field or changing a number. |
 | **Back** / **Esc** | One level out: close a help bubble, stop editing, leave the page for its list and the list for the sidebar. On the sidebar it returns from a jump you made with a pencil. |
 | **Menu** | Help for the row under the ring, the same as its **ⓘ**. |
 | **Tab** / **Shift+Tab** | The next or previous control; in couch mode, the next or previous page. |
 
 Under Plasma Bigscreen, a gamepad's D-pad, Cross and Circle are the arrows, OK and Back, Square is Menu, and the shoulder buttons are Tab and Shift+Tab. CtrlAssist itself doesn't read a gamepad to steer its window: a running profile may have hidden the very controller in your hands.
 
-**Couch mode.** On a TV across the room the GUI opens maximized and scaled up, and the keys are arranged for a remote: a text field or a number waits for OK before it takes the arrows, Tab and Shift+Tab step between the pages, and Back on the sidebar closes the GUI. It turns on by itself under Plasma Bigscreen. To use it on an ordinary desktop driving a TV, or to keep it off, set **Couch mode** on the Settings page; **Scale** makes everything larger or smaller on top of the display's own scale. It changes this GUI only: not the tray, and not what a profile does.
+**Numbers.** The ring on a number only marks it: the arrows go on moving, and nothing changes. Press OK, or click into it, to change it: **↑** and **↓** step it, **←** and **→** move the cursor, and typing replaces it. OK keeps what you typed, and Back puts the number back; either way the ring stays on it. Each step is saved as you make it.
+
+**Couch mode.** On a TV across the room the GUI opens maximized and scaled up, and the keys are arranged for a remote: a text field waits for OK before it takes the arrows, as a number does everywhere, Tab and Shift+Tab step between the pages, and Back on the sidebar closes the GUI. It turns on by itself under Plasma Bigscreen. To use it on an ordinary desktop driving a TV, or to keep it off, set **Couch mode** on the Settings page; **Scale** makes everything larger or smaller on top of the display's own scale. It changes this GUI only: not the tray, and not what a profile does.
 
 When the GUI is too narrow for a list and its page side by side, as on a small TV at a large scale or in a window tiled to a narrow part of the screen, the Pads and Profiles pages show one at a time, as a phone does: OK on a controller or a profile opens its page in place of the list, and Back, **←** from the start of a row, or the arrow in place of its picture takes you back to the list.
 

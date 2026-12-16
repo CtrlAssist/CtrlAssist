@@ -785,6 +785,14 @@ impl Hiding {
                 debug!("the hiding service has nothing to open: the pad isn't connected");
                 Err(Unasked::Refused)
             }
+            // To a user who isn't in front of a seat, as one whose daemon
+            // lingers: the service is the seat's, and nothing is wrong.
+            Some(Err(Error::Refused(Refusal::NotPermitted))) => {
+                info!(
+                    "the hiding service is for the user in front of a seat, which this user isn't"
+                );
+                Err(Unasked::Refused)
+            }
             Some(Err(Error::Refused(refusal))) => {
                 warn!(%refusal, "the hiding service didn't do as asked");
                 Err(Unasked::Refused)

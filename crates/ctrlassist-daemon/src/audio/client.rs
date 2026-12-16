@@ -161,6 +161,8 @@ pub(super) struct Session {
     /// PipeWire has was told, and the sound devices asked about; the
     /// second, that those have answered.
     synced: u8,
+    #[cfg(test)]
+    rigged: super::tests::Rigged,
 }
 
 fn properties(pairs: &[(&str, &str)]) -> Properties {
@@ -195,8 +197,15 @@ impl Session {
         let queue = Queue::default();
         let (lost, synced) = (queue.clone(), queue.clone());
         core.proxy().add_listener(ProxyEvents {
-            error: Some(Box::new(move |_, _, why| {
-                lost.push(Event::Lost(why.to_string()));
+            error: Some(Box::new(move |_, result, why| {
+                lost.push(if from_server(result) {
+                    Event::Refused {
+                        what: "a request".to_string(),
+                        why: why.to_string(),
+                    }
+                } else {
+                    Event::Lost(why.to_string())
+                });
             })),
             ..ProxyEvents::default()
         });
@@ -250,6 +259,8 @@ impl Session {
             made: BTreeMap::new(),
             links: BTreeMap::new(),
             synced: 0,
+            #[cfg(test)]
+            rigged: machine.rigged.clone(),
         })
     }
 
@@ -360,10 +371,15 @@ impl Session {
                 }
             }
             Event::Refused { what, why } => {
-                warn!(
-                    what,
-                    why, "PipeWire refused something of a virtual pad's audio"
-                );
+                // Nothing to warn of: what was to go had gone.
+                if why.starts_with("unknown resource") {
+                    debug!(what, why, "PipeWire had already taken something away");
+                } else {
+                    warn!(
+                        what,
+                        why, "PipeWire refused something of a virtual pad's audio"
+                    );
+                }
             }
             Event::Synced => {
                 if self.synced == 0 {
@@ -426,6 +442,10 @@ impl Session {
             .collect();
         for link in unwanted {
             if let Some(held) = self.links.remove(&link) {
+                #[cfg(test)]
+                if self.rigged.late.load(Ordering::Relaxed) {
+                    self.core.destroy(&*held.proxy)?;
+                }
                 held.end(&self.core)?;
             }
         }
@@ -519,6 +539,17 @@ impl Session {
     pub(super) fn close(self) {
         self.core.disconnect();
     }
+}
+
+/// Whether an error said of the core is the server's answer to a request,
+/// and not the connection's end, which the client says the same way. The
+/// server's is a negative error number, carried here unsigned; the
+/// client's own is a positive one. A request refused costs that request
+/// alone, as one for a link to be taken away that a pad unplugged had just
+/// taken with it; a server that gives a client up closes the connection,
+/// which is then heard of as that.
+fn from_server(result: u32) -> bool {
+    result.cast_signed() < 0
 }
 
 /// What the announcement of an object says that the session wants to

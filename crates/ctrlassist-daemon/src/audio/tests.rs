@@ -31,6 +31,9 @@ pub(super) struct Rigged {
     usb: PathBuf,
     /// Whether the client is to panic at the next thing it is told.
     panic: Arc<AtomicBool>,
+    /// Whether each link taken away is asked for once more, as where
+    /// PipeWire had taken it away first.
+    pub(super) late: Arc<AtomicBool>,
 }
 
 impl Rigged {
@@ -107,6 +110,7 @@ impl Rig {
         let rigged = Rigged {
             usb,
             panic: Arc::default(),
+            late: Arc::default(),
         };
         let (says, said) = unbounded_channel();
         let machine = Machine {
@@ -151,16 +155,21 @@ impl Rig {
             ("stand-in-sink", "Audio/Sink", "[FL,FR,RL,RR]"),
             ("stand-in-source", "Audio/Source", "[FL,FR]"),
         ] {
-            let made = self
-                .command("pw-cli")
-                .args(["create-node", "adapter"])
-                .arg(format!(
-                    "{{ factory.name=support.null-audio-sink node.name={name} media.class={class} audio.position={position} device.id={CARD} object.linger=true }}"
-                ))
-                .status()
-                .unwrap();
-            assert!(made.success());
+            self.make_stand_in(name, class, position);
         }
+    }
+
+    /// Makes one of the stand-ins for a pad's sound card.
+    fn make_stand_in(&self, name: &str, class: &str, position: &str) {
+        let made = self
+            .command("pw-cli")
+            .args(["create-node", "adapter"])
+            .arg(format!(
+                "{{ factory.name=support.null-audio-sink node.name={name} media.class={class} audio.position={position} device.id={CARD} object.linger=true }}"
+            ))
+            .status()
+            .unwrap();
+        assert!(made.success());
     }
 
     fn start_manager(&mut self) {
@@ -440,6 +449,43 @@ fn a_setup_started_and_stopped_over_and_over_keeps_nothing_open() {
         assert_eq!(rig.said(), Said::Idle);
         rig.until("the connection closed", |rig| clients(rig) == 0);
     }
+}
+
+/// A pad unplugged takes its links with it, and PipeWire may have done so
+/// before it is asked to: that it knows no such link is no lost
+/// connection, which would take every virtual pad's sound from its game.
+#[test]
+fn a_pad_unplugged_costs_no_other_pad_its_sound() {
+    if !can_run_pipewire("a_pad_unplugged_costs_no_other_pad_its_sound") {
+        return;
+    }
+    let mut rig = Rig::new();
+    rig.start_server();
+    rig.want(1, &["wired"], &[]);
+    assert_eq!(rig.said(), on());
+    let sink = |rig: &Rig| {
+        let dump = rig.dump();
+        dump.iter()
+            .find(|object| object["info"]["props"]["node.name"] == "ctrlassist_output.couch.pad")
+            .map(|node| node["info"]["props"]["object.serial"].to_string())
+    };
+    rig.until_linked(&HEARD);
+    let made = sink(&rig);
+    assert!(made.is_some());
+    rig.rigged.late.store(true, Ordering::Relaxed);
+    for _ in 0..5 {
+        let gone = rig
+            .command("pw-cli")
+            .args(["destroy", "stand-in-sink"])
+            .status()
+            .unwrap();
+        assert!(gone.success());
+        rig.until_linked(&[]);
+        rig.make_stand_in("stand-in-sink", "Audio/Sink", "[FL,FR,RL,RR]");
+        rig.until_linked(&HEARD);
+    }
+    assert_eq!(sink(&rig), made, "the same sink all along");
+    assert!(rig.said.try_recv().is_err(), "and nothing to say of it");
 }
 
 /// The daemon stops whatever the thread is doing.

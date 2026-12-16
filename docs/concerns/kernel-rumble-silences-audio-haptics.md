@@ -15,7 +15,7 @@
 
 **The ways out.**
 
-- **The kernel's driver.** It would leave the bit out where both motors are to stop. The pad's own stop needs no more: the daemon stops a rumble so.
+- **The kernel's driver.** It would leave the bit out where both motors are to stop. The pad's own stop needs no more: the daemon stops a rumble so. A change that does it is kept on the branch `spike/pad-audio`, under `kernel-rumble`, and was tried on 2026-12-15 on Linux 7.3.7 in a virtual machine with a fake DualSense, of the newer firmware and the older: with it the report that ends a rumble carries none of the rumble's flags, and the ones that start one are as they were. That report is the one that gave a real pad's actuators back. The changed driver itself has not been run with a real pad, and nothing has been sent to the kernel's list.
 - **The daemon, for a grabbed pad.** One report that sets nothing, after each rumble ends. It needs the pad's raw node, which the packaged rule gives the seat for a Steam Controller alone, and would write to it beside the kernel's driver. Not done, by the maintainer's choice of 2026-12-15: it would mend here what is the driver's.
 
 **Closes when.** The driver gives the actuators back as a rumble ends, in a release of Linux that the guide can name, or the daemon does.

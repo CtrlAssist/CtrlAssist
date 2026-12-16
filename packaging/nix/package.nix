@@ -9,6 +9,7 @@
   pkg-config,
   udev,
   pipewire,
+  runCommand,
   installShellFiles,
   gettext,
   copyDesktopItems,
@@ -78,15 +79,17 @@ rustPlatform.buildRustPackage {
     # msgfmt, which compiles the tray's translations in postInstall.
     gettext
   ];
-  # libudev, and libsystemd for the hiding service's session check;
-  # PipeWire, whose `libspa-0.2` pkg-config entry says where the plugin is
-  # that the daemon's PipeWire client loads, which the build keeps; and
+  # libudev, and libsystemd for the hiding service's session check; and
   # the window's run-time libraries, some of which it also links.
-  buildInputs = [
-    udev
-    pipewire
-  ]
-  ++ rpathLibs;
+  buildInputs = [ udev ] ++ rpathLibs;
+
+  # Where the daemon finds the one plugin its PipeWire client loads, which
+  # the build keeps. Copied by itself: kept in PipeWire's own package it
+  # would bring all of that along, some 560 MB, where it needs only glibc.
+  env.CTRLASSIST_SPA_PLUGINDIR = "${runCommand "ctrlassist-spa-support" { } ''
+    install -Dm0444 ${pipewire}/lib/spa-0.2/support/libspa-support.so \
+      $out/spa-0.2/support/libspa-support.so
+  ''}/spa-0.2";
 
   # The window's entry in the launcher, as TisVlay's package makes its
   # own: by nixpkgs' helper, which checks it, and kept the same by hand

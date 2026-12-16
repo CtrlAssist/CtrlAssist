@@ -76,7 +76,8 @@ fn plan(
 /// build; Debian's and Ubuntu's `/usr/lib/<triple>/spa-0.2` among
 /// `usr_lib`, the entries of `/usr/lib`, for this program's `arch` only,
 /// since another's would be found and then not load; then Arch's and
-/// Fedora's.
+/// Fedora's, and NixOS's, whose installed PipeWire is there for a program
+/// built without knowing of one.
 fn candidates(
     baked: Option<&str>,
     usr_lib: impl IntoIterator<Item = PathBuf>,
@@ -94,7 +95,12 @@ fn candidates(
         .map(|entry| entry.join("spa-0.2"))
         .collect();
     multiarch.sort();
-    let fixed = ["/usr/lib/spa-0.2", "/usr/lib64/spa-0.2"].map(PathBuf::from);
+    let fixed = [
+        "/usr/lib/spa-0.2",
+        "/usr/lib64/spa-0.2",
+        "/run/current-system/sw/lib/spa-0.2",
+    ]
+    .map(PathBuf::from);
     let mut dirs: Vec<PathBuf> = Vec::new();
     for dir in baked
         .map(PathBuf::from)
@@ -179,7 +185,8 @@ mod tests {
             [
                 "/usr/lib64/spa-0.2",
                 "/usr/lib/x86_64-linux-gnu/spa-0.2",
-                "/usr/lib/spa-0.2"
+                "/usr/lib/spa-0.2",
+                "/run/current-system/sw/lib/spa-0.2"
             ]
             .map(PathBuf::from)
         );
@@ -188,7 +195,8 @@ mod tests {
             [
                 "/usr/lib/x86_64-linux-gnu/spa-0.2",
                 "/usr/lib/spa-0.2",
-                "/usr/lib64/spa-0.2"
+                "/usr/lib64/spa-0.2",
+                "/run/current-system/sw/lib/spa-0.2"
             ]
             .map(PathBuf::from)
         );

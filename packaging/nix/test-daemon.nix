@@ -39,6 +39,13 @@ pkgs.testers.runNixOSTest {
       uid = 1000;
       password = "alice";
     };
+    # A user with no session at the seat, whose daemon runs all the same once the check has
+    # them linger.
+    users.users.bob = {
+      isNormalUser = true;
+      uid = 1001;
+      password = "bob";
+    };
     # What lets the fixture make a fake Steam Controller with its own
     # keyboard and pointer, which can type and point: only in a check.
     environment.etc."ctrlassist-vm-check".text = "";
@@ -151,7 +158,7 @@ pkgs.testers.runNixOSTest {
 
     def daemon_journal():
         """What the daemon has logged so far. journald takes a line in some time after it was logged; asked to sync, it has every line logged before it was asked."""
-        return machine.succeed("journalctl --sync && journalctl _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat")
+        return machine.succeed("journalctl --sync && journalctl _UID=1000 _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat")
 
     def since_stop():
         """What the daemon has said since it last stopped a setup, which it says before it answers the stop."""
@@ -180,6 +187,21 @@ pkgs.testers.runNixOSTest {
     machine.wait_until_succeeds("ctrlassist-fixture pads | grep -c '^pad ' | grep -x 2")
     machine.succeed("udevadm settle")
     assert alice_can_open(HID) and alice_can_open(PLAIN)
+
+    with subtest("a user with no session at the seat has a daemon too, which the hiding service refuses with no warning and to which the seat's pads are closed"):
+        # For this subtest alone, and not by the configuration, which a later switch would
+        # start their daemon again from.
+        machine.succeed("loginctl enable-linger bob")
+        machine.wait_for_unit("user@1001.service")
+        bobs = "journalctl --sync && journalctl _UID=1001 _SYSTEMD_USER_UNIT=ctrlassist-daemon.service -o cat"
+        machine.wait_until_succeeds(f"{bobs} | grep -q 'the daemon is up'")
+        machine.wait_until_succeeds(f"{bobs} | grep -q 'the hiding service is for the user in front of a seat'")
+        machine.wait_until_succeeds(f"{bobs} | grep -c 'a pad is closed to this user' | grep -x 2")
+        bob_said = machine.succeed(bobs)
+        assert "didn't do as asked" not in bob_said, bob_said
+        # Gone for the rest: a daemon the service has refused looks for it again whenever its
+        # socket is made, which starts the service where a later subtest has it stopped.
+        machine.succeed("loginctl disable-linger bob", "systemctl stop user@1001.service")
 
     with subtest("the module installs the command, its units, its rule and its completions"):
         machine.succeed("test -x /run/current-system/sw/bin/ctrlassist -a -x /run/current-system/sw/bin/ctrlassist-hider")

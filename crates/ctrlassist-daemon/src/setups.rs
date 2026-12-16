@@ -4777,6 +4777,41 @@ mod tests {
         slots.iter().map(|slot| slot.pad.as_deref()).collect()
     }
 
+    /// A pad that comes closed to this user is said closed from the first,
+    /// and open once udev reports its node changed and it is. Nothing is
+    /// closed to root, who is shown nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pad_that_comes_closed_is_said_so_and_open_as_its_node_changes() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("event9");
+        std::fs::write(&node, b"").unwrap();
+        let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
+        mode(0).unwrap();
+        if !closed_to_us(&node) {
+            return;
+        }
+        let node = node.to_str().unwrap();
+        let mut rig = rig().await;
+        rig.reactor
+            .saw(Seen::Arrived(connecting(PRIMARY, node)))
+            .await;
+        assert!(rig.reactor.book.pad(PRIMARY).unwrap().closed);
+
+        mode(0o600).unwrap();
+        rig.reactor
+            .saw(Seen::Arrived(connecting(PRIMARY, node)))
+            .await;
+        assert!(!rig.reactor.book.pad(PRIMARY).unwrap().closed);
+
+        mode(0).unwrap();
+        rig.reactor
+            .saw(Seen::Arrived(connecting(PRIMARY, node)))
+            .await;
+        assert!(rig.reactor.book.pad(PRIMARY).unwrap().closed);
+    }
+
     /// A profile isn't one that would run for a pad whose node this user
     /// may not open, named exactly or by its model, and is once the node
     /// is open to it. Nothing is closed to root, who is shown nothing.

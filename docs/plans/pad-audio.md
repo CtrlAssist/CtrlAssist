@@ -272,6 +272,8 @@ Sorted by when each must be known. What a spike answered is under its finding an
 - **The delay through PipeWire's PulseAudio server,** for the Bluetooth speaker.
 - **Which kernels read a Bluetooth pad's microphone as its buttons,** for the microphone's step: [the fix](../concerns/dualsense-microphone-frames-read-as-input.md) is under review, and until it is in the kernels users run the step needs another way out or a minimum version, and a way for the daemon to tell which kernel it is on.
 
+- **Who turns a pad's headphones up,** for the USB half: [they are silent](#found-on-2026-12-15-headphones-on-usb-are-silent-until-the-pad-is-turned-up) until the pad's own volumes are raised, which nothing does. Which of the two it takes, how loud, and whether the daemon does it or it is left to alsa-ucm-conf and the kernel's driver.
+
 **While building, or by a game:**
 
 - **Whether a link's click is a fault,** and whether a Bluetooth pad's speaker pops when its stream stops for a silence. Both were played and neither judged.
@@ -448,6 +450,20 @@ So a game that means its sound for the pad most likely loses nothing as things a
 ### Found on 2026-12-15: a stereo program isn't felt
 
 Whether a program that plays stereo into a virtual pad's four channels would have its music felt, asked before the rear pair was linked, with a sink of four channels that went nowhere (WirePlumber's defaults, PipeWire 1.6.11). Stereo and mono, by PipeWire's own client and by its PulseAudio server, left the rear pair empty; four channels filled it only from their own rear pair. PipeWire can fill it from the front: `channelmix.upmix-method` is `none` unless the user sets it, and at `simple` the rear pair was 3 dB under the front. Who has set that will have every sound felt, and nothing on our side can tell it from a game's own.
+
+### Found on 2026-12-15: headphones on USB are silent until the pad is turned up
+
+The maintainer's first listen to a running profile, with the dev stack and the desktop's sound test, a Bose headset in the jack of a DualSense on USB:
+
+- The front right channel is heard from the pad's speaker, and the rear pair is felt, headset plugged in or not. The pad's microphone and the headset's take each other's place as the jack is used. All as meant.
+- **Neither front channel was heard in the headset,** through the virtual pad or through the pad's own sink. So it isn't the links.
+
+Two volumes of the pad's stood in the way or might have, and nothing on the machine sets either:
+
+- **Its sound card's,** `PCM Playback Volume`, read 0 of 100, which is -100 dB. PipeWire says of the pad's route that it has no hardware volume (`route.hw-volume` false), so its 100% is of its own and leaves that at 0, and alsa-ucm-conf's files for the pad don't name it. The speaker was heard at that 0, so it looks to be the headphones' alone.
+- **The headphone volume in its output report,** which can't be read back. The kernel's driver, as headphones are plugged in, sets the path to them and no volume, where for the speaker it sets both.
+
+With the card's at 70 of 100 (-30 dB), silent. The report's then set to 100 of 127 by hand, and the card's raised to 85 and to 100: heard in the front channels, at a loudness the maintainer expected once the headset's own volume was up. **Not known yet:** whether the report's is needed or the card's is enough, what each stands at on a pad just plugged in, and what had the card's at 0.
 
 ## Spike: a DualSense on Bluetooth
 

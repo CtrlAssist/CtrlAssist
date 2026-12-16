@@ -272,8 +272,6 @@ Sorted by when each must be known. What a spike answered is under its finding an
 - **The delay through PipeWire's PulseAudio server,** for the Bluetooth speaker.
 - **Which kernels read a Bluetooth pad's microphone as its buttons,** for the microphone's step: [the fix](../concerns/dualsense-microphone-frames-read-as-input.md) is under review, and until it is in the kernels users run the step needs another way out or a minimum version, and a way for the daemon to tell which kernel it is on.
 
-- **Who turns a pad's headphones up,** for the USB half: [they are silent](#found-on-2026-12-15-headphones-on-usb-are-silent-until-the-pad-is-turned-up) until the pad's own volumes are raised, which nothing does. It takes its sound card's volume, which is the daemon's to set through ALSA or alsa-ucm-conf's to: how loud, and which of them, is open.
-
 **While building, or by a game:**
 
 - **Whether a link's click is a fault,** and whether a Bluetooth pad's speaker pops when its stream stops for a silence. Both were played and neither judged.
@@ -464,6 +462,8 @@ Two volumes of the pad's stood in the way or might have, and nothing on the mach
 - **The headphone volume in its output report,** which can't be read back. The kernel's driver, as headphones are plugged in, sets the path to them and no volume, where for the speaker it sets both.
 
 With the card's at 70 of 100 (-30 dB), silent. The report's then set to 100 of 127 by hand, and the card's raised to 85 and to 100: heard in the front channels, at a loudness the maintainer expected once the headset's own volume was up. **Then the card's alone.** The pad plugged in again came back with its card's volume at 0 once more, and the headset silent, the speaker as loud as before. With nothing but the card's raised, to 85, the headset was heard. So the card's volume is what keeps headphones silent, it starts at 0 each time the pad is plugged in, and the speaker doesn't go by it. One doubt is left: a pad keeps its battery through a replug, so it may have kept the 100 its report's volume was given before. A pad never given one, the maintainer's second DualSense, would settle that.
+
+**The daemon raises it,** the maintainer's choice of the same day: for a pad that a running setup has heard, only from its lowest, and to its full, with [the concern](../concerns/dualsense-headphones-start-silent.md) naming the way out in alsa-ucm-conf. Tried on the pad's card: from 0 to 100, a 40 left at 40, and the machine's other two cards left alone.
 
 ## Spike: a DualSense on Bluetooth
 

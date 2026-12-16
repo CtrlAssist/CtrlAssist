@@ -25,6 +25,7 @@ mod hidraw;
 mod hotplug;
 mod layout;
 mod mailbox;
+mod mixer;
 mod motion;
 mod output;
 mod pad;
@@ -45,6 +46,7 @@ pub use hotplug::{
     open_node, steam_raw_node,
 };
 pub use layout::{AxisRange, Mapping};
+pub use mixer::turn_up;
 pub use output::{Rested, Writes};
 pub use pad::{Identifiers, Pad, PadError, PadId};
 pub use sink::{

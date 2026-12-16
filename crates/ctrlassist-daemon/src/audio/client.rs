@@ -26,7 +26,7 @@ use pipewire_native::proxy::registry::{Registry, RegistryEvents};
 use pipewire_native::proxy::{HasProxy, ProxyEvents};
 use pipewire_native::{keys, types};
 use pipewire_native_spa::flags::Io;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use super::route::{self, CardNode, Link, Port, Wanted, World};
 use super::{Inbox, Machine, Said};
@@ -152,6 +152,9 @@ pub(super) struct Session {
     sysfs: PathBuf,
     /// The USB device of each pad wanted that is on one.
     usb: BTreeMap<String, PathBuf>,
+    /// ALSA's number of each pad's sound card that hasn't been looked at
+    /// for its own volume since it came.
+    unheard: BTreeMap<u32, u32>,
     made: BTreeMap<String, Made>,
     links: BTreeMap<Link, Held>,
     /// How many syncs have been answered. The first says that everything
@@ -243,6 +246,7 @@ impl Session {
             world: machine.rigged.world(),
             sysfs: machine.sysfs.clone(),
             usb: BTreeMap::new(),
+            unheard: BTreeMap::new(),
             made: BTreeMap::new(),
             links: BTreeMap::new(),
             synced: 0,
@@ -332,6 +336,7 @@ impl Session {
             }
             Event::Gone(id) => {
                 self.devices.remove(&id);
+                self.unheard.remove(&id);
                 self.world.gone(id);
             }
             Event::Card { device, place } => {
@@ -340,7 +345,12 @@ impl Session {
                 if self.devices.contains_key(&device)
                     && let Some(usb) = route::usb_device(&place)
                 {
-                    self.world.cards.insert(device, usb);
+                    // Said again of a card that is known, it is no new one.
+                    if self.world.cards.insert(device, usb).is_none()
+                        && let Some(card) = route::card_number(&place)
+                    {
+                        self.unheard.insert(device, card);
+                    }
                     self.usb = route::usb_devices(&wanted.pads, &self.sysfs.join("class/input"));
                 }
             }
@@ -406,6 +416,7 @@ impl Session {
             .filter(|(_, made)| !made.held.gone.load(Ordering::Relaxed))
             .filter_map(|(name, made)| Some((name.clone(), made.id?)))
             .collect();
+        self.turn_up(wanted);
         let links = self.world.links(&wanted.voices, &made, &self.usb);
         let unwanted: BTreeSet<Link> = self
             .links
@@ -425,6 +436,29 @@ impl Session {
             }
         }
         Ok(())
+    }
+
+    /// Turns up the sound card of each pad that is to be heard now and
+    /// whose own volume is at nothing, as a DualSense's is whenever it is
+    /// plugged in. Once for each time a card comes: who turns it down
+    /// after has it down.
+    fn turn_up(&mut self, wanted: &Wanted) {
+        if self.unheard.is_empty() {
+            return;
+        }
+        let heard = wanted.voices.iter().flat_map(|voice| &voice.speakers);
+        let usb: Vec<&PathBuf> = heard.filter_map(|pad| self.usb.get(pad)).collect();
+        let cards = &self.world.cards;
+        let due = |device: &u32, _: &mut u32| cards.get(device).is_some_and(|at| usb.contains(&at));
+        for (_, card) in self.unheard.extract_if(.., due) {
+            match ctrlassist_device::turn_up(card) {
+                Ok(true) => info!(card, "a pad's sound card was turned up from nothing"),
+                Ok(false) => debug!(card, "a pad's sound card has a volume of its own already"),
+                Err(error) => {
+                    warn!(card, %error, "a pad's sound card can't be turned up; headphones in it may be silent");
+                }
+            }
+        }
     }
 
     /// Makes a virtual pad's sink, or its source. PipeWire's null sink is

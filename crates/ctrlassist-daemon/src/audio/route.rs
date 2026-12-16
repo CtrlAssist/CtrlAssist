@@ -216,6 +216,17 @@ pub(super) fn usb_device(place: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// ALSA's number of the sound card at a place in sysfs, which ends in
+/// `card2` for its second.
+pub(super) fn card_number(place: &Path) -> Option<u32> {
+    place
+        .file_name()?
+        .to_str()?
+        .strip_prefix("card")?
+        .parse()
+        .ok()
+}
+
 /// The USB device each of `pads` is on, for the ones on USB, by their
 /// event nodes. `input` is where sysfs lists those.
 pub(super) fn usb_devices(
@@ -473,6 +484,8 @@ mod tests {
         std::os::unix::fs::symlink(&virtual_pad, input.join("event9")).unwrap();
 
         assert_eq!(usb_device(&card), Some(pad.clone()));
+        assert_eq!(card_number(&card), Some(2));
+        assert_eq!(card_number(&pad), None);
         let pads = ["event8", "event9", "event10"]
             .map(|node| (node.to_string(), Path::new("/dev/input").join(node)));
         assert_eq!(

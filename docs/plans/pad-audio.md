@@ -274,6 +274,7 @@ Sorted by when each must be known. What a spike answered is under its finding an
 
 **While building, or by a game:**
 
+- **What a surround game does to the actuators.** A virtual pad's sink says it has rear speakers, and a game that has sound for them [may send it there](#found-on-2026-12-16-a-game-with-the-pad-hidden). Whether a game tells the two apart, and whether the sink should say something else of its rear pair, is to be found with a game that plays to it.
 - **Whether a link's click is a fault,** and whether a Bluetooth pad's speaker pops when its stream stops for a silence. Both were played and neither judged.
 - **What had the pad's microphone silent on USB** until it was plugged in again, and how the daemon would know a capture that gives nothing.
 - **What links held open cost a pad,** its card streaming silence for as long as a setup runs.
@@ -464,6 +465,16 @@ Two volumes of the pad's stood in the way or might have, and nothing on the mach
 With the card's at 70 of 100 (-30 dB), silent. The report's then set to 100 of 127 by hand, and the card's raised to 85 and to 100: heard in the front channels, at a loudness the maintainer expected once the headset's own volume was up. **Then the card's alone.** The pad plugged in again came back with its card's volume at 0 once more, and the headset silent, the speaker as loud as before. With nothing but the card's raised, to 85, the headset was heard. So the card's volume is what keeps headphones silent, it starts at 0 each time the pad is plugged in, and the speaker doesn't go by it. One doubt is left: a pad keeps its battery through a replug, so it may have kept the 100 its report's volume was given before. A pad never given one, the maintainer's second DualSense, would settle that.
 
 **The daemon raises it,** the maintainer's choice of the same day: for a pad that a running setup has heard, only from its lowest, and to its full, with [the concern](../concerns/dualsense-headphones-start-silent.md) naming the way out in alsa-ucm-conf. Tried on the pad's card: from 0 to 100, a 40 left at 40, and the machine's other two cards left alone.
+
+### Found on 2026-12-16: a game, with the pad hidden
+
+Cyberpunk 2077 under Proton Experimental, Steam Input off, the DualSense on USB hidden as the primary and a DualShock 4 on Bluetooth the assist, in priority:
+
+- **Adaptive triggers and vibration work,** to the maintainer's hands, and both pads play. With the pad only grabbed the game stalled at every press, which is [a concern](../concerns/grabbed-dualsense-seen-twice.md) and not the audio's doing.
+- **The game found the pad's own sound card** and played to that, the desktop's default then, and not to the virtual pad's sink, which was silent. The card stays visible, as [decided](#decided), so this works for the pad it belongs to and goes past the profile: no switch moves it and no other pad hears it.
+- **It played four channels,** and the rear pair had sound in it, at a peak of -33 dB over 8 s where the front had -19. Whether that is haptics meant for the actuators or the game's own sound from behind, played so because a sink of four channels is a room with speakers at the back, isn't known. Both are felt. A virtual pad's sink has the same four channels and would be told the same. So [a stereo program isn't felt](#found-on-2026-12-15-a-stereo-program-isnt-felt), and one that plays surround is.
+
+Not tried: the game playing to the virtual pad's sink.
 
 ## Spike: a DualSense on Bluetooth
 

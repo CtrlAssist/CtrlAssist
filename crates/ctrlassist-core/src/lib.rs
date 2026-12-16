@@ -23,7 +23,7 @@ mod graph;
 mod ids;
 mod mux;
 
-pub use audio::{AudioEnd, AudioMode, AudioSpec, AudioSwitch, MAX_AUDIO};
+pub use audio::{AudioEnd, AudioMode, AudioRoute, AudioSpec, AudioSwitch, MAX_AUDIO};
 pub use control::{
     AXES, BUTTONS, Contact, Control, Group, Kind, Layout, Motion, PadState, Touchpad, gamepad,
 };

@@ -1,6 +1,6 @@
 //! The graph: sources, nodes and sinks, validated once and then stepped.
 
-use crate::audio::{Audio, AudioEnd, AudioSpec, MAX_AUDIO};
+use crate::audio::{Audio, AudioEnd, AudioRoute, AudioSpec, MAX_AUDIO};
 use crate::control::{AXES, BUTTONS, ButtonBits, Control, Layout, PadState};
 use crate::demux::{Demux, DemuxConfig};
 use crate::ids::{AudioId, NodeId, SinkId, SourceId, SourceSet};
@@ -593,6 +593,30 @@ impl Graph {
     #[must_use]
     pub fn microphones(&self, sink: SinkId) -> SourceSet {
         self.joined(sink, AudioEnd::Microphone)
+    }
+
+    /// The pads whose actuators a virtual pad's sound for them drives now:
+    /// the ones its feedback goes to that are there. None for a virtual
+    /// pad with no audio, whatever its rumble reaches.
+    #[must_use]
+    pub fn haptics(&self, sink: SinkId) -> SourceSet {
+        if !self.audio.iter().any(|audio| audio.sink == sink.0) {
+            return SourceSet::EMPTY;
+        }
+        self.feedback_targets(sink)
+            .iter()
+            .filter(|pad| self.present.get(pad.0).is_some_and(|present| *present))
+            .fold(SourceSet::EMPTY, |pads, pad| pads | pad.into())
+    }
+
+    /// All of where a virtual pad's audio is joined now.
+    #[must_use]
+    pub fn audio_route(&self, sink: SinkId) -> AudioRoute {
+        AudioRoute {
+            speakers: self.speakers(sink),
+            microphones: self.microphones(sink),
+            haptics: self.haptics(sink),
+        }
     }
 
     fn joined(&self, sink: SinkId, end: AudioEnd) -> SourceSet {

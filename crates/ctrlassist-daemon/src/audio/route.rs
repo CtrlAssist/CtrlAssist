@@ -19,6 +19,8 @@ pub(crate) struct Voice {
     pub(crate) speakers: Vec<String>,
     /// The pads whose microphones it hears, by id.
     pub(crate) microphones: Vec<String>,
+    /// The pads whose actuators its sound for them drives, by id.
+    pub(crate) haptics: Vec<String>,
 }
 
 impl Voice {
@@ -36,6 +38,7 @@ impl Voice {
             },
             speakers: Vec::new(),
             microphones: Vec::new(),
+            haptics: Vec::new(),
         }
     }
 }
@@ -46,7 +49,8 @@ pub(crate) struct Wanted {
     /// Every virtual pad with audio.
     pub(crate) voices: Vec<Voice>,
     /// Every pad an audio node of theirs names, whether it is joined now
-    /// or not: its id, and its event node.
+    /// or not, and any other their sound for the actuators reaches: its
+    /// id, and its event node.
     pub(crate) pads: BTreeMap<String, PathBuf>,
     /// How many times a setup with audio has started or changed its
     /// profile. Once the client has failed it is tried again only when
@@ -91,15 +95,26 @@ pub(super) struct Link {
     pub(super) to: (u32, u32),
 }
 
-/// Which ears a channel is for: the left, the right.
-fn sides(channel: &str) -> (bool, bool) {
-    match channel {
-        // A card in PipeWire's `pro-audio` profile has its channels
-        // numbered.
-        "FL" | "AUX0" => (true, false),
-        "FR" | "AUX1" => (false, true),
-        "MONO" => (true, true),
-        _ => (false, false),
+/// One of the two pairs of channels a DualSense's card plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pair {
+    /// What is heard: the speaker or the headphones, and a microphone's.
+    Heard,
+    /// What is felt: the left actuator and the right.
+    Felt,
+}
+
+impl Pair {
+    /// Which sides of this pair a channel is: the left, the right.
+    fn sides(self, channel: &str) -> (bool, bool) {
+        match (self, channel) {
+            // A card in PipeWire's `pro-audio` profile has its channels
+            // numbered.
+            (Self::Heard, "FL" | "AUX0") | (Self::Felt, "RL" | "AUX2") => (true, false),
+            (Self::Heard, "FR" | "AUX1") | (Self::Felt, "RR" | "AUX3") => (false, true),
+            (Self::Heard, "MONO") => (true, true),
+            _ => (false, false),
+        }
     }
 }
 
@@ -129,18 +144,18 @@ impl World {
             .map(|(id, port)| (*id, port))
     }
 
-    /// The links that carry `from`'s sound to `to`, ear by ear. A
-    /// channel for neither ear, as the two that drive a DualSense's
-    /// actuators, is left alone. `monitor` says which of `from`'s outputs
-    /// are meant, where it is a sink.
-    fn join(&self, from: u32, monitor: bool, to: u32) -> impl Iterator<Item = Link> {
+    /// The links that carry one `pair` of `from`'s channels to `to`, side
+    /// by side: none where either hasn't that pair, as a card that isn't a
+    /// DualSense's has no actuators. `monitor` says which of `from`'s
+    /// outputs are meant, where it is a sink.
+    fn join(&self, pair: Pair, from: u32, monitor: bool, to: u32) -> impl Iterator<Item = Link> {
         self.ports_of(from, true)
             .filter(move |(_, port)| port.monitor == monitor)
             .flat_map(move |(out, port)| {
-                let (left, right) = sides(&port.channel);
+                let (left, right) = pair.sides(&port.channel);
                 self.ports_of(to, false)
                     .filter(move |(_, port)| {
-                        let sides = sides(&port.channel);
+                        let sides = pair.sides(&port.channel);
                         (left && sides.0) || (right && sides.1)
                     })
                     .map(move |(into, _)| Link {
@@ -162,16 +177,18 @@ impl World {
         let mut links = BTreeSet::new();
         for voice in voices {
             if let Some(&ours) = made.get(&voice.output) {
-                for usb in voice.speakers.iter().filter_map(|pad| usb.get(pad)) {
-                    for speaker in self.of_pad(usb, "Audio/Sink") {
-                        links.extend(self.join(ours, true, speaker));
+                for (pair, pads) in [(Pair::Heard, &voice.speakers), (Pair::Felt, &voice.haptics)] {
+                    for usb in pads.iter().filter_map(|pad| usb.get(pad)) {
+                        for card in self.of_pad(usb, "Audio/Sink") {
+                            links.extend(self.join(pair, ours, true, card));
+                        }
                     }
                 }
             }
             if let Some(&ours) = made.get(&voice.input) {
                 for usb in voice.microphones.iter().filter_map(|pad| usb.get(pad)) {
                     for microphone in self.of_pad(usb, "Audio/Source") {
-                        links.extend(self.join(microphone, false, ours));
+                        links.extend(self.join(Pair::Heard, microphone, false, ours));
                     }
                 }
             }
@@ -320,6 +337,36 @@ mod tests {
                 "10:FR > 21:FR",
                 "10:FR > 31:FR"
             ]
+        );
+    }
+
+    /// The two pairs go apart: sound by the audio nodes, and what is felt
+    /// wherever a rumble would go.
+    #[test]
+    fn what_is_felt_goes_to_the_rear_pair_of_its_own_pads() {
+        let mut world = world();
+        let felt = |speakers: &[&str], haptics: &[&str]| Voice {
+            haptics: haptics.iter().map(ToString::to_string).collect(),
+            ..voice(speakers, &[])
+        };
+        let links = world.links(&[felt(&["one"], &["two"])], &made(), &pads());
+        assert_eq!(
+            said(&world, &links),
+            [
+                "10:FL > 21:FL",
+                "10:FR > 21:FR",
+                "10:RL > 31:RL",
+                "10:RR > 31:RR"
+            ]
+        );
+        // A card with a speaker and no actuators, as a headset's.
+        world
+            .ports
+            .retain(|_, port| port.node != 31 || !port.channel.starts_with('R'));
+        assert!(
+            world
+                .links(&[felt(&[], &["two"])], &made(), &pads())
+                .is_empty()
         );
     }
 

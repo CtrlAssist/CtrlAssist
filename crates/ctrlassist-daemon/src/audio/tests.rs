@@ -339,6 +339,18 @@ fn a_virtual_pad_s_audio_is_made_joined_and_taken_away() {
         rig.want(1, &[], &[]);
         rig.until_linked(&[]);
     }
+    // What a game plays for the actuators, where a rumble would go.
+    let mut felt = Voice::new("couch", "pad", true);
+    felt.haptics = vec!["wired".to_string()];
+    rig.ask(Wanted {
+        voices: vec![felt],
+        pads: BTreeMap::from([("wired".to_string(), PathBuf::from("/dev/input/event8"))]),
+        attempt: 1,
+    });
+    rig.until_linked(&[
+        "ctrlassist_output.couch.pad:monitor_RL > stand-in-sink:playback_RL",
+        "ctrlassist_output.couch.pad:monitor_RR > stand-in-sink:playback_RR",
+    ]);
     // The setup stopped.
     rig.ask(Wanted::default());
     assert_eq!(rig.said(), Said::Idle);

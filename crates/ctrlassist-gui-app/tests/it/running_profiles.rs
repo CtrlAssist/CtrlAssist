@@ -32,6 +32,7 @@ fn setup(name: &str, phase: Phase) -> Setup {
             node: Some("/dev/input/event261".to_string()),
             speakers: Vec::new(),
             microphones: Vec::new(),
+            haptics: Vec::new(),
         }],
         nodes: vec![SetupNode {
             name: "mux".to_string(),

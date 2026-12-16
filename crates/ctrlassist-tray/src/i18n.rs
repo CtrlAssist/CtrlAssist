@@ -251,6 +251,7 @@ pub(crate) mod tests {
                 node: Some("/dev/input/event31".to_string()),
                 speakers: Vec::new(),
                 microphones: Vec::new(),
+                haptics: Vec::new(),
             })
             .collect();
         view

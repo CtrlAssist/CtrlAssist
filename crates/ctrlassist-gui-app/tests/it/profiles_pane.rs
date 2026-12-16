@@ -92,6 +92,7 @@ fn known() -> Known {
                 node: Some("/dev/input/event31".to_string()),
                 speakers: Vec::new(),
                 microphones: Vec::new(),
+                haptics: Vec::new(),
             }],
             nodes: vec![SetupNode {
                 name: "mux".to_string(),

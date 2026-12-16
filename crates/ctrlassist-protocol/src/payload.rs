@@ -318,6 +318,9 @@ pub struct SetupSink {
     pub speakers: Vec<String>,
     /// The pads whose microphones it hears now, the same way.
     pub microphones: Vec<String>,
+    /// The pads whose actuators a game's sound for them drives now, the
+    /// same way: the ones a rumble of it would reach.
+    pub haptics: Vec<String>,
 }
 
 /// What a virtual pad can present itself as. Its key is

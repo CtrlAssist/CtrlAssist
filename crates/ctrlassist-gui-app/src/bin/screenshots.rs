@@ -239,6 +239,7 @@ fn running(
             node: Some(node.to_string()),
             speakers: Vec::new(),
             microphones: Vec::new(),
+            haptics: Vec::new(),
         }],
         nodes,
         stale: false,

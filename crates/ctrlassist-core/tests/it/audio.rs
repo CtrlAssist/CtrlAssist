@@ -6,9 +6,9 @@
 
 use ctrlassist_core::gamepad::*;
 use ctrlassist_core::{
-    AudioEnd, AudioId, AudioMode, AudioSpec, AudioSwitch, Control, DemuxConfig, DemuxMode, Graph,
-    GraphError, GraphSpec, Input, Layout, MAX_AUDIO, Mode, MuxConfig, MuxFeedback, NamedSwitch,
-    NodeId, NodeSpec, PadState, SinkId, SourceId, SourceSet, SourceSpec,
+    AudioEnd, AudioId, AudioMode, AudioRoute, AudioSpec, AudioSwitch, Control, DemuxConfig,
+    DemuxMode, Graph, GraphError, GraphSpec, Input, Layout, MAX_AUDIO, Mode, MuxConfig,
+    MuxFeedback, NamedSwitch, NodeId, NodeSpec, PadState, SinkId, SourceId, SourceSet, SourceSpec,
 };
 
 const PRIMARY: SourceId = SourceId(0);
@@ -298,6 +298,40 @@ fn an_active_node_follows_a_toggle_s_hand_off() {
     assert_eq!(graph.speakers(GAME), set(&[ASSIST]));
     assert_eq!(graph.microphones(GAME), set(&[ASSIST]));
     assert_eq!(graph.speakers(GAME), graph.feedback_targets(GAME));
+}
+
+/// What a game plays for the actuators is feedback, and goes where its
+/// rumble would, whatever the audio nodes say of the sound.
+#[test]
+fn what_is_felt_goes_where_a_rumble_would() {
+    let speakers_of_the_assist = || AudioSpec {
+        pads: vec![ASSIST],
+        ..speaker(AudioMode::All)
+    };
+    let mut graph = assist(Mode::Toggle, vec![speakers_of_the_assist()]);
+    let route = |graph: &Graph| graph.audio_route(GAME);
+    assert_eq!(route(&graph).speakers, set(&[ASSIST]));
+    assert_eq!(route(&graph).haptics, set(&[PRIMARY]));
+    step(&mut graph, ASSIST, pad().with(MODE, 1.0));
+    assert_eq!(route(&graph).speakers, set(&[ASSIST]));
+    assert_eq!(route(&graph).haptics, set(&[ASSIST]));
+
+    // The pad that has it gone, the other is who is left to feel it; and
+    // with both gone, nobody, though the feedback still has an address.
+    graph.set_present(ASSIST, false, &mut |_| {});
+    assert_eq!(route(&graph).haptics, set(&[PRIMARY]));
+    graph.set_present(PRIMARY, false, &mut |_| {});
+    assert_ne!(graph.feedback_targets(GAME), SourceSet::EMPTY);
+    assert_eq!(route(&graph).haptics, SourceSet::EMPTY);
+
+    // A microphone alone brings them too; no audio at all, and a virtual
+    // pad that doesn't exist, none.
+    let heard = assist(Mode::Priority, vec![microphone(AudioMode::All)]);
+    assert_eq!(heard.haptics(GAME), heard.feedback_targets(GAME));
+    let silent = assist(Mode::Priority, Vec::new());
+    assert_eq!(route(&silent), AudioRoute::default());
+    assert_ne!(silent.feedback_targets(GAME), SourceSet::EMPTY);
+    assert_eq!(heard.haptics(SinkId(1)), SourceSet::EMPTY);
 }
 
 #[test]

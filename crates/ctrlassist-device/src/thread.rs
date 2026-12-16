@@ -19,8 +19,8 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, channel, sync_channel}
 use std::thread::JoinHandle;
 
 use ctrlassist_core::{
-    AudioId, Effect, EffectKey, Graph, Level, MAX_SOURCES, NodeId, PadState, Router, SinkId,
-    SourceId, SourceSet,
+    AudioId, AudioRoute, Effect, EffectKey, Graph, Level, MAX_SOURCES, NodeId, PadState, Router,
+    SinkId, SourceId, SourceSet,
 };
 use rustix::event::epoll::{self, EventData, EventFlags};
 use rustix::event::{EventfdFlags, eventfd};
@@ -397,10 +397,9 @@ pub struct Setup {
     /// Each node's selection as last reported, by node number.
     selected: Vec<Option<usize>>,
     /// The pads each virtual pad's audio is joined to as last reported, by
-    /// sink number: whose speakers its sound reaches, then whose
-    /// microphones it hears. None joined is what a setup starts at, and
-    /// is never reported of one that has joined none since.
-    joined: Vec<(SourceSet, SourceSet)>,
+    /// sink number. None joined is what a setup starts at, and is never
+    /// reported of one that has joined none since.
+    joined: Vec<AudioRoute>,
     /// The rumble level the games want of each pad, by source number.
     wanted: Vec<Level>,
     /// A buzz under way on a pad, by source number: its level, and when
@@ -428,7 +427,7 @@ impl Setup {
         let pads: Vec<Option<Box<Pad>>> = pads.into_iter().map(|pad| pad.map(Box::new)).collect();
         // Nothing reported yet, so each node that selects is reported
         // once as the setup starts.
-        let joined = vec![(SourceSet::EMPTY, SourceSet::EMPTY); sinks.len()];
+        let joined = vec![AudioRoute::default(); sinks.len()];
         let selected = vec![None; graph.nodes()];
         let wanted = vec![Level::default(); pads.len()];
         let buzz = vec![None; pads.len()];
@@ -501,16 +500,16 @@ impl Setup {
 
     /// A virtual pad whose audio isn't joined to the pads last reported,
     /// and the pads it is joined to now; that then counts as reported.
-    fn joined_changed(&mut self) -> Option<(SinkId, SourceSet, SourceSet)> {
+    fn joined_changed(&mut self) -> Option<(SinkId, AudioRoute)> {
         let Self { graph, joined, .. } = self;
         joined.iter_mut().enumerate().find_map(|(index, known)| {
             let sink = SinkId(index);
-            let now = (graph.speakers(sink), graph.microphones(sink));
+            let now = graph.audio_route(sink);
             if now == *known {
                 return None;
             }
             *known = now;
-            Some((sink, now.0, now.1))
+            Some((sink, now))
         })
     }
 
@@ -788,8 +787,7 @@ impl Setup {
         // The same of the audio: what the new graph joins counts as
         // reported until the control side has been told of the graph.
         for (index, known) in self.joined.iter_mut().enumerate() {
-            let sink = SinkId(index);
-            *known = (self.graph.speakers(sink), self.graph.microphones(sink));
+            *known = self.graph.audio_route(SinkId(index));
         }
         // The pads are numbered anew: whoever watches one says so again.
         self.views.unwatch_sources();
@@ -801,7 +799,7 @@ impl Setup {
     /// pad whose audio is joined to a pad.
     fn forget_reported(&mut self) {
         self.selected.fill(None);
-        self.joined.fill((SourceSet::EMPTY, SourceSet::EMPTY));
+        self.joined.fill(AudioRoute::default());
     }
 
     /// A game has asked something of a virtual pad.
@@ -1132,10 +1130,8 @@ pub enum Report {
         setup: SetupId,
         /// The virtual pad.
         sink: SinkId,
-        /// The pads whose speakers its sound reaches.
-        speakers: SourceSet,
-        /// The pads whose microphones it hears.
-        microphones: SourceSet,
+        /// The pads it is joined to now.
+        route: AudioRoute,
     },
     /// A running setup took a new graph. The one it replaced is handed
     /// back to be dropped, with the pads the new one has no place for.
@@ -1737,14 +1733,11 @@ impl State {
                         index,
                     })
                     .or_else(|| {
-                        setup
-                            .joined_changed()
-                            .map(|(sink, speakers, microphones)| Report::Joined {
-                                setup: id,
-                                sink,
-                                speakers,
-                                microphones,
-                            })
+                        setup.joined_changed().map(|(sink, route)| Report::Joined {
+                            setup: id,
+                            sink,
+                            route,
+                        })
                     })
             }));
             match changed {

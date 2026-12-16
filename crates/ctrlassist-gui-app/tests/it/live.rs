@@ -95,6 +95,7 @@ fn couch() -> Setup {
         node: Some(format!("/dev/input/event{node}")),
         speakers: Vec::new(),
         microphones: Vec::new(),
+        haptics: Vec::new(),
     };
     Setup {
         name: "couch".to_string(),

@@ -568,12 +568,21 @@ impl Setups {
                     wanted.voices.push(audio::Voice {
                         speakers: pads(&sink.speakers),
                         microphones: pads(&sink.microphones),
+                        haptics: pads(&sink.haptics),
                         ..audio::Voice::new(name, &sink.name, entry.sinks.len() == 1)
                     });
                 }
             }
-            let named = entry.audio.iter().flat_map(|node| &node.pads);
-            for slot in named.filter_map(|pad| entry.slots.get(*pad)) {
+            // The pads the audio nodes name, and any other a virtual pad's
+            // sound for the actuators reaches.
+            let named = entry.slots.iter().enumerate().filter(|(index, slot)| {
+                entry.audio.iter().any(|node| node.pads.contains(index))
+                    || entry
+                        .sinks
+                        .iter()
+                        .any(|sink| sink.haptics.contains(&slot.name))
+            });
+            for (_, slot) in named {
                 if let Some(pad) = slot.pad.as_ref().filter(|_| slot.present)
                     && let Some(node) = book.node(pad)
                 {
@@ -2031,6 +2040,7 @@ impl Reactor {
                     node: None,
                     speakers: Vec::new(),
                     microphones: Vec::new(),
+                    haptics: Vec::new(),
                 })
                 .collect(),
             selected: vec![None; plan.nodes.len()],
@@ -2737,6 +2747,7 @@ impl Reactor {
             // Joined to none until the input thread says of the new graph.
             sink.speakers.clear();
             sink.microphones.clear();
+            sink.haptics.clear();
         }
         entry.selected = vec![None; nodes.len()];
         entry.nodes = nodes;
@@ -3797,12 +3808,7 @@ impl Reactor {
                 }
                 self.publish_setup(&name).await;
             }
-            Report::Joined {
-                setup,
-                sink,
-                speakers,
-                microphones,
-            } => {
+            Report::Joined { setup, sink, route } => {
                 let Some(name) = self.setups.name_of(setup) else {
                     return;
                 };
@@ -3813,10 +3819,13 @@ impl Reactor {
                             .map(|slot| slot.name.clone())
                             .collect()
                     };
-                    let (speakers, microphones) = (named(speakers), named(microphones));
+                    let speakers = named(route.speakers);
+                    let microphones = named(route.microphones);
+                    let haptics = named(route.haptics);
                     if let Some(sink) = entry.sinks.get_mut(sink.0) {
                         sink.speakers = speakers;
                         sink.microphones = microphones;
+                        sink.haptics = haptics;
                     }
                 }
                 self.publish_setup(&name).await;
@@ -3893,7 +3902,7 @@ mod tests {
     use zenoh::handlers::FifoChannelHandler;
     use zenoh::query::Queryable;
 
-    use ctrlassist_core::SinkId;
+    use ctrlassist_core::{AudioRoute, SinkId};
 
     use super::*;
     use crate::book::Book;
@@ -3982,6 +3991,7 @@ mod tests {
                 node: Some("/dev/input/event99".to_string()),
                 speakers: Vec::new(),
                 microphones: Vec::new(),
+                haptics: Vec::new(),
             }],
             selected: vec![None; plan.nodes.len()],
             nodes: choosers(&plan),
@@ -4170,21 +4180,24 @@ mod tests {
             .reported(Report::Joined {
                 setup: SetupId(7),
                 sink: SinkId(0),
-                speakers: SourceSet::of(&[SourceId(0), SourceId(1)]),
-                microphones: SourceId(1).into(),
+                route: AudioRoute {
+                    speakers: SourceSet::of(&[SourceId(0), SourceId(1)]),
+                    microphones: SourceId(1).into(),
+                    haptics: SourceId(0).into(),
+                },
             })
             .await;
         let joined = rig.reactor.setups.setup("couch").unwrap();
         assert_eq!(joined.sinks[0].speakers, ["one", "two"]);
         assert_eq!(joined.sinks[0].microphones, ["two"]);
+        assert_eq!(joined.sinks[0].haptics, ["one"]);
         // Of a setup that has gone, or a virtual pad it hasn't: nothing.
         for (setup, sink) in [(99, 0), (7, 5)] {
             rig.reactor
                 .reported(Report::Joined {
                     setup: SetupId(setup),
                     sink: SinkId(sink),
-                    speakers: SourceSet::EMPTY,
-                    microphones: SourceSet::EMPTY,
+                    route: AudioRoute::default(),
                 })
                 .await;
         }
@@ -4254,8 +4267,11 @@ mod tests {
             .reported(Report::Joined {
                 setup: SetupId(7),
                 sink: SinkId(0),
-                speakers: SourceId(1).into(),
-                microphones: SourceSet::EMPTY,
+                route: AudioRoute {
+                    speakers: SourceId(1).into(),
+                    haptics: SourceId(1).into(),
+                    ..AudioRoute::default()
+                },
             })
             .await;
         // The setup's only virtual pad, which goes by the setup's name.
@@ -4263,6 +4279,7 @@ mod tests {
         let held = audio::Wanted {
             voices: vec![audio::Voice {
                 speakers: vec![ASSIST.to_string()],
+                haptics: vec![ASSIST.to_string()],
                 ..audio::Voice::new("couch", "virtual", true)
             }],
             pads: BTreeMap::from([(ASSIST.to_string(), PathBuf::from("/dev/input/event8"))]),

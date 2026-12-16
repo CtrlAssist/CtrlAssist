@@ -16,6 +16,18 @@ use crate::ids::{SinkId, SourceId, SourceSet};
 /// each virtual pad it may have.
 pub const MAX_AUDIO: usize = 2 * MAX_SINKS;
 
+/// Which pads a virtual pad's audio is joined to now.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct AudioRoute {
+    /// The pads whose speakers its sound reaches.
+    pub speakers: SourceSet,
+    /// The pads whose microphones it hears.
+    pub microphones: SourceSet,
+    /// The pads whose actuators its sound for them drives: the ones its
+    /// feedback goes to, as a rumble does.
+    pub haptics: SourceSet,
+}
+
 /// Which end of a pad an audio node joins a virtual pad to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AudioEnd {

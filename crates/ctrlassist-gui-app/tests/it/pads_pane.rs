@@ -317,6 +317,7 @@ fn virtual_pads_follow_the_real_ones() {
         node: Some("/dev/input/event31".to_string()),
         speakers: Vec::new(),
         microphones: Vec::new(),
+        haptics: Vec::new(),
     }];
     let identities = [Identity {
         id: "xbox".to_string(),
@@ -456,6 +457,7 @@ fn virtual_pads_follow_the_real_ones() {
         node: None,
         speakers: Vec::new(),
         microphones: Vec::new(),
+        haptics: Vec::new(),
     }];
     let own = &rows(&[], &[generic], &[], &[])[0];
     assert_eq!(
@@ -473,6 +475,7 @@ fn virtual_pads_follow_the_real_ones() {
         node: None,
         speakers: Vec::new(),
         microphones: Vec::new(),
+        haptics: Vec::new(),
     }];
     let valve = &rows(&[], &[steam], &[], &[])[0];
     assert_eq!(
@@ -608,6 +611,7 @@ fn keys_into_a_detail_land_somewhere_when_identify_cannot_buzz() {
         node: None,
         speakers: Vec::new(),
         microphones: Vec::new(),
+        haptics: Vec::new(),
     }];
     let app = app();
     show(&app, rows(&pads, &[running], &profiles(), &[]));

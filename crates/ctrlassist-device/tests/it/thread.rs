@@ -6,8 +6,9 @@ use std::os::fd::OwnedFd;
 use std::sync::mpsc::Receiver;
 
 use ctrlassist_core::{
-    AudioEnd, AudioId, AudioMode, AudioSpec, Effect, Graph, GraphSpec, Input, Layout, Mode,
-    MuxConfig, NamedSwitch, NodeId, NodeSpec, PadState, SinkId, SourceId, SourceSpec, gamepad,
+    AudioEnd, AudioId, AudioMode, AudioRoute, AudioSpec, Effect, Graph, GraphSpec, Input, Layout,
+    Mode, MuxConfig, NamedSwitch, NodeId, NodeSpec, PadState, SinkId, SourceId, SourceSpec,
+    gamepad,
 };
 use ctrlassist_device::{
     Command, Identity, InputThread, NewGraph, Pad, Place, Report, Request, Seen, Setup, SetupId,
@@ -1471,14 +1472,16 @@ fn where_a_virtual_pad_s_audio_is_joined_is_reported_as_it_changes() {
         other => unreachable!("expected a selection, got {other:?}"),
     };
     let joined = |speakers: SourceId, microphones: SourceId| match reports.recv().unwrap() {
-        Report::Joined {
-            setup,
-            sink,
-            speakers: sound,
-            microphones: voice,
-        } => {
+        Report::Joined { setup, sink, route } => {
             assert_eq!((setup, sink), (ID, SinkId(0)));
-            assert_eq!((sound, voice), (speakers.into(), microphones.into()));
+            // The sound for the actuators goes where a rumble would: to
+            // whoever has the virtual pad.
+            let wanted = AudioRoute {
+                speakers: speakers.into(),
+                microphones: microphones.into(),
+                haptics: speakers.into(),
+            };
+            assert_eq!(route, wanted);
         }
         other => unreachable!("expected where the audio is joined, got {other:?}"),
     };

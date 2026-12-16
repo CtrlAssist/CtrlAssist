@@ -326,6 +326,31 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
         .declare_token(ctrlassist_protocol::keys::tray_alive())
         .await
         .unwrap();
+    // Declared is sent, not yet the daemon's to relay: up, for a window,
+    // is from when a lookup through the daemon finds it.
+    let looking = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
+        .await
+        .unwrap();
+    tokio::time::timeout(CONVERGE, async {
+        loop {
+            let mut found = false;
+            if let Ok(replies) = looking
+                .liveliness()
+                .get(ctrlassist_protocol::keys::tray_alive())
+                .await
+            {
+                while let Ok(reply) = replies.recv_async().await {
+                    found |= reply.result().is_ok();
+                }
+            }
+            if found {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the tray's token reaches the daemon");
     // Each window's clients dial a link of their own, so each run races
     // the first snapshots against the services being found anew.
     for _ in 0..10 {

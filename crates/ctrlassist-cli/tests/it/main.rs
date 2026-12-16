@@ -100,6 +100,10 @@ async fn status_reports_a_running_daemon_and_its_release() {
     assert!(found["reason"].is_null());
     assert_eq!(found["release"], VERSION);
     assert_eq!(found["compatible"], true);
+    assert_eq!(
+        found["audio"],
+        serde_json::json!({"state": "off", "reason": "none in a test"})
+    );
     assert_eq!(found["socket"], socket.to_str().unwrap());
 
     daemon.stop().await;
@@ -986,6 +990,7 @@ fn status_as_json_says_there_is_no_socket_without_a_runtime_directory() {
                 "socket": null,
                 "release": null,
                 "compatible": null,
+                "audio": null,
                 "error": "XDG_RUNTIME_DIR isn't set to an absolute path, so there is no default socket: pass --socket",
             }),
             "{value:?}"

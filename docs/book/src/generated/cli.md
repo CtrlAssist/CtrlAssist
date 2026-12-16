@@ -31,7 +31,7 @@ Controller assist: let several game controllers act as one, or one as several
 
 ###### **Subcommands:**
 
-* `status` — Say whether the daemon is running and which release it is
+* `status` — Say whether the daemon is running, which release it is, and whether the setups' audio is on
 * `pads` — List the pads the daemon knows: those connected, and those it remembers
 * `identities` — List what a virtual pad can present itself as
 * `identify` — Buzz a pad, to tell which one it is
@@ -41,7 +41,7 @@ Controller assist: let several game controllers act as one, or one as several
 * `update` — Have a running setup take up its profile as it is kept now
 * `select` — Have a node of a setup select another input or output. Nodes that follow one named switch select together, whichever is named
 * `reload` — Have the daemon read its files again, for edits made by hand, and bring the running setups up to them
-* `setups` — List the setups that exist, with their pads and virtual pads
+* `setups` — List the setups that exist, with their pads and virtual pads, and which pads each virtual pad's audio reaches now
 * `profile` — List, show, check, keep and delete profiles
 * `tui` — Open the terminal interface: the pads and the profiles, with start, stop, hand-over and a profile's settings
 * `service` — Become one of CtrlAssist's long-running processes
@@ -54,7 +54,7 @@ Controller assist: let several game controllers act as one, or one as several
 
 ## `ctrlassist status`
 
-Say whether the daemon is running and which release it is
+Say whether the daemon is running, which release it is, and whether the setups' audio is on
 
 **Usage:** `ctrlassist status [OPTIONS]`
 
@@ -182,7 +182,7 @@ Have the daemon read its files again, for edits made by hand, and bring the runn
 
 ## `ctrlassist setups`
 
-List the setups that exist, with their pads and virtual pads
+List the setups that exist, with their pads and virtual pads, and which pads each virtual pad's audio reaches now
 
 **Usage:** `ctrlassist setups [OPTIONS]`
 

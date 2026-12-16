@@ -8,7 +8,7 @@ For hgaiser/moonshine, as an issue, right after [the first](isolation.md). Not p
 
 Since 0.20 the application runs in a sandbox that gets only the stream's gamepads. That shut out programs on the host that sit between a controller and a game: they can't read the client's gamepads (closed to the desktop's user, rightly), and the controller they make never reaches the game. I maintain one, [CtrlAssist](https://github.com/CtrlAssist/CtrlAssist), which merges two controllers into one so that a second person can help someone play, and people use it over Moonlight. I'd like to propose a small, general way for Moonshine to work with such a program, and I have it working on a fork.
 
-This builds on the changes in #NNN (the `isolation` branch), and assumes them.
+This builds on the changes in #NNN (the `post/isolation` branch), and assumes them.
 
 ### The idea
 
@@ -63,7 +63,7 @@ A remapper can change its mind at any time: a reply that claims a gamepad the sa
 
 ### The branch
 
-[`remapper-2`](https://github.com/CtrlAssist/moonshine/tree/remapper-2), on `isolation` ([compare](https://github.com/CtrlAssist/moonshine/compare/isolation...remapper-2)): `src/sandbox/remapper.rs` (some 600 lines without its tests: the proxy for the interface, the task that holds the connections, the watch for the socket, and what the device task keeps of each gamepad), the device task holding back and releasing nodes, the option, and its section in TIPS.md. One new dependency, [zlink](https://crates.io/crates/zlink), on the tokio runtime Moonshine already has: ten crates more are built.
+[`post/remapper`](https://github.com/CtrlAssist/moonshine/tree/post/remapper), one commit on `post/isolation` ([compare](https://github.com/CtrlAssist/moonshine/compare/post/isolation...post/remapper)): `src/sandbox/remapper.rs` (some 600 lines without its tests: the proxy for the interface, the task that holds the connections, the watch for the socket, and what the device task keeps of each gamepad), the device task holding back and releasing nodes, the option, and its section in TIPS.md. One new dependency, [zlink](https://crates.io/crates/zlink), on the tokio runtime Moonshine already has: ten crates more are built.
 
 ### How it was checked
 

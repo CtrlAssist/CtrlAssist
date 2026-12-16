@@ -20,7 +20,7 @@ Everything below is against `main` at f803a21.
 
 ### What the branch does
 
-[`isolation`](https://github.com/CtrlAssist/moonshine/tree/isolation), three commits ([compare](https://github.com/hgaiser/moonshine/compare/main...CtrlAssist:moonshine:isolation)):
+[`post/isolation`](https://github.com/CtrlAssist/moonshine/tree/post/isolation), three commits ([compare](https://github.com/hgaiser/moonshine/compare/main...CtrlAssist:moonshine:post/isolation)):
 
 1. **A session's devices are its own user's Moonshine's, and none comes in by its tag.**
    - The tag names the user: `moonshine/<uid>/<session>/`, and the uinput proxy's device is `moonshine-uinput-<uid>-<session>`.

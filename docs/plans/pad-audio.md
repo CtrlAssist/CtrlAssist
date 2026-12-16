@@ -3,9 +3,9 @@
 ## State
 
 - **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the first four steps are built on the branch `feat/pad-audio`: the core's audio nodes, the profile schema, the route from the input thread into the daemon's published state, and the audio thread, each checked by its tests. A pad on USB plays and is heard through its virtual pad; its audio haptics aren't carried yet. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the project's fork of the PipeWire client put on GitHub, at the commit `Cargo.toml` pins, without which nobody else and no CI can build the branch; the fourth step heard by ear and tried with a hidden pad; then the fifth step, audio haptics with feedback.
+- **Next action:** the maintainer's review of [rumble or sound on the actuators, not both](#found-on-2026-12-15-rumble-or-sound-on-the-actuators-not-both), and what to do about a pad that isn't hidden; then the fifth step, audio haptics with feedback. The fourth step is still to be heard by ear and tried with a hidden pad.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
-- **The spikes' programs** are kept on the branch `spike/pad-audio`, at `c844f39`, as they were run: never for main, and deleted once the Bluetooth steps are built.
+- **The spikes' programs** are kept on the branch `spike/pad-audio`, at `c88fdff`, as they were run: never for main, and deleted once the Bluetooth steps are built.
 
 ## Goal
 
@@ -266,7 +266,7 @@ Sorted by when each must be known. What a spike answered is under its finding an
 **Before the step that needs it:**
 
 - **Two DualSenses,** for the audio thread, by hand once it is built: the match to a card and the remaking of links [were found](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart) with one.
-- **Rumble and audio haptics on a hidden pad,** for the haptics step. Not hidden, the two [were found](#found-later-that-day) to sound together. The daemon's own reports switch a DualSense's haptics to rumble (`dualsense.rs`, "The haptics are switched to rumble, and rumble marked"), which may be another matter.
+- **What to do about a pad that isn't hidden,** for the haptics step: its kernel driver leaves the actuators switched to rumble after the first one, [found on 2026-12-15](#found-on-2026-12-15-rumble-or-sound-on-the-actuators-not-both).
 - **The jack on a hidden pad on USB,** for the audio thread: whether the kernel's driver still routes by the jack while the daemon writes whole output reports to the same pad.
 - **Sound beside a game's lights and rumble on Bluetooth,** for its first step: the audio reports and a setup's whole output reports written to one pad by one writer, with one sequence number or two.
 - **The pad's clock,** for the Bluetooth speaker: whether it drifts from the machine's over minutes, and what the pad does when it runs dry or over.
@@ -328,7 +328,7 @@ After the maintainer had plugged the pad in again, and with it in their hands.
 
 **The microphone records.** Two seconds from the pad's source peaked at -1 dB, and the desktop's meter showed its level. What had it silent before isn't known: the same pad, port and recorder, and only the plugging in between. So a pad's capture can be up and give nothing until the pad is plugged in again, and nothing said so.
 
-**The actuators sound from the rear pair, and a rumble doesn't stop them.** A 250 Hz tone on the rear two channels alone, the front two silent, played to the pad's own sink; the pad's microphone, in a band 20 Hz wide at 250 Hz, measured against a floor of -91 dB:
+**The actuators sound from the rear pair.** What this run says of a rumble beside them is wrong, and [put right since](#found-on-2026-12-15-rumble-or-sound-on-the-actuators-not-both). A 250 Hz tone on the rear two channels alone, the front two silent, played to the pad's own sink; the pad's microphone, in a band 20 Hz wide at 250 Hz, measured against a floor of -91 dB:
 
 | | At 250 Hz |
 |---|---|
@@ -338,7 +338,7 @@ After the maintainer had plugged the pad in again, and with it in their hands.
 | The tone during that rumble | -67 dB |
 | The tone after the rumble had ended | -68 dB |
 
-So on USB, with the pad not hidden, the kernel's rumble and audio on the actuators are both there at once and neither turns the other off. This is the pad as its kernel driver rumbles it. A hidden pad is rumbled by the daemon's own whole reports, which may select the haptics otherwise, and wasn't tried. In the hands: the maintainer "felt a rumble" in that run, and didn't say whether the tone was felt apart from it, so that the actuators' sound is felt at all rests on the microphone alone.
+It was read at first as the two being there at once. The tone alone is some 30 dB louder where nothing has rumbled the pad: by every sign the actuators were already switched to rumble for the whole of this run, and what was heard was what leaks through. In the hands: the maintainer "felt a rumble" in that run, and didn't say whether the tone was felt apart from it.
 
 **The click was played and not judged.** The tone with three cuts played twice through the pad's speaker. The maintainer said of it "Sounds fine", and asked afterward said they hadn't been listening for the click. Links stay decided, on their other merits, and a click is to be judged in a game.
 
@@ -408,6 +408,41 @@ Looked into before the audio thread was begun, since the plan had the thread kep
 **After a failure,** a server lost is not one: it comes back by an event, as found above. A panic is a fault in the client, met while reading what the server said, and a new connection is told the same things again, so trying again at once most likely meets it again. PipeWire, WirePlumber and this project's services are all restarted by systemd on failure, which limits a loop by counting and by a delay; neither is wanted in the daemon.
 
 **Decided the same day:** [this client, its panics stopped in a fork of it, and tried again when a setup changes](#decided).
+
+### Found on 2026-12-15: rumble or sound on the actuators, not both
+
+A 250 Hz tone at half scale on the rear pair of the pad's own sink, heard by the pad's microphone in a band 10 Hz wide, with the pad on USB in no setup. First with the reports the daemon writes to a hidden pad's raw node, then with the kernel's own rumble on the event node (`haptics-probe`).
+
+| | At 250 Hz |
+|---|---|
+| Nothing | -98 dB |
+| The tone | -37 to -39 dB |
+| The tone, the daemon's rumble on, newer marks and older | -74, -81 dB |
+| The tone, the daemon's rumble stopped | -38, -39 dB |
+| The daemon's rumble alone | -89 dB |
+| The tone, the kernel's rumble on | -83 dB |
+| The tone, the kernel's rumble stopped, and a second later | -83, -80 dB |
+| The tone, after a report that marks nothing | -39 dB |
+| The tone, a report that marks haptics select alone (`0x02` of the first flag byte) | -93 dB |
+| The tone, the newer rumble marked without haptics select | -39 dB |
+
+**One bit switches the actuators,** haptics select, from sound to rumble, for as long as the last report has it set. The two are never felt together, on any pad, which is the pad's own doing.
+
+**The daemon's way of stopping gives them back.** It stops a rumble with a report that marks none, so on a hidden pad sound is felt again as soon as a rumble ends. This is the pad a setup usually has.
+
+**The kernel's doesn't.** Its driver stops a rumble by marking one of no strength, haptics select with it, so from the first rumble on a pad that isn't hidden the actuators are deaf to sound, until a report goes out for something else, as a light. Only grabbed, a pad in a setup is rumbled so.
+
+A game that drives a DualSense's actuators by sound has no need to rumble it too, and is expected to do one or the other; none was tried.
+
+### Looked up on 2026-12-15: what the speaker is for
+
+The maintainer asked how the PS5 means the pad's speaker to be used. Sony's own documents for developers aren't public and weren't seen. What can be read agrees:
+
+- **It is a place of its own, not the game's mix.** [Unity](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/audiosource/playongamepad) sends one sound at a time to one player's pad, and has [three outputs](https://docs.unity.com/en-us/engine/6000.7/script-reference/unityengine/gamepadspeakeroutputtype) there: the speaker, the vibration, and a second pad's vibration. God of War Ragnarök, by [a patch that mends its speaker on PC](https://github.com/Alexsander720/gowr-dualsense-speaker), has a Wwise bus named `Controller_Speaker` with some groups of sounds of its own: sled bells, whispers, a companion's lines.
+- **It is mono.** alsa-ucm-conf calls it "Internal Mono Speaker", one channel, the card's second, and the headphones two. The patch found the same on Windows: the first two channels are the headphones', and one path setting sends the right one to the speaker.
+- **On PC a game finds the pad's sound card itself** and plays to it apart from the default device.
+
+So a game that means its sound for the pad most likely loses nothing as things are, if it plays the same in both channels; whether games do was not found. It is a game's whole stereo mix, sent to the pad by the user, that loses its left side in the speaker. Both channels linked to the one would mend that and add up: what is the same in both comes out 6 dB louder, and may clip, so it wants a gain, which a link has none of. **Undecided.**
 
 ## Spike: a DualSense on Bluetooth
 

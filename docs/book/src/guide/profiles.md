@@ -43,7 +43,13 @@ When the controller behind it is a real DualSense, on a USB cable or over Blueto
 
 ## Rumble
 
-Who feels what a game rumbles, in the modes of two controllers: **Both pads**, the default, **Primary only**, **Assist only** or **Neither**. A helper who only steps in now and then may not want the rumble; a player who can't feel it may want the helper to.
+Who feels what a game sends back, in the modes of two controllers: **Both pads**, the default, **Primary only**, **Assist only** or **Neither**. It covers rumble, and a DualSense's haptics, trigger effects and lights. In Toggle, **Both pads** means whichever of them has control. A helper who only steps in now and then may not want the rumble; a player who can't feel it may want the helper to.
+
+A controller that no longer gets any of it, as the one a Toggle was handed over from, has its triggers let go, and its light keeps the last color.
+
+## Audio
+
+Whose speaker plays a game's sound, and whose microphone it hears: **Speaker** and **Microphone**, for a DualSense on a USB cable. [Audio](./audio.md) has what each choice does and how to point a game at it.
 
 ## Gyro
 
@@ -82,7 +88,7 @@ A profile whose controllers aren't chosen yet is kept and shown as **Not set up*
 
 What you pick in the GUI or the tray is kept at once, and a running profile can take the change up: at once from the tray, and from the GUI when you press **Update…** on the profile's page.
 
-- **As it runs,** where the virtual controllers stay as many and of the same identities: other controllers, another mode, who feels rumble, the Gyro button. A game notices nothing. A controller that is swapped out is given back to the system and the new one hidden, and a Toggle goes on with whoever had control.
+- **As it runs,** where the virtual controllers stay as many and of the same identities: other controllers, another mode, who feels rumble, the audio, the Gyro button. A game notices nothing. A controller that is swapped out is given back to the system and the new one hidden, and a Toggle goes on with whoever had control.
 - **By a restart,** where a virtual controller has to be made anew: another identity, another number of outputs, or another Visibility. A game sees its controller disconnect and another connect.
 
 The GUI's **Update…** says which it will be before it does it, and the tray tells you afterwards when it was a restart. From a terminal, `ctrlassist update` does the same; see [Configuration Files](./configuration.md#changing-a-running-setup).

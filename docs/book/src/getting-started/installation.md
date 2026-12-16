@@ -186,13 +186,14 @@ flatpak install --user ./target/flatpak/ctrlassist-x86_64.flatpak
 
 ### What the Flatpak is allowed
 
-A Flatpak runs apart from the rest of your system and is given only what it asks for. Three of the things CtrlAssist asks for are broad, and Flatpak, or a tool such as Flatseal, will show them to you, so this is what each is for:
+A Flatpak runs apart from the rest of your system and is given only what it asks for. Four of the things CtrlAssist asks for are broad, and Flatpak, or a tool such as Flatseal, will show them to you, so this is what each is for:
 
 - **All devices** (`--device=all`). Controllers are read from `/dev/input`, and virtual controllers are made through `/dev/uinput` and `/dev/uhid`. Flatpak has nothing narrower that allows making one.
 - **The network** (`--share=network`). CtrlAssist connects to nothing over it. Linux announces a controller being plugged in, and a virtual controller being ready, in a way that reaches only programs sharing the system's network, so without this the daemon never hears of either.
 - **`/run/udev`, to read** (`--filesystem=/run/udev:ro`). What your system has already worked out about each device: it is how the daemon tells a controller from a keyboard, and how it finds the controllers plugged in before it started.
+- **Your sound** (`--filesystem=xdg-run/pipewire-0`). A profile's [audio](../guide/audio.md) is made in PipeWire, which carries all the sound of your session, and an app that can reach it can play and record any of it. CtrlAssist makes its own devices there and joins them to your controllers. Without it everything else works.
 
-The daemon needs all three to see a controller at all. If it says the Flatpak has no network share, or isn't shown `/run/udev`, one has been taken away, in Flatseal or with `flatpak override`; give it back and start the daemon again.
+The daemon needs the first three to see a controller at all. If it says the Flatpak has no network share, or isn't shown `/run/udev`, one has been taken away, in Flatseal or with `flatpak override`; give it back and start the daemon again.
 
 The rest are small, for the window, the tray and Steam's controller settings; the [Flatpak's manifest](https://github.com/CtrlAssist/CtrlAssist/blob/main/packaging/flatpak/io.github.ctrlassist.CtrlAssist.yml) lists every one with its reason. With all devices and the network allowed, the Flatpak keeps little from CtrlAssist that a package would have: trust it as you would the package.
 
@@ -247,7 +248,7 @@ The `ctrlassist` command has a longer form too, which [Command Line](../guide/cl
 
 ### What the Flatpak lacks
 
-- **The hiding service.** A running profile's controllers are grabbed, not hidden, as [How It Works](../reference/how-it-works.md#hiding) describes for a system without the service: Steam can still read a PlayStation controller beside the virtual one. A virtual DualSense has no motion or touchpad from a real controller behind it, and a game's lights and trigger effects don't reach one.
+- **The hiding service.** A running profile's controllers are grabbed, not hidden, as [How It Works](../reference/how-it-works.md#hiding) describes for a system without the service: Steam can still read a PlayStation controller beside the virtual one. A virtual DualSense has no motion or touchpad from a real controller behind it, and a game's lights and trigger effects don't reach one. A game that speaks to a DualSense itself may [stutter](../operations/troubleshooting.md#a-game-stutters-when-i-press-a-button), and a DualSense's [haptics](../guide/audio.md#haptics-follow-rumble) end with the first rumble.
 - **A start at login, and a restart if the daemon stops.** You start it, as above.
 - **Real-time scheduling** for the daemon, and **shell completion** for the command.
 - **arm64.** The bundle is built for x86_64 only.

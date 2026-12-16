@@ -11,6 +11,7 @@
 
 - [GUI & Tray](./guide/gui-tray.md)
 - [Profiles](./guide/profiles.md)
+- [Audio](./guide/audio.md)
 - [Recipes](./guide/recipes.md)
 - [Steam Controller](./guide/steam-controller.md)
 

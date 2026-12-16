@@ -7,7 +7,7 @@ The GUI's **About** page says which parts of CtrlAssist are running and the rele
 From a terminal, which is where the logs are:
 
 ```sh
-ctrlassist status          # is the daemon there, and which release
+ctrlassist status          # is the daemon there, which release, and is there audio
 ctrlassist pads            # which controllers it sees
 ctrlassist setups          # what is running, and what each is waiting for
 journalctl --user -u ctrlassist-daemon -e
@@ -31,6 +31,7 @@ The `ctrlassist` commands on this page are the [longer form](../guide/cli.md#fro
 - **A message that the Flatpak has no network share, or isn't shown `/run/udev`,** and no controllers listed: see [What the Flatpak is allowed](../getting-started/installation.md#what-the-flatpak-is-allowed).
 - **The tray icon is missing:** the tray is a command you start too.
 - **Hiding** is always `grab`: there is no hiding service to look for.
+- **Audio** that is "off" in the Flatpak alone: its access to PipeWire has been taken away, in Flatseal or with `flatpak override`.
 - **Real-time** is refused unless your system already allows it to what you start from a terminal: the Flatpak installs nothing that would.
 
 ## "no daemon is running"
@@ -65,6 +66,28 @@ Look at the tray menu's **Hiding:** line, just above **Settings**, or the daemon
 - **Hiding: service** means controllers are truly hidden while an arrangement runs. If the game still shows one, it was probably started before the arrangement; restart the game.
 - **Hiding: grab** means the hiding service hasn't been reachable, so controllers are only grabbed. Most games then see just the virtual controller, but a program that reads controllers its own way still sees the real ones. Steam does this for PlayStation controllers. Check `systemctl status ctrlassist-hider.socket`. The daemon looks for the service again each time an arrangement starts, so once the service is there, stop and start the arrangement. While a controller is only grabbed, CtrlAssist also asks Steam to leave its model alone, by adding it to Steam's controller blacklist for as long as the arrangement holds it so, a controller that joins later included; Steam reads that list only as it starts, so restart Steam once the arrangement has its controllers.
 - **Hiding: looking for the service…** means the daemon has only just started and hasn't heard from the hiding service yet. It changes to `service` or `grab` as soon as it has; an arrangement started meanwhile waits for that answer.
+
+## A game stutters when I press a button
+
+The picture and the sound stall at each press, and not when the profile is stopped. It happens in a game with its own support for the DualSense, when the real one isn't hidden: the game has the real controller and the virtual one, and gets every press from both.
+
+The GUI's **Profiles** page says so on the running profile: "isn't hidden, so some games see it twice and stutter". To hide it:
+
+- if it says the hiding service isn't running, start it: `sudo systemctl start ctrlassist-hider.socket`, then stop and start the profile;
+- otherwise set the profile's **Visibility** to **Hidden**.
+
+Then restart the game. The [Flatpak](#the-flatpak) has no hiding service; there, try another [Identity](../guide/profiles.md#identity) than DualSense, which may be enough for some games.
+
+## No sound from the controller
+
+`ctrlassist status` says whether there is audio, and `ctrlassist setups` where it goes.
+
+- **"not in use":** no running profile has **Speaker** or **Microphone** set. See [Audio](../guide/audio.md#turning-it-on).
+- **"off", and why:** PipeWire isn't running, or isn't installed. CtrlAssist tries again by itself when PipeWire comes.
+- **"(no sound card)" beside a controller:** it has none here. A DualSense has one on its USB cable and not over Bluetooth.
+- **"on", and still silent:** the game is playing somewhere else. Choose the device called **CtrlAssist** and the profile's name, in the game or in your desktop's sound settings, and check its volume there.
+- **Only one side is heard:** the controller's speaker plays the right side alone. Headphones have both.
+- **No haptics, or not for long:** they follow **Rumble**, and need the controller [hidden](../guide/audio.md#haptics-follow-rumble).
 
 ## The game sees two controllers with a Steam Controller
 

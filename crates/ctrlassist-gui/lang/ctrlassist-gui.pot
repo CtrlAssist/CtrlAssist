@@ -285,6 +285,20 @@ msgstr ""
 
 #: crates/ctrlassist-gui-app/src/profiles.rs
 #, rust-format
+msgid ""
+"{0} isn't hidden, so some games see it twice and stutter. Set Visibility to "
+"Hidden."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
+msgid ""
+"{0} isn't hidden, so some games see it twice and stutter. The hiding service "
+"isn't running."
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/profiles.rs
+#, rust-format
 msgid "No audio: {0}."
 msgstr ""
 

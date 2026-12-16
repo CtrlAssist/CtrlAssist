@@ -851,13 +851,13 @@ component ProfileDetail inherits Rectangle {
                         }
                     }
 
-                    if root.profile.audio-note != "": ToneText {
-                        text: root.profile.audio-note;
+                    if root.profile.amiss != "": ToneText {
+                        text: root.profile.amiss;
                         tone: "warn";
                         color: Theme.warn-text;
                         font-size: Design.font-helper;
                         wrap: word-wrap;
-                        accessible-id: root.id-prefix + "profiles-audio-note";
+                        accessible-id: root.id-prefix + "profiles-amiss";
                     }
 
                     // Whether the daemon starts it by itself, as a

@@ -826,6 +826,20 @@ impl Output {
         self.refusal()
     }
 
+    /// Turns a DualSense's trigger effects off, where what it was last
+    /// passed has one on: for a pad no game's settings go to any more,
+    /// which would else stay as stiff as the last one left it. Its lights
+    /// and the rest stay. A pad with none on is written nothing.
+    pub(crate) fn free_triggers(&mut self) {
+        if let To::Reports(Kind::DualSense { .. }) = self.to
+            && let Some(freed) = crate::dualsense::triggers_freed(&self.wanted.game)
+        {
+            self.wanted.game = freed;
+            self.wanted.games = self.wanted.games.wrapping_add(1);
+            self.change();
+        }
+    }
+
     /// Keeps back what the pad is told until [`release`](Self::release),
     /// so that a level and a report told together are written once.
     pub(crate) fn hold(&mut self) {
@@ -1074,6 +1088,39 @@ mod tests {
         let target = RawNode::new(recorder, USB, None);
         let (output, writer) = Output::start(target, To::Reports(USB), "pad-output").unwrap();
         (output, writer, reports, open)
+    }
+
+    /// A pad no game speaks to any more has its trigger effects turned
+    /// off, with the lights it was last given, and once: free already, or
+    /// never given any, it is written nothing. Given them again, they are
+    /// written again.
+    #[test]
+    fn a_pad_s_triggers_are_let_go_once_and_its_lights_kept() {
+        let (mut output, writer, reports, _) = recorded(false, None);
+        output.free_triggers();
+        output.pass(&lights(0xee)).unwrap();
+        assert_eq!(reports.recv().unwrap()[45], 0xee);
+        output.free_triggers();
+
+        let mut stiff = lights(0x11);
+        stiff[1] = 0x04 | 0x08;
+        (stiff[11], stiff[12]) = (0x21, 0x07);
+        (stiff[22], stiff[23]) = (0x26, 0x09);
+        output.pass(&stiff).unwrap();
+        // Neither call before this had anything to write.
+        assert_eq!(reports.recv().unwrap()[11..13], [0x21, 0x07]);
+
+        output.free_triggers();
+        let freed = reports.recv().unwrap();
+        assert_eq!(freed[1] & 0x0c, 0x0c, "both are marked");
+        assert_eq!((freed[11], freed[12], freed[22], freed[23]), (5, 0, 5, 0));
+        assert_eq!((freed[2], freed[45]), (0x04, 0x11), "the color stays");
+        output.free_triggers();
+
+        output.pass(&stiff).unwrap();
+        assert_eq!(reports.recv().unwrap()[11..13], [0x21, 0x07]);
+        drop(output);
+        writer.join().unwrap();
     }
 
     #[test]

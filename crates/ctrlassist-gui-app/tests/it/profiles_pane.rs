@@ -109,6 +109,7 @@ fn known() -> Known {
         ],
         fields: form::fields(),
         audio: None,
+        hiding: None,
     }
 }
 
@@ -169,7 +170,7 @@ fn a_profile_s_audio_is_a_card_and_what_is_wrong_with_it_a_note() {
 
     let note = |known: &Known| {
         let rows = profiles::rows(known, &BTreeMap::new());
-        row(&rows, "quick").audio_note.to_string()
+        row(&rows, "quick").amiss.to_string()
     };
     let off = Some(ctrlassist::Audio::Off {
         reason: "PipeWire went away".to_string(),
@@ -186,6 +187,45 @@ fn a_profile_s_audio_is_a_card_and_what_is_wrong_with_it_a_note() {
         note(&known),
         format!("{part} has no sound card, so it carries no audio.")
     );
+}
+
+/// A controller that isn't hidden, behind a virtual one of its own kind,
+/// is said on the profile that runs, with what would hide it.
+#[test]
+fn a_running_profile_says_which_controller_a_game_may_see_twice() {
+    let mut known = known();
+    let said = |known: &Known| {
+        let rows = profiles::rows(known, &BTreeMap::new());
+        row(&rows, "quick").amiss.to_string()
+    };
+    known.setups[0].sinks[0].identity = "dualsense".to_string();
+    let taken: Vec<_> = known.setups[0]
+        .sources
+        .iter()
+        .filter(|source| source.present)
+        .filter_map(|source| source.pad.clone())
+        .collect();
+    assert!(!taken.is_empty());
+    for pad in &mut known.pads {
+        pad.hidden = true;
+        if taken.contains(&pad.id) {
+            pad.vendor = 0x054c;
+        }
+    }
+    assert_eq!(said(&known), "");
+    for pad in &mut known.pads {
+        pad.hidden = false;
+    }
+    known.hiding = Some(ctrlassist::Hiding::Grab);
+    assert!(
+        said(&known).contains("stutter. The hiding service isn't running."),
+        "{}",
+        said(&known)
+    );
+    known.hiding = Some(ctrlassist::Hiding::Service);
+    assert!(said(&known).contains("stutter. Set Visibility to Hidden."));
+    known.setups[0].sinks[0].identity = "xbox".to_string();
+    assert_eq!(said(&known), "");
 }
 
 /// A part's name as the window writes it.
@@ -1051,6 +1091,7 @@ fn a_pick_moves_the_other_parts_as_the_shared_cases_say() {
             pads,
             fields: form::fields(),
             audio: None,
+            hiding: None,
         };
         let mut values = form::from_toml(&known.fields, &toml).unwrap();
         let (key, value) = pairs(given["pick"]).remove(0);

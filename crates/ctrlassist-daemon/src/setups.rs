@@ -4246,7 +4246,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn the_audio_wanted_is_that_of_the_setups_that_run() {
         let mut rig = rig().await;
-        for (id, node) in [(PRIMARY, "event7"), (ASSIST, "event8")] {
+        // Nodes no machine has: one that is there may be closed to us.
+        for (id, node) in [(PRIMARY, "no-event7"), (ASSIST, "no-event8")] {
             let node = format!("/dev/input/{node}");
             rig.reactor.saw(Seen::Arrived(connecting(id, &node))).await;
         }
@@ -4282,7 +4283,7 @@ mod tests {
                 haptics: vec![ASSIST.to_string()],
                 ..audio::Voice::new("couch", "virtual", true)
             }],
-            pads: BTreeMap::from([(ASSIST.to_string(), PathBuf::from("/dev/input/event8"))]),
+            pads: BTreeMap::from([(ASSIST.to_string(), PathBuf::from("/dev/input/no-event8"))]),
             attempt: 0,
         };
         assert_eq!(wanted(&rig), held);

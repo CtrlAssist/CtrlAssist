@@ -251,6 +251,28 @@ impl Setup {
             !(sink.speakers.is_empty() && sink.microphones.is_empty() && sink.haptics.is_empty())
         })
     }
+
+    /// The setup's parts whose pad, one of `pads`, a game may see beside a
+    /// virtual pad: a PlayStation pad that is there and not hidden, where
+    /// a virtual pad is a DualSense. A game that speaks to a DualSense by
+    /// its raw node, which a grab doesn't close, then has each press from
+    /// both, and can stall at it. None until the setup runs, when its pads
+    /// have been hidden or not.
+    pub fn seen_twice<'a>(&'a self, pads: &'a [Pad]) -> impl Iterator<Item = &'a SetupSource> {
+        const SONY: u16 = 0x054c;
+        let doubled = matches!(self.phase, Phase::Running | Phase::Held)
+            && self
+                .sinks
+                .iter()
+                .any(|sink| sink.identity == crate::profile::Identity::DualSense.as_str());
+        self.sources.iter().filter(move |source| {
+            doubled
+                && source.present
+                && pads.iter().any(|pad| {
+                    source.pad.as_ref() == Some(&pad.id) && pad.vendor == SONY && !pad.hidden
+                })
+        })
+    }
 }
 
 /// A node of a setup that selects: a mux that follows its switch, or a

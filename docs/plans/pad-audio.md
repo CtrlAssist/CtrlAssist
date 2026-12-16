@@ -274,7 +274,7 @@ Sorted by when each must be known. What a spike answered is under its finding an
 
 **While building, or by a game:**
 
-- **What a surround game does to the actuators.** A virtual pad's sink says it has rear speakers, and a game that has sound for them [may send it there](#found-on-2026-12-16-a-game-with-the-pad-hidden). Whether a game tells the two apart, and whether the sink should say something else of its rear pair, is to be found with a game that plays to it.
+- **What a surround game with no haptics does to the actuators.** A virtual pad's sink has rear speakers as far as a game can tell. Cyberpunk 2077 [sent haptics there](#found-on-2026-12-16-a-game-with-the-pad-hidden) and nothing else that was felt; a game that knows no DualSense may send what is behind the player.
 - **Whether a link's click is a fault,** and whether a Bluetooth pad's speaker pops when its stream stops for a silence. Both were played and neither judged.
 - **What had the pad's microphone silent on USB** until it was plugged in again, and how the daemon would know a capture that gives nothing.
 - **What links held open cost a pad,** its card streaming silence for as long as a setup runs.
@@ -472,9 +472,11 @@ Cyberpunk 2077 under Proton Experimental, Steam Input off, the DualSense on USB 
 
 - **Adaptive triggers and vibration work,** to the maintainer's hands, and both pads play. With the pad only grabbed the game stalled at every press, which is [a concern](../concerns/grabbed-dualsense-seen-twice.md) and not the audio's doing.
 - **The game found the pad's own sound card** and played to that, the desktop's default then, and not to the virtual pad's sink, which was silent. The card stays visible, as [decided](#decided), so this works for the pad it belongs to and goes past the profile: no switch moves it and no other pad hears it.
-- **It played four channels,** and the rear pair had sound in it, at a peak of -33 dB over 8 s where the front had -19. Whether that is haptics meant for the actuators or the game's own sound from behind, played so because a sink of four channels is a room with speakers at the back, isn't known. Both are felt. A virtual pad's sink has the same four channels and would be told the same. So [a stereo program isn't felt](#found-on-2026-12-15-a-stereo-program-isnt-felt), and one that plays surround is.
+- **It played four channels,** and the rear pair had sound in it, at a peak of -33 dB over 8 s where the front had -19. The maintainer felt actions in it and neither ambience nor music, which says haptics and not the game's own sound from behind. A game with no haptics of its own that plays surround to any sink of four channels would still be felt, and wasn't tried: only [a stereo program isn't](#found-on-2026-12-15-a-stereo-program-isnt-felt).
 
-Not tried: the game playing to the virtual pad's sink.
+**Then to the virtual pad's sink,** the desktop's default changed to it with the game running: its sound followed without a restart, the desktop's slider for that sink worked on it, and it was heard and felt as before. With `speaker` the assist's alone, what is felt stayed on the DualSense, being `rumble`'s to send; with `rumble` the assist's too, it stopped there. So the profile routes a game's sound and its haptics apart, as [decided](#decided), and the two being one sink's channels was not clear to the maintainer from the window: Rumble's help now says what it covers.
+
+**The triggers stayed stiff** on the pad `rumble` had left, the effect a game last set. A pad no game's feedback reaches has them turned off since, and keeps its light.
 
 ## Spike: a DualSense on Bluetooth
 

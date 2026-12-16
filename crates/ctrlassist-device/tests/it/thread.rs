@@ -7,8 +7,8 @@ use std::sync::mpsc::Receiver;
 
 use ctrlassist_core::{
     AudioEnd, AudioId, AudioMode, AudioRoute, AudioSpec, Effect, Graph, GraphSpec, Input, Layout,
-    Mode, MuxConfig, NamedSwitch, NodeId, NodeSpec, PadState, SinkId, SourceId, SourceSpec,
-    gamepad,
+    Mode, MuxConfig, MuxFeedback, NamedSwitch, NodeId, NodeSpec, PadState, SinkId, SourceId,
+    SourceSpec, gamepad,
 };
 use ctrlassist_device::{
     Command, Identity, InputThread, NewGraph, Pad, Place, Report, Request, Seen, Setup, SetupId,
@@ -1240,6 +1240,96 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     unreachable!("no report set both: {:?}", real.outputs());
+}
+
+/// A trigger a game made stiff is let go on a pad the game's feedback
+/// leaves, as a toggle is handed on and as a new profile sends it
+/// elsewhere, the light it has left as it is; and is stiff again where
+/// the feedback comes back.
+#[test]
+fn a_pad_the_feedback_leaves_is_let_go_by_the_triggers() {
+    const TEST: &str = "a_pad_the_feedback_leaves_is_let_go_by_the_triggers";
+    if !ctrlassist_test::can_make_hid_pads(TEST) || !can_make_pads(TEST) {
+        return;
+    }
+    let real = ctrlassist_test::FakeDualSense::new(0x34).unwrap();
+    let assist = FakePad::new("Thread Trigger Assist", 0x1209, 0x5eed).unwrap();
+    let data = ctrlassist_test::synthetic_dualsense(true);
+    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b03)).unwrap();
+    let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
+    let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
+    if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
+        || !ctrlassist_test::can_open_raw(TEST, &sink_raw, true)
+    {
+        return;
+    }
+    let mut pad = writable(real.event_node());
+    let open = |node: &std::path::Path| {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(node)
+            .unwrap()
+    };
+    pad.set_raw(open(&real_raw).into()).unwrap();
+    let setup = Setup::new(
+        toggle([PRIMARY, ASSIST]),
+        vec![Some(pad), Some(read(&assist))],
+        vec![sink],
+    );
+    let (thread, _reports) = InputThread::spawn().unwrap();
+    thread.send(Command::Start(ID, Box::new(setup))).unwrap();
+
+    // Waits for a report after the first `from` whose right trigger is in
+    // the mode asked for, and says how many there have been.
+    let until = |from: usize, mode: u8, what: &str| {
+        for _ in 0..400 {
+            let sent = real.outputs();
+            let hit = |sent: &Vec<u8>| {
+                sent[1] & 0x04 != 0 && sent[11] == mode && sent[45..48] == [1, 2, 3]
+            };
+            if sent.iter().skip(from).any(hit) {
+                return sent.len();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        unreachable!("{what}: {:02x?}", real.outputs());
+    };
+    use std::io::Write as _;
+    let mut stiff = [0u8; 48];
+    (stiff[0], stiff[1], stiff[2]) = (0x02, 0x04, 0x04);
+    (stiff[11], stiff[12]) = (0x21, 0x07);
+    (stiff[45], stiff[46], stiff[47]) = (1, 2, 3);
+    open(&sink_raw).write_all(&stiff).unwrap();
+    let seen = until(0, 0x21, "the game's effect");
+
+    let select = |index| {
+        let (setup, node) = (ID, NodeId(0));
+        let select = Command::Select { setup, node, index };
+        thread.send(select).unwrap();
+    };
+    select(1);
+    let seen = until(seen, 0x05, "let go as the toggle is handed on");
+    select(0);
+    let seen = until(seen, 0x21, "stiff again as it is handed back");
+
+    // The same pads, their feedback the assist's alone.
+    let mut config = MuxConfig::new(Mode::Priority, &Layout::gamepad());
+    config.feedback = MuxFeedback::Inputs(0b10);
+    let graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
+        switches: Vec::new(),
+        sources: vec![source(), source()],
+        nodes: vec![NodeSpec::Mux {
+            inputs: vec![Input::Source(PRIMARY), Input::Source(ASSIST)],
+            config,
+        }],
+        sinks: vec![Input::Node(NodeId(0), 0)],
+    })
+    .unwrap();
+    let graph = Box::new(NewGraph::new(graph, vec![None], same()));
+    thread.send(Command::NewGraph { setup: ID, graph }).unwrap();
+    until(seen, 0x05, "let go as a new graph sends it elsewhere");
 }
 
 /// A game asking for rumble many times over while the control side reads

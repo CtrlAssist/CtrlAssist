@@ -397,6 +397,11 @@ pub(crate) mod tests {
         };
         silent.setups[0].sinks[0].speakers = vec!["assist".to_string()];
         silent.setups[0].sources[0].no_card = true;
+        // And pads a game may see beside the virtual one.
+        silent.setups[0].sinks[0].identity = "dualsense".to_string();
+        for pad in &mut silent.pads {
+            (pad.vendor, pad.hidden) = (0x054c, false);
+        }
         shown_by(silent, true, &mut shown);
         // A pad no setup uses, coming and going.
         let mut left = stopped.clone();

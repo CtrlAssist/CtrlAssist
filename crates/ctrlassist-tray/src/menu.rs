@@ -231,11 +231,18 @@ pub(crate) fn virtual_name(view: &View, identity: &str) -> String {
         .map_or_else(|| capitalized(identity), |known| known.name.clone())
 }
 
-/// What keeps a running setup's audio from being heard, if anything: that
-/// there is none, or which of its pads have no sound card.
-fn audio_entries(view: &View, setup: &Setup, entries: &mut Vec<Entry>) {
+/// What is amiss with a running setup, if anything: pads a game may see
+/// twice, and what keeps its audio from being heard, which is that there
+/// is none, or which of its pads have no sound card.
+fn amiss_entries(view: &View, setup: &Setup, entries: &mut Vec<Entry>) {
     let audio = view.daemon.as_ref().map(|daemon| &daemon.audio);
     let mut lines = Vec::new();
+    for source in setup.seen_twice(&view.pads) {
+        lines.push(
+            gettext("{0} isn't hidden: some games see it twice and stutter")
+                .replace("{0}", &capitalized(&source.name)),
+        );
+    }
     if let Some(Audio::Off { reason }) = audio
         && setup.has_audio()
     {
@@ -720,7 +727,7 @@ fn profile_entry(view: &View, name: &str) -> Entry {
                 entries.push(said(icon::NONE, reason.clone()));
             } else {
                 control_entries(setup, &mut entries);
-                audio_entries(view, setup, &mut entries);
+                amiss_entries(view, setup, &mut entries);
             }
             phase_row(&shown, setup.phase)
         }
@@ -1293,6 +1300,27 @@ default ✓ (Not set up) >
         let menu = said(&view);
         assert!(menu.contains("- Assist has no sound card\n"), "{menu}");
         assert!(!menu.contains("No audio"), "{menu}");
+    }
+
+    /// A pad a game may see beside the virtual one is said in the menu of
+    /// the profile that has it.
+    #[test]
+    fn a_running_profile_s_menu_says_which_pad_a_game_may_see_twice() {
+        let mut view = view(Some(Phase::Running), Hiding::Grab);
+        let twice = |view: &View| {
+            outline(&menu(view)).contains("- Primary isn't hidden: some games see it twice")
+        };
+        let pad = view.setups[0].sources[1].pad.clone().unwrap();
+        for known in view.pads.iter_mut().filter(|known| known.id == pad) {
+            (known.vendor, known.product, known.hidden) = (0x054c, 0x0ce6, false);
+        }
+        assert!(!twice(&view), "the virtual pad is of another kind");
+        view.setups[0].sinks[0].identity = "dualsense".to_string();
+        assert!(twice(&view));
+        for known in view.pads.iter_mut().filter(|known| known.id == pad) {
+            known.hidden = true;
+        }
+        assert!(!twice(&view));
     }
 
     #[test]

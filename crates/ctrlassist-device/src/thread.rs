@@ -969,8 +969,10 @@ impl Setup {
         // pads its feedback goes to, as everything they have set: to all
         // of them when a report is new, and to one that has just become
         // one of them.
+        let mut reached = SourceSet::EMPTY;
         for (index, sink) in sinks.iter_mut().enumerate() {
             let targets = graph.feedback_targets(SinkId(index));
+            reached |= targets;
             let new = fresh.get(index).copied().unwrap_or(false);
             let had = passed.get(index).copied().unwrap_or(SourceSet::EMPTY);
             let joined = targets.iter().any(|source| !had.contains(source));
@@ -987,6 +989,17 @@ impl Setup {
             }
             if let Some(had) = passed.get_mut(index) {
                 *had = targets;
+            }
+        }
+        // A pad that none of it goes to, as one a toggle was handed from,
+        // is let go by the triggers: an effect stays on a pad until it is
+        // told otherwise, and no game speaks to this one. Its lights keep
+        // the color they have.
+        for (index, pad) in pads.iter_mut().enumerate() {
+            if let Some(pad) = pad
+                && !reached.contains(SourceId(index))
+            {
+                pad.free_triggers();
             }
         }
         drop(pads);

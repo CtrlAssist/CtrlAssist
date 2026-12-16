@@ -310,7 +310,7 @@ fn described() -> Vec<Field> {
         Field {
             key: "rumble".to_string(),
             label: "Rumble".to_string(),
-            help: "Who feels what a game rumbles, of the pads that have control: with both, a toggle's rumble goes to the pad it is handed to.".to_string(),
+            help: "Who feels what a game sends back: rumble, a DualSense's haptics and trigger effects, and its lights. With both pads, a toggle sends it to the one that has control.".to_string(),
             kind: Kind::Choice {
                 choices: vec![
                     choice(Rumble::Both.as_str(), "Both pads", ""),

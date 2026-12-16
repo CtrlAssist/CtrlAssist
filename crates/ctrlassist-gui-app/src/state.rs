@@ -231,6 +231,7 @@ impl Snapshot {
                 pads: self.pads.clone(),
                 fields: self.fields.clone(),
                 audio: self.audio.clone(),
+                hiding: self.hiding,
             },
         );
         let banner = match (&self.version, self.daemon_health()) {

@@ -423,7 +423,7 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
         shown.text(Line::raw(format!("  {reason}")));
     }
     if let Some(setup) = setup {
-        for line in audio_lines(view, setup) {
+        for line in amiss_lines(view, setup) {
             shown.text(Line::raw(format!("  {line}")));
         }
     }
@@ -528,10 +528,19 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
     }
 }
 
-/// What keeps a setup's audio from being heard, if anything: that there
-/// is none, or which of its pads have no sound card.
-fn audio_lines(view: &View, setup: &Setup) -> Vec<String> {
-    let mut lines = Vec::new();
+/// What is amiss with a setup, if anything: pads a game may see twice,
+/// and what keeps its audio from being heard, which is that there is
+/// none, or which of its pads have no sound card.
+fn amiss_lines(view: &View, setup: &Setup) -> Vec<String> {
+    let mut lines: Vec<String> = setup
+        .seen_twice(&view.pads)
+        .map(|source| {
+            format!(
+                "{} isn't hidden: some games see it twice and stutter",
+                source.name
+            )
+        })
+        .collect();
     if let Some(Audio::Off { reason }) = view.daemon.as_ref().map(|daemon| &daemon.audio)
         && setup.has_audio()
     {
@@ -778,6 +787,12 @@ pub(crate) mod tests {
         assert_shows(&said(&view), "no audio: PipeWire went away");
         view.daemon.as_mut().unwrap().audio = Audio::On;
         view.setups[0].sources[0].no_card = true;
+        assert!(!shows(&said(&view), "twice"));
+        view.setups[0].sinks[0].identity = "dualsense".to_string();
+        for pad in &mut view.pads {
+            (pad.vendor, pad.hidden) = (0x054c, false);
+        }
+        assert_shows(&said(&view), "isn't hidden: some games see it twice");
         let source = view.setups[0].sources[0].name.clone();
         assert_shows(&said(&view), &format!("{source} has no sound card"));
     }

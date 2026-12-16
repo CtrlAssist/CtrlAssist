@@ -30,9 +30,6 @@ The remapper is a Varlink service on that socket:
 ```varlink
 interface io.github.ctrlassist.Remapper
 
-# A client's controller, by its index in the session, and whether the remapper has it.
-type Pad (index: int, claimed: bool)
-
 # A session, and the tag its devices carry at the start of their phys. It lasts as long as
 # the connection it was begun on, which the three calls below are made on.
 method Begin(tag: string) -> ()
@@ -43,10 +40,11 @@ method Pad(index: int, address: string) -> ()
 method Node(index: int, path: string, fd: int) -> ()
 # That controller has gone.
 method Gone(index: int) -> ()
-# What changes for the session with that tag, a reply for each change: a controller the
-# remapper has, or has no more, or a node of a controller it made for the session, which the sandbox gets every node of.
+# What changes for the session with that tag, a reply for each change: a controller, by its
+# index in the session, that the remapper has or has no more, or a node of a controller it made
+# for the session, which the sandbox gets every node of.
 # [Supports 'more' flag]
-method Watch(tag: string) -> (pad: ?Pad, output: ?string)
+method Watch(tag: string) -> (pad: ?(index: int, claimed: bool), output: ?string)
 
 # No session was begun on the connection, or none has the tag.
 error NoSession ()

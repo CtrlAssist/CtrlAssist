@@ -10,9 +10,6 @@
 //! ```varlink
 //! interface io.github.ctrlassist.Remapper
 //!
-//! # A client's pad, by its index in the stream, and whether a setup has it.
-//! type Pad (index: int, claimed: bool)
-//!
 //! # A stream, and the tag the phys of each of its devices starts with. It
 //! # lasts as long as the connection it was begun on, which the three
 //! # calls below are made on.
@@ -27,10 +24,11 @@
 //! # That pad has gone.
 //! method Gone(index: int) -> ()
 //! # What changes for the stream with that tag, a reply for each change:
-//! # a pad a setup has, or has no more, or a node of a virtual pad made
-//! # for the stream, every node of which its applications are to have.
+//! # a pad, by its index in the stream, that a setup has or has no more,
+//! # or a node of a virtual pad made for the stream, every node of which
+//! # its applications are to have.
 //! # [Supports 'more' flag]
-//! method Watch(tag: string) -> (pad: ?Pad, output: ?string)
+//! method Watch(tag: string) -> (pad: ?(index: int, claimed: bool), output: ?string)
 //!
 //! # No stream was begun on the connection, or none has the tag.
 //! error NoSession ()

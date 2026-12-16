@@ -7,12 +7,14 @@
 //! daemon answers that a setup has the pad, whose virtual pad the stream
 //! gets instead, or that none does, and says so again when that changes.
 //! A stream whose daemon isn't there, or has gone, keeps its pads, as
+//! Moonshine does unchanged. What passes over the socket is
 //! [`ctrlassist_protocol::stream`]'s, called as a Varlink service's
 //! methods.
 //!
 //! The connections are served on a thread of their own, so nothing a
 //! host does or fails to do is waited for by the reactor, which takes
-//! what was said from a queue.
+//! what was said from a queue. The thread ends, and the socket and every
+//! connection with it, once the reactor takes no more.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,6 +30,7 @@ use tracing::{info, warn};
 use zlink::{Reply, introspect};
 
 use crate::book::Handed;
+
 /// What a stream said, or that it came or went.
 pub(crate) enum Said {
     /// A stream began: the tag its devices carry, and what to send it
@@ -86,7 +89,12 @@ struct Remapper {
 
 impl Remapper {
     fn message(&self, message: FromHost, beside: Option<OwnedFd>) -> Result<(), Refused> {
-        let (id, _) = self.stream.as_ref().ok_or(Refused::NoSession)?;
+        let Some((id, _)) = self.stream.as_ref() else {
+            // Said here too: a call made one way is refused without a
+            // word to its host.
+            warn!(call = ?message, "a host called for a stream it hasn't begun");
+            return Err(Refused::NoSession);
+        };
         let _ = self.said.send(Said::Message(*id, message, beside));
         Ok(())
     }
@@ -193,14 +201,49 @@ impl Remapper {
     }
 }
 
-/// The service a host's Moonshine calls.
+/// The service a host's Moonshine calls. Its release is the daemon's,
+/// for a host that asks what serves the socket.
 #[derive(zlink::Service)]
-#[zlink(vendor = "CtrlAssist", product = "ctrlassist-daemon")]
+#[zlink(
+    vendor = "CtrlAssist",
+    product = "ctrlassist-daemon",
+    version = ctrlassist_protocol::VERSION,
+    url = env!("CARGO_PKG_REPOSITORY")
+)]
 struct Service(Remapper);
 
+/// The socket's listener. An error taking a connection ends the
+/// listening and nothing else: one that stays, as with no descriptor
+/// left to take a connection on, would be met again at once and for
+/// good, so nothing more is listened for, and a stream that finds nobody
+/// answering keeps its pads. The streams there are go on, where the
+/// server would end them all with a listener that failed.
+#[derive(Debug)]
+struct Listening(Option<zlink::tokio::unix::Listener>);
+
+impl zlink::Listener for Listening {
+    type Socket = zlink::tokio::unix::Stream;
+
+    async fn accept(&mut self) -> zlink::Result<Option<zlink::Connection<Self::Socket>>> {
+        let Some(listener) = &mut self.0 else {
+            return std::future::pending().await;
+        };
+        match listener.accept().await {
+            Ok(connection) => Ok(connection),
+            Err(error) => {
+                warn!(%error, "streams can't be listened for any more");
+                self.0 = None;
+                Ok(None)
+            }
+        }
+    }
+}
+
 /// Listens at `path` for streams: what they say comes back on the
-/// channel. Served on a thread of its own, as the server's future is no
-/// other thread's to poll.
+/// channel, and nothing is listened for once that is dropped. Served on
+/// a thread of its own, as the server's future is no other thread's to
+/// poll.
+#[must_use = "dropping it ends the listening, and every stream with it"]
 pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
     let (said, heard) = unbounded_channel();
     let serve = move || async move {
@@ -223,15 +266,27 @@ pub(crate) fn listen(path: PathBuf) -> UnboundedReceiver<Said> {
             }
         };
         let begun = Rc::new(RefCell::new(Begun::default()));
-        let server = zlink::MultiServer::new(listener, move |_connection: &mut _| {
+        let unheard = said.clone();
+        let listening = Listening(Some(listener));
+        let server = zlink::MultiServer::new(listening, move |_connection: &mut _| {
             Service(Remapper {
                 said: said.clone(),
                 begun: begun.clone(),
                 stream: None,
             })
         });
-        if let Err(error) = server.run().await {
-            warn!(%error, "streams can't be listened for any more");
+        // Served until nobody takes what is said, the reactor having
+        // ended: a host then hears at once that its daemon has gone, by
+        // its connections' closing. The socket closes before the
+        // connections the server gives back, so that a host that tries it
+        // again as its stream's connection ends is refused, and isn't
+        // left waiting on a daemon that takes no connection.
+        let served = server.run_until(async move { unheard.closed().await });
+        match served.await {
+            Ok(stopped) => drop(stopped.listener),
+            // The server's only error is its listener's, and this one
+            // gives it none.
+            Err(error) => warn!(%error, "streams are served no more"),
         }
     };
     let spawned = std::thread::Builder::new()
@@ -361,8 +416,8 @@ impl Streams {
                             handed.let_go(id, &nodes);
                         }
                     }
-                    // A hello is taken above, and what a later release
-                    // adds to the protocol is nothing to this one.
+                    // What a later release adds to the protocol is nothing
+                    // to this one.
                     _ => {}
                 }
             }
@@ -463,7 +518,8 @@ impl Streams {
                     claimed = taken,
                     "a stream is told of a pad"
                 );
-                // A stream that has gone is taken out when its reader says so.
+                // A stream nobody watches any more is taken out when its
+                // connection is said to have gone.
                 let _ = stream.say.send(if taken {
                     ToHost::Claim { index }
                 } else {
@@ -644,6 +700,62 @@ mod tests {
         streams.looked(9, 0, Verdict::Aside);
     }
 
+    /// The tag of the stream the tests begin over the socket.
+    const TAG: &str = "moonshine/1000/moonshine/";
+
+    /// The socket listened at, in a directory of the test's own, and what
+    /// is heard there.
+    async fn listened() -> (tempfile::TempDir, PathBuf, UnboundedReceiver<Said>) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ctrlassist_protocol::stream::SOCKET);
+        let heard = listen(path.clone());
+        // Listening by the time it is at its place.
+        while !path.exists() {
+            tokio::task::yield_now().await;
+        }
+        (dir, path, heard)
+    }
+
+    /// A connection to the socket, as a host makes one.
+    fn connect(path: &std::path::Path) -> std::os::unix::net::UnixStream {
+        let end = std::os::unix::net::UnixStream::connect(path).unwrap();
+        end.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
+        end
+    }
+
+    /// A call as a host writes it, with `flag` set where one is named:
+    /// Varlink ends each message with a NUL.
+    fn call(method: &str, parameters: serde_json::Value, flag: &str) -> String {
+        let mut call = serde_json::json!({
+            "method": format!("{}.{method}", ctrlassist_protocol::stream::INTERFACE),
+            "parameters": parameters,
+        });
+        if !flag.is_empty() {
+            call[flag] = true.into();
+        }
+        format!("{call}\0")
+    }
+
+    /// Writes `call` with a descriptor on `beside` passed beside it.
+    fn pass(end: &std::os::unix::net::UnixStream, call: &str, beside: &std::fs::File) {
+        use std::os::fd::AsFd as _;
+
+        use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+
+        let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
+        let mut control = SendAncillaryBuffer::new(&mut space);
+        let descriptors = [beside.as_fd()];
+        assert!(control.push(SendAncillaryMessage::ScmRights(&descriptors)));
+        sendmsg(
+            end,
+            &[std::io::IoSlice::new(call.as_bytes())],
+            &mut control,
+            SendFlags::empty(),
+        )
+        .unwrap();
+    }
+
     /// The next message on a connection: Varlink ends each with a NUL.
     fn next(end: &mut std::os::unix::net::UnixStream) -> serde_json::Value {
         use std::io::Read as _;
@@ -657,44 +769,27 @@ mod tests {
         }
     }
 
+    /// Whether two descriptors are on the one file.
+    fn same_file(one: &impl std::os::fd::AsFd, other: &impl std::os::fd::AsFd) -> bool {
+        let (one, other) = (
+            rustix::fs::fstat(one).unwrap(),
+            rustix::fs::fstat(other).unwrap(),
+        );
+        (one.st_dev, one.st_ino) == (other.st_dev, other.st_ino)
+    }
+
     /// Over the socket, as a host calls: a stream begun, its pad asked
-    /// about, a node with its descriptor beside the call, and what
-    /// changes streamed back on the other connection.
+    /// about, a node with its descriptor beside the call, the pad gone,
+    /// and what changes streamed back on the other connection.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_host_s_calls_are_heard_with_a_node_s_descriptor_and_answered_on_the_other_connection()
      {
         use std::io::Write as _;
-        use std::os::fd::AsFd as _;
-        use std::os::unix::net::UnixStream;
 
-        use ctrlassist_protocol::stream::{INTERFACE, SOCKET};
-        use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+        use ctrlassist_protocol::stream::INTERFACE;
 
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(SOCKET);
-        let mut heard = listen(path.clone());
-        // Listening by the time it is at its place.
-        while !path.exists() {
-            tokio::task::yield_now().await;
-        }
-        let connect = || {
-            let end = UnixStream::connect(&path).unwrap();
-            end.set_read_timeout(Some(std::time::Duration::from_secs(10)))
-                .unwrap();
-            end
-        };
-        let (mut calls, mut watch, mut stranger) = (connect(), connect(), connect());
-        let call = |method: &str, parameters: serde_json::Value, flag: &str| {
-            let mut call = serde_json::json!({
-                "method": format!("{INTERFACE}.{method}"),
-                "parameters": parameters,
-            });
-            if !flag.is_empty() {
-                call[flag] = true.into();
-            }
-            format!("{call}\0")
-        };
-        let tag = "moonshine/1000/moonshine/";
+        let (dir, path, mut heard) = listened().await;
+        let (mut calls, mut watch, mut stranger) = (connect(&path), connect(&path), connect(&path));
 
         // A pad asked about on a connection no stream was begun on, and a
         // stream watched that nobody began, are refused.
@@ -704,7 +799,7 @@ mod tests {
             .unwrap();
         let refused = format!("{INTERFACE}.NoSession");
         assert_eq!(next(&mut stranger)["error"], refused.as_str());
-        let watches = serde_json::json!({"tag": tag});
+        let watches = serde_json::json!({"tag": TAG});
         stranger
             .write_all(call("Watch", watches.clone(), "more").as_bytes())
             .unwrap();
@@ -717,7 +812,7 @@ mod tests {
         let Some(Said::Connected(id, begun, say)) = heard.recv().await else {
             panic!("no stream heard");
         };
-        assert_eq!(begun, tag);
+        assert_eq!(begun, TAG);
         watch
             .write_all(call("Watch", watches, "more").as_bytes())
             .unwrap();
@@ -740,19 +835,6 @@ mod tests {
         let node = dir.path().join("event5");
         std::fs::write(&node, b"").unwrap();
         let open = std::fs::File::open(&node).unwrap();
-        let pass = |end: &UnixStream, call: &str, beside: &std::fs::File| {
-            let mut space = [std::mem::MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-            let mut control = SendAncillaryBuffer::new(&mut space);
-            let descriptors = [beside.as_fd()];
-            assert!(control.push(SendAncillaryMessage::ScmRights(&descriptors)));
-            sendmsg(
-                end,
-                &[std::io::IoSlice::new(call.as_bytes())],
-                &mut control,
-                SendFlags::empty(),
-            )
-            .unwrap();
-        };
         // A call of a method not known, with a descriptor beside it on
         // another file, is dropped with it, and not taken for the node's.
         let other = std::fs::File::open(dir.path()).unwrap();
@@ -770,11 +852,7 @@ mod tests {
                     path: node.clone(),
                 };
                 assert_eq!((from, message), (id, handed));
-                let (theirs, ours) = (
-                    rustix::fs::fstat(&beside).unwrap(),
-                    rustix::fs::fstat(&open).unwrap(),
-                );
-                assert_eq!((theirs.st_dev, theirs.st_ino), (ours.st_dev, ours.st_ino));
+                assert!(same_file(&beside, &open));
             }
             _ => panic!("no node heard"),
         }
@@ -792,9 +870,174 @@ mod tests {
             next(&mut watch),
             serde_json::json!({"parameters": {"output": "/dev/input/event9"}, "continues": true})
         );
+        say.send(ToHost::Keep { index: 0 }).unwrap();
+        assert_eq!(
+            next(&mut watch),
+            serde_json::json!({"parameters": {"pad": {"index": 0, "claimed": false}}, "continues": true})
+        );
+
+        calls
+            .write_all(call("Gone", serde_json::json!({"index": 0}), "oneway").as_bytes())
+            .unwrap();
+        match heard.recv().await {
+            Some(Said::Message(from, message, None)) => {
+                assert_eq!((from, message), (id, FromHost::Gone { index: 0 }));
+            }
+            _ => panic!("no pad heard to have gone"),
+        }
 
         // The stream lasts as long as the connection it was begun on.
         drop(calls);
         assert!(matches!(heard.recv().await, Some(Said::Closed(from)) if from == id));
+    }
+
+    /// A descriptor is the call's that has the last byte of the read it
+    /// came with. A read can begin with the end of a call written before,
+    /// which passed nothing, and end with the write the descriptor was
+    /// passed beside: a host's asking about a pad and its handing of a
+    /// node come in one so.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_descriptor_is_the_call_s_that_the_read_it_came_with_ends_in() {
+        use std::io::Write as _;
+
+        let (dir, path, mut heard) = listened().await;
+        let mut calls = connect(&path);
+        calls
+            .write_all(call("Begin", serde_json::json!({"tag": TAG}), "").as_bytes())
+            .unwrap();
+        assert_eq!(next(&mut calls).get("error"), None);
+        let Some(Said::Connected(id, ..)) = heard.recv().await else {
+            panic!("no stream heard");
+        };
+
+        let node = dir.path().join("event5");
+        std::fs::write(&node, b"").unwrap();
+        let open = std::fs::File::open(&node).unwrap();
+        let asks = serde_json::json!({"index": 0, "address": "00:11:03:e8:00:00"});
+        let asks = call("Pad", asks, "oneway");
+        let hands = serde_json::json!({"index": 0, "path": node, "fd": 0});
+        let hands = call("Node", hands, "oneway");
+        // The asking but for its last byte, then that byte and the handing
+        // in the one write the descriptor is beside: however the two are
+        // read, the read the descriptor comes with begins in the asking
+        // and ends in the handing.
+        let (begins, ends) = asks.split_at(asks.len() - 1);
+        calls.write_all(begins.as_bytes()).unwrap();
+        pass(&calls, &format!("{ends}{hands}"), &open);
+        match heard.recv().await {
+            Some(Said::Message(from, FromHost::Pad { index: 0, .. }, None)) => {
+                assert_eq!(from, id);
+            }
+            _ => panic!("no pad heard, or one with the node's descriptor"),
+        }
+        match heard.recv().await {
+            Some(Said::Message(from, FromHost::Node { index: 0, .. }, Some(beside))) => {
+                assert_eq!(from, id);
+                assert!(same_file(&beside, &open));
+            }
+            _ => panic!("no node heard, or one without its descriptor"),
+        }
+    }
+
+    /// The interface the daemon describes to whoever asks, as `varlinkctl
+    /// introspect` does, is the one written down for a host, and names
+    /// nothing twice: a type, a method and an error share an interface's
+    /// names, so a type for a pad would take the name of the method that
+    /// asks about one, and `varlinkctl` reads no interface that has both.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_interface_described_is_the_one_written_down_for_a_host() {
+        use std::io::Write as _;
+
+        use ctrlassist_protocol::stream::INTERFACE;
+
+        let (_dir, path, _heard) = listened().await;
+        let mut asking = connect(&path);
+        let asks = serde_json::json!({
+            "method": "org.varlink.service.GetInterfaceDescription",
+            "parameters": {"interface": INTERFACE},
+        });
+        asking.write_all(format!("{asks}\0").as_bytes()).unwrap();
+        let reply = next(&mut asking);
+        let described = reply["parameters"]["description"].as_str().unwrap();
+        for written in [
+            "interface io.github.ctrlassist.Remapper",
+            "method Begin(tag: string) -> ()",
+            "method Pad(index: int, address: string) -> ()",
+            "method Node(index: int, path: string, fd: int) -> ()",
+            "method Gone(index: int) -> ()",
+            "# [Supports 'more' flag]\nmethod Watch(tag: string) -> (",
+            "pad: ?(index: int, claimed: bool)",
+            "output: ?string",
+            "error NoSession ()",
+        ] {
+            assert!(described.contains(written), "{written}, in:\n{described}");
+        }
+        let named: Vec<&str> = described
+            .lines()
+            .filter_map(|line| {
+                let kinds = ["type ", "method ", "error "];
+                let rest = kinds.iter().find_map(|kind| line.strip_prefix(kind))?;
+                rest.split(['(', ' ']).next()
+            })
+            .collect();
+        assert_eq!(
+            named,
+            ["Begin", "Pad", "Node", "Gone", "Watch", "NoSession"]
+        );
+
+        // What serves the socket says so, and of which release it is.
+        asking
+            .write_all(b"{\"method\":\"org.varlink.service.GetInfo\"}\0")
+            .unwrap();
+        let reply = next(&mut asking);
+        let info = &reply["parameters"];
+        assert_eq!(info["product"], "ctrlassist-daemon");
+        assert_eq!(info["version"], ctrlassist_protocol::VERSION);
+        assert_eq!(
+            info["interfaces"],
+            serde_json::json!([INTERFACE, "org.varlink.service"])
+        );
+    }
+
+    /// With nobody to take what is heard, the reactor having ended,
+    /// nothing is listened for and no connection kept: a host hears at
+    /// once that its daemon has gone.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn nothing_is_listened_for_once_nobody_takes_what_is_heard() {
+        use std::io::{Read as _, Write as _};
+
+        let (_dir, path, mut heard) = listened().await;
+        let mut calls = connect(&path);
+        calls
+            .write_all(call("Begin", serde_json::json!({"tag": TAG}), "").as_bytes())
+            .unwrap();
+        assert_eq!(next(&mut calls).get("error"), None);
+        assert!(matches!(heard.recv().await, Some(Said::Connected(..))));
+
+        drop(heard);
+        // The stream's connection ends, and the socket takes no other.
+        assert_eq!(calls.read(&mut [0_u8]).unwrap(), 0);
+        let refused = std::os::unix::net::UnixStream::connect(&path).unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::ConnectionRefused);
+    }
+
+    /// An error taking a connection ends the listening and no more: the
+    /// server is told that no other connection will come, which leaves
+    /// it the streams it has, and the socket is closed.
+    #[tokio::test]
+    async fn an_error_taking_a_connection_ends_the_listening_and_no_more() {
+        use futures_util::FutureExt as _;
+        use rustix::net::{AddressFamily, SocketType, socket};
+        use zlink::Listener as _;
+
+        // A socket that listens for nothing fails whoever takes a
+        // connection from it.
+        let deaf = socket(AddressFamily::UNIX, SocketType::STREAM, None).unwrap();
+        let deaf = zlink::tokio::unix::Listener::try_from(deaf).unwrap();
+        let mut listening = Listening(Some(deaf));
+        assert!(matches!(listening.accept().await, Ok(None)));
+        assert!(listening.0.is_none());
+        // Asked again, as the server never does, it waits for good.
+        assert!(listening.accept().now_or_never().is_none());
     }
 }

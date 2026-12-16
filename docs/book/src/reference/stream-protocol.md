@@ -15,9 +15,6 @@ The socket appears at its place only once it is listening, so a host that watche
 ```varlink
 interface io.github.ctrlassist.Remapper
 
-# A client's controller, by its index in the stream, and whether the remapper has it.
-type Pad (index: int, claimed: bool)
-
 # A stream, and the tag its devices carry at the start of their phys. It lasts as long as
 # the connection it was begun on, which the three calls below are made on.
 method Begin(tag: string) -> ()
@@ -28,10 +25,11 @@ method Pad(index: int, address: string) -> ()
 method Node(index: int, path: string, fd: int) -> ()
 # That controller has gone.
 method Gone(index: int) -> ()
-# What changes for the stream with that tag, a reply for each change: a controller the
-# remapper has, or has no more, or a node of a controller it made for the stream.
+# What changes for the stream with that tag, a reply for each change: a controller, by its
+# index in the stream, that the remapper has or has no more, or a node of a controller it
+# made for the stream.
 # [Supports 'more' flag]
-method Watch(tag: string) -> (pad: ?Pad, output: ?string)
+method Watch(tag: string) -> (pad: ?(index: int, claimed: bool), output: ?string)
 
 # No stream was begun on the connection, or none has the tag.
 error NoSession ()

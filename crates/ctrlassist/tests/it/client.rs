@@ -691,6 +691,22 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
         .declare_token(keys::tray_alive())
         .await
         .unwrap();
+    // Declared is sent, not yet the daemon's to relay: up, for a client,
+    // is from when a lookup through the daemon finds it.
+    let looking = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
+        .await
+        .unwrap();
+    eventually("the tray's token never reached the daemon", async || {
+        let Ok(replies) = looking.liveliness().get(keys::tray_alive()).await else {
+            return false;
+        };
+        let mut found = false;
+        while let Ok(reply) = replies.recv_async().await {
+            found |= reply.result().is_ok();
+        }
+        found
+    })
+    .await;
     for _ in 0..20 {
         let tray = ctrlassist::TrayClient::connect(&socket).await.unwrap();
         let known = tray.is_presence_known();

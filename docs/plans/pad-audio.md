@@ -432,6 +432,8 @@ A 250 Hz tone at half scale on the rear pair of the pad's own sink, heard by the
 
 **The kernel's doesn't.** Its driver stops a rumble by marking one of no strength, haptics select with it, so from the first rumble on a pad that isn't hidden the actuators are deaf to sound, until a report goes out for something else, as a light. Only grabbed, a pad in a setup is rumbled so.
 
+**The driver's history gives no reason for it,** looked up the same day. The rumble came in [`51151098d7ab`](https://github.com/torvalds/linux/commit/51151098d7ab832f2a8b8f5c51fe224a9c98fdd5) (2021, by the driver's author at Sony), whose message says the actuators take sound and that there is "no appropriate API yet in the Linux kernel to expose these", so "classic rumble" alone is offered. [`9fecab247ed1`](https://github.com/torvalds/linux/commit/9fecab247ed15e6145c126fc56ee1e89860741a7) (2022) added the newer marks in the same place. The bit is set whenever the strength changes, to nothing included, under the comment "Select classic rumble style haptics and enable it", and neither message says anything of giving the actuators back. It reads as not thought of, not as chosen; that is this plan's reading. SDL's driver does the other: it names the bit "Disable audio haptics", sets it only while a motor runs, and says that "leaving emulated rumble bits off will restore audio haptics".
+
 A game that drives a DualSense's actuators by sound has no need to rumble it too, and is expected to do one or the other; none was tried.
 
 ### Looked up on 2026-12-15: what the speaker is for

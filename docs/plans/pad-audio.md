@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the first three steps are built on the branch `feat/pad-audio`: the core's audio nodes, the profile schema, and the route from the input thread into the daemon's published state, each checked by its tests. A running setup says where each virtual pad's audio is joined and nothing yet carries a sound. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the pad unplugged and plugged in again under the spike's program, then the fourth step, the audio thread, [what it had to know first](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart) having been found and accepted on 2026-12-15.
+- **Next action:** the fourth step, the audio thread, [what it had to know first](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart) having been found and accepted on 2026-12-15.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
 - **The spikes' programs** are kept on the branch `spike/pad-audio`, at `9e5804e`, as they were run: never for main, and deleted once the Bluetooth steps are built.
 
@@ -264,7 +264,7 @@ Sorted by when each must be known. What a spike answered is under its finding an
 
 **Before the step that needs it:**
 
-- **A pad unplugged and plugged in again, and two DualSenses,** for the audio thread, by hand once it is built: the match to a card and the remaking of links [were found](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart) with one pad that stayed.
+- **Two DualSenses,** for the audio thread, by hand once it is built: the match to a card and the remaking of links [were found](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart) with one.
 - **Rumble and audio haptics on a hidden pad,** for the haptics step. Not hidden, the two [were found](#found-later-that-day) to sound together. The daemon's own reports switch a DualSense's haptics to rumble (`dualsense.rs`, "The haptics are switched to rumble, and rumble marked"), which may be another matter.
 - **The jack on a hidden pad on USB,** for the audio thread: whether the kernel's driver still routes by the jack while the daemon writes whole output reports to the same pad.
 - **Sound beside a game's lights and rumble on Bluetooth,** for its first step: the audio reports and a setup's whole output reports written to one pad by one writer, with one sequence number or two.
@@ -319,7 +319,7 @@ The parts that could be measured without ears or hands, on the maintainer's mach
 - ~~Hear a link moved mid-sound.~~ Played twice, and [not judged](#found-later-that-day).
 - Step 3 on a hidden pad, and what the actuators feel like; not hidden, they were [measured](#found-later-that-day).
 - ~~Why the microphone gives nothing.~~ It [records](#found-later-that-day) since the pad was plugged in again.
-- Step 4; step 5's pad unplugged, its restart having been [found since](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart); and a second DualSense for the hand-off between two.
+- Step 4; step 5 was [found since](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart); and a second DualSense for the hand-off between two.
 
 ### Found later that day
 
@@ -364,9 +364,14 @@ TisVlay's loop sleeps 250 ms between looks at a flag and backs off between attem
 
 **A test without a DualSense is half answered.** A private server, WirePlumber's `policy` and a second virtual sink need no card, no root and no VM, and cover the links and both restarts. The match to a card isn't covered, the stand-in being in no sysfs: its two halves, the walk up to a USB device and a path compared, are plain functions over a directory and a string.
 
+**A pad unplugged and plugged in again is linked again.** The maintainer did it later that day with the program running, into the same port. The card went first, then its two nodes 38 ms after, and the virtual sink stayed. The card came back under a new id, its path told in the first info, its nodes 8 ms after that, and the four links were asked for 8 ms later. The machine's default sink and source were the same after as before. Two things to build for:
+
+- A device's later infos came without its path, three of them within 4 ms. An info says in its mask what it carries, so one that doesn't carry the properties leaves the match as it was.
+- The pad's event node came back as another, `event8` as `event325`. The match is made from the node the daemon has now and not kept by its name.
+
 **Not seen:**
 
-- The pad unplugged and plugged in again under the program, and two DualSenses.
+- Two DualSenses, and a pad plugged into another port than it left.
 - A restart with a real card in it, where the pad's device comes back only once WirePlumber has found it.
 - The client's handlers for PipeWire's `add_mem` and `remove_mem` are `todo!()`, read in its source: a server that sent either would panic the client's thread. Neither came in these runs, which had no client node to share memory with. The audio thread is kept from taking the daemon with it whatever they do.
 

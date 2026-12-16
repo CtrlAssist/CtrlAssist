@@ -126,6 +126,9 @@ struct Entry {
     views: Option<Arc<Views>>,
     /// Its requests to the hiding service, ended as it stops or fails.
     errand: Arc<Errand>,
+    /// The Moonshine stream its virtual pads were made for, if one, once
+    /// they are made.
+    stream: Option<Stream>,
 }
 
 /// A change a running setup is taking: what it will be once the input
@@ -299,6 +302,9 @@ pub(crate) enum Updating {
     Client(Responder<setup::Update>),
     /// The daemon itself, for a profile a reload found changed.
     Reload,
+    /// The daemon itself, for a setup whose virtual pads were made for
+    /// no stream, or another's, before a pad of a stream's came to it.
+    Stream,
 }
 
 impl Updating {
@@ -312,6 +318,12 @@ impl Updating {
                     "a setup took up its reloaded profile"
                 );
             }
+            Self::Stream => {
+                info!(
+                    start = updated.start,
+                    "a setup started again, its virtual pads made for its pad's stream"
+                );
+            }
         }
     }
 
@@ -320,6 +332,9 @@ impl Updating {
             Self::Client(responder) => responder.err(refusal).await,
             Self::Reload => {
                 warn!(code = %refusal.code, reason = refusal.message, "a setup couldn't take up its reloaded profile");
+            }
+            Self::Stream => {
+                warn!(code = %refusal.code, reason = refusal.message, "a setup couldn't start again for its pad's stream");
             }
         }
     }
@@ -334,6 +349,12 @@ impl Updating {
                 info!(
                     setup,
                     "a setup was stopped as it restarted for its reloaded profile"
+                );
+            }
+            Self::Stream => {
+                info!(
+                    setup,
+                    "a setup was stopped as it started again for its pad's stream"
                 );
             }
         }
@@ -543,6 +564,8 @@ pub(crate) struct Made {
     /// The models the virtual pads present themselves as, by vendor and
     /// product.
     presents: Vec<(u16, u16)>,
+    /// The Moonshine stream its virtual pads were made for, if one.
+    stream: Option<Stream>,
 }
 
 /// Why a start made nothing.
@@ -1591,6 +1614,7 @@ fn make(
         pads: taken,
         listed,
         presents,
+        stream,
     })
 }
 
@@ -2029,6 +2053,7 @@ impl Reactor {
             retiring: false,
             views: None,
             errand: Arc::clone(&errand),
+            stream: None,
         };
         self.setups.entries.insert(name.clone(), entry);
         self.publish_setup(&name).await;
@@ -2083,6 +2108,7 @@ impl Reactor {
                 pads,
                 listed,
                 presents,
+                stream,
             } = made;
             let tokens = pads.iter().map(|(_, token)| *token).collect();
             if stopped {
@@ -2095,7 +2121,7 @@ impl Reactor {
             }
             let views = setup.views();
             match send(&self.input, Command::Start(entry.id, setup)) {
-                Ok(()) => Ok((nodes, pads, listed, presents, views)),
+                Ok(()) => Ok((nodes, pads, listed, presents, views, stream)),
                 Err(error) => {
                     let reason = format!("the input thread didn't take it: {error}");
                     let (command, rested) = match error {
@@ -2115,8 +2141,9 @@ impl Reactor {
             }
         });
         match sent {
-            Ok((nodes, pads, listed, presents, views)) => {
+            Ok((nodes, pads, listed, presents, views, stream)) => {
                 entry.views = Some(views);
+                entry.stream = stream;
                 let mut hidden = Vec::new();
                 let taken = pads.into_iter().zip(listed);
                 for (slot, ((present, token), listed)) in entry.slots.iter_mut().zip(taken) {
@@ -3085,9 +3112,38 @@ impl Reactor {
         }
     }
 
+    /// Whether the pad a setup's source is waiting for is connected and
+    /// of a Moonshine stream that the setup's virtual pads weren't made
+    /// for, with its profile kept and right to start it again by: as when
+    /// the profile names the pad by its model alone, and the setup
+    /// started before the pad had ever connected.
+    fn made_apart_from(&self, name: &str, source: usize) -> bool {
+        let Some(entry) = self.setups.entries.get(name) else {
+            return false;
+        };
+        let waiting = entry
+            .slots
+            .get(source)
+            .filter(|slot| !slot.present && !slot.returning && slot.refused.is_none());
+        let stream = waiting
+            .and_then(|slot| slot.pad.as_deref())
+            .filter(|pad| self.book.user(pad).is_none_or(|user| user == name))
+            .and_then(|pad| self.book.node(pad))
+            .and_then(Stream::of_pad);
+        stream.is_some()
+            && entry.stream != stream
+            && self
+                .profiles
+                .profile(name)
+                .is_some_and(|profile| self.checked(&profile.toml).is_ok())
+    }
+
     /// Opens the pad a held setup's source is waiting for, if it is
-    /// connected, to hand it back to the input thread.
+    /// connected, to hand it back to the input thread. A pad of a stream the setup's virtual pads weren't made for isn't
+    /// handed back: the setup is stopped and started again, which makes
+    /// them for that stream, closed to the desktop as its pads are.
     fn bring_back(&mut self, name: &str, source: usize) {
+        let apart = self.made_apart_from(name, source);
         let Some(entry) = self.setups.entries.get_mut(name) else {
             return;
         };
@@ -3095,6 +3151,15 @@ impl Reactor {
         // each that is missing is brought back once it has.
         let waits = entry.stopping.is_some() || entry.taking.is_some();
         if !matches!(entry.phase, Phase::Running | Phase::Held) || waits {
+            return;
+        }
+        if apart && send(&self.input, Command::Stop(entry.id)).is_ok() {
+            info!(
+                setup = name,
+                "a setup's pad is a stream's, and its virtual pads were made for none: it starts again"
+            );
+            self.hiding.end(&entry.errand);
+            entry.stopping = Some(Waiting::Update(Updating::Stream));
             return;
         }
         let (setup, hide, errand) = (entry.id, entry.hide, Arc::clone(&entry.errand));
@@ -3990,6 +4055,7 @@ mod tests {
             retiring: false,
             views: None,
             errand: Arc::default(),
+            stream: None,
         };
         reactor.setups.entries.insert("couch".to_string(), entry);
     }
@@ -4997,6 +5063,7 @@ mod tests {
             pads: vec![(false, None); 2],
             listed: vec![None; 2],
             presents: Vec::new(),
+            stream: None,
         })
     }
 

@@ -306,3 +306,28 @@ with subtest("a daemon killed mid-stream leaves the stream its own pads, and is 
     retry(lambda _last: all(source["present"] for source in setups("bob")["den"]["sources"]))
     retry(lambda _last: set(stream_pads("bob")) == {VIRTUAL})
     say("bob's stream with his daemon back", json.dumps(stream_pads("bob"), indent=1))
+
+with subtest("a profile that names a stream's pad by its model alone, started before that pad has come, has its virtual pad made for the stream once it has"):
+    # Every pad of the model is another setup's or another user's, so it starts with none, and
+    # can't know that the pad it will have is a stream's: its virtual pad is the desktop's.
+    put_profile("bob", "any", ['mode = "unicast"', 'pad = "model:054c:0ce6"'])
+    cli("bob", "start", "any")
+    retry(lambda _last: setups("bob").get("any", {}).get("sinks", [{}])[0].get("node"))
+    early = setups("bob")["any"]
+    assert not any(source["present"] for source in early["sources"]), early
+    first = early["sinks"][0]["node"]
+    say("its virtual pad with no pad yet", f"{first} {stat(first)} {given_to(first)}")
+    assert given_to(first).startswith("acl "), given_to(first)
+
+    # The pad comes, a stream's: the setup starts again, and its virtual pad is the stream's alone.
+    late = add_pad("bob", 1)
+    retry(lambda _last: all(source["present"] for source in setups("bob").get("any", {}).get("sources", [{"present": False}])), 60)
+    phase_is("bob", "any", "running")
+    machine.succeed("udevadm settle")
+    made = setups("bob")["any"]["sinks"][0]["node"]
+    say("its virtual pad with the stream's pad", f"{made} {stat(made)} {given_to(made)}")
+    alone("bob", made)
+    assert "its virtual pads were made for none: it starts again" in daemon_journal("bob")
+    retry(lambda _last: set(stream_pads("bob")) == {VIRTUAL} and (made, "open") in stream_pads("bob")[VIRTUAL], 60)
+    say("bob's stream with both setups", json.dumps(stream_pads("bob"), indent=1))
+    assert not open_in(stream_pads("bob"), "Moonshine") & set(late), stream_pads("bob")

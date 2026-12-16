@@ -418,11 +418,13 @@ pub(crate) mod tests {
                     name: "assist".to_string(),
                     pad: Some(XBOX.to_string()),
                     present: true,
+                    no_card: false,
                 },
                 SetupSource {
                     name: "primary".to_string(),
                     pad: Some(DUALSENSE.to_string()),
                     present: phase != Phase::Held,
+                    no_card: false,
                 },
             ],
             sinks: vec![SetupSink {
@@ -460,6 +462,7 @@ pub(crate) mod tests {
                 hiding: Hiding::Service,
                 config: "/home/alice/.config/ctrlassist".to_string(),
                 hider_version: None,
+                audio: ctrlassist::Audio::Idle,
             }),
             pads: vec![
                 pad(EIGHTBITDO, "8BitDo Pro 2", false, None),

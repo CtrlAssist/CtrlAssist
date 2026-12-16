@@ -1022,6 +1022,7 @@ mod tests {
                             name,
                             pad: Some(pad),
                             present: true,
+                            no_card: false,
                         })
                         .collect();
                     setup

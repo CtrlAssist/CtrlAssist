@@ -1,0 +1,486 @@
+//! The audio thread against a PipeWire and a WirePlumber of its own, in a
+//! directory of their own, neither of which opens any hardware. They have
+//! no sound card, so a virtual sink and source made beside the thread's
+//! stand in for a pad's, said to be a device's whose card the thread is
+//! told of.
+//!
+//! The tests wait for what they expect; how long only bounds how long a
+//! failing one takes to fail.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+
+use super::route::World;
+use super::*;
+
+/// The device the stand-ins say they are of.
+const CARD: u32 = 7777;
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// What a test changes in the thread.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Rigged {
+    /// The USB device of the stand-in card.
+    usb: PathBuf,
+    /// Whether the client is to panic at the next thing it is told.
+    panic: Arc<AtomicBool>,
+}
+
+impl Rigged {
+    pub(super) fn panic_if_told_to(&self) {
+        assert!(
+            !self.panic.swap(false, Ordering::Relaxed),
+            "told to by the test"
+        );
+    }
+
+    pub(super) fn world(&self) -> World {
+        World {
+            cards: BTreeMap::from([(CARD, self.usb.clone())]),
+            ..World::default()
+        }
+    }
+}
+
+/// Whether `test` can run a PipeWire of its own here. Where it can't,
+/// this says so and the test should return, unless it is required here.
+fn can_run_pipewire(test: &str) -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let missing: Vec<&str> = ["pipewire", "wireplumber", "pw-cli", "pw-dump"]
+        .into_iter()
+        .filter(|program| !std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
+        .collect();
+    let set = std::env::var_os("PIPEWIRE_REMOTE").is_some();
+    if missing.is_empty() && plugins::baked_are_there() && !set {
+        return true;
+    }
+    assert!(
+        std::env::var_os("CTRLASSIST_REQUIRE_PIPEWIRE").is_none(),
+        "{test} needs a PipeWire it can run: missing {missing:?}"
+    );
+    let _ = writeln!(
+        io::stderr(),
+        "skipping {test}: it needs a PipeWire it can run"
+    );
+    false
+}
+
+/// A program that ends with the test.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A directory with a PipeWire's socket in it, and a pad in a `/sys` of
+/// its own.
+struct Rig {
+    dir: tempfile::TempDir,
+    server: Option<Running>,
+    manager: Option<Running>,
+    rigged: Rigged,
+    said: UnboundedReceiver<Seen>,
+    thread: Option<AudioThread>,
+}
+
+impl Rig {
+    fn new() -> Self {
+        let dir = tempfile::Builder::new().prefix("ca").tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let usb = root.join("sys/devices/usb1/1-1");
+        let event = usb.join("1-1:1.3/input/input5/event8");
+        let input = root.join("sys/class/input");
+        std::fs::create_dir_all(&event).unwrap();
+        std::fs::create_dir_all(&input).unwrap();
+        std::fs::write(usb.join("devnum"), "5\n").unwrap();
+        std::os::unix::fs::symlink(&event, input.join("event8")).unwrap();
+        let rigged = Rigged {
+            usb,
+            panic: Arc::default(),
+        };
+        let (says, said) = unbounded_channel();
+        let machine = Machine {
+            server: root.join("pipewire-0"),
+            sysfs: root.join("sys"),
+            rigged: rigged.clone(),
+        };
+        let thread = AudioThread::on(machine, says).unwrap();
+        Self {
+            dir,
+            server: None,
+            manager: None,
+            rigged,
+            said,
+            thread: Some(thread),
+        }
+    }
+
+    /// `program`, kept to this rig's directory: none of the user's
+    /// PipeWire, session bus, configuration or state.
+    fn command(&self, program: &str) -> Command {
+        let dir = self.dir.path();
+        let mut command = Command::new(program);
+        command
+            .env("PIPEWIRE_RUNTIME_DIR", dir)
+            .env("XDG_RUNTIME_DIR", dir)
+            .env("XDG_STATE_HOME", dir.join("state"))
+            .env("XDG_CONFIG_HOME", dir.join("config"))
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        command
+    }
+
+    fn start_server(&mut self) {
+        self.server = Some(Running(self.command("pipewire").spawn().unwrap()));
+        self.until("the server to answer", |rig| !rig.dump().is_empty());
+        // `policy` is the profile that opens no hardware.
+        self.start_manager();
+        for (name, class, position) in [
+            ("stand-in-sink", "Audio/Sink", "[FL,FR,RL,RR]"),
+            ("stand-in-source", "Audio/Source", "[FL,FR]"),
+        ] {
+            let made = self
+                .command("pw-cli")
+                .args(["create-node", "adapter"])
+                .arg(format!(
+                    "{{ factory.name=support.null-audio-sink node.name={name} media.class={class} audio.position={position} device.id={CARD} object.linger=true }}"
+                ))
+                .status()
+                .unwrap();
+            assert!(made.success());
+        }
+    }
+
+    fn start_manager(&mut self) {
+        let manager = self
+            .command("wireplumber")
+            .args(["--profile", "policy"])
+            .spawn()
+            .unwrap();
+        self.manager = Some(Running(manager));
+    }
+
+    /// Everything in PipeWire, as `pw-dump` has it.
+    fn dump(&self) -> Vec<serde_json::Value> {
+        let said = self
+            .command("pw-dump")
+            .stdout(Stdio::piped())
+            .output()
+            .unwrap();
+        serde_json::from_slice(&said.stdout).unwrap_or_default()
+    }
+
+    /// What the desktop would call each node of the thread's, and the
+    /// ports joined, each as its node's name and its own.
+    fn made(&self) -> (BTreeSet<String>, BTreeSet<String>) {
+        let dump = self.dump();
+        let text = |value: &serde_json::Value| match value {
+            serde_json::Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        let of_kind = |kind: &str| {
+            let kind = format!("PipeWire:Interface:{kind}");
+            dump.iter().filter(move |object| object["type"] == *kind)
+        };
+        let nodes: BTreeMap<String, String> = of_kind("Node")
+            .map(|node| {
+                let name = text(&node["info"]["props"]["node.name"]);
+                (node["id"].to_string(), name)
+            })
+            .collect();
+        let ports: BTreeMap<String, String> = of_kind("Port")
+            .map(|port| {
+                let props = &port["info"]["props"];
+                let node = nodes.get(&props["node.id"].to_string());
+                let name = format!(
+                    "{}:{}",
+                    node.map_or("?", String::as_str),
+                    text(&props["port.name"])
+                );
+                (port["id"].to_string(), name)
+            })
+            .collect();
+        let links = of_kind("Link")
+            .map(|link| {
+                let end = |end: &str| {
+                    ports
+                        .get(&link["info"][end].to_string())
+                        .cloned()
+                        .unwrap_or_default()
+                };
+                format!("{} > {}", end("output-port-id"), end("input-port-id"))
+            })
+            .collect();
+        let ours = of_kind("Node")
+            .filter(|node| text(&node["info"]["props"]["node.name"]).starts_with("ctrlassist_"))
+            .map(|node| {
+                let props = &node["info"]["props"];
+                format!(
+                    "{} {}",
+                    text(&props["media.class"]),
+                    text(&props["node.description"])
+                )
+            })
+            .collect();
+        (ours, links)
+    }
+
+    #[track_caller]
+    fn until(&self, what: &str, so: impl Fn(&Self) -> bool) {
+        let started = Instant::now();
+        while !so(self) {
+            assert!(
+                started.elapsed() < PATIENCE,
+                "waited for {what}; there is {:?}",
+                self.made()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[track_caller]
+    fn until_linked(&self, links: &[&str]) {
+        let links: BTreeSet<String> = links.iter().map(ToString::to_string).collect();
+        self.until(&format!("{links:?}"), |rig| rig.made().1 == links);
+    }
+
+    /// The next thing the thread says.
+    #[track_caller]
+    fn said(&mut self) -> Said {
+        let started = Instant::now();
+        loop {
+            match self.said.try_recv() {
+                Ok(Seen::Audio(said)) => return said,
+                Ok(other) => panic!("the audio thread said {other:?}"),
+                Err(_) => {
+                    assert!(
+                        started.elapsed() < PATIENCE,
+                        "the audio thread said nothing"
+                    );
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        }
+    }
+
+    /// Wants the virtual pad of `couch`, joined so.
+    fn want(&self, attempt: u64, speakers: &[&str], microphones: &[&str]) {
+        let owned = |pads: &[&str]| pads.iter().map(ToString::to_string).collect();
+        self.ask(Wanted {
+            voices: vec![Voice {
+                speakers: owned(speakers),
+                microphones: owned(microphones),
+                ..Voice::new("couch", "pad", true)
+            }],
+            pads: BTreeMap::from([
+                ("wired".to_string(), PathBuf::from("/dev/input/event8")),
+                ("wireless".to_string(), PathBuf::from("/dev/input/event9")),
+            ]),
+            attempt,
+        });
+    }
+
+    fn ask(&self, wanted: Wanted) {
+        self.thread.as_ref().unwrap().want(wanted);
+    }
+}
+
+/// On, with the one pad that has a card.
+fn on() -> Said {
+    Said::On {
+        cards: BTreeSet::from(["wired".to_string()]),
+    }
+}
+
+const HEARD: [&str; 2] = [
+    "ctrlassist_output.couch.pad:monitor_FL > stand-in-sink:playback_FL",
+    "ctrlassist_output.couch.pad:monitor_FR > stand-in-sink:playback_FR",
+];
+
+#[test]
+fn a_virtual_pad_s_audio_is_made_joined_and_taken_away() {
+    if !can_run_pipewire("a_virtual_pad_s_audio_is_made_joined_and_taken_away") {
+        return;
+    }
+    let mut rig = Rig::new();
+    rig.start_server();
+    rig.want(1, &["wired", "wireless"], &[]);
+    assert_eq!(rig.said(), on());
+    rig.until_linked(&HEARD);
+    assert_eq!(
+        rig.made().0,
+        BTreeSet::from([
+            "Audio/Sink CtrlAssist couch".to_string(),
+            "Audio/Source/Virtual CtrlAssist couch".to_string(),
+        ])
+    );
+    // A switch moved: the nodes stay, so a game goes on playing. The
+    // stand-in has one port: PipeWire gives its null sink no more where
+    // it is classed as a card's source is.
+    rig.want(1, &[], &["wired"]);
+    rig.until_linked(&["stand-in-source:capture_FR > ctrlassist_input.couch.pad:input_FR"]);
+    assert_eq!(rig.made().0.len(), 2);
+    // And back, over and over: what is unmade leaves nothing behind.
+    for _ in 0..10 {
+        rig.want(1, &["wired"], &[]);
+        rig.until_linked(&HEARD);
+        rig.want(1, &[], &[]);
+        rig.until_linked(&[]);
+    }
+    // The setup stopped.
+    rig.ask(Wanted::default());
+    assert_eq!(rig.said(), Said::Idle);
+    rig.until("nothing of ours", |rig| rig.made().0.is_empty());
+}
+
+/// Whoever goes, the server or the session manager alone, everything is
+/// there again once both are.
+#[test]
+fn what_went_with_the_server_or_its_manager_is_made_again() {
+    if !can_run_pipewire("what_went_with_the_server_or_its_manager_is_made_again") {
+        return;
+    }
+    let mut rig = Rig::new();
+    // Wanted before there is a server at all.
+    rig.want(1, &["wired"], &[]);
+    let Said::Off(why) = rig.said() else {
+        panic!("there is no server yet");
+    };
+    assert!(why.starts_with("PipeWire can't be reached"), "{why}");
+    rig.start_server();
+    // The stand-ins have no part in whether a card is there.
+    assert_eq!(rig.said(), on());
+    rig.until_linked(&HEARD);
+
+    rig.manager = None;
+    rig.start_manager();
+    rig.until("the links made by the new manager's ports", |rig| {
+        rig.made().1.len() == HEARD.len()
+    });
+
+    rig.manager = None;
+    rig.server = None;
+    assert_eq!(rig.said(), Said::Off("PipeWire went away".to_string()));
+    rig.start_server();
+    while rig.said() != on() {}
+    rig.until_linked(&HEARD);
+}
+
+/// A panic in the client's callbacks, which run under an event loop in C,
+/// neither ends the process nor is met again until a setup with audio
+/// starts or changes.
+#[test]
+fn a_client_that_panics_is_left_off_until_a_setup_changes() {
+    if !can_run_pipewire("a_client_that_panics_is_left_off_until_a_setup_changes") {
+        return;
+    }
+    let mut rig = Rig::new();
+    rig.start_server();
+    rig.rigged.panic.store(true, Ordering::Relaxed);
+    rig.want(1, &["wired"], &[]);
+    assert_eq!(
+        rig.said(),
+        Said::Off("the PipeWire client failed: told to by the test".to_string())
+    );
+    rig.until("nothing of ours", |rig| rig.made().0.is_empty());
+    // A switch moved.
+    rig.want(1, &[], &["wired"]);
+    rig.want(1, &["wired"], &[]);
+    // A setup started.
+    rig.want(2, &["wired"], &[]);
+    assert_eq!(rig.said(), on(), "and nothing said between");
+    rig.until_linked(&HEARD);
+}
+
+/// The connection is closed whole each time: a daemon that runs for
+/// weeks, its setups started and stopped, keeps no descriptor of them.
+#[test]
+fn a_setup_started_and_stopped_over_and_over_keeps_nothing_open() {
+    if !can_run_pipewire("a_setup_started_and_stopped_over_and_over_keeps_nothing_open") {
+        return;
+    }
+    let clients = |rig: &Rig| {
+        rig.dump()
+            .iter()
+            .filter(|object| object["type"] == "PipeWire:Interface:Client")
+            .filter(|client| client["info"]["props"]["application.name"] == "CtrlAssist")
+            .count()
+    };
+    let mut rig = Rig::new();
+    rig.start_server();
+    for attempt in 1..=10 {
+        rig.want(attempt, &["wired"], &[]);
+        assert_eq!(rig.said(), on());
+        assert_eq!(clients(&rig), 1);
+        rig.ask(Wanted::default());
+        assert_eq!(rig.said(), Said::Idle);
+        rig.until("the connection closed", |rig| clients(rig) == 0);
+    }
+}
+
+/// The daemon stops whatever the thread is doing.
+#[test]
+fn the_thread_ends_when_it_is_dropped() {
+    let mut rig = Rig::new();
+    rig.thread = None;
+    if !can_run_pipewire("the_thread_ends_when_it_is_dropped") {
+        return;
+    }
+    let mut rig = Rig::new();
+    rig.want(1, &["wired"], &[]);
+    assert!(matches!(rig.said(), Said::Off(_)));
+    rig.thread = None;
+
+    let mut rig = Rig::new();
+    rig.start_server();
+    rig.want(1, &["wired"], &[]);
+    assert_eq!(rig.said(), on());
+    rig.thread = None;
+    rig.until("nothing of ours", |rig| rig.made().0.is_empty());
+}
+
+/// Where PipeWire's own clients look for the server.
+#[test]
+fn the_server_is_looked_for_where_pipewire_s_own_clients_look() {
+    let socket = |remote: Option<&str>, runtime: Option<&str>| {
+        server_socket(remote.map(OsString::from), runtime.map(OsString::from))
+    };
+    let run = Some("/run/user/1000");
+    let path = |path: &str| Some(PathBuf::from(path));
+    assert_eq!(socket(None, run), path("/run/user/1000/pipewire-0"));
+    assert_eq!(socket(Some(""), run), path("/run/user/1000/pipewire-0"));
+    assert_eq!(socket(Some("other"), run), path("/run/user/1000/other"));
+    assert_eq!(socket(Some("/srv/pw"), None), path("/srv/pw"));
+    assert_eq!(socket(None, None), None);
+    assert_eq!(socket(None, Some("")), None);
+}
+
+/// A connection made after the socket's file and before the server
+/// listens on it is refused. The second socket, made after the first one
+/// listens, has it tried again.
+#[test]
+fn either_of_the_server_s_sockets_made_says_it_may_be_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let watch = ServerWatch::new(&dir.path().join("pipewire-0")).unwrap();
+    let make = |name: &str| std::fs::write(Path::new(dir.path()).join(name), "").unwrap();
+    assert!(!watch.heard());
+    make("pulse");
+    assert!(!watch.heard());
+    make("pipewire-0");
+    assert!(watch.heard());
+    assert!(!watch.heard(), "once for each");
+    make("pipewire-0-manager");
+    assert!(watch.heard());
+}

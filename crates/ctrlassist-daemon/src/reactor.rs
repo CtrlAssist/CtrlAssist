@@ -30,6 +30,7 @@ use zenoh::handlers::FifoChannelHandler;
 use zenoh::query::{Query, Queryable};
 use zenoh_ext::{AdvancedPublisher, AdvancedPublisherBuilderExt, CacheConfig, MissDetectionConfig};
 
+use crate::audio::{AudioThread, Wanted};
 use crate::book::{Book, Changed};
 use crate::copied::Copied;
 use crate::device_identity;
@@ -120,6 +121,10 @@ pub(crate) struct Reactor {
     /// What says a pad's raw node is about to be held, ahead of what udev
     /// says of that.
     pub(crate) holds: Holds,
+    /// What keeps the setups' audio in PipeWire, where there can be any,
+    /// and what it was last asked for.
+    pub(crate) audio: Option<AudioThread>,
+    pub(crate) sounds: Wanted,
 }
 
 impl std::fmt::Debug for Reactor {
@@ -214,6 +219,8 @@ impl Reactor {
             looking: false,
             look_again: false,
             holds,
+            audio: None,
+            sounds: Wanted::default(),
         }
     }
 
@@ -243,6 +250,19 @@ impl Reactor {
             ..state
         };
         if let Err(error) = self.publish_daemon(state).await {
+            warn!(%error, "publishing the daemon's state failed");
+        }
+    }
+
+    /// Says how the audio is, if that isn't what was last said.
+    pub(crate) async fn publish_audio(&mut self, audio: payload::Audio) {
+        let Some(state) = self.state.clone().filter(|state| state.audio != audio) else {
+            return;
+        };
+        if let Err(error) = self
+            .publish_daemon(payload::Daemon { audio, ..state })
+            .await
+        {
             warn!(%error, "publishing the daemon's state failed");
         }
     }
@@ -511,6 +531,7 @@ impl Reactor {
     pub(crate) async fn saw(&mut self, seen: Seen) {
         match seen {
             Seen::Arrived(found) => self.took_in(found).await,
+            Seen::Audio(said) => self.audio_said(said).await,
             // A pad whose node went for a re-bind the hiding service
             // asked is away, and nothing is said of it unless its anchor
             // goes.

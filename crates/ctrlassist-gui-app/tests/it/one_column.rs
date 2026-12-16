@@ -64,6 +64,7 @@ fn snapshot() -> Snapshot {
         name: name.to_string(),
         pad: Some(pad.to_string()),
         present: true,
+        no_card: false,
     };
     let identity = |id: &str, name: &str, vendor: u16, product: u16| Identity {
         id: id.to_string(),

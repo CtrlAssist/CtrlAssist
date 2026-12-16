@@ -17,11 +17,13 @@ fn setup(name: &str, phase: Phase) -> Setup {
                 name: "assist".to_string(),
                 pad: Some("address:1a:2b:3c:4d:5e:da".to_string()),
                 present: phase != Phase::Held,
+                no_card: false,
             },
             SetupSource {
                 name: "primary".to_string(),
                 pad: Some("address:0a:1b:2c:3d:4e:14".to_string()),
                 present: true,
+                no_card: false,
             },
         ],
         sinks: vec![SetupSink {

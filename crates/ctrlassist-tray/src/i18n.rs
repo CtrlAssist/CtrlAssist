@@ -241,6 +241,7 @@ pub(crate) mod tests {
                 name: "assist".to_string(),
                 pad: Some(pad.to_string()),
                 present: *present,
+                no_card: false,
             })
             .collect();
         setup.sinks = (0..sinks)

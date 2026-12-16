@@ -16,6 +16,8 @@ ctrlassist-core = { workspace = true }
 ctrlassist-device = { workspace = true }
 ctrlassist-hider = { workspace = true }
 ctrlassist-protocol = { workspace = true }
+pipewire-native = { workspace = true }
+pipewire-native-spa = { workspace = true }
 rustix = { workspace = true, features = ["event", "fs", "net"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -27,6 +29,9 @@ tracing-log = { workspace = true }
 tracing-subscriber = { workspace = true }
 zenoh = { workspace = true }
 zenoh-ext = { workspace = true }
+
+[build-dependencies]
+pkg-config = { workspace = true }
 
 [dev-dependencies]
 ctrlassist-test = { workspace = true }

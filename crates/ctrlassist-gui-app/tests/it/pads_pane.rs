@@ -37,11 +37,13 @@ fn quick() -> Setup {
                 name: "primary".to_string(),
                 pad: Some("address:0a:1b:2c:3d:4e:14".to_string()),
                 present: true,
+                no_card: false,
             },
             SetupSource {
                 name: "assist".to_string(),
                 pad: None,
                 present: false,
+                no_card: false,
             },
         ],
         sinks: Vec::new(),

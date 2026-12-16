@@ -197,6 +197,7 @@ fn source(name: &str, pad: &str) -> SetupSource {
         name: name.to_string(),
         pad: Some(pad.to_string()),
         present: true,
+        no_card: false,
     }
 }
 

@@ -24,8 +24,9 @@ crates/
   ctrlassist-daemon/          # the control side: the session, liveliness, the reactor
                               # that owns the known pads, the profiles and the setups
                               # and serves the rpcs, the hotplug watch, the stores on
-                              # disk, the publisher of each watched pad's mirror, and
-                              # the logging every service shares
+                              # disk, the publisher of each watched pad's mirror, the
+                              # thread that keeps the setups' audio in PipeWire
+                              # (audio/), and the logging every service shares
   ctrlassist-device/          # the kernel side: pads read from descriptors, the kernel
                               # gamepad layout (face buttons held by position, a driver's
                               # by-label ones converted in layout.rs), the controller

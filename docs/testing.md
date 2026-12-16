@@ -57,6 +57,12 @@ A fake with lizard mode's mouse and keyboard beside Valve's collection, as a rea
 
 The control plane is tested on real links: a daemon, or a stand-in for one, listens on a temporary socket under `/tmp` (a path under the build tree can exceed the kernel's limit for a socket's name) and a client calls it. The CLI's tests run the built `ctrlassist` binary against such a daemon, and start and stop the daemon as its service verb.
 
+## PipeWire in tests
+
+The audio thread's tests (`crates/ctrlassist-daemon/src/audio/tests.rs`) each start a PipeWire and a WirePlumber of their own, in a directory of their own and with no session bus, so the user's sound is neither heard nor touched. WirePlumber runs in its `policy` profile, which opens no hardware. A virtual sink and source stand in for a pad's sound card, which the thread is told is there; that a real card is found by its USB device is tested as plain functions, and by hand with a DualSense.
+
+They skip where `pipewire`, `wireplumber`, `pw-cli` or `pw-dump` isn't there, or where pkg-config had no `libspa-0.2` at the build. `CTRLASSIST_REQUIRE_PIPEWIRE`, set in CI, makes that a failure.
+
 ## Virtual machine checks
 
 Each `packaging/nix/test-*.nix` is a NixOS test exposed as a flake check and run with `just vm <name>`. They need KVM. A check asserts; it doesn't just print. They start from a machine with only systemd's own udev rules, because a developer's desktop has Steam's and others' rules installed and hides what a clean machine refuses.

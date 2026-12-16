@@ -32,6 +32,7 @@ async fn start(socket: &Path) -> Daemon {
         hider: socket.with_file_name("hider.sock"),
         test_pads: true,
         steam: Vec::new(),
+        audio: Err("none in a test".to_string()),
     };
     Daemon::start(&paths, input, reports).await.unwrap()
 }

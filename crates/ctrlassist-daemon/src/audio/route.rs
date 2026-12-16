@@ -1,0 +1,436 @@
+//! Which links a virtual pad's audio comes to, as plain data: what the
+//! setups want on one side, what PipeWire has on the other, and the links
+//! there should be between the two. Nothing here speaks to PipeWire.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+/// One virtual pad's audio, as its setup wants it now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Voice {
+    /// The name PipeWire knows its sink by, which the user's volume and
+    /// choice of it are kept under.
+    pub(crate) output: String,
+    /// The name PipeWire knows its source by.
+    pub(crate) input: String,
+    /// What the desktop shows both as.
+    pub(crate) title: String,
+    /// The pads whose speakers its sound reaches, by id.
+    pub(crate) speakers: Vec<String>,
+    /// The pads whose microphones it hears, by id.
+    pub(crate) microphones: Vec<String>,
+}
+
+impl Voice {
+    /// The audio of the virtual pad `sink` of `setup`, joined to nothing
+    /// yet. `alone` says it is the setup's only virtual pad, which then
+    /// goes by the setup's name.
+    pub(crate) fn new(setup: &str, sink: &str, alone: bool) -> Self {
+        Self {
+            output: format!("ctrlassist_output.{setup}.{sink}"),
+            input: format!("ctrlassist_input.{setup}.{sink}"),
+            title: if alone {
+                format!("CtrlAssist {setup}")
+            } else {
+                format!("CtrlAssist {setup}: {sink}")
+            },
+            speakers: Vec::new(),
+            microphones: Vec::new(),
+        }
+    }
+}
+
+/// Everything the running setups want of PipeWire.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Wanted {
+    /// Every virtual pad with audio.
+    pub(crate) voices: Vec<Voice>,
+    /// Every pad an audio node of theirs names, whether it is joined now
+    /// or not: its id, and its event node.
+    pub(crate) pads: BTreeMap<String, PathBuf>,
+    /// How many times a setup with audio has started or changed its
+    /// profile. Once the client has failed it is tried again only when
+    /// this moves on.
+    pub(crate) attempt: u64,
+}
+
+/// One port of a node.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Port {
+    pub(super) node: u32,
+    /// Whether sound leaves the node by it.
+    pub(super) out: bool,
+    /// Its channel, in PipeWire's words.
+    pub(super) channel: String,
+    /// Whether it gives what a sink is played, and not what a source
+    /// hears.
+    pub(super) monitor: bool,
+}
+
+/// One node that belongs to a sound card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CardNode {
+    pub(super) device: u32,
+    /// Its `media.class`.
+    pub(super) class: String,
+}
+
+/// What PipeWire has, by its own ids.
+#[derive(Debug, Default)]
+pub(super) struct World {
+    /// The USB device each sound card is on, for the ones on USB.
+    pub(super) cards: BTreeMap<u32, PathBuf>,
+    pub(super) nodes: BTreeMap<u32, CardNode>,
+    pub(super) ports: BTreeMap<u32, Port>,
+}
+
+/// One link: the output and the input it joins, each a node and its port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Link {
+    pub(super) from: (u32, u32),
+    pub(super) to: (u32, u32),
+}
+
+/// Which ears a channel is for: the left, the right.
+fn sides(channel: &str) -> (bool, bool) {
+    match channel {
+        // A card in PipeWire's `pro-audio` profile has its channels
+        // numbered.
+        "FL" | "AUX0" => (true, false),
+        "FR" | "AUX1" => (false, true),
+        "MONO" => (true, true),
+        _ => (false, false),
+    }
+}
+
+impl World {
+    /// What went with the object `id`.
+    pub(super) fn gone(&mut self, id: u32) {
+        self.cards.remove(&id);
+        self.nodes.remove(&id);
+        self.ports.remove(&id);
+    }
+
+    /// The nodes of `class` on the sound card of the USB device `usb`.
+    fn of_pad<'a>(&'a self, usb: &'a Path, class: &'a str) -> impl Iterator<Item = u32> + 'a {
+        self.nodes
+            .iter()
+            .filter(move |(_, node)| {
+                node.class == class && self.cards.get(&node.device).is_some_and(|at| at == usb)
+            })
+            .map(|(id, _)| *id)
+    }
+
+    /// The ports of `node` on the side asked for.
+    fn ports_of(&self, node: u32, out: bool) -> impl Iterator<Item = (u32, &Port)> {
+        self.ports
+            .iter()
+            .filter(move |(_, port)| port.node == node && port.out == out)
+            .map(|(id, port)| (*id, port))
+    }
+
+    /// The links that carry `from`'s sound to `to`, ear by ear. A
+    /// channel for neither ear, as the two that drive a DualSense's
+    /// actuators, is left alone. `monitor` says which of `from`'s outputs
+    /// are meant, where it is a sink.
+    fn join(&self, from: u32, monitor: bool, to: u32) -> impl Iterator<Item = Link> {
+        self.ports_of(from, true)
+            .filter(move |(_, port)| port.monitor == monitor)
+            .flat_map(move |(out, port)| {
+                let (left, right) = sides(&port.channel);
+                self.ports_of(to, false)
+                    .filter(move |(_, port)| {
+                        let sides = sides(&port.channel);
+                        (left && sides.0) || (right && sides.1)
+                    })
+                    .map(move |(into, _)| Link {
+                        from: (from, out),
+                        to: (to, into),
+                    })
+            })
+    }
+
+    /// Every link there should be now. `made` has the id of each node of
+    /// ours that is there, by its name, and `usb` the USB device of each
+    /// pad that is on one, by its id.
+    pub(super) fn links(
+        &self,
+        voices: &[Voice],
+        made: &BTreeMap<String, u32>,
+        usb: &BTreeMap<String, PathBuf>,
+    ) -> BTreeSet<Link> {
+        let mut links = BTreeSet::new();
+        for voice in voices {
+            if let Some(&ours) = made.get(&voice.output) {
+                for usb in voice.speakers.iter().filter_map(|pad| usb.get(pad)) {
+                    for speaker in self.of_pad(usb, "Audio/Sink") {
+                        links.extend(self.join(ours, true, speaker));
+                    }
+                }
+            }
+            if let Some(&ours) = made.get(&voice.input) {
+                for usb in voice.microphones.iter().filter_map(|pad| usb.get(pad)) {
+                    for microphone in self.of_pad(usb, "Audio/Source") {
+                        links.extend(self.join(microphone, false, ours));
+                    }
+                }
+            }
+        }
+        links
+    }
+
+    /// Which of the pads of `usb` have a sound card.
+    pub(super) fn with_cards(&self, usb: &BTreeMap<String, PathBuf>) -> BTreeSet<String> {
+        usb.iter()
+            .filter(|(_, usb)| self.cards.values().any(|at| at == *usb))
+            .map(|(pad, _)| pad.clone())
+            .collect()
+    }
+}
+
+/// The USB device a place in sysfs is on: the nearest directory above it
+/// that has a device number. None for what isn't on USB, a pad on
+/// Bluetooth and a virtual pad among them.
+pub(super) fn usb_device(place: &Path) -> Option<PathBuf> {
+    let place = std::fs::canonicalize(place).ok()?;
+    place
+        .ancestors()
+        .find(|above| above.join("devnum").exists())
+        .map(Path::to_path_buf)
+}
+
+/// The USB device each of `pads` is on, for the ones on USB, by their
+/// event nodes. `input` is where sysfs lists those.
+pub(super) fn usb_devices(
+    pads: &BTreeMap<String, PathBuf>,
+    input: &Path,
+) -> BTreeMap<String, PathBuf> {
+    pads.iter()
+        .filter_map(|(id, node)| {
+            let usb = usb_device(&input.join(node.file_name()?))?;
+            Some((id.clone(), usb))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OURS_OUT: u32 = 10;
+    const OURS_IN: u32 = 11;
+
+    fn usb(port: u32) -> PathBuf {
+        PathBuf::from(format!("/sys/devices/usb1/1-{port}"))
+    }
+
+    fn add_ports(world: &mut World, node: u32, out: bool, monitor: bool, channels: &[&str]) {
+        for channel in channels {
+            // A port's id says whose it is: the node's, then its place.
+            let id = node * 100 + u32::try_from(world.ports.len()).unwrap();
+            let channel = (*channel).to_string();
+            world.ports.insert(
+                id,
+                Port {
+                    node,
+                    out,
+                    channel,
+                    monitor,
+                },
+            );
+        }
+    }
+
+    /// A DualSense on the USB port `port`, as PipeWire lists one.
+    fn dualsense(world: &mut World, port: u32) {
+        let (device, sink, source) = (port * 10 + 10, port * 10 + 11, port * 10 + 12);
+        world.cards.insert(device, usb(port));
+        for (node, class) in [(sink, "Audio/Sink"), (source, "Audio/Source")] {
+            let class = class.to_string();
+            world.nodes.insert(node, CardNode { device, class });
+        }
+        add_ports(world, sink, false, false, &["FL", "FR", "RL", "RR"]);
+        add_ports(world, sink, true, true, &["FL", "FR", "RL", "RR"]);
+        add_ports(world, source, true, false, &["FL", "FR"]);
+    }
+
+    /// Two DualSenses, and a virtual pad's two nodes.
+    fn world() -> World {
+        let mut world = World::default();
+        dualsense(&mut world, 1);
+        dualsense(&mut world, 2);
+        add_ports(
+            &mut world,
+            OURS_OUT,
+            false,
+            false,
+            &["FL", "FR", "RL", "RR"],
+        );
+        add_ports(&mut world, OURS_OUT, true, true, &["FL", "FR", "RL", "RR"]);
+        add_ports(&mut world, OURS_IN, false, false, &["FL", "FR"]);
+        add_ports(&mut world, OURS_IN, true, false, &["FL", "FR"]);
+        world
+    }
+
+    fn made() -> BTreeMap<String, u32> {
+        let voice = Voice::new("couch", "pad", true);
+        BTreeMap::from([(voice.output, OURS_OUT), (voice.input, OURS_IN)])
+    }
+
+    fn pads() -> BTreeMap<String, PathBuf> {
+        BTreeMap::from([("one".into(), usb(1)), ("two".into(), usb(2))])
+    }
+
+    fn voice(speakers: &[&str], microphones: &[&str]) -> Voice {
+        let owned = |pads: &[&str]| pads.iter().map(ToString::to_string).collect();
+        Voice {
+            speakers: owned(speakers),
+            microphones: owned(microphones),
+            ..Voice::new("couch", "pad", true)
+        }
+    }
+
+    /// The links as the nodes they join and the channels, in order.
+    fn said(world: &World, links: &BTreeSet<Link>) -> Vec<String> {
+        links
+            .iter()
+            .map(|link| {
+                let (from, to) = (&world.ports[&link.from.1], &world.ports[&link.to.1]);
+                assert_eq!((from.node, to.node), (link.from.0, link.to.0));
+                assert!(from.out && !to.out);
+                format!(
+                    "{}:{} > {}:{}",
+                    from.node, from.channel, to.node, to.channel
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sound_goes_to_the_front_pair_of_each_pad_joined() {
+        let world = world();
+        let links = world.links(&[voice(&["one"], &[])], &made(), &pads());
+        assert_eq!(said(&world, &links), ["10:FL > 21:FL", "10:FR > 21:FR"]);
+        let links = world.links(&[voice(&["one", "two"], &[])], &made(), &pads());
+        assert_eq!(
+            said(&world, &links),
+            [
+                "10:FL > 21:FL",
+                "10:FL > 31:FL",
+                "10:FR > 21:FR",
+                "10:FR > 31:FR"
+            ]
+        );
+    }
+
+    /// Never what the pad's own speaker is played, which its sink gives
+    /// as an output too.
+    #[test]
+    fn a_microphone_is_heard_from_its_source() {
+        let world = world();
+        let links = world.links(&[voice(&[], &["two"])], &made(), &pads());
+        assert_eq!(said(&world, &links), ["32:FL > 11:FL", "32:FR > 11:FR"]);
+    }
+
+    /// Two pads of one model share every name, and are told apart by
+    /// where they are plugged in.
+    #[test]
+    fn a_pad_s_card_is_the_one_on_its_usb_device() {
+        let world = world();
+        let swapped = BTreeMap::from([("one".into(), usb(2)), ("two".into(), usb(1))]);
+        let links = world.links(&[voice(&["one"], &[])], &made(), &swapped);
+        assert_eq!(said(&world, &links), ["10:FL > 31:FL", "10:FR > 31:FR"]);
+    }
+
+    #[test]
+    fn nothing_is_linked_that_is_not_all_there() {
+        let mut world = world();
+        let voices = [voice(&["one", "three"], &["three"])];
+        // A pad with no card is passed over.
+        assert_eq!(world.links(&voices, &made(), &pads()).len(), 2);
+        // Our nodes aren't there yet.
+        assert!(world.links(&voices, &BTreeMap::new(), &pads()).is_empty());
+        // Ours are, and have no ports until the session manager gives
+        // them some.
+        let ours = world.ports.clone();
+        world.ports.retain(|_, port| port.node != OURS_OUT);
+        assert!(world.links(&voices, &made(), &pads()).is_empty());
+        world.ports = ours;
+        // The pad is unplugged: its card goes first, then its nodes.
+        world.gone(20);
+        assert!(world.links(&voices, &made(), &pads()).is_empty());
+    }
+
+    #[test]
+    fn one_channel_is_for_both_ears() {
+        let mut world = world();
+        world.ports.retain(|_, port| port.node != 22);
+        add_ports(&mut world, 22, true, false, &["MONO"]);
+        let links = world.links(&[voice(&[], &["one"])], &made(), &pads());
+        assert_eq!(said(&world, &links), ["22:MONO > 11:FL", "22:MONO > 11:FR"]);
+    }
+
+    #[test]
+    fn numbered_channels_are_taken_in_order() {
+        let mut world = world();
+        for port in world.ports.values_mut().filter(|port| port.node == 21) {
+            port.channel = match port.channel.as_str() {
+                "FL" => "AUX0",
+                "FR" => "AUX1",
+                "RL" => "AUX2",
+                _ => "AUX3",
+            }
+            .into();
+        }
+        let links = world.links(&[voice(&["one"], &[])], &made(), &pads());
+        assert_eq!(said(&world, &links), ["10:FL > 21:AUX0", "10:FR > 21:AUX1"]);
+    }
+
+    #[test]
+    fn a_pad_has_a_card_once_one_is_on_its_usb_device() {
+        let mut world = world();
+        let pads = BTreeMap::from([("one".into(), usb(1)), ("three".into(), usb(3))]);
+        assert_eq!(world.with_cards(&pads), BTreeSet::from(["one".to_string()]));
+        world.gone(20);
+        assert!(world.with_cards(&pads).is_empty());
+    }
+
+    #[test]
+    fn a_virtual_pad_alone_goes_by_its_setup_s_name() {
+        assert_eq!(Voice::new("couch", "pad", true).title, "CtrlAssist couch");
+        assert_eq!(
+            Voice::new("couch", "player-one", false).title,
+            "CtrlAssist couch: player-one"
+        );
+    }
+
+    /// The pad's event node and its sound card are on two interfaces of
+    /// one device, behind a hub that is a USB device too.
+    #[test]
+    fn a_pad_is_on_the_nearest_usb_device_above_it() {
+        let sysfs = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(sysfs.path()).unwrap();
+        let pad = root.join("devices/usb1/1-1/1-1.2");
+        let event = pad.join("1-1.2:1.3/0003:054C:0CE6.0001/input/input5/event8");
+        let card = pad.join("1-1.2:1.0/sound/card2");
+        let virtual_pad = root.join("devices/virtual/misc/uhid/input/input6/event9");
+        for dir in [&event, &card, &virtual_pad] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        for usb in [root.join("devices/usb1/1-1"), pad.clone()] {
+            std::fs::write(usb.join("devnum"), "5\n").unwrap();
+        }
+        let input = root.join("class/input");
+        std::fs::create_dir_all(&input).unwrap();
+        std::os::unix::fs::symlink(&event, input.join("event8")).unwrap();
+        std::os::unix::fs::symlink(&virtual_pad, input.join("event9")).unwrap();
+
+        assert_eq!(usb_device(&card), Some(pad.clone()));
+        let pads = ["event8", "event9", "event10"]
+            .map(|node| (node.to_string(), Path::new("/dev/input").join(node)));
+        assert_eq!(
+            usb_devices(&BTreeMap::from(pads), &input),
+            BTreeMap::from([("event8".to_string(), pad)])
+        );
+    }
+}

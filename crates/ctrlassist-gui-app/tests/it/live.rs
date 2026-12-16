@@ -86,6 +86,7 @@ fn couch() -> Setup {
         name: name.to_string(),
         pad: Some(pad.to_string()),
         present: true,
+        no_card: false,
     };
     let sink = |name: &str, identity: &str, node: u8| SetupSink {
         name: name.to_string(),

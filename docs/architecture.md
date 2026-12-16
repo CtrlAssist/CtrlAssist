@@ -88,7 +88,7 @@ One workspace, one shared version.
 | `ctrlassist` | The client SDK: a daemon client, a state watcher, the lanes a client asks on, and the picks it holds until the daemon publishes them. |
 | `ctrlassist-device` | Everything that touches the kernel: pads from descriptors, uinput and uhid virtual pads, the controller database, hotplug, the input thread, and the grab that is the unprivileged hiding fallback. |
 | `ctrlassist-hider` | The hiding service: a library holding its wire types and its client, which the daemon uses, and the service's binary. |
-| `ctrlassist-daemon` | The control side: profile store, setup lifecycle, the zenoh bridge. A library that the CLI's `service daemon` verb runs. |
+| `ctrlassist-daemon` | The control side: profile store, setup lifecycle, the setups' audio in PipeWire, the zenoh bridge. A library that the CLI's `service daemon` verb runs. |
 | `ctrlassist-cli` | The `ctrlassist` binary and its clap tree as a library. |
 | `ctrlassist-tray` | The ksni tray and notifications. |
 | `ctrlassist-tui` | The terminal interface, `ctrlassist tui`: the client's mirror as a snapshot, the interface's state moved by keys, and drawing with ratatui. |

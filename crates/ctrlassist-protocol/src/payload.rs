@@ -23,6 +23,26 @@ pub struct Daemon {
     /// the daemon can say. None while it isn't there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hider_version: Option<String>,
+    /// How the audio of the setups is.
+    pub audio: Audio,
+}
+
+/// How the audio of the running setups is: their virtual pads' speakers
+/// and microphones, which are PipeWire's to carry.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case", tag = "state")]
+#[non_exhaustive]
+pub enum Audio {
+    /// No setup wants any, so none is looked for.
+    Idle,
+    /// PipeWire carries it.
+    On,
+    /// There is none. The setups run without: their controls never wait on
+    /// sound.
+    Off {
+        /// Why.
+        reason: String,
+    },
 }
 
 /// How the pads of a running setup are kept from games.
@@ -54,6 +74,18 @@ impl Hiding {
             Self::Service => "service",
             Self::Grab => "grab",
             Self::Looking => "looking",
+        }
+    }
+}
+
+impl Audio {
+    /// The word for it on the wire, and as it is shown.
+    #[must_use]
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::On => "on",
+            Self::Off { .. } => "off",
         }
     }
 }
@@ -259,6 +291,11 @@ pub struct SetupSource {
     pub pad: Option<String>,
     /// Whether that pad is there now.
     pub present: bool,
+    /// Whether the profile has audio for this pad, and the pad, there, has
+    /// no sound card to carry it: a pad with no speaker, or a DualSense on
+    /// Bluetooth. False while the [audio](Daemon::audio) is off, when that
+    /// isn't known.
+    pub no_card: bool,
 }
 
 /// One of a setup's virtual pads.

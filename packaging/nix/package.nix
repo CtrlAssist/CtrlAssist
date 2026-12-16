@@ -8,6 +8,7 @@
   rustPlatform,
   pkg-config,
   udev,
+  pipewire,
   installShellFiles,
   gettext,
   copyDesktopItems,
@@ -51,9 +52,11 @@ rustPlatform.buildRustPackage {
   };
   cargoLock = {
     lockFile = ../../Cargo.lock;
-    # The one dependency from git: evdev from the project's fork, at the
-    # commit the root Cargo.toml pins. Changed with that pin.
+    # The dependencies from git: evdev and the PipeWire client from the
+    # project's forks, at the commits the root Cargo.toml pins. Changed
+    # with those pins; one crate stands for every one of its repository.
     outputHashes."evdev-0.13.2" = "sha256-/bezu9rIIBthpGEuhalEvl1FoN43Ro4Q3oulDt2e7XU=";
+    outputHashes."pipewire-native-0.2.0" = "sha256-nNdgld0xDBUBgG+woWl6pnfi1hNPegGrZU6v9qEGX78=";
   };
 
   # Which crates are built comes from `workspace.default-members` in the
@@ -75,9 +78,15 @@ rustPlatform.buildRustPackage {
     # msgfmt, which compiles the tray's translations in postInstall.
     gettext
   ];
-  # libudev, and libsystemd for the hiding service's session check; and
+  # libudev, and libsystemd for the hiding service's session check;
+  # PipeWire, whose `libspa-0.2` pkg-config entry says where the plugin is
+  # that the daemon's PipeWire client loads, which the build keeps; and
   # the window's run-time libraries, some of which it also links.
-  buildInputs = [ udev ] ++ rpathLibs;
+  buildInputs = [
+    udev
+    pipewire
+  ]
+  ++ rpathLibs;
 
   # The window's entry in the launcher, as TisVlay's package makes its
   # own: by nixpkgs' helper, which checks it, and kept the same by hand

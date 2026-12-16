@@ -7,5 +7,7 @@ Kept on this branch only, never for main: the programs that produced the finding
 - `opus-probe`: `opus-rs` encoding the frames the pad takes and decoding the microphone's; `lr` makes a tone in the left channel and then the right.
 - `pulse-probe`: the `pulseaudio` crate recording a sink's monitor through PipeWire's PulseAudio server.
 - `registry-probe`: from a pad's event node to its PipeWire ports with `pipewire-native`, a silent sink linked to them, and all of it made again after the server goes. Run on 2026-12-15. `restart.sh` runs it against a private server and WirePlumber with no hardware, `plain` or with the socket `held` open by `holder.py` as systemd holds it; its paths are that day's.
+- `abort-probe`: a panic in one of `pipewire-native`'s loop callbacks, under `catch_unwind`, ending the process.
+- `c-probe`: `registry-probe`'s restart through the `pipewire` crate and libpipewire, and with `panic` a panic in a callback of its own. Built in its `shell.nix`, which brings libclang and has that day's path to the project.
 
 The report layouts are DS5Dongle's (MIT), read from its `src/audio.cpp` and `src/main.cpp`. `pulse-probe` is adapted from the `pulseaudio` crate's `examples/record.rs` (MIT).

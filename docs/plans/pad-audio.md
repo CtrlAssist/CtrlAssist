@@ -33,6 +33,7 @@ Each was the maintainer's choice on 2026-12-13, among options put to them, but w
 - **The modes are one list for both directions:** `all`, `selected`, `active` and `held`, a microphone's mix being `all` and push to talk `held`. Loudest wins was dropped: it needs the samples heard and a hold time that is neither the user's nor the game's.
 - **Push to talk is not in the presets.** A DualSense's own mute button does a player's part of it, with a light. The full form's `held` mode stays for who wants it.
 - **A mix has no gains at first.** Each microphone at the level its pad gives; a link has no volume of its own, and a gain for each would be a node for each.
+- **A Bluetooth pad's microphone is to be had by a filter in the kernel, built narrowly:** only what loads it has the privilege, and only for a DualSense on Bluetooth whose profile uses the microphone. Chosen on 2026-12-17 over waiting for the kernel's own fix, with which the filter can go.
 - **A virtual pad's sink stays where no pad can play it,** silent, and the running profile says which pads have no sound card, as before. Chosen on 2026-12-17, when a DualSense moved to Bluetooth left the maintainer's game playing to nobody, over taking the sink away and over playing it on the desktop's own output meanwhile.
 - **Bluetooth's pull request is for what is felt and what is heard,** and the microphone has one of its own once the kernel's reading of it is got round. The maintainer tries the two together, and the branch stays local until haptics work on a pad. Chosen on 2026-12-17.
 - **The audio side is a thread in the daemon, on TisVlay's PipeWire client,** `pipewire-native`, a Rust client of PipeWire's protocol that links no libpipewire. Never the input thread. Chosen again on 2026-12-15 over a process of its own and over the bindings to libpipewire, once [a panic in it was found](#found-on-2026-12-15-a-panic-in-the-client-and-which-client) to end the process: the client is carried as a fork with a fix that lets one be caught, in the project's organization as evdev is, and offered upstream once it has proven itself.
@@ -630,7 +631,17 @@ On the maintainer's DualSense on Bluetooth, in no setup, Linux 7.3.8, with `hid-
 
 The same was run before it in a virtual machine (Linux 7.3.7) against a fake pad sending noise: no change in 30 s with the filter, 109 changes of mute and 1340 presses in 2 s without.
 
-**Still to settle, for the maintainer to choose:** whether the hiding service is given what loading this takes. By the kernel's rules, read from memory and not tried, that is `CAP_BPF` and `CAP_PERFMON` and not root. The program has to declare a license compatible with the GPL for the kernel's HID functions to be open to it, where CtrlAssist is Apache-2.0. And how its compiled form is made or kept, and which distributions' kernels can load it, are [as before](#read-on-2026-12-17-ways-round-the-kernels-reading-of-the-microphone).
+**Still to settle, for the maintainer to choose:** whether the hiding service is given what loading this takes. That is `CAP_BPF` and `CAP_PERFMON`, [found after](#found-on-2026-12-17-what-loading-the-filter-takes). The program has to declare a license compatible with the GPL for the kernel's HID functions to be open to it, where CtrlAssist is Apache-2.0. And how its compiled form is made or kept, and which distributions' kernels can load it, are [as before](#read-on-2026-12-17-ways-round-the-kernels-reading-of-the-microphone).
+
+### Found on 2026-12-17: what loading the filter takes
+
+In a virtual machine on Linux 7.3.8 with a fake pad, the spike's program run by systemd as a user of no privilege, given one set of capabilities after another.
+
+- **`CAP_BPF` and `CAP_PERFMON`, both and no less.** Either alone was refused, as was `CAP_BPF` with `CAP_NET_ADMIN`. With the two it loaded and attached under the settings the hiding service's unit has that were tried: no new privileges, no writable and executable memory, the system read-only. The unit's system call filter has to let `bpf` and `perf_event_open` through, which `@system-service` doesn't; the two were only let through together.
+- **They are not small.** Together they let a process load programs that can read any of the kernel's memory, and so any program's. The hiding service has no capability at all today.
+- **So a program of its own could hold them,** beside the hiding service and not in it: it would load this one filter, for a HID device the hiding service names, hand back the two descriptors, and end. The filter lasts as long as a descriptor of its link is held, as the spike showed, so nothing privileged stays running. Not tried.
+
+**Which kernels can.** Attaching a HID-BPF program this way came with Linux 6.11, from memory. By their packaging as read that day, the kernels of Arch, CachyOS, Fedora 43 and rawhide, and of Debian's current development branch are built with HID-BPF and its type information, as the maintainer's NixOS one is. Debian 13's is not built with it, and Ubuntu 24.04's, at 6.8, is too old. Ubuntu 26.04's wasn't read. Where the filter can't load, the microphone stays off over Bluetooth, and the running profile would say so.
 
 ## Steps
 

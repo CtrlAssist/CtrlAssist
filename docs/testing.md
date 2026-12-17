@@ -59,9 +59,9 @@ The control plane is tested on real links: a daemon, or a stand-in for one, list
 
 ## PipeWire in tests
 
-The audio thread's tests (`crates/ctrlassist-daemon/src/audio/tests.rs`) each start a PipeWire and a WirePlumber of their own, in a directory of their own and with no session bus, so the user's sound is neither heard nor touched. WirePlumber runs in its `policy` profile, which opens no hardware. A virtual sink and source stand in for a pad's sound card, which the thread is told is there; that a real card is found by its USB device is tested as plain functions, and by hand with a DualSense.
+The audio thread's tests (`crates/ctrlassist-daemon/src/audio/tests.rs`) each start a PipeWire and a WirePlumber of their own, and one for a pad on Bluetooth PipeWire's PulseAudio server too, in a directory of their own and with no session bus, so the user's sound is neither heard nor touched. WirePlumber runs in its `policy` profile, which opens no hardware. A virtual sink and source stand in for a pad's sound card, which the thread is told is there; that a real card is found by its USB device is tested as plain functions, and by hand with a DualSense.
 
-They skip where `pipewire`, `wireplumber`, `pw-cli` or `pw-dump` isn't there, or where pkg-config had no `libspa-0.2` at the build. `CTRLASSIST_REQUIRE_PIPEWIRE`, set in CI, makes that a failure.
+They skip where `pipewire`, `pipewire-pulse`, `wireplumber`, `pw-cat`, `pw-cli` or `pw-dump` isn't there, or where pkg-config had no `libspa-0.2` at the build. `CTRLASSIST_REQUIRE_PIPEWIRE`, set in CI, makes that a failure.
 
 ## Virtual machine checks
 

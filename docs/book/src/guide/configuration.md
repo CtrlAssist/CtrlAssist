@@ -29,6 +29,8 @@ primary = "0a:1b:2c:3d:4e:14"
 assist = "model:054c:09cc"
 identity = "xbox"       # optional
 rumble = "primary"      # optional
+speaker = "both"        # optional
+microphone = "primary"  # optional
 assist-gyro = "left-bumper"  # optional
 hide = "grab"           # optional
 managed = true       # optional
@@ -45,6 +47,8 @@ managed = true       # optional
 `outputs` is how many virtual controllers to make; 2 if left out. What each mode does is on [Profiles](./profiles.md#mode).
 
 `rumble` is who feels what a game rumbles, for the three presets of two controllers: `both` (the default), `primary`, `assist` or `none`. See [Rumble](./profiles.md#rumble).
+
+`speaker` and `microphone` are whose speaker plays a game's sound and whose microphone it hears, for the same three presets: `none` (the default), `both`, `primary`, `assist` or `active`. See [Audio](./audio.md).
 
 `assist-gyro` is the assist's button that gives a game the assist's motion sensors while it is held, for the `priority` and `average` presets: a [button's name](#button-names), a thumb or hand resting on a [Steam Controller](./steam-controller.md#what-carries-over) (`left-stick-touch`, `right-stick-touch`, `left-grip-touch`, `right-grip-touch`), or `none`, the default. See [Gyro](./profiles.md#gyro).
 
@@ -132,6 +136,37 @@ identity = "xbox"
 - `switch` is the button that hands over a toggle or a unicast: a [button's name](#button-names), or `false` for none.
 - A `[switch.<name>]` table is a switch several toggles follow: each says `switch = "<name>"`, and one press of its `button`, on any of their controllers, hands all of them over together. It is the Mode button if `button` isn't written, and no virtual controller sees it. A toggle that follows one waits for its controller if it disconnects, where a toggle with a button of its own passes on to the next. [Two players who swap](./recipes.md#two-players-who-swap) is made of one.
 - `gyro` is a mux's button that hands the motion sensors to one of its inputs while that input holds it: `{ button = "left-bumper", input = "assist" }`. A mux that selects an input, as a toggle does, has none.
+
+### Audio
+
+An `[audio.<name>]` table joins a virtual controller to some of the controllers' speakers, or to some of their microphones. [Audio](./audio.md) says what that is like to play with; a virtual controller that no table names has no sound device.
+
+```toml
+[audio.sound]
+speaker = "player-one"          # a sink: what a game plays to it
+pads = ["one", "helper"]        # sources: who hears it
+
+[audio.voice]
+microphone = "player-one"       # a sink: what the game hears
+pads = ["one", "helper"]        # sources: whose microphones
+mode = "held"
+button = "touchpad"             # heard only while it is held
+```
+
+- A table has `speaker` or `microphone`, and not both. A virtual controller can have several tables.
+- `mode` is which of the `pads` are joined:
+
+| `mode` | Joined |
+|---|---|
+| `all`, the default | Every one of them. |
+| `selected` | One at a time: its `switch` hands over, as a toggle's does. |
+| `active` | Whoever feels the virtual controller's rumble. |
+| `held` | Each of them for as long as it holds the table's `button`. |
+
+- `switch`, for `selected`, is a button's name, the name of a `[switch.<name>]` table, or `false` for none. With a table that toggles follow too, the sound is handed over with the controls.
+- A button an audio table uses is never seen by a game.
+
+`ctrlassist select couch voice` hands over a `selected` table by its name, as it does a toggle.
 
 A preset and the full form don't mix in one file.
 

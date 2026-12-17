@@ -24,6 +24,7 @@ fn source() -> SourceSpec {
 /// Two pads into one mux into one virtual pad: the assist preset.
 fn mux_graph(config: MuxConfig) -> Graph {
     Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
@@ -42,6 +43,7 @@ fn mux(mode: Mode) -> Graph {
 /// One pad into one demux into `outputs` virtual pads: the split preset.
 fn demux(mode: DemuxMode, outputs: usize) -> Graph {
     Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![NodeSpec::Demux {
@@ -143,6 +145,7 @@ fn an_owner_does_not_flicker_at_the_threshold() {
     // Between release (0.05) and engage (0.1) the assist keeps the stick.
     // The source's deadzone is set to zero here so the value reaches the node.
     let mut graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![
             source(),
@@ -405,6 +408,7 @@ fn multicast_copies_the_pad_to_every_virtual_pad() {
 fn double_agent() -> Graph {
     let layout = Layout::gamepad();
     Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source(), source(), source()],
         nodes: vec![
@@ -459,6 +463,7 @@ fn one_helper_assists_two_players_in_one_graph() {
 fn a_graph_with_a_cycle_is_refused() {
     let layout = Layout::gamepad();
     let result = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![
@@ -687,6 +692,7 @@ fn an_engaging_button_is_a_button_of_one_input_and_not_the_switch() {
     let layout = Layout::gamepad();
     let build = |config: MuxConfig| {
         Graph::build(GraphSpec {
+            audio: Vec::new(),
             switches: Vec::new(),
             sources: vec![source(), source()],
             nodes: vec![NodeSpec::Mux {
@@ -1371,6 +1377,7 @@ fn whoever_flies_the_stick_owns_its_trigger() {
         layout: flight_stick(),
     };
     let mut graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![stick(), stick()],
         nodes: vec![NodeSpec::Mux {
@@ -1465,6 +1472,7 @@ fn demux_rumble_can_be_off() {
     let mut config = DemuxConfig::new(DemuxMode::Multicast, 2);
     config.feedback = DemuxFeedback::None;
     let graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![NodeSpec::Demux {
@@ -1507,6 +1515,7 @@ fn feedback_is_found_however_many_ways_a_pad_reaches_a_virtual_pad() {
     };
     // A chain of muxes, each taking the one before eight times over.
     let chain = GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source()],
         nodes: (0..20)
@@ -1527,6 +1536,7 @@ fn feedback_is_found_however_many_ways_a_pad_reaches_a_virtual_pad() {
     // before, in either order.
     let layers = 32;
     let lattice = GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: (0..layers * 2)
@@ -1917,6 +1927,7 @@ fn a_closed_virtual_pad_stops_rumbling() {
 
 fn build_mux(config: MuxConfig) -> Result<Graph, GraphError> {
     Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
@@ -1977,6 +1988,7 @@ fn a_switch_must_be_a_button_on_one_of_the_inputs() {
     let mut config = DemuxConfig::new(DemuxMode::Unicast, 2);
     config.switch = Some(LEFT_X);
     let result = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![NodeSpec::Demux {
@@ -2032,6 +2044,7 @@ fn a_switch_is_refused_on_a_node_that_never_selects() {
         let mut config = DemuxConfig::new(mode, 2);
         config.switch = Some(SELECT);
         Graph::build(GraphSpec {
+            audio: Vec::new(),
             switches: Vec::new(),
             sources: vec![source()],
             nodes: vec![NodeSpec::Demux {
@@ -2080,6 +2093,7 @@ fn thresholds_must_be_numbers_in_order() {
     }
     let with_deadzone = |deadzone| {
         Graph::build(GraphSpec {
+            audio: Vec::new(),
             switches: Vec::new(),
             sources: vec![SourceSpec {
                 deadzone,
@@ -2103,6 +2117,7 @@ fn thresholds_must_be_numbers_in_order() {
 fn a_graph_has_limits_on_its_size() {
     let layout = Layout::gamepad();
     let nine = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: (0..9).map(|_| source()).collect(),
         nodes: vec![NodeSpec::Mux {
@@ -2117,6 +2132,7 @@ fn a_graph_has_limits_on_its_size() {
         "a mux takes at most eight inputs"
     );
     let many = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: (0..33).map(|_| source()).collect(),
         nodes: vec![],
@@ -2130,6 +2146,7 @@ fn a_graph_has_limits_on_its_size() {
     // At most 64 nodes and 32 virtual pads, and exactly that many build.
     let chain = |nodes: usize, sinks: usize| {
         Graph::build(GraphSpec {
+            audio: Vec::new(),
             switches: Vec::new(),
             sources: vec![source()],
             nodes: (0..nodes)
@@ -2150,6 +2167,7 @@ fn a_graph_has_limits_on_its_size() {
     assert_eq!(chain(MAX_NODES + 1, 1).err(), Some(GraphError::BadArity));
     assert_eq!(chain(1, MAX_SINKS + 1).err(), Some(GraphError::BadArity));
     let none = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![NodeSpec::Demux {
@@ -2252,6 +2270,7 @@ fn a_deadzone_applies_to_a_group_that_also_has_buttons() {
         layout: flight_stick(),
     };
     let mut graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![stick],
         nodes: vec![],
@@ -2322,6 +2341,7 @@ fn a_client_selects_an_input_by_name_so_a_repeat_is_harmless() {
 fn a_client_selecting_a_pad_that_is_gone_leaves_the_selection_where_it_was() {
     let (first, gone, third) = (SourceId(0), SourceId(1), SourceId(2));
     let mut graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source(), source(), source()],
         nodes: vec![NodeSpec::Mux {
@@ -2361,6 +2381,7 @@ fn a_client_selecting_a_pad_that_is_gone_leaves_the_selection_where_it_was() {
 fn a_mux_takes_more_than_two_pads() {
     let layout = Layout::gamepad();
     let mut graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source(), source(), source()],
         nodes: vec![NodeSpec::Mux {
@@ -2397,6 +2418,7 @@ fn swap_spec() -> GraphSpec {
     toggle.switch = None;
     let (one, two) = (Input::Source(SourceId(0)), Input::Source(SourceId(1)));
     GraphSpec {
+        audio: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![
             NodeSpec::Mux {

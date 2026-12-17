@@ -33,6 +33,7 @@ fn paths(socket: &Path) -> Paths {
         hider: socket.with_file_name("hider.sock"),
         test_pads: true,
         steam: Vec::new(),
+        audio: Err("none in a test".to_string()),
     }
 }
 

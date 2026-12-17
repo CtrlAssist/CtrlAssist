@@ -394,6 +394,7 @@ mod tests {
                 name: name.to_string(),
                 pad: Some(pad.to_string()),
                 present: true,
+                no_card: false,
             })
             .collect(),
             sinks: Vec::new(),

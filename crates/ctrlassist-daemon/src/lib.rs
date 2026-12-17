@@ -4,6 +4,7 @@
 //! in the user's runtime directory: the pads it knows, the profiles it
 //! keeps and the setups that run them, as state and rpcs.
 
+mod audio;
 mod blacklist;
 mod book;
 mod copied;
@@ -37,6 +38,7 @@ use tracing::{error, info, warn};
 use zenoh::Session;
 use zenoh::liveliness::LivelinessToken;
 
+use audio::AudioThread;
 use blacklist::Blacklist;
 use book::Book;
 use hider_socket::SocketWatch;
@@ -66,6 +68,9 @@ pub struct Paths {
     /// daemon in use doesn't: a test run beside it would fill its list
     /// of pads and start its profiles.
     pub test_pads: bool,
+    /// Where PipeWire's server listens, through which the setups' audio
+    /// goes, or why there can be no audio.
+    pub audio: Result<PathBuf, String>,
 }
 
 /// One of the user's own directories can't be found: neither its
@@ -395,6 +400,7 @@ impl Daemon {
         // The pads remembered, then the pads connected now.
         let (changes, seen) = mpsc::unbounded_channel();
         let socket_changes = changes.clone();
+        let audio_changes = changes.clone();
         let seat_changes = changes.clone();
         // What says a pad's raw node is about to be held goes on the same
         // queue as what udev says, ahead of what the holding causes.
@@ -451,6 +457,21 @@ impl Daemon {
             holds,
         );
         reactor.test_pads = paths.test_pads;
+        // It connects to nothing until a setup wants audio.
+        let audio = paths.audio.clone().and_then(|server| {
+            AudioThread::start(server, audio_changes)
+                .map_err(|error| format!("its thread can't be started: {error}"))
+        });
+        let audio = match audio {
+            Ok(thread) => {
+                reactor.audio = Some(thread);
+                payload::Audio::Idle
+            }
+            Err(reason) => {
+                info!(reason, "there is no audio");
+                payload::Audio::Off { reason }
+            }
+        };
         let (steam, state) = (paths.steam.clone(), paths.state.clone());
         let blacklist = tokio::task::spawn_blocking(move || Blacklist::open(steam, &state))
             .await
@@ -468,6 +489,7 @@ impl Daemon {
             hiding: mechanism,
             config: paths.config.display().to_string(),
             hider_version,
+            audio,
         };
         // Whether this process may make a virtual pad at all: every
         // identity needs uinput, for the pad itself or to read it back.

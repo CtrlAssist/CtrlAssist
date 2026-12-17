@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use anyhow::Result;
+use ctrlassist::{Audio, Setup, SetupSink};
 
 use crate::pads::{connect, hydrated, printable, table};
 
@@ -79,8 +80,43 @@ pub(crate) async fn select(
     Ok(())
 }
 
+/// Where the audio of one of `setup`'s virtual pads goes, as the parts
+/// listed under it: none for what reaches no pad now. A pad with no sound
+/// card is said to have none, and everything to be silent while there is
+/// no audio at all, for which `status` says why.
+fn audio_parts(setup: &Setup, sink: &SetupSink, audio: Option<&Audio>) -> Vec<(String, String)> {
+    let silent = matches!(audio, Some(Audio::Off { .. }));
+    [
+        ("speaker", "to", &sink.speakers),
+        ("microphone", "from", &sink.microphones),
+        ("haptics", "to", &sink.haptics),
+    ]
+    .into_iter()
+    .filter(|(_, _, pads)| !pads.is_empty())
+    .map(|(part, way, pads)| {
+        let pads: Vec<String> = pads
+            .iter()
+            .map(|pad| {
+                let mut sources = setup.sources.iter();
+                if sources.any(|source| source.name == *pad && source.no_card) {
+                    format!("{pad} (no sound card)")
+                } else {
+                    pad.clone()
+                }
+            })
+            .collect();
+        let off = if silent { " (audio is off)" } else { "" };
+        (
+            format!("{part} of {}", sink.name),
+            format!("{way} {}{off}", pads.join(", ")),
+        )
+    })
+    .collect()
+}
+
 pub(crate) async fn setups(socket: &Path, json: bool) -> Result<()> {
-    let setups = hydrated(socket).await?.list_setups()?;
+    let client = hydrated(socket).await?;
+    let setups = client.list_setups()?;
     if json {
         writeln!(io::stdout(), "{}", serde_json::to_string(&setups)?)?;
         return Ok(());
@@ -89,6 +125,7 @@ pub(crate) async fn setups(socket: &Path, json: bool) -> Result<()> {
         writeln!(io::stdout(), "no setups exist")?;
         return Ok(());
     }
+    let audio = client.daemon_state()?.map(|state| state.audio);
     // One row per pad and per virtual pad, under the setup they are in.
     let mut rows: Vec<[String; 4]> = Vec::new();
     for setup in &setups {
@@ -138,8 +175,63 @@ pub(crate) async fn setups(socket: &Path, json: bool) -> Result<()> {
                 format!("virtual pad {}", sink.name),
                 format!("{} at {node}", sink.identity),
             ]);
+            for (part, pads) in audio_parts(setup, sink, audio.as_ref()) {
+                rows.push([String::new(), String::new(), part, pads]);
+            }
         }
     }
     table(["SETUP", "PHASE", "PART", "IS"], &rows)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use ctrlassist::{Phase, SetupSource};
+
+    use super::*;
+
+    #[test]
+    fn a_virtual_pad_s_audio_is_said_by_where_it_reaches() {
+        let pads = |names: &[&str]| names.iter().map(ToString::to_string).collect();
+        let source = |name: &str, no_card| SetupSource {
+            name: name.to_string(),
+            pad: Some(format!("address:{name}")),
+            present: true,
+            no_card,
+        };
+        let sink = SetupSink {
+            name: "virtual".to_string(),
+            identity: "xbox".to_string(),
+            node: None,
+            speakers: pads(&["primary", "assist"]),
+            microphones: Vec::new(),
+            haptics: pads(&["primary"]),
+        };
+        let setup = Setup {
+            name: "couch".to_string(),
+            start: 1,
+            phase: Phase::Running,
+            reason: None,
+            sources: vec![source("primary", false), source("assist", true)],
+            sinks: vec![sink.clone()],
+            nodes: Vec::new(),
+            stale: false,
+        };
+        let parts = |audio: Audio| audio_parts(&setup, &sink, Some(&audio));
+        let part = |part: &str, pads: &str| (part.to_string(), pads.to_string());
+        assert_eq!(
+            parts(Audio::On),
+            [
+                part("speaker of virtual", "to primary, assist (no sound card)"),
+                part("haptics of virtual", "to primary"),
+            ]
+        );
+        let off = parts(Audio::Off {
+            reason: "PipeWire went away".to_string(),
+        });
+        assert_eq!(
+            off[1],
+            part("haptics of virtual", "to primary (audio is off)")
+        );
+    }
 }

@@ -6,8 +6,9 @@ use std::os::fd::OwnedFd;
 use std::sync::mpsc::Receiver;
 
 use ctrlassist_core::{
-    Effect, Graph, GraphSpec, Input, Layout, Mode, MuxConfig, NamedSwitch, NodeId, NodeSpec,
-    PadState, SinkId, SourceId, SourceSpec, gamepad,
+    AudioEnd, AudioId, AudioMode, AudioRoute, AudioSpec, Effect, Graph, GraphSpec, Input, Layout,
+    Mode, MuxConfig, MuxFeedback, NamedSwitch, NodeId, NodeSpec, PadState, SinkId, SourceId,
+    SourceSpec, gamepad,
 };
 use ctrlassist_device::{
     Command, Identity, InputThread, NewGraph, Pad, Place, Report, Request, Seen, Setup, SetupId,
@@ -24,6 +25,7 @@ const EV_ABS: u16 = 3;
 const ABS_X: u16 = 0x00;
 const BTN_SOUTH: u16 = 0x130;
 const BTN_EAST: u16 = 0x131;
+const BTN_MODE: u16 = 0x13c;
 
 pub(crate) const PRIMARY: SourceId = SourceId(0);
 const ASSIST: SourceId = SourceId(1);
@@ -39,6 +41,7 @@ fn source() -> SourceSpec {
 /// Two pads into one virtual pad, the assist outranking the primary.
 pub(crate) fn mux(mode: Mode) -> Graph {
     Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
@@ -314,6 +317,7 @@ fn same() -> Vec<Place> {
 /// A toggle over the two pads in the order given.
 fn toggle(inputs: [SourceId; 2]) -> Graph {
     Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![NodeSpec::Mux {
@@ -501,6 +505,7 @@ fn a_graph_of_other_pads_or_for_no_setup_is_handed_back() {
     }
     let rig = rig(Mode::Priority);
     let one_pad = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![],
@@ -663,6 +668,7 @@ fn a_game_s_rumble_reaches_the_pad_and_ends_when_the_game_said() {
     let (sink, _reader) = sink();
     let game_node = sink.event_node().to_path_buf();
     let graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source()],
         nodes: Vec::new(),
@@ -863,6 +869,7 @@ fn a_tapped_thread_says_what_passes_through_a_setup_s_feedback() {
     let (sink, _game) = sink();
     let node = sink.event_node().to_path_buf();
     let graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![],
@@ -932,6 +939,7 @@ fn a_buzz_outranks_a_game_s_rumble_and_then_gives_the_pad_back_to_it() {
     let (sink, _reader) = sink();
     let game_node = sink.event_node().to_path_buf();
     let graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source()],
         nodes: Vec::new(),
@@ -1036,6 +1044,7 @@ fn a_pad_whose_maker_stops_answering_holds_nothing_but_its_own_rumble() {
     motors.stop_answering();
     let one = || {
         Graph::build(GraphSpec {
+            audio: Vec::new(),
             switches: Vec::new(),
             sources: vec![source()],
             nodes: Vec::new(),
@@ -1115,6 +1124,7 @@ fn a_virtual_dualsense_in_a_setup_reports_all_the_time() {
         return;
     }
     let graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![],
@@ -1187,6 +1197,7 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
         .into();
     pad.set_raw(raw).unwrap();
     let graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source()],
         nodes: vec![],
@@ -1229,6 +1240,96 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     unreachable!("no report set both: {:?}", real.outputs());
+}
+
+/// A trigger a game made stiff is let go on a pad the game's feedback
+/// leaves, as a toggle is handed on and as a new profile sends it
+/// elsewhere, the light it has left as it is; and is stiff again where
+/// the feedback comes back.
+#[test]
+fn a_pad_the_feedback_leaves_is_let_go_by_the_triggers() {
+    const TEST: &str = "a_pad_the_feedback_leaves_is_let_go_by_the_triggers";
+    if !ctrlassist_test::can_make_hid_pads(TEST) || !can_make_pads(TEST) {
+        return;
+    }
+    let real = ctrlassist_test::FakeDualSense::new(0x34).unwrap();
+    let assist = FakePad::new("Thread Trigger Assist", 0x1209, 0x5eed).unwrap();
+    let data = ctrlassist_test::synthetic_dualsense(true);
+    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b03)).unwrap();
+    let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
+    let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
+    if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
+        || !ctrlassist_test::can_open_raw(TEST, &sink_raw, true)
+    {
+        return;
+    }
+    let mut pad = writable(real.event_node());
+    let open = |node: &std::path::Path| {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(node)
+            .unwrap()
+    };
+    pad.set_raw(open(&real_raw).into()).unwrap();
+    let setup = Setup::new(
+        toggle([PRIMARY, ASSIST]),
+        vec![Some(pad), Some(read(&assist))],
+        vec![sink],
+    );
+    let (thread, _reports) = InputThread::spawn().unwrap();
+    thread.send(Command::Start(ID, Box::new(setup))).unwrap();
+
+    // Waits for a report after the first `from` whose right trigger is in
+    // the mode asked for, and says how many there have been.
+    let until = |from: usize, mode: u8, what: &str| {
+        for _ in 0..400 {
+            let sent = real.outputs();
+            let hit = |sent: &Vec<u8>| {
+                sent[1] & 0x04 != 0 && sent[11] == mode && sent[45..48] == [1, 2, 3]
+            };
+            if sent.iter().skip(from).any(hit) {
+                return sent.len();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        unreachable!("{what}: {:02x?}", real.outputs());
+    };
+    use std::io::Write as _;
+    let mut stiff = [0u8; 48];
+    (stiff[0], stiff[1], stiff[2]) = (0x02, 0x04, 0x04);
+    (stiff[11], stiff[12]) = (0x21, 0x07);
+    (stiff[45], stiff[46], stiff[47]) = (1, 2, 3);
+    open(&sink_raw).write_all(&stiff).unwrap();
+    let seen = until(0, 0x21, "the game's effect");
+
+    let select = |index| {
+        let (setup, node) = (ID, NodeId(0));
+        let select = Command::Select { setup, node, index };
+        thread.send(select).unwrap();
+    };
+    select(1);
+    let seen = until(seen, 0x05, "let go as the toggle is handed on");
+    select(0);
+    let seen = until(seen, 0x21, "stiff again as it is handed back");
+
+    // The same pads, their feedback the assist's alone.
+    let mut config = MuxConfig::new(Mode::Priority, &Layout::gamepad());
+    config.feedback = MuxFeedback::Inputs(0b10);
+    let graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
+        switches: Vec::new(),
+        sources: vec![source(), source()],
+        nodes: vec![NodeSpec::Mux {
+            inputs: vec![Input::Source(PRIMARY), Input::Source(ASSIST)],
+            config,
+        }],
+        sinks: vec![Input::Node(NodeId(0), 0)],
+    })
+    .unwrap();
+    let graph = Box::new(NewGraph::new(graph, vec![None], same()));
+    thread.send(Command::NewGraph { setup: ID, graph }).unwrap();
+    until(seen, 0x05, "let go as a new graph sends it elsewhere");
 }
 
 /// A game asking for rumble many times over while the control side reads
@@ -1317,6 +1418,7 @@ fn swap() -> Graph {
     config.switch = None;
     let (primary, assist) = (Input::Source(PRIMARY), Input::Source(ASSIST));
     Graph::build(GraphSpec {
+        audio: Vec::new(),
         sources: vec![source(), source()],
         nodes: vec![
             NodeSpec::Mux {
@@ -1412,4 +1514,112 @@ fn a_new_graph_carries_a_named_switch_s_selection_as_one_choice() {
     send(&rig, vec![None, as_the_second_was()]);
     taken(&rig);
     assert_eq!(both(&rig), [1, 1]);
+}
+
+/// A toggle over the two pads with audio: its sound to whoever has the
+/// virtual pad, and the microphone of the pad a client selects.
+fn voiced() -> Graph {
+    let audio = |end, mode| AudioSpec {
+        end,
+        sink: SinkId(0),
+        pads: vec![PRIMARY, ASSIST],
+        mode,
+        switch: None,
+    };
+    Graph::build(GraphSpec {
+        audio: vec![
+            audio(AudioEnd::Speaker, AudioMode::Active),
+            audio(AudioEnd::Microphone, AudioMode::Selected),
+        ],
+        switches: Vec::new(),
+        sources: vec![source(), source()],
+        nodes: vec![NodeSpec::Mux {
+            inputs: vec![Input::Source(PRIMARY), Input::Source(ASSIST)],
+            config: MuxConfig::new(Mode::Toggle, &Layout::gamepad()),
+        }],
+        sinks: vec![Input::Node(NodeId(0), 0)],
+    })
+    .unwrap()
+}
+
+#[test]
+fn where_a_virtual_pad_s_audio_is_joined_is_reported_as_it_changes() {
+    if !can_make_pads("where_a_virtual_pad_s_audio_is_joined_is_reported_as_it_changes") {
+        return;
+    }
+    let primary = FakePad::new("Thread Test Primary", 0x1209, 0x5eed).unwrap();
+    let mut assist = FakePad::new("Thread Test Assist", 0x1209, 0x5eed).unwrap();
+    let (sink, _game) = sink();
+    let setup = Setup::new(
+        voiced(),
+        vec![Some(read(&primary)), Some(read(&assist))],
+        vec![sink],
+    );
+    let (thread, reports) = InputThread::spawn().unwrap();
+    thread.send(Command::Start(ID, Box::new(setup))).unwrap();
+    let selected = |want: usize| match reports.recv().unwrap() {
+        Report::Selected { index, .. } => assert_eq!(index, want),
+        other => unreachable!("expected a selection, got {other:?}"),
+    };
+    let joined = |speakers: SourceId, microphones: SourceId| match reports.recv().unwrap() {
+        Report::Joined { setup, sink, route } => {
+            assert_eq!((setup, sink), (ID, SinkId(0)));
+            // The sound for the actuators goes where a rumble would: to
+            // whoever has the virtual pad.
+            let wanted = AudioRoute {
+                speakers: speakers.into(),
+                microphones: microphones.into(),
+                haptics: speakers.into(),
+            };
+            assert_eq!(route, wanted);
+        }
+        other => unreachable!("expected where the audio is joined, got {other:?}"),
+    };
+
+    // As the setup starts: what its toggle selects, then where its
+    // audio is joined, which follows from it.
+    selected(0);
+    joined(PRIMARY, PRIMARY);
+
+    // The toggle's own button, the assist's: the sound goes with the
+    // controls, and the microphone stays where it was selected.
+    assist.frame(&[(EV_KEY, BTN_MODE, 1)]).unwrap();
+    selected(1);
+    joined(ASSIST, PRIMARY);
+    assist.frame(&[(EV_KEY, BTN_MODE, 0)]).unwrap();
+
+    // A client moves the microphone, by its pad's place and then on.
+    let audio = AudioId(1);
+    thread
+        .send(Command::SelectAudio {
+            setup: ID,
+            audio,
+            index: 1,
+        })
+        .unwrap();
+    joined(ASSIST, ASSIST);
+    thread
+        .send(Command::SwitchAudio { setup: ID, audio })
+        .unwrap();
+    joined(ASSIST, PRIMARY);
+
+    // A graph with no audio in its place: the graph, what its node
+    // selects, and nothing of audio, a virtual pad of a new graph being
+    // joined to none until it is said.
+    let graph = Box::new(NewGraph::new(toggle([PRIMARY, ASSIST]), vec![None], same()));
+    thread.send(Command::NewGraph { setup: ID, graph }).unwrap();
+    assert!(matches!(
+        reports.recv().unwrap(),
+        Report::GraphTaken { setup: ID, .. }
+    ));
+    selected(0);
+    // And the audio back: said afresh, from the first.
+    let graph = Box::new(NewGraph::new(voiced(), vec![None], same()));
+    thread.send(Command::NewGraph { setup: ID, graph }).unwrap();
+    assert!(matches!(
+        reports.recv().unwrap(),
+        Report::GraphTaken { setup: ID, .. }
+    ));
+    selected(0);
+    joined(PRIMARY, PRIMARY);
 }

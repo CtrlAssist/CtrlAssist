@@ -1,0 +1,77 @@
+From 18edeae485cd1804f7422389ce7de8aeab590bb5 Mon Sep 17 00:00:00 2001
+From: ruffsl <roxfoxpox@gmail.com>
+Date: Tue, 15 Dec 2026 22:29:55 -0600
+Subject: [PATCH] HID: playstation: Give DualSense actuators back to audio
+ after rumble
+
+The actuators of a DualSense play either classic rumble or audio, the
+latter from channels 3 and 4 of the pad's USB sound card. Which one is
+chosen by HAPTICS_SELECT, for as long as the last output report set it.
+
+The driver sets it on every change of the rumble's strength, including
+the change to zero that ends a rumble. So after the first rumble the
+actuators ignore audio until an output report is sent for another reason,
+such as a change of the lightbar.
+
+Set the rumble flags only while a motor runs. A report without them ends
+the rumble and gives the actuators back to audio. SDL's driver for the pad
+does the same.
+
+Tested on 7.3.7 in a virtual machine given a DualSense over USB (firmware
+0x010f000a), playing a 250 Hz tone to channels 3 and 4 and recording it
+with the pad's own microphone:
+
+                             before    after
+  no rumble yet              -39 dB   -39 dB
+  during a rumble            -81 dB   -78 dB
+  after that rumble          -94 dB   -38 dB
+  after a second rumble      -94 dB   -39 dB
+
+With a DualSense emulated through uhid, reporting update versions on both
+sides of 2.21, only the report that ends a rumble changes. Not tested over
+Bluetooth, nor with a DualSense Edge.
+
+The problem was found, and this patch and its message were written, with
+Claude Code, an AI coding assistant, while adding audio haptics to a
+userspace gamepad tool.
+
+Fixes: 51151098d7ab ("HID: playstation: add DualSense classic rumble support.")
+---
+ drivers/hid/hid-playstation.c | 21 +++++++++++++++------
+ 1 file changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/hid/hid-playstation.c b/drivers/hid/hid-playstation.c
+index 143eb89..e2ab76b 100644
+--- a/drivers/hid/hid-playstation.c
++++ b/drivers/hid/hid-playstation.c
+@@ -1330,12 +1330,21 @@ static void dualsense_output_worker(struct work_struct *work)
+ 
+ 	scoped_guard(spinlock_irqsave, &ds->base.lock) {
+ 		if (ds->update_rumble) {
+-			/* Select classic rumble style haptics and enable it. */
+-			common->valid_flag0 |= DS_OUTPUT_VALID_FLAG0_HAPTICS_SELECT;
+-			if (ds->use_vibration_v2)
+-				common->valid_flag2 |= DS_OUTPUT_VALID_FLAG2_COMPATIBLE_VIBRATION2;
+-			else
+-				common->valid_flag0 |= DS_OUTPUT_VALID_FLAG0_COMPATIBLE_VIBRATION;
++			/*
++			 * Select classic rumble style haptics and enable it, but only
++			 * while a motor runs. The actuators ignore audio for as long as
++			 * it is selected. A report without it ends any rumble, and gives
++			 * them back to audio.
++			 */
++			if (ds->motor_left || ds->motor_right) {
++				common->valid_flag0 |= DS_OUTPUT_VALID_FLAG0_HAPTICS_SELECT;
++				if (ds->use_vibration_v2)
++					common->valid_flag2 |=
++						DS_OUTPUT_VALID_FLAG2_COMPATIBLE_VIBRATION2;
++				else
++					common->valid_flag0 |=
++						DS_OUTPUT_VALID_FLAG0_COMPATIBLE_VIBRATION;
++			}
+ 			common->motor_left = ds->motor_left;
+ 			common->motor_right = ds->motor_right;
+ 			ds->update_rumble = false;
+-- 
+2.56.1
+

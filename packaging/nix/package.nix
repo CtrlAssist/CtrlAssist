@@ -8,6 +8,8 @@
   rustPlatform,
   pkg-config,
   udev,
+  pipewire,
+  runCommand,
   installShellFiles,
   gettext,
   copyDesktopItems,
@@ -51,9 +53,11 @@ rustPlatform.buildRustPackage {
   };
   cargoLock = {
     lockFile = ../../Cargo.lock;
-    # The one dependency from git: evdev from the project's fork, at the
-    # commit the root Cargo.toml pins. Changed with that pin.
+    # The dependencies from git: evdev and the PipeWire client from the
+    # project's forks, at the commits the root Cargo.toml pins. Changed
+    # with those pins; one crate stands for every one of its repository.
     outputHashes."evdev-0.13.2" = "sha256-/bezu9rIIBthpGEuhalEvl1FoN43Ro4Q3oulDt2e7XU=";
+    outputHashes."pipewire-native-0.2.0" = "sha256-nNdgld0xDBUBgG+woWl6pnfi1hNPegGrZU6v9qEGX78=";
   };
 
   # Which crates are built comes from `workspace.default-members` in the
@@ -78,6 +82,14 @@ rustPlatform.buildRustPackage {
   # libudev, and libsystemd for the hiding service's session check; and
   # the window's run-time libraries, some of which it also links.
   buildInputs = [ udev ] ++ rpathLibs;
+
+  # Where the daemon finds the one plugin its PipeWire client loads, which
+  # the build keeps. Copied by itself: kept in PipeWire's own package it
+  # would bring all of that along, some 560 MB, where it needs only glibc.
+  env.CTRLASSIST_SPA_PLUGINDIR = "${runCommand "ctrlassist-spa-support" { } ''
+    install -Dm0444 ${pipewire}/lib/spa-0.2/support/libspa-support.so \
+      $out/spa-0.2/support/libspa-support.so
+  ''}/spa-0.2";
 
   # The window's entry in the launcher, as TisVlay's package makes its
   # own: by nixpkgs' helper, which checks it, and kept the same by hand

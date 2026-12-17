@@ -213,6 +213,7 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
         hider: socket.with_file_name("hider.sock"),
         test_pads: false,
         steam: vec![socket.with_file_name("config.vdf")],
+        audio: Err("none in a test".to_string()),
     };
     let daemon = Daemon::start(&paths, input, reports).await.unwrap();
     let mut snapshot = Snapshot::default();
@@ -231,6 +232,9 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
     assert_eq!(
         snapshot,
         Snapshot {
+            audio: Some(ctrlassist::Audio::Off {
+                reason: "none in a test".to_string(),
+            }),
             presence: Presence::Up,
             hydrated: true,
             version: Some(VERSION.to_string()),
@@ -281,6 +285,7 @@ async fn start_daemon(socket: &std::path::Path) -> Daemon {
         hider: socket.with_file_name("hider.sock"),
         test_pads: false,
         steam: vec![socket.with_file_name("config.vdf")],
+        audio: Err("none in a test".to_string()),
     };
     Daemon::start(&paths, input, reports)
         .await

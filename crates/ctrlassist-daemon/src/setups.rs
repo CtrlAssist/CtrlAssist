@@ -7,13 +7,15 @@
 //! input thread's reports and by the pads that come and go: a setup
 //! missing a pad is held, and takes the pad back when it returns.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ctrlassist_core::{Graph, Input, Level, NodeId, NodeSpec, SourceId};
+use ctrlassist_core::{
+    AudioId, AudioMode, Graph, Input, Level, NodeId, NodeSpec, SourceId, SourceSet,
+};
 use ctrlassist_device::{
     Command, Database, DualSenseData, Found, InputThread, NewGraph, Pad, Place, Report, Rested,
     SendError, Setup, SetupId, SteamRawError, Views, VirtualPad, Writes, own_address,
@@ -27,6 +29,7 @@ use ctrlassist_protocol::{keys, rpc};
 use tracing::{error, info, warn};
 use zenoh::query::Query;
 
+use crate::audio;
 use crate::blacklist::Blacklist;
 use crate::book::Book;
 use crate::device_identity;
@@ -99,6 +102,8 @@ struct Entry {
     /// What each node has selected, by node number, as the input thread
     /// last reported; none for a node that doesn't select.
     selected: Vec<Option<usize>>,
+    /// Every audio node, by its number.
+    audio: Vec<AudioNode>,
     /// Who is owed something once the input thread hands it back.
     stopping: Option<Waiting>,
     /// A change it is taking as it runs, until the input thread has the
@@ -144,6 +149,8 @@ struct Taking {
     sinks: Vec<String>,
     /// Its nodes as they will be.
     nodes: Vec<(String, Vec<String>)>,
+    /// Its audio nodes as they will be.
+    audio: Vec<AudioNode>,
     /// Whether the input thread has been sent the graph. Before that,
     /// the pads it brings are being taken.
     sent: bool,
@@ -423,6 +430,42 @@ fn choosers(plan: &Plan) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// One of a setup's audio nodes, in the words of its profile.
+#[derive(Clone, Debug)]
+struct AudioNode {
+    name: String,
+    /// The pads it selects between, by name: none for one that doesn't
+    /// select.
+    choices: Vec<String>,
+    /// Which of the setup's virtual pads it is of.
+    sink: usize,
+    /// Which of the setup's pads it names.
+    pads: Vec<usize>,
+}
+
+/// A plan's audio nodes, by their number.
+fn audio_nodes(plan: &Plan) -> Vec<AudioNode> {
+    plan.graph
+        .audio
+        .iter()
+        .zip(&plan.audio)
+        .map(|(spec, name)| AudioNode {
+            name: name.clone(),
+            choices: if spec.mode == AudioMode::Selected {
+                spec.pads
+                    .iter()
+                    .filter_map(|pad| plan.sources.get(pad.0))
+                    .map(|source| source.name.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            sink: spec.sink.0,
+            pads: spec.pads.iter().map(|pad| pad.0).collect(),
+        })
+        .collect()
+}
+
 impl Entry {
     /// Whether `plan` is of the virtual pads this setup has: as many,
     /// of the same identities in the same order. Then the setup can take
@@ -456,6 +499,13 @@ pub(crate) struct Setups {
     /// The setups an update stopped to start again, each gone and being
     /// dropped: what the update is [owed](Owed) under, by name.
     restarting: BTreeMap<String, Owing>,
+    /// How many times a setup with audio has started or taken another
+    /// profile: each has the audio tried again, where it had failed.
+    sounding: u64,
+    /// Whether each pad of the setups' audio nodes has a sound card, by
+    /// id, for the ones the audio thread has looked at; none of them while
+    /// the audio is off.
+    cards: BTreeMap<String, bool>,
 }
 
 impl Setups {
@@ -476,6 +526,71 @@ impl Setups {
             .map(|(name, _)| name.clone())
     }
 
+    /// Whether the pad of `entry`'s slot `index` is one its audio nodes
+    /// name, is there, and has no sound card. False for one that hasn't been
+    /// looked at, as none is while the audio is off.
+    fn lacks_a_card(&self, entry: &Entry, index: usize) -> bool {
+        let named = entry.audio.iter().any(|node| node.pads.contains(&index));
+        let pad = entry
+            .slots
+            .get(index)
+            .filter(|slot| slot.present)
+            .and_then(|slot| slot.pad.as_ref());
+        named && pad.is_some_and(|pad| self.cards.get(pad) == Some(&false))
+    }
+
+    /// What the setups want of the audio thread: each virtual pad with
+    /// audio of a setup that has its virtual pads, joined as the input
+    /// thread last said, and the pads their audio nodes name that are
+    /// there.
+    fn audio(&self, book: &Book) -> audio::Wanted {
+        let mut wanted = audio::Wanted {
+            attempt: self.sounding,
+            ..audio::Wanted::default()
+        };
+        for (name, entry) in &self.entries {
+            if !matches!(entry.phase, Phase::Running | Phase::Held) {
+                continue;
+            }
+            // A pad of the profile's by its name, as the one it is.
+            let pads = |names: &[String]| -> Vec<String> {
+                entry
+                    .slots
+                    .iter()
+                    .filter(|slot| names.contains(&slot.name))
+                    .filter_map(|slot| slot.pad.clone())
+                    .collect()
+            };
+            for (index, sink) in entry.sinks.iter().enumerate() {
+                if entry.audio.iter().any(|node| node.sink == index) {
+                    wanted.voices.push(audio::Voice {
+                        speakers: pads(&sink.speakers),
+                        microphones: pads(&sink.microphones),
+                        haptics: pads(&sink.haptics),
+                        ..audio::Voice::new(name, &sink.name, entry.sinks.len() == 1)
+                    });
+                }
+            }
+            // The pads the audio nodes name, and any other a virtual pad's
+            // sound for the actuators reaches.
+            let named = entry.slots.iter().enumerate().filter(|(index, slot)| {
+                entry.audio.iter().any(|node| node.pads.contains(index))
+                    || entry
+                        .sinks
+                        .iter()
+                        .any(|sink| sink.haptics.contains(&slot.name))
+            });
+            for (_, slot) in named {
+                if let Some(pad) = slot.pad.as_ref().filter(|_| slot.present)
+                    && let Some(node) = book.node(pad)
+                {
+                    wanted.pads.insert(pad.clone(), node.to_path_buf());
+                }
+            }
+        }
+        wanted
+    }
+
     pub(crate) fn setup(&self, name: &str) -> Option<payload::Setup> {
         let entry = self.entries.get(name)?;
         Some(payload::Setup {
@@ -491,10 +606,12 @@ impl Setups {
             sources: entry
                 .slots
                 .iter()
-                .map(|slot| payload::SetupSource {
+                .enumerate()
+                .map(|(index, slot)| payload::SetupSource {
                     name: slot.name.clone(),
                     pad: slot.pad.clone(),
                     present: slot.present,
+                    no_card: self.lacks_a_card(entry, index),
                 })
                 .collect(),
             sinks: entry.sinks.clone(),
@@ -1597,7 +1714,7 @@ impl Reactor {
         }
         self.work.spawn_blocking(move || {
             let shows = drop_before(setup, shows);
-            blacklist.set(&listing_key(&name, id), std::collections::BTreeSet::new());
+            blacklist.set(&listing_key(&name, id), BTreeSet::new());
             Done::Retired {
                 name,
                 setup: id,
@@ -1690,6 +1807,7 @@ impl Reactor {
 
     async fn publish_setup(&mut self, name: &str) {
         self.mirror_setup(name);
+        self.want_audio();
         let outcome = match self.setups.setup(name) {
             Some(setup) => self.publish(keys::setup(name), &setup).await,
             None => {
@@ -1712,6 +1830,43 @@ impl Reactor {
             .collect();
         for pad in steam {
             self.publish_pad_logged(&pad).await;
+        }
+    }
+
+    /// Asks the audio thread for what the setups want now, where that is
+    /// another thing than it was last asked.
+    pub(crate) fn want_audio(&mut self) {
+        let wanted = self.setups.audio(&self.book);
+        if wanted != self.sounds {
+            if let Some(audio) = &self.audio {
+                audio.want(wanted.clone());
+            }
+            self.sounds = wanted;
+        }
+    }
+
+    /// The audio thread said how the audio is: the daemon's state says it
+    /// on, and each setup which of its pads have no sound card.
+    pub(crate) async fn audio_said(&mut self, said: audio::Said) {
+        let (state, cards) = match said {
+            audio::Said::Idle => (payload::Audio::Idle, BTreeMap::new()),
+            audio::Said::On { cards } => (payload::Audio::On, cards),
+            audio::Said::Off(reason) => (payload::Audio::Off { reason }, BTreeMap::new()),
+        };
+        self.publish_audio(state).await;
+        if self.setups.cards == cards {
+            return;
+        }
+        self.setups.cards = cards;
+        let sounding: Vec<String> = self
+            .setups
+            .entries
+            .iter()
+            .filter(|(_, entry)| !entry.audio.is_empty())
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in sounding {
+            self.publish_setup(&name).await;
         }
     }
 
@@ -1880,10 +2035,14 @@ impl Reactor {
                     name: sink.name.clone(),
                     identity: sink.identity.as_str().to_string(),
                     node: None,
+                    speakers: Vec::new(),
+                    microphones: Vec::new(),
+                    haptics: Vec::new(),
                 })
                 .collect(),
             selected: vec![None; plan.nodes.len()],
             nodes: choosers(&plan),
+            audio: audio_nodes(&plan),
             stopping: None,
             taking: None,
             toml: profile.toml,
@@ -1894,6 +2053,9 @@ impl Reactor {
             views: None,
             errand: Arc::clone(&errand),
         };
+        if !entry.audio.is_empty() {
+            self.setups.sounding += 1;
+        }
         self.setups.entries.insert(name.clone(), entry);
         self.publish_setup(&name).await;
         for pad in pads {
@@ -2056,7 +2218,7 @@ impl Reactor {
                 self.work.spawn_blocking(move || {
                     let shows = drop_before(leftover, shows);
                     let key = listing_key(&stopped, setup);
-                    blacklist.set(&key, std::collections::BTreeSet::new());
+                    blacklist.set(&key, BTreeSet::new());
                     Done::Retired {
                         name: stopped,
                         setup,
@@ -2255,6 +2417,7 @@ impl Reactor {
             }
             (Phase::Running | Phase::Held, Some((slots, keep))) if free => {
                 let nodes = choosers(&plan);
+                let audio = audio_nodes(&plan);
                 let sinks = plan.sinks.iter().map(|sink| sink.name.clone()).collect();
                 let graph = match Graph::build(plan.graph) {
                     Ok(graph) => graph,
@@ -2290,6 +2453,7 @@ impl Reactor {
                     keep,
                     sinks,
                     nodes,
+                    audio,
                     sent: false,
                 });
                 for pad in &brings {
@@ -2524,6 +2688,7 @@ impl Reactor {
             keep,
             sinks,
             nodes,
+            audio,
             ..
         } = taking;
         let mut hidden = Vec::new();
@@ -2576,10 +2741,18 @@ impl Reactor {
         entry.stale = kept.as_deref() != Some(entry.toml.as_str());
         for (sink, name) in entry.sinks.iter_mut().zip(sinks) {
             sink.name = name;
+            // Joined to none until the input thread says of the new graph.
+            sink.speakers.clear();
+            sink.microphones.clear();
+            sink.haptics.clear();
         }
         entry.selected = vec![None; nodes.len()];
         entry.nodes = nodes;
+        entry.audio = audio;
         entry.settle();
+        if !entry.audio.is_empty() {
+            self.setups.sounding += 1;
+        }
         info!(
             setup = name,
             phase = entry.phase.as_str(),
@@ -2684,6 +2857,43 @@ impl Reactor {
             .zip(&entry.selected)
             .enumerate()
             .find(|(_, ((name, _), _))| *name == request.node);
+        // An audio node that selects is asked the same way, by its name,
+        // and chooses between its pads.
+        let voice = entry
+            .audio
+            .iter()
+            .enumerate()
+            .find(|(_, node)| node.name == request.node && !node.choices.is_empty());
+        if let (None | Some((_, (_, None))), Some((audio, node))) = (&selecting, voice) {
+            let pads = &node.choices;
+            let setup = entry.id;
+            let audio = AudioId(audio);
+            let command = match &request.choice {
+                None => Command::SwitchAudio { setup, audio },
+                Some(choice) => {
+                    let index = pads
+                        .iter()
+                        .position(|known| known == choice)
+                        .or_else(|| choice.parse().ok().filter(|index| *index < pads.len()))
+                        .ok_or_else(|| {
+                            WireError::bad_request(format!(
+                                "`{}` isn't one of {}'s pads, which are {}",
+                                choice.escape_debug(),
+                                request.node,
+                                pads.join(", ")
+                            ))
+                        })?;
+                    Command::SelectAudio {
+                        setup,
+                        audio,
+                        index,
+                    }
+                }
+            };
+            return send(&self.input, command).map_err(|error| {
+                WireError::internal(format!("the input thread didn't take the request: {error}"))
+            });
+        }
         let Some((node, ((_, choices), Some(_)))) = selecting else {
             let those: Vec<&str> = entry
                 .nodes
@@ -2691,6 +2901,13 @@ impl Reactor {
                 .zip(&entry.selected)
                 .filter(|(_, selected)| selected.is_some())
                 .map(|((name, _), _)| name.as_str())
+                .chain(
+                    entry
+                        .audio
+                        .iter()
+                        .filter(|node| !node.choices.is_empty())
+                        .map(|node| node.name.as_str()),
+                )
                 .collect();
             return Err(WireError::bad_request(if those.is_empty() {
                 format!("no node of the setup {} selects", request.name)
@@ -3588,6 +3805,28 @@ impl Reactor {
                 }
                 self.publish_setup(&name).await;
             }
+            Report::Joined { setup, sink, route } => {
+                let Some(name) = self.setups.name_of(setup) else {
+                    return;
+                };
+                if let Some(entry) = self.setups.entries.get_mut(&name) {
+                    let named = |pads: SourceSet| -> Vec<String> {
+                        pads.iter()
+                            .filter_map(|pad| entry.slots.get(pad.0))
+                            .map(|slot| slot.name.clone())
+                            .collect()
+                    };
+                    let speakers = named(route.speakers);
+                    let microphones = named(route.microphones);
+                    let haptics = named(route.haptics);
+                    if let Some(sink) = entry.sinks.get_mut(sink.0) {
+                        sink.speakers = speakers;
+                        sink.microphones = microphones;
+                        sink.haptics = haptics;
+                    }
+                }
+                self.publish_setup(&name).await;
+            }
             Report::GraphTaken { setup, old } => self.took(setup, old).await,
             // Asked for only when this is being logged.
             Report::Tapped { setup, tap } => {
@@ -3660,6 +3899,8 @@ mod tests {
     use zenoh::handlers::FifoChannelHandler;
     use zenoh::query::Queryable;
 
+    use ctrlassist_core::{AudioRoute, SinkId};
+
     use super::*;
     use crate::book::Book;
     use crate::hotplug::Seen;
@@ -3729,7 +3970,12 @@ mod tests {
 
     /// Follows `couch` as a setup the input thread was given as `id`.
     fn follow(reactor: &mut Reactor, id: u32, phase: Phase) {
-        let plan = Profile::check(PROFILE).unwrap();
+        follow_as(reactor, id, phase, PROFILE);
+    }
+
+    /// The same, of a profile of this text.
+    fn follow_as(reactor: &mut Reactor, id: u32, phase: Phase, text: &str) {
+        let plan = Profile::check(text).unwrap();
         let slots = reactor.bind("couch", &plan).unwrap();
         let entry = Entry {
             id: SetupId(id),
@@ -3740,9 +3986,13 @@ mod tests {
                 name: "virtual".to_string(),
                 identity: "generic".to_string(),
                 node: Some("/dev/input/event99".to_string()),
+                speakers: Vec::new(),
+                microphones: Vec::new(),
+                haptics: Vec::new(),
             }],
             selected: vec![None; plan.nodes.len()],
             nodes: choosers(&plan),
+            audio: audio_nodes(&plan),
             stopping: None,
             taking: None,
             toml: String::new(),
@@ -3903,6 +4153,210 @@ mod tests {
         rig.reactor.bring_back("couch", 5);
         rig.reactor.bring_back("nothing", 0);
         assert!(!rig.reactor.setups.entries["couch"].slots[0].returning);
+    }
+
+    /// Two players, a toggle between them, and audio: the game's sound to
+    /// both, and the microphone of whichever is selected.
+    const VOICED: &str = "[source.one]\npad = \"0a:1b:2c:3d:4e:14\"\n[source.two]\npad = \"model:054c:09cc\"\n\
+        [node.share]\nmux = \"toggle\"\ninputs = [\"one\", \"two\"]\n[sink.game]\ninput = \"share\"\n\
+        [audio.sound]\nspeaker = \"game\"\npads = [\"one\", \"two\"]\n\
+        [audio.voice]\nmicrophone = \"game\"\npads = [\"one\", \"two\"]\nmode = \"selected\"\n";
+
+    /// Where the input thread says a virtual pad's audio is joined is
+    /// published by the pads' names, and an audio node that selects is
+    /// asked to as a node is, by its name.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_virtual_pad_s_audio_is_published_and_its_node_asked_by_name() {
+        let mut rig = rig().await;
+        follow_as(&mut rig.reactor, 7, Phase::Running, VOICED);
+        let quiet = rig.reactor.setups.setup("couch").unwrap();
+        assert!(quiet.sinks[0].speakers.is_empty(), "none until it is said");
+        assert!(quiet.sinks[0].microphones.is_empty());
+
+        rig.reactor
+            .reported(Report::Joined {
+                setup: SetupId(7),
+                sink: SinkId(0),
+                route: AudioRoute {
+                    speakers: SourceSet::of(&[SourceId(0), SourceId(1)]),
+                    microphones: SourceId(1).into(),
+                    haptics: SourceId(0).into(),
+                },
+            })
+            .await;
+        let joined = rig.reactor.setups.setup("couch").unwrap();
+        assert_eq!(joined.sinks[0].speakers, ["one", "two"]);
+        assert_eq!(joined.sinks[0].microphones, ["two"]);
+        assert_eq!(joined.sinks[0].haptics, ["one"]);
+        // Of a setup that has gone, or a virtual pad it hasn't: nothing.
+        for (setup, sink) in [(99, 0), (7, 5)] {
+            rig.reactor
+                .reported(Report::Joined {
+                    setup: SetupId(setup),
+                    sink: SinkId(sink),
+                    route: AudioRoute::default(),
+                })
+                .await;
+        }
+        assert_eq!(rig.reactor.setups.setup("couch").unwrap(), joined);
+
+        let ask = |node: &str, choice: Option<&str>| rpc::SelectRequest {
+            name: "couch".to_string(),
+            node: node.to_string(),
+            choice: choice.map(str::to_string),
+        };
+        // Its next pad, one by name, one by its place.
+        rig.reactor.select(&ask("voice", None)).unwrap();
+        rig.reactor.select(&ask("voice", Some("two"))).unwrap();
+        rig.reactor.select(&ask("voice", Some("0"))).unwrap();
+        let unknown = rig
+            .reactor
+            .select(&ask("voice", Some("three")))
+            .unwrap_err();
+        assert!(
+            unknown
+                .message
+                .contains("isn't one of voice's pads, which are one, two"),
+            "{unknown:?}"
+        );
+        let beyond = rig.reactor.select(&ask("voice", Some("2"))).unwrap_err();
+        assert!(beyond.message.contains("voice's pads"), "{beyond:?}");
+        // One that joins all its pads selects nothing; the ones that do
+        // are named, the toggle once it has said what it selects.
+        let all = rig.reactor.select(&ask("sound", None)).unwrap_err();
+        assert!(all.message.contains("those are voice"), "{all:?}");
+        rig.reactor
+            .reported(Report::Selected {
+                setup: SetupId(7),
+                node: NodeId(0),
+                index: 0,
+            })
+            .await;
+        let all = rig.reactor.select(&ask("sound", None)).unwrap_err();
+        assert!(all.message.contains("those are share, voice"), "{all:?}");
+        rig.reactor.select(&ask("share", None)).unwrap();
+    }
+
+    /// The audio thread is asked for each virtual pad with audio of a
+    /// setup that has its virtual pads, joined to the pads there, and to
+    /// look for the card of each pad there that the profile gives audio.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_audio_wanted_is_that_of_the_setups_that_run() {
+        let mut rig = rig().await;
+        // Nodes no machine has: one that is there may be closed to us.
+        for (id, node) in [(PRIMARY, "no-event7"), (ASSIST, "no-event8")] {
+            let node = format!("/dev/input/{node}");
+            rig.reactor.saw(Seen::Arrived(connecting(id, &node))).await;
+        }
+        let wanted = |rig: &Rig| rig.reactor.setups.audio(&rig.reactor.book);
+        assert_eq!(wanted(&rig), audio::Wanted::default());
+
+        // One without audio, and one that hasn't its virtual pads yet.
+        follow(&mut rig.reactor, 6, Phase::Running);
+        assert_eq!(wanted(&rig), audio::Wanted::default());
+        rig.reactor.book.release("couch");
+        follow_as(&mut rig.reactor, 7, Phase::Starting, VOICED);
+        assert_eq!(wanted(&rig), audio::Wanted::default());
+
+        let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
+        entry.phase = Phase::Held;
+        entry.slots[1].present = true;
+        rig.reactor
+            .reported(Report::Joined {
+                setup: SetupId(7),
+                sink: SinkId(0),
+                route: AudioRoute {
+                    speakers: SourceId(1).into(),
+                    haptics: SourceId(1).into(),
+                    ..AudioRoute::default()
+                },
+            })
+            .await;
+        // The setup's only virtual pad, which goes by the setup's name.
+        // The pad that isn't there isn't looked for.
+        let held = audio::Wanted {
+            voices: vec![audio::Voice {
+                speakers: vec![ASSIST.to_string()],
+                haptics: vec![ASSIST.to_string()],
+                ..audio::Voice::new("couch", "virtual", true)
+            }],
+            pads: BTreeMap::from([(ASSIST.to_string(), PathBuf::from("/dev/input/no-event8"))]),
+            attempt: 0,
+        };
+        assert_eq!(wanted(&rig), held);
+        assert_eq!(held.voices[0].title, "CtrlAssist couch");
+
+        // Its node is told of after its driver was re-bound, on another
+        // number, with nothing else of the setup changed by that.
+        rig.reactor.want_audio();
+        assert_eq!(rig.reactor.sounds, held);
+        let node = "/dev/input/no-event9";
+        rig.reactor
+            .saw(Seen::Left(
+                connecting(ASSIST, "/dev/input/no-event8").syspath,
+            ))
+            .await;
+        assert!(rig.reactor.sounds.pads.is_empty());
+        rig.reactor
+            .saw(Seen::Arrived(connecting(ASSIST, node)))
+            .await;
+        assert_eq!(rig.reactor.sounds.pads[ASSIST], Path::new(node));
+
+        rig.reactor.setups.entries.get_mut("couch").unwrap().phase = Phase::Failed;
+        assert_eq!(wanted(&rig), audio::Wanted::default());
+    }
+
+    /// What the audio thread says is published: on the daemon's state
+    /// whether there is any, and on a setup which of the pads its profile
+    /// gives audio have no sound card, which isn't said while it isn't
+    /// known.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pad_with_no_sound_card_is_said_to_have_none() {
+        let mut rig = rig().await;
+        follow_as(&mut rig.reactor, 7, Phase::Running, VOICED);
+        rig.reactor.state = Some(payload::Daemon {
+            version: String::new(),
+            realtime: true,
+            hiding: payload::Hiding::Grab,
+            config: String::new(),
+            hider_version: None,
+            audio: payload::Audio::Idle,
+        });
+        let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
+        // `two` has no pad.
+        entry.slots[0].pad = Some(PRIMARY.to_string());
+        entry.slots[0].present = true;
+        entry.slots[1].pad = None;
+        let lacking = |rig: &Rig| -> Vec<bool> {
+            let setup = rig.reactor.setups.setup("couch").unwrap();
+            setup.sources.iter().map(|source| source.no_card).collect()
+        };
+        let state = |rig: &Rig| rig.reactor.state.clone().unwrap().audio;
+
+        assert_eq!(lacking(&rig), [false, false], "not known yet");
+        let on = |cards: &[(&str, bool)]| audio::Said::On {
+            cards: cards
+                .iter()
+                .map(|(pad, has)| (pad.to_string(), *has))
+                .collect(),
+        };
+        // Said of another setup's pad alone: this one isn't looked at yet.
+        rig.reactor.saw(Seen::Audio(on(&[(ASSIST, true)]))).await;
+        assert_eq!(lacking(&rig), [false, false]);
+        rig.reactor.saw(Seen::Audio(on(&[(PRIMARY, false)]))).await;
+        assert_eq!(lacking(&rig), [true, false]);
+        assert_eq!(state(&rig), payload::Audio::On);
+        // Its card is found.
+        rig.reactor.saw(Seen::Audio(on(&[(PRIMARY, true)]))).await;
+        assert_eq!(lacking(&rig), [false, false]);
+
+        rig.reactor.saw(Seen::Audio(on(&[(PRIMARY, false)]))).await;
+        let why = "PipeWire went away".to_string();
+        rig.reactor
+            .saw(Seen::Audio(audio::Said::Off(why.clone())))
+            .await;
+        assert_eq!(lacking(&rig), [false, false], "known no more");
+        assert_eq!(state(&rig), payload::Audio::Off { reason: why });
     }
 
     /// A stop asked while a setup starts ends what the start asks of the

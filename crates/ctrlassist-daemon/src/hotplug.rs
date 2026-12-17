@@ -26,6 +26,8 @@ use tracing::warn;
 /// What the watch saw.
 #[derive(Debug)]
 pub(crate) enum Seen {
+    /// The audio thread says how the audio is.
+    Audio(crate::audio::Said),
     /// A pad connected, or changed.
     Arrived(Found),
     /// A Steam Controller pad's raw node came, or udev handled it again,

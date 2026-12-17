@@ -476,7 +476,7 @@ Cyberpunk 2077 under Proton Experimental, Steam Input off, the DualSense on USB 
 
 **Then to the virtual pad's sink,** the desktop's default changed to it with the game running: its sound followed without a restart, the desktop's slider for that sink worked on it, and it was heard and felt as before. With `speaker` the assist's alone, what is felt stayed on the DualSense, being `rumble`'s to send; with `rumble` the assist's too, it stopped there. So the profile routes a game's sound and its haptics apart, as [decided](#decided), and the two being one sink's channels was not clear to the maintainer from the window: Rumble's help now says what it covers.
 
-**The triggers stayed stiff** on the pad `rumble` had left, the effect a game last set. A pad no game's feedback reaches has them turned off since, and keeps its light.
+**The triggers stayed stiff** on the pad `rumble` had left, the effect a game last set. A pad no game's feedback reaches has them turned off since, and keeps its light. Felt by the maintainer the same day, on the rebuilt stack: the triggers follow the profile's Rumble choice.
 
 ## Spike: a DualSense on Bluetooth
 

@@ -567,7 +567,7 @@ impl Pad {
         let reader = motion::Reader::new(raw.as_fd(), make)?;
         // The kernel's own effect, if one runs, ends here, stopped and
         // erased by the thread that wrote it.
-        self.output = Ok(Output::raw(raw, kind)?);
+        self.output = Ok(Output::raw(raw, kind, reader.headphones())?);
         self.raw = Some(Raw::Beside(reader));
         Ok(())
     }

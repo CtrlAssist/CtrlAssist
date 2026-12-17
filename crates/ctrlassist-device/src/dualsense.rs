@@ -37,6 +37,7 @@ use rustix::fs::OFlags;
 
 use crate::announce::Announcements;
 use crate::sink::{OWN_MARKER, Request, hat};
+use crate::sound::Way;
 use crate::{descriptor, hidraw};
 
 /// Sony's vendor number.
@@ -1163,6 +1164,27 @@ impl Composer {
         }
     }
 
+    /// The report that has a DualSense play what is heard by `way`, at a
+    /// volume that is heard, and leaves it at `level`. Over Bluetooth
+    /// nothing else sets either: the kernel's driver routes a pad on USB
+    /// alone, by its jack, and these are its bytes. At its headphone
+    /// volume's lower half nothing is heard, so the scale is steep.
+    pub(crate) fn route(&mut self, way: Way, level: Level) -> ([u8; RAW_SIZE], usize) {
+        let mut route = [0u8; OUTPUT_SIZE];
+        route[0] = OUTPUT_REPORT;
+        // The headphones' volume, the speaker's, and the audio control.
+        route[FLAG0] = 0x10 | 0x20 | AUDIO_CONTROL;
+        (route[5], route[6]) = (100, 100);
+        route[8] = match way {
+            Way::Speaker => 0x30,
+            Way::Headphones => 0x00,
+        };
+        // The second audio control: the speaker's preamp's gain.
+        route[FLAG1] = 0x80;
+        route[38] = 0x02;
+        self.compose(Some(&route), level, Once::default())
+    }
+
     /// The last report a pad is written, as its setup lets it go: its
     /// motors stopped, a DualSense's trigger effects off, and the lights
     /// its driver keeps, where they are known. Whatever else a game set,
@@ -2284,6 +2306,42 @@ mod tests {
         // The checksum is the CRC-32 everyone's is, over the seed byte
         // and then the rest: its check value, for "123456789".
         assert_eq!(crc32(b'1', b"23456789"), 0xcbf4_3926);
+    }
+
+    /// The way out of the pad, as the kernel's driver sets it on USB, with
+    /// nothing else changed but the rumble it is at kept.
+    #[test]
+    fn a_dualsense_s_way_out_is_set_with_its_rumble_kept() {
+        let kind = Kind::DualSense {
+            newer: true,
+            bluetooth: true,
+        };
+        let mut composer = Composer::new(kind);
+        let level = level_of(0x80, 0x40);
+        let (report, length) = composer.route(Way::Speaker, level);
+        assert_eq!(length, 78);
+        let set = |report: &[u8]| -> Vec<(usize, u8)> {
+            let bytes = report[3..74].iter().copied().enumerate();
+            let set = bytes.filter(|(_, byte)| *byte != 0);
+            set.map(|(at, byte)| (at + 3, byte)).collect()
+        };
+        let rumble = [(5, 0x40), (6, 0x80)];
+        let volumes = [(7, 100), (8, 100)];
+        let head = [(3, 0xb2), (4, 0x80)];
+        let speaker = [
+            &head[..],
+            &rumble,
+            &volumes,
+            &[(10, 0x30), (40, 2), (41, 4)],
+        ]
+        .concat();
+        assert_eq!(set(&report), speaker);
+        let (report, _) = composer.route(Way::Headphones, level);
+        assert_eq!(
+            (report[1], report[10]),
+            (0x10, 0),
+            "both channels to both ears"
+        );
     }
 
     /// What each report written to a pad's raw node carries besides the

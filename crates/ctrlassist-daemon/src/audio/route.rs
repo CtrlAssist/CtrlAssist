@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use super::Feed;
+use super::carry::To;
 
 /// One virtual pad's audio, as its setup wants it now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,21 +66,28 @@ pub(crate) struct Wanted {
 
 impl Wanted {
     /// Whom each sink's sound is to be carried to, by the sink's name: the
-    /// pads that feel it and have a feed. A pad is fed by one sink at a
-    /// time, the first of those that reach it, since its reports come at
-    /// its own pace and hold one sound.
-    pub(super) fn carried(&self) -> BTreeMap<&str, Vec<Feed>> {
+    /// pads that feel or hear it and have a feed. A pad is fed by one sink
+    /// at a time, the first of those that reach it, since its reports come
+    /// at its own pace and hold one sound.
+    pub(super) fn carried(&self) -> BTreeMap<&str, Vec<To>> {
         let mut carried = BTreeMap::new();
         let mut fed = BTreeSet::new();
         for voice in &self.voices {
-            let felt: Vec<Feed> = voice
-                .haptics
+            let to: Vec<To> = self
+                .feeds
                 .iter()
-                .filter(|pad| self.feeds.contains_key(*pad) && fed.insert(*pad))
-                .filter_map(|pad| self.feeds.get(pad).cloned())
+                .filter_map(|(pad, feed)| {
+                    let felt = voice.haptics.contains(pad);
+                    let heard = voice.speakers.contains(pad);
+                    ((felt || heard) && fed.insert(pad)).then(|| To {
+                        feed: feed.clone(),
+                        felt,
+                        heard,
+                    })
+                })
                 .collect();
-            if !felt.is_empty() {
-                carried.insert(voice.output.as_str(), felt);
+            if !to.is_empty() {
+                carried.insert(voice.output.as_str(), to);
             }
         }
         carried
@@ -343,20 +351,33 @@ mod tests {
         BTreeMap::from([("one".into(), usb(1)), ("two".into(), usb(2))])
     }
 
-    /// A pad with a feed has the sound it is to feel carried to it, from
-    /// one sink alone; one without has its links, if it has a card.
+    struct Deaf;
+
+    impl crate::audio::carry::Plays for Deaf {
+        fn way(&self) -> ctrlassist_device::Way {
+            ctrlassist_device::Way::Speaker
+        }
+
+        fn play(&self, _: &[i8; 64], _: Option<(ctrlassist_device::Way, &[u8; 200])>) {}
+    }
+
+    /// A pad with a feed has what it is to feel and to hear carried to it,
+    /// from one sink alone; one without has its links, if it has a card.
     #[test]
     fn a_pad_with_a_feed_is_carried_one_sink_s_sound() {
-        let (one, two) = (Feed::new(|_| {}), Feed::new(|_| {}));
-        let of = |setup: &str, haptics: &[&str]| Voice {
+        let (one, two) = (Feed::new(Deaf), Feed::new(Deaf));
+        let of = |setup: &str, haptics: &[&str], speakers: &[&str]| Voice {
             haptics: haptics.iter().map(ToString::to_string).collect(),
-            ..Voice::new(setup, "pad", true)
+            ..Voice {
+                output: Voice::new(setup, "pad", true).output,
+                ..voice(speakers, &[])
+            }
         };
         let wanted = Wanted {
             voices: vec![
-                of("a", &["one", "wired"]),
-                of("b", &["one", "two"]),
-                of("c", &["wired"]),
+                of("a", &["one", "wired"], &[]),
+                of("b", &["one", "two"], &["two"]),
+                of("c", &["wired"], &["wired", "one"]),
             ],
             feeds: BTreeMap::from([
                 ("one".to_string(), one.clone()),
@@ -364,11 +385,16 @@ mod tests {
             ]),
             ..Wanted::default()
         };
+        let to = |feed, heard| To {
+            feed,
+            felt: true,
+            heard,
+        };
         assert_eq!(
             wanted.carried(),
             BTreeMap::from([
-                ("ctrlassist_output.a.pad", vec![one]),
-                ("ctrlassist_output.b.pad", vec![two]),
+                ("ctrlassist_output.a.pad", vec![to(one, false)]),
+                ("ctrlassist_output.b.pad", vec![to(two, true)]),
             ])
         );
         assert!(Wanted::default().carried().is_empty());

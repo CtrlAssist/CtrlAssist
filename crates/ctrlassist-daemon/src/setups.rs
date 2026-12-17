@@ -1023,15 +1023,9 @@ fn give_raw(pad: &mut Pad, token: Token, (hiding, errand): Asking<'_>) {
     // written there too. None for any other, nor for one that was on
     // Bluetooth before and isn't now.
     let id = pad.identifiers().id().to_string();
-    let feed = pad.take_sound().map(|sound| {
-        let sound = std::sync::Mutex::new(sound);
-        audio::Feed::new(move |frames| {
-            sound
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .felt(frames);
-        })
-    });
+    let feed = pad
+        .take_sound()
+        .map(|sound| audio::Feed::new(std::sync::Mutex::new(sound)));
     let mut feeds = hiding
         .feeds
         .lock()

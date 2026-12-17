@@ -14,13 +14,6 @@
     clippy::arithmetic_side_effects,
     clippy::cast_possible_truncation
 )]
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing feeds a pad what its speaker or headphones are to play yet"
-    )
-)]
 
 use crate::dualsense::crc32;
 
@@ -48,14 +41,21 @@ const HEADPHONES: u8 = 0x96;
 /// The seed of an output report's checksum.
 const SEED: u8 = 0xa2;
 
-/// Where a pad plays what is heard. The pad goes by this and not by what
-/// is plugged into it.
+/// Where a DualSense on Bluetooth plays what is heard. The pad goes by this
+/// and not by what is plugged into it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Way {
+pub enum Way {
     /// Its speaker, which plays the right channel.
     Speaker,
     /// The headphones plugged into it, which play both.
     Headphones,
+}
+
+/// One report's worth: what is felt, and what is heard, if anything is.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Block {
+    pub(crate) felt: Felt,
+    pub(crate) heard: Option<(Way, Heard)>,
 }
 
 /// Numbers the reports of one pad's sound, which the pad counts through

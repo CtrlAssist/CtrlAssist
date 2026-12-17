@@ -515,7 +515,7 @@ impl Session {
                         warn!(
                             server = %self.sound_server.display(),
                             %error,
-                            "PipeWire's PulseAudio server can't be reached; a DualSense on Bluetooth feels no sound"
+                            "PipeWire's PulseAudio server can't be reached; a DualSense on Bluetooth has no sound"
                         );
                         self.soundless = true;
                         continue;

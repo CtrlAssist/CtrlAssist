@@ -346,6 +346,22 @@ fn sound_file(path: &Path, seconds: u32, level: i16, on: &[usize]) {
     std::fs::write(path, file).unwrap();
 }
 
+/// A pad that says what it feels, and whether it has heard anything.
+struct Ear(std::sync::mpsc::Sender<[i8; 64]>, Arc<AtomicBool>);
+
+impl carry::Plays for Ear {
+    fn way(&self) -> ctrlassist_device::Way {
+        ctrlassist_device::Way::Speaker
+    }
+
+    fn play(&self, felt: &[i8; 64], heard: Option<(ctrlassist_device::Way, &[u8; 200])>) {
+        let _ = self.0.send(*felt);
+        if heard.is_some_and(|(_, frame)| frame[0] == 0xf4) {
+            self.1.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 /// A pad with no card and a feed is carried what it is to feel, by the
 /// side it was played on, for as long as it is to; through the server it
 /// comes from being started again; and says it lacks nothing but while
@@ -359,12 +375,12 @@ fn a_pad_on_bluetooth_is_carried_what_it_is_to_feel() {
     let mut rig = Rig::new();
     rig.start_server();
     let (fed, feels) = std::sync::mpsc::channel::<[i8; 64]>();
-    let feed = Feed::new(move |frames| {
-        let _ = fed.send(*frames);
-    });
+    let heard = Arc::new(AtomicBool::new(false));
+    let feed = Feed::new(Ear(fed, Arc::clone(&heard)));
     let wanted = |attempt, haptics: &[&str]| Wanted {
         voices: vec![Voice {
             haptics: haptics.iter().map(ToString::to_string).collect(),
+            speakers: haptics.iter().map(ToString::to_string).collect(),
             ..Voice::new("couch", "pad", true)
         }],
         pads: pads(),
@@ -422,9 +438,11 @@ fn a_pad_on_bluetooth_is_carried_what_it_is_to_feel() {
     };
     let player = play(&rig, &[2]);
     until_felt(true, false);
+    assert!(!heard.load(Ordering::Relaxed), "the front pair is silent");
     drop(player);
     let player = play(&rig, &[0, 1, 3]);
     until_felt(false, true);
+    rig.until("it to be heard", |_| heard.load(Ordering::Relaxed));
 
     // The server goes, which says it can't be had, and is wanted again
     // once it is back.

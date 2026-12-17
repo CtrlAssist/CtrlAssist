@@ -13,6 +13,7 @@
 mod carry;
 mod client;
 mod felt;
+mod heard;
 mod plugins;
 mod route;
 #[cfg(test)]

@@ -997,7 +997,7 @@ fn a_dualsense_on_bluetooth_is_sent_whole_output_reports() {
         && sent[41] == 0));
     // What its actuators are to play goes there too, as it was written.
     let feed = pad.take_sound().unwrap();
-    feed.felt(&[7; 64]);
+    feed.play(&[7; 64], None);
     let felt = |sent: &[u8]| {
         let seal = ctrlassist_test::playstation_crc32(0xa2, &sent[..sent.len() - 4]);
         sent.len() == 142

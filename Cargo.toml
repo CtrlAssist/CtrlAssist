@@ -154,6 +154,9 @@ pipewire-native = "0.2"
 # Bluetooth has no sound card PipeWire could link, and the client above
 # carries none.
 pulseaudio = "0.3.2"
+# Opus, which a DualSense on Bluetooth takes what it plays in: a port of
+# libopus to Rust, with no C library to carry.
+opus-rs = "0.1.42"
 # The flags that client's event loop takes.
 pipewire-native-spa = "0.2"
 # Where PipeWire's plugins are on the machine that builds this.

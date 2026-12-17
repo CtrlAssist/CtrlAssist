@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
+use ctrlassist_device::{SoundFeed, Way};
 use pulseaudio::protocol::stream::{BufferAttr, StreamFlags};
 use pulseaudio::protocol::{
     AuthParams, AuthReply, ChannelMap, ChannelPosition, Command, CommandReply,
@@ -28,20 +29,44 @@ use pulseaudio::protocol::{
 use tracing::{info, warn};
 
 use super::felt::{CHANNELS, FRAMES, Felt};
+use super::heard::Heard;
 
 /// Where one pad's sound goes. The same one is the same pad's, given to it
 /// the once.
 #[derive(Clone)]
-pub(crate) struct Feed(Arc<Play>);
+pub(crate) struct Feed(Arc<dyn Plays>);
 
-/// What plays one report's worth.
-type Play = dyn Fn(&[i8; 64]) + Send + Sync;
+/// A pad that plays its sound in reports, one block at a time.
+pub(crate) trait Plays: Send + Sync {
+    /// Which way out of the pad what is heard should go now.
+    fn way(&self) -> Way;
+    /// Plays what is felt, and what is heard by the way given, if anything
+    /// is.
+    fn play(&self, felt: &[i8; 64], heard: Option<(Way, &[u8; 200])>);
+}
+
+impl Plays for Mutex<SoundFeed> {
+    fn way(&self) -> Way {
+        self.lock().unwrap_or_else(PoisonError::into_inner).way()
+    }
+
+    fn play(&self, felt: &[i8; 64], heard: Option<(Way, &[u8; 200])>) {
+        let feed = self.lock().unwrap_or_else(PoisonError::into_inner);
+        feed.play(felt, heard);
+    }
+}
+
+/// A pad a sink's sound is carried to, and how much of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct To {
+    pub(super) feed: Feed,
+    pub(super) felt: bool,
+    pub(super) heard: bool,
+}
 
 impl Feed {
-    /// What its actuators are to play is given to `felt`, one report's
-    /// worth at a time.
-    pub(crate) fn new(felt: impl Fn(&[i8; 64]) + Send + Sync + 'static) -> Self {
-        Self(Arc::new(felt))
+    pub(crate) fn new(pad: impl Plays + 'static) -> Self {
+        Self(Arc::new(pad))
     }
 }
 
@@ -62,11 +87,22 @@ impl std::fmt::Debug for Feed {
 /// What the thread and whoever started it share.
 #[derive(Default)]
 struct Shared {
-    /// The pads that feel it now.
-    felt: Mutex<Vec<Feed>>,
+    /// The pads that have it now.
+    to: Mutex<Vec<To>>,
     /// Whether any sound has come.
     flowed: AtomicBool,
     ended: AtomicBool,
+}
+
+/// Says the thread has ended as it is dropped, and wakes whoever keeps it:
+/// a panic's unwinding among the ways.
+struct Ending(Arc<Shared>, OwnedFd);
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        self.0.ended.store(true, Ordering::Release);
+        let _ = rustix::io::write(&self.1, &1u64.to_ne_bytes());
+    }
 }
 
 /// One sink's sound being carried.
@@ -89,14 +125,14 @@ impl Carry {
         let thread = std::thread::Builder::new()
             .name("sound".into())
             .spawn(move || {
+                // Said however this thread goes from here.
+                let _ending = Ending(Arc::clone(&sharing), knock);
                 match record(socket, &source, &sharing) {
                     Ok(()) => info!(?source, "the sound for pads on Bluetooth ended"),
                     Err(error) => {
                         warn!(?source, %error, "the sound for pads on Bluetooth can't be had");
                     }
                 }
-                sharing.ended.store(true, Ordering::Release);
-                let _ = rustix::io::write(&knock, &1u64.to_ne_bytes());
             })?;
         Ok(Self {
             shared,
@@ -105,13 +141,13 @@ impl Carry {
         })
     }
 
-    /// Has `felt` feel it from now on, and nobody else.
-    pub(super) fn to(&self, felt: Vec<Feed>) {
+    /// Has the pads of `to` have it from now on, and no other.
+    pub(super) fn to(&self, to: Vec<To>) {
         *self
             .shared
-            .felt
+            .to
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = felt;
+            .unwrap_or_else(PoisonError::into_inner) = to;
     }
 
     /// Whether it has ended by itself, and if so whether any sound had
@@ -284,6 +320,8 @@ fn record(socket: UnixStream, source: &CString, shared: &Shared) -> Result<(), P
             ..RecordStreamParams::default()
         }))?;
 
+    let encoding = |why: &str| ProtocolError::Invalid(format!("the sound can't be encoded: {why}"));
+    let mut heard = Heard::new().map_err(encoding)?;
     let mut felt = Felt::new();
     let mut waiting: Vec<u8> = Vec::with_capacity(2 * block);
     loop {
@@ -310,9 +348,26 @@ fn record(socket: UnixStream, source: &CString, shared: &Shared) -> Result<(), P
                 .map(|sample| i16::from_le_bytes(*sample))
                 .collect();
             let frames = felt.next(&sound);
-            let to = shared.felt.lock().unwrap_or_else(PoisonError::into_inner);
-            for feed in &*to {
-                (feed.0)(&frames);
+            let any = heard.take(&sound);
+            // Each way encoded the once, for as many pads as play by it.
+            let (mut speaker, mut headphones) = (None, None);
+            let to = shared.to.lock().unwrap_or_else(PoisonError::into_inner);
+            for pad in &*to {
+                let felt = if pad.felt { frames } else { [0; 64] };
+                if !(any && pad.heard) {
+                    pad.feed.0.play(&felt, None);
+                    continue;
+                }
+                let way = pad.feed.0.way();
+                let encoded = match way {
+                    Way::Speaker => &mut speaker,
+                    Way::Headphones => &mut headphones,
+                };
+                let encoded = match encoded {
+                    Some(encoded) => encoded,
+                    None => encoded.insert(heard.encoded(way).map_err(encoding)?),
+                };
+                pad.feed.0.play(&felt, Some((way, encoded)));
             }
         }
     }

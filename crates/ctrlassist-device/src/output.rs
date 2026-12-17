@@ -42,7 +42,7 @@ use evdev::{FFEffect, FFEffectData, FFEffectKind, FFReplay, FFTrigger};
 use crate::dualsense::{Composer, GAME_SIZE, Kind, Once};
 use crate::mailbox::Mailbox;
 use crate::queue::{self, Receiver, Sender};
-use crate::sound::{Felt, Sound};
+use crate::sound::{Block, Sound, Way};
 use crate::steam::Haptic;
 use crate::{hidraw, steam};
 
@@ -278,11 +278,15 @@ struct RawNode<W> {
     /// The HID device the node is of, whose LED devices say what its
     /// driver shows: read as the writer ends.
     device: Option<PathBuf>,
-    /// What a DualSense on Bluetooth is to feel, from whoever has its
+    /// What a DualSense on Bluetooth is to play, from whoever has its
     /// sound, and the count of the reports that carry it: none for a pad
     /// nothing feeds.
-    felt: Option<Receiver<Felt>>,
+    blocks: Option<Receiver<Block>>,
     sound: Sound,
+    /// The way out of the pad it was last set to: none before any sound.
+    way: Option<Way>,
+    /// The level its motors were last sent.
+    level: Level,
     /// Whether the node has said the pad has gone (`ENODEV`), after which
     /// no sound is written there.
     gone: bool,
@@ -301,21 +305,40 @@ impl<W: Write + Send + 'static> RawNode<W> {
             kind,
             composer: Composer::new(kind),
             device,
-            felt: None,
+            blocks: None,
             sound: Sound::default(),
+            way: None,
+            level: Level::default(),
             gone: false,
         }
     }
 
-    /// The same node, sent the sound that comes by `felt`.
-    fn with_sound(mut self, felt: Receiver<Felt>) -> Self {
-        self.felt = Some(felt);
+    /// The same node, sent the sound that comes by `blocks`.
+    fn with_sound(mut self, blocks: Receiver<Block>) -> Self {
+        self.blocks = Some(blocks);
         self
+    }
+
+    /// Writes one block of sound, the pad set to the way it is to be heard
+    /// by first where it was at the other.
+    fn play(&mut self, block: &Block) -> io::Result<()> {
+        let Some((way, heard)) = &block.heard else {
+            return self.out.write_all(&self.sound.felt(&block.felt));
+        };
+        if self.way != Some(*way) {
+            let (report, length) = self.composer.route(*way, self.level);
+            self.out
+                .write_all(report.get(..length).unwrap_or(&report))?;
+            self.way = Some(*way);
+        }
+        self.out
+            .write_all(&self.sound.heard(&block.felt, *way, heard))
     }
 }
 
 impl<W: Write + Send + 'static> Target for RawNode<W> {
     fn send(&mut self, game: Option<&[u8; GAME_SIZE]>, level: Level, once: Once) -> io::Result<()> {
+        self.level = level;
         let (report, length) = self.composer.compose(game, level, once);
         self.out.write_all(report.get(..length).unwrap_or(&report))
     }
@@ -325,13 +348,12 @@ impl<W: Write + Send + 'static> Target for RawNode<W> {
     /// time another could be, so it isn't tried again.
     fn drain(&mut self) -> bool {
         let mut took = false;
-        while let Some(felt) = self.felt.as_ref().and_then(Receiver::try_recv) {
+        while let Some(block) = self.blocks.as_ref().and_then(Receiver::try_recv) {
             took = true;
             if self.gone {
                 continue;
             }
-            let result = self.out.write_all(&self.sound.felt(&felt));
-            self.gone = result.is_err_and(|error| {
+            self.gone = self.play(&block).is_err_and(|error| {
                 error.raw_os_error() == Some(rustix::io::Errno::NODEV.raw_os_error())
             });
         }
@@ -672,7 +694,9 @@ pub(crate) struct Output {
 /// nowhere.
 #[must_use = "dropping it leaves the pad with no way to be sent sound"]
 pub struct SoundFeed {
-    felt: Sender<Felt>,
+    blocks: Sender<Block>,
+    /// Whether the pad last said headphones are plugged into it.
+    headphones: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for SoundFeed {
@@ -682,14 +706,32 @@ impl std::fmt::Debug for SoundFeed {
 }
 
 impl SoundFeed {
-    /// Has the pad's actuators play `frames`, 32 frames at 3 kHz of the
-    /// left actuator's sample and then the right's: one call for each
-    /// 10.7 ms of sound. Waits for nothing. Frames with nothing in them
-    /// aren't sent, since sound costs the pad some of the reports it sends;
-    /// and some are lost if they come faster than the pad takes them.
-    pub fn felt(&self, frames: &[i8; 64]) {
-        if frames.iter().any(|sample| *sample != 0) {
-            let _ = self.felt.send(*frames);
+    /// Which way what is heard should go now: to the headphones while any
+    /// are plugged into the pad, and else to its speaker.
+    #[must_use]
+    pub fn way(&self) -> Way {
+        if self.headphones.load(Ordering::Relaxed) {
+            Way::Headphones
+        } else {
+            Way::Speaker
+        }
+    }
+
+    /// Plays 10.7 ms of sound on the pad. `felt` is for its actuators: 32
+    /// frames at 3 kHz of the left's sample and then the right's. `heard`
+    /// is the way it is to be heard by and one frame of Opus, 10 ms of two
+    /// channels at 48 kHz, CELT alone, at a constant 160 kbit/s: none where
+    /// there is nothing to hear.
+    ///
+    /// Waits for nothing. Nothing is sent where there is nothing to feel
+    /// either, since sound costs the pad some of the reports it sends; and
+    /// some is lost if it comes faster than the pad takes it.
+    pub fn play(&self, felt: &[i8; 64], heard: Option<(Way, &[u8; 200])>) {
+        if heard.is_some() || felt.iter().any(|sample| *sample != 0) {
+            let _ = self.blocks.send(Block {
+                felt: *felt,
+                heard: heard.map(|(way, heard)| (way, *heard)),
+            });
         }
     }
 }
@@ -709,7 +751,9 @@ enum To {
 impl Output {
     /// Takes the raw node of a pad of `kind`, one this knows how to write
     /// to: a DualSense's or a DualShock 4's, over USB or Bluetooth.
-    pub(crate) fn raw(raw: OwnedFd, kind: Kind) -> io::Result<Self> {
+    /// `headphones` is where it is kept whether any are plugged into the
+    /// pad.
+    pub(crate) fn raw(raw: OwnedFd, kind: Kind, headphones: Arc<AtomicBool>) -> io::Result<Self> {
         // The HID device the node is of, whose LED devices say what its
         // driver shows: read as the writer ends, off the input thread.
         let device = rustix::fs::fstat(&raw).ok().map(|stat| {
@@ -727,11 +771,12 @@ impl Output {
             let (output, _) = Self::start(target, To::Reports(kind), "pad-output")?;
             return Ok(output);
         };
-        let (unbound, felt) = queue::queue(SOUND_WAITING);
-        let target = target.with_sound(felt);
+        let (unbound, blocks) = queue::queue(SOUND_WAITING);
+        let target = target.with_sound(blocks);
         let (mut output, _) = Self::start(target, To::Reports(kind), "pad-output")?;
         output.sound = Some(SoundFeed {
-            felt: unbound.to(output.writer.clone()),
+            blocks: unbound.to(output.writer.clone()),
+            headphones,
         });
         Ok(output)
     }
@@ -1186,11 +1231,12 @@ mod tests {
             gate: gated.then_some(gate),
             refuse,
         };
-        let (unbound, felt) = queue::queue(SOUND_WAITING);
-        let target = RawNode::new(recorder, USB, None).with_sound(felt);
+        let (unbound, blocks) = queue::queue(SOUND_WAITING);
+        let target = RawNode::new(recorder, USB, None).with_sound(blocks);
         let (mut output, writer) = Output::start(target, To::Reports(USB), "pad-output").unwrap();
         output.sound = Some(SoundFeed {
-            felt: unbound.to(output.writer.clone()),
+            blocks: unbound.to(output.writer.clone()),
+            headphones: Arc::default(),
         });
         (output, writer, reports, open)
     }
@@ -1207,38 +1253,70 @@ mod tests {
             open.send(errno).unwrap();
             report
         };
-        feed.felt(&[0; 64]);
-        feed.felt(&[1; 64]);
+        feed.play(&[0; 64], None);
+        feed.play(&[1; 64], None);
         let first = next(0);
         assert_eq!((first[0], first[1], first[10]), (0x32, 0x00, 1));
         output.pass(&lights(0xee)).unwrap();
         assert_eq!(next(0)[0], 0x02, "a game's lights");
 
         // Refused once, it isn't written again, and the next is.
-        feed.felt(&[2; 64]);
+        feed.play(&[2; 64], None);
         assert_eq!(next(libc::EIO)[10], 2);
-        feed.felt(&[3; 64]);
+        feed.play(&[3; 64], None);
         let third = next(0);
         assert_eq!((third[1], third[10]), (0x20, 3));
 
         // More than waits, while a write is held up: the first stay.
-        feed.felt(&[4; 64]);
+        feed.play(&[4; 64], None);
         assert_eq!(reports.recv().unwrap()[10], 4);
         for sample in 5..12 {
-            feed.felt(&[sample; 64]);
+            feed.play(&[sample; 64], None);
         }
         open.send(0).unwrap();
         assert_eq!([0; SOUND_WAITING].map(|_| next(0)[10]), [5, 6, 7, 8]);
 
         // A pad that has gone is written no more of it.
-        feed.felt(&[12; 64]);
+        feed.play(&[12; 64], None);
         assert_eq!(next(libc::ENODEV)[10], 12);
-        feed.felt(&[13; 64]);
+        feed.play(&[13; 64], None);
         drop(output);
         assert_eq!(next(0)[0], 0x02, "what leaves the pad at rest");
         writer.join().unwrap();
         assert!(reports.try_recv().is_err());
-        feed.felt(&[14; 64]);
+        feed.play(&[14; 64], None);
+    }
+
+    /// What is heard goes with what is felt, and the pad is told which way
+    /// as it begins and as headphones are plugged in or out, its rumble
+    /// kept; and not again between.
+    #[test]
+    fn the_pad_is_set_to_the_way_out_its_jack_asks() {
+        let (mut output, writer, reports, _) = recorded(false, None);
+        let feed = output.take_sound().unwrap();
+        output.rumble(level(0x8000, 0)).unwrap();
+        assert_eq!(reports.recv().unwrap()[4], 0x80);
+
+        let numbers = |reports: &mpsc::Receiver<Vec<u8>>, count| -> Vec<u8> {
+            (0..count).map(|_| reports.recv().unwrap()[0]).collect()
+        };
+        assert_eq!(feed.way(), Way::Speaker);
+        feed.play(&[0; 64], Some((feed.way(), &[9; 200])));
+        let route = reports.recv().unwrap();
+        assert_eq!((route[0], route[4], route[8]), (0x02, 0x80, 0x30));
+        let heard = reports.recv().unwrap();
+        assert_eq!((heard[0], heard[77], heard[79]), (0x36, 0x93, 9));
+        feed.play(&[0; 64], Some((feed.way(), &[9; 200])));
+        feed.play(&[1; 64], None);
+        assert_eq!(numbers(&reports, 2), [0x36, 0x32]);
+
+        feed.headphones.store(true, Ordering::Relaxed);
+        feed.play(&[0; 64], Some((feed.way(), &[9; 200])));
+        let route = reports.recv().unwrap();
+        assert_eq!((route[0], route[4], route[8]), (0x02, 0x80, 0));
+        assert_eq!(reports.recv().unwrap()[77], 0x96);
+        drop(output);
+        writer.join().unwrap();
     }
 
     /// A pad no game speaks to any more has its trigger effects turned

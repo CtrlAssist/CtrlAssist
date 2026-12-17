@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the nine steps of the USB half were built on the branch `feat/pad-audio` and merged on 2026-12-17 as [#124](https://github.com/CtrlAssist/CtrlAssist/pull/124): the core's audio nodes, the profile schema, the route from the input thread into the daemon's published state, and the audio thread, each checked by its tests. A pad on USB plays, is felt and is heard through its virtual pad. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the Bluetooth steps, on the branch `feat/pad-audio-bluetooth` and in a pull request of their own: step 10 is built, step 11, what is felt, is next. The USB half was heard and felt [in a game, with the pad hidden](#found-on-2026-12-16-a-game-with-the-pad-hidden); a click between two pads that both have a card is still to be listened for. A patch for [the kernel driver's rumble](../concerns/kernel-rumble-silences-audio-haptics.md) is filed with its concern, tried with a real pad and for the maintainer to send.
+- **Next action:** the Bluetooth steps, on the branch `feat/pad-audio-bluetooth` and in a pull request of their own: step 10 is built, and step 11, what is felt, is next, [haptics beside lights and rumble](#found-on-2026-12-17-haptics-beside-a-games-lights-and-rumble) having been tried for it. The USB half was heard and felt [in a game, with the pad hidden](#found-on-2026-12-16-a-game-with-the-pad-hidden); a click between two pads that both have a card is still to be listened for. A patch for [the kernel driver's rumble](../concerns/kernel-rumble-silences-audio-haptics.md) is filed with its concern, tried with a real pad and for the maintainer to send.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
 - **The spikes' programs** are kept on the branch `spike/pad-audio`, at `8a40cf3`, as they were run: never for main, and deleted once the Bluetooth steps are built.
 
@@ -267,7 +267,6 @@ Sorted by when each must be known. What a spike answered is under its finding an
 
 - **Two DualSenses,** for the audio thread, by hand once it is built: the match to a card and the remaking of links [were found](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart) with one.
 - **The jack on a hidden pad on USB,** for the audio thread: whether the kernel's driver still routes by the jack while the daemon writes whole output reports to the same pad.
-- **Sound beside a game's lights and rumble on Bluetooth,** for its first step: the audio reports and a setup's whole output reports written to one pad by one writer, with one sequence number or two.
 - **The pad's clock,** for the Bluetooth speaker: whether it drifts from the machine's over minutes, and what the pad does when it runs dry or over.
 - **The delay through PipeWire's PulseAudio server,** for the Bluetooth speaker.
 - **Which kernels read a Bluetooth pad's microphone as its buttons,** for the microphone's step: [the fix](../concerns/dualsense-microphone-frames-read-as-input.md) is under review, and until it is in the kernels users run the step needs another way out or a minimum version, and a way for the daemon to tell which kernel it is on.
@@ -561,6 +560,30 @@ Why the pad's mute light came on and flickered, found by writing each kind of re
 **The speaker and the actuators are clear of it.** Their reports, with the microphone's bit clear in the mask, changed nothing in the pad's status, the two that DS5Dongle's layouts differ in, four bytes counted or five, alike.
 
 **Left as it was found:** the mute bit clear, the microphone's stream off, the maintainer having put the light out by the pad's button before this ran.
+
+### Found on 2026-12-17: haptics beside a game's lights and rumble
+
+On the maintainer's DualSense on Bluetooth, in no setup and lying still, by one throwaway program that wrote both kinds of report from one thread, as a setup's writer would: the haptics' `0x32` every 10.667 ms, a 150 Hz tone at half scale, and ordinary `0x31` reports that set the lightbar or the rumble, each for two seconds. The spread is the pad's accelerometer's over each tenth of a second, all three axes together, so a gap in the tone would show as a low one.
+
+| Written | Lowest | Middle | Highest |
+|---|---|---|---|
+| Nothing | 14 | 16 | 20 |
+| Haptics alone | 1414 | 1668 | 1920 |
+| And the color ten times a second, one sequence number for both kinds | 1690 | 1938 | 2200 |
+| The same, a sequence number for each kind | 1516 | 1789 | 1973 |
+| And the color with every haptics report | 1691 | 1905 | 2177 |
+| The color alone | 12 | 15 | 17 |
+| Haptics after one rumble, and a report that ended it | 2084 | 2254 | 2514 |
+| Haptics while a rumble is held | 1579 | 1769 | 2062 |
+| A rumble held alone | 1812 | 1919 | 2169 |
+
+- **Lights don't disturb them,** at any rate tried, and the pad takes either numbering: one count for both kinds, or one for each. The writer already counts the ordinary reports and [the sound's](#a-pad-on-bluetooth) count themselves, so each keeps its own.
+- **A rumble doesn't end them,** as it does [on USB](#found-on-2026-12-15-rumble-or-sound-on-the-actuators-not-both) for a pad the kernel's driver rumbles. The report that ended this one marked no rumble and no haptics' choice, as the daemon's own do; the driver's, which leaves the choice marked, wasn't tried here.
+- **During a rumble it isn't known which is felt.** The two together shake the pad no more than the rumble alone, so they aren't added; telling one from the other takes the tone's own frequency, which a spread doesn't show.
+- **The pad sent about 340 reports a second with haptics and 390 without,** where [the first spike](#found-2026-12-13-1) had 695 and 788. The same eighth fewer; why both are half isn't known, another pad being on the same adapter this time and not then.
+- **No write was refused.** One in two thousand took 21 ms, two frames' time, where the rest took under 2 ms.
+
+Not tried: a trigger effect, a game as the source of any of it, and the speaker's `0x36` beside the same.
 
 ## Steps
 

@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the nine steps of the USB half were built on the branch `feat/pad-audio` and merged on 2026-12-17 as [#124](https://github.com/CtrlAssist/CtrlAssist/pull/124): the core's audio nodes, the profile schema, the route from the input thread into the daemon's published state, and the audio thread, each checked by its tests. A pad on USB plays, is felt and is heard through its virtual pad. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the Bluetooth steps, on the branch `feat/pad-audio-bluetooth` and in a pull request of their own: steps 10 to 12 and 14 are built, and [felt and heard in a game](#found-on-2026-12-17-a-game-over-bluetooth). The maintainer's review of that pull request is next. Step 13, the microphone, is a pull request of its own, and [its ways round the kernel](#read-on-2026-12-17-ways-round-the-kernels-reading-of-the-microphone) wait for the maintainer's choice. [Haptics beside lights and rumble](#found-on-2026-12-17-haptics-beside-a-games-lights-and-rumble) were tried for it. The USB half was heard and felt [in a game, with the pad hidden](#found-on-2026-12-16-a-game-with-the-pad-hidden); a click between two pads that both have a card is still to be listened for. A patch for [the kernel driver's rumble](../concerns/kernel-rumble-silences-audio-haptics.md) is filed with its concern, tried with a real pad and for the maintainer to send.
+- **Next action:** the Bluetooth steps, on the branch `feat/pad-audio-bluetooth` and in a pull request of their own: steps 10 to 12 and 14 are built, and [felt and heard in a game](#found-on-2026-12-17-a-game-over-bluetooth). The maintainer's review of that pull request is next. Step 13, the microphone, is a pull request of its own, and [its ways round the kernel](#read-on-2026-12-17-ways-round-the-kernels-reading-of-the-microphone) wait for the maintainer's choice: a filter in the kernel [works on a pad](#found-on-2026-12-17-the-microphone-with-its-frames-kept-from-the-driver), and asks a privilege of the hiding service. [Haptics beside lights and rumble](#found-on-2026-12-17-haptics-beside-a-games-lights-and-rumble) were tried for it. The USB half was heard and felt [in a game, with the pad hidden](#found-on-2026-12-16-a-game-with-the-pad-hidden); a click between two pads that both have a card is still to be listened for. A patch for [the kernel driver's rumble](../concerns/kernel-rumble-silences-audio-haptics.md) is filed with its concern, tried with a real pad and for the maintainer to send.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
 - **The spikes' programs** are kept on the branch `spike/pad-audio`, at `8a40cf3`, as they were run: never for main, and deleted once the Bluetooth steps are built.
 
@@ -612,6 +612,25 @@ The question was whether a hidden pad can be read without the driver that takes 
 **What this says.** The driver can be left in place and the frames kept from it, by a program in the kernel. Reading the pad without its driver is possible only by a switch for the whole machine, and gives up more. Waiting for the kernel's fix costs nothing and reaches nobody yet.
 
 **Owed before any of it is built:** the program tried on a pad, as root: the microphone on for minutes of speech, the pad's mute bit and its sticks at rest throughout, and the frames whole on the other side.
+
+### Found on 2026-12-17: the microphone with its frames kept from the driver
+
+On the maintainer's DualSense on Bluetooth, in no setup, Linux 7.3.8, with `hid-playstation` bound throughout: a HID-BPF program of one function, loaded and attached as root by a throwaway program, which refuses each `0x31` report whose second byte's low half is 2 and puts it in a ring buffer first. The microphone was switched on by report `0x32` and unmuted by one ordinary report, the maintainer talking for three minutes and touching nothing.
+
+| | Ordinary reports | Frames past the filter | By the filter | Mute bit changed | Sticks, most from rest | Buttons pressed |
+|---|---|---|---|---|---|---|
+| Microphone off, 3 s | 2330 | 0 | 0 | 0 | 0 | 0 |
+| On, the filter on, 180 s | 116157 | 0 | 17998 | 0 | 0 | 0 |
+| On, no filter, 2 s | 1343 | 200 | 0 | 37 | 128 | 504 |
+
+- **It works.** The driver never saw a frame, and the pad's own reports went on as ever, to the driver and to the raw node. The last row is the same pad a moment later without it, so the rest of the table isn't a test that notices nothing.
+- **The sound is whole.** 17,999 frames, 100 a second, none lost; `opus-rs` decoded every one, none of them blank, at -11 to -42 dB over each ten seconds and up to full scale at the loudest, which may have clipped.
+- **The pad sent some 645 ordinary reports a second with the microphone on and 775 without,** a sixth fewer.
+- **The program goes with whoever attached it.** Its link closed, the driver had the frames again at once.
+
+The same was run before it in a virtual machine (Linux 7.3.7) against a fake pad sending noise: no change in 30 s with the filter, 109 changes of mute and 1340 presses in 2 s without.
+
+**Still to settle, for the maintainer to choose:** whether the hiding service is given what loading this takes. By the kernel's rules, read from memory and not tried, that is `CAP_BPF` and `CAP_PERFMON` and not root. The program has to declare a license compatible with the GPL for the kernel's HID functions to be open to it, where CtrlAssist is Apache-2.0. And how its compiled form is made or kept, and which distributions' kernels can load it, are [as before](#read-on-2026-12-17-ways-round-the-kernels-reading-of-the-microphone).
 
 ## Steps
 

@@ -98,25 +98,53 @@ fn volume() -> Id {
     }
 }
 
-fn info(control: &File, id: Id) -> io::Result<Info> {
-    let mut info = Info {
-        id,
-        kind: 0,
-        access: 0,
-        count: 0,
-        owner: 0,
-        min: 0,
-        max: 0,
-        step: 0,
-        rest: [0; _],
-        reserved: [0; 64],
-    };
-    // SAFETY: SNDRV_CTL_IOCTL_ELEM_INFO reads the id and writes one
-    // `snd_ctl_elem_info` through the pointer, which is to one that lives
-    // for the length of the call.
-    let result = unsafe { libc::ioctl(control.as_raw_fd(), INFO as _, &raw mut info) };
-    checked(result)?;
-    Ok(info)
+/// A sound card's controls: the kernel's, or a test's.
+trait Controls {
+    /// What the control `id` is.
+    fn info(&self, id: Id) -> io::Result<Info>;
+    /// Reads what the control `value` names is at into it.
+    fn read(&self, value: &mut Value) -> io::Result<()>;
+    /// Sets the control `value` names to it.
+    fn write(&self, value: &mut Value) -> io::Result<()>;
+}
+
+impl Controls for File {
+    fn info(&self, id: Id) -> io::Result<Info> {
+        let mut info = Info {
+            id,
+            kind: 0,
+            access: 0,
+            count: 0,
+            owner: 0,
+            min: 0,
+            max: 0,
+            step: 0,
+            rest: [0; _],
+            reserved: [0; 64],
+        };
+        // SAFETY: SNDRV_CTL_IOCTL_ELEM_INFO reads the id and writes one
+        // `snd_ctl_elem_info` through the pointer, which is to one that
+        // lives for the length of the call.
+        let result = unsafe { libc::ioctl(self.as_raw_fd(), INFO as _, &raw mut info) };
+        checked(result)?;
+        Ok(info)
+    }
+
+    fn read(&self, value: &mut Value) -> io::Result<()> {
+        // SAFETY: SNDRV_CTL_IOCTL_ELEM_READ reads the id and writes one
+        // `snd_ctl_elem_value` through the pointer, which is to one that
+        // lives for the length of the call.
+        let result = unsafe { libc::ioctl(self.as_raw_fd(), READ as _, &raw mut *value) };
+        checked(result)
+    }
+
+    fn write(&self, value: &mut Value) -> io::Result<()> {
+        // SAFETY: SNDRV_CTL_IOCTL_ELEM_WRITE reads one
+        // `snd_ctl_elem_value` through the pointer, and may write it back,
+        // which is to one that lives for the length of the call.
+        let result = unsafe { libc::ioctl(self.as_raw_fd(), WRITE as _, &raw mut *value) };
+        checked(result)
+    }
 }
 
 /// Turns the sound card numbered `card` all the way up if its playback
@@ -133,7 +161,12 @@ pub fn turn_up(card: u32) -> io::Result<bool> {
         .read(true)
         .write(true)
         .open(format!("/dev/snd/controlC{card}"))?;
-    let info = match info(&control, volume()) {
+    turn_up_by(&control)
+}
+
+/// [`turn_up`], by the card's controls.
+fn turn_up_by(control: &impl Controls) -> io::Result<bool> {
+    let info = match control.info(volume()) {
         Ok(info) => info,
         Err(error) if error.raw_os_error() == Some(libc::ENOENT) => return Ok(false),
         Err(error) => return Err(error),
@@ -148,28 +181,169 @@ pub fn turn_up(card: u32) -> io::Result<bool> {
         value: [0; VALUES],
         reserved: [0; 128],
     };
-    // SAFETY: SNDRV_CTL_IOCTL_ELEM_READ reads the id and writes one
-    // `snd_ctl_elem_value` through the pointer, which is to one that lives
-    // for the length of the call.
-    let result = unsafe { libc::ioctl(control.as_raw_fd(), READ as _, &raw mut value) };
-    checked(result)?;
+    control.read(&mut value)?;
     if value.value.iter().take(count).any(|at| *at > info.min) {
         return Ok(false);
     }
     for at in value.value.iter_mut().take(count) {
         *at = info.max;
     }
-    // SAFETY: SNDRV_CTL_IOCTL_ELEM_WRITE reads one `snd_ctl_elem_value`
-    // through the pointer, and may write it back, which is to one that
-    // lives for the length of the call.
-    let result = unsafe { libc::ioctl(control.as_raw_fd(), WRITE as _, &raw mut value) };
-    checked(result)?;
+    control.write(&mut value)?;
     Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
+
+    /// A card with one control, as its driver describes it, and what that
+    /// is at.
+    struct Card {
+        kind: i32,
+        range: (libc::c_long, libc::c_long),
+        at: RefCell<Vec<libc::c_long>>,
+        /// The request it refuses, and the error it refuses it with.
+        refuses: Option<(u64, i32)>,
+    }
+
+    /// A DualSense's: four channels, from 0 to 100.
+    fn dualsense(at: [libc::c_long; 4]) -> Card {
+        Card {
+            kind: INTEGER,
+            range: (0, 100),
+            at: RefCell::new(at.to_vec()),
+            refuses: None,
+        }
+    }
+
+    impl Card {
+        fn asked(&self, request: u64, id: &Id) -> io::Result<()> {
+            assert_eq!(id.interface, MIXER);
+            assert!(id.name.starts_with(b"PCM Playback Volume\0"));
+            match self.refuses {
+                Some((refused, error)) if refused == request => {
+                    Err(io::Error::from_raw_os_error(error))
+                }
+                _ => Ok(()),
+            }
+        }
+    }
+
+    impl Controls for Card {
+        fn info(&self, id: Id) -> io::Result<Info> {
+            self.asked(INFO, &id)?;
+            Ok(Info {
+                // The kernel answers with the control's own number.
+                id: Id { number: 7, ..id },
+                kind: self.kind,
+                access: 0,
+                count: u32::try_from(self.at.borrow().len()).unwrap(),
+                owner: 0,
+                min: self.range.0,
+                max: self.range.1,
+                step: 0,
+                rest: [0; _],
+                reserved: [0; 64],
+            })
+        }
+
+        fn read(&self, value: &mut Value) -> io::Result<()> {
+            self.asked(READ, &value.id)?;
+            assert_eq!(value.id.number, 7);
+            let at = self.at.borrow();
+            value.value[..at.len()].copy_from_slice(&at);
+            Ok(())
+        }
+
+        fn write(&self, value: &mut Value) -> io::Result<()> {
+            self.asked(WRITE, &value.id)?;
+            assert_eq!(value.id.number, 7);
+            let mut at = self.at.borrow_mut();
+            let (set, rest) = value.value.split_at(at.len());
+            assert!(rest.iter().all(|at| *at == 0), "channels it hasn't");
+            at.copy_from_slice(set);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_card_all_the_way_down_is_turned_all_the_way_up_once() {
+        let card = dualsense([0; 4]);
+        assert!(turn_up_by(&card).unwrap());
+        assert_eq!(*card.at.borrow(), [100; 4]);
+        assert!(!turn_up_by(&card).unwrap(), "it is up already");
+
+        // The lowest is the card's own, which needn't be 0.
+        let mut card = dualsense([-20; 4]);
+        card.range = (-20, 5);
+        assert!(turn_up_by(&card).unwrap());
+        assert_eq!(*card.at.borrow(), [5; 4]);
+    }
+
+    /// Whoever set it has it as they want it, on one channel as on all.
+    #[test]
+    fn a_volume_someone_set_is_left_alone() {
+        for at in [[40; 4], [1; 4], [0, 0, 0, 1], [100, 0, 0, 0]] {
+            let card = dualsense(at);
+            assert!(!turn_up_by(&card).unwrap());
+            assert_eq!(*card.at.borrow(), at);
+        }
+    }
+
+    #[test]
+    fn a_card_with_no_volume_to_turn_up_is_no_error() {
+        let mut none = dualsense([0; 4]);
+        none.refuses = Some((INFO, libc::ENOENT));
+        let mut switch = dualsense([0; 4]);
+        switch.kind = 1;
+        let mut fixed = dualsense([0; 4]);
+        fixed.range = (0, 0);
+        let mut empty = dualsense([0; 4]);
+        empty.at = RefCell::default();
+        for card in [none, switch, fixed, empty] {
+            let before = card.at.borrow().clone();
+            assert!(!turn_up_by(&card).unwrap());
+            assert_eq!(*card.at.borrow(), before);
+        }
+    }
+
+    /// As of a pad unplugged meanwhile.
+    #[test]
+    fn a_request_refused_is_an_error() {
+        for request in [INFO, READ, WRITE] {
+            let mut card = dualsense([0; 4]);
+            card.refuses = Some((request, libc::ENODEV));
+            let error = turn_up_by(&card).unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(libc::ENODEV));
+            assert_eq!(*card.at.borrow(), [0; 4]);
+        }
+    }
+
+    /// The kernel's own answer, of a file that is no sound card's.
+    #[test]
+    fn what_is_no_sound_card_refuses_every_request() {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/null")
+            .unwrap();
+        let mut value = Value {
+            id: volume(),
+            indirect: 0,
+            value: [0; VALUES],
+            reserved: [0; 128],
+        };
+        let refusals = [
+            turn_up_by(&file).map(drop),
+            file.read(&mut value),
+            file.write(&mut value),
+        ];
+        for refused in refusals {
+            assert_eq!(refused.unwrap_err().raw_os_error(), Some(libc::ENOTTY));
+        }
+    }
 
     /// The kernel takes a request by its number, which has the size of
     /// what it carries in it: these are sound/asound.h's on a 64-bit

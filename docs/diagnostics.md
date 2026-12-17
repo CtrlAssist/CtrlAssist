@@ -17,7 +17,7 @@ The renderer is [`crates/ctrlassist-gui-app/src/diagnostic.rs`](../crates/ctrlas
     "gui": { "version": "0.5.0", "running": true, "says": "0.5.0" },
     "cli": { "…": "…" }
   },
-  "daemon": { "version": "0.5.0", "realtime": true, "hiding": "service", "config": true, "hider_version": "0.5.0" },
+  "daemon": { "version": "0.5.0", "realtime": true, "hiding": "service", "config": true, "hider_version": "0.5.0", "audio": "on" },
   "machine": {
     "kernel": "6.18.24",
     "os_id": "nixos",

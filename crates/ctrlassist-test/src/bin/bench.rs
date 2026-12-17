@@ -382,6 +382,7 @@ fn main() -> Result<()> {
             layout: Layout::gamepad(),
         };
         let graph = Graph::build(GraphSpec {
+            audio: Vec::new(),
             switches: Vec::new(),
             sources: vec![source(), source()],
             nodes: vec![NodeSpec::Mux {

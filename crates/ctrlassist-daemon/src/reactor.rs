@@ -30,6 +30,7 @@ use zenoh::handlers::FifoChannelHandler;
 use zenoh::query::{Query, Queryable};
 use zenoh_ext::{AdvancedPublisher, AdvancedPublisherBuilderExt, CacheConfig, MissDetectionConfig};
 
+use crate::audio::{AudioThread, Wanted};
 use crate::book::{Book, Changed};
 use crate::copied::Copied;
 use crate::device_identity;
@@ -122,6 +123,10 @@ pub(crate) struct Reactor {
     pub(crate) holds: Holds,
     /// The game-streaming host's streams asking about their pads.
     pub(crate) streams: crate::streams::Streams,
+    /// What keeps the setups' audio in PipeWire, where there can be any,
+    /// and what it was last asked for.
+    pub(crate) audio: Option<AudioThread>,
+    pub(crate) sounds: Wanted,
 }
 
 impl std::fmt::Debug for Reactor {
@@ -254,6 +259,8 @@ impl Reactor {
             look_again: false,
             holds,
             streams: crate::streams::Streams::default(),
+            audio: None,
+            sounds: Wanted::default(),
         }
     }
 
@@ -283,6 +290,19 @@ impl Reactor {
             ..state
         };
         if let Err(error) = self.publish_daemon(state).await {
+            warn!(%error, "publishing the daemon's state failed");
+        }
+    }
+
+    /// Says how the audio is, if that isn't what was last said.
+    pub(crate) async fn publish_audio(&mut self, audio: payload::Audio) {
+        let Some(state) = self.state.clone().filter(|state| state.audio != audio) else {
+            return;
+        };
+        if let Err(error) = self
+            .publish_daemon(payload::Daemon { audio, ..state })
+            .await
+        {
             warn!(%error, "publishing the daemon's state failed");
         }
     }
@@ -549,8 +569,16 @@ impl Reactor {
 
     /// Takes in what the hotplug watch saw.
     pub(crate) async fn saw(&mut self, seen: Seen) {
+        self.take_in(seen).await;
+        // A pad's node may have come or gone with nothing of its setup
+        // changed, as one told of only once the setup runs.
+        self.want_audio();
+    }
+
+    async fn take_in(&mut self, seen: Seen) {
         match seen {
             Seen::Arrived(found) => self.took_in(found).await,
+            Seen::Audio(said) => self.audio_said(said).await,
             // A pad whose node went for a re-bind the hiding service
             // asked is away, and nothing is said of it unless its anchor
             // goes.

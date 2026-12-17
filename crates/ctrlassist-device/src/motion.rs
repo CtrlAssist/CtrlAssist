@@ -32,6 +32,8 @@
 
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ctrlassist_core::{Contact, Motion, Touchpad};
 use rustix::fs::OFlags;
@@ -50,6 +52,18 @@ use crate::hidraw;
 /// before the raw node is given it.
 const BLUETOOTH_REPORT: u8 = 0x31;
 const BLUETOOTH_SIZE: usize = 78;
+/// What the low half of such a report's second byte holds where the report
+/// is a frame of the pad's microphone, sent under the same number and at
+/// the same length while its stream is on: sound, none of it the pad's
+/// state. The pad marks its state 1. Anything but this is read as state,
+/// as the kernel's driver reads it: another program's virtual DualSense may
+/// leave the byte at 0.
+const MICROPHONE: u8 = 2;
+
+/// Where a DualSense on Bluetooth says what its jack holds, and the bit of
+/// it for headphones.
+const BLUETOOTH_JACK: usize = 55;
+const HEADPHONES: u8 = 0x01;
 
 /// A DualShock 4's input report: 0x01 over USB, 64 bytes as a
 /// DualSense's is, and over Bluetooth, once its driver has put it in its
@@ -205,7 +219,7 @@ impl Sample {
     /// Reads an input report over USB (0x01, 64 bytes) or Bluetooth
     /// (0x31, 78 bytes), its number at 0. Any other report, the short one
     /// a pad on Bluetooth sends before its driver switches it to the full
-    /// one among them, is none.
+    /// one among them, is none, as is a frame of the microphone's.
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "every place is a constant of the report's layout and at most 7 more, nowhere near the end of a usize; each is then read with `get`"
@@ -214,7 +228,13 @@ impl Sample {
         // The body, with each place where it is in the USB report.
         let body = match (report.first(), report.len()) {
             (Some(&INPUT_REPORT), INPUT_SIZE) => report,
-            (Some(&BLUETOOTH_REPORT), BLUETOOTH_SIZE) => report.get(1..)?,
+            (Some(&BLUETOOTH_REPORT), BLUETOOTH_SIZE) => {
+                let body = report.get(1..)?;
+                if body.first()? & 0x0f == MICROPHONE {
+                    return None;
+                }
+                body
+            }
             _ => return None,
         };
         let byte = |at: usize| body.get(at).copied();
@@ -573,6 +593,9 @@ pub(crate) struct Reader {
     carry: u64,
     /// How many readings the pad has given, wrapping.
     readings: u32,
+    /// Whether a DualSense on Bluetooth last said headphones are plugged
+    /// into it, for the thread that has its sound.
+    headphones: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for Reader {
@@ -616,7 +639,14 @@ impl Reader {
             last: None,
             carry: 0,
             readings: 0,
+            headphones: Arc::default(),
         }
+    }
+
+    /// Where it is kept whether headphones are plugged into the pad, for a
+    /// DualSense on Bluetooth: for any other pad it stays unset.
+    pub(crate) fn headphones(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.headphones)
     }
 
     /// Reads every report waiting, without waiting for more, and calls
@@ -639,6 +669,12 @@ impl Reader {
                     let report = self.buffer.get(..length).unwrap_or_default();
                     let (earlier, count) = self.make.earlier(report);
                     if let Some(sample) = self.make.parse(report, self.contacts) {
+                        if let (Make::DualSense, Some(&BLUETOOTH_REPORT), Some(jack)) =
+                            (self.make, report.first(), report.get(BLUETOOTH_JACK))
+                        {
+                            self.headphones
+                                .store(jack & HEADPHONES != 0, Ordering::Relaxed);
+                        }
                         for contacts in earlier.iter().take(count) {
                             let touchpad = touchpad(*contacts, self.make.touchpad());
                             reading((self.motion, touchpad, sample.click));
@@ -796,6 +832,24 @@ mod tests {
         assert!(first.down() && !second.down());
         assert!((first.x() * TOUCHPAD_X - 717.0).abs() < 1e-3);
         assert!((first.y() * TOUCHPAD_Y - 45.0).abs() < 1e-3);
+    }
+
+    /// A microphone's frame comes under the number and at the length of
+    /// the pad's state, told apart by half a byte whose other half counts.
+    #[test]
+    fn a_frame_of_the_microphone_s_is_not_the_pad_s_state() {
+        let report = usb([1, 2, 3], [4, 5, 6], 7, [LIFTED; 2], false);
+        let state = Sample::parse(&report);
+        let mut report = bluetooth(&report);
+        for count in (0..=0xf0).step_by(0x10) {
+            report[1] = count | 2;
+            assert_eq!(Sample::parse(&report), None, "{:#x}", report[1]);
+            // The pad's own mark, and that of a pad another program makes.
+            for mark in [1, 0] {
+                report[1] = count | mark;
+                assert_eq!(Sample::parse(&report), state, "{:#x}", report[1]);
+            }
+        }
     }
 
     #[test]
@@ -977,6 +1031,29 @@ mod tests {
         // 11281 thirds is 3760 and one over, which the next 11282 makes
         // 3761; 12000 is 4000; two are none yet, and one more a whole one.
         assert_eq!(intervals, [(2, 3760), (3, 3761), (4, 4000), (5, 0), (6, 1)]);
+    }
+
+    /// A DualSense on Bluetooth says in each report whether headphones are
+    /// plugged in, where a frame of its microphone's has only sound.
+    #[test]
+    fn plugged_headphones_are_noted() {
+        let (pad, node) = std::os::unix::net::UnixDatagram::pair().unwrap();
+        node.set_nonblocking(true).unwrap();
+        let mut reader = Reader::with(node.into(), Make::DualSense, Calibration::NOMINAL);
+        let headphones = reader.headphones();
+        let mut after = |mark: u8, jack: u8| {
+            let mut report = bluetooth(&usb([0; 3], [0; 3], 7, [LIFTED; 2], false));
+            (report[1], report[BLUETOOTH_JACK]) = (mark, jack);
+            pad.send(&report).unwrap();
+            reader.read(|_| {}).unwrap();
+            headphones.load(Ordering::Relaxed)
+        };
+        assert!(!after(1, 0));
+        // The headset's microphone, and then both.
+        assert!(!after(1, 0x02));
+        assert!(after(1, 0x03));
+        assert!(after(2, 0), "a frame of sound says nothing of it");
+        assert!(!after(1, 0));
     }
 
     /// A DualShock 4's USB input report with these counts, sensor time

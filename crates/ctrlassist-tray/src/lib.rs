@@ -571,6 +571,7 @@ mod tests {
             hider: at("hider.sock"),
             test_pads: true,
             steam: Vec::new(),
+            audio: Err("none in a test".to_string()),
         };
         (dir, paths)
     }

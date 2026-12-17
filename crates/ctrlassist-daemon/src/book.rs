@@ -786,6 +786,11 @@ impl Book {
         }
     }
 
+    /// Whether the hiding service has the pad hidden.
+    pub(crate) fn hidden(&self, id: &str) -> bool {
+        self.rows.get(id).is_some_and(|row| row.hidden)
+    }
+
     /// Notes whether the hiding service has the pad hidden.
     pub(crate) fn set_hidden(&mut self, id: &str, hidden: bool) {
         if let Some(row) = self.rows.get_mut(id) {

@@ -36,6 +36,7 @@ use rustix::fs::OFlags;
 
 use crate::announce::Announcements;
 use crate::sink::{Request, hat};
+use crate::sound::Way;
 use crate::{descriptor, hidraw};
 
 /// Sony's vendor number.
@@ -649,18 +650,25 @@ const AUDIO_CONTROL: u8 = 0x80;
 
 /// The settings a report carries that are kept, each as the flag bit
 /// that marks it and the bytes it sets.
-const SETTINGS: [(usize, u8, std::ops::Range<usize>); 11] = [
+///
+/// The audio route is none of them: the kernel's audio control (the
+/// first flag byte's bit 7, at 8), its second audio control (the second
+/// flag byte's bit 7, at 38) and the speaker's volume (the first flag
+/// byte's bit 5, at 6), which the kernel's driver sets together as it
+/// routes a pad's audio by its headset jack. A pad behind a virtual one
+/// is routed by its own driver, which sees the pad's jack; the virtual
+/// pad's driver routes by a jack that isn't there. So a route is passed
+/// on from no report, the virtual pad's driver's or a game's.
+const SETTINGS: [(usize, u8, std::ops::Range<usize>); 8] = [
     // SDL's right and left trigger effects, 11 bytes each, at 10 and 21
     // of the common block; marked by bits 2 and 3, as SDL's test program
     // sets them.
     (FLAG0, 0x04, 11..22),
     (FLAG0, 0x08, 22..33),
     // The headphone volume (bit 4, as SDL's test program marks it), and
-    // the kernel's speaker volume, microphone volume and audio control.
+    // the kernel's microphone volume.
     (FLAG0, 0x10, 5..6),
-    (FLAG0, 0x20, 6..7),
     (FLAG0, 0x40, 7..8),
-    (FLAG0, AUDIO_CONTROL, 8..9),
     // The kernel's microphone mute LED and power save control, which
     // mutes the microphone.
     (FLAG1, 0x01, 9..10),
@@ -668,8 +676,6 @@ const SETTINGS: [(usize, u8, std::ops::Range<usize>); 11] = [
     // The kernel's lightbar color and player LEDs.
     (FLAG1, 0x04, 45..48),
     (FLAG1, 0x10, 44..45),
-    // The kernel's second audio control.
-    (FLAG1, 0x80, 38..39),
 ];
 
 /// The lightbar's color and the player LEDs, which a report that gives
@@ -686,6 +692,28 @@ const OTHER: [(usize, u8); 2] = [(FLAG1, 0x20 | 0x40), (FLAG2, 0xf9)];
 /// effects, the kernel's reserved bytes before the lightbar's setup, and
 /// its LED brightness.
 const OTHER_BYTES: [std::ops::Range<usize>; 3] = [33..38, 40..42, 43..44];
+
+/// `report`, what a DualSense was last sent, with both trigger effects
+/// off and everything else as it is: for a pad that holds an effect still.
+/// None for one whose triggers are free already.
+pub(crate) fn triggers_freed(report: &[u8; OUTPUT_SIZE]) -> Option<[u8; OUTPUT_SIZE]> {
+    let mut freed = *report;
+    let mut held = false;
+    for (bit, effect) in [(0x04, 11..22), (0x08, 22..33)] {
+        let Some(bytes) = freed.get_mut(effect) else {
+            continue;
+        };
+        if report[FLAG0] & bit == 0 || bytes.first() == Some(&TRIGGER_OFF) {
+            continue;
+        }
+        bytes.fill(0);
+        if let Some(mode) = bytes.first_mut() {
+            *mode = TRIGGER_OFF;
+        }
+        held = true;
+    }
+    held.then_some(freed)
+}
 
 /// What a report asks once, which is acted on as it comes and is no
 /// setting to keep: the LEDs given back to the pad (the second flag
@@ -867,7 +895,7 @@ const DS4_BLUETOOTH_SIZE: usize = 78;
 
 /// The CRC-32 of `seed` followed by `data`, as a PlayStation pad checks
 /// a report over Bluetooth.
-fn crc32(seed: u8, data: &[u8]) -> u32 {
+pub(crate) fn crc32(seed: u8, data: &[u8]) -> u32 {
     let mut crc = u32::MAX;
     for byte in std::iter::once(&seed).chain(data) {
         crc ^= u32::from(*byte);
@@ -1140,10 +1168,31 @@ impl Composer {
         }
     }
 
+    /// The report that has a DualSense play what is heard by `way`, at a
+    /// volume that is heard, and leaves it at `level`. Over Bluetooth
+    /// nothing else sets either: the kernel's driver routes a pad on USB
+    /// alone, by its jack, and these are its bytes. At its headphone
+    /// volume's lower half nothing is heard, so the scale is steep.
+    pub(crate) fn route(&mut self, way: Way, level: Level) -> ([u8; RAW_SIZE], usize) {
+        let mut route = [0u8; OUTPUT_SIZE];
+        route[0] = OUTPUT_REPORT;
+        // The headphones' volume, the speaker's, and the audio control.
+        route[FLAG0] = 0x10 | 0x20 | AUDIO_CONTROL;
+        (route[5], route[6]) = (100, 100);
+        route[8] = match way {
+            Way::Speaker => 0x30,
+            Way::Headphones => 0x00,
+        };
+        // The second audio control: the speaker's preamp's gain.
+        route[FLAG1] = 0x80;
+        route[38] = 0x02;
+        self.compose(Some(&route), level, Once::default())
+    }
+
     /// The last report a pad is written, as its setup lets it go: its
     /// motors stopped, a DualSense's trigger effects off, and the lights
     /// its driver keeps, where they are known. Whatever else a game set,
-    /// its audio and its microphone's LED, is left as it is: the driver
+    /// a volume and its microphone's LED, is left as it is: the driver
     /// keeps no state of those to put back.
     pub(crate) fn rest(&mut self, lights: Lights) -> ([u8; RAW_SIZE], usize) {
         match self.kind {
@@ -2269,6 +2318,42 @@ mod tests {
         assert_eq!(crc32(b'1', b"23456789"), 0xcbf4_3926);
     }
 
+    /// The way out of the pad, as the kernel's driver sets it on USB, with
+    /// nothing else changed but the rumble it is at kept.
+    #[test]
+    fn a_dualsense_s_way_out_is_set_with_its_rumble_kept() {
+        let kind = Kind::DualSense {
+            newer: true,
+            bluetooth: true,
+        };
+        let mut composer = Composer::new(kind);
+        let level = level_of(0x80, 0x40);
+        let (report, length) = composer.route(Way::Speaker, level);
+        assert_eq!(length, 78);
+        let set = |report: &[u8]| -> Vec<(usize, u8)> {
+            let bytes = report[3..74].iter().copied().enumerate();
+            let set = bytes.filter(|(_, byte)| *byte != 0);
+            set.map(|(at, byte)| (at + 3, byte)).collect()
+        };
+        let rumble = [(5, 0x40), (6, 0x80)];
+        let volumes = [(7, 100), (8, 100)];
+        let head = [(3, 0xb2), (4, 0x80)];
+        let speaker = [
+            &head[..],
+            &rumble,
+            &volumes,
+            &[(10, 0x30), (40, 2), (41, 4)],
+        ]
+        .concat();
+        assert_eq!(set(&report), speaker);
+        let (report, _) = composer.route(Way::Headphones, level);
+        assert_eq!(
+            (report[1], report[10]),
+            (0x10, 0),
+            "both channels to both ears"
+        );
+    }
+
     /// What each report written to a pad's raw node carries besides the
     /// one thing that changed.
     #[test]
@@ -2366,6 +2451,7 @@ mod tests {
             .iter()
             .map(|(_, _, bytes)| bytes.clone())
             .chain(OTHER_BYTES)
+            .chain(ROUTE_BYTES)
             .chain([3..5, LIGHTBAR_SETUP_BYTE..LIGHTBAR_SETUP_BYTE + 1]);
         for at in places.flatten() {
             assert!(!claimed[at], "byte {at} is claimed twice");
@@ -2376,6 +2462,32 @@ mod tests {
             .filter(|at| !claimed[*at] && !flags.contains(at))
             .collect();
         assert!(unclaimed.is_empty(), "{unclaimed:?}");
+    }
+
+    /// The bytes of the audio route, which no setting claims.
+    const ROUTE_BYTES: [std::ops::Range<usize>; 3] = [6..7, 8..9, 38..39];
+
+    /// The route the kernel's driver sends a pad whose jack it has seen
+    /// emptied, the speaker's: its path, its volume and its preamp's gain,
+    /// each marked. Nothing of it is kept, from that report or one that
+    /// sets more beside it, which is kept but for the route.
+    #[test]
+    fn no_audio_route_is_kept() {
+        let route = marked([0x80 | 0x20, 0x80, 0], &[(6, 0x64), (8, 0x30), (38, 0x02)]);
+        let mut settings = Settings::NONE;
+        settings.take(&route);
+        assert_eq!(settings.kept(), Some(marked([0; 3], &[])));
+        let mut more = route;
+        (more[FLAG0], more[FLAG1]) = (0x80 | 0x20 | 0x10 | 0x40, 0x80 | 0x04);
+        (more[5], more[7], more[45]) = (0x30, 0x20, 9);
+        settings.take(&more);
+        assert_eq!(
+            settings.kept(),
+            Some(marked(
+                [0x10 | 0x40, 0x04, 0],
+                &[(5, 0x30), (7, 0x20), (45, 9)]
+            ))
+        );
     }
 
     /// What neither source names is kept as one setting, whole from the

@@ -575,7 +575,7 @@ impl Pad {
         let reader = motion::Reader::new(raw.as_fd(), make)?;
         // The kernel's own effect, if one runs, ends here, stopped and
         // erased by the thread that wrote it.
-        self.output = Ok(Output::raw(raw, kind)?);
+        self.output = Ok(Output::raw(raw, kind, reader.headphones())?);
         self.raw = Some(Raw::Beside(reader));
         Ok(())
     }
@@ -695,6 +695,21 @@ impl Pad {
         match &mut self.output {
             Ok(output) => Ok(output.pass(report)?),
             Err(_) => Ok(()),
+        }
+    }
+
+    /// Takes the way in for the pad's sound, for a DualSense on Bluetooth
+    /// given its raw node: none for any other pad, a DualSense on USB among
+    /// them, which has a sound card, and none once it has been taken.
+    pub fn take_sound(&mut self) -> Option<crate::SoundFeed> {
+        self.output.as_mut().ok()?.take_sound()
+    }
+
+    /// Turns off the trigger effects a game left the pad with, if it has
+    /// any, and leaves its lights as they are.
+    pub(crate) fn free_triggers(&mut self) {
+        if let Ok(output) = &mut self.output {
+            output.free_triggers();
         }
     }
 

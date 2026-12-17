@@ -113,8 +113,10 @@ depends = [
     "systemd (>= 248)",
     "udev (>= 248)",
 ]
-# Weak: the bash-completion loader, so the shipped registration autoloads.
-recommends = ["bash-completion"]
+# Weak: the bash-completion loader, so the shipped registration autoloads;
+# and PipeWire with the plugin the daemon's client of it loads, without
+# which the setups run and have no audio.
+recommends = ["bash-completion", "libspa-0.2-modules", "pipewire", "pipewire-pulse"]
 # GNOME only: the tray icon needs a StatusNotifier host, which vanilla
 # GNOME lacks. Suggests, not Recommends: the extension depends on
 # gnome-shell, and a Recommends would pull the shell onto other desktops.
@@ -133,11 +135,12 @@ depends = [
     "systemd >= 248",
     "systemd-udev >= 248",
 ]
-recommends = ["bash-completion"]
+recommends = ["bash-completion", "pipewire", "pipewire-pulseaudio"]
 suggests = ["gnome-shell-extension-appindicator"]
 
 # Hard dependencies only: cargo-nfpm's archlinux packager emits no weak
-# ones.
+# ones, so PipeWire, for the setups' audio, is named in packaging/README.md
+# alone.
 [package.metadata.nfpm.overrides.archlinux]
 depends = [
     "glibc>=2.39",

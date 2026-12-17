@@ -996,9 +996,30 @@ fn a_dualsense_on_bluetooth_is_sent_whole_output_reports() {
     assert!(arrived(&|sent| whole(sent)
         && sent[3] == 0
         && sent[41] == 0));
+    // What its actuators are to play goes there too, as it was written.
+    let feed = pad.take_sound().unwrap();
+    feed.play(&[7; 64], None);
+    let felt = |sent: &[u8]| {
+        let seal = ctrlassist_test::playstation_crc32(0xa2, &sent[..sent.len() - 4]);
+        sent.len() == 142
+            && sent[0] == 0x32
+            && sent[10..74] == [7; 64]
+            && sent[138..] == seal.to_le_bytes()
+    };
+    assert!(arrived(&felt), "{:?}", ours());
+    pad.rumble(Level {
+        strong: 0x8000,
+        weak: 0,
+    })
+    .unwrap();
+    assert!(arrived(&|sent| whole(sent) && sent[1] >> 4 == 3));
     // Each report is numbered one on from the last, round from 15.
-    let numbers: Vec<u8> = ours().iter().map(|sent| sent[1] >> 4).collect();
-    assert_eq!(numbers, [0, 1, 2], "{:?}", ours());
+    let numbers: Vec<u8> = ours()
+        .iter()
+        .filter(|sent| whole(sent))
+        .map(|sent| sent[1] >> 4)
+        .collect();
+    assert_eq!(numbers, [0, 1, 2, 3], "{:?}", ours());
 }
 
 /// A DualSense its setup lets go of is left as no game had it: its

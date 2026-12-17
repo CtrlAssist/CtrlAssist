@@ -77,17 +77,22 @@ fn known() -> Known {
                     name: "assist".to_string(),
                     pad: Some("address:1a:2b:3c:4d:5e:da".to_string()),
                     present: true,
+                    no_card: false,
                 },
                 SetupSource {
                     name: "primary".to_string(),
                     pad: Some("address:0a:1b:2c:3d:4e:14".to_string()),
                     present: true,
+                    no_card: false,
                 },
             ],
             sinks: vec![SetupSink {
                 name: "virtual".to_string(),
                 identity: "generic".to_string(),
                 node: Some("/dev/input/event31".to_string()),
+                speakers: Vec::new(),
+                microphones: Vec::new(),
+                haptics: Vec::new(),
             }],
             nodes: vec![SetupNode {
                 name: "mux".to_string(),
@@ -103,6 +108,8 @@ fn known() -> Known {
             pad("address:0a:1b:2c:3d:4e:14", "DualSense", true),
         ],
         fields: form::fields(),
+        audio: None,
+        hiding: None,
     }
 }
 
@@ -120,6 +127,7 @@ fn fields(row: &ProfileRow) -> Vec<ProfileFieldRow> {
     }
     all.extend(row.output_fields.iter());
     all.extend(row.preset_fields.iter());
+    all.extend(row.audio_fields.iter());
     all
 }
 
@@ -138,6 +146,91 @@ fn field(row: &ProfileRow, key: &str) -> ProfileFieldRow {
         .into_iter()
         .find(|field| field.key == key)
         .expect("the form has the field")
+}
+
+/// A preset of two controllers has an audio card, and one of one
+/// controller has none. A running profile says what keeps its audio from
+/// being heard, and nothing of a profile that has none.
+#[test]
+fn a_profile_s_audio_is_a_card_and_what_is_wrong_with_it_a_note() {
+    let mut known = known();
+    known.profiles.push(profile(
+        "solo",
+        "mode = \"unicast\"\npad = \"address:0a:1b:2c:3d:4e:14\"\n",
+    ));
+    let rows = profiles::rows(&known, &BTreeMap::new());
+    let audio = |name: &str| -> Vec<String> {
+        let fields = row(&rows, name).audio_fields.iter();
+        fields
+            .map(|field| format!("{}: {}", field.label, field.value_label))
+            .collect()
+    };
+    assert_eq!(audio("couch"), ["Speaker: Neither", "Microphone: Neither"]);
+    assert!(audio("solo").is_empty() && audio("attic").is_empty());
+
+    let note = |known: &Known| {
+        let rows = profiles::rows(known, &BTreeMap::new());
+        row(&rows, "quick").amiss.to_string()
+    };
+    let off = Some(ctrlassist::Audio::Off {
+        reason: "PipeWire went away".to_string(),
+    });
+    known.audio.clone_from(&off);
+    assert_eq!(note(&known), "", "it has no audio to miss");
+    known.setups[0].sinks[0].speakers = vec!["primary".to_string()];
+    assert_eq!(note(&known), "No audio: PipeWire went away.");
+    known.audio = Some(ctrlassist::Audio::On);
+    assert_eq!(note(&known), "");
+    known.setups[0].sources[1].no_card = true;
+    let part = profiles_part(&known.setups[0].sources[1].name);
+    assert_eq!(
+        note(&known),
+        format!("{part} has no sound card, so it carries no audio.")
+    );
+}
+
+/// A controller that isn't hidden, behind a virtual one of its own kind,
+/// is said on the profile that runs, with what would hide it.
+#[test]
+fn a_running_profile_says_which_controller_a_game_may_see_twice() {
+    let mut known = known();
+    let said = |known: &Known| {
+        let rows = profiles::rows(known, &BTreeMap::new());
+        row(&rows, "quick").amiss.to_string()
+    };
+    known.setups[0].sinks[0].identity = "dualsense".to_string();
+    let taken: Vec<_> = known.setups[0]
+        .sources
+        .iter()
+        .filter(|source| source.present)
+        .filter_map(|source| source.pad.clone())
+        .collect();
+    assert!(!taken.is_empty());
+    for pad in &mut known.pads {
+        pad.hidden = true;
+        if taken.contains(&pad.id) {
+            pad.vendor = 0x054c;
+        }
+    }
+    assert_eq!(said(&known), "");
+    for pad in &mut known.pads {
+        pad.hidden = false;
+    }
+    known.hiding = Some(ctrlassist::Hiding::Grab);
+    assert!(
+        said(&known).contains("stutter. The hiding service isn't running."),
+        "{}",
+        said(&known)
+    );
+    known.hiding = Some(ctrlassist::Hiding::Service);
+    assert!(said(&known).contains("stutter. Set Visibility to Hidden."));
+    known.setups[0].sinks[0].identity = "xbox".to_string();
+    assert_eq!(said(&known), "");
+}
+
+/// A part's name as the window writes it.
+fn profiles_part(name: &str) -> String {
+    ctrlassist_gui::status::capitalized(name)
 }
 
 #[test]
@@ -169,9 +262,11 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
             "assist-gyro",
             "hide",
             "identity",
+            "microphone",
             "mode",
             "primary",
-            "rumble"
+            "rumble",
+            "speaker"
         ],
         "a preset of two pads has no pad count"
     );
@@ -981,6 +1076,7 @@ fn a_pick_moves_the_other_parts_as_the_shared_cases_say() {
                         name,
                         pad: Some(pad),
                         present: true,
+                        no_card: false,
                     })
                     .collect(),
                 sinks: Vec::new(),
@@ -994,6 +1090,8 @@ fn a_pick_moves_the_other_parts_as_the_shared_cases_say() {
             setups,
             pads,
             fields: form::fields(),
+            audio: None,
+            hiding: None,
         };
         let mut values = form::from_toml(&known.fields, &toml).unwrap();
         let (key, value) = pairs(given["pick"]).remove(0);

@@ -13,8 +13,9 @@ use std::cell::Cell;
 
 use ctrlassist_core::gamepad::*;
 use ctrlassist_core::{
-    Contact, DemuxConfig, DemuxMode, Graph, GraphSpec, Input, Layout, Mode, Motion, MuxConfig,
-    NamedSwitch, NodeId, NodeSpec, PadState, SourceId, SourceSpec, Touchpad,
+    AudioEnd, AudioId, AudioMode, AudioSpec, AudioSwitch, Contact, DemuxConfig, DemuxMode, Graph,
+    GraphSpec, Input, Layout, Mode, Motion, MuxConfig, NamedSwitch, NodeId, NodeSpec, PadState,
+    SinkId, SourceId, SourceSpec, Touchpad,
 };
 
 thread_local! {
@@ -54,6 +55,7 @@ fn source() -> SourceSpec {
 fn shared_helper() -> Graph {
     let layout = Layout::gamepad();
     Graph::build(GraphSpec {
+        audio: Vec::new(),
         switches: Vec::new(),
         sources: vec![source(), source(), source()],
         nodes: vec![
@@ -126,6 +128,40 @@ fn stepping_a_named_switch_allocates_nothing() {
     toggle.switch = None;
     let (one, two) = (Input::Source(SourceId(0)), Input::Source(SourceId(1)));
     let mut graph = Graph::build(GraphSpec {
+        // One audio node of each kind, so that their step is counted too.
+        audio: vec![
+            AudioSpec {
+                end: AudioEnd::Microphone,
+                sink: SinkId(0),
+                pads: vec![SourceId(0), SourceId(1)],
+                mode: AudioMode::Selected,
+                switch: Some(AudioSwitch::Named(0)),
+            },
+            AudioSpec {
+                end: AudioEnd::Speaker,
+                sink: SinkId(0),
+                pads: vec![SourceId(0), SourceId(1)],
+                mode: AudioMode::Active,
+                switch: None,
+            },
+            AudioSpec {
+                end: AudioEnd::Microphone,
+                sink: SinkId(1),
+                pads: vec![SourceId(0), SourceId(1)],
+                mode: AudioMode::Held(NORTH),
+                switch: None,
+            },
+            AudioSpec {
+                end: AudioEnd::Speaker,
+                sink: SinkId(1),
+                pads: vec![SourceId(1), SourceId(0)],
+                mode: AudioMode::Selected,
+                switch: Some(AudioSwitch::Button {
+                    pad: None,
+                    button: EAST,
+                }),
+            },
+        ],
         sources: vec![source(), source()],
         nodes: vec![
             NodeSpec::Mux {
@@ -150,11 +186,15 @@ fn stepping_a_named_switch_allocates_nothing() {
     for step in 0..10_000usize {
         let state = PadState::NEUTRAL
             .with(SOUTH, ((step / 2) % 2) as f32)
-            .with(MODE, ((step / 7) % 2) as f32);
+            .with(MODE, ((step / 7) % 2) as f32)
+            .with(NORTH, ((step / 3) % 2) as f32)
+            .with(EAST, ((step / 5) % 2) as f32);
         graph.update(SourceId(step % 2), state, &mut |_| changes += 1);
         if step % 1000 == 0 {
             graph.set_present(SourceId(1), step % 2000 == 0, &mut |_| changes += 1);
             graph.select(NodeId(1), step % 3, &mut |_| changes += 1);
+            graph.select_audio(AudioId(3), step % 3, &mut |_| changes += 1);
+            graph.switch_audio(AudioId(0), &mut |_| changes += 1);
         }
     }
     let allocations = ALLOCATIONS.with(Cell::get) - before;

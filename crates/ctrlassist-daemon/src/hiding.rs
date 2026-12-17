@@ -515,6 +515,9 @@ pub(crate) struct Hiding {
     /// pad. Ended only as the daemon stops.
     own: Arc<Errand>,
     connector: Connector,
+    /// The ways in for the sound of the pads given their raw nodes, by
+    /// what each is known by: a DualSense on Bluetooth alone has one.
+    pub(crate) feeds: Mutex<BTreeMap<String, crate::audio::Feed>>,
 }
 
 impl Hiding {
@@ -537,6 +540,7 @@ impl Hiding {
             }),
             own: Arc::default(),
             connector: Connector::default(),
+            feeds: Mutex::default(),
         }
     }
 

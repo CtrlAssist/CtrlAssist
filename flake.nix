@@ -246,6 +246,11 @@
             linuxConsoleTools
             lldb
             llvmPkgs.bintools-unwrapped
+            # PipeWire: its `libspa-0.2` pkg-config entry says where the
+            # plugin is that the daemon's PipeWire client loads, and the
+            # daemon's tests start a server of their own, with WirePlumber
+            pipewire
+            wireplumber
             pkg-config
             # Pins a newly added action to its commit SHA, with the
             # release in a comment (docs/build.md § CI).

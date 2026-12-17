@@ -148,6 +148,21 @@ libc = { version = "0.2", default-features = false }
 
 # The kernel's input interfaces
 evdev = "0.13"
+# PipeWire, for a virtual pad's speakers and microphones: a client of its
+# protocol, which links no libpipewire and loads PipeWire's own plugin for
+# its event loop. TisVlay's, from the project's fork (see the patch below).
+pipewire-native = "0.2"
+# PulseAudio's protocol, for the samples of a virtual pad's sound: a pad on
+# Bluetooth has no sound card PipeWire could link, and the client above
+# carries none.
+pulseaudio = "0.3.2"
+# Opus, which a DualSense on Bluetooth takes what it plays in: a port of
+# libopus to Rust, with no C library to carry.
+opus-rs = "0.1.42"
+# The flags that client's event loop takes.
+pipewire-native-spa = "0.2"
+# Where PipeWire's plugins are on the machine that builds this.
+pkg-config = "0.3"
 # libudev: device properties and the device tree
 udev = "0.9"
 # Safe wrappers over the syscalls the standard library doesn't cover
@@ -221,3 +236,8 @@ opt-level = "s"
 # docs/build.md, "Dependencies carried ahead of upstream".
 [patch.crates-io]
 evdev = { git = "https://github.com/CtrlAssist/evdev", rev = "7756d65c810e874d112ce3676ff6f95daba3c67f" }
+# The same for the PipeWire client, with one fix: a panic in a callback
+# comes out of the call that runs its event loop, to be caught, where it
+# would end the daemon.
+pipewire-native = { git = "https://github.com/CtrlAssist/pipewire-native-rs", rev = "9a04de5a03209131336826484f29144e9d38b827" }
+pipewire-native-spa = { git = "https://github.com/CtrlAssist/pipewire-native-rs", rev = "9a04de5a03209131336826484f29144e9d38b827" }

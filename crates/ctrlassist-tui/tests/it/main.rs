@@ -55,6 +55,7 @@ async fn start_daemon(socket: &Path) -> Daemon {
         test_pads: true,
         // Steam's, if a test puts one there; never the user's own.
         steam: vec![socket.with_file_name("config.vdf")],
+        audio: Err("none in a test".to_string()),
     };
     Daemon::start(&paths, input, reports).await.unwrap()
 }

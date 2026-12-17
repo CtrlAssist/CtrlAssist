@@ -32,6 +32,7 @@ mod pad;
 mod queue;
 mod realtime;
 mod sink;
+mod sound;
 mod steam;
 mod thread;
 mod view;
@@ -47,11 +48,12 @@ pub use hotplug::{
 };
 pub use layout::{AxisRange, Mapping};
 pub use mixer::turn_up;
-pub use output::{Rested, Writes};
+pub use output::{Rested, SoundFeed, Writes};
 pub use pad::{Identifiers, Pad, PadError, PadId};
 pub use sink::{
     Identity, OWN_ADDRESS, OWN_MARKER, Request, TEST_ADDRESS, TEST_MARKER, VirtualPad, own_address,
 };
+pub use sound::Way;
 pub use steam::Haptic;
 pub use steam::emulator::KNOWN_FIRMWARE as STEAM_CONTROLLER_FIRMWARE;
 pub use steam::is_model as is_steam_controller_model;

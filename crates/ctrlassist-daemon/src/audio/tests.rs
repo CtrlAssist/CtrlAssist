@@ -56,10 +56,17 @@ impl Rigged {
 /// this says so and the test should return, unless it is required here.
 fn can_run_pipewire(test: &str) -> bool {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let missing: Vec<&str> = ["pipewire", "wireplumber", "pw-cli", "pw-dump"]
-        .into_iter()
-        .filter(|program| !std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
-        .collect();
+    let missing: Vec<&str> = [
+        "pipewire",
+        "pipewire-pulse",
+        "wireplumber",
+        "pw-cat",
+        "pw-cli",
+        "pw-dump",
+    ]
+    .into_iter()
+    .filter(|program| !std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
+    .collect();
     let set = std::env::var_os("PIPEWIRE_REMOTE").is_some();
     if missing.is_empty() && plugins::baked_are_there() && !set {
         return true;
@@ -115,6 +122,7 @@ impl Rig {
         let (says, said) = unbounded_channel();
         let machine = Machine {
             server: root.join("pipewire-0"),
+            sound_server: root.join("pulse/native"),
             sysfs: root.join("sys"),
             rigged: rigged.clone(),
         };
@@ -294,6 +302,7 @@ impl Rig {
                 ..Voice::new("couch", "pad", true)
             }],
             pads: pads(),
+            feeds: BTreeMap::new(),
             attempt,
         });
     }
@@ -301,6 +310,156 @@ impl Rig {
     fn ask(&self, wanted: Wanted) {
         self.thread.as_ref().unwrap().want(wanted);
     }
+}
+
+/// A sound file of `seconds` with `level` on the channels numbered in
+/// `on`, of four.
+fn sound_file(path: &Path, seconds: u32, level: i16, on: &[usize]) {
+    let frames = 48_000 * seconds;
+    let mut sound = Vec::new();
+    for frame in 0..frames {
+        // 150 Hz.
+        let turn = std::f32::consts::TAU * 150.0 * frame as f32 / 48_000.0;
+        let sample = (turn.sin() * f32::from(level)) as i16;
+        for channel in 0..4 {
+            let sample = if on.contains(&channel) { sample } else { 0 };
+            sound.extend_from_slice(&sample.to_le_bytes());
+        }
+    }
+    let size = u32::try_from(sound.len()).unwrap();
+    let mut file = b"RIFF".to_vec();
+    file.extend_from_slice(&(36 + size).to_le_bytes());
+    file.extend_from_slice(b"WAVEfmt ");
+    file.extend_from_slice(&16u32.to_le_bytes());
+    for half in [1u16, 4] {
+        file.extend_from_slice(&half.to_le_bytes());
+    }
+    for word in [48_000u32, 48_000 * 8] {
+        file.extend_from_slice(&word.to_le_bytes());
+    }
+    for half in [8u16, 16] {
+        file.extend_from_slice(&half.to_le_bytes());
+    }
+    file.extend_from_slice(b"data");
+    file.extend_from_slice(&size.to_le_bytes());
+    file.extend_from_slice(&sound);
+    std::fs::write(path, file).unwrap();
+}
+
+/// A pad that says what it feels, and whether it has heard anything.
+struct Ear(std::sync::mpsc::Sender<[i8; 64]>, Arc<AtomicBool>);
+
+impl carry::Plays for Ear {
+    fn way(&self) -> ctrlassist_device::Way {
+        ctrlassist_device::Way::Speaker
+    }
+
+    fn play(&self, felt: &[i8; 64], heard: Option<(ctrlassist_device::Way, &[u8; 200])>) {
+        let _ = self.0.send(*felt);
+        if heard.is_some_and(|(_, frame)| frame[0] == 0xf4) {
+            self.1.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// A pad with no card and a feed is carried what it is to feel, by the
+/// side it was played on, for as long as it is to; through the server it
+/// comes from being started again; and says it lacks nothing but while
+/// there is no such server.
+#[test]
+fn a_pad_on_bluetooth_is_carried_what_it_is_to_feel() {
+    const TEST: &str = "a_pad_on_bluetooth_is_carried_what_it_is_to_feel";
+    if !can_run_pipewire(TEST) {
+        return;
+    }
+    let mut rig = Rig::new();
+    rig.start_server();
+    let (fed, feels) = std::sync::mpsc::channel::<[i8; 64]>();
+    let heard = Arc::new(AtomicBool::new(false));
+    let feed = Feed::new(Ear(fed, Arc::clone(&heard)));
+    let wanted = |attempt, haptics: &[&str]| Wanted {
+        voices: vec![Voice {
+            haptics: haptics.iter().map(ToString::to_string).collect(),
+            speakers: haptics.iter().map(ToString::to_string).collect(),
+            ..Voice::new("couch", "pad", true)
+        }],
+        pads: pads(),
+        feeds: BTreeMap::from([("wireless".to_string(), feed.clone())]),
+        attempt,
+    };
+    // Nobody gives the sinks' sound yet.
+    rig.ask(wanted(1, &["wireless"]));
+    while rig.said() != on() {}
+
+    let start_pulse = |rig: &Rig| {
+        let pulse = Running(rig.command("pipewire-pulse").spawn().unwrap());
+        let socket = rig.dir.path().join("pulse/native");
+        rig.until("the PulseAudio server", |_| {
+            std::os::unix::net::UnixStream::connect(&socket).is_ok()
+        });
+        pulse
+    };
+    let pulse = start_pulse(&rig);
+    rig.ask(wanted(2, &["wireless"]));
+    let has_sound = Said::On {
+        cards: BTreeMap::from([("wired".to_string(), true), ("wireless".to_string(), true)]),
+    };
+    while rig.said() != has_sound {}
+
+    let file = rig.dir.path().join("tone.wav");
+    let play = |rig: &Rig, on: &[usize]| {
+        sound_file(&file, 30, 16_384, on);
+        let mut player = rig.command("pw-cat");
+        player.args(["--playback", "--target", "ctrlassist_output.couch.pad"]);
+        player.args(["--channel-map", "FL,FR,RL,RR"]).arg(&file);
+        Running(player.spawn().unwrap())
+    };
+    // Waits for a report whose two sides are felt, or not, as asked.
+    let until_felt = |left: bool, right: bool| {
+        let started = Instant::now();
+        loop {
+            let frames = feels.recv_timeout(PATIENCE).unwrap();
+            let peak = |side: usize| {
+                frames
+                    .iter()
+                    .skip(side)
+                    .step_by(2)
+                    .map(|at| at.unsigned_abs())
+                    .max()
+            };
+            let felt = |side| peak(side).is_some_and(|peak| (50..=70).contains(&peak));
+            let still = |side| peak(side) == Some(0);
+            let as_asked = |side, asked| if asked { felt(side) } else { still(side) };
+            if as_asked(0, left) && as_asked(1, right) {
+                return;
+            }
+            assert!(started.elapsed() < PATIENCE, "{frames:?}");
+        }
+    };
+    let player = play(&rig, &[2]);
+    until_felt(true, false);
+    assert!(!heard.load(Ordering::Relaxed), "the front pair is silent");
+    drop(player);
+    let player = play(&rig, &[0, 1, 3]);
+    until_felt(false, true);
+    rig.until("it to be heard", |_| heard.load(Ordering::Relaxed));
+
+    // The server goes, which says it can't be had, and is wanted again
+    // once it is back.
+    drop(pulse);
+    while rig.said() != on() {}
+    let _pulse = start_pulse(&rig);
+    rig.ask(wanted(3, &["wireless"]));
+    while feels.try_recv().is_ok() {}
+    until_felt(false, true);
+
+    // Felt by another pad: no more comes once this one is let go.
+    rig.ask(wanted(3, &["wired"]));
+    rig.until("nothing more carried", |_| {
+        while feels.try_recv().is_ok() {}
+        feels.recv_timeout(Duration::from_millis(200)).is_err()
+    });
+    drop(player);
 }
 
 /// The two pads: one on USB, with a card, and one that isn't.
@@ -359,6 +518,7 @@ fn a_virtual_pad_s_audio_is_made_joined_and_taken_away() {
     rig.ask(Wanted {
         voices: vec![felt],
         pads: pads(),
+        feeds: BTreeMap::new(),
         attempt: 1,
     });
     rig.until_linked(&[

@@ -7,7 +7,7 @@
 | Kernel | Linux 4.13 or newer, with the `uinput` module, for virtual controllers, and `uhid` and `hid-playstation`, for a virtual DualSense. Mainstream kernels ship all three, and the packages and the NixOS module load them. A Steam Controller (2026), a real one or a virtual one, needs Linux 7.3 or newer, the first release whose `hid-steam` driver knows it. |
 | Desktop | Any, for the daemon and the command. The tray icon needs a StatusNotifier host: KDE Plasma has one; GNOME needs the AppIndicator extension. The GUI needs a Wayland session: it is built for Wayland only, and doesn't open in an X11 session. |
 | Controllers | Anything the kernel presents as a gamepad. Xbox and PlayStation controllers are read through their own drivers, a [Steam Controller](../guide/steam-controller.md) through its own raw interface, and others through the community controller database. |
-| [Audio](../guide/audio.md) | PipeWire, with WirePlumber, as current desktops have; without them everything but the audio works. A DualSense on a USB cable, and Linux 6.18 or newer, the first release that moves its sound between the speaker and the headphones. |
+| [Audio](../guide/audio.md) | PipeWire, with WirePlumber, as current desktops have; without them everything but the audio works. A DualSense: on a USB cable, with Linux 6.18 or newer, the first release that moves its sound between the speaker and the headphones; or over Bluetooth, with the hiding service and PipeWire's PulseAudio server (`pipewire-pulse`). |
 
 ## What has been tried
 

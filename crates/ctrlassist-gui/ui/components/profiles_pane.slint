@@ -1177,7 +1177,7 @@ component ProfileDetail inherits Rectangle {
                 // Only a preset of two controllers has any to choose.
                 if root.profile.audio-fields.length > 0: Card {
                     title: @tr("AUDIO");
-                    help: @tr("Whose speaker plays what a game sends to the virtual controller, and whose microphone the game hears. Choosing either makes the virtual controller a sound device as well, named for the profile: pick it in the game, or in the desktop's sound settings. Headphones or a headset plugged into a controller take the place of its speaker and microphone. A controller needs a sound card of its own, as a DualSense has on USB. What a game plays for a DualSense's haptics follows rumble.");
+                    help: @tr("Whose speaker plays what a game sends to the virtual controller, and whose microphone the game hears. Choosing either makes the virtual controller a sound device as well, named for the profile: pick it in the game, or in the desktop's sound settings. Headphones or a headset plugged into a controller take the place of its speaker and microphone. A controller needs a sound card of its own, as a DualSense has on USB; a hidden one on Bluetooth plays without, and its microphone isn't heard there. What a game plays for a DualSense's haptics follows rumble.");
                     id-prefix: root.id-prefix;
                     key: "audio";
                     nav-row: root.audio-row;

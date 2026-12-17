@@ -42,6 +42,7 @@ use evdev::{FFEffect, FFEffectData, FFEffectKind, FFReplay, FFTrigger};
 use crate::dualsense::{Composer, GAME_SIZE, Kind, Once};
 use crate::mailbox::Mailbox;
 use crate::queue::{self, Receiver, Sender};
+use crate::sound::{Block, Sound, Way};
 use crate::steam::Haptic;
 use crate::{hidraw, steam};
 
@@ -255,8 +256,12 @@ pub(crate) trait Target: Send + 'static {
 
     /// Writes what has come for the pad by a way of its own, beside
     /// what the mailbox holds: each time the writer looks. Nothing, for
-    /// a pad with no such way.
-    fn drain(&mut self) {}
+    /// a pad with no such way. Says whether it took any, after which the
+    /// writer looks at everything again before it sleeps: what woke it
+    /// meanwhile may have been spent on the way.
+    fn drain(&mut self) -> bool {
+        false
+    }
 
     /// Leaves the pad as no game had it. The writer's last act on it.
     fn rest(self);
@@ -273,7 +278,25 @@ struct RawNode<W> {
     /// The HID device the node is of, whose LED devices say what its
     /// driver shows: read as the writer ends.
     device: Option<PathBuf>,
+    /// What a DualSense on Bluetooth is to play, from whoever has its
+    /// sound, and the count of the reports that carry it: none for a pad
+    /// nothing feeds.
+    blocks: Option<Receiver<Block>>,
+    sound: Sound,
+    /// The way out of the pad it was last set to: none before any sound.
+    way: Option<Way>,
+    /// The level its motors were last sent.
+    level: Level,
+    /// Whether the node has said the pad has gone (`ENODEV`), after which
+    /// no sound is written there.
+    gone: bool,
 }
+
+/// How many reports' worth of sound wait between whoever has it and a
+/// pad's writer: some 40 ms. A writer held up longer, by a pad slow to
+/// take a write, loses what comes meanwhile, and the pad never falls
+/// further behind its game than this.
+const SOUND_WAITING: usize = 4;
 
 impl<W: Write + Send + 'static> RawNode<W> {
     fn new(out: W, kind: Kind, device: Option<PathBuf>) -> Self {
@@ -282,14 +305,59 @@ impl<W: Write + Send + 'static> RawNode<W> {
             kind,
             composer: Composer::new(kind),
             device,
+            blocks: None,
+            sound: Sound::default(),
+            way: None,
+            level: Level::default(),
+            gone: false,
         }
+    }
+
+    /// The same node, sent the sound that comes by `blocks`.
+    fn with_sound(mut self, blocks: Receiver<Block>) -> Self {
+        self.blocks = Some(blocks);
+        self
+    }
+
+    /// Writes one block of sound, the pad set to the way it is to be heard
+    /// by first where it was at the other.
+    fn play(&mut self, block: &Block) -> io::Result<()> {
+        let Some((way, heard)) = &block.heard else {
+            return self.out.write_all(&self.sound.felt(&block.felt));
+        };
+        if self.way != Some(*way) {
+            let (report, length) = self.composer.route(*way, self.level);
+            self.out
+                .write_all(report.get(..length).unwrap_or(&report))?;
+            self.way = Some(*way);
+        }
+        self.out
+            .write_all(&self.sound.heard(&block.felt, *way, heard))
     }
 }
 
 impl<W: Write + Send + 'static> Target for RawNode<W> {
     fn send(&mut self, game: Option<&[u8; GAME_SIZE]>, level: Level, once: Once) -> io::Result<()> {
+        self.level = level;
         let (report, length) = self.composer.compose(game, level, once);
         self.out.write_all(report.get(..length).unwrap_or(&report))
+    }
+
+    /// Sound is written as it comes, in reports of its own beside the
+    /// ones the mailbox has written. One the pad refuses is past by the
+    /// time another could be, so it isn't tried again.
+    fn drain(&mut self) -> bool {
+        let mut took = false;
+        while let Some(block) = self.blocks.as_ref().and_then(Receiver::try_recv) {
+            took = true;
+            if self.gone {
+                continue;
+            }
+            self.gone = self.play(&block).is_err_and(|error| {
+                error.raw_os_error() == Some(rustix::io::Errno::NODEV.raw_os_error())
+            });
+        }
+        took
     }
 
     fn rest(mut self) {
@@ -495,9 +563,9 @@ impl<O: SteamOut> Target for SteamNode<O> {
         }
     }
 
-    fn drain(&mut self) {
+    fn drain(&mut self) -> bool {
         let Some(haptics) = &self.haptics else {
-            return;
+            return false;
         };
         // All that wait, the newest kept where there are too many.
         let mut kept = [None; HAPTICS_WRITTEN];
@@ -514,11 +582,12 @@ impl<O: SteamOut> Target for SteamNode<O> {
                 continue;
             };
             if self.gone {
-                return;
+                break;
             }
             let result = self.out.output(haptic.as_bytes());
             self.heard(&result);
         }
+        count != 0
     }
 
     fn rest(mut self) {
@@ -613,6 +682,58 @@ pub(crate) struct Output {
     changed: bool,
     /// Where a Steam Controller's haptic reports go to its writer.
     haptics: Option<Sender<Haptic>>,
+    /// Where a Bluetooth DualSense's sound goes to its writer, until
+    /// whoever has that takes it.
+    sound: Option<SoundFeed>,
+}
+
+/// Where the sound for a DualSense on Bluetooth goes, which has no sound
+/// card for it: taken from its [`Pad`](crate::Pad::take_sound) by whoever
+/// has the sound, and used from that thread while the pad is played on
+/// another. The pad's writer sends it on. Once the pad is dropped it goes
+/// nowhere.
+#[must_use = "dropping it leaves the pad with no way to be sent sound"]
+pub struct SoundFeed {
+    blocks: Sender<Block>,
+    /// Whether the pad last said headphones are plugged into it.
+    headphones: Arc<AtomicBool>,
+}
+
+impl std::fmt::Debug for SoundFeed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SoundFeed").finish_non_exhaustive()
+    }
+}
+
+impl SoundFeed {
+    /// Which way what is heard should go now: to the headphones while any
+    /// are plugged into the pad, and else to its speaker.
+    #[must_use]
+    pub fn way(&self) -> Way {
+        if self.headphones.load(Ordering::Relaxed) {
+            Way::Headphones
+        } else {
+            Way::Speaker
+        }
+    }
+
+    /// Plays 10.7 ms of sound on the pad. `felt` is for its actuators: 32
+    /// frames at 3 kHz of the left's sample and then the right's. `heard`
+    /// is the way it is to be heard by and one frame of Opus, 10 ms of two
+    /// channels at 48 kHz, CELT alone, at a constant 160 kbit/s: none where
+    /// there is nothing to hear.
+    ///
+    /// Waits for nothing. Nothing is sent where there is nothing to feel
+    /// either, since sound costs the pad some of the reports it sends; and
+    /// some is lost if it comes faster than the pad takes it.
+    pub fn play(&self, felt: &[i8; 64], heard: Option<(Way, &[u8; 200])>) {
+        if heard.is_some() || felt.iter().any(|sample| *sample != 0) {
+            let _ = self.blocks.send(Block {
+                felt: *felt,
+                heard: heard.map(|(way, heard)| (way, *heard)),
+            });
+        }
+    }
 }
 
 /// What a writer writes to.
@@ -630,7 +751,9 @@ enum To {
 impl Output {
     /// Takes the raw node of a pad of `kind`, one this knows how to write
     /// to: a DualSense's or a DualShock 4's, over USB or Bluetooth.
-    pub(crate) fn raw(raw: OwnedFd, kind: Kind) -> io::Result<Self> {
+    /// `headphones` is where it is kept whether any are plugged into the
+    /// pad.
+    pub(crate) fn raw(raw: OwnedFd, kind: Kind, headphones: Arc<AtomicBool>) -> io::Result<Self> {
         // The HID device the node is of, whose LED devices say what its
         // driver shows: read as the writer ends, off the input thread.
         let device = rustix::fs::fstat(&raw).ok().map(|stat| {
@@ -641,7 +764,20 @@ impl Output {
             PathBuf::from(format!("/sys/dev/char/{major}:{minor}/device"))
         });
         let target = RawNode::new(File::from(raw), kind, device);
-        let (output, _) = Self::start(target, To::Reports(kind), "pad-output")?;
+        let Kind::DualSense {
+            bluetooth: true, ..
+        } = kind
+        else {
+            let (output, _) = Self::start(target, To::Reports(kind), "pad-output")?;
+            return Ok(output);
+        };
+        let (unbound, blocks) = queue::queue(SOUND_WAITING);
+        let target = target.with_sound(blocks);
+        let (mut output, _) = Self::start(target, To::Reports(kind), "pad-output")?;
+        output.sound = Some(SoundFeed {
+            blocks: unbound.to(output.writer.clone()),
+            headphones,
+        });
         Ok(output)
     }
 
@@ -663,6 +799,12 @@ impl Output {
         if let Some(haptics) = &self.haptics {
             let _ = haptics.send(haptic);
         }
+    }
+
+    /// Where the pad's sound goes, the first time this is asked of a
+    /// DualSense on Bluetooth.
+    pub(crate) fn take_sound(&mut self) -> Option<SoundFeed> {
+        self.sound.take()
     }
 
     /// Takes a pad's one kernel effect, uploaded at rest.
@@ -748,6 +890,7 @@ impl Output {
             held: false,
             changed: false,
             haptics: None,
+            sound: None,
         };
         Ok((output, writer))
     }
@@ -963,7 +1106,7 @@ fn write_out<T: Target>(shared: &Shared, target: &mut T, between: &impl Fn()) {
         // Before the mailbox is looked in, so that what was put before
         // the stop is written.
         let stopping = shared.stop.load(Ordering::Acquire);
-        target.drain();
+        let drained = target.drain();
         let (sequence, words) = shared.mailbox.get();
         between();
         once = once.then(Once::from_bits(shared.once.swap(0, Ordering::AcqRel)));
@@ -1002,6 +1145,9 @@ fn write_out<T: Target>(shared: &Shared, target: &mut T, between: &impl Fn()) {
         }
         if stopping {
             return;
+        }
+        if drained {
+            continue;
         }
         // Woken by every put; a wake with nothing new only looks again.
         // A pad whose protocol asks for writes of its own is woken for
@@ -1085,9 +1231,92 @@ mod tests {
             gate: gated.then_some(gate),
             refuse,
         };
-        let target = RawNode::new(recorder, USB, None);
-        let (output, writer) = Output::start(target, To::Reports(USB), "pad-output").unwrap();
+        let (unbound, blocks) = queue::queue(SOUND_WAITING);
+        let target = RawNode::new(recorder, USB, None).with_sound(blocks);
+        let (mut output, writer) = Output::start(target, To::Reports(USB), "pad-output").unwrap();
+        output.sound = Some(SoundFeed {
+            blocks: unbound.to(output.writer.clone()),
+            headphones: Arc::default(),
+        });
         (output, writer, reports, open)
+    }
+
+    /// What a pad is to feel goes in reports of its own, numbered apart
+    /// from the others, silence not at all; and the rest goes on.
+    #[test]
+    fn sound_is_written_beside_the_rest_and_silence_is_not() {
+        let (mut output, writer, reports, open) = recorded(true, None);
+        let feed = output.take_sound().unwrap();
+        assert!(output.take_sound().is_none(), "taken once");
+        let next = |errno| {
+            let report: Vec<u8> = reports.recv().unwrap();
+            open.send(errno).unwrap();
+            report
+        };
+        feed.play(&[0; 64], None);
+        feed.play(&[1; 64], None);
+        let first = next(0);
+        assert_eq!((first[0], first[1], first[10]), (0x32, 0x00, 1));
+        output.pass(&lights(0xee)).unwrap();
+        assert_eq!(next(0)[0], 0x02, "a game's lights");
+
+        // Refused once, it isn't written again, and the next is.
+        feed.play(&[2; 64], None);
+        assert_eq!(next(libc::EIO)[10], 2);
+        feed.play(&[3; 64], None);
+        let third = next(0);
+        assert_eq!((third[1], third[10]), (0x20, 3));
+
+        // More than waits, while a write is held up: the first stay.
+        feed.play(&[4; 64], None);
+        assert_eq!(reports.recv().unwrap()[10], 4);
+        for sample in 5..12 {
+            feed.play(&[sample; 64], None);
+        }
+        open.send(0).unwrap();
+        assert_eq!([0; SOUND_WAITING].map(|_| next(0)[10]), [5, 6, 7, 8]);
+
+        // A pad that has gone is written no more of it.
+        feed.play(&[12; 64], None);
+        assert_eq!(next(libc::ENODEV)[10], 12);
+        feed.play(&[13; 64], None);
+        drop(output);
+        assert_eq!(next(0)[0], 0x02, "what leaves the pad at rest");
+        writer.join().unwrap();
+        assert!(reports.try_recv().is_err());
+        feed.play(&[14; 64], None);
+    }
+
+    /// What is heard goes with what is felt, and the pad is told which way
+    /// as it begins and as headphones are plugged in or out, its rumble
+    /// kept; and not again between.
+    #[test]
+    fn the_pad_is_set_to_the_way_out_its_jack_asks() {
+        let (mut output, writer, reports, _) = recorded(false, None);
+        let feed = output.take_sound().unwrap();
+        output.rumble(level(0x8000, 0)).unwrap();
+        assert_eq!(reports.recv().unwrap()[4], 0x80);
+
+        let numbers = |reports: &mpsc::Receiver<Vec<u8>>, count| -> Vec<u8> {
+            (0..count).map(|_| reports.recv().unwrap()[0]).collect()
+        };
+        assert_eq!(feed.way(), Way::Speaker);
+        feed.play(&[0; 64], Some((feed.way(), &[9; 200])));
+        let route = reports.recv().unwrap();
+        assert_eq!((route[0], route[4], route[8]), (0x02, 0x80, 0x30));
+        let heard = reports.recv().unwrap();
+        assert_eq!((heard[0], heard[77], heard[79]), (0x36, 0x93, 9));
+        feed.play(&[0; 64], Some((feed.way(), &[9; 200])));
+        feed.play(&[1; 64], None);
+        assert_eq!(numbers(&reports, 2), [0x36, 0x32]);
+
+        feed.headphones.store(true, Ordering::Relaxed);
+        feed.play(&[0; 64], Some((feed.way(), &[9; 200])));
+        let route = reports.recv().unwrap();
+        assert_eq!((route[0], route[4], route[8]), (0x02, 0x80, 0));
+        assert_eq!(reports.recv().unwrap()[77], 0x96);
+        drop(output);
+        writer.join().unwrap();
     }
 
     /// A pad no game speaks to any more has its trigger effects turned

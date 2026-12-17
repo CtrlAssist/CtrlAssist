@@ -97,7 +97,7 @@ Everything on the [Command Line](../guide/cli.md) page then reads the same, with
 
 ## What the Flatpak lacks
 
-- **The hiding service.** A running profile's controllers are grabbed, not hidden, as [How It Works](../reference/how-it-works.md#hiding) describes for a system without the service: Steam can still read a PlayStation controller beside the virtual one. A virtual DualSense has no motion or touchpad from a real controller behind it, and a game's lights and trigger effects don't reach one. A game that speaks to a DualSense itself may [stutter](../operations/troubleshooting.md#a-game-stutters-when-i-press-a-button), and a DualSense's [haptics](../guide/audio.md#haptics-follow-rumble) end with the first rumble.
+- **The hiding service.** A running profile's controllers are grabbed, not hidden, as [How It Works](../reference/how-it-works.md#hiding) describes for a system without the service: Steam can still read a PlayStation controller beside the virtual one. A virtual DualSense has no motion or touchpad from a real controller behind it, and a game's lights and trigger effects don't reach one. A game that speaks to a DualSense itself may [stutter](../operations/troubleshooting.md#a-game-stutters-when-i-press-a-button), and a DualSense's [haptics](../guide/audio.md#haptics-follow-rumble) end with the first rumble and, [over Bluetooth](../guide/audio.md#over-bluetooth), it has no sound at all.
 - **A start at login, and a restart if the daemon stops.** You start it, as above.
 - **Real-time scheduling** for the daemon, and **shell completion** for the command.
 - **arm64.** The bundle is built for x86_64 only.

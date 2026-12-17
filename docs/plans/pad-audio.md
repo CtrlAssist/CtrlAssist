@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the nine steps of the USB half are built on the branch `feat/pad-audio`: the core's audio nodes, the profile schema, the route from the input thread into the daemon's published state, and the audio thread, each checked by its tests. A pad on USB plays, is felt and is heard through its virtual pad. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the maintainer's review of the USB half as one pull request, [#124](https://github.com/CtrlAssist/CtrlAssist/pull/124); then the Bluetooth steps in one of their own. Heard and felt [in a game, with the pad hidden](#found-on-2026-12-16-a-game-with-the-pad-hidden); a click between two pads that both have a card is still to be listened for. A patch for [the kernel driver's rumble](../concerns/kernel-rumble-silences-audio-haptics.md) is filed with its concern, tried with a real pad and for the maintainer to send.
+- **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the nine steps of the USB half were built on the branch `feat/pad-audio` and merged on 2026-12-17 as [#124](https://github.com/CtrlAssist/CtrlAssist/pull/124): the core's audio nodes, the profile schema, the route from the input thread into the daemon's published state, and the audio thread, each checked by its tests. A pad on USB plays, is felt and is heard through its virtual pad. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
+- **Next action:** the Bluetooth steps, on the branch `feat/pad-audio-bluetooth` and in a pull request of their own: steps 10 to 12 and 14 are built, and [felt and heard in a game](#found-on-2026-12-17-a-game-over-bluetooth). The maintainer's review of that pull request is next. Step 13, the microphone, is a pull request of its own, and [its ways round the kernel](#read-on-2026-12-17-ways-round-the-kernels-reading-of-the-microphone) wait for the maintainer's choice: a filter in the kernel [works on a pad](#found-on-2026-12-17-the-microphone-with-its-frames-kept-from-the-driver), and asks a privilege of the hiding service. [Haptics beside lights and rumble](#found-on-2026-12-17-haptics-beside-a-games-lights-and-rumble) were tried for it. The USB half was heard and felt [in a game, with the pad hidden](#found-on-2026-12-16-a-game-with-the-pad-hidden); a click between two pads that both have a card is still to be listened for. A patch for [the kernel driver's rumble](../concerns/kernel-rumble-silences-audio-haptics.md) is filed with its concern, tried with a real pad and for the maintainer to send.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
 - **The spikes' programs** are kept on the branch `spike/pad-audio`, at `8a40cf3`, as they were run: never for main, and deleted once the Bluetooth steps are built.
 
@@ -33,6 +33,8 @@ Each was the maintainer's choice on 2026-12-13, among options put to them, but w
 - **The modes are one list for both directions:** `all`, `selected`, `active` and `held`, a microphone's mix being `all` and push to talk `held`. Loudest wins was dropped: it needs the samples heard and a hold time that is neither the user's nor the game's.
 - **Push to talk is not in the presets.** A DualSense's own mute button does a player's part of it, with a light. The full form's `held` mode stays for who wants it.
 - **A mix has no gains at first.** Each microphone at the level its pad gives; a link has no volume of its own, and a gain for each would be a node for each.
+- **A virtual pad's sink stays where no pad can play it,** silent, and the running profile says which pads have no sound card, as before. Chosen on 2026-12-17, when a DualSense moved to Bluetooth left the maintainer's game playing to nobody, over taking the sink away and over playing it on the desktop's own output meanwhile.
+- **Bluetooth's pull request is for what is felt and what is heard,** and the microphone has one of its own once the kernel's reading of it is got round. The maintainer tries the two together, and the branch stays local until haptics work on a pad. Chosen on 2026-12-17.
 - **The audio side is a thread in the daemon, on TisVlay's PipeWire client,** `pipewire-native`, a Rust client of PipeWire's protocol that links no libpipewire. Never the input thread. Chosen again on 2026-12-15 over a process of its own and over the bindings to libpipewire, once [a panic in it was found](#found-on-2026-12-15-a-panic-in-the-client-and-which-client) to end the process: the client is carried as a fork with a fix that lets one be caught, in the project's organization as evdev is, and offered upstream once it has proven itself.
 - **After a panic in the client the audio is off until a setup with audio starts or takes another profile,** and the daemon's state says why. A switch moved doesn't have it tried again. PipeWire going away is no failure, and is come back from by itself. Chosen on 2026-12-15.
 - **An audio node's ends are a pad's own audio,** with the schema shaped so another kind of end (any PipeWire node, an assist's headset) could be added later. That is [an idea](#set-aside), not this plan.
@@ -189,7 +191,7 @@ The kernel patches under review name the low half the same way, `DS_INPUT_TAG_IN
 | `pipewire-native` 0.2.0 | A client of PipeWire's protocol in Rust, PipeWire's own project | MIT; six releases since 2025-09; its README says sending and receiving audio is further work | Built and run: a node and a link made. TisVlay ships it |
 | `pipewire` 0.10.1 | Bindings to libpipewire | MIT; fourteen releases since 2019 | Built and run on 2026-12-15: nodes, links and a restart. [Compared](#found-on-2026-12-15-a-panic-in-the-client-and-which-client) with the one above |
 | `pulseaudio` 0.3.2 | A client of PulseAudio's protocol in Rust | MIT; seven releases since 2023-12; no shared memory yet; seven dependencies | Built and run: a sink's monitor recorded |
-| `opus-rs` 0.1.42 | A port of libopus to Rust | BSD-3-Clause; forty releases since 2026-02; says it forbids `unsafe`, needs no allocator and is tested bit for bit against libopus | Built and run: the pad's frame encoded and the microphone's decoded |
+| `opus-rs` 0.1.42 | A port of libopus to Rust | BSD-3-Clause; forty releases since 2026-02; says it forbids `unsafe`, though its arm64 code has some, needs no allocator and is tested bit for bit against libopus | Built and run: the pad's frame encoded and the microphone's decoded |
 | `opus` 0.4.0 | Bindings to libopus | MIT or Apache-2.0; the most used | Not built. The fallback for the codec; libopus itself was used through `ffmpeg` |
 | `unsafe-libopus` 0.2.0 | libopus 1.3.1 translated to Rust by machine | BSD-3-Clause; last released 2024-11; its README calls its testing weak | Not built |
 | `mousiki` 0.2.1 | Another Opus in Rust | MIT; three releases | Not built; its repository couldn't be read |
@@ -267,7 +269,6 @@ Sorted by when each must be known. What a spike answered is under its finding an
 
 - **Two DualSenses,** for the audio thread, by hand once it is built: the match to a card and the remaking of links [were found](#found-on-2026-12-15-a-pads-card-the-registry-and-a-restart) with one.
 - **The jack on a hidden pad on USB,** for the audio thread: whether the kernel's driver still routes by the jack while the daemon writes whole output reports to the same pad.
-- **Sound beside a game's lights and rumble on Bluetooth,** for its first step: the audio reports and a setup's whole output reports written to one pad by one writer, with one sequence number or two.
 - **The pad's clock,** for the Bluetooth speaker: whether it drifts from the machine's over minutes, and what the pad does when it runs dry or over.
 - **The delay through PipeWire's PulseAudio server,** for the Bluetooth speaker.
 - **Which kernels read a Bluetooth pad's microphone as its buttons,** for the microphone's step: [the fix](../concerns/dualsense-microphone-frames-read-as-input.md) is under review, and until it is in the kernels users run the step needs another way out or a minimum version, and a way for the daemon to tell which kernel it is on.
@@ -562,6 +563,75 @@ Why the pad's mute light came on and flickered, found by writing each kind of re
 
 **Left as it was found:** the mute bit clear, the microphone's stream off, the maintainer having put the light out by the pad's button before this ran.
 
+### Found on 2026-12-17: haptics beside a game's lights and rumble
+
+On the maintainer's DualSense on Bluetooth, in no setup and lying still, by one throwaway program that wrote both kinds of report from one thread, as a setup's writer would: the haptics' `0x32` every 10.667 ms, a 150 Hz tone at half scale, and ordinary `0x31` reports that set the lightbar or the rumble, each for two seconds. The spread is the pad's accelerometer's over each tenth of a second, all three axes together, so a gap in the tone would show as a low one.
+
+| Written | Lowest | Middle | Highest |
+|---|---|---|---|
+| Nothing | 14 | 16 | 20 |
+| Haptics alone | 1414 | 1668 | 1920 |
+| And the color ten times a second, one sequence number for both kinds | 1690 | 1938 | 2200 |
+| The same, a sequence number for each kind | 1516 | 1789 | 1973 |
+| And the color with every haptics report | 1691 | 1905 | 2177 |
+| The color alone | 12 | 15 | 17 |
+| Haptics after one rumble, and a report that ended it | 2084 | 2254 | 2514 |
+| Haptics while a rumble is held | 1579 | 1769 | 2062 |
+| A rumble held alone | 1812 | 1919 | 2169 |
+
+- **Lights don't disturb them,** at any rate tried, and the pad takes either numbering: one count for both kinds, or one for each. The writer already counts the ordinary reports and [the sound's](#a-pad-on-bluetooth) count themselves, so each keeps its own.
+- **A rumble doesn't end them,** as it does [on USB](#found-on-2026-12-15-rumble-or-sound-on-the-actuators-not-both) for a pad the kernel's driver rumbles. The report that ended this one marked no rumble and no haptics' choice, as the daemon's own do; the driver's, which leaves the choice marked, wasn't tried here.
+- **During a rumble it isn't known which is felt.** The two together shake the pad no more than the rumble alone, so they aren't added; telling one from the other takes the tone's own frequency, which a spread doesn't show.
+- **The pad sent about 340 reports a second with haptics and 390 without,** where [the first spike](#found-2026-12-13-1) had 695 and 788. The same eighth fewer; why both are half isn't known, another pad being on the same adapter this time and not then.
+- **No write was refused.** One, of some 1,500, took 21 ms, two frames' time, where the rest took under 2 ms.
+
+Not tried: a trigger effect, a game as the source of any of it, and the speaker's `0x36` beside the same.
+
+### Found on 2026-12-17: a game, over Bluetooth
+
+The maintainer's DualSense on Bluetooth, hidden, the primary of a preset with `speaker = "both"`, and Cyberpunk 2077 under Proton playing to the virtual pad's sink, through the daemon as built in steps 10 to 12:
+
+- **The speaker was clean:** no crackle, no pop as a sound stopped for a silence, which settles the pop [left to a game to judge](#decided), and not late.
+- **The jack works both ways,** headphones plugged in and out as the game played.
+- **Nothing had changed after ten minutes,** of the sound or the controls. So the pad's clock, if it drifts from the machine's, doesn't by enough to be heard in that time; nothing corrects for it, and it wasn't measured.
+- **Haptics felt about as they do on USB.**
+- **Lights, triggers and rumble went on beside it,** which were seen and felt before the sound was built.
+
+Not tried: hours of play, another Bluetooth adapter, and two such pads.
+
+### Read on 2026-12-17: ways round the kernel's reading of the microphone
+
+The question was whether a hidden pad can be read without the driver that takes its microphone's frames for buttons. Read in the kernel's source for 7.3.8 (`hid-core.c`, `hid-generic.c`, `hid-playstation.c`, `drivers/hid/bpf/`); nothing was run on a pad, each way wanting root.
+
+- **No driver at all gives no raw node.** A report that comes while a HID device has no driver is dropped (`__hid_input_report`), and the raw node is made by whichever driver starts the device. So unbinding is not enough: another driver has to take the pad.
+- **The plain driver, `hid-generic`, won't take it while `hid-playstation` would,** unless one of two things says to. One is a setting of the one device (`HID_QUIRK_IGNORE_SPECIAL_DRIVER`), which nothing outside the kernel can make for a pad on Bluetooth: usbhid's parameter is for USB, and a HID-BPF program may write a device's name, address and path and not its quirks. The other is a switch for the whole machine (`ignore_special_drivers` of the `hid` module), writable by root as it runs, and read as a device is bound. Set for a moment, it would reach any other device that came in that moment; and a pad bound so is given back to its driver if a driver with a match of its own is loaded later. It would also cost what that driver gives: the event node the pad's controls are read from, its lights, and its battery.
+- **A HID-BPF program can keep the microphone's frames from the driver,** and nothing else of the pad's. Every report passes the programs attached to its device before its driver sees it, and one a program refuses goes no further (`dispatch_hid_bpf_device_event`). That includes the raw node, so the program has to hand the frames on itself, by a ring buffer that a process can be given a descriptor of. The driver, the event node and the raw node stay as they are for everything else, and it ends with the descriptor that attached it. This answers what [the concern](../concerns/dualsense-microphone-frames-read-as-input.md) left open.
+- **What that would take:** a program of some twenty lines, loaded by the hiding service with a privilege it hasn't now; a compiler for it as the packages are built, or its compiled form kept in the repository; and a kernel built with HID-BPF and its type information, as the maintainer's is and as was not looked up for the distributions the packages are for. The Flatpak, having no hiding service, gets nothing.
+- **The kernel's own fix hasn't moved:** v2 of the patch is still new on the input list's patchwork, from 2026-11-25, and mainline's driver still has no such check. With it, none of this would be needed, on kernels that have it.
+
+**What this says.** The driver can be left in place and the frames kept from it, by a program in the kernel. Reading the pad without its driver is possible only by a switch for the whole machine, and gives up more. Waiting for the kernel's fix costs nothing and reaches nobody yet.
+
+**Owed before any of it is built:** the program tried on a pad, as root: the microphone on for minutes of speech, the pad's mute bit and its sticks at rest throughout, and the frames whole on the other side.
+
+### Found on 2026-12-17: the microphone with its frames kept from the driver
+
+On the maintainer's DualSense on Bluetooth, in no setup, Linux 7.3.8, with `hid-playstation` bound throughout: a HID-BPF program of one function, loaded and attached as root by a throwaway program, which refuses each `0x31` report whose second byte's low half is 2 and puts it in a ring buffer first. The microphone was switched on by report `0x32` and unmuted by one ordinary report, the maintainer talking for three minutes and touching nothing.
+
+| | Ordinary reports | Frames past the filter | By the filter | Mute bit changed | Sticks, most from rest | Buttons pressed |
+|---|---|---|---|---|---|---|
+| Microphone off, 3 s | 2330 | 0 | 0 | 0 | 0 | 0 |
+| On, the filter on, 180 s | 116157 | 0 | 17998 | 0 | 0 | 0 |
+| On, no filter, 2 s | 1343 | 200 | 0 | 37 | 128 | 504 |
+
+- **It works.** The driver never saw a frame, and the pad's own reports went on as ever, to the driver and to the raw node. The last row is the same pad a moment later without it, so the rest of the table isn't a test that notices nothing.
+- **The sound is whole.** 17,999 frames, 100 a second, none lost; `opus-rs` decoded every one, none of them blank, at -11 to -42 dB over each ten seconds and up to full scale at the loudest, which may have clipped.
+- **The pad sent some 645 ordinary reports a second with the microphone on and 775 without,** a sixth fewer.
+- **The program goes with whoever attached it.** Its link closed, the driver had the frames again at once.
+
+The same was run before it in a virtual machine (Linux 7.3.7) against a fake pad sending noise: no change in 30 s with the filter, 109 changes of mute and 1340 presses in 2 s without.
+
+**Still to settle, for the maintainer to choose:** whether the hiding service is given what loading this takes. By the kernel's rules, read from memory and not tried, that is `CAP_BPF` and `CAP_PERFMON` and not root. The program has to declare a license compatible with the GPL for the kernel's HID functions to be open to it, where CtrlAssist is Apache-2.0. And how its compiled form is made or kept, and which distributions' kernels can load it, are [as before](#read-on-2026-12-17-ways-round-the-kernels-reading-of-the-microphone).
+
 ## Steps
 
 Commit-sized, in order. The USB half is whole and can ship by itself; Bluetooth follows as steps of its own. Each names how it is checked.
@@ -592,10 +662,14 @@ Commit-sized, in order. The USB half is whole and can ship by itself; Bluetooth 
 Each writes to the raw node the hiding service gave a hidden pad, by the pad's own writer thread, never the input thread.
 
 10. **The audio reports, as bytes.** Reports `0x32` and `0x36` built and checked: the head, the haptics block, the speaker's or the jack's block, the sequence and the checksum, beside the ordinary report the writer already wraps; and the reader sorting a microphone's `0x31` from the pad's own by its second byte before anything else reads it. Checked by unit tests against the bytes the spike wrote, and by the stand-in pad on that bus.
+    Built on 2026-12-17: `crates/ctrlassist-device/src/sound.rs`, its checksums held to `cksum`'s, and the motion reader passing over a microphone's frame. The stand-in pad on that bus is sent them in the step that first has the writer write one.
 11. **Audio haptics by report.** The rear pair's samples, taken from PipeWire's PulseAudio server by the `pulseaudio` crate, brought to 3 kHz and written as `0x32` to the pads feedback reaches, nothing written for a frame with nothing in it. No codec. Checked by the pad's accelerometer, as the spike did, and by hand.
+    Built on 2026-12-17: the pad's writer takes it by a queue of its own (`output.rs`), and the audio thread has a thread for each sink that such a pad feels record it and filter it (`audio/carry.rs`, `audio/felt.rs`). Checked on a private PipeWire with its PulseAudio server, started again among it. [Felt in a game](#found-on-2026-12-17-a-game-over-bluetooth) the same day.
 12. **The speaker and the jack.** `opus-rs` encoding the front pair, written as `0x36`; the output path and the block chosen by the pad's plugged bit; the pad's clock kept. Checked by ear, and by a run of minutes for the drift.
+    Built on 2026-12-17: `audio/heard.rs` encodes, the pad's writer sets its way out as its jack changes (`output.rs`, `dualsense.rs`), and the motion reader notes the jack. Checked by decoding what was encoded and on a private PipeWire. [Heard in a game](#found-on-2026-12-17-a-game-over-bluetooth) the same day, by both ways. The drift was listened for and not measured.
 13. **The microphone,** if the kernel's driver can be kept from muting it ([a concern](../concerns/dualsense-microphone-frames-read-as-input.md)): decided first: the fix under review merged and a minimum kernel named, or a spike of another way out. Then: switched on only while a setup routes it and off as the setup lets the pad go, its frames decoded and played into the virtual pad's source. Checked by a recording through the virtual pad's source that stays unmuted for minutes of speech, and by the pad's sticks at rest and its mute light out once the setup has stopped.
 14. **The packages, the Flatpak and the guide, for Bluetooth.** The two crates' review, PipeWire's PulseAudio socket in the manifest, the daemon's state when that server isn't there, and the guide's page.
+    Built on 2026-12-17. The manifest needed nothing: the Flatpak has no hiding service, so no pad in it is hidden and a Bluetooth pad has no way in for its sound, which the guide says.
 
 ## Set aside
 
@@ -631,4 +705,7 @@ Each becomes a file under `docs/ideas/` when the plan retires, unless built by t
 - **What another program unlinks stays unlinked** until the route or the ports change: making it again at once would be a fight with whoever did it.
 - **The PipeWire tests run in CI,** so its test job installs PipeWire and WirePlumber. The packages' own step is still to come; the Nix package already takes PipeWire as a build input, without which the daemon it builds would find no plugin.
 - **What a setup's audio does is in `ctrlassist setups`,** and `status` says only whether there is any: `status` is of the daemon and `setups` of the parts of each setup, as they were before. The audio nodes themselves are still not listed, so `select` can't complete one's name.
+- **A pad on Bluetooth is fed by one sink at a time,** the first that reaches it, where one on USB has every sink's links mixed: two virtual pads' sounds to one such pad would want a mixer of the daemon's own, and no preset sends two.
+- **A Bluetooth pad's speaker has both sides of a sound together,** where on USB it plays the right channel alone, the kernel's routing: over Bluetooth the daemon makes what is sent, and a side left out would be lost for nothing.
+- **The `pulseaudio` crate is used for its protocol and not its client,** whose thread and futures the daemon has no use for: one thread that reads a socket does, and it stops as the socket is shut.
 - **A request PipeWire refuses is no lost connection.** The audio thread took every error said of the core for the connection's end, as TisVlay's client does, where reconnecting costs it nothing. Here it took every virtual pad's sink from its game: PipeWire answered a link taken away an instant after a pad's going had taken it with "unknown resource", at two of the maintainer's five unpluggings on 2026-12-15. The server's answers are told from the client's own by the sign of their error number.

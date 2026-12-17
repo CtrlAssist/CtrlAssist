@@ -65,9 +65,9 @@ Then restart the game.
 
 - **"not in use":** no running profile has **Speaker** or **Microphone** set. See [Audio](../guide/audio.md#turning-it-on).
 - **"off", and why:** PipeWire isn't running, or isn't installed. CtrlAssist tries again by itself when PipeWire comes.
-- **"(no sound card)" beside a controller:** it has none here. A DualSense has one on its USB cable and not over Bluetooth.
+- **"(no sound card)" beside a controller:** it has none here. A DualSense has one on its USB cable, and [over Bluetooth](../guide/audio.md#over-bluetooth) needs to be hidden instead.
 - **"on", and still silent:** the game is playing somewhere else. Choose the device called **CtrlAssist** and the profile's name, in the game or in your desktop's sound settings, and check its volume there.
-- **Only one side is heard:** the controller's speaker plays the right side alone. Headphones have both.
+- **Only one side is heard:** the controller's speaker plays the right side alone. Headphones have both. Over Bluetooth it plays both together.
 - **No haptics, or not for long:** they follow **Rumble**, and need the controller [hidden](../guide/audio.md#haptics-follow-rumble).
 
 ## The game sees two controllers with a Steam Controller

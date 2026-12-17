@@ -10,7 +10,10 @@
 //! Nothing here waits on a clock. PipeWire going is an event of the
 //! connection, and its return one of its socket's directory.
 
+mod carry;
 mod client;
+mod felt;
+mod heard;
 mod plugins;
 mod route;
 #[cfg(test)]
@@ -35,6 +38,7 @@ use tracing::{error, info, warn};
 use crate::hotplug::Seen;
 use client::{Ended, Session};
 
+pub(crate) use carry::Feed;
 pub(crate) use plugins::point_at_plugins;
 pub(crate) use route::{Voice, Wanted};
 
@@ -43,6 +47,8 @@ pub(crate) use route::{Voice, Wanted};
 struct Machine {
     /// Where PipeWire's server listens.
     server: PathBuf,
+    /// Where PipeWire's PulseAudio server does.
+    sound_server: PathBuf,
     /// Where the kernel's devices are: `/sys`, but in a test.
     sysfs: PathBuf,
     #[cfg(test)]
@@ -207,6 +213,23 @@ pub(crate) fn server_for_user() -> Option<PathBuf> {
     )
 }
 
+/// Where PipeWire's PulseAudio server listens for this user: where
+/// `PULSE_SERVER` names a socket, and else in the directory of the user's
+/// session, as PipeWire's own `server` is.
+fn sound_server_for_user(server: &Path) -> PathBuf {
+    let named = std::env::var("PULSE_SERVER").ok();
+    if let Some(named) = named
+        .as_deref()
+        .and_then(|named| named.strip_prefix("unix:"))
+    {
+        return PathBuf::from(named);
+    }
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty());
+    let runtime = runtime.map(PathBuf::from);
+    let beside = || server.parent().map(Path::to_path_buf).unwrap_or_default();
+    runtime.unwrap_or_else(beside).join("pulse/native")
+}
+
 /// What a panic said.
 fn message(panic: &(dyn std::any::Any + Send)) -> String {
     panic
@@ -300,9 +323,11 @@ impl AudioThread {
     /// Starts it, for the server that listens at `server`. What it says
     /// goes to `seen`, each time it changes.
     pub(crate) fn start(server: PathBuf, seen: UnboundedSender<Seen>) -> io::Result<Self> {
+        let sound_server = sound_server_for_user(&server);
         Self::on(
             Machine {
                 server,
+                sound_server,
                 sysfs: PathBuf::from("/sys"),
                 #[cfg(test)]
                 rigged: tests::Rigged::default(),

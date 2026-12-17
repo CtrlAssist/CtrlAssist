@@ -330,9 +330,9 @@ pub struct SetupSource {
     /// Whether that pad is there now.
     pub present: bool,
     /// Whether the profile has audio for this pad, and the pad, there, has
-    /// no sound card to carry it: a pad with no speaker, or a DualSense on
-    /// Bluetooth. False while the [audio](Daemon::audio) is off, when that
-    /// isn't known.
+    /// no way to carry it: a pad with no speaker, or a DualSense on
+    /// Bluetooth that is only grabbed. False while the
+    /// [audio](Daemon::audio) is off, when that isn't known.
     pub no_card: bool,
 }
 

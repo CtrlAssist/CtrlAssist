@@ -529,6 +529,13 @@ impl Reactor {
 
     /// Takes in what the hotplug watch saw.
     pub(crate) async fn saw(&mut self, seen: Seen) {
+        self.take_in(seen).await;
+        // A pad's node may have come or gone with nothing of its setup
+        // changed, as one told of only once the setup runs.
+        self.want_audio();
+    }
+
+    async fn take_in(&mut self, seen: Seen) {
         match seen {
             Seen::Arrived(found) => self.took_in(found).await,
             Seen::Audio(said) => self.audio_said(said).await,

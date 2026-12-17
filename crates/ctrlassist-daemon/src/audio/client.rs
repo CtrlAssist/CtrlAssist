@@ -287,7 +287,7 @@ impl Session {
                 }
                 self.usb = route::usb_devices(&wanted.pads, &self.sysfs.join("class/input"));
                 self.keep(&wanted)?;
-                self.tell(say);
+                self.tell(&wanted, say);
             }
             // One at a time: an id may go and come again as another
             // thing's within one queue.
@@ -297,7 +297,7 @@ impl Session {
                 }
                 self.take_in(event, &wanted)?;
                 self.keep(&wanted)?;
-                self.tell(say);
+                self.tell(&wanted, say);
             }
             if let Err(error) = self.main_loop.iterate(Some(Duration::MAX))
                 && error.kind() != io::ErrorKind::Interrupted
@@ -308,10 +308,10 @@ impl Session {
     }
 
     /// Says how it is, once PipeWire has told all it has.
-    fn tell(&self, say: &mut dyn FnMut(Said)) {
+    fn tell(&self, wanted: &Wanted, say: &mut dyn FnMut(Said)) {
         if self.synced >= 2 {
             say(Said::On {
-                cards: self.world.with_cards(&self.usb),
+                cards: self.world.with_cards(&wanted.pads, &self.usb),
             });
         }
     }

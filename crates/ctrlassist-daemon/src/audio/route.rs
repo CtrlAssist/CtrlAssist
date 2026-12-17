@@ -196,12 +196,18 @@ impl World {
         links
     }
 
-    /// Which of the pads of `usb` have a sound card.
-    pub(super) fn with_cards(&self, usb: &BTreeMap<String, PathBuf>) -> BTreeSet<String> {
-        usb.iter()
-            .filter(|(_, usb)| self.cards.values().any(|at| at == *usb))
-            .map(|(pad, _)| pad.clone())
-            .collect()
+    /// Whether each of `pads` has a sound card, with `usb` the USB device
+    /// of each that is on one.
+    pub(super) fn with_cards(
+        &self,
+        pads: &BTreeMap<String, PathBuf>,
+        usb: &BTreeMap<String, PathBuf>,
+    ) -> BTreeMap<String, bool> {
+        let has = |pad| {
+            let usb = usb.get(pad);
+            usb.is_some_and(|usb| self.cards.values().any(|at| at == usb))
+        };
+        pads.keys().map(|pad| (pad.clone(), has(pad))).collect()
     }
 }
 
@@ -447,10 +453,15 @@ mod tests {
     #[test]
     fn a_pad_has_a_card_once_one_is_on_its_usb_device() {
         let mut world = world();
-        let pads = BTreeMap::from([("one".into(), usb(1)), ("three".into(), usb(3))]);
-        assert_eq!(world.with_cards(&pads), BTreeSet::from(["one".to_string()]));
+        let usb = BTreeMap::from([("one".into(), usb(1)), ("three".into(), usb(3))]);
+        // The last is on no USB device, as one on Bluetooth.
+        let pads = ["one", "three", "two"].map(|pad| (pad.to_string(), PathBuf::new()));
+        let pads = BTreeMap::from(pads);
+        let have =
+            |world: &World| -> Vec<bool> { world.with_cards(&pads, &usb).into_values().collect() };
+        assert_eq!(have(&world), [true, false, false]);
         world.gone(20);
-        assert!(world.with_cards(&pads).is_empty());
+        assert_eq!(have(&world), [false, false, false]);
     }
 
     #[test]

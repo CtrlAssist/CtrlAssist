@@ -502,9 +502,10 @@ pub(crate) struct Setups {
     /// How many times a setup with audio has started or taken another
     /// profile: each has the audio tried again, where it had failed.
     sounding: u64,
-    /// The pads of the setups' audio nodes that have a sound card, by id,
-    /// while the audio is on.
-    pub(crate) cards: Option<BTreeSet<String>>,
+    /// Whether each pad of the setups' audio nodes has a sound card, by
+    /// id, for the ones the audio thread has looked at; none of them while
+    /// the audio is off.
+    cards: BTreeMap<String, bool>,
 }
 
 impl Setups {
@@ -526,8 +527,8 @@ impl Setups {
     }
 
     /// Whether the pad of `entry`'s slot `index` is one its audio nodes
-    /// name, is there, and has no sound card. False while the audio is
-    /// off, when nothing is known of cards.
+    /// name, is there, and has no sound card. False for one that hasn't been
+    /// looked at, as none is while the audio is off.
     fn lacks_a_card(&self, entry: &Entry, index: usize) -> bool {
         let named = entry.audio.iter().any(|node| node.pads.contains(&index));
         let pad = entry
@@ -535,10 +536,7 @@ impl Setups {
             .get(index)
             .filter(|slot| slot.present)
             .and_then(|slot| slot.pad.as_ref());
-        match (&self.cards, pad) {
-            (Some(cards), Some(pad)) => named && !cards.contains(pad),
-            _ => false,
-        }
+        named && pad.is_some_and(|pad| self.cards.get(pad) == Some(&false))
     }
 
     /// What the setups want of the audio thread: each virtual pad with
@@ -1837,13 +1835,12 @@ impl Reactor {
 
     /// Asks the audio thread for what the setups want now, where that is
     /// another thing than it was last asked.
-    fn want_audio(&mut self) {
-        let Some(audio) = &self.audio else {
-            return;
-        };
+    pub(crate) fn want_audio(&mut self) {
         let wanted = self.setups.audio(&self.book);
         if wanted != self.sounds {
-            audio.want(wanted.clone());
+            if let Some(audio) = &self.audio {
+                audio.want(wanted.clone());
+            }
             self.sounds = wanted;
         }
     }
@@ -1852,9 +1849,9 @@ impl Reactor {
     /// on, and each setup which of its pads have no sound card.
     pub(crate) async fn audio_said(&mut self, said: audio::Said) {
         let (state, cards) = match said {
-            audio::Said::Idle => (payload::Audio::Idle, None),
-            audio::Said::On { cards } => (payload::Audio::On, Some(cards)),
-            audio::Said::Off(reason) => (payload::Audio::Off { reason }, None),
+            audio::Said::Idle => (payload::Audio::Idle, BTreeMap::new()),
+            audio::Said::On { cards } => (payload::Audio::On, cards),
+            audio::Said::Off(reason) => (payload::Audio::Off { reason }, BTreeMap::new()),
         };
         self.publish_audio(state).await;
         if self.setups.cards == cards {
@@ -4289,6 +4286,22 @@ mod tests {
         assert_eq!(wanted(&rig), held);
         assert_eq!(held.voices[0].title, "CtrlAssist couch");
 
+        // Its node is told of after its driver was re-bound, on another
+        // number, with nothing else of the setup changed by that.
+        rig.reactor.want_audio();
+        assert_eq!(rig.reactor.sounds, held);
+        let node = "/dev/input/no-event9";
+        rig.reactor
+            .saw(Seen::Left(
+                connecting(ASSIST, "/dev/input/no-event8").syspath,
+            ))
+            .await;
+        assert!(rig.reactor.sounds.pads.is_empty());
+        rig.reactor
+            .saw(Seen::Arrived(connecting(ASSIST, node)))
+            .await;
+        assert_eq!(rig.reactor.sounds.pads[ASSIST], Path::new(node));
+
         rig.reactor.setups.entries.get_mut("couch").unwrap().phase = Phase::Failed;
         assert_eq!(wanted(&rig), audio::Wanted::default());
     }
@@ -4321,17 +4334,23 @@ mod tests {
         let state = |rig: &Rig| rig.reactor.state.clone().unwrap().audio;
 
         assert_eq!(lacking(&rig), [false, false], "not known yet");
-        let on = |cards: &[&str]| audio::Said::On {
-            cards: cards.iter().map(ToString::to_string).collect(),
+        let on = |cards: &[(&str, bool)]| audio::Said::On {
+            cards: cards
+                .iter()
+                .map(|(pad, has)| (pad.to_string(), *has))
+                .collect(),
         };
-        rig.reactor.saw(Seen::Audio(on(&[]))).await;
+        // Said of another setup's pad alone: this one isn't looked at yet.
+        rig.reactor.saw(Seen::Audio(on(&[(ASSIST, true)]))).await;
+        assert_eq!(lacking(&rig), [false, false]);
+        rig.reactor.saw(Seen::Audio(on(&[(PRIMARY, false)]))).await;
         assert_eq!(lacking(&rig), [true, false]);
         assert_eq!(state(&rig), payload::Audio::On);
         // Its card is found.
-        rig.reactor.saw(Seen::Audio(on(&[PRIMARY]))).await;
+        rig.reactor.saw(Seen::Audio(on(&[(PRIMARY, true)]))).await;
         assert_eq!(lacking(&rig), [false, false]);
 
-        rig.reactor.saw(Seen::Audio(on(&[]))).await;
+        rig.reactor.saw(Seen::Audio(on(&[(PRIMARY, false)]))).await;
         let why = "PipeWire went away".to_string();
         rig.reactor
             .saw(Seen::Audio(audio::Said::Off(why.clone())))

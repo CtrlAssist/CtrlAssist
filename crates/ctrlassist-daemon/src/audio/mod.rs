@@ -16,7 +16,7 @@ mod route;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io;
 use std::mem::MaybeUninit;
@@ -56,8 +56,9 @@ pub(crate) enum Said {
     Idle,
     /// PipeWire is there.
     On {
-        /// The pads wanted that have a sound card, by id.
-        cards: BTreeSet<String>,
+        /// Whether each pad wanted has a sound card, by id: a pad that
+        /// isn't here hasn't been looked at.
+        cards: BTreeMap<String, bool>,
     },
     /// There is none, and why.
     Off(String),

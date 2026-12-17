@@ -293,10 +293,7 @@ impl Rig {
                 microphones: owned(microphones),
                 ..Voice::new("couch", "pad", true)
             }],
-            pads: BTreeMap::from([
-                ("wired".to_string(), PathBuf::from("/dev/input/event8")),
-                ("wireless".to_string(), PathBuf::from("/dev/input/event9")),
-            ]),
+            pads: pads(),
             attempt,
         });
     }
@@ -306,10 +303,18 @@ impl Rig {
     }
 }
 
-/// On, with the one pad that has a card.
+/// The two pads: one on USB, with a card, and one that isn't.
+fn pads() -> BTreeMap<String, PathBuf> {
+    BTreeMap::from([
+        ("wired".to_string(), PathBuf::from("/dev/input/event8")),
+        ("wireless".to_string(), PathBuf::from("/dev/input/event9")),
+    ])
+}
+
+/// On, with the one pad of the two that has a card.
 fn on() -> Said {
     Said::On {
-        cards: BTreeSet::from(["wired".to_string()]),
+        cards: BTreeMap::from([("wired".to_string(), true), ("wireless".to_string(), false)]),
     }
 }
 
@@ -353,7 +358,7 @@ fn a_virtual_pad_s_audio_is_made_joined_and_taken_away() {
     felt.haptics = vec!["wired".to_string()];
     rig.ask(Wanted {
         voices: vec![felt],
-        pads: BTreeMap::from([("wired".to_string(), PathBuf::from("/dev/input/event8"))]),
+        pads: pads(),
         attempt: 1,
     });
     rig.until_linked(&[

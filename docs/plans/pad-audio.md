@@ -649,6 +649,15 @@ In the same virtual machine: one program with `CAP_BPF` and `CAP_PERFMON` loaded
 
 The suggested change to the kernel's fix was run on the maintainer's pad the same day: 60 s, 5999 frames, no change of mute and no press.
 
+### Found on 2026-12-17: how the filter is made and loaded
+
+The spike's loader written again in Rust, and the filter in C with the few kernel types it needs declared in it and found by name as it loads, in place of the 3 MB header made from the running kernel's. In virtual machines on Linux 7.3.8 and 6.12.121, the hand-over as before:
+
+- **It loads on both,** in 4 to 12 ms, and the holder with no capability read some 1010 frames in 10 s on each, none wrong, none past the filter.
+- **`libbpf-rs` 0.28 does it,** LGPL-2.1 or BSD-2-Clause, with libbpf built in and the system's libelf and zlib linked. `aya`, which is Rust throughout, has nothing for this kind of program in its source as looked through that day. The helper was 660 kB.
+- **The kernel takes `Dual MIT/GPL` for the license it asks for,** so the filter's one file can be had under the MIT license or the GPL, and CtrlAssist stays as it is.
+- **The built filter is 3.7 kB, and building it twice gave the same bytes,** as did building it for x86-64 and for arm64. So it can be kept in the repository with a gate that builds it again and compares, with the compiler the flake pins; or built by each package's build, which then needs a clang that can target BPF.
+
 ## Steps
 
 Commit-sized, in order. The USB half is whole and can ship by itself; Bluetooth follows as steps of its own. Each names how it is checked.
@@ -685,7 +694,7 @@ Each writes to the raw node the hiding service gave a hidden pad, by the pad's o
 12. **The speaker and the jack.** `opus-rs` encoding the front pair, written as `0x36`; the output path and the block chosen by the pad's plugged bit; the pad's clock kept. Checked by ear, and by a run of minutes for the drift.
     Built on 2026-12-17: `audio/heard.rs` encodes, the pad's writer sets its way out as its jack changes (`output.rs`, `dualsense.rs`), and the motion reader notes the jack. Checked by decoding what was encoded and on a private PipeWire. [Heard in a game](#found-on-2026-12-17-a-game-over-bluetooth) the same day, by both ways. The drift was listened for and not measured.
 13. **The microphone,** by [a filter in the kernel](#found-on-2026-12-17-the-microphone-with-its-frames-kept-from-the-driver), in a pull request of its own. Proposed on 2026-12-17, for the maintainer's review before any of it is built:
-    1. **How the filter is made and loaded, tried first.** The spike's is C built by clang and loaded by libbpf. To settle: whether a loader in Rust can do it or libbpf is carried, whether the packages build the program or the repository keeps it built with a gate that says it is current, and its license, the kernel asking for one it takes for the GPL's, `Dual MIT/GPL` among them. The maintainer's to choose from what is found.
+    1. **How the filter is made and loaded, tried first.** The spike's is C built by clang and loaded by libbpf. To settle: whether a loader in Rust can do it or libbpf is carried, whether the packages build the program or the repository keeps it built with a gate that says it is current, and its license, the kernel asking for one it takes for the GPL's, `Dual MIT/GPL` among them. The maintainer's to choose from what is found. [Found](#found-on-2026-12-17-how-the-filter-is-made-and-loaded), and waiting for that choice.
     2. **The helper.** A program that is told one HID device, makes sure that it is a DualSense on Bluetooth, loads the one filter for it, hands back the link and the ring, and ends. Its own unit, started by a socket only the hiding service's user can open, with the two capabilities and nothing else. Checked in a virtual machine, with the privilege missing and with a device that isn't such a pad.
     3. **The hiding service's part.** A request for the microphone of a pad it has hidden for that client, which asks the helper and passes the two descriptors on. The service gains no capability. The filter goes as the daemon lets the pad go or dies.
     4. **Switching it on and off.** The pad's writer switches the microphone on only once the filter is there, and off before the filter goes; every report that carries sound says which as well, since [the bit is in each](#the-reports-byte-by-byte) and one left clear would switch it off. Only while a route joins it: a `held` microphone is on only while the button is, unless the switching is found to clip the first word.

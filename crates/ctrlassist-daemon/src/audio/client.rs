@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -28,6 +28,7 @@ use pipewire_native::{keys, types};
 use pipewire_native_spa::flags::Io;
 use tracing::{debug, info, warn};
 
+use super::carry::Carry;
 use super::route::{self, CardNode, Link, Port, Wanted, World};
 use super::{Inbox, Machine, Said};
 
@@ -157,6 +158,15 @@ pub(super) struct Session {
     unheard: BTreeMap<u32, u32>,
     made: BTreeMap<String, Made>,
     links: BTreeMap<Link, Held>,
+    /// The sound carried to pads with no card, by the name of the sink it
+    /// is played to.
+    carries: BTreeMap<String, Carry>,
+    /// Where PipeWire's PulseAudio server listens, which that sound is had
+    /// from, and whether it couldn't be had for what is wanted now.
+    sound_server: PathBuf,
+    soundless: bool,
+    /// What wakes the loop.
+    knock: OwnedFd,
     /// How many syncs have been answered. The first says that everything
     /// PipeWire has was told, and the sound devices asked about; the
     /// second, that those have answered.
@@ -231,6 +241,7 @@ impl Session {
         core.sync()?;
         // Reading it empties it; that the loop has woken is the point.
         let wake = inbox.wake()?;
+        let knock = inbox.wake()?;
         let wake = main_loop
             .add_io(
                 wake.as_raw_fd(),
@@ -258,6 +269,10 @@ impl Session {
             unheard: BTreeMap::new(),
             made: BTreeMap::new(),
             links: BTreeMap::new(),
+            carries: BTreeMap::new(),
+            sound_server: machine.sound_server.clone(),
+            soundless: false,
+            knock,
             synced: 0,
             #[cfg(test)]
             rigged: machine.rigged.clone(),
@@ -286,7 +301,12 @@ impl Session {
                     _ => return Ok(Ended::Told),
                 }
                 self.usb = route::usb_devices(&wanted.pads, &self.sysfs.join("class/input"));
+                self.soundless = false;
                 self.keep(&wanted)?;
+                self.tell(&wanted, say);
+            }
+            if self.carries.values().any(|carry| carry.ended().is_some()) {
+                self.carry(&wanted);
                 self.tell(&wanted, say);
             }
             // One at a time: an id may go and come again as another
@@ -310,9 +330,13 @@ impl Session {
     /// Says how it is, once PipeWire has told all it has.
     fn tell(&self, wanted: &Wanted, say: &mut dyn FnMut(Said)) {
         if self.synced >= 2 {
-            say(Said::On {
-                cards: self.world.with_cards(&wanted.pads, &self.usb),
-            });
+            let mut cards = self.world.with_cards(&wanted.pads, &self.usb);
+            if !self.soundless {
+                for (pad, has) in &mut cards {
+                    *has |= wanted.feeds.contains_key(pad);
+                }
+            }
+            say(Said::On { cards });
         }
     }
 
@@ -455,7 +479,53 @@ impl Session {
                 self.links.insert(link, held);
             }
         }
+        self.carry(wanted);
         Ok(())
+    }
+
+    /// Has the sound of each sink that is there carried to the pads that
+    /// are to feel it and have no card, and no other's.
+    ///
+    /// One that ends by itself after it had begun, as where the server it
+    /// came from was started again, is begun again at once; one that never
+    /// began isn't until something else is wanted.
+    fn carry(&mut self, wanted: &Wanted) {
+        let carried = wanted.carried();
+        let there = |made: &Made| made.id.is_some() && !made.held.gone.load(Ordering::Relaxed);
+        self.carries.retain(|sink, carry| {
+            let ended = carry.ended();
+            self.soundless |= ended == Some(false);
+            ended.is_none()
+                && carried.contains_key(sink.as_str())
+                && self.made.get(sink).is_some_and(there)
+        });
+        for (sink, felt) in carried {
+            if !self.carries.contains_key(sink) {
+                if self.soundless || !self.made.get(sink).is_some_and(there) {
+                    continue;
+                }
+                let started = (self.knock.try_clone())
+                    .and_then(|knock| Carry::start(&self.sound_server, sink, knock));
+                match started {
+                    Ok(carry) => {
+                        debug!(sink, "carrying a virtual pad's sound to a pad with no card");
+                        self.carries.insert(sink.to_string(), carry);
+                    }
+                    Err(error) => {
+                        warn!(
+                            server = %self.sound_server.display(),
+                            %error,
+                            "PipeWire's PulseAudio server can't be reached; a DualSense on Bluetooth feels no sound"
+                        );
+                        self.soundless = true;
+                        continue;
+                    }
+                }
+            }
+            if let Some(carry) = self.carries.get(sink) {
+                carry.to(felt);
+            }
+        }
     }
 
     /// Turns up the sound card of each pad that is to be heard now and

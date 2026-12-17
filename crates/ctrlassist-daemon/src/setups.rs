@@ -1019,6 +1019,27 @@ fn give_raw(pad: &mut Pad, token: Token, (hiding, errand): Asking<'_>) {
     {
         warn!(%error, "a pad's raw node can't be written to or read; it gets rumble and nothing else, and its motion and touchpad rest");
     }
+    // A DualSense on Bluetooth has no sound card: what it is to feel is
+    // written there too. None for any other, nor for one that was on
+    // Bluetooth before and isn't now.
+    let id = pad.identifiers().id().to_string();
+    let feed = pad.take_sound().map(|sound| {
+        let sound = std::sync::Mutex::new(sound);
+        audio::Feed::new(move |frames| {
+            sound
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .felt(frames);
+        })
+    });
+    let mut feeds = hiding
+        .feeds
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match feed {
+        Some(feed) => feeds.insert(id, feed),
+        None => feeds.remove(&id),
+    };
 }
 
 /// Opens the pad `wanted` where it was last seen: a descriptor on its
@@ -1836,7 +1857,15 @@ impl Reactor {
     /// Asks the audio thread for what the setups want now, where that is
     /// another thing than it was last asked.
     pub(crate) fn want_audio(&mut self) {
-        let wanted = self.setups.audio(&self.book);
+        let mut wanted = self.setups.audio(&self.book);
+        let feeds = self.hiding.feeds.lock();
+        wanted.feeds = feeds
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|(pad, _)| wanted.pads.contains_key(*pad))
+            .filter(|(pad, _)| self.book.hidden(pad))
+            .map(|(pad, feed)| (pad.clone(), feed.clone()))
+            .collect();
         if wanted != self.sounds {
             if let Some(audio) = &self.audio {
                 audio.want(wanted.clone());
@@ -4281,6 +4310,7 @@ mod tests {
                 ..audio::Voice::new("couch", "virtual", true)
             }],
             pads: BTreeMap::from([(ASSIST.to_string(), PathBuf::from("/dev/input/no-event8"))]),
+            feeds: BTreeMap::new(),
             attempt: 0,
         };
         assert_eq!(wanted(&rig), held);

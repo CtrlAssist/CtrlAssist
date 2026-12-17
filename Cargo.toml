@@ -150,6 +150,10 @@ evdev = "0.13"
 # protocol, which links no libpipewire and loads PipeWire's own plugin for
 # its event loop. TisVlay's, from the project's fork (see the patch below).
 pipewire-native = "0.2"
+# PulseAudio's protocol, for the samples of a virtual pad's sound: a pad on
+# Bluetooth has no sound card PipeWire could link, and the client above
+# carries none.
+pulseaudio = "0.3.2"
 # The flags that client's event loop takes.
 pipewire-native-spa = "0.2"
 # Where PipeWire's plugins are on the machine that builds this.

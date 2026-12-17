@@ -18,6 +18,7 @@ ctrlassist-hider = { workspace = true }
 ctrlassist-protocol = { workspace = true }
 pipewire-native = { workspace = true }
 pipewire-native-spa = { workspace = true }
+pulseaudio = { workspace = true }
 rustix = { workspace = true, features = ["event", "fs", "net"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -1,6 +1,6 @@
 # Installation
 
-Most Linux users can install a pre-built package below. Choose the instructions for your distribution. Where a package can't be installed, as on SteamOS, there is an [experimental Flatpak](../experimental/flatpak.md).
+Most Linux users can install a pre-built package below. Choose the instructions for your distribution.
 
 ## Distro packages (.deb / .rpm / .pkg.tar.zst / Nix)
 

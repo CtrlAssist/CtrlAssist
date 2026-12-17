@@ -890,7 +890,7 @@ const DS4_BLUETOOTH_SIZE: usize = 78;
 
 /// The CRC-32 of `seed` followed by `data`, as a PlayStation pad checks
 /// a report over Bluetooth.
-fn crc32(seed: u8, data: &[u8]) -> u32 {
+pub(crate) fn crc32(seed: u8, data: &[u8]) -> u32 {
     let mut crc = u32::MAX;
     for byte in std::iter::once(&seed).chain(data) {
         crc ^= u32::from(*byte);

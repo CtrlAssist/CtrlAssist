@@ -50,6 +50,13 @@ use crate::hidraw;
 /// before the raw node is given it.
 const BLUETOOTH_REPORT: u8 = 0x31;
 const BLUETOOTH_SIZE: usize = 78;
+/// What the low half of such a report's second byte holds where the report
+/// is a frame of the pad's microphone, sent under the same number and at
+/// the same length while its stream is on: sound, none of it the pad's
+/// state. The pad marks its state 1. Anything but this is read as state,
+/// as the kernel's driver reads it: another program's virtual DualSense may
+/// leave the byte at 0.
+const MICROPHONE: u8 = 2;
 
 /// A DualShock 4's input report: 0x01 over USB, 64 bytes as a
 /// DualSense's is, and over Bluetooth, once its driver has put it in its
@@ -205,7 +212,7 @@ impl Sample {
     /// Reads an input report over USB (0x01, 64 bytes) or Bluetooth
     /// (0x31, 78 bytes), its number at 0. Any other report, the short one
     /// a pad on Bluetooth sends before its driver switches it to the full
-    /// one among them, is none.
+    /// one among them, is none, as is a frame of the microphone's.
     #[expect(
         clippy::arithmetic_side_effects,
         reason = "every place is a constant of the report's layout and at most 7 more, nowhere near the end of a usize; each is then read with `get`"
@@ -214,7 +221,13 @@ impl Sample {
         // The body, with each place where it is in the USB report.
         let body = match (report.first(), report.len()) {
             (Some(&INPUT_REPORT), INPUT_SIZE) => report,
-            (Some(&BLUETOOTH_REPORT), BLUETOOTH_SIZE) => report.get(1..)?,
+            (Some(&BLUETOOTH_REPORT), BLUETOOTH_SIZE) => {
+                let body = report.get(1..)?;
+                if body.first()? & 0x0f == MICROPHONE {
+                    return None;
+                }
+                body
+            }
             _ => return None,
         };
         let byte = |at: usize| body.get(at).copied();
@@ -796,6 +809,24 @@ mod tests {
         assert!(first.down() && !second.down());
         assert!((first.x() * TOUCHPAD_X - 717.0).abs() < 1e-3);
         assert!((first.y() * TOUCHPAD_Y - 45.0).abs() < 1e-3);
+    }
+
+    /// A microphone's frame comes under the number and at the length of
+    /// the pad's state, told apart by half a byte whose other half counts.
+    #[test]
+    fn a_frame_of_the_microphone_s_is_not_the_pad_s_state() {
+        let report = usb([1, 2, 3], [4, 5, 6], 7, [LIFTED; 2], false);
+        let state = Sample::parse(&report);
+        let mut report = bluetooth(&report);
+        for count in (0..=0xf0).step_by(0x10) {
+            report[1] = count | 2;
+            assert_eq!(Sample::parse(&report), None, "{:#x}", report[1]);
+            // The pad's own mark, and that of a pad another program makes.
+            for mark in [1, 0] {
+                report[1] = count | mark;
+                assert_eq!(Sample::parse(&report), state, "{:#x}", report[1]);
+            }
+        }
     }
 
     #[test]

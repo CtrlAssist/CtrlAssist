@@ -32,6 +32,7 @@ mod pad;
 mod queue;
 mod realtime;
 mod sink;
+mod sound;
 mod steam;
 mod thread;
 mod view;

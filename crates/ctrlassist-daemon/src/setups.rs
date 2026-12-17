@@ -3515,6 +3515,9 @@ impl Reactor {
         // pads grabbed for want of it are hidden once it has.
         self.publish_hiding().await;
         self.hide_wanting();
+        // Nor is a pad's sound had any way but by its being hidden, where
+        // it is on Bluetooth, which a setup that runs isn't changed by.
+        self.want_audio();
     }
 
     async fn done_inner(&mut self, done: Done) {
@@ -4310,10 +4313,22 @@ mod tests {
         assert_eq!(wanted(&rig), held);
         assert_eq!(held.voices[0].title, "CtrlAssist couch");
 
-        // Its node is told of after its driver was re-bound, on another
-        // number, with nothing else of the setup changed by that.
         rig.reactor.want_audio();
         assert_eq!(rig.reactor.sounds, held);
+        // Hidden as the setup runs, where it has been only grabbed: it has
+        // a way in for its sound then, and nothing else is changed.
+        let feed = audio::Feed::deaf();
+        let given = (ASSIST.to_string(), feed.clone());
+        rig.reactor.hiding.feeds.lock().unwrap().extend([given]);
+        rig.reactor.done(Done::Dropped(Vec::new())).await;
+        assert!(rig.reactor.sounds.feeds.is_empty(), "only grabbed");
+        rig.reactor.book.set_hidden(ASSIST, true);
+        rig.reactor.done(Done::Dropped(Vec::new())).await;
+        assert_eq!(rig.reactor.sounds.feeds[ASSIST], feed);
+        rig.reactor.book.set_hidden(ASSIST, false);
+
+        // Its node is told of after its driver was re-bound, on another
+        // number, with nothing else of the setup changed by that.
         let node = "/dev/input/no-event9";
         rig.reactor
             .saw(Seen::Left(

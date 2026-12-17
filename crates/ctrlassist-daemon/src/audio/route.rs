@@ -351,21 +351,11 @@ mod tests {
         BTreeMap::from([("one".into(), usb(1)), ("two".into(), usb(2))])
     }
 
-    struct Deaf;
-
-    impl crate::audio::carry::Plays for Deaf {
-        fn way(&self) -> ctrlassist_device::Way {
-            ctrlassist_device::Way::Speaker
-        }
-
-        fn play(&self, _: &[i8; 64], _: Option<(ctrlassist_device::Way, &[u8; 200])>) {}
-    }
-
     /// A pad with a feed has what it is to feel and to hear carried to it,
     /// from one sink alone; one without has its links, if it has a card.
     #[test]
     fn a_pad_with_a_feed_is_carried_one_sink_s_sound() {
-        let (one, two) = (Feed::new(Deaf), Feed::new(Deaf));
+        let (one, two) = (Feed::deaf(), Feed::deaf());
         let of = |setup: &str, haptics: &[&str], speakers: &[&str]| Voice {
             haptics: haptics.iter().map(ToString::to_string).collect(),
             ..Voice {

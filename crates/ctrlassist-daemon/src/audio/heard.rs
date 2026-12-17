@@ -192,6 +192,40 @@ mod tests {
         }
     }
 
+    /// Whatever a game plays is encoded, in the pad's one length: noise,
+    /// the loudest there is, clicks, and what changes from one to another.
+    #[test]
+    fn no_sound_is_refused_by_the_encoder() {
+        let mut heard = Heard::new().unwrap();
+        // A plain generator of numbers, the same at each run.
+        let mut noise = 1u32;
+        let mut next = move || {
+            noise ^= noise << 13;
+            noise ^= noise >> 17;
+            noise ^= noise << 5;
+            noise
+        };
+        for block in 0..600 {
+            let mut sound = [0i16; FRAMES * CHANNELS];
+            for (at, sample) in sound.iter_mut().enumerate() {
+                *sample = match (block / 7) % 6 {
+                    0 => next() as i16,
+                    1 if (at / 40) % 2 == 0 => i16::MAX,
+                    1 => i16::MIN,
+                    2 if next() % 900 == 0 => i16::MIN,
+                    3 => i16::MAX,
+                    4 => (next() % 3) as i16 - 1,
+                    _ => 0,
+                };
+            }
+            heard.take(&sound);
+            for way in [Way::Speaker, Way::Headphones] {
+                let frame = heard.encoded(way).unwrap();
+                assert_eq!(frame[0], 0xf4, "block {block}");
+            }
+        }
+    }
+
     /// What is only felt is nothing to hear, and the end of a sound is
     /// heard out.
     #[test]

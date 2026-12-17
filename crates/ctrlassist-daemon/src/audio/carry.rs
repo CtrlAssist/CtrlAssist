@@ -68,6 +68,20 @@ impl Feed {
     pub(crate) fn new(pad: impl Plays + 'static) -> Self {
         Self(Arc::new(pad))
     }
+
+    /// A pad that plays nothing of what it is given.
+    #[cfg(test)]
+    pub(crate) fn deaf() -> Self {
+        struct Deaf;
+        impl Plays for Deaf {
+            fn way(&self) -> Way {
+                Way::Speaker
+            }
+
+            fn play(&self, _: &[i8; 64], _: Option<(Way, &[u8; 200])>) {}
+        }
+        Self::new(Deaf)
+    }
 }
 
 impl PartialEq for Feed {

@@ -581,7 +581,7 @@ On the maintainer's DualSense on Bluetooth, in no setup and lying still, by one 
 - **A rumble doesn't end them,** as it does [on USB](#found-on-2026-12-15-rumble-or-sound-on-the-actuators-not-both) for a pad the kernel's driver rumbles. The report that ended this one marked no rumble and no haptics' choice, as the daemon's own do; the driver's, which leaves the choice marked, wasn't tried here.
 - **During a rumble it isn't known which is felt.** The two together shake the pad no more than the rumble alone, so they aren't added; telling one from the other takes the tone's own frequency, which a spread doesn't show.
 - **The pad sent about 340 reports a second with haptics and 390 without,** where [the first spike](#found-2026-12-13-1) had 695 and 788. The same eighth fewer; why both are half isn't known, another pad being on the same adapter this time and not then.
-- **No write was refused.** One in two thousand took 21 ms, two frames' time, where the rest took under 2 ms.
+- **No write was refused.** One, of some 1,500, took 21 ms, two frames' time, where the rest took under 2 ms.
 
 Not tried: a trigger effect, a game as the source of any of it, and the speaker's `0x36` beside the same.
 

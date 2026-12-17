@@ -92,6 +92,7 @@ fn every_request_and_reply_survives_the_wire() {
         Request::Restore(Token(u32::MAX)),
         Request::Raw,
         Request::RawOf(Token(9)),
+        Request::MicrophoneOf(Token(0xdead_beef)),
         Request::Version,
     ] {
         assert_eq!(Request::decode(&request.encode()), Some(request));
@@ -131,7 +132,7 @@ fn what_is_not_a_message_is_not_decoded() {
         &[1, 0, 0, 0],
         &[1, 0, 0, 0, 0, 0],
         &[0, 0, 0, 0, 0],
-        &[7, 0, 0, 0, 0],
+        &[8, 0, 0, 0, 0],
         &[9, 0, 0, 0, 0],
     ] {
         assert_eq!(Request::decode(bytes), None, "{bytes:?}");

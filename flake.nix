@@ -109,6 +109,19 @@
           udevRules = [ ./packaging/udev/72-ctrlassist-hide.rules ];
         };
 
+        packages.mic-filter = pkgs.callPackage ./packaging/nix/crate.nix {
+          crate = "ctrlassist-mic-filter";
+          mainProgram = "ctrlassist-mic-filter";
+          systemdUnits = [
+            ./packaging/systemd/ctrlassist-mic-filter.socket
+            "${./packaging/systemd}/ctrlassist-mic-filter@.service"
+          ];
+          extraBuildInputs = [
+            pkgs.elfutils
+            pkgs.zlib
+          ];
+        };
+
         # slint-viewer at the workspace's Slint version, which nixpkgs'
         # trails.
         packages.slint-viewer = pkgs.callPackage ./packaging/nix/slint-viewer.nix { };
@@ -126,7 +139,7 @@
           inherit (self.packages.${system}) fixture sdl-probe;
         };
         checks.hider = pkgs.callPackage ./packaging/nix/test-hider.nix {
-          inherit (self.packages.${system}) fixture hider;
+          inherit (self.packages.${system}) fixture hider mic-filter;
         };
         checks.hider-old-kernel = pkgs.callPackage ./packaging/nix/test-hider-old-kernel.nix {
           inherit (self.packages.${system}) fixture hider;

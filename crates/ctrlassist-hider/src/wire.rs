@@ -102,6 +102,9 @@ pub enum Request {
     Raw,
     /// Open the raw HID node of a pad this connection has hidden.
     RawOf(Token),
+    /// Have the microphone of a DualSense on Bluetooth that this
+    /// connection has hidden kept from being read as its buttons.
+    MicrophoneOf(Token),
     /// Say the service's release, which the reply carries where a token
     /// goes, packed by [`pack_release`]. A service from before this
     /// request refuses it as one it doesn't understand.
@@ -151,6 +154,7 @@ impl Request {
             Self::Raw => (4, 0),
             Self::RawOf(token) => (5, token.0),
             Self::Version => (6, 0),
+            Self::MicrophoneOf(token) => (7, token.0),
         };
         let token = token.to_le_bytes();
         [opcode, token[0], token[1], token[2], token[3]]
@@ -170,6 +174,7 @@ impl Request {
             4 => Some(Self::Raw),
             5 => Some(Self::RawOf(token)),
             6 => Some(Self::Version),
+            7 => Some(Self::MicrophoneOf(token)),
             _ => None,
         }
     }

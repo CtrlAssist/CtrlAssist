@@ -30,6 +30,7 @@ mod activation;
 mod connections;
 mod descriptor;
 mod hide;
+mod microphone;
 mod pad;
 mod seat;
 
@@ -148,11 +149,15 @@ struct Shared {
     /// Written when a connection closes, which may let the service accept
     /// again after running out of room to.
     closed: OwnedFd,
+    /// Where the helper is asked that keeps a pad's microphone from its
+    /// driver.
+    microphones: PathBuf,
 }
 
 impl Shared {
-    fn new() -> io::Result<Self> {
+    fn new(microphones: &Path) -> io::Result<Self> {
         Ok(Self {
+            microphones: microphones.to_path_buf(),
             state: Mutex::new(State::default()),
             // Blocking: it is read only once a connection has closed, or
             // when waiting on that alone.
@@ -180,8 +185,8 @@ fn group() -> u32 {
     rustix::process::getegid().as_raw()
 }
 
-fn reply(socket: BorrowedFd<'_>, reply: Reply, fd: Option<&OwnedFd>) {
-    let fds: Vec<_> = fd.iter().map(|fd| fd.as_fd()).collect();
+fn reply<'a>(socket: BorrowedFd<'_>, reply: Reply, fds: impl IntoIterator<Item = &'a OwnedFd>) {
+    let fds: Vec<_> = fds.into_iter().map(AsFd::as_fd).collect();
     // A client that has gone is found out by its next receive. One that
     // doesn't read blocks this send, and so its own thread alone.
     if let Err(error) = send(socket, &reply.encode(), &fds) {
@@ -580,6 +585,17 @@ fn serve(shared: &Arc<Shared>, socket: &OwnedFd, owner: u64, user: Option<u32>) 
                     Err(refusal) => refuse(socket, refusal),
                 }
             }
+            Some(Request::MicrophoneOf(Token(token))) => {
+                match hidden_parent(shared, owner, token)
+                    .and_then(|parent| microphone::kept(&shared.microphones, &parent.path))
+                {
+                    Ok(kept) => {
+                        info!(token, "a pad's microphone is kept from its driver");
+                        reply(socket, ok(token), &kept);
+                    }
+                    Err(refusal) => refuse(socket, refusal),
+                }
+            }
             None => refuse(socket, Refusal::BadRequest),
         }
     }
@@ -691,9 +707,9 @@ fn refusing(listener: BorrowedFd<'_>) -> bool {
 /// process exits: closing the last reference to a listener releases the
 /// connections still queued on it, with what their clients sent, on the
 /// thread that closes it, which a lingering socket would hold there.
-fn run(listener: &OwnedFd) -> io::Result<()> {
+fn run(listener: &OwnedFd, microphones: &Path) -> io::Result<()> {
     let refusing = refusing(listener.as_fd());
-    let shared = Arc::new(Shared::new()?);
+    let shared = Arc::new(Shared::new(microphones)?);
     // Woken after each close the closer makes, the main thread hands it
     // any connection it kept for want of room.
     let closing = Arc::clone(&shared);
@@ -876,14 +892,18 @@ fn main() -> ExitCode {
     let outcome = match arguments.as_slice() {
         // Started by systemd on a client's first connection.
         [] => unprivileged().and_then(|()| match activation::listener() {
-            Some(listener) => run(&ManuallyDrop::new(listener)),
+            Some(listener) => run(&ManuallyDrop::new(listener), Path::new(microphone::SOCKET)),
             None => Err(io::Error::other(
                 "not started by a systemd socket; use --listen <path>",
             )),
         }),
+        // Its helper is then looked for beside it.
         ["--listen", path] => unprivileged()
             .and_then(|()| listen_at(Path::new(path)))
-            .and_then(|listener| run(&ManuallyDrop::new(listener))),
+            .and_then(|listener| {
+                let microphones = Path::new(path).with_file_name("mic-filter.sock");
+                run(&ManuallyDrop::new(listener), &microphones)
+            }),
         // Undo whatever is still hidden: run by the unit after the service
         // stops, so a service that died doesn't leave pads hidden until
         // the next one starts.
@@ -966,7 +986,7 @@ mod tests {
     /// pass descriptors.
     #[test]
     fn a_panic_serving_a_client_ends_its_connection_alone() {
-        let shared = Arc::new(Shared::new().unwrap());
+        let shared = Arc::new(Shared::new(Path::new(microphone::SOCKET)).unwrap());
         let (service, client) = pair();
         // Refused, as a connection is left by a listener that refuses
         // them, where the kernel can.

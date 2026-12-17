@@ -278,6 +278,8 @@ fn serve_scripted(connection: &OwnedFd, asked: &Mutex<Vec<Asked>>, hold: &Hold) 
                 }
                 None => answer(Reply::refused(Refusal::UnknownToken), &[]),
             },
+            // No kernel of a test's has a filter put in it.
+            Request::MicrophoneOf(_) => answer(Reply::refused(Refusal::Failed), &[]),
             Request::Reopen(token) | Request::RawOf(token) => match hidden.get(&token.0) {
                 Some(fd) => {
                     note(match request {
@@ -389,6 +391,7 @@ fn serve(connection: &OwnedFd, asked: &Mutex<Vec<Asked>>, before_restore: &Befor
                 }
                 None => Reply::refused(Refusal::NotAPad),
             },
+            Some(Request::MicrophoneOf(_)) => Reply::refused(Refusal::Failed),
             Some(Request::RawOf(token)) => match hidden.get(&token.0) {
                 Some(id) => {
                     note(Asked::RawOf(id.to_string()));

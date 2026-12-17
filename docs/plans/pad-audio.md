@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the nine steps of the USB half were built on the branch `feat/pad-audio` and merged on 2026-12-17 as [#124](https://github.com/CtrlAssist/CtrlAssist/pull/124): the core's audio nodes, the profile schema, the route from the input thread into the daemon's published state, and the audio thread, each checked by its tests. A pad on USB plays, is felt and is heard through its virtual pad. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the Bluetooth steps, on the branch `feat/pad-audio-bluetooth` and in a pull request of their own: steps 10 to 12 are built, the last two neither felt nor heard on a pad through a setup, which is next, and then step 14. [Haptics beside lights and rumble](#found-on-2026-12-17-haptics-beside-a-games-lights-and-rumble) were tried for it. The USB half was heard and felt [in a game, with the pad hidden](#found-on-2026-12-16-a-game-with-the-pad-hidden); a click between two pads that both have a card is still to be listened for. A patch for [the kernel driver's rumble](../concerns/kernel-rumble-silences-audio-haptics.md) is filed with its concern, tried with a real pad and for the maintainer to send.
+- **Next action:** the Bluetooth steps, on the branch `feat/pad-audio-bluetooth` and in a pull request of their own: steps 10 to 12 and 14 are built, and [felt and heard in a game](#found-on-2026-12-17-a-game-over-bluetooth). The maintainer's review of that pull request is next. Step 13, the microphone, waits for the kernel and is a pull request of its own. [Haptics beside lights and rumble](#found-on-2026-12-17-haptics-beside-a-games-lights-and-rumble) were tried for it. The USB half was heard and felt [in a game, with the pad hidden](#found-on-2026-12-16-a-game-with-the-pad-hidden); a click between two pads that both have a card is still to be listened for. A patch for [the kernel driver's rumble](../concerns/kernel-rumble-silences-audio-haptics.md) is filed with its concern, tried with a real pad and for the maintainer to send.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
 - **The spikes' programs** are kept on the branch `spike/pad-audio`, at `8a40cf3`, as they were run: never for main, and deleted once the Bluetooth steps are built.
 
@@ -587,6 +587,18 @@ On the maintainer's DualSense on Bluetooth, in no setup and lying still, by one 
 
 Not tried: a trigger effect, a game as the source of any of it, and the speaker's `0x36` beside the same.
 
+### Found on 2026-12-17: a game, over Bluetooth
+
+The maintainer's DualSense on Bluetooth, hidden, the primary of a preset with `speaker = "both"`, and Cyberpunk 2077 under Proton playing to the virtual pad's sink, through the daemon as built in steps 10 to 12:
+
+- **The speaker was clean:** no crackle, no pop as a sound stopped for a silence, which settles the pop [left to a game to judge](#decided), and not late.
+- **The jack works both ways,** headphones plugged in and out as the game played.
+- **Nothing had changed after ten minutes,** of the sound or the controls. So the pad's clock, if it drifts from the machine's, doesn't by enough to be heard in that time; nothing corrects for it, and it wasn't measured.
+- **Haptics felt about as they do on USB.**
+- **Lights, triggers and rumble went on beside it,** which were seen and felt before the sound was built.
+
+Not tried: hours of play, another Bluetooth adapter, and two such pads.
+
 ## Steps
 
 Commit-sized, in order. The USB half is whole and can ship by itself; Bluetooth follows as steps of its own. Each names how it is checked.
@@ -619,11 +631,12 @@ Each writes to the raw node the hiding service gave a hidden pad, by the pad's o
 10. **The audio reports, as bytes.** Reports `0x32` and `0x36` built and checked: the head, the haptics block, the speaker's or the jack's block, the sequence and the checksum, beside the ordinary report the writer already wraps; and the reader sorting a microphone's `0x31` from the pad's own by its second byte before anything else reads it. Checked by unit tests against the bytes the spike wrote, and by the stand-in pad on that bus.
     Built on 2026-12-17: `crates/ctrlassist-device/src/sound.rs`, its checksums held to `cksum`'s, and the motion reader passing over a microphone's frame. The stand-in pad on that bus is sent them in the step that first has the writer write one.
 11. **Audio haptics by report.** The rear pair's samples, taken from PipeWire's PulseAudio server by the `pulseaudio` crate, brought to 3 kHz and written as `0x32` to the pads feedback reaches, nothing written for a frame with nothing in it. No codec. Checked by the pad's accelerometer, as the spike did, and by hand.
-    Built on 2026-12-17: the pad's writer takes it by a queue of its own (`output.rs`), and the audio thread has a thread for each sink that such a pad feels record it and filter it (`audio/carry.rs`, `audio/felt.rs`). Checked on a private PipeWire with its PulseAudio server, started again among it. Owed: the accelerometer and a hand, through a setup.
+    Built on 2026-12-17: the pad's writer takes it by a queue of its own (`output.rs`), and the audio thread has a thread for each sink that such a pad feels record it and filter it (`audio/carry.rs`, `audio/felt.rs`). Checked on a private PipeWire with its PulseAudio server, started again among it. [Felt in a game](#found-on-2026-12-17-a-game-over-bluetooth) the same day.
 12. **The speaker and the jack.** `opus-rs` encoding the front pair, written as `0x36`; the output path and the block chosen by the pad's plugged bit; the pad's clock kept. Checked by ear, and by a run of minutes for the drift.
-    Built on 2026-12-17: `audio/heard.rs` encodes, the pad's writer sets its way out as its jack changes (`output.rs`, `dualsense.rs`), and the motion reader notes the jack. Checked by decoding what was encoded and on a private PipeWire. Owed: an ear for both ways, the jack plugged in and out, and the drift.
+    Built on 2026-12-17: `audio/heard.rs` encodes, the pad's writer sets its way out as its jack changes (`output.rs`, `dualsense.rs`), and the motion reader notes the jack. Checked by decoding what was encoded and on a private PipeWire. [Heard in a game](#found-on-2026-12-17-a-game-over-bluetooth) the same day, by both ways. The drift was listened for and not measured.
 13. **The microphone,** if the kernel's driver can be kept from muting it ([a concern](../concerns/dualsense-microphone-frames-read-as-input.md)): decided first: the fix under review merged and a minimum kernel named, or a spike of another way out. Then: switched on only while a setup routes it and off as the setup lets the pad go, its frames decoded and played into the virtual pad's source. Checked by a recording through the virtual pad's source that stays unmuted for minutes of speech, and by the pad's sticks at rest and its mute light out once the setup has stopped.
 14. **The packages, the Flatpak and the guide, for Bluetooth.** The two crates' review, PipeWire's PulseAudio socket in the manifest, the daemon's state when that server isn't there, and the guide's page.
+    Built on 2026-12-17. The manifest needed nothing: the Flatpak has no hiding service, so no pad in it is hidden and a Bluetooth pad has no way in for its sound, which the guide says.
 
 ## Set aside
 

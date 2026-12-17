@@ -2,7 +2,7 @@
 
 A DualSense has a speaker, a headphone jack and a microphone, and can play sound as fine vibration, its **haptics**. A profile can send a game's sound to the controllers that play in it, and let the game hear their microphones, the same way it shares out their buttons and rumble.
 
-It works today with a **DualSense on a USB cable**. Over Bluetooth a DualSense has no sound of its own on Linux, and that is still to come. A controller without a sound card takes part in everything else as before, and the GUI says that it carries no audio.
+It works with a **DualSense**, on a USB cable or over Bluetooth. [Over Bluetooth](#over-bluetooth) its microphone isn't heard, and it has to be hidden. Any other controller takes part in everything else as before, and the GUI says of one without a sound card that it carries no audio.
 
 ## Turning it on
 
@@ -35,7 +35,7 @@ The volume of that device is the volume of the game on the controllers.
 
 Plug headphones or a headset into the controller and the sound moves to them; unplug them and it is back on the speaker. The microphone does the same: the headset's while one is plugged in, and the controller's own otherwise.
 
-The controller has **one speaker, and it plays only the right side** of a game's sound. Games that play something meant for the controller are unaffected as a rule. A whole game's stereo sound loses its left side there, and has both sides in headphones.
+The controller has **one speaker. On USB it plays only the right side** of a game's sound: games that play something meant for the controller are unaffected as a rule, and a whole game's stereo sound loses its left side there. Over Bluetooth the speaker has both sides together. Headphones have each side either way.
 
 ## Haptics follow Rumble
 
@@ -43,8 +43,16 @@ What a DualSense game plays to be felt travels as sound, on two more channels of
 
 For haptics, the [hiding service](./profiles.md#visibility) matters. A DualSense plays either rumble or haptics, never both at once, and one that is only grabbed stays on rumble after the first time a game rumbles it: its haptics are then gone, usually until it is plugged in again.
 
+## Over Bluetooth
+
+Linux gives a DualSense on Bluetooth no sound card, so CtrlAssist sends it its sound itself: the speaker or headphones, and haptics. Three things differ from USB.
+
+- **The controller has to be hidden.** Only the [hiding service](./profiles.md#visibility) can open the way the sound goes in. One that is only grabbed is said to have no sound card, and is silent.
+- **Its microphone isn't heard.** Linux takes the microphone's sound there for button presses, so CtrlAssist leaves it off. Use the cable, or another microphone.
+- **Sound has to come through a profile.** The controller isn't in your system's list of devices; CtrlAssist's own device is.
+
 ## What has been tried
 
-A DualSense on USB, on NixOS with KDE Plasma: the speaker, headphones, both microphones, the hand-over between them as a headset is plugged in, and Cyberpunk 2077 under Proton with its sound, haptics and adaptive triggers. Two DualSenses at once, a DualSense Edge, and other games have not been. If yours does something else, please [say so](https://github.com/CtrlAssist/CtrlAssist/issues).
+A DualSense on USB and over Bluetooth, on NixOS with KDE Plasma: the speaker, headphones, both microphones on USB, the hand-over between them as a headset is plugged in, and Cyberpunk 2077 under Proton with its sound, haptics and adaptive triggers. Two DualSenses at once, a DualSense Edge, and other games have not been. If yours does something else, please [say so](https://github.com/CtrlAssist/CtrlAssist/issues).
 
 No sound? See [Troubleshooting](../operations/troubleshooting.md#no-sound-from-the-controller).

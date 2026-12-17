@@ -377,13 +377,13 @@ fn described() -> Vec<Field> {
         audio(
             "speaker",
             "Speaker",
-            "Whose speaker or headphones a game's sound for the virtual pad is heard on. The virtual pad is then a sound device too, for the game to play to. Only a pad with a sound card is heard, as a DualSense on USB.",
+            "Whose speaker or headphones a game's sound for the virtual pad is heard on. The virtual pad is then a sound device too, for the game to play to. Only a DualSense is heard, on USB or, where it is hidden, on Bluetooth, and any other pad with a sound card of its own.",
             "The virtual pad is no sound device.",
         ),
         audio(
             "microphone",
             "Microphone",
-            "Whose microphone the game hears through the virtual pad. A headset plugged into the pad takes its microphone's place.",
+            "Whose microphone the game hears through the virtual pad. A headset plugged into the pad takes its microphone's place. A DualSense is heard on USB, and not on Bluetooth.",
             "The game hears nobody.",
         ),
         Field {

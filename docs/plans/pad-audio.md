@@ -694,7 +694,7 @@ Each writes to the raw node the hiding service gave a hidden pad, by the pad's o
     7. **The packages, the NixOS module, the architecture and the guide.** The helper installed ready and started only when asked, as the maintainer chose.
     8. **By the maintainer, on a pad:** a recording through the virtual pad's source for minutes of speech beside a game's sound, haptics, lights and triggers; push to talk; the mute light out and the sticks at rest once the setup has stopped, and after the daemon is killed.
 
-    To ask about as it is built: what the pad's own mute button should do, the driver still pressing it and lighting its light. The filter is to go once the kernels the project supports have the fix.
+    Chosen on 2026-12-17: the pad's own mute button mutes it, as on a console, the driver's light saying so, and nothing unmutes it against that. Whether a `held` microphone is switched on at each press or stays on is the maintainer's to choose once the time it takes to come on is measured. The filter is to go once the kernels the project supports have the fix.
 14. **The packages, the Flatpak and the guide, for Bluetooth.** The two crates' review, PipeWire's PulseAudio socket in the manifest, the daemon's state when that server isn't there, and the guide's page.
     Built on 2026-12-17. The manifest needed nothing: the Flatpak has no hiding service, so no pad in it is hidden and a Bluetooth pad has no way in for its sound, which the guide says.
 

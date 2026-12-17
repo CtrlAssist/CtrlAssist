@@ -18,7 +18,7 @@ A DualSense on Bluetooth sends its microphone's sound under the same report numb
 **Mitigation.** The Bluetooth microphone is not built until one of these is shown to work, none of which was tried:
 
 - **The fix under review, merged,** and a minimum kernel for a Bluetooth pad's microphone. It reaches users only with their kernels, and the daemon would have to know which it is on: by the kernel's version where a distribution hasn't carried the patch back, or by switching the stream on and watching the pad's mute bit.
-- **A HID-BPF program** for the pad, which the kernel loads to correct a device's reports before its driver reads them, as the ones under `drivers/hid/bpf/progs` do for other devices. Whether one can keep a single report from the driver and still leave it for the raw node's reader isn't known, and loading one takes privilege the daemon doesn't have and the hiding service might be given.
+- **A HID-BPF program** for the pad, which the kernel loads to correct a device's reports before its driver reads them, as the ones under `drivers/hid/bpf/progs` do for other devices. One can keep a single report from the driver, and then it is kept from the raw node too, so the program has to hand it on itself ([read in the source](../plans/pad-audio.md#read-on-2026-12-17-ways-round-the-kernels-reading-of-the-microphone), not tried). Loading one takes privilege the daemon doesn't have and the hiding service might be given.
 - **The pad's driver unbound for as long as a setup holds it,** the pad read whole from its raw node as a Steam Controller is. The hiding service can already ask for a re-bind.
 - **The daemon unmuting after the driver,** as often as it mutes. A race, lost audibly.
 

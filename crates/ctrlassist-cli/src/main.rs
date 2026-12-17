@@ -7,7 +7,7 @@
 
 #![expect(
     unsafe_code,
-    reason = "`service tray` must start before any thread exists"
+    reason = "the services must start before any thread exists"
 )]
 
 mod pads;
@@ -62,7 +62,9 @@ fn run() -> Result<()> {
         // the daemon's input thread must exist before any runtime does.
         Command::Service(Service::Daemon(mut args)) => {
             args.socket = args.socket.or(cli.socket);
-            return ctrlassist_daemon::service::main(args);
+            // SAFETY: neither completion nor argument parsing starts a
+            // thread, so this is the process's only one.
+            return unsafe { ctrlassist_daemon::service::main(args) };
         }
         Command::Service(Service::Tray(mut args)) => {
             args.socket = args.socket.or(cli.socket);

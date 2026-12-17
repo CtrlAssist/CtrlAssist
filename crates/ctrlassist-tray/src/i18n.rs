@@ -88,7 +88,7 @@ pub(crate) mod tests {
     use std::process::Command;
 
     use ctrlassist::form::Kind;
-    use ctrlassist::{Hiding, Phase, Setup, SetupSink, SetupSource};
+    use ctrlassist::{Audio, Hiding, Phase, Setup, SetupSink, SetupSource};
     use ksni::Tray as _;
 
     use super::*;
@@ -241,6 +241,7 @@ pub(crate) mod tests {
                 name: "assist".to_string(),
                 pad: Some(pad.to_string()),
                 present: *present,
+                no_card: false,
             })
             .collect();
         setup.sinks = (0..sinks)
@@ -248,6 +249,9 @@ pub(crate) mod tests {
                 name: "virtual".to_string(),
                 identity: "generic".to_string(),
                 node: Some("/dev/input/event31".to_string()),
+                speakers: Vec::new(),
+                microphones: Vec::new(),
+                haptics: Vec::new(),
             })
             .collect();
         view
@@ -386,6 +390,19 @@ pub(crate) mod tests {
         steam.pads[0].connected = true;
         steam.pads[0].rumble = Some(false);
         shown_by(steam, true, &mut shown);
+        // A profile with audio, none to be had, and a pad with no card.
+        let mut silent = numbered(view(Some(Phase::Running), Hiding::Service));
+        silent.daemon.as_mut().expect("a view has a daemon").audio = Audio::Off {
+            reason: "404".to_string(),
+        };
+        silent.setups[0].sinks[0].speakers = vec!["assist".to_string()];
+        silent.setups[0].sources[0].no_card = true;
+        // And pads a game may see beside the virtual one.
+        silent.setups[0].sinks[0].identity = "dualsense".to_string();
+        for pad in &mut silent.pads {
+            (pad.vendor, pad.hidden) = (0x054c, false);
+        }
+        shown_by(silent, true, &mut shown);
         // A pad no setup uses, coming and going.
         let mut left = stopped.clone();
         left.pads[1].connected = false;

@@ -163,12 +163,14 @@ jobs:
       # session check, fontconfig for the settings window, which links it.
       # gettext's msgfmt and a locale that isn't C: the tray's test of a
       # real catalog lookup compiles one and reads it under en_US.UTF-8.
+      # PipeWire and WirePlumber: the audio thread's tests run a server of
+      # their own, its client's plugin found by libspa's pkg-config entry.
       - name: System libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libudev-dev libsystemd-dev libfontconfig1-dev libsdl3-dev pkg-config \
-            gettext locales
+            gettext locales libspa-0.2-dev pipewire wireplumber
           sudo locale-gen en_US.UTF-8
 
       - name: Toolchain
@@ -252,6 +254,7 @@ jobs:
         run: just test-ci
         env:
           CTRLASSIST_REQUIRE_FAKE_PADS: "1"
+          CTRLASSIST_REQUIRE_PIPEWIRE: "1"
 
       # What the kernel said of the fake pads as a test failed: its drivers
       # say there what they refused and why, which a test's own failure

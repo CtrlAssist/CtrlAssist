@@ -347,6 +347,10 @@ component FieldRow inherits Rectangle {
     property <string> control-id: root.id-prefix + "profiles-field-" + root.field.key;
     // Set to something other than what leaving it out means.
     property <bool> set-here: root.field.default-value != "" && !root.field.at-default;
+    // Bumped to hand focus to the row's control, whichever kind it is:
+    // a reset is disabled once its field is at its default, and focus
+    // left on it would rest on a stop that does nothing.
+    property <int> control-focus-tick;
 
     height: column.preferred-height;
 
@@ -378,6 +382,8 @@ component FieldRow inherits Rectangle {
                     horizontal-stretch: 1;
                     accessible-label: root.field.label;
                     accessible-id: root.control-id;
+                    property <int> focus-mirror: root.control-focus-tick;
+                    changed focus-mirror => { self.focus(); }
                     key: root.profile + "/" + root.control-id;
                     nav-row: row.row-id;
                     enabled: root.enabled;
@@ -406,6 +412,8 @@ component FieldRow inherits Rectangle {
                     horizontal-stretch: 1;
                     accessible-label: root.field.label;
                     accessible-id: root.control-id;
+                    property <int> focus-mirror: root.control-focus-tick;
+                    changed focus-mirror => { self.focus(); }
                     nav-row: row.row-id;
                     enabled: root.enabled;
                     value: root.field.number;
@@ -423,6 +431,8 @@ component FieldRow inherits Rectangle {
                         ThemedSwitch {
                             accessible-label: root.field.label;
                             accessible-id: root.control-id;
+                            property <int> focus-mirror: root.control-focus-tick;
+                            changed focus-mirror => { self.focus(); }
                             nav-row: row.row-id;
                             enabled: root.enabled;
                             checked: root.field.checked;
@@ -454,7 +464,19 @@ component FieldRow inherits Rectangle {
                     accessible-label: @tr("Reset {} to its default", root.field.label);
                     tip: @tr("Reset to the default");
                     accessible-id: root.id-prefix + "profiles-reset-" + root.field.key;
-                    clicked => { Profiles.reset-field(root.profile, root.field.key); }
+                    // The field back at its default, focus goes to its
+                    // control, by keys or a click; also when the field
+                    // gets there by another way (the daemon's copy of a
+                    // change made elsewhere) while the reset has focus.
+                    clicked => {
+                        Profiles.reset-field(root.profile, root.field.key);
+                        root.control-focus-tick += 1;
+                    }
+                    changed enabled => {
+                        if (!self.enabled && self.focused && root.enabled) {
+                            root.control-focus-tick += 1;
+                        }
+                    }
                 }
             }
         }
@@ -732,6 +754,7 @@ component ProfileDetail inherits Rectangle {
     property <int> inputs-row;
     property <int> outputs-row;
     property <int> preset-row;
+    property <int> audio-row;
     init => {
         root.header-row = Nav.next-row-id();
         root.action-row = Nav.next-row-id();
@@ -740,6 +763,7 @@ component ProfileDetail inherits Rectangle {
         root.inputs-row = Nav.next-row-id();
         root.outputs-row = Nav.next-row-id();
         root.preset-row = Nav.next-row-id();
+        root.audio-row = Nav.next-row-id();
     }
 
     background: Theme.surface-alt;
@@ -825,6 +849,15 @@ component ProfileDetail inherits Rectangle {
                                 accessible-id: root.id-prefix + "profiles-note";
                             }
                         }
+                    }
+
+                    if root.profile.amiss != "": ToneText {
+                        text: root.profile.amiss;
+                        tone: "warn";
+                        color: Theme.warn-text;
+                        font-size: Design.font-helper;
+                        wrap: word-wrap;
+                        accessible-id: root.id-prefix + "profiles-amiss";
                     }
 
                     // Whether the daemon starts it by itself, as a
@@ -1136,6 +1169,25 @@ component ProfileDetail inherits Rectangle {
                         font-size: Design.font-helper;
                         wrap: word-wrap;
                         accessible-id: root.id-prefix + "profiles-gone";
+                    }
+                }
+
+                // -- AUDIO --
+                //
+                // Only a preset of two controllers has any to choose.
+                if root.profile.audio-fields.length > 0: Card {
+                    title: @tr("AUDIO");
+                    help: @tr("Whose speaker plays what a game sends to the virtual controller, and whose microphone the game hears. Choosing either makes the virtual controller a sound device as well, named for the profile: pick it in the game, or in the desktop's sound settings. Headphones or a headset plugged into a controller take the place of its speaker and microphone. A controller needs a sound card of its own, as a DualSense has on USB. What a game plays for a DualSense's haptics follows rumble.");
+                    id-prefix: root.id-prefix;
+                    key: "audio";
+                    nav-row: root.audio-row;
+
+                    for field in root.profile.audio-fields: FieldRow {
+                        profile: root.profile.name;
+                        section-row: root.audio-row;
+                        field: field;
+                        enabled: root.daemon-available;
+                        id-prefix: root.id-prefix;
                     }
                 }
             }

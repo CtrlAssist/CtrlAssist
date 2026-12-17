@@ -45,6 +45,7 @@ fn model(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str
         product,
         connected: true,
         hidden: setup.is_some(),
+        closed: false,
         setup: setup.map(str::to_string),
         rumble: Some(true),
         bus: Some(3),
@@ -86,11 +87,15 @@ fn couch() -> Setup {
         name: name.to_string(),
         pad: Some(pad.to_string()),
         present: true,
+        no_card: false,
     };
     let sink = |name: &str, identity: &str, node: u8| SetupSink {
         name: name.to_string(),
         identity: identity.to_string(),
         node: Some(format!("/dev/input/event{node}")),
+        speakers: Vec::new(),
+        microphones: Vec::new(),
+        haptics: Vec::new(),
     };
     Setup {
         name: "couch".to_string(),

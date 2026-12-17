@@ -185,6 +185,7 @@ fn pad(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str>)
         product,
         connected,
         hidden: connected,
+        closed: false,
         setup: setup.map(str::to_string),
         rumble: Some(true),
         // Bluetooth.
@@ -197,6 +198,7 @@ fn source(name: &str, pad: &str) -> SetupSource {
         name: name.to_string(),
         pad: Some(pad.to_string()),
         present: true,
+        no_card: false,
     }
 }
 
@@ -235,6 +237,9 @@ fn running(
             name: "game".to_string(),
             identity: identity.to_string(),
             node: Some(node.to_string()),
+            speakers: Vec::new(),
+            microphones: Vec::new(),
+            haptics: Vec::new(),
         }],
         nodes,
         stale: false,
@@ -255,6 +260,7 @@ fn made_up() -> Snapshot {
         hider: Some(release.clone()),
         config: "/home/player/.config/ctrlassist".to_string(),
         realtime: true,
+        audio: Some(ctrlassist::Audio::On),
         tray_presence: Presence::Up,
         tray: Some(release),
         tray_config: "/home/player/.config/ctrlassist/tray.toml".to_string(),

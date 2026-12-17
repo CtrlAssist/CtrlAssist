@@ -38,7 +38,7 @@ The GUI's everyday use, in a terminal: for a machine reached over SSH, a session
 Two pages, switched with **Tab**:
 
 - **Profiles** lists every profile, the running ones first, each with the tray's mark: ▶ running, ⏸ waiting for a controller that left, ■ failed, ⟳ starting, ○ controllers still to choose, ! something wrong in its file. The profile under the cursor shows on the right: **Start** or **Stop**, **Update…** when the profile has changed since it started, who **has control** where there are turns, what it runs with, and its settings. Each setting is picked from a list and kept at once, as in the GUI; what a setting means is on [Profiles](./profiles.md). A profile written by hand in the [full form](./configuration.md#the-full-form) shows its file in place of settings.
-- **Pads** lists every controller: ● connected, ○ remembered, ▶ in a running profile, and ◆ for each virtual controller. The one under the cursor shows what tells it from others, the profiles that name it, and **Identify**, which buzzes it.
+- **Pads** lists every controller: ● connected, ○ remembered, ▶ in a running profile, and ◆ for each virtual controller. The one under the cursor shows what tells it from others, the profiles that name it, and **Identify**, which buzzes it. A connected controller you may not open, as one that belongs to another user of the computer, says "no access": no profile of yours can use it.
 
 | Key | What it does |
 |---|---|
@@ -83,16 +83,6 @@ A request the daemon refuses ends with a code in brackets that a script can matc
 ## Completions
 
 The packages install completions for bash, zsh and fish. They complete the command's own words, and the names of your controllers, profiles and setups, read from the running daemon as you press Tab.
-
-## From the Flatpak
-
-The [Flatpak](../getting-started/installation.md#flatpak-experimental) puts no `ctrlassist` on your path. The command is there under a longer name, with the same words after it:
-
-```sh
-flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist status
-```
-
-Everything on this page then reads the same, with that in place of `ctrlassist`. A shell alias shortens it, such as `alias ctrlassist='flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist'`. It has no completions.
 
 ## Reference
 

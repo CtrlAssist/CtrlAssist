@@ -690,6 +690,14 @@ impl Pad {
         }
     }
 
+    /// Turns off the trigger effects a game left the pad with, if it has
+    /// any, and leaves its lights as they are.
+    pub(crate) fn free_triggers(&mut self) {
+        if let Ok(output) = &mut self.output {
+            output.free_triggers();
+        }
+    }
+
     /// Sends the pad a haptic report a reader wrote a virtual Steam
     /// Controller: a pulse, a tone, a built-in effect, sound for its
     /// actuators, whole and as written. Only a Steam Controller read

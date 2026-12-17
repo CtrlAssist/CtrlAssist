@@ -15,8 +15,8 @@ crates/
                               # release and mirrors its state, a state watcher, the
                               # lanes a client asks on, the picks a client holds until
                               # the daemon publishes them, and a pad's mirror
-  ctrlassist-core/            # the routing model: controls, pad state, groups, mux and
-                              # demux nodes, the graph, the feedback router. No dependencies.
+  ctrlassist-core/            # the routing model: controls, pad state, groups, mux, demux
+                              # and audio nodes, the graph, the feedback router. No dependencies.
   ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`, `pads`,
                               # `identities`, `identify`, `forget`, `profile`, `start`,
                               # `stop`, `update`, `reload`, `select`, `setups`, `tui`; shell completions
@@ -24,8 +24,9 @@ crates/
   ctrlassist-daemon/          # the control side: the session, liveliness, the reactor
                               # that owns the known pads, the profiles and the setups
                               # and serves the rpcs, the hotplug watch, the stores on
-                              # disk, the publisher of each watched pad's mirror, and
-                              # the logging every service shares
+                              # disk, the publisher of each watched pad's mirror, the
+                              # thread that keeps the setups' audio in PipeWire
+                              # (audio/), and the logging every service shares
   ctrlassist-device/          # the kernel side: pads read from descriptors, the kernel
                               # gamepad layout (face buttons held by position, a driver's
                               # by-label ones converted in layout.rs), the controller

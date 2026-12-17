@@ -102,6 +102,9 @@ skip = [
     # The icon-theme lookup behind the window's icons.
     { crate = "dirs@5.0.1", reason = "freedesktop-icons 0.4 pins dirs 5; zenoh-util's shellexpand is on 6" },
     { crate = "dirs-sys@0.4.1", reason = "dirs 5 counterpart (freedesktop-icons)" },
+
+    # The PipeWire client, TisVlay's.
+    { crate = "libloading@0.8.9", reason = "dlib, glutin and zenoh are on libloading 0.8; pipewire-native-spa on 0.9" },
 ]
 
 [advisories]
@@ -140,6 +143,9 @@ ignore = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# evdev, from the project's own fork while its fixes are on their way
-# upstream (docs/build.md).
-allow-git = ["https://github.com/CtrlAssist/evdev"]
+# evdev and the PipeWire client, from the project's own forks while their
+# fixes are on their way upstream (docs/build.md).
+allow-git = [
+    "https://github.com/CtrlAssist/evdev",
+    "https://github.com/CtrlAssist/pipewire-native-rs",
+]

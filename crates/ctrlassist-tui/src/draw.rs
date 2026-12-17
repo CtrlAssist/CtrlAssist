@@ -3,7 +3,7 @@
 //! said by color alone.
 
 use ctrlassist::form::{Field, Kind};
-use ctrlassist::{Pad, Phase, Profile};
+use ctrlassist::{Audio, Pad, Phase, Profile, Setup};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -266,6 +266,7 @@ fn draw_pads(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App
             PadRow::Known(pad) => {
                 let mark = match (&pad.setup, pad.connected) {
                     (Some(_), _) => Span::styled("▶ ", tone(Status::Running)),
+                    (None, true) if pad.closed => Span::styled("● ", dim()),
                     (None, true) => Span::raw("● "),
                     (None, false) => Span::styled("○ ", dim()),
                 };
@@ -315,6 +316,7 @@ fn draw_pads(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App
 fn known_pad<'a>(shown: &mut Detail<'a>, view: &'a View, pad: &'a Pad) {
     let state = match (&pad.setup, pad.connected) {
         (Some(setup), _) => format!("▶ In {setup}"),
+        (None, true) if pad.closed => "● Connected, no access".to_string(),
         (None, true) => "● Connected, free".to_string(),
         (None, false) => "○ Disconnected, remembered".to_string(),
     };
@@ -420,6 +422,11 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
     if let Some(reason) = setup.and_then(|setup| setup.reason.as_deref()) {
         shown.text(Line::raw(format!("  {reason}")));
     }
+    if let Some(setup) = setup {
+        for line in amiss_lines(view, setup) {
+            shown.text(Line::raw(format!("  {line}")));
+        }
+    }
     while let Some(row) = rows.next_if(|row| matches!(row, Row::Run | Row::Update)) {
         match row {
             Row::Run if status.exists() => shown.row(
@@ -519,6 +526,29 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
             _ => {}
         }
     }
+}
+
+/// What is amiss with a setup, if anything: pads a game may see twice,
+/// and what keeps its audio from being heard, which is that there is
+/// none, or which of its pads have no sound card.
+fn amiss_lines(view: &View, setup: &Setup) -> Vec<String> {
+    let mut lines: Vec<String> = setup
+        .seen_twice(&view.pads)
+        .map(|source| {
+            format!(
+                "{} isn't hidden: some games see it twice and stutter",
+                source.name
+            )
+        })
+        .collect();
+    if let Some(Audio::Off { reason }) = view.daemon.as_ref().map(|daemon| &daemon.audio)
+        && setup.has_audio()
+    {
+        lines.push(format!("no audio: {reason}"));
+    }
+    let silent = setup.sources.iter().filter(|source| source.no_card);
+    lines.extend(silent.map(|source| format!("{} has no sound card", source.name)));
+    lines
 }
 
 /// What a field has, as a person reads it.
@@ -744,6 +774,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_setup_s_audio_says_what_keeps_it_from_being_heard() {
+        let mut view = view(Some(Phase::Running));
+        let app = App::default();
+        let said = |view: &View| screen(view, &app, 100, 30);
+        assert_shows(&said(&view), "Speaker      Neither");
+        assert!(!shows(&said(&view), "audio"));
+        view.setups[0].sinks[0].speakers = vec!["primary".to_string()];
+        view.daemon.as_mut().unwrap().audio = Audio::Off {
+            reason: "PipeWire went away".to_string(),
+        };
+        assert_shows(&said(&view), "no audio: PipeWire went away");
+        view.daemon.as_mut().unwrap().audio = Audio::On;
+        view.setups[0].sources[0].no_card = true;
+        assert!(!shows(&said(&view), "twice"));
+        view.setups[0].sinks[0].identity = "dualsense".to_string();
+        for pad in &mut view.pads {
+            (pad.vendor, pad.hidden) = (0x054c, false);
+        }
+        assert_shows(&said(&view), "isn't hidden: some games see it twice");
+        let source = view.setups[0].sources[0].name.clone();
+        assert_shows(&said(&view), &format!("{source} has no sound card"));
+    }
+
+    #[test]
     fn the_cursor_s_row_is_marked_and_a_long_detail_scrolls_to_it() {
         let view = view(Some(Phase::Running));
         let rows = profile_rows(&view, view.profile("couch").unwrap());
@@ -807,6 +861,16 @@ pub(crate) mod tests {
         let away = screen(&view, &app, 100, 30);
         assert_shows(&away, "○ Disconnected, remembered");
         assert_shows(&away, "Forget…      drop it from this list");
+
+        // Connected again, and another user's to open.
+        let mut theirs = view.clone();
+        for pad in &mut theirs.pads {
+            if pad.id == EIGHTBITDO {
+                (pad.connected, pad.closed) = (true, true);
+            }
+        }
+        let closed = screen(&theirs, &app, 100, 30);
+        assert_shows(&closed, "● Connected, no access");
 
         app.pad = Some("virtual:couch/virtual".to_string());
         let made = screen(&view, &app, 100, 30);

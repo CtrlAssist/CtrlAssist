@@ -137,6 +137,7 @@ pub fn bind<'a>(
         let pad = pads.iter().find(|pad| {
             names(wanted, pad)
                 && pad.connected
+                && !pad.closed
                 && (pad.setup.is_none() || pad.setup.as_deref() == own)
                 && !named.contains(&pad.id.as_str())
                 && !bound.values().any(|taken| taken.id == pad.id)
@@ -262,7 +263,7 @@ pub fn of(name: &str, plan: Option<&Plan>, unset: bool, setups: &[Setup], pads: 
     let free = |name: &str| {
         bound
             .get(name)
-            .is_some_and(|pad| pad.connected && pad.setup.is_none())
+            .is_some_and(|pad| pad.connected && !pad.closed && pad.setup.is_none())
     };
     if parts.iter().all(|(name, _)| free(name)) {
         Status::Ready
@@ -304,6 +305,7 @@ mod tests {
             product: 0x0ce6,
             connected: true,
             hidden: false,
+            closed: false,
             setup: setup.map(str::to_string),
             rumble: Some(true),
             bus: None,
@@ -321,6 +323,13 @@ mod tests {
         assert_eq!(of("couch", Some(&plan), false, &[], &one), Status::Waiting);
         let two = [pad("address:aa", None), pad("address:bb", None)];
         assert_eq!(of("couch", Some(&plan), false, &[], &two), Status::Ready);
+        // One this user may not open is no pad of the two.
+        let mut closed = two.clone();
+        closed[1].closed = true;
+        assert_eq!(
+            of("couch", Some(&plan), false, &[], &closed),
+            Status::Waiting
+        );
         // Bound in the order of the parts' names, each its own pad.
         let parts: Vec<(&str, &PadRef)> = plan
             .sources
@@ -385,6 +394,7 @@ mod tests {
                 name: name.to_string(),
                 pad: Some(pad.to_string()),
                 present: true,
+                no_card: false,
             })
             .collect(),
             sinks: Vec::new(),

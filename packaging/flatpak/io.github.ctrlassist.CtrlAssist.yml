@@ -25,6 +25,7 @@ finish-args:
   # Pads are read from /dev/input and raw HID nodes, and virtual pads
   # are made through /dev/uinput and /dev/uhid. `--device=input` shows
   # /dev/input alone, and nothing narrower than `all` has the other two.
+  # The sound card of a DualSense is turned up through /dev/snd, too.
   - --device=all
   # udev announces a pad to the host's network namespace alone, so the
   # daemon's listener hears nothing without it, and the daemon then
@@ -35,6 +36,12 @@ finish-args:
   - --filesystem=/run/udev:ro
   # The settings window, which draws through Wayland alone.
   - --socket=wayland
+  # The setups' audio: each virtual pad's sink and source are made in the
+  # session's PipeWire, and linked there to the pads' sound cards. No
+  # portal gives that. It is the whole of the session's sound: an app with
+  # it can play, record and relink anything. The plugin the daemon's
+  # client loads is the runtime's.
+  - --filesystem=xdg-run/pipewire-0
   # The tray's icon is registered with the panel's watcher.
   - --talk-name=org.kde.StatusNotifierWatcher
   # The tray's notifications.

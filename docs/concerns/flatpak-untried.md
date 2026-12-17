@@ -2,8 +2,11 @@
 
 The [Flatpak](../../packaging/README.md#flatpak) was tried once, on 2026-12-09, on the development machine: NixOS, Flatpak 1.18.4, the 26.08 runtime. From a bundle installed there the command ran, the daemon listed the host's pads at start and by their records, a profile started on fake pads and its virtual pad appeared on the host, a second instance's command reached the daemon, and a daemon started without the network share said so and refused the start at once. Its logs were read from the host's journal. Everything else about it is read from source or reasoned, and the bundle has been rebuilt since without being installed.
 
+On 2026-12-16, not installed but run in its sandbox by `flatpak-builder --run`, with the manifest's permissions: the daemon found the runtime's PipeWire plugin, made a virtual pad's sink and source in the host's PipeWire, and saw the host's sound cards and where each is in sysfs.
+
 Not seen, from the bundle:
 
+- **A real pad's audio,** heard, felt or spoken into, and a DualSense's sound card turned up from inside.
 - **The window opening, and the tray's icon on a panel.** The window loads OpenGL, EGL, Wayland and xkbcommon at run time, which no linker lists, so a build that passes says nothing of it. The tray's composed icons reach the panel through the one directory shared with the host, which was seen shared and never seen drawn from.
 - **The app's icon** as a launcher or a software center draws it, and the desktop entry in a launcher at all.
 - **A profile on real pads,** a grabbed pad beside a running Steam, and Steam's blacklist written from inside the sandbox, for a distribution's Steam or for Steam's own Flatpak.

@@ -34,8 +34,9 @@ fn query_by_id(app: &AppWindow, id: &str) -> ElementQuery {
 /// Dispatch is synchronous: Slint routes the key through the focused
 /// item's capture and bubble handlers and applies its own Tab traversal
 /// before this returns, so a test can assert right after. Focus is read
-/// through the focused control's ring (`navigation.rs`'s `ring_on`), or
-/// through what the control does on Return or on typed text.
+/// through `Nav.focus-id`, the stop that last reported taking it, through
+/// the focused control's ring ([`ring_shown`]), or through what the
+/// control does on Return or on typed text.
 pub(crate) fn press(app: &AppWindow, key: Key) {
     press_text(app, key.into());
 }
@@ -62,6 +63,28 @@ pub(crate) fn settle() {
 pub(crate) fn elapse(millis: u64) {
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(millis));
     slint::platform::update_timers_and_animations();
+}
+
+/// One wheel event at `at` in the window, as a pointer resting there
+/// sends it, then the wheel scroll's animation run out. A notch of a
+/// mouse wheel is 60 logical pixels in Slint's winit backend; a
+/// touchpad sends a stream of a few pixels each.
+pub(crate) fn wheel(app: &AppWindow, at: slint::LogicalPosition, delta_y: f32) {
+    let window = app.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position: at });
+    window.dispatch_event(WindowEvent::PointerScrolled {
+        position: at,
+        delta_x: 0.0,
+        delta_y,
+    });
+    elapse(300);
+}
+
+/// The middle of an element, in the window.
+pub(crate) fn middle(element: &ElementHandle) -> slint::LogicalPosition {
+    let at = element.absolute_position();
+    let size = element.size();
+    slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0)
 }
 
 /// Shift+Tab, the way a keyboard or a gamepad's left shoulder sends it:
@@ -172,6 +195,18 @@ fn edges(element: &ElementHandle) -> (f32, f32) {
 /// detail per row has a control of that id in each.
 pub(crate) fn find_all_by_accessible_id(app: &AppWindow, id: &str) -> Vec<ElementHandle> {
     query_by_id(app, id).find_all()
+}
+
+/// Whether the control of that id shows its focus ring.
+pub(crate) fn ring_shown(app: &AppWindow, id: &str) -> bool {
+    find_by_accessible_id(app, id)
+        .and_then(|control| {
+            control
+                .query_descendants()
+                .match_type_name("FocusRing")
+                .find_first()
+        })
+        .is_some_and(|ring| ring.computed_opacity() > 0.0)
 }
 
 /// Activates the one control of that id that is showing.

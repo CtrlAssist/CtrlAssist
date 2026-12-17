@@ -23,6 +23,26 @@ pub struct Daemon {
     /// the daemon can say. None while it isn't there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hider_version: Option<String>,
+    /// How the audio of the setups is.
+    pub audio: Audio,
+}
+
+/// How the audio of the running setups is: their virtual pads' speakers
+/// and microphones, which are PipeWire's to carry.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case", tag = "state")]
+#[non_exhaustive]
+pub enum Audio {
+    /// No setup wants any, so none is looked for.
+    Idle,
+    /// PipeWire carries it.
+    On,
+    /// There is none. The setups run without: their controls never wait on
+    /// sound.
+    Off {
+        /// Why.
+        reason: String,
+    },
 }
 
 /// How the pads of a running setup are kept from games.
@@ -58,6 +78,18 @@ impl Hiding {
     }
 }
 
+impl Audio {
+    /// The word for it on the wire, and as it is shown.
+    #[must_use]
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::On => "on",
+            Self::Off { .. } => "off",
+        }
+    }
+}
+
 /// A pad the daemon knows: one connected now, or one it remembers. Its
 /// key is [`keys::pad`](crate::keys::pad) of
 /// [`keys::pad_id`](crate::keys::pad_id) of `id`.
@@ -76,6 +108,11 @@ pub struct Pad {
     pub connected: bool,
     /// Whether it is hidden from games.
     pub hidden: bool,
+    /// Whether it is connected and closed to the daemon's user: another
+    /// user's, a stream's of theirs among them. No setup can use it, and
+    /// a profile that starts by itself doesn't start for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
     /// The setup that uses it, if one does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<String>,
@@ -205,6 +242,39 @@ pub struct Setup {
     pub stale: bool,
 }
 
+impl Setup {
+    /// Whether any of its virtual pads has its audio joined to a pad now,
+    /// whether or not there is anything to carry it.
+    #[must_use]
+    pub fn has_audio(&self) -> bool {
+        self.sinks.iter().any(|sink| {
+            !(sink.speakers.is_empty() && sink.microphones.is_empty() && sink.haptics.is_empty())
+        })
+    }
+
+    /// The setup's parts whose pad, one of `pads`, a game may see beside a
+    /// virtual pad: a PlayStation pad that is there and not hidden, where
+    /// a virtual pad is a DualSense. A game that speaks to a DualSense by
+    /// its raw node, which a grab doesn't close, then has each press from
+    /// both, and can stall at it. None until the setup runs, when its pads
+    /// have been hidden or not.
+    pub fn seen_twice<'a>(&'a self, pads: &'a [Pad]) -> impl Iterator<Item = &'a SetupSource> {
+        const SONY: u16 = 0x054c;
+        let doubled = matches!(self.phase, Phase::Running | Phase::Held)
+            && self
+                .sinks
+                .iter()
+                .any(|sink| sink.identity == crate::profile::Identity::DualSense.as_str());
+        self.sources.iter().filter(move |source| {
+            doubled
+                && source.present
+                && pads.iter().any(|pad| {
+                    source.pad.as_ref() == Some(&pad.id) && pad.vendor == SONY && !pad.hidden
+                })
+        })
+    }
+}
+
 /// A node of a setup that selects: a mux that follows its switch, or a
 /// demux that sends to one output at a time.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -259,6 +329,11 @@ pub struct SetupSource {
     pub pad: Option<String>,
     /// Whether that pad is there now.
     pub present: bool,
+    /// Whether the profile has audio for this pad, and the pad, there, has
+    /// no sound card to carry it: a pad with no speaker, or a DualSense on
+    /// Bluetooth. False while the [audio](Daemon::audio) is off, when that
+    /// isn't known.
+    pub no_card: bool,
 }
 
 /// One of a setup's virtual pads.
@@ -271,6 +346,14 @@ pub struct SetupSink {
     /// Its event node, once it is made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
+    /// The pads whose speakers its sound reaches now, by their names in
+    /// the profile: none for a virtual pad with no audio.
+    pub speakers: Vec<String>,
+    /// The pads whose microphones it hears now, the same way.
+    pub microphones: Vec<String>,
+    /// The pads whose actuators a game's sound for them drives now, the
+    /// same way: the ones a rumble of it would reach.
+    pub haptics: Vec<String>,
 }
 
 /// What a virtual pad can present itself as. Its key is
@@ -523,6 +606,22 @@ mod tests {
         for phase in [Phase::Starting, Phase::Running, Phase::Held, Phase::Failed] {
             assert_eq!(serde_json::to_value(phase).unwrap(), phase.as_str());
         }
+    }
+
+    #[test]
+    fn a_pad_from_a_daemon_that_does_not_say_whether_it_is_closed_reads_as_open() {
+        let older = r#"{"id":"address:aa","name":"Pad","vendor":1356,"product":3302,"connected":true,"hidden":false}"#;
+        let pad: Pad = serde_json::from_str(older).unwrap();
+        assert!(!pad.closed);
+        // An open pad says nothing of it, as before.
+        assert_eq!(serde_json::to_string(&pad).unwrap(), older);
+        let closed = Pad {
+            closed: true,
+            ..pad
+        };
+        let text = serde_json::to_string(&closed).unwrap();
+        assert!(text.contains(r#""closed":true"#), "{text}");
+        assert_eq!(serde_json::from_str::<Pad>(&text).unwrap(), closed);
     }
 
     #[test]

@@ -30,7 +30,8 @@ pub struct Cli {
 /// The verbs.
 #[derive(Subcommand, Debug)]
 pub enum Command {
-    /// Say whether the daemon is running and which release it is.
+    /// Say whether the daemon is running, which release it is, and whether
+    /// the setups' audio is on.
     Status {
         /// Print one JSON object, and exit with status 1 if the daemon is
         /// missing, doesn't say its release, or is incompatible.
@@ -107,7 +108,8 @@ pub enum Command {
     /// Have the daemon read its files again, for edits made by hand,
     /// and bring the running setups up to them.
     Reload,
-    /// List the setups that exist, with their pads and virtual pads.
+    /// List the setups that exist, with their pads and virtual pads, and
+    /// which pads each virtual pad's audio reaches now.
     Setups {
         /// Print a JSON array, one object per setup.
         #[arg(long)]

@@ -20,6 +20,7 @@ fn pad(id: &str, name: &str, connected: bool, setup: Option<&str>) -> Pad {
         product: 0x0ce6,
         connected,
         hidden: setup.is_some(),
+        closed: false,
         setup: setup.map(str::to_string),
         rumble: Some(true),
         bus: connected.then_some(3),
@@ -37,11 +38,13 @@ fn quick() -> Setup {
                 name: "primary".to_string(),
                 pad: Some("address:0a:1b:2c:3d:4e:14".to_string()),
                 present: true,
+                no_card: false,
             },
             SetupSource {
                 name: "assist".to_string(),
                 pad: None,
                 present: false,
+                no_card: false,
             },
         ],
         sinks: Vec::new(),
@@ -169,6 +172,16 @@ fn rows_put_connected_pads_first_and_say_what_each_is() {
     let row = &rows(&[still], &[], &[], &[])[0];
     assert!(row.without_rumble);
     assert_eq!(row.rumble, "No");
+    // Connected, and another user's to open.
+    let theirs = Pad {
+        closed: true,
+        ..pad("port:usb-3/input0", "Theirs", true, None)
+    };
+    let row = &rows(&[theirs], &[], &[], &[])[0];
+    assert_eq!(
+        (row.word.as_str(), row.tone.as_str()),
+        ("No access", "neutral")
+    );
     assert!(!row.steam_controller);
 
     // A Steam Controller whose kernel driver has no rumble can be
@@ -302,6 +315,9 @@ fn virtual_pads_follow_the_real_ones() {
         name: "virtual".to_string(),
         identity: "xbox".to_string(),
         node: Some("/dev/input/event31".to_string()),
+        speakers: Vec::new(),
+        microphones: Vec::new(),
+        haptics: Vec::new(),
     }];
     let identities = [Identity {
         id: "xbox".to_string(),
@@ -439,6 +455,9 @@ fn virtual_pads_follow_the_real_ones() {
         name: "virtual".to_string(),
         identity: "generic".to_string(),
         node: None,
+        speakers: Vec::new(),
+        microphones: Vec::new(),
+        haptics: Vec::new(),
     }];
     let own = &rows(&[], &[generic], &[], &[])[0];
     assert_eq!(
@@ -454,6 +473,9 @@ fn virtual_pads_follow_the_real_ones() {
         name: "virtual".to_string(),
         identity: "steam-controller".to_string(),
         node: None,
+        speakers: Vec::new(),
+        microphones: Vec::new(),
+        haptics: Vec::new(),
     }];
     let valve = &rows(&[], &[steam], &[], &[])[0];
     assert_eq!(
@@ -587,6 +609,9 @@ fn keys_into_a_detail_land_somewhere_when_identify_cannot_buzz() {
         name: "virtual".to_string(),
         identity: "generic".to_string(),
         node: None,
+        speakers: Vec::new(),
+        microphones: Vec::new(),
+        haptics: Vec::new(),
     }];
     let app = app();
     show(&app, rows(&pads, &[running], &profiles(), &[]));

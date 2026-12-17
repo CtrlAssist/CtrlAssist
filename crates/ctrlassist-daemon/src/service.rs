@@ -1,5 +1,10 @@
 //! `service daemon`: the process becomes the daemon.
 
+#![expect(
+    unsafe_code,
+    reason = "main says where PipeWire's plugins are in the environment, before any thread starts"
+)]
+
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -65,6 +70,9 @@ impl Args {
                 crate::steam_for_user()
             },
             test_pads,
+            audio: crate::audio::server_for_user().ok_or_else(|| {
+                "the user has no session directory for PipeWire's socket".to_string()
+            }),
         })
     }
 }
@@ -75,8 +83,17 @@ impl Args {
 ///
 /// Fails if a path the daemon needs wasn't given and has no default, or
 /// the input thread, the runtime or the daemon can't start.
-pub fn main(args: Args) -> Result<()> {
-    let paths = args.paths()?;
+///
+/// # Safety
+///
+/// No other thread may exist yet: this says in the environment where
+/// PipeWire's plugins are, which its client reads.
+pub unsafe fn main(args: Args) -> Result<()> {
+    let mut paths = args.paths()?;
+    // SAFETY: by this function's contract no other thread exists yet.
+    if let Err(missing) = unsafe { crate::audio::point_at_plugins() } {
+        paths.audio = Err(missing.to_string());
+    }
     // Before the runtime: the input thread shares nothing with it but
     // its queues, and asks for real-time scheduling for itself alone.
     let (input, reports) = Daemon::input_thread().context("starting the input thread")?;

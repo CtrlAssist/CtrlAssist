@@ -16,6 +16,10 @@ pub struct SinkId(pub usize);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct NodeId(pub usize);
 
+/// An audio node, by its position in the graph's audio nodes.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct AudioId(pub usize);
+
 /// A set of pads, such as the ones a virtual pad's feedback goes to.
 ///
 /// It holds the first 32 pads of a graph, which is as many as a graph may

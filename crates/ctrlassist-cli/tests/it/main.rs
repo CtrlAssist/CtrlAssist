@@ -32,6 +32,7 @@ async fn start(socket: &Path) -> Daemon {
         hider: socket.with_file_name("hider.sock"),
         test_pads: true,
         steam: Vec::new(),
+        audio: Err("none in a test".to_string()),
     };
     Daemon::start(&paths, input, reports).await.unwrap()
 }
@@ -99,6 +100,10 @@ async fn status_reports_a_running_daemon_and_its_release() {
     assert!(found["reason"].is_null());
     assert_eq!(found["release"], VERSION);
     assert_eq!(found["compatible"], true);
+    assert_eq!(
+        found["audio"],
+        serde_json::json!({"state": "off", "reason": "none in a test"})
+    );
     assert_eq!(found["socket"], socket.to_str().unwrap());
 
     daemon.stop().await;
@@ -263,7 +268,9 @@ async fn pads_lists_a_connected_pad_and_forget_drops_it_once_it_has_left() {
     );
     let row = lines.find(|line| line.contains("1209:7b01")).unwrap();
     assert!(row.starts_with("model:1209:7b01:CLI ?[31mPad  "), "{row}");
-    assert!(row.ends_with("yes        no"), "{row}");
+    // Its last two columns, however wide another pad's words make them.
+    let cells: Vec<&str> = row.split_whitespace().collect();
+    assert_eq!(cells[cells.len() - 2..], ["yes", "no"], "{row}");
     assert!(!said.contains('\u{1b}'), "{said:?}");
 
     // What can't be done says why, as an error.
@@ -983,6 +990,7 @@ fn status_as_json_says_there_is_no_socket_without_a_runtime_directory() {
                 "socket": null,
                 "release": null,
                 "compatible": null,
+                "audio": null,
                 "error": "XDG_RUNTIME_DIR isn't set to an absolute path, so there is no default socket: pass --socket",
             }),
             "{value:?}"

@@ -763,6 +763,7 @@ pub(crate) mod tests {
             product: 0x0ce6,
             connected,
             hidden: false,
+            closed: false,
             setup: setup.map(str::to_string),
             rumble: Some(name != "8BitDo Pro 2"),
             bus: None,
@@ -794,17 +795,22 @@ pub(crate) mod tests {
                     name: "assist".to_string(),
                     pad: Some("serial:xbox".to_string()),
                     present: !held,
+                    no_card: false,
                 },
                 SetupSource {
                     name: "primary".to_string(),
                     pad: Some("address:dualsense".to_string()),
                     present: true,
+                    no_card: false,
                 },
             ],
             sinks: vec![SetupSink {
                 name: "virtual".to_string(),
                 identity: "generic".to_string(),
                 node: Some("/dev/input/event31".to_string()),
+                speakers: Vec::new(),
+                microphones: Vec::new(),
+                haptics: Vec::new(),
             }],
             nodes: vec![SetupNode {
                 name: "mux".to_string(),
@@ -837,6 +843,7 @@ pub(crate) mod tests {
                 hiding,
                 config: String::new(),
                 hider_version: None,
+                audio: ctrlassist::Audio::Idle,
             }),
             pads: vec![
                 pad("address:dualsense", "DualSense", true, in_couch),

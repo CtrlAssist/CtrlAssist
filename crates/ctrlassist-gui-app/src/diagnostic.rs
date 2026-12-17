@@ -179,6 +179,8 @@ fn daemon_section(daemon: &DaemonState) -> Value {
         "hiding": daemon.hiding,
         "config": !daemon.config.is_empty(),
         "hider_version": daemon.hider_version,
+        // Without why there is none, which can name a directory.
+        "audio": daemon.audio.as_str(),
     })
 }
 
@@ -391,7 +393,7 @@ mod tests {
             "start": 1,
             "phase": "failed",
             "reason": format!("couldn't open {ID}: gone"),
-            "sources": [{ "name": "primary", "pad": ID, "present": false }],
+            "sources": [{ "name": "primary", "pad": ID, "present": false, "no_card": false }],
             "sinks": [],
             "nodes": [],
         }))
@@ -404,6 +406,7 @@ mod tests {
                 product: 0x0b12,
                 connected: true,
                 hidden: false,
+                closed: false,
                 setup: Some("couch".into()),
                 rumble: Some(true),
                 bus: None,
@@ -456,6 +459,9 @@ mod tests {
                 hiding: ctrlassist::Hiding::Service,
                 config: "/home/someone/.config/ctrlassist".into(),
                 hider_version: Some("0.5.0".into()),
+                audio: ctrlassist::Audio::Off {
+                    reason: "looked for in /home/someone/pipewire".into(),
+                },
             }),
             ..Inputs::default()
         };
@@ -471,6 +477,7 @@ mod tests {
                 "hiding": "service",
                 "config": true,
                 "hider_version": "0.5.0",
+                "audio": "off",
             })
         );
     }

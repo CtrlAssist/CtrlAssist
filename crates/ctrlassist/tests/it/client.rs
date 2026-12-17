@@ -80,6 +80,7 @@ pub(crate) async fn start_daemon_taking(socket: &std::path::Path, test_pads: boo
         test_pads,
         // Steam's, if a test puts one there; never the user's own.
         steam: vec![socket.with_file_name("config.vdf")],
+        audio: Err("none in a test".to_string()),
     };
     Daemon::start(&paths, input, reports).await.unwrap()
 }
@@ -141,7 +142,7 @@ async fn a_watcher_built_late_hears_what_already_happened() {
     daemon
         .put(
             &keys::daemon(),
-            &json!({"version": VERSION, "realtime": false, "hiding": "grab"}),
+            &json!({"version": VERSION, "realtime": false, "hiding": "grab", "audio": {"state": "idle"}}),
         )
         .await;
     let client = DaemonClient::connect(&socket).await.unwrap();
@@ -159,7 +160,7 @@ async fn a_watcher_built_late_hears_what_already_happened() {
     daemon
         .put(
             &keys::daemon(),
-            &json!({"version": VERSION, "realtime": true, "hiding": "grab"}),
+            &json!({"version": VERSION, "realtime": true, "hiding": "grab", "audio": {"state": "idle"}}),
         )
         .await;
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonStateChanged).await;
@@ -191,7 +192,7 @@ async fn a_dropped_client_closes_its_link() {
     daemon
         .put(
             &keys::daemon(),
-            &json!({"version": VERSION, "realtime": false, "hiding": "grab"}),
+            &json!({"version": VERSION, "realtime": false, "hiding": "grab", "audio": {"state": "idle"}}),
         )
         .await;
     eventually("the remaining copy stopped following", async || {
@@ -447,7 +448,7 @@ async fn a_client_dropped_as_it_subscribes_closes_its_link() {
     daemon
         .put(
             &keys::daemon(),
-            &json!({"version": VERSION, "realtime": false, "hiding": "grab"}),
+            &json!({"version": VERSION, "realtime": false, "hiding": "grab", "audio": {"state": "idle"}}),
         )
         .await;
     for wait in 0..20 {
@@ -691,6 +692,22 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
         .declare_token(keys::tray_alive())
         .await
         .unwrap();
+    // Declared is sent, not yet the daemon's to relay: up, for a client,
+    // is from when a lookup through the daemon finds it.
+    let looking = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
+        .await
+        .unwrap();
+    eventually("the tray's token never reached the daemon", async || {
+        let Ok(replies) = looking.liveliness().get(keys::tray_alive()).await else {
+            return false;
+        };
+        let mut found = false;
+        while let Ok(reply) = replies.recv_async().await {
+            found |= reply.result().is_ok();
+        }
+        found
+    })
+    .await;
     for _ in 0..20 {
         let tray = ctrlassist::TrayClient::connect(&socket).await.unwrap();
         let known = tray.is_presence_known();

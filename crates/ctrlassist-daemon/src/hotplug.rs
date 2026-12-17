@@ -26,6 +26,8 @@ use tracing::warn;
 /// What the watch saw.
 #[derive(Debug)]
 pub(crate) enum Seen {
+    /// The audio thread says how the audio is.
+    Audio(crate::audio::Said),
     /// A pad connected, or changed.
     Arrived(Found),
     /// A Steam Controller pad's raw node came, or udev handled it again,
@@ -63,6 +65,9 @@ pub(crate) enum Seen {
     /// The hiding service's socket was made, or made to take
     /// connections, as the [socket's watch](crate::hider_socket) heard.
     HiderSocket,
+    /// A seat changed, as the [seats' watch](crate::seat) heard: which
+    /// pads the user may open may have changed with it.
+    SeatChanged,
     /// The raw node of the pad on the event node at this place in sysfs
     /// is about to be opened, which has the pad's driver take that node
     /// away: see [`Holds`].

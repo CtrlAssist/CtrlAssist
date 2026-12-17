@@ -30,6 +30,7 @@ use zenoh::handlers::FifoChannelHandler;
 use zenoh::query::{Query, Queryable};
 use zenoh_ext::{AdvancedPublisher, AdvancedPublisherBuilderExt, CacheConfig, MissDetectionConfig};
 
+use crate::audio::{AudioThread, Wanted};
 use crate::book::{Book, Changed};
 use crate::copied::Copied;
 use crate::device_identity;
@@ -120,6 +121,10 @@ pub(crate) struct Reactor {
     /// What says a pad's raw node is about to be held, ahead of what udev
     /// says of that.
     pub(crate) holds: Holds,
+    /// What keeps the setups' audio in PipeWire, where there can be any,
+    /// and what it was last asked for.
+    pub(crate) audio: Option<AudioThread>,
+    pub(crate) sounds: Wanted,
 }
 
 impl std::fmt::Debug for Reactor {
@@ -214,6 +219,8 @@ impl Reactor {
             looking: false,
             look_again: false,
             holds,
+            audio: None,
+            sounds: Wanted::default(),
         }
     }
 
@@ -243,6 +250,19 @@ impl Reactor {
             ..state
         };
         if let Err(error) = self.publish_daemon(state).await {
+            warn!(%error, "publishing the daemon's state failed");
+        }
+    }
+
+    /// Says how the audio is, if that isn't what was last said.
+    pub(crate) async fn publish_audio(&mut self, audio: payload::Audio) {
+        let Some(state) = self.state.clone().filter(|state| state.audio != audio) else {
+            return;
+        };
+        if let Err(error) = self
+            .publish_daemon(payload::Daemon { audio, ..state })
+            .await
+        {
             warn!(%error, "publishing the daemon's state failed");
         }
     }
@@ -509,8 +529,16 @@ impl Reactor {
 
     /// Takes in what the hotplug watch saw.
     pub(crate) async fn saw(&mut self, seen: Seen) {
+        self.take_in(seen).await;
+        // A pad's node may have come or gone with nothing of its setup
+        // changed, as one told of only once the setup runs.
+        self.want_audio();
+    }
+
+    async fn take_in(&mut self, seen: Seen) {
         match seen {
             Seen::Arrived(found) => self.took_in(found).await,
+            Seen::Audio(said) => self.audio_said(said).await,
             // A pad whose node went for a re-bind the hiding service
             // asked is away, and nothing is said of it unless its anchor
             // goes.
@@ -550,6 +578,9 @@ impl Reactor {
                     self.look_for_the_hiding_service();
                 }
             }
+            // logind has given the seat's pads to whoever is in front of
+            // it now, with no word from udev of any of them.
+            Seen::SeatChanged => self.look_at_closed().await,
             Seen::Rumble {
                 node,
                 syspath,
@@ -580,6 +611,21 @@ impl Reactor {
         }
         self.copy_from(&found);
         let changed = self.book.arrived(&found);
+        // Before anything is published of it or started for it, and again
+        // at each change of a node already here, which is how a rule that
+        // opens or closes it to this user is heard.
+        let closed = crate::setups::closed_to_us(&found.node);
+        if let Some(id) = self.book.set_closed(&found.node, &found.syspath, closed) {
+            if closed {
+                info!(pad = id, "a pad is closed to this user");
+            } else {
+                info!(pad = id, "a pad is open to this user");
+            }
+            if changed.is_empty() {
+                self.publish_pad_logged(&id).await;
+                self.start_what_can(Some(&id)).await;
+            }
+        }
         // The last is the pad that connected, if one did. One back on the
         // anchor it was away from, as from the hiding service hiding it or
         // showing it again, came back by itself: nobody plugged it in, and

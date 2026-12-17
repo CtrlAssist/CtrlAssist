@@ -1,15 +1,18 @@
-//! `status`: the daemon's liveliness and release.
+//! `status`: the daemon's liveliness and release, and its audio.
 
 use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
+use ctrlassist::Audio;
 use ctrlassist_protocol::caller::Caller;
 use ctrlassist_protocol::endpoint::daemon;
 use ctrlassist_protocol::{VERSION, bootstrap, compatible, keys};
 use serde_json::json;
 use zenoh::Session;
+
+use crate::pads::{hydrated, printable};
 
 /// How long zenoh waits for the liveliness answer before the daemon is
 /// taken as absent. The daemon, as the router, answers at once with the
@@ -100,6 +103,22 @@ async fn ask(socket: &Path) -> Found {
     found
 }
 
+/// How the audio of the setups is, as the daemon on `socket` publishes
+/// it; none where it has gone since it was asked its release.
+async fn audio(socket: &Path) -> Option<Audio> {
+    let client = hydrated(socket).await.ok()?;
+    Some(client.daemon_state().ok()??.audio)
+}
+
+/// `audio` in words.
+fn said(audio: &Audio) -> String {
+    match audio {
+        Audio::Idle => "not in use, no running setup having any".to_string(),
+        Audio::Off { reason } => format!("off: {}", printable(reason)),
+        audio => audio.as_str().to_string(),
+    }
+}
+
 /// What `status --json` prints when it was given no socket and the user
 /// has no runtime directory for the default one to be in: `error` says
 /// so, and no socket was asked. The daemon is `unreachable`, as behind a
@@ -114,6 +133,7 @@ pub(crate) fn no_socket(error: &anyhow::Error) -> Result<()> {
             "socket": null,
             "release": null,
             "compatible": null,
+            "audio": null,
             "error": format!("{error:#}"),
         })
     )?;
@@ -135,6 +155,8 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
         .as_deref()
         .map(|release| compatible(VERSION, release));
     let healthy = alive && is_compatible == Some(true);
+    // Another release's state isn't one this command can read.
+    let audio = if healthy { audio(socket).await } else { None };
     if json_out {
         writeln!(
             io::stdout(),
@@ -147,6 +169,7 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
                 "socket": socket.to_string_lossy(),
                 "release": release,
                 "compatible": is_compatible,
+                "audio": audio,
                 "error": error,
             })
         )?;
@@ -187,5 +210,26 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
             "the daemon runs release {release}, which this command ({VERSION}) can't talk to; restart it or upgrade so they match"
         );
     }
+    if let Some(audio) = &audio {
+        writeln!(io::stdout(), "audio: {}", said(audio))?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_audio_is_said_in_words_and_why_there_is_none() {
+        assert_eq!(said(&Audio::On), "on");
+        assert_eq!(
+            said(&Audio::Idle),
+            "not in use, no running setup having any"
+        );
+        let off = Audio::Off {
+            reason: "PipeWire went away".to_string(),
+        };
+        assert_eq!(said(&off), "off: PipeWire went away");
+    }
 }

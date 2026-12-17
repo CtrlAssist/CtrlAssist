@@ -37,9 +37,11 @@ rustPlatform.buildRustPackage {
   };
   cargoLock = {
     lockFile = ../../Cargo.lock;
-    # The one dependency from git: evdev from the project's fork, at the
-    # commit the root Cargo.toml pins. Changed with that pin.
+    # The dependencies from git: evdev and the PipeWire client from the
+    # project's forks, at the commits the root Cargo.toml pins. Changed
+    # with those pins; one crate stands for every one of its repository.
     outputHashes."evdev-0.13.2" = "sha256-/bezu9rIIBthpGEuhalEvl1FoN43Ro4Q3oulDt2e7XU=";
+    outputHashes."pipewire-native-0.2.0" = "sha256-nNdgld0xDBUBgG+woWl6pnfi1hNPegGrZU6v9qEGX78=";
   };
 
   cargoBuildFlags = [

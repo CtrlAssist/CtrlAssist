@@ -693,6 +693,28 @@ const OTHER: [(usize, u8); 2] = [(FLAG1, 0x20 | 0x40), (FLAG2, 0xf9)];
 /// its LED brightness.
 const OTHER_BYTES: [std::ops::Range<usize>; 3] = [33..38, 40..42, 43..44];
 
+/// `report`, what a DualSense was last sent, with both trigger effects
+/// off and everything else as it is: for a pad that holds an effect still.
+/// None for one whose triggers are free already.
+pub(crate) fn triggers_freed(report: &[u8; OUTPUT_SIZE]) -> Option<[u8; OUTPUT_SIZE]> {
+    let mut freed = *report;
+    let mut held = false;
+    for (bit, effect) in [(0x04, 11..22), (0x08, 22..33)] {
+        let Some(bytes) = freed.get_mut(effect) else {
+            continue;
+        };
+        if report[FLAG0] & bit == 0 || bytes.first() == Some(&TRIGGER_OFF) {
+            continue;
+        }
+        bytes.fill(0);
+        if let Some(mode) = bytes.first_mut() {
+            *mode = TRIGGER_OFF;
+        }
+        held = true;
+    }
+    held.then_some(freed)
+}
+
 /// What a report asks once, which is acted on as it comes and is no
 /// setting to keep: the LEDs given back to the pad (the second flag
 /// byte's bit 3, the kernel's `RELEASE_LEDS`, which SDL sends as "reset

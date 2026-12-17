@@ -146,6 +146,10 @@ libc = { version = "0.2", default-features = false }
 
 # The kernel's input interfaces
 evdev = "0.13"
+# Loads the filter that keeps a Bluetooth DualSense's microphone from being
+# read as its buttons: libbpf, built in, and the system's libelf and zlib.
+# The helper's alone.
+libbpf-rs = "0.28"
 # PipeWire, for a virtual pad's speakers and microphones: a client of its
 # protocol, which links no libpipewire and loads PipeWire's own plugin for
 # its event loop. TisVlay's, from the project's fork (see the patch below).

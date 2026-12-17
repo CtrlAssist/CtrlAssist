@@ -1,0 +1,51 @@
+# Loads one filter into the kernel for the hiding service, hands it over
+# and ends: started for each request, as a user that exists no longer than
+# that. The two capabilities are what loading it takes, and together they
+# let a program read any memory there is, so nothing that stays running
+# has them.
+[Unit]
+Description=CtrlAssist microphone filter
+Documentation=https://github.com/CtrlAssist/CtrlAssist
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/bin/ctrlassist-mic-filter
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+DynamicUser=yes
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON
+AmbientCapabilities=CAP_BPF CAP_PERFMON
+NoNewPrivileges=yes
+UMask=0077
+
+# It reads the kernel's list of HID devices and its types, under /sys, and
+# opens nothing else.
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateIPC=yes
+DevicePolicy=closed
+# None to open: the one it answers on is given to it.
+RestrictAddressFamilies=none
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+# The one it is here for, which is among the privileged: after them.
+SystemCallFilter=bpf
+SystemCallErrorNumber=EPERM

@@ -1,0 +1,17 @@
+# The way the hiding service asks for the filter that keeps a Bluetooth
+# DualSense's microphone from being read as its buttons. Nobody else can
+# open it: what answers holds a privilege.
+[Unit]
+Description=CtrlAssist microphone filter socket
+Documentation=https://github.com/CtrlAssist/CtrlAssist
+
+[Socket]
+ListenStream=/run/ctrlassist/mic-filter.sock
+SocketUser=ctrlassist-hider
+SocketMode=0600
+DirectoryMode=0755
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

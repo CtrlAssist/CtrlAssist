@@ -46,6 +46,11 @@ crates/
                               # and the binary, which runs as a user of its own
   ctrlassist-icons/           # freedesktop icon-theme lookup: a name, with fallbacks, to
                               # a file in the desktop's theme
+  ctrlassist-mic-filter/      # the one program with a privilege: started for each
+                              # request of the hiding service, it loads a filter into
+                              # the kernel (src/filter.bpf.c, built by clang) that keeps
+                              # a Bluetooth DualSense's microphone from being read as
+                              # its buttons, hands it over and ends
   ctrlassist-protocol/        # what the daemon and its clients agree on: the profile
                               # schema; session configuration, keys, payloads (a pad's
                               # mirror among them), the rpc table,

@@ -1344,6 +1344,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctrlassist-mic-filter"
+version = "0.5.0"
+dependencies = [
+ "libbpf-rs",
+ "rustix 1.1.6",
+ "tempfile",
+]
+
+[[package]]
 name = "ctrlassist-protocol"
 version = "0.5.0"
 dependencies = [
@@ -3489,6 +3498,27 @@ name = "leb128"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c83bff1d572d6b9aeef67ddfc8448e4a3737909cb28e81f97c791b9018703e52"
+
+[[package]]
+name = "libbpf-rs"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9da48d85cce7ed37ef69a6d0d1586269c1b4cb5ab95db383054d40fd765285c1"
+dependencies = [
+ "bitflags 2.13.2",
+ "libbpf-sys",
+ "libc",
+ "vsprintf",
+]
+
+[[package]]
+name = "libbpf-sys"
+version = "2.0.0+v1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3eb44a2e2d6aed9e366ebb27d1a2f230d61b4776795923b9aa05b0f699108fec"
+dependencies = [
+ "cc",
+]
 
 [[package]]
 name = "libc"
@@ -7348,6 +7378,16 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vsprintf"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aec2f81b75ca063294776b4f7e8da71d1d5ae81c2b1b149c8d89969230265d63"
+dependencies = [
+ "cc",
+ "libc",
+]
 
 [[package]]
 name = "vtable"

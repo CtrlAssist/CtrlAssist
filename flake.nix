@@ -251,6 +251,10 @@
             # daemon's tests start a server of their own, with WirePlumber
             pipewire
             wireplumber
+            # What libbpf, which the microphone's helper has built in,
+            # links; its filter is built by the clang named below.
+            elfutils
+            zlib
             pkg-config
             # Pins a newly added action to its commit SHA, with the
             # release in a comment (docs/build.md § CI).
@@ -283,6 +287,10 @@
 
           LLVM_COV = "${llvmPkgs.bintools-unwrapped}/bin/llvm-cov";
           LLVM_PROFDATA = "${llvmPkgs.bintools-unwrapped}/bin/llvm-profdata";
+
+          # Builds the microphone's filter: without nixpkgs' wrapper, whose
+          # flags are for the machine and not for the kernel's.
+          CTRLASSIST_BPF_CLANG = "${pkgs.llvmPackages.clang-unwrapped}/bin/clang";
 
           RUST_SRC_PATH = "${rust}/lib/rustlib/src/rust/library";
         };

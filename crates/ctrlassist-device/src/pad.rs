@@ -690,6 +690,13 @@ impl Pad {
         }
     }
 
+    /// Takes the way in for the pad's sound, for a DualSense on Bluetooth
+    /// given its raw node: none for any other pad, a DualSense on USB among
+    /// them, which has a sound card, and none once it has been taken.
+    pub fn take_sound(&mut self) -> Option<crate::SoundFeed> {
+        self.output.as_mut().ok()?.take_sound()
+    }
+
     /// Turns off the trigger effects a game left the pad with, if it has
     /// any, and leaves its lights as they are.
     pub(crate) fn free_triggers(&mut self) {

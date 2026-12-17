@@ -16,7 +16,10 @@
 )]
 #![cfg_attr(
     not(test),
-    expect(dead_code, reason = "nothing feeds a pad on Bluetooth its sound yet")
+    expect(
+        dead_code,
+        reason = "nothing feeds a pad what its speaker or headphones are to play yet"
+    )
 )]
 
 use crate::dualsense::crc32;

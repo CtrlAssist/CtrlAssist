@@ -48,7 +48,7 @@ pub use hotplug::{
 };
 pub use layout::{AxisRange, Mapping};
 pub use mixer::turn_up;
-pub use output::{Rested, Writes};
+pub use output::{Rested, SoundFeed, Writes};
 pub use pad::{Identifiers, Pad, PadError, PadId};
 pub use sink::{
     Identity, OWN_ADDRESS, OWN_MARKER, Request, TEST_ADDRESS, TEST_MARKER, VirtualPad, own_address,

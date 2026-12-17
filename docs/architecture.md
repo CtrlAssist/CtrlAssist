@@ -718,6 +718,7 @@ Read from systemd's source, v255 to main, and the kernel's at v7.0, after a test
 - The uhid interface is a handful of fixed-layout events, written by hand here; the available binding crate needs libclang at build time.
 - A Bluetooth DualShock 4 appeared as a uhid device created by the Bluetooth daemon.
 - A game's trigger effects were felt on a real DualSense on USB, hidden behind a virtual DualSense (Cyberpunk 2077 under Proton), and follow the pad a profile's rumble goes to: the pad it leaves has its triggers let go.
+- Over Bluetooth a hidden DualSense takes the daemon's wrapped report as one on USB takes its own: the same game's lightbar color showed on the pad, and its trigger effects and rumble were felt, on 2026-12-17.
 - What identifies a pad differs by driver: a DualSense on USB and a DualShock 4 over Bluetooth each report their own address as `uniq`; an Xbox One pad on USB, under the `xpad` driver, reports an empty `uniq`, no HID device and no hidraw node, and a USB serial number through udev.
 
 ### The two upper face buttons

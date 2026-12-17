@@ -25,10 +25,10 @@
   - Xbox or PlayStation button prompts, where a game has them
 - 🫨 Feedback reaches the real controllers
   - Rumble to the primary, the assist, or both
-  - A DualSense's lightbar, player lights and trigger effects
-- 🔊 Sound through the controllers
-  - A DualSense's speaker, headphones and microphone, on USB
-  - Its haptics, wherever the rumble goes
+  - DualSense lightbar, player lights and trigger effects
+- 🔊 Shared sound across real controllers
+  - Audio sinks and microphone sources mixed and routed
+  - DualSense haptics & headset as another pipewire device
 - 🧭 Motion and touchpad pass-through
   - Gyro and touchpad of a DualSense or DualShock 4
   - The assist can take the aim while holding a button

@@ -15,25 +15,6 @@ journalctl --user -u ctrlassist-tray -e
 journalctl -u ctrlassist-hider -e
 ```
 
-## The Flatpak
-
-The [Flatpak](../getting-started/installation.md#flatpak-experimental) has no services for `systemctl` or `journalctl -u` to name, so where this page uses them, use these. The daemon and the tray are whatever you [started](../getting-started/installation.md#starting-it), and stopping one is ending that command. Their logs are still in your journal, under their names:
-
-```sh
-journalctl --user -t ctrlassist-daemon -e
-journalctl --user -t ctrlassist-tray -e
-```
-
-The `ctrlassist` commands on this page are the [longer form](../guide/cli.md#from-the-flatpak). What differs otherwise:
-
-- **"no daemon is running":** nothing starts the Flatpak's daemon for you. Start it.
-- **"no virtual pad can be made":** the Flatpak installs no udev rule, so `/dev/uinput` is your system's to give: see [What your system must already allow](../getting-started/installation.md#what-your-system-must-already-allow).
-- **A message that the Flatpak has no network share, or isn't shown `/run/udev`,** and no controllers listed: see [What the Flatpak is allowed](../getting-started/installation.md#what-the-flatpak-is-allowed).
-- **The tray icon is missing:** the tray is a command you start too.
-- **Hiding** is always `grab`: there is no hiding service to look for.
-- **Audio** that is "off" in the Flatpak alone: its access to PipeWire has been taken away, in Flatseal or with `flatpak override`.
-- **Real-time** is refused unless your system already allows it to what you start from a terminal: the Flatpak installs nothing that would.
-
 ## "no daemon is running"
 
 The daemon is a service of your user, started at login.
@@ -76,7 +57,7 @@ The GUI's **Profiles** page says so on the running profile: "isn't hidden, so so
 - if it says the hiding service isn't running, start it: `sudo systemctl start ctrlassist-hider.socket`, then stop and start the profile;
 - otherwise set the profile's **Visibility** to **Hidden**.
 
-Then restart the game. The [Flatpak](#the-flatpak) has no hiding service; there, try another [Identity](../guide/profiles.md#identity) than DualSense, which may be enough for some games.
+Then restart the game.
 
 ## No sound from the controller
 

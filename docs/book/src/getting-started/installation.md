@@ -1,6 +1,6 @@
 # Installation
 
-Most Linux users can install a pre-built package below. Choose the instructions for your distribution.
+Most Linux users can install a pre-built package below. Choose the instructions for your distribution. Where a package can't be installed, as on SteamOS, there is an [experimental Flatpak](../experimental/flatpak.md).
 
 ## Distro packages (.deb / .rpm / .pkg.tar.zst / Nix)
 
@@ -158,108 +158,6 @@ Later switches pick the cache up from `nix.settings` alone.
 Types and defaults are in each option's description in [`module.nix`](https://github.com/CtrlAssist/CtrlAssist/blob/main/packaging/nix/module.nix).
 
 </details>
-
-## Flatpak (experimental)
-
-For a system where a package can't be installed, such as SteamOS, CtrlAssist can run as a Flatpak. It is experimental and does less than a package: read [what is missing](#what-the-flatpak-lacks) first. On Bazzite, the [rpm above](#bazzite--silverblue) is the whole of CtrlAssist and the better choice. So far it has been tried on NixOS only, and don't install it beside a package: the two would each take your controllers.
-
-It comes as one file, a bundle, on the [releases page](https://github.com/CtrlAssist/CtrlAssist/releases), for x86_64 only, and nowhere else: it is not on Flathub. With `VERSION` and `BASE` set as at the top of this page:
-
-```sh
-wget ${BASE}/ctrlassist-${VERSION}-x86_64.flatpak
-flatpak install --user ./ctrlassist-${VERSION}-x86_64.flatpak
-```
-
-Flatpak fetches the runtime it needs from Flathub as it installs. The bundle is signed as the packages are; to check it first, see [Security & Supply Chain](../reference/security-supply-chain.md#checking-a-download). Nothing updates a Flatpak installed from a file: for a newer release, install that release's bundle the same way, and restart the daemon and the tray.
-
-<details>
-<summary id="flatpak-from-source">Building the bundle yourself</summary>
-
-From the source tree, with Nix and Flatpak installed:
-
-```sh
-nix develop -c just flatpak-bundle
-flatpak install --user ./target/flatpak/ctrlassist-x86_64.flatpak
-```
-
-</details>
-
-### What the Flatpak is allowed
-
-A Flatpak runs apart from the rest of your system and is given only what it asks for. Four of the things CtrlAssist asks for are broad, and Flatpak, or a tool such as Flatseal, will show them to you, so this is what each is for:
-
-- **All devices** (`--device=all`). Controllers are read from `/dev/input`, and virtual controllers are made through `/dev/uinput` and `/dev/uhid`. Flatpak has nothing narrower that allows making one.
-- **The network** (`--share=network`). CtrlAssist connects to nothing over it. Linux announces a controller being plugged in, and a virtual controller being ready, in a way that reaches only programs sharing the system's network, so without this the daemon never hears of either.
-- **`/run/udev`, to read** (`--filesystem=/run/udev:ro`). What your system has already worked out about each device: it is how the daemon tells a controller from a keyboard, and how it finds the controllers plugged in before it started.
-- **Your sound** (`--filesystem=xdg-run/pipewire-0`). A profile's [audio](../guide/audio.md) is made in PipeWire, which carries all the sound of your session, and an app that can reach it can play and record any of it. CtrlAssist makes its own devices there and joins them to your controllers. Without it everything else works.
-
-The daemon needs the first three to see a controller at all. If it says the Flatpak has no network share, or isn't shown `/run/udev`, one has been taken away, in Flatseal or with `flatpak override`; give it back and start the daemon again.
-
-The rest are small, for the window, the tray and Steam's controller settings; the [Flatpak's manifest](https://github.com/CtrlAssist/CtrlAssist/blob/main/packaging/flatpak/io.github.ctrlassist.CtrlAssist.yml) lists every one with its reason. With all devices and the network allowed, the Flatpak keeps little from CtrlAssist that a package would have: trust it as you would the package.
-
-### What your system must already allow
-
-A Flatpak can't change the system it runs on, so two things a package sets up are yours to check.
-
-- **Making virtual controllers.** The daemon needs `/dev/uinput`. A system with Steam's own udev rules installed already gives you that, and the GUI's **Pads** page then offers the generic and Xbox virtual controllers.
-- **A virtual DualSense** also needs `/dev/uhid` and the system's PlayStation controller driver loaded, which Steam's rules don't cover.
-
-<details>
-<summary id="flatpak-udev-rule">Adding the rule and the modules by hand</summary>
-
-Where your system lets you write under `/etc`, these are the two files a package installs. Save the first as `/etc/udev/rules.d/70-ctrlassist.rules`:
-
-```
-{{#include ../../../../packaging/udev/70-ctrlassist.rules}}
-```
-
-and the second as `/etc/modules-load.d/ctrlassist.conf`:
-
-```
-{{#include ../../../../packaging/modules-load/ctrlassist.conf}}
-```
-
-Then restart, or load them now:
-
-```sh
-sudo modprobe -a uinput uhid hid-playstation
-sudo udevadm control --reload
-sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput --sysname-match=uhid
-```
-
-</details>
-
-### Starting it
-
-Nothing starts the Flatpak's daemon or tray at login yet. Start each yourself, in a terminal of its own or from your desktop's autostart settings:
-
-```sh
-flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist service daemon
-flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist service tray
-```
-
-Then open **CtrlAssist** from your application menu, or:
-
-```sh
-flatpak run io.github.ctrlassist.CtrlAssist
-```
-
-The `ctrlassist` command has a longer form too, which [Command Line](../guide/cli.md#from-the-flatpak) gives, and [Troubleshooting](../operations/troubleshooting.md#the-flatpak) says where the logs are.
-
-### What the Flatpak lacks
-
-- **The hiding service.** A running profile's controllers are grabbed, not hidden, as [How It Works](../reference/how-it-works.md#hiding) describes for a system without the service: Steam can still read a PlayStation controller beside the virtual one. A virtual DualSense has no motion or touchpad from a real controller behind it, and a game's lights and trigger effects don't reach one. A game that speaks to a DualSense itself may [stutter](../operations/troubleshooting.md#a-game-stutters-when-i-press-a-button), and a DualSense's [haptics](../guide/audio.md#haptics-follow-rumble) end with the first rumble.
-- **A start at login, and a restart if the daemon stops.** You start it, as above.
-- **Real-time scheduling** for the daemon, and **shell completion** for the command.
-- **arm64.** The bundle is built for x86_64 only.
-
-### Removing the Flatpak
-
-```sh
-flatpak uninstall --user --delete-data io.github.ctrlassist.CtrlAssist
-```
-
-Without `--delete-data` your profiles stay, under `~/.var/app/io.github.ctrlassist.CtrlAssist`.
 
 ## After installation
 

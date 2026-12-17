@@ -30,3 +30,7 @@
 - [Requirements](./reference/requirements.md)
 - [Security & Supply Chain](./reference/security-supply-chain.md)
 - [FAQ](./reference/faq.md)
+
+# Experimental
+
+- [Flatpak](./experimental/flatpak.md)

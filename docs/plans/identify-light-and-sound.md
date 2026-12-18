@@ -8,7 +8,7 @@
 
 Asked of the maintainer, 2026-12-17.
 
-- **One Identify does all the pad has:** the buzz, its lights and its speaker. The tray, the window and the terminal interface gain no entry. `ctrlassist identify` gains a flag to pick fewer.
+- **One Identify does all the pad has:** the buzz, its lights and its speaker. The tray, the window and the terminal interface gain no entry. `ctrlassist identify` gains `--only`, a list of `buzz`, `light` and `sound`, to pick fewer.
 - **For a pad no setup uses as for one a setup holds.** Telling pads apart matters most before a profile is started.
 - **A free pad's player lights blink and its light bar is left alone;** a DualShock 4, having the bar alone, flashes that. A game or Steam can set a free pad's lights past its driver, and what the driver doesn't know can't be given back. A pad a setup holds flashes both, the output writer knowing what the games want of each.
 - **The tone is the desktop's sound where one is found, and one CtrlAssist makes where none is:** on a machine with no desktop, in the Flatpak, with a theme that lacks the sound.
@@ -48,7 +48,7 @@ Read from the kernel's drivers (Linux master, 2026-12-17) and this machine; noth
 
 - **One rpc, with what to use in the request.** `IdentifyRequest` gains the set of signals asked for, required, as every new wire field is; the clients ask for all. What a pad lacks is left out without an error; a pad that has none of what was asked is refused as one that can't be buzzed is today.
 - **The reply goes once the first signal runs,** as now.
-- **The lights' pattern and the tone are fixed,** not the caller's: four blinks, as tried, and the theme's sound or two rising notes, 880 Hz and 1175 Hz in a third of a second, which the maintainer heard clean on both connections.
+- **The lights' pattern and the tone are fixed,** not the caller's: four blinks, as tried, a held pad's light bar in white, and the theme's `device-added` or two rising notes, 880 Hz and 1175 Hz in a third of a second, which the maintainer heard clean on both connections.
 - **A free pad's raw node is opened by the hiding service,** which the daemon asks as it does for a pad to hide, where the daemon can't open it itself. No rule of CtrlAssist's gives the seat user the node: every program of theirs would have it. Without the hiding service and without another package's rule, a free pad keeps the buzz, and the tone on USB.
 - **A free DualSense's tone goes the way a setup's sound does:** into its card through PipeWire on USB, by reports on Bluetooth.
 - **Everything goes back to what it was.** The lights to the games' or the driver's, the speaker to the game's sound, as the buzz gives way to the games' rumble.
@@ -59,7 +59,7 @@ Read from the kernel's drivers (Linux master, 2026-12-17) and this machine; noth
 
 - **A game reading a free pad meanwhile:** untried. Neither the driver nor Steam was disturbed.
 - **Playing into a card through PipeWire:** the daemon only records from its PulseAudio server today; the `pulseaudio` crate is to be tried for playing.
-- **The theme's sound:** which name (`bell`, `device-added` or another), how the theme in use is found on each desktop, and a Vorbis decoder that passes the license and one-version gates. To be researched before its step.
+- **The theme's sound,** `device-added` by the maintainer's choice: how the theme in use is found on each desktop, and a Vorbis decoder that passes the license and one-version gates. To be researched before its step.
 - **What the hiding service's request is:** a node handed over, as for a pad to hide, or the report written by the service.
 - **What the pad's state says:** whether `rumble` becomes what a pad can be identified by, so a client can say "flash" for a pad that can't buzz.
 
@@ -112,6 +112,8 @@ Each with its tests; what only a pad can show is the maintainer's at the end.
 ## State
 
 Planned, 2026-12-17. Nothing is built. The spike is done on USB and on Bluetooth, and the steps are written. Next: the maintainer's review of both, then the request.
+
+One pull request, a draft once a held pad's lights work.
 
 ## Deviations
 

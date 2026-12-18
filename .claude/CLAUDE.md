@@ -34,7 +34,8 @@ crates/
                               # virtual pads, a Steam Controller read and presented
                               # through its raw node (steam/), the input thread, the
                               # views of a setup's pads it fills while one is watched,
-                              # hotplug
+                              # hotplug, and what is known of Moonshine, a
+                              # game-streaming host (moonshine.rs)
   ctrlassist-docgen/          # writes the user guide's generated pages (the CLI
                               # reference) from the code they document
   ctrlassist-gui/             # the settings window's compiled Slint UI (ui/*.slint):

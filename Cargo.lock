@@ -1244,6 +1244,7 @@ dependencies = [
  "ctrlassist-hider",
  "ctrlassist-protocol",
  "ctrlassist-test",
+ "futures-util",
  "opus-rs",
  "pipewire-native",
  "pipewire-native-spa",
@@ -1261,6 +1262,7 @@ dependencies = [
  "tracing-subscriber",
  "zenoh",
  "zenoh-ext",
+ "zlink",
 ]
 
 [[package]]
@@ -6873,6 +6875,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-stream"
+version = "0.1.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3d06f0b082ba57c26b79407372e57cf2a1e28124f78e9479fe80322cf53420b"
+dependencies = [
+ "futures-core",
+ "pin-project-lite",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "tokio-util"
 version = "0.7.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8995,10 +9009,137 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
 
 [[package]]
+name = "zlink"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2fec578a0eeacc955648b53697491ad153f7b5846f4a12a8d41d9aca6f5bfd6c"
+dependencies = [
+ "zlink-core",
+ "zlink-smol",
+ "zlink-tokio",
+ "zlink-zruntime",
+]
+
+[[package]]
+name = "zlink-core"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04bf02328bd066b99845b5b3aa3d931d96c9587f5e6b4769e8c9923b697e8f77"
+dependencies = [
+ "futures-util",
+ "itoa",
+ "libc",
+ "pin-project-lite",
+ "ryu",
+ "serde",
+ "serde_json",
+ "tracing",
+ "zlink-idl",
+ "zlink-macros",
+ "zlink-names",
+ "zocket",
+]
+
+[[package]]
+name = "zlink-idl"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae2aae54975a5bd51c182253e990392f51fde84e9709666118be29dee32136ef"
+dependencies = [
+ "zlink-names",
+]
+
+[[package]]
+name = "zlink-macros"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01ede79e4d3251983222443921cbeae9742ed63d23015e966b5273538685db45"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+ "zlink-names",
+]
+
+[[package]]
+name = "zlink-names"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28ab5d451051ea5bd8a8bd27c611f64619626ef4ee02e17c6182a91f3994bfc0"
+dependencies = [
+ "serde",
+ "winnow 0.7.15",
+ "zcheapstr",
+]
+
+[[package]]
+name = "zlink-smol"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c50645746d95b21a6d9a0699755a531a13c0c6808636cc224271d6c0d3a062f"
+dependencies = [
+ "async-broadcast",
+ "async-io",
+ "futures-util",
+ "pin-project-lite",
+ "zlink-core",
+]
+
+[[package]]
+name = "zlink-tokio"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b946289933691468a77eb4a51fcbcb7cfefae094fc97b9c14c3bc056dcbc2a72"
+dependencies = [
+ "futures-util",
+ "pin-project-lite",
+ "tokio",
+ "tokio-stream",
+ "zlink-core",
+]
+
+[[package]]
+name = "zlink-zruntime"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8c643c762ec91aea3f6787c4b1a4d8a82af5afeac720d03a0c74b4f45d60ea5"
+dependencies = [
+ "futures-core",
+ "futures-util",
+ "pin-project-lite",
+ "zlink-core",
+ "zruntime",
+]
+
+[[package]]
 name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zocket"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c1011bb7a399425406a26c6f596feccb54832e0aa26faec7281561a5c514cc1"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "zruntime"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "48c0667dd8e1db295f4b839a567215743351653ab1668026f47bf8ebc848eb23"
+dependencies = [
+ "futures-core",
+ "futures-io",
+ "libc",
+ "tracing",
+ "windows-sys 0.61.2",
+ "zocket",
+]
 
 [[package]]
 name = "zune-core"

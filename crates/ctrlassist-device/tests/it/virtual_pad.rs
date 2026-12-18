@@ -321,9 +321,10 @@ fn a_virtual_pad_is_marked_as_our_own_output_and_other_pads_are_not() {
     assert!(reader.is_own_output());
     let (_second, other) = pair(Identity::Xbox);
     assert!(other.is_own_output());
-    // Each carries the process and a count of its own.
+    // Each carries the marker, and after it the process and a count of
+    // its own.
     let port = |pad: &Pad| pad.identifiers().port.clone().unwrap();
-    assert!(port(&reader).starts_with(&format!("ctrlassist/virtual/{}/", std::process::id())));
+    assert!(port(&reader).starts_with("ctrlassist/virtual/"));
     assert_ne!(port(&reader), port(&other));
 
     let fake = ctrlassist_test::FakePad::new("Not Ours", 0x1209, 0x5eed).unwrap();

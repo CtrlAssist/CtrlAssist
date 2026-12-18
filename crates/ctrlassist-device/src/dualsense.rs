@@ -29,14 +29,13 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use ctrlassist_core::{Contact, FeedbackError, Level, PadState, Touchpad, gamepad};
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::OFlags;
 
 use crate::announce::Announcements;
-use crate::sink::{OWN_MARKER, Request, hat};
+use crate::sink::{Request, hat};
 use crate::sound::Way;
 use crate::{descriptor, hidraw};
 
@@ -1444,6 +1443,9 @@ pub(crate) struct Emulator {
     settings: Settings,
     /// Kept between calls so that serving allocates nothing.
     event: Box<[u8; UHID_EVENT]>,
+    /// Its number among the virtual pads this process has, kept while it is.
+    #[allow(dead_code, reason = "held for its drop, which frees the number")]
+    number: crate::sink::Number,
 }
 
 impl Emulator {
@@ -1451,7 +1453,11 @@ impl Emulator {
     /// the pad's event node. A driver that starts on the pad and then
     /// refuses it, as for an address it already has, lets the pad go
     /// before it is bound, which ends the wait with an error.
-    pub(crate) fn create(data: &DualSenseData, address: [u8; 6]) -> io::Result<Self> {
+    pub(crate) fn create(
+        data: &DualSenseData,
+        address: [u8; 6],
+        stream: Option<&crate::moonshine::Stream>,
+    ) -> io::Result<Self> {
         let firmware: [u8; FIRMWARE_SIZE] = data
             .firmware
             .as_slice()
@@ -1472,13 +1478,11 @@ impl Emulator {
                 "the kernel's PlayStation driver isn't loaded",
             ));
         }
-        // The process and a count tell virtual pads apart in the marker.
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        // The process and a number tell virtual pads apart in the marker.
         // It ends as a real pad's does on USB, where the pad is the fourth
         // interface of its device: Wine takes a raw HID device's interface
         // number from there, and a program may look for the pad by it.
-        let phys = format!("{OWN_MARKER}{}/hid/{number}/input3", std::process::id());
+        let (number, phys) = crate::sink::numbered(stream, "/input3")?;
         // Listening before the pad is made, so its arrival isn't missed.
         let mut watch = Announcements::listen(&["hid"])?;
         let uhid = OpenOptions::new()
@@ -1501,6 +1505,7 @@ impl Emulator {
             fresh: false,
             settings: Settings::NONE,
             event: Box::new([0; UHID_EVENT]),
+            number,
         };
         let uniq = address_text(address);
         pad.uhid
@@ -2813,7 +2818,7 @@ mod tests {
         };
         for broken in [short, empty, other, corrupt] {
             assert!(!broken.is_whole());
-            assert!(Emulator::create(&broken, [2, 0, 0, 0, 0, 1]).is_err());
+            assert!(Emulator::create(&broken, [2, 0, 0, 0, 0, 1], None).is_err());
         }
     }
 

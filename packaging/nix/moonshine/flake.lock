@@ -1,0 +1,269 @@
+{
+  "nodes": {
+    "ctrlassist": {
+      "inputs": {
+        "flake-compat": "flake-compat",
+        "nixpkgs": "nixpkgs",
+        "rust-overlay": "rust-overlay"
+      },
+      "locked": {
+        "path": "../../..",
+        "type": "path"
+      },
+      "original": {
+        "path": "../../..",
+        "type": "path"
+      },
+      "parent": []
+    },
+    "ctrlassist-base": {
+      "inputs": {
+        "flake-compat": "flake-compat_2",
+        "nixpkgs": [
+          "ctrlassist",
+          "nixpkgs"
+        ],
+        "rust-overlay": "rust-overlay_2"
+      },
+      "locked": {
+        "lastModified": 1797141108,
+        "narHash": "sha256-GdpIf5GO6oLyW3fdJF60Yun9CkwUMRJ5pcXK56b1VOg=",
+        "owner": "CtrlAssist",
+        "repo": "CtrlAssist",
+        "rev": "405cd1f6c248c1fd99340af4e955607c5891134a",
+        "type": "github"
+      },
+      "original": {
+        "owner": "CtrlAssist",
+        "ref": "405cd1f",
+        "repo": "CtrlAssist",
+        "type": "github"
+      }
+    },
+    "ferriscope": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796632639,
+        "narHash": "sha256-HSxNXoUQab5WBqu3769TQzLAANiIeO9aAwpm/pVxLZM=",
+        "owner": "hgaiser",
+        "repo": "ferriscope",
+        "rev": "4dd5e47309563f11cd725a31fc0537a547491b89",
+        "type": "github"
+      },
+      "original": {
+        "owner": "hgaiser",
+        "ref": "v0.5.1",
+        "repo": "ferriscope",
+        "type": "github"
+      }
+    },
+    "ferriscope_2": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796632639,
+        "narHash": "sha256-HSxNXoUQab5WBqu3769TQzLAANiIeO9aAwpm/pVxLZM=",
+        "owner": "hgaiser",
+        "repo": "ferriscope",
+        "rev": "4dd5e47309563f11cd725a31fc0537a547491b89",
+        "type": "github"
+      },
+      "original": {
+        "owner": "hgaiser",
+        "ref": "v0.5.1",
+        "repo": "ferriscope",
+        "type": "github"
+      }
+    },
+    "ferriscope_3": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796632639,
+        "narHash": "sha256-HSxNXoUQab5WBqu3769TQzLAANiIeO9aAwpm/pVxLZM=",
+        "owner": "hgaiser",
+        "repo": "ferriscope",
+        "rev": "4dd5e47309563f11cd725a31fc0537a547491b89",
+        "type": "github"
+      },
+      "original": {
+        "owner": "hgaiser",
+        "ref": "v0.5.1",
+        "repo": "ferriscope",
+        "type": "github"
+      }
+    },
+    "flake-compat": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1767039857,
+        "narHash": "sha256-vNpUSpF5Nuw8xvDLj2KCwwksIbjua2LZCqhV1LNRDns=",
+        "owner": "NixOS",
+        "repo": "flake-compat",
+        "rev": "5edf11c44bc78a0d334f6334cdaf7d60d732daab",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "flake-compat",
+        "type": "github"
+      }
+    },
+    "flake-compat_2": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1767039857,
+        "narHash": "sha256-vNpUSpF5Nuw8xvDLj2KCwwksIbjua2LZCqhV1LNRDns=",
+        "owner": "NixOS",
+        "repo": "flake-compat",
+        "rev": "5edf11c44bc78a0d334f6334cdaf7d60d732daab",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "flake-compat",
+        "type": "github"
+      }
+    },
+    "moonshine-isolation": {
+      "inputs": {
+        "ferriscope": "ferriscope",
+        "nixpkgs": [
+          "ctrlassist",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797394943,
+        "narHash": "sha256-q8x31jS9EsELRoVmU0DtPza5KfQU3bHGUjHtncPaW4E=",
+        "owner": "CtrlAssist",
+        "repo": "moonshine",
+        "rev": "d1ed7939fe2b6b2bc658723ca7e0cc28d81933f4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "CtrlAssist",
+        "ref": "isolation",
+        "repo": "moonshine",
+        "type": "github"
+      }
+    },
+    "moonshine-main": {
+      "inputs": {
+        "ferriscope": "ferriscope_2",
+        "nixpkgs": [
+          "ctrlassist",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796770890,
+        "narHash": "sha256-QjnVvEIMPRwjPH5Jvd/cBfGQd2063KnobI4AS/a7deM=",
+        "owner": "CtrlAssist",
+        "repo": "moonshine",
+        "rev": "f803a216eb7625bc10f6a72c656b826be37d0a85",
+        "type": "github"
+      },
+      "original": {
+        "owner": "CtrlAssist",
+        "ref": "main",
+        "repo": "moonshine",
+        "type": "github"
+      }
+    },
+    "moonshine-remapper": {
+      "inputs": {
+        "ferriscope": "ferriscope_3",
+        "nixpkgs": [
+          "ctrlassist",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797410853,
+        "narHash": "sha256-78IaKSgr9+te2/Kwq8WurTTSE9/wqg0OkmSFbV+x+OM=",
+        "owner": "CtrlAssist",
+        "repo": "moonshine",
+        "rev": "acd85caf043aa490c85853ed79defd83342bca32",
+        "type": "github"
+      },
+      "original": {
+        "owner": "CtrlAssist",
+        "ref": "remapper-2",
+        "repo": "moonshine",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1796087880,
+        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "ctrlassist": "ctrlassist",
+        "ctrlassist-base": "ctrlassist-base",
+        "moonshine-isolation": "moonshine-isolation",
+        "moonshine-main": "moonshine-main",
+        "moonshine-remapper": "moonshine-remapper",
+        "nixpkgs": [
+          "ctrlassist",
+          "nixpkgs"
+        ]
+      }
+    },
+    "rust-overlay": {
+      "inputs": {
+        "nixpkgs": [
+          "ctrlassist",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796551691,
+        "narHash": "sha256-6bXEjVZ9ZLtXiCQEyTBYIllCpCq3DokJT1bHLCYoWbw=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "3634862b2b099c01fad1fad1be7896458f22a279",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "rust-overlay_2": {
+      "inputs": {
+        "nixpkgs": [
+          "ctrlassist-base",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796551691,
+        "narHash": "sha256-6bXEjVZ9ZLtXiCQEyTBYIllCpCq3DokJT1bHLCYoWbw=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "3634862b2b099c01fad1fad1be7896458f22a279",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

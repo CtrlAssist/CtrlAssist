@@ -63,7 +63,9 @@
 //! was marked, so that the node come is the pad back.
 
 use std::collections::BTreeMap;
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use ctrlassist_device::{Anchor, Found};
 use ctrlassist_protocol::error::{ErrorCode, WireError};
@@ -224,6 +226,57 @@ pub(crate) struct Book {
     rows: BTreeMap<String, Row>,
     /// How many connections have been seen.
     connections: u64,
+    /// The nodes handed over open.
+    handed: Handed,
+}
+
+/// The nodes of pads that a game-streaming host handed the daemon open,
+/// by their paths: a stream's pads, which their host may keep closed to
+/// every user, the daemon's own among them. A node here is opened by a
+/// descriptor of its own on what was handed, where opening its path is
+/// refused. Shared with the work that opens pads off the reactor, which
+/// holds it only to copy a descriptor.
+#[derive(Clone, Default, Debug)]
+pub(crate) struct Handed(Arc<Mutex<BTreeMap<PathBuf, (u64, OwnedFd)>>>);
+
+impl Handed {
+    fn nodes(&self) -> std::sync::MutexGuard<'_, BTreeMap<PathBuf, (u64, OwnedFd)>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Keeps `descriptor`, open on `node`, as the stream `by` handed it, in
+    /// place of any kept for that path: the kernel gives a path to the
+    /// next device once one has gone.
+    pub(crate) fn hand(&self, by: u64, node: PathBuf, descriptor: OwnedFd) {
+        self.nodes().insert(node, (by, descriptor));
+    }
+
+    /// Lets go of what the stream `by` handed for each of `nodes`: their
+    /// pad has gone, or the stream has. What another stream has handed
+    /// for the same path since is that stream's, and stays.
+    pub(crate) fn let_go(&self, by: u64, nodes: &[PathBuf]) {
+        let mut kept = self.nodes();
+        for node in nodes {
+            if kept.get(node).is_some_and(|(owner, _)| *owner == by) {
+                kept.remove(node);
+            }
+        }
+    }
+
+    /// Whether `node` was handed over and is kept.
+    pub(crate) fn has(&self, node: &Path) -> bool {
+        self.nodes().contains_key(node)
+    }
+
+    /// A descriptor of its own on `node`, where it was handed over: what
+    /// opening the node would give, were it this user's to open.
+    pub(crate) fn open(&self, node: &Path) -> Option<OwnedFd> {
+        self.nodes()
+            .get(node)
+            .and_then(|(_, descriptor)| descriptor.try_clone().ok())
+    }
 }
 
 impl Book {
@@ -236,7 +289,13 @@ impl Book {
         Self {
             rows,
             connections: 0,
+            handed: Handed::default(),
         }
+    }
+
+    /// The nodes handed over open, to hand to and to open from.
+    pub(crate) fn handed(&self) -> Handed {
+        self.handed.clone()
     }
 
     /// What to remember: every pad, connected or not.
@@ -514,6 +573,18 @@ impl Book {
             }
         }
         (row.closed() != was).then(|| id.clone())
+    }
+
+    /// Every node a pad is connected on that was closed to the daemon's
+    /// user when last asked, with its place in sysfs: what to ask of
+    /// again when what a user may open has changed.
+    pub(crate) fn closed_nodes(&self) -> Vec<(PathBuf, PathBuf)> {
+        self.rows
+            .values()
+            .flat_map(|row| &row.nodes)
+            .filter(|held| held.closed)
+            .map(|held| (held.node.clone(), held.syspath.clone()))
+            .collect()
     }
 
     /// Whether the pad `id` is connected and closed to the daemon's user,
@@ -973,6 +1044,7 @@ mod tests {
         assert_eq!(book.set_closed(node, &at, true), Some(id.clone()));
         assert_eq!(book.set_closed(node, &at, true), None);
         assert!(book.pad(&id).unwrap().closed);
+        assert_eq!(book.closed_nodes(), [(node.to_path_buf(), at.clone())]);
         let elsewhere = syspath("/dev/input/event6");
         assert_eq!(
             book.set_closed(node, &elsewhere, false),
@@ -992,11 +1064,13 @@ mod tests {
 
         assert_eq!(book.set_closed(node, &at, false), Some(id.clone()));
         assert!(!book.pad(&id).unwrap().closed);
+        assert_eq!(book.closed_nodes(), []);
 
         // Gone, it is closed to nobody.
         book.set_closed(node, &at, true);
         book.left(&at);
         assert!(!book.pad(&id).unwrap().closed);
+        assert_eq!(book.closed_nodes(), []);
     }
 
     #[test]

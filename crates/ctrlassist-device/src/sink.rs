@@ -5,7 +5,6 @@ use std::ffi::CString;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use ctrlassist_core::{Control, Effect, FeedbackError, Level, PadState, gamepad};
 
@@ -23,6 +22,142 @@ use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 /// process: the start of their `phys` string, which uinput lets its
 /// creator set and nothing else on the machine uses.
 pub const OWN_MARKER: &str = "ctrlassist/virtual/";
+
+/// What a virtual pad's `phys` starts with: the marker, after the tag
+/// of the Moonshine stream it is made for where there is one, by which
+/// Moonshine's udev rule closes it as it does the stream's own devices.
+pub(crate) fn own_marker(stream: Option<&crate::moonshine::Stream>) -> String {
+    match stream {
+        Some(stream) => format!("{}{OWN_MARKER}", stream.tag()),
+        None => OWN_MARKER.to_string(),
+    }
+}
+
+/// The most bytes a device's `phys` holds: the kernel keeps 64, the last
+/// a NUL, and cuts a longer one short without saying so.
+const PHYS_MAX: usize = 63;
+
+/// The `phys` of a virtual pad this process makes, its `number`th: the
+/// marker, after the stream's tag where it is made for one; the process
+/// and the number, which tell virtual pads apart; and `tail`, what a
+/// kind of pad ends its own with. The process is five digits of base 36,
+/// which hold every process number Linux gives, and the number follows
+/// with nothing between: a stream's tag leaves little room, and with a
+/// user numbered in ten digits leaves just this much.
+///
+/// # Errors
+///
+/// Fails if it would be longer than a device holds, as after a tag with a
+/// long session name: cut short, it would be another string than the one
+/// the pad is then waited for by.
+pub(crate) fn own_phys(
+    stream: Option<&crate::moonshine::Stream>,
+    number: u32,
+    tail: &str,
+) -> io::Result<String> {
+    own_phys_of(stream, std::process::id(), number, tail)
+}
+
+pub(crate) fn own_phys_of(
+    stream: Option<&crate::moonshine::Stream>,
+    process: u32,
+    number: u32,
+    tail: &str,
+) -> io::Result<String> {
+    let phys = format!("{}{}{number}{tail}", own_marker(stream), base36(process));
+    if phys.len() > PHYS_MAX {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "a virtual pad's phys, {phys}, is {} bytes, and a device holds {PHYS_MAX}",
+                phys.len()
+            ),
+        ));
+    }
+    Ok(phys)
+}
+
+/// The numbers of the virtual pads this process has now, and the next
+/// that none has had.
+static NUMBERS: std::sync::Mutex<(std::collections::BTreeSet<u32>, u32)> =
+    std::sync::Mutex::new((std::collections::BTreeSet::new(), 0));
+
+/// A virtual pad's number among those this process has, free again once
+/// the pad has gone.
+#[derive(Debug)]
+pub(crate) struct Number(u32);
+
+impl Number {
+    fn numbers() -> std::sync::MutexGuard<'static, (std::collections::BTreeSet<u32>, u32)> {
+        NUMBERS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A number no virtual pad of this process has had: so that a pad's
+    /// `phys` is no earlier pad's, which whoever knew that one by it
+    /// would take this one for.
+    pub(crate) fn fresh() -> Self {
+        let mut numbers = Self::numbers();
+        let fresh = numbers.1;
+        numbers.1 = fresh.wrapping_add(1);
+        numbers.0.insert(fresh);
+        Self(fresh)
+    }
+
+    /// The least number no virtual pad of this process has now: for
+    /// where a fresh one has more digits than a `phys` has room for.
+    pub(crate) fn least() -> Self {
+        let mut numbers = Self::numbers();
+        let free = (0..)
+            .find(|number| !numbers.0.contains(number))
+            .unwrap_or(0);
+        numbers.0.insert(free);
+        Self(free)
+    }
+
+    pub(crate) const fn get(&self) -> u32 {
+        self.0
+    }
+}
+
+impl Drop for Number {
+    fn drop(&mut self) {
+        Self::numbers().0.remove(&self.0);
+    }
+}
+
+/// A number for a virtual pad this process is about to make, and the
+/// `phys` it gives the pad with `tail` (see [`own_phys`]): a number no
+/// pad has had, or, where the stream's tag leaves a `phys` no room for
+/// that one's digits, the least no pad has now.
+///
+/// # Errors
+///
+/// Fails if no number makes a `phys` a device holds.
+pub(crate) fn numbered(
+    stream: Option<&crate::moonshine::Stream>,
+    tail: &str,
+) -> io::Result<(Number, String)> {
+    let fresh = Number::fresh();
+    if let Ok(phys) = own_phys(stream, fresh.get(), tail) {
+        return Ok((fresh, phys));
+    }
+    drop(fresh);
+    let least = Number::least();
+    let phys = own_phys(stream, least.get(), tail)?;
+    Ok((least, phys))
+}
+
+/// `value` in base 36, in five digits or as many more as it needs.
+fn base36(mut value: u32) -> String {
+    let mut digits = Vec::new();
+    while value > 0 || digits.len() < 5 {
+        digits.push(char::from_digit(value % 36, 36).unwrap_or('0'));
+        value /= 36;
+    }
+    digits.iter().rev().collect()
+}
 
 /// How the daemon's virtual pads made through uhid are told from every
 /// other pad: the start of the address each reports, which is marked as
@@ -242,16 +377,17 @@ struct Uinput {
     held: PadState,
     /// Kept between calls so that writing and serving allocate nothing.
     scratch: Vec<InputEvent>,
+    /// Its number among the virtual pads this process has, kept while it is.
+    #[allow(dead_code, reason = "held for its drop, which frees the number")]
+    number: Number,
 }
 
 impl Uinput {
-    fn create(identity: Identity) -> io::Result<Self> {
+    fn create(identity: Identity, stream: Option<&crate::moonshine::Stream>) -> io::Result<Self> {
         let keys = AttributeSet::from_iter(buttons().map(|(key, _)| key));
-        // The process and a count tell virtual pads apart in the marker.
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let phys = CString::new(format!("{OWN_MARKER}{}/{number}", std::process::id()))
-            .map_err(io::Error::other)?;
+        // The process and a number tell virtual pads apart in the marker.
+        let (number, phys) = numbered(stream, "")?;
+        let phys = CString::new(phys).map_err(io::Error::other)?;
         let mut builder = VirtualDevice::builder()?
             .name(identity.name())
             .input_id(identity.id())
@@ -284,6 +420,7 @@ impl Uinput {
             event_node,
             held: PadState::NEUTRAL,
             scratch: Vec::with_capacity(64),
+            number,
         })
     }
 
@@ -457,6 +594,20 @@ impl VirtualPad {
     /// [`dualsense`](Self::dualsense) and
     /// [`steam_controller`](Self::steam_controller).
     pub fn create(identity: Identity) -> io::Result<Self> {
+        Self::create_for(identity, None)
+    }
+
+    /// [`create`](Self::create), for a Moonshine stream where one is given:
+    /// the pad carries the stream's tag before its own marker, and is
+    /// closed on the host as the stream's own devices are.
+    ///
+    /// # Errors
+    ///
+    /// As [`create`](Self::create).
+    pub fn create_for(
+        identity: Identity,
+        stream: Option<&crate::moonshine::Stream>,
+    ) -> io::Result<Self> {
         let through_uhid = match identity {
             Identity::Generic | Identity::Xbox => None,
             Identity::DualSense => Some("a DualSense is made from a connected one's copied data"),
@@ -468,7 +619,7 @@ impl VirtualPad {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, why));
         }
         Ok(Self {
-            kind: Kind::Uinput(Box::new(Uinput::create(identity)?)),
+            kind: Kind::Uinput(Box::new(Uinput::create(identity, stream)?)),
         })
     }
 
@@ -482,8 +633,22 @@ impl VirtualPad {
     /// Fails if uhid can't be opened, the data isn't whole, or the
     /// kernel's PlayStation driver doesn't take the pad.
     pub fn dualsense(data: &DualSenseData, address: [u8; 6]) -> io::Result<Self> {
+        Self::dualsense_for(data, address, None)
+    }
+
+    /// [`dualsense`](Self::dualsense), for a Moonshine stream where one is
+    /// given: see [`create_for`](Self::create_for).
+    ///
+    /// # Errors
+    ///
+    /// As [`dualsense`](Self::dualsense).
+    pub fn dualsense_for(
+        data: &DualSenseData,
+        address: [u8; 6],
+        stream: Option<&crate::moonshine::Stream>,
+    ) -> io::Result<Self> {
         Ok(Self {
-            kind: Kind::DualSense(Box::new(Emulator::create(data, address)?)),
+            kind: Kind::DualSense(Box::new(Emulator::create(data, address, stream)?)),
         })
     }
 
@@ -506,8 +671,22 @@ impl VirtualPad {
     /// the kernel has no driver for the pad, as before Linux 7.3, or it
     /// doesn't take the pad.
     pub fn steam_controller(serial: &str, firmware: u32) -> io::Result<Self> {
+        Self::steam_controller_for(serial, firmware, None)
+    }
+
+    /// [`steam_controller`](Self::steam_controller), for a Moonshine stream
+    /// where one is given: see [`create_for`](Self::create_for).
+    ///
+    /// # Errors
+    ///
+    /// As [`steam_controller`](Self::steam_controller).
+    pub fn steam_controller_for(
+        serial: &str,
+        firmware: u32,
+        stream: Option<&crate::moonshine::Stream>,
+    ) -> io::Result<Self> {
         Ok(Self {
-            kind: Kind::Steam(Box::new(SteamEmulator::create(serial, firmware)?)),
+            kind: Kind::Steam(Box::new(SteamEmulator::create(serial, firmware, stream)?)),
         })
     }
 

@@ -732,7 +732,8 @@ msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
-msgid "Signals this pad as a game would, to show where {} sends it."
+msgid ""
+"Signals the pads behind it, to show where {} sends rumble, lights and sound."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint

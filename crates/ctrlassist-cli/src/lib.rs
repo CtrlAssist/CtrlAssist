@@ -67,7 +67,7 @@ pub enum Command {
         /// The pad: its id as `pads` prints it, a bare address, or
         /// `model:<vendor>:<product>` when one known pad is of that model.
         /// Or a running profile's virtual pad, as
-        /// `virtual:<profile>/<name>`, signaled as a game would.
+        /// `virtual:<profile>/<name>`, which signals the pads behind it.
         #[arg(add = pad_completions())]
         pad: String,
         /// How long to buzz, in milliseconds.

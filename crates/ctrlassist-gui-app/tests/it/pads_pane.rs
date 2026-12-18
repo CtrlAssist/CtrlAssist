@@ -436,8 +436,8 @@ fn virtual_pads_follow_the_real_ones() {
     settle();
     crate::support::activate_shown(&app, "pads-profile-quick");
     assert_eq!(*opened.borrow(), ["quick"]);
-    // It is buzzed by its own name, as a game would rumble it; it can't
-    // be forgotten.
+    // It is identified by its own name, which buzzes the pads behind
+    // it; it can't be forgotten.
     let buzzed: Rc<RefCell<Vec<String>>> = Rc::default();
     let felt = buzzed.clone();
     pads.on_identify(move |id| felt.borrow_mut().push(id.to_string()));

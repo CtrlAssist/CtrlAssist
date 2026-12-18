@@ -600,7 +600,7 @@ component PadDetail inherits Rectangle {
                             horizontal-stretch: 1;
                             alignment: center;
                             Text {
-                                text: root.pad.is-virtual ? @tr("Signals this pad as a game would, to show where {} sends it.", root.pad.setup)
+                                text: root.pad.is-virtual ? @tr("Signals the pads behind it, to show where {} sends rumble, lights and sound.", root.pad.setup)
                                     : !root.pad.connected ? @tr("Remembered, not connected.")
                                     : root.pad.unidentifiable && root.pad.steam-controller ? @tr("Can only buzz while a profile uses it.")
                                     : root.pad.unidentifiable ? @tr("No rumble, lights or speaker to identify it by.")

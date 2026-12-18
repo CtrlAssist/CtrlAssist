@@ -141,14 +141,13 @@ impl std::fmt::Debug for Reactor {
 const BUS_USB: u16 = 3;
 const BUS_BLUETOOTH: u16 = 5;
 
-/// What `identify` buzzes: an event node, and for a pad the place in
-/// sysfs it was found at, so that a node given its name since, another
-/// pad's, is refused rather than buzzed. A virtual pad's node is the
-/// setup's own, and has none.
+/// What `identify` buzzes of a free pad: its event node, and the place
+/// in sysfs it was found at, so that a node given its name since, another
+/// pad's, is refused rather than buzzed.
 #[derive(Debug)]
 pub(crate) struct ToBuzz {
     node: PathBuf,
-    syspath: Option<PathBuf>,
+    syspath: PathBuf,
     /// Whether to run its motors.
     pub(crate) buzz: bool,
     /// Whether to blink its lights, by its raw node: a free DualSense's
@@ -203,10 +202,7 @@ struct Told {
 /// The pad's event node, open to buzz it by.
 fn event_node(to: &ToBuzz) -> std::io::Result<OwnedFd> {
     let options = OpenOptions::new().read(true).write(true).clone();
-    let opened = match &to.syspath {
-        Some(syspath) => ctrlassist_device::open_node(&to.node, syspath, &options),
-        None => options.open(&to.node),
-    };
+    let opened = ctrlassist_device::open_node(&to.node, &to.syspath, &options);
     opened.map(OwnedFd::from)
 }
 
@@ -214,7 +210,7 @@ fn event_node(to: &ToBuzz) -> std::io::Result<OwnedFd> {
 /// has one that can be had: opened by its path, which the seat user may
 /// do only where a rule says so.
 fn raw_node(to: &ToBuzz) -> Option<FreeNode> {
-    let (place, node) = FreeNode::node_of(to.syspath.as_deref()?)?;
+    let (place, node) = FreeNode::node_of(&to.syspath)?;
     let options = OpenOptions::new().read(true).write(true).clone();
     let opened = ctrlassist_device::open_node(&node, &place, &options);
     FreeNode::from_fd(opened.ok()?.into()).ok()
@@ -876,7 +872,8 @@ impl Reactor {
     }
 
     /// The node to buzz for an `identify`, or why not; no node for a pad
-    /// a setup holds, which has been buzzed through the input thread.
+    /// a setup holds or a virtual pad, which have been buzzed through the
+    /// input thread.
     pub(crate) fn buzzable(
         &self,
         request: &rpc::IdentifyRequest,
@@ -899,8 +896,13 @@ impl Reactor {
                 format!("{pad} has no lights or speaker that it can be told by now"),
             )
         };
-        // A setup's virtual pad is rumbled as a game rumbles it, on its
-        // own node: what the setup makes of that is the point.
+        // A setup's virtual pad shows where the setup sends what a game
+        // asks of it: the pads its feedback goes to are buzzed and
+        // blinked through the input thread. Not by its own node, as a
+        // game would: a Steam Controller's is a raw node, which taken
+        // open has the kernel's driver take the gamepad from games, and
+        // a DualSense's event node has no rumble where the kernel's
+        // driver was built without it.
         if let Some((setup, sink)) = rpc::parse_virtual_pad(&request.pad) {
             // Its tone is played into its sink, as a game's sound is.
             let output = crate::audio::Voice::new(setup, sink, false).output;
@@ -914,40 +916,34 @@ impl Reactor {
             let tone = tone.zip(self.audio.as_ref());
             let made = self.setups.setup(setup).and_then(|setup| {
                 let at = setup.sinks.iter().position(|made| made.name == sink)?;
-                Some((at, setup.sinks.into_iter().nth(at)?.node?))
+                setup.sinks[at].node.is_some().then_some(at)
             });
             return match made {
-                Some((at, node)) => {
-                    // Its lights go where the setup sends a game's: the
-                    // pads its feedback goes to are blinked through the
-                    // input thread, each given back what it had. Only a
-                    // pad the setup has hidden has lights written there:
-                    // a setup with none, or one that isn't running, has
-                    // none to blink. Which of them its feedback goes to
-                    // now is the input thread's to know.
-                    let lit = request.by.light
+                Some(at) => {
+                    // Only a pad the setup has hidden has lights written
+                    // by the input thread: a setup with none has none to
+                    // blink. Which of its pads the virtual pad's feedback
+                    // goes to now is the input thread's to know.
+                    let level = request.by.buzz.then_some(BUZZ);
+                    let light = request.by.light
                         && self
                             .setups
                             .hidden(setup)
-                            .any(|pad| self.book.has_lights(pad))
-                        && self
-                            .buzz_sink(setup, at, None, true, request.millis)
-                            .is_ok();
-                    if !(request.by.buzz || lit || tone.is_some()) {
-                        return Err(nothing(&request.pad));
+                            .any(|pad| self.book.has_lights(pad));
+                    let told = if level.is_some() || light {
+                        self.buzz_sink(setup, at, level, light, request.millis)
+                    } else {
+                        Err(nothing(&request.pad))
+                    };
+                    // A setup that can't be asked now is why not, unless
+                    // its tone is played all the same.
+                    if tone.is_none() {
+                        told?;
                     }
                     if let Some((tone, audio)) = tone {
                         audio.tone(tone);
                     }
-                    Ok(request.by.buzz.then(|| ToBuzz {
-                        node: PathBuf::from(node),
-                        syspath: None,
-                        buzz: true,
-                        light: false,
-                        sound: false,
-                        toned: false,
-                        turn: Arc::default(),
-                    }))
+                    Ok(None)
                 }
                 None => Err(WireError::refusal(
                     ErrorCode::UnknownPad,
@@ -1024,7 +1020,7 @@ impl Reactor {
         }
         Ok(Some(ToBuzz {
             node: node.to_path_buf(),
-            syspath: Some(syspath.to_path_buf()),
+            syspath: syspath.to_path_buf(),
             buzz,
             light: free_light,
             sound: free_sound,
@@ -1190,7 +1186,7 @@ mod tests {
     fn a_pad_played_a_tone_already_is_not_refused_for_its_raw_node() {
         let asked = |toned| ToBuzz {
             node: PathBuf::from("/dev/input/no-event"),
-            syspath: None,
+            syspath: PathBuf::from("/sys/devices/no-pad"),
             buzz: false,
             light: true,
             sound: false,

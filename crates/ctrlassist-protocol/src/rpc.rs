@@ -38,9 +38,8 @@ pub fn parse_virtual_pad(name: &str) -> Option<(&str, &str)> {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct IdentifyRequest {
     /// The pad, named as in a [`PadRequest`]; or a setup's virtual pad,
-    /// by its [`virtual_pad`] name, which is rumbled as a game would
-    /// rumble it, so that the pads behind it buzz as the setup's profile
-    /// sends it.
+    /// by its [`virtual_pad`] name, which buzzes the pads behind it that
+    /// the setup's profile sends a game's rumble to.
     pub pad: String,
     /// How long to buzz, in milliseconds: from 1 to [`IDENTIFY_MAX_MS`].
     pub millis: u32,

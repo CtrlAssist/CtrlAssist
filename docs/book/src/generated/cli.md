@@ -96,7 +96,7 @@ Buzz, blink and beep a pad to tell which one it is
 
 ###### **Arguments:**
 
-* `<PAD>` — The pad: its id as `pads` prints it, a bare address, or `model:<vendor>:<product>` when one known pad is of that model. Or a running profile's virtual pad, as `virtual:<profile>/<name>`, signaled as a game would
+* `<PAD>` — The pad: its id as `pads` prints it, a bare address, or `model:<vendor>:<product>` when one known pad is of that model. Or a running profile's virtual pad, as `virtual:<profile>/<name>`, which signals the pads behind it
 
 ###### **Options:**
 

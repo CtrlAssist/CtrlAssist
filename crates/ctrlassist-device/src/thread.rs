@@ -1129,9 +1129,8 @@ pub enum Command {
     },
     /// Buzz the pads a running setup's virtual pad sends its rumble to and
     /// blink their lights, as a game that rumbled and lit the virtual pad
-    /// would have them: for a virtual pad's lights, which nothing written
-    /// to it as a game writes would give back, and for a virtual pad whose
-    /// node the control side can't open to rumble it as a game does.
+    /// would have them: what an `identify` of a virtual pad does, with
+    /// none of the virtual pad's own nodes opened for it.
     BuzzSink {
         /// The setup.
         setup: SetupId,

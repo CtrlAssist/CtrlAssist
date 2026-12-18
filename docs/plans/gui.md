@@ -509,6 +509,7 @@ Each is a commit or a few, with the gates run and the TisVlay commit named. Orde
 
 ## Deviations
 
+- **Identify on a virtual pad buzzes the pads behind it through the input thread,** and no longer rumbles the virtual pad on its own node as a game would, from 2026-12-18: a virtual Steam Controller's node is a raw node, which refused the effect and taken open takes the gamepad from games, and a virtual DualSense's event node has no rumble on a kernel whose driver was built without it. It still shows who is mapped to the virtual pad and who feels rumble. The window's words for it say the pads behind it are signaled.
 - **A pad's detail has no DANGER ZONE:** Forget is a trash can at the end of its header's second line, as a profile's Delete is, with the same dialog before it. A card for one button was more than it wanted.
 - **Changed with the setups' status** (`setup-status.md`): CtrlAssist's icon is the theme's `applications-games`, for the window, the desktop entry, the About header and the glyph of a pad, where this plan has `input-gaming`; a list's rows are 52 high for 64; a profile's rename, duplicate, show and delete are at the end of the row under its name, and its mode is said there without a caption, Custom for one written by hand.
 - **The rebuild's third and fourth steps landed as one commit:** see "The rebuild" under For review.

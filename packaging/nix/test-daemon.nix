@@ -1028,6 +1028,33 @@ pkgs.testers.runNixOSTest {
         presses = [line.split()[1] for line in out.splitlines() if line.startswith("frame ")]
         assert len(presses) == 4 and all(a != b for a, b in zip(presses, presses[1:])), out
 
+    with subtest("a virtual pad of each identity is identified by the pads behind it, its own nodes left alone"):
+        # Through the input thread, and not by the virtual pad's node as
+        # a game would: a virtual Steam Controller's is a raw node, and
+        # the kernel's driver takes the gamepad from games while that is
+        # open, making it again under another number as it closes.
+        assert known()[PLAIN].get("setup") is None, known()[PLAIN]
+        for identity in ["generic", "xbox", "dualsense", "steam-controller"]:
+            machine.succeed(
+                "printf '%s\\n' 'mode = \"unicast\"' 'pad = \"model:1209:5eed\"' 'hide = \"grab\"' "
+                f"'identity = \"{identity}\"' > /tmp/told.toml"
+            )
+            cli("profile", "put", "/tmp/told.toml")
+            cli("start", "told")
+            retry(lambda _last: (setup("told") or {}).get("phase") == "running")
+            machine.succeed("udevadm settle")
+            sink = setup("told")["sinks"][0]
+            assert sink["identity"] == identity, sink
+            assert sink["node"].startswith("/dev/hidraw") == (identity == "steam-controller"), sink
+            inputs = machine.succeed("ls /sys/class/input")
+            cli("identify", f"virtual:told/{sink['name']}")
+            machine.succeed("udevadm settle")
+            assert machine.succeed("ls /sys/class/input") == inputs, identity
+            assert setup("told")["sinks"][0] == sink, identity
+            cli("stop", "told")
+            retry(lambda _last: setup("told") is None)
+        cli("profile", "delete", "told")
+
     with subtest("stopping the service restores the pads"):
         machine.succeed(as_alice("systemctl --user stop ctrlassist-daemon.service"))
         wait_restored()

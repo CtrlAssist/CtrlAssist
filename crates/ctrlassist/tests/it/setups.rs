@@ -1180,6 +1180,103 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
     daemon.stop().await;
 }
 
+/// The input devices of the pad a raw node is of, by their names in
+/// sysfs: the kernel's Steam Controller driver takes them away while the
+/// raw node is open and makes them again, under new names, as it closes.
+/// The raw node is of a second HID device the driver makes beside the
+/// pad's own, which says the same place the pad is at.
+fn input_devices_beside(raw: &str) -> Vec<String> {
+    let name = Path::new(raw).file_name().unwrap();
+    let client = Path::new("/sys/class/hidraw").join(name).join("device");
+    let client = std::fs::canonicalize(client).unwrap();
+    let phys_of = |device: &Path| {
+        let uevent = std::fs::read_to_string(device.join("uevent")).unwrap_or_default();
+        let phys = uevent.lines().find(|line| line.starts_with("HID_PHYS="));
+        phys.map(str::to_string)
+    };
+    let phys = phys_of(&client).expect("a HID device says where it is");
+    let mut found = Vec::new();
+    for device in std::fs::read_dir(client.parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+    {
+        if phys_of(&device.path()).as_ref() != Some(&phys) {
+            continue;
+        }
+        let Ok(inputs) = std::fs::read_dir(device.path().join("input")) else {
+            continue;
+        };
+        found.extend(
+            inputs
+                .filter_map(Result::ok)
+                .map(|input| input.file_name().into_string().unwrap()),
+        );
+    }
+    found.sort();
+    found
+}
+
+/// A virtual pad is identified by the pads behind it, whatever it passes
+/// as: the buzz goes through the input thread and not by the virtual
+/// pad's own node, which a Steam Controller's driver would take the
+/// gamepad from games for, and which has no rumble for a DualSense
+/// where the kernel's driver was built without it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_virtual_pad_of_any_identity_is_identified_by_the_pad_behind_it() {
+    const TEST: &str = "a_virtual_pad_of_any_identity_is_identified_by_the_pad_behind_it";
+    if !can_make_pads(TEST) {
+        return;
+    }
+    let fake = ctrlassist_test::RumblePad::new("Identity Rumble Pad", VENDOR, 0x8521).unwrap();
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    for identity in ["generic", "xbox", "dualsense", "steam-controller"] {
+        let made = match identity {
+            "dualsense" => ctrlassist_test::can_make_hid_pads(TEST),
+            "steam-controller" => ctrlassist_test::can_make_steam_pads(TEST),
+            _ => true,
+        };
+        if !made {
+            continue;
+        }
+        let toml = format!(
+            "mode = \"multicast\"\npad = \"model:1209:8521\"\noutputs = 1\nidentity = \"{identity}\"\n"
+        );
+        client.put_profile("solo", &toml).await.unwrap();
+        client.start_setup("solo").await.unwrap();
+        let setup = in_phase(&client, "solo", Phase::Running).await;
+        let node = setup.sinks[0].node.clone().unwrap();
+        let raw = node.starts_with("/dev/hidraw");
+        assert_eq!(raw, identity == "steam-controller", "{node}");
+        let beside = raw.then(|| input_devices_beside(&node));
+        assert!(
+            beside.as_ref().is_none_or(|beside| beside.len() == 2),
+            "the gamepad and its motion: {beside:?}"
+        );
+
+        let before = fake.motors().len();
+        let virtual_pad = ctrlassist_protocol::rpc::virtual_pad("solo", &setup.sinks[0].name);
+        client
+            .identify_pad(&virtual_pad, Duration::from_millis(200))
+            .await
+            .unwrap_or_else(|error| unreachable!("{identity}: {error}"));
+        eventually("the virtual pad's buzz never reached the pad", async || {
+            let felt = &fake.motors()[before..];
+            felt.contains(&(0xa000, 0xa000)) && felt.last() == Some(&(0, 0))
+        })
+        .await;
+        // Its gamepad wasn't taken from games for it.
+        assert_eq!(raw.then(|| input_devices_beside(&node)), beside);
+        client.stop_setup("solo").await.unwrap();
+        eventually("the setup never stopped", async || {
+            client.setup("solo").unwrap().is_none()
+        })
+        .await;
+    }
+    daemon.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pad_in_a_setup_is_buzzed_through_the_setup() {
     const TEST: &str = "a_pad_in_a_setup_is_buzzed_through_the_setup";
@@ -1221,8 +1318,8 @@ async fn a_pad_in_a_setup_is_buzzed_through_the_setup() {
     assert_eq!(felt(), [(0xa000, 0xa000), (0, 0)]);
     assert!(asked.elapsed() >= Duration::from_millis(200));
 
-    // A virtual pad of the setup is buzzed as a game would rumble it,
-    // and the setup sends that on to the pad behind it.
+    // A virtual pad of the setup buzzes the pad behind it, where the
+    // setup sends what a game asks of it.
     let virtual_pad = ctrlassist_protocol::rpc::virtual_pad("solo", &setup.sinks[0].name);
     client
         .identify_pad(&virtual_pad, Duration::from_millis(200))

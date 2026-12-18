@@ -42,7 +42,7 @@ use client::{Ended, Session};
 pub(crate) use carry::{Feed, Plays};
 pub(crate) use plugins::point_at_plugins;
 pub(crate) use route::{Voice, Wanted};
-pub(crate) use tone::Into as Tone;
+pub(crate) use tone::{Into as Tone, Turn, Turns};
 
 /// Where the thread looks for what isn't its own.
 #[derive(Debug)]
@@ -313,10 +313,10 @@ fn keep(machine: &Machine, inbox: &Inbox, say: &mut dyn FnMut(Said)) -> io::Resu
     }
 }
 
-/// Plays the tone a pad is told by on a pad that is fed, which takes no
-/// server, and waits for none of it.
-pub(crate) fn feed_tone(feed: Feed) {
-    if let Err(error) = tone::play(Tone::Feed(feed), PathBuf::new(), PathBuf::new()) {
+/// Plays the tone a pad is told by on a pad that is fed, at its `turn`,
+/// which takes no server, and waits for none of it.
+pub(crate) fn feed_tone(feed: Feed, turn: Arc<Turn>) {
+    if let Err(error) = tone::play(Tone::Feed(feed, turn), PathBuf::new(), PathBuf::new()) {
         warn!(%error, "no thread could be started to play a tone");
     }
 }

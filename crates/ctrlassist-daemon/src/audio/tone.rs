@@ -6,11 +6,19 @@
 //! DualSense on Bluetooth, which has no sound card, encoded and given to
 //! the pad's feed a block at a time, at the pace the pad plays them. Each
 //! tone has a thread of its own, which ends with it.
+//!
+//! A fed pad plays one tone at a time, each encoded as one sound from its
+//! start: two given to it at once would be blocks of two sounds in turn,
+//! which it can't play as either. So a tone asked for while another plays
+//! takes its place, the one that plays fading out within a block.
 
+use std::collections::HashMap;
 use std::ffi::CString;
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use pulseaudio::protocol::{
@@ -54,6 +62,28 @@ pub(super) fn made() -> Vec<i16> {
         .collect()
 }
 
+/// A fed pad's turn at a tone: one plays at a time, and the last asked
+/// for is the one that plays.
+#[derive(Debug, Default)]
+pub(crate) struct Turn {
+    /// How many tones were asked for.
+    asked: AtomicU64,
+    /// Held by the tone that plays, until it has ended or faded out.
+    playing: Mutex<()>,
+}
+
+/// Each fed pad's turn, by the pad's id.
+#[derive(Debug, Default)]
+pub(crate) struct Turns(Mutex<HashMap<String, Arc<Turn>>>);
+
+impl Turns {
+    /// The turn of the pad `id`.
+    pub(crate) fn of(&self, id: &str) -> Arc<Turn> {
+        let mut turns = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(turns.entry(id.to_string()).or_default())
+    }
+}
+
 /// Where a tone is played.
 #[derive(Clone, Debug)]
 pub(crate) enum Into {
@@ -61,8 +91,8 @@ pub(crate) enum Into {
     Sink(String),
     /// The sound card of the pad whose event node this is.
     Card(PathBuf),
-    /// A pad that plays what it is fed.
-    Feed(Feed),
+    /// A pad that plays what it is fed, at its turn.
+    Feed(Feed, Arc<Turn>),
 }
 
 /// ALSA's number of the sound card on the USB device the pad at `node` is
@@ -134,17 +164,48 @@ pub(super) fn into_sink(
 
 /// Plays `sound` on a pad that is fed: a block at a time, each as the
 /// pad's last ends. A feed takes what it is given without waiting and
-/// loses what comes faster than its pad plays.
-fn into_feed(feed: &Feed, sound: &[i16]) -> Result<(), &'static str> {
+/// loses what comes faster than its pad plays. It is the `mine`th asked
+/// for at `turn`: it waits for the one that plays to end, isn't played
+/// if another was asked for meanwhile, and fades out over a block once
+/// one is.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "a frame's place in a block and a sample made quieter, both far inside what a float holds"
+)]
+fn into_feed(feed: &Feed, sound: &[i16], turn: &Turn, mine: u64) -> Result<(), &'static str> {
+    let _playing = turn.playing.lock().unwrap_or_else(PoisonError::into_inner);
+    let passed = || turn.asked.load(Ordering::Acquire) != mine;
+    if passed() {
+        return Ok(());
+    }
     let mut heard = Heard::new()?;
     let block = Duration::from_secs(1) * FRAMES as u32 / RATE as u32;
     let began = Instant::now();
     // Silence after it, for the encoder to play the tone's end out.
-    let blocks = sound.chunks(FRAMES).chain([&[][..]; 2]);
+    const OUT: usize = 2;
+    let blocks = sound.chunks(FRAMES).chain([&[][..]; OUT]);
+    // The blocks still to give once it fades: the silence after it.
+    let mut left = None;
     for (number, frames) in blocks.enumerate() {
         let mut all = [0i16; FRAMES * CHANNELS];
-        for (place, sample) in all.as_chunks_mut::<CHANNELS>().0.iter_mut().zip(frames) {
-            (place[0], place[1]) = (*sample, *sample);
+        let fades = left.is_none() && passed();
+        if left.is_none() {
+            let sides = all.as_chunks_mut::<CHANNELS>().0.iter_mut();
+            for (at, (place, sample)) in sides.zip(frames).enumerate() {
+                let sample = if fades {
+                    (f32::from(*sample) * (FRAMES - at) as f32 / FRAMES as f32) as i16
+                } else {
+                    *sample
+                };
+                (place[0], place[1]) = (sample, sample);
+            }
+        }
+        match &mut left {
+            Some(0) => break,
+            Some(left) => *left -= 1,
+            None if fades => left = Some(OUT),
+            None => {}
         }
         if heard.take(&all) {
             let way = feed.pad().way();
@@ -161,6 +222,11 @@ fn into_feed(feed: &Feed, sound: &[i16]) -> Result<(), &'static str> {
 /// and `sysfs` where the kernel's devices are. One that can't be played
 /// is said in the log.
 pub(super) fn play(into: Into, socket: PathBuf, sysfs: PathBuf) -> io::Result<()> {
+    // Counted as it is asked for, which is the order the tones are in.
+    let mine = match &into {
+        Into::Feed(_, turn) => turn.asked.fetch_add(1, Ordering::AcqRel) + 1,
+        Into::Sink(_) | Into::Card(_) => 0,
+    };
     std::thread::Builder::new()
         .name("tone".into())
         .spawn(move || {
@@ -174,7 +240,9 @@ pub(super) fn play(into: Into, socket: PathBuf, sysfs: PathBuf) -> io::Result<()
                         .map_err(|error| error.to_string()),
                     None => Err("the pad has no sound card".to_string()),
                 },
-                Into::Feed(feed) => into_feed(feed, &sound).map_err(str::to_string),
+                Into::Feed(feed, turn) => {
+                    into_feed(feed, &sound, turn, mine).map_err(str::to_string)
+                }
             };
             match played {
                 Ok(()) => debug!(?into, "a tone was played"),
@@ -213,6 +281,61 @@ mod tests {
             "{}",
             crossings(high)
         );
+    }
+
+    /// A pad that notes which thread gave it each block it was played.
+    struct Noted(Arc<Mutex<Vec<std::thread::ThreadId>>>);
+
+    impl super::super::Plays for Noted {
+        fn way(&self) -> ctrlassist_device::Way {
+            ctrlassist_device::Way::Speaker
+        }
+
+        fn play(&self, _: &[i8; 64], heard: Option<(ctrlassist_device::Way, &[u8; 200])>) {
+            if heard.is_some() {
+                self.0.lock().unwrap().push(std::thread::current().id());
+            }
+        }
+    }
+
+    /// A fed pad plays one tone at a time. One asked for while another
+    /// plays takes its place: the one playing ends early, none of its
+    /// blocks coming after the next one's first, and one that another
+    /// was asked for after before it began isn't played at all.
+    #[test]
+    fn a_tone_asked_for_while_another_plays_takes_its_place() {
+        let blocks = Arc::new(Mutex::new(Vec::new()));
+        let feed = Feed::new(Noted(Arc::clone(&blocks)));
+        let turns = Turns::default();
+        let turn = turns.of("pad");
+        assert!(Arc::ptr_eq(&turn, &turns.of("pad")));
+        assert!(!Arc::ptr_eq(&turn, &turns.of("another")));
+        let tone = |mine| {
+            let (feed, turn) = (feed.clone(), Arc::clone(&turn));
+            std::thread::spawn(move || into_feed(&feed, &made(), &turn, mine).unwrap())
+        };
+        turn.asked.store(1, Ordering::Release);
+        let first = tone(1);
+        while blocks.lock().unwrap().len() < 5 {
+            std::thread::yield_now();
+        }
+        // Two more asked for, the last before the one between began.
+        turn.asked.store(3, Ordering::Release);
+        let passed_over = tone(2);
+        let last = tone(3);
+        let (first, passed_over, last) = (first.thread().id(), passed_over, last);
+        let last_id = last.thread().id();
+        passed_over.join().unwrap();
+        last.join().unwrap();
+
+        let blocks = blocks.lock().unwrap();
+        let whole = LENGTH.div_ceil(FRAMES);
+        let of = |id| blocks.iter().filter(|by| **by == id).count();
+        assert_eq!(of(first) + of(last_id), blocks.len());
+        assert!((5..whole).contains(&of(first)), "{} blocks", of(first));
+        assert!(of(last_id) >= whole, "{} blocks", of(last_id));
+        let began = blocks.iter().position(|by| *by == last_id).unwrap();
+        assert!(blocks[began..].iter().all(|by| *by == last_id));
     }
 
     /// A pad's card is the one on the USB device its event node is on;

@@ -96,6 +96,8 @@ pub(crate) struct Reactor {
     pub(crate) mirrors: Mirrors,
     /// The buzzes under way; each ends itself.
     buzzes: JoinSet<()>,
+    /// Each fed pad's turn at the tone it is told by.
+    tones: crate::audio::Turns,
     /// What has been copied from a connected pad for a virtual pad to
     /// pass as one.
     pub(crate) copied: Copied,
@@ -158,6 +160,8 @@ pub(crate) struct ToBuzz {
     /// Whether it is played a tone already, into its sound card: its raw
     /// node not opening then leaves it told by that, and is no refusal.
     pub(crate) toned: bool,
+    /// Its turn at a tone played by its raw node.
+    turn: Arc<crate::audio::Turn>,
 }
 
 /// A free pad's raw node, shared by what blinks it and what plays it a
@@ -233,7 +237,7 @@ fn tell(to: &ToBuzz) -> Result<Told, WireError> {
         }
         let raw = Arc::new(std::sync::Mutex::new(raw));
         if to.sound && locked(&raw).plays() {
-            crate::audio::feed_tone(Feed::new(Fed(Arc::clone(&raw))));
+            crate::audio::feed_tone(Feed::new(Fed(Arc::clone(&raw))), Arc::clone(&to.turn));
         }
         return Ok(Told {
             pad: None,
@@ -338,6 +342,7 @@ impl Reactor {
             work: JoinSet::new(),
             publishers: BTreeMap::new(),
             buzzes: JoinSet::new(),
+            tones: crate::audio::Turns::default(),
             copied,
             copying: false,
             blacklist: Arc::new(crate::blacklist::Blacklist::none()),
@@ -941,6 +946,7 @@ impl Reactor {
                         light: false,
                         sound: false,
                         toned: false,
+                        turn: Arc::default(),
                     }))
                 }
                 None => Err(WireError::refusal(
@@ -1023,6 +1029,7 @@ impl Reactor {
             light: free_light,
             sound: free_sound,
             toned,
+            turn: self.tones.of(id),
         }))
     }
 
@@ -1051,7 +1058,7 @@ impl Reactor {
         if self.setups.hides(id)
             && let Some(feed) = feeds.get(id)
         {
-            return Some(Tone::Feed(feed.clone()));
+            return Some(Tone::Feed(feed.clone(), self.tones.of(id)));
         }
         let (node, _) = self.book.placed_node(id)?;
         (bus == BUS_USB).then(|| Tone::Card(node.to_path_buf()))
@@ -1188,6 +1195,7 @@ mod tests {
             light: true,
             sound: false,
             toned,
+            turn: Arc::default(),
         };
         let refused = tell(&asked(false)).map(|_| ()).unwrap_err();
         assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);

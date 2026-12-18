@@ -478,7 +478,7 @@ fn a_tone_is_heard_by_a_pad_that_is_fed_and_through_a_virtual_pad_s_sink() {
     let tone = |rig: &Rig, into| rig.thread.as_ref().unwrap().tone(into);
 
     // Fed, it needs no server: some 35 blocks, each with something heard.
-    tone(&rig, Tone::Feed(feed.clone()));
+    tone(&rig, Tone::Feed(feed.clone(), Arc::default()));
     rig.until("the tone to be fed", |_| heard.load(Ordering::Relaxed));
     let mut blocks = 1;
     while feels.recv_timeout(Duration::from_millis(200)).is_ok() {

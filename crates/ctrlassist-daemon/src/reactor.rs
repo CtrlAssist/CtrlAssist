@@ -192,6 +192,26 @@ struct Told {
     raw: Option<Shared>,
 }
 
+/// The pad's event node, open to buzz it by.
+fn event_node(to: &ToBuzz) -> std::io::Result<OwnedFd> {
+    let options = OpenOptions::new().read(true).write(true).clone();
+    let opened = match &to.syspath {
+        Some(syspath) => ctrlassist_device::open_node(&to.node, syspath, &options),
+        None => options.open(&to.node),
+    };
+    opened.map(OwnedFd::from)
+}
+
+/// The pad's raw node, open to blink it and to play to it by, where it
+/// has one that can be had: opened by its path, which the seat user may
+/// do only where a rule says so.
+fn raw_node(to: &ToBuzz) -> Option<FreeNode> {
+    let (place, node) = FreeNode::node_of(to.syspath.as_deref()?)?;
+    let options = OpenOptions::new().read(true).write(true).clone();
+    let opened = ctrlassist_device::open_node(&node, &place, &options);
+    FreeNode::from_fd(opened.ok()?.into()).ok()
+}
+
 /// Begins telling a free pad apart, as far as it can be.
 fn tell(to: &ToBuzz) -> Result<Told, WireError> {
     let refused = |error: &dyn std::fmt::Display| {
@@ -199,10 +219,7 @@ fn tell(to: &ToBuzz) -> Result<Told, WireError> {
     };
     // A pad whose raw node is opened is buzzed there too: a report
     // without rumble is the end of the driver's own.
-    let raw = (to.light || to.sound)
-        .then(|| to.syspath.as_deref().map(FreeNode::open))
-        .flatten()
-        .and_then(Result::ok);
+    let raw = (to.light || to.sound).then(|| raw_node(to)).flatten();
     if let Some(mut raw) = raw {
         if to.buzz {
             raw.rumble(BUZZ).map_err(|error| refused(&error))?;
@@ -226,13 +243,8 @@ fn tell(to: &ToBuzz) -> Result<Told, WireError> {
                 .to_string(),
         ));
     }
-    let options = OpenOptions::new().read(true).write(true).clone();
-    let file = match &to.syspath {
-        Some(syspath) => ctrlassist_device::open_node(&to.node, syspath, &options),
-        None => options.open(&to.node),
-    };
-    let file = file.map_err(|error| refused(&error))?;
-    let mut pad = Pad::from_fd(OwnedFd::from(file)).map_err(|error| refused(&error))?;
+    let fd = event_node(to).map_err(|error| refused(&error))?;
+    let mut pad = Pad::from_fd(fd).map_err(|error| refused(&error))?;
     pad.rumble(BUZZ).map_err(|error| refused(&error))?;
     Ok(Told {
         pad: Some(pad),
@@ -886,17 +898,18 @@ impl Reactor {
             if !(request.by.buzz || request.by.light || tone.is_some()) {
                 return Err(nothing(&request.pad));
             }
-            let node = self
-                .setups
-                .setup(setup)
-                .and_then(|setup| setup.sinks.into_iter().find(|made| made.name == sink))
-                .and_then(|made| made.node);
-            return match node {
-                Some(node) => {
-                    // Its lights go where the setup sends a game's: to
-                    // the pads behind it whose lights are written.
+            let made = self.setups.setup(setup).and_then(|setup| {
+                let at = setup.sinks.iter().position(|made| made.name == sink)?;
+                Some((at, setup.sinks.into_iter().nth(at)?.node?))
+            });
+            return match made {
+                Some((at, node)) => {
+                    // Its lights go where the setup sends a game's: the
+                    // pads its feedback goes to are blinked through the
+                    // input thread, each given back what it had. A setup
+                    // that isn't running has none to blink.
                     if request.by.light {
-                        self.blink(setup, sink, request.millis);
+                        let _ = self.buzz_sink(setup, at, None, true, request.millis);
                     }
                     if let Some((tone, audio)) = tone {
                         audio.tone(tone);

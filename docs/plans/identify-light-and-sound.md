@@ -49,7 +49,7 @@ Read from the kernel's drivers (Linux master, 2026-12-17) and this machine; noth
 - **One rpc, with what to use in the request.** `IdentifyRequest` gains the set of signals asked for, required, as every new wire field is; the clients ask for all. What a pad lacks is left out without an error; a pad that has none of what was asked is refused as one that can't be buzzed is today.
 - **The reply goes once the first signal runs,** as now.
 - **The lights' pattern and the tone are fixed,** not the caller's: four blinks, as tried, a held pad's light bar in white, and two rising notes, 880 Hz and 1175 Hz in a third of a second, which the maintainer heard clean on both connections.
-- **A free pad's raw node is opened by the hiding service,** which the daemon asks as it does for a pad to hide, where the daemon can't open it itself. No rule of CtrlAssist's gives the seat user the node: every program of theirs would have it. Without the hiding service and without another package's rule, a free pad keeps the buzz, and the tone on USB.
+- **A free pad's raw node is taken open, from whoever can give it.** Today that is the daemon opening it by its path, which the seat user may do only where a rule says so, as Steam's does. The hiding service was chosen for where the daemon can't, and no rule of CtrlAssist's that gives the seat user the node, since every program of theirs would have it. It waits for the Moonshine work (#120), whose stream pads are closed to everyone and handed to the daemon open, raw node and all: a third giver, and the two are to be built as one. Until then a free pad the daemon can't open keeps the buzz, and the tone on USB.
 - **A free DualSense's tone goes the way a setup's sound does:** into its card through PipeWire on USB, by reports on Bluetooth.
 - **Everything goes back to what it was.** The lights to the games' or the driver's, the speaker to the game's sound, as the buzz gives way to the games' rumble.
 - **No new timeout.** The duration is the caller's, as the buzz's is.
@@ -109,12 +109,13 @@ Each with its tests; what only a pad can show is the maintainer's at the end.
 
 ## State
 
-Built, 2026-12-18, and every gate and the whole test suite passed with it: lights and the tone for a pad in a running setup, a virtual pad and a free pad, each given back as it was, seen and heard by the maintainer on a DualSense on USB and on Bluetooth; a pad's published `identify` and the clients' words, which they read; the architecture, the guide and its pictures. The plan is held open by one thing: who opens a free pad's raw node where the daemon may not. It is the hiding service by the decision above, unbuilt, and the maintainer is thinking it over beside the stream pads of the Moonshine work, whose nodes are handed to the daemon open.
+Built, 2026-12-18, and every gate and the whole test suite passed with it: lights and the tone for a pad in a running setup, a virtual pad and a free pad, each given back as it was, seen and heard by the maintainer on a DualSense on USB and on Bluetooth; a pad's published `identify` and the clients' words, which they read; the architecture, the guide and its pictures. The plan is held open by one thing: who gives the daemon a free pad's raw node where it can't open it. That waits for the Moonshine work to merge, by the maintainer's choice, and is built with it.
 
 One pull request, a draft once a held pad's lights work.
 
 ## Deviations
 
+- **What tells a virtual pad's pads apart is the Moonshine work's command,** `BuzzSink`, with a level that may be none and whether to blink, and the daemon opens a free pad's event node and its raw node each in a function of its own: so that work, which buzzes a stream's pads by what was handed over, has one place to add that to each. Reconciled on 2026-12-18, this merging first.
 - **The theme's sound is set aside** as an idea, by the maintainer on 2026-12-18, once the made tone was heard on every kind of pad.
 - **The blinks are 150 ms on and 150 ms off for the caller's duration,** where the spike's were four of 250 ms: the clients ask for 600 ms, the buzz's length, which is two blinks at that pace and one at the spike's.
 - **A refusal of its own,** `nothing-to-identify-by`, for a pad that has none of what was asked; `pad-without-rumble` stays for one asked by its buzz that has neither a buzz nor lights.

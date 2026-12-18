@@ -2865,22 +2865,40 @@ impl Reactor {
         })
     }
 
-    /// Blinks the lights of the pads the virtual pad `sink` of `setup`
-    /// sends a game's lights to, through the input thread. Nothing, for a
-    /// setup or a virtual pad that isn't there.
-    pub(crate) fn blink(&self, setup: &str, sink: &str, millis: u32) {
-        let place = self.setups.entries.get(setup).and_then(|entry| {
-            let sink = entry.sinks.iter().position(|made| made.name == sink)?;
-            Some((entry.id, sink))
-        });
-        if let Some((id, sink)) = place {
-            let command = Command::Blink {
-                setup: id,
-                sink: ctrlassist_core::SinkId(sink),
-                millis,
-            };
-            let _ = send(&self.input, command);
-        }
+    /// Buzzes the pads a running setup's virtual pad sends its rumble to
+    /// at `level`, if one is given, and blinks their lights if `light` is
+    /// asked, through the input thread: for a virtual pad's lights, and
+    /// for a virtual pad whose node can't be opened to rumble it as a game
+    /// does.
+    pub(crate) fn buzz_sink(
+        &self,
+        setup: &str,
+        sink: usize,
+        level: Option<Level>,
+        light: bool,
+        millis: u32,
+    ) -> Result<(), WireError> {
+        let running = self
+            .setups
+            .entries
+            .get(setup)
+            .filter(|entry| entry.phase == Phase::Running && entry.taking.is_none());
+        let Some(entry) = running else {
+            return Err(WireError::refusal(
+                ErrorCode::PadRefused,
+                format!("{setup} isn't running: its virtual pad buzzes nothing now"),
+            ));
+        };
+        let command = Command::BuzzSink {
+            setup: entry.id,
+            sink: ctrlassist_core::SinkId(sink),
+            level,
+            light,
+            millis,
+        };
+        send(&self.input, command).map_err(|error| {
+            WireError::internal(format!("the input thread didn't take the request: {error}"))
+        })
     }
 
     /// Asks the input thread to have a node select as `request` says.

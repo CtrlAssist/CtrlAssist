@@ -10,7 +10,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write as _};
-use std::os::fd::AsFd as _;
+use std::os::fd::{AsFd as _, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use ctrlassist_core::Level;
@@ -45,17 +45,19 @@ impl Drop for FreeNode {
     }
 }
 
-/// The raw node of the HID device that the event node at `syspath` in
-/// sysfs is of, as its place in sysfs and its node in `/dev`.
-fn raw_node(syspath: &Path) -> Option<(PathBuf, PathBuf)> {
-    syspath.ancestors().find_map(|above| {
-        let nodes = std::fs::read_dir(above.join("hidraw")).ok()?;
-        let node = nodes.filter_map(Result::ok).next()?;
-        Some((node.path(), Path::new("/dev").join(node.file_name())))
-    })
-}
-
 impl FreeNode {
+    /// The raw node of the HID device that the event node at `syspath` in
+    /// sysfs is of, if it has one: its place in sysfs and its node in
+    /// `/dev`, to open it by or to find what was handed over open for it.
+    #[must_use]
+    pub fn node_of(syspath: &Path) -> Option<(PathBuf, PathBuf)> {
+        syspath.ancestors().find_map(|above| {
+            let nodes = std::fs::read_dir(above.join("hidraw")).ok()?;
+            let node = nodes.filter_map(Result::ok).next()?;
+            Some((node.path(), Path::new("/dev").join(node.file_name())))
+        })
+    }
+
     /// Opens the raw node of the pad whose event node is at `syspath` in
     /// sysfs: a DualSense's or a DualShock 4's.
     ///
@@ -65,15 +67,31 @@ impl FreeNode {
     /// if it is of another pad than those.
     pub fn open(syspath: &Path) -> io::Result<Self> {
         let none = || io::Error::new(io::ErrorKind::NotFound, "the pad has no raw node");
-        let (place, node) = raw_node(syspath).ok_or_else(none)?;
+        let (place, node) = Self::node_of(syspath).ok_or_else(none)?;
         let options = OpenOptions::new().read(true).write(true).clone();
-        let out = crate::open_node(&node, &place, &options)?;
+        Self::from_fd(crate::open_node(&node, &place, &options)?.into())
+    }
+
+    /// Takes a pad's raw node that is open already, however it was come
+    /// by: a DualSense's or a DualShock 4's.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it is of another pad than those, or can't be asked.
+    pub fn from_fd(raw: OwnedFd) -> io::Result<Self> {
+        let out = File::from(raw);
         let kind = Kind::of(out.as_fd())?;
+        // The HID device the node is of, by the node's own number.
+        let stat = rustix::fs::fstat(&out)?;
+        let (major, minor) = (
+            rustix::fs::major(stat.st_rdev),
+            rustix::fs::minor(stat.st_rdev),
+        );
         Ok(Self {
             out,
             kind,
             composer: Composer::new(kind),
-            device: place.join("device"),
+            device: PathBuf::from(format!("/sys/dev/char/{major}:{minor}/device")),
             sound: Sound::default(),
             routed: false,
             level: Level::default(),

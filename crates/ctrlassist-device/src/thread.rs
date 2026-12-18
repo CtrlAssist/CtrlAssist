@@ -1051,6 +1051,31 @@ impl Setup {
             });
         }
     }
+
+    /// Starts telling apart each pad the virtual pad `sink` sends its
+    /// rumble to now, as [`buzz`](Self::buzz) does one. A virtual pad the
+    /// setup doesn't have sends it to none. With no level given, a buzz
+    /// under way on one of them goes on.
+    fn buzz_sink(
+        &mut self,
+        sink: SinkId,
+        level: Option<Level>,
+        light: bool,
+        millis: u32,
+        now_ms: u64,
+    ) {
+        if sink.0 >= self.sinks.len() {
+            return;
+        }
+        let targets = self.graph.feedback_targets(sink);
+        for source in 0..self.pads.len() {
+            if targets.contains(SourceId(source)) {
+                let under_way = self.buzz.get(source).copied().flatten();
+                let level = level.or_else(|| under_way.and_then(|told| told.level));
+                self.buzz(source, level, light, millis, now_ms);
+            }
+        }
+    }
 }
 
 /// How long a pad's lights stay on, and then off, while it is told apart,
@@ -1102,14 +1127,20 @@ pub enum Command {
         /// For how long, in milliseconds: the asker's own duration.
         millis: u32,
     },
-    /// Blink the lights of the pads a virtual pad's feedback goes to, as
-    /// a game's lights would go: the ones of them whose lights this
-    /// writes, for that long, each given back what the games want of it.
-    Blink {
+    /// Buzz the pads a running setup's virtual pad sends its rumble to and
+    /// blink their lights, as a game that rumbled and lit the virtual pad
+    /// would have them: for a virtual pad's lights, which nothing written
+    /// to it as a game writes would give back, and for a virtual pad whose
+    /// node the control side can't open to rumble it as a game does.
+    BuzzSink {
         /// The setup.
         setup: SetupId,
         /// Which of its virtual pads.
         sink: SinkId,
+        /// How hard to buzz, if at all.
+        level: Option<Level>,
+        /// Whether to blink the lights of those whose lights this writes.
+        light: bool,
         /// For how long, in milliseconds: the asker's own duration.
         millis: u32,
     },
@@ -1274,7 +1305,7 @@ fn owed_by(command: &Command) -> usize {
         // What these end or fail is already counted with the setup.
         Command::Stop(_)
         | Command::Buzz { .. }
-        | Command::Blink { .. }
+        | Command::BuzzSink { .. }
         | Command::Switch { .. }
         | Command::Select { .. }
         | Command::SwitchAudio { .. }
@@ -1920,21 +1951,16 @@ impl State {
                     });
                 }
             }
-            Command::Blink {
+            Command::BuzzSink {
                 setup,
                 sink,
+                level,
+                light,
                 millis,
             } => {
                 if let Some(slot) = self.slot_of(setup) {
                     self.guarded(slot, now, |setup, _| {
-                        if sink.0 < setup.sinks.len() {
-                            for source in setup.graph.feedback_targets(sink).iter() {
-                                // A buzz under way on one of them goes on.
-                                let told = setup.buzz.get(source.0).copied().flatten();
-                                let level = told.and_then(|told| told.level);
-                                setup.buzz(source.0, level, true, millis, now);
-                            }
-                        }
+                        setup.buzz_sink(sink, level, light, millis, now);
                         None
                     });
                 }

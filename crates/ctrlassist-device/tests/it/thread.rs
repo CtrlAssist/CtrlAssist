@@ -1344,9 +1344,11 @@ fn a_pad_told_apart_blinks_its_lights_and_gets_the_game_s_back() {
     for (sink, setup) in [(SinkId(0), ID), (SinkId(3), ID), (SinkId(0), SetupId(9))] {
         let millis = 200;
         thread
-            .send(Command::Blink {
+            .send(Command::BuzzSink {
                 setup,
                 sink,
+                level: None,
+                light: true,
                 millis,
             })
             .unwrap();

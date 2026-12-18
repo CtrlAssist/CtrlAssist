@@ -107,21 +107,21 @@ struct Shot {
 
 /// The accents are those of TisVlay's screenshots, so the two projects'
 /// pages look of a kind, but for its yellow, which is hard to read
-/// under white text. The three Pads pages show the three drawings: an
-/// Xbox pad, a DualSense, and the Steam Controller `handoff` presents.
+/// under white text. The three Pads pages show the three drawings: a
+/// DualSense, an Xbox pad, and the Steam Controller `handoff` presents.
 const SHOTS: &[Shot] = &[
     Shot {
         file: "pads_pane.png",
         scheme: Scheme::Dark,
         accent: BLUE,
-        view: View::Pad(XBOX_NAME),
+        view: View::Pad(DUALSENSE_NAME),
         tall: false,
     },
     Shot {
         file: "pads_pane_light.png",
         scheme: Scheme::Light,
         accent: BLUE,
-        view: View::Pad(DUALSENSE_NAME),
+        view: View::Pad(XBOX_NAME),
         tall: false,
     },
     Shot {

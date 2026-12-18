@@ -5,7 +5,7 @@ This pairs two controllers so that a helper can assist a player, in about a minu
 ## From the GUI
 
 1. Connect both controllers, and open **CtrlAssist** from your application menu.
-2. On the **Pads** page, check that both are listed. Not sure which is which? Pick one and press **Identify**: it buzzes, and a controller with lights or a speaker blinks and beeps too.
+2. On the **Pads** page, check that both are listed. Not sure which is which? Pick one and press **Identify**: it buzzes, and blinks and beeps if it can.
 
    ![The Pads page, listing the connected controllers](../docs/screenshots/pads_pane_light.png)
 

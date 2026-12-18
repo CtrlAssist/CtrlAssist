@@ -62,20 +62,18 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Buzz a pad, flash its lights and play a tone from its speaker, as
-    /// far as it has them, to tell which one it is.
+    /// Buzz, blink and beep a pad to tell which one it is.
     Identify {
         /// The pad: its id as `pads` prints it, a bare address, or
         /// `model:<vendor>:<product>` when one known pad is of that model.
         /// Or a running profile's virtual pad, as
-        /// `virtual:<profile>/<name>`, which is rumbled as a game would
-        /// rumble it: the pads behind it buzz as the profile sends it on.
+        /// `virtual:<profile>/<name>`, signaled as a game would.
         #[arg(add = pad_completions())]
         pad: String,
         /// How long to buzz, in milliseconds.
         #[arg(long, value_name = "MS", default_value_t = 600)]
         millis: u32,
-        /// Tell it by these alone, and not by everything it has.
+        /// Use only these.
         #[arg(long, value_name = "WHAT", value_enum, value_delimiter = ',')]
         only: Vec<By>,
     },

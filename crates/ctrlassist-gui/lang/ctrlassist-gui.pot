@@ -732,33 +732,27 @@ msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
-msgid ""
-"Rumbles, lights and plays a tone to this pad as a game would, so the pads "
-"behind it show where {} sends each."
+msgid "Signals this pad as a game would, to show where {} sends it."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
-msgid "Remembered from when it was last connected."
+msgid "Remembered, not connected."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
-msgid ""
-"Its system gives it no rumble of its own: it can be buzzed while a profile "
-"uses it."
+msgid "Can only buzz while a profile uses it."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
-msgid "This pad has no rumble, lights or speaker to be told by."
+msgid "No rumble, lights or speaker to identify it by."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
-msgid ""
-"Buzzes this pad, and blinks its lights and plays a tone if it has them, so "
-"you can tell which it is."
+msgid "Buzzes, blinks and beeps this pad so you can tell which it is."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint

@@ -455,13 +455,17 @@ fn a_steam_controller_is_drawn_as_one() {
 #[test]
 fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
     let (app, _asked) = app();
-    // Every pad's drawing, then a Steam Controller's.
-    let every = vec!["pads-live-pad", "pads-live-touchpad"];
+    // A PlayStation pad's drawing, any other pad's, which has no
+    // touchpad, then a Steam Controller's.
     let mut steam_drawn = vec!["pads-live-pad"];
     steam_drawn.extend(STEAM_PARTS);
     for (pad, mirror, drawn) in [
-        (PRIMARY, everything(), every.clone()),
-        (XBOX, everything(), every),
+        (
+            PRIMARY,
+            everything(),
+            vec!["pads-live-pad", "pads-live-touchpad"],
+        ),
+        (XBOX, everything(), vec!["pads-live-pad"]),
         (STEAM, steam(), steam_drawn),
     ] {
         select(&app, pad);
@@ -792,6 +796,11 @@ fn a_playstation_pad_is_laid_out_as_one() {
 #[test]
 fn any_other_pad_is_laid_out_as_an_xbox_pad() {
     let (app, _asked) = app();
+    let names: Vec<&str> = BUTTONS
+        .iter()
+        .copied()
+        .filter(|name| *name != "touchpad")
+        .collect();
     for pad in [XBOX, UNKNOWN, VIRTUAL] {
         select(&app, pad);
         draw(&app, pad, &everything());
@@ -800,12 +809,47 @@ fn any_other_pad_is_laid_out_as_an_xbox_pad() {
             let at = format!("{pad} at {width}, couch {couch}");
             let drawn = drawn(&app);
             assert_eq!(drawn.kind, "GamepadDrawing", "{at}");
-            assert_laid_out(&drawn, &BUTTONS, &at, width);
+            assert_laid_out(&drawn, &names, &at, width);
+            // No touchpad, though the state carries one.
+            assert!(!drawn.parts.contains_key("touchpad"), "{at}");
             let part = |name: &str| drawn.parts[name];
-            // The left stick high, over the directional pad, and the
-            // face buttons over the right stick.
-            assert!(part("left-stick").bottom() <= part("dpad-up").y, "{at}");
-            assert!(part("south").bottom() <= part("right-stick").y, "{at}");
+            let (left, right) = (part("left-stick"), part("right-stick"));
+            let (dpad_left, dpad_right) = (part("dpad-left"), part("dpad-right"));
+            // The left stick high at the left, over the directional pad
+            // and outboard of it, and the face buttons high at the
+            // right, over the right stick and outboard of it.
+            assert!(left.bottom() <= part("dpad-up").y, "{at}");
+            assert!(left.right() <= dpad_left.x, "{at}");
+            assert!(part("south").bottom() <= right.y, "{at}");
+            assert!(right.right() <= part("west").x, "{at}");
+            // The directional pad and the right stick low, alike either
+            // side of the middle.
+            let middle = drawn.place.middle().0;
+            let dpad = (
+                f32::midpoint(dpad_left.x, dpad_right.right()),
+                f32::midpoint(part("dpad-up").y, part("dpad-down").bottom()),
+            );
+            assert!(
+                (dpad.0 + right.middle().0 - 2.0 * middle).abs() < 0.5
+                    && (dpad.1 - right.middle().1).abs() < 0.5,
+                "{at}: the directional pad about {dpad:?}, the right stick at {right:?}"
+            );
+            // The Xbox button high in the middle, and View and Menu
+            // under it at either side, over the directional pad and the
+            // right stick.
+            let (xbox, view, menu) = (part("mode"), part("select"), part("start"));
+            assert!((xbox.middle().0 - middle).abs() < 0.5, "{at}");
+            assert!(view.y >= xbox.bottom() && menu.y >= xbox.bottom(), "{at}");
+            assert!(view.right() <= xbox.x && menu.x >= xbox.right(), "{at}");
+            assert!(
+                (view.middle().0 + menu.middle().0 - 2.0 * middle).abs() < 0.5
+                    && (view.y - menu.y).abs() < 0.5,
+                "{at}"
+            );
+            assert!(
+                view.bottom() <= part("dpad-up").y && menu.bottom() <= right.y,
+                "{at}"
+            );
         }
     }
 }

@@ -10,10 +10,10 @@ use std::fs::OpenOptions;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ctrlassist_core::Level;
-use ctrlassist_device::{Database, Found, InputThread, Pad};
+use ctrlassist_device::{Database, Found, FreeNode, InputThread, Pad, Way};
 use ctrlassist_protocol::endpoint::{daemon, pad, profile, setup};
 use ctrlassist_protocol::error::{ErrorCode, WireError};
 use ctrlassist_protocol::profile::Identity;
@@ -30,7 +30,7 @@ use zenoh::handlers::FifoChannelHandler;
 use zenoh::query::{Query, Queryable};
 use zenoh_ext::{AdvancedPublisher, AdvancedPublisherBuilderExt, CacheConfig, MissDetectionConfig};
 
-use crate::audio::{AudioThread, Wanted};
+use crate::audio::{AudioThread, Feed, Tone, Wanted};
 use crate::book::{Book, Changed};
 use crate::copied::Copied;
 use crate::device_identity;
@@ -135,6 +135,10 @@ impl std::fmt::Debug for Reactor {
     }
 }
 
+/// The kernel's numbers for USB and Bluetooth, from linux/input.h.
+const BUS_USB: u16 = 3;
+const BUS_BLUETOOTH: u16 = 5;
+
 /// What `identify` buzzes: an event node, and for a pad the place in
 /// sysfs it was found at, so that a node given its name since, another
 /// pad's, is refused rather than buzzed. A virtual pad's node is the
@@ -143,39 +147,141 @@ impl std::fmt::Debug for Reactor {
 pub(crate) struct ToBuzz {
     node: PathBuf,
     syspath: Option<PathBuf>,
+    /// Whether to run its motors.
+    pub(crate) buzz: bool,
+    /// Whether to blink its lights, by its raw node: a free DualSense's
+    /// or DualShock 4's.
+    pub(crate) light: bool,
+    /// Whether to play it a tone by its raw node: a free DualSense's on
+    /// Bluetooth, which has no sound card.
+    pub(crate) sound: bool,
 }
 
-/// Starts a pad buzzing and keeps it buzzing for `millis`. The reply
-/// goes once the pad has taken its effect and been told the level,
-/// which a thread of the pad's own then sends it, or with why it can't.
-async fn buzz(to: ToBuzz, millis: u32, responder: Responder<pad::Identify>) {
-    let started = tokio::task::spawn_blocking(move || {
-        let options = OpenOptions::new().read(true).write(true).clone();
-        let file = match &to.syspath {
-            Some(syspath) => ctrlassist_device::open_node(&to.node, syspath, &options)?,
-            None => options.open(&to.node)?,
-        };
-        let mut pad = Pad::from_fd(OwnedFd::from(file))?;
-        pad.rumble(BUZZ)?;
-        Ok::<_, ctrlassist_device::PadError>(pad)
-    })
-    .await;
-    let pad = match started {
-        Ok(Ok(pad)) => pad,
-        Ok(Err(error)) => {
-            let refusal =
-                WireError::refusal(ErrorCode::PadRefused, format!("the pad refused: {error}"));
-            return responder.err(&refusal).await;
+/// A free pad's raw node, shared by what blinks it and what plays it a
+/// tone.
+type Shared = Arc<std::sync::Mutex<FreeNode>>;
+
+fn locked(node: &Shared) -> std::sync::MutexGuard<'_, FreeNode> {
+    node.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A free pad that plays the tone it is fed, by its speaker.
+struct Fed(Shared);
+
+impl crate::audio::Plays for Fed {
+    fn way(&self) -> Way {
+        Way::Speaker
+    }
+
+    fn play(&self, _: &[i8; 64], heard: Option<(Way, &[u8; 200])>) {
+        if let Some((_, heard)) = heard {
+            let _ = locked(&self.0).play(heard);
         }
+    }
+}
+
+/// What an identify holds of a free pad while it lasts.
+struct Told {
+    /// Its event node, while the kernel's driver buzzes it: dropped, its
+    /// motors stop.
+    #[expect(dead_code, reason = "held for its drop, which stops the pad's motors")]
+    pad: Option<Pad>,
+    /// Its raw node, while that is what it is told apart by: dropped, its
+    /// motors stop and its lights are its driver's again.
+    raw: Option<Shared>,
+}
+
+/// Begins telling a free pad apart, as far as it can be.
+fn tell(to: &ToBuzz) -> Result<Told, WireError> {
+    let refused = |error: &dyn std::fmt::Display| {
+        WireError::refusal(ErrorCode::PadRefused, format!("the pad refused: {error}"))
+    };
+    // A pad whose raw node is opened is buzzed there too: a report
+    // without rumble is the end of the driver's own.
+    let raw = (to.light || to.sound)
+        .then(|| to.syspath.as_deref().map(FreeNode::open))
+        .flatten()
+        .and_then(Result::ok);
+    if let Some(mut raw) = raw {
+        if to.buzz {
+            raw.rumble(BUZZ).map_err(|error| refused(&error))?;
+        }
+        if to.light {
+            raw.blink(true).map_err(|error| refused(&error))?;
+        }
+        let raw = Arc::new(std::sync::Mutex::new(raw));
+        if to.sound && locked(&raw).plays() {
+            crate::audio::feed_tone(Feed::new(Fed(Arc::clone(&raw))));
+        }
+        return Ok(Told {
+            pad: None,
+            raw: Some(raw),
+        });
+    }
+    if !to.buzz {
+        return Err(WireError::refusal(
+            ErrorCode::NothingToIdentifyBy,
+            "the pad's raw interface, which its lights and its speaker are reached by, can't be opened"
+                .to_string(),
+        ));
+    }
+    let options = OpenOptions::new().read(true).write(true).clone();
+    let file = match &to.syspath {
+        Some(syspath) => ctrlassist_device::open_node(&to.node, syspath, &options),
+        None => options.open(&to.node),
+    };
+    let file = file.map_err(|error| refused(&error))?;
+    let mut pad = Pad::from_fd(OwnedFd::from(file)).map_err(|error| refused(&error))?;
+    pad.rumble(BUZZ).map_err(|error| refused(&error))?;
+    Ok(Told {
+        pad: Some(pad),
+        raw: None,
+    })
+}
+
+/// Tells a pad apart for `millis`: its motors run, and a free pad's
+/// lights blink and its tone plays where its raw node can be opened. The
+/// reply goes once the pad has taken the first of it, or with why it
+/// can't.
+async fn buzz(to: ToBuzz, millis: u32, responder: Responder<pad::Identify>) {
+    let light = to.light;
+    let told = match tokio::task::spawn_blocking(move || tell(&to)).await {
+        Ok(Ok(told)) => told,
+        Ok(Err(refusal)) => return responder.err(&refusal).await,
         Err(error) => {
             return responder.err(&WireError::internal(error.to_string())).await;
         }
     };
     responder.ok(&rpc::Ack {}).await;
-    // The caller's own duration. Dropping the pad stops its motors, here
-    // or wherever this task is dropped.
-    tokio::time::sleep(Duration::from_millis(u64::from(millis))).await;
-    let _ = tokio::task::spawn_blocking(move || drop(pad)).await;
+    // The caller's own duration. Dropping what is held stops the pad's
+    // motors and gives its lights back, here or wherever this task is
+    // dropped.
+    let (began, lasts) = (Instant::now(), Duration::from_millis(u64::from(millis)));
+    let blink = Duration::from_millis(ctrlassist_device::BLINK_MS);
+    while let Some(left) = lasts
+        .checked_sub(began.elapsed())
+        .filter(|left| !left.is_zero())
+    {
+        let Some(raw) = told.raw.as_ref().filter(|_| light) else {
+            tokio::time::sleep(left).await;
+            break;
+        };
+        // On for one blink and off for the next, from on.
+        let blinks = began.elapsed().as_millis() / blink.as_millis();
+        let on = blinks.is_multiple_of(2);
+        let raw = Arc::clone(raw);
+        let _ = tokio::task::spawn_blocking(move || locked(&raw).blink(on)).await;
+        let next = blink * u32::try_from(blinks + 1).unwrap_or(u32::MAX);
+        tokio::time::sleep(next.min(lasts).saturating_sub(began.elapsed())).await;
+    }
+    let _ = tokio::task::spawn_blocking(move || {
+        if let Some(raw) = &told.raw {
+            let _ = locked(raw).give_back();
+        }
+        drop(told);
+    })
+    .await;
 }
 
 impl Reactor {
@@ -766,7 +872,17 @@ impl Reactor {
         // A setup's virtual pad is rumbled as a game rumbles it, on its
         // own node: what the setup makes of that is the point.
         if let Some((setup, sink)) = rpc::parse_virtual_pad(&request.pad) {
-            if !request.by.buzz {
+            // Its tone is played into its sink, as a game's sound is.
+            let output = crate::audio::Voice::new(setup, sink, false).output;
+            let tone = (request.by.sound
+                && self
+                    .sounds
+                    .voices
+                    .iter()
+                    .any(|voice| voice.output == output))
+            .then_some(Tone::Sink(output));
+            let tone = tone.zip(self.audio.as_ref());
+            if !(request.by.buzz || request.by.light || tone.is_some()) {
                 return Err(nothing(&request.pad));
             }
             let node = self
@@ -775,10 +891,23 @@ impl Reactor {
                 .and_then(|setup| setup.sinks.into_iter().find(|made| made.name == sink))
                 .and_then(|made| made.node);
             return match node {
-                Some(node) => Ok(Some(ToBuzz {
-                    node: PathBuf::from(node),
-                    syspath: None,
-                })),
+                Some(node) => {
+                    // Its lights go where the setup sends a game's: to
+                    // the pads behind it whose lights are written.
+                    if request.by.light {
+                        self.blink(setup, sink, request.millis);
+                    }
+                    if let Some((tone, audio)) = tone {
+                        audio.tone(tone);
+                    }
+                    Ok(request.by.buzz.then(|| ToBuzz {
+                        node: PathBuf::from(node),
+                        syspath: None,
+                        buzz: true,
+                        light: false,
+                        sound: false,
+                    }))
+                }
                 None => Err(WireError::refusal(
                     ErrorCode::UnknownPad,
                     format!("no setup has a virtual pad {setup}/{sink} now"),
@@ -813,10 +942,22 @@ impl Reactor {
         // written by the input thread, which blinks them.
         let light = request.by.light && self.book.has_lights(id) && self.setups.hides(id);
         let buzz = request.by.buzz && self.rumble_now(id) != Some(false);
-        if !request.by.buzz && !light {
+        // A DualSense plays a tone: by what feeds it, on Bluetooth, where
+        // a setup has it hidden, and else into its sound card, on USB.
+        let tone = request.by.sound.then(|| self.tone_for(id)).flatten();
+        // A free one of those is reached by its raw node, opened for as
+        // long as this lasts: its lights, and on Bluetooth, where it has
+        // no sound card, its speaker. Whether the node can be opened is
+        // found as it is tried.
+        let free = node.is_some();
+        let free_light = free && request.by.light && self.book.has_lights(id);
+        let on_bluetooth = self.book.speaker_on(id) == Some(BUS_BLUETOOTH);
+        let free_sound = free && request.by.sound && tone.is_none() && on_bluetooth;
+        let more = light || tone.is_some() || free_light || free_sound;
+        if !request.by.buzz && !more {
             return Err(nothing(id));
         }
-        if !buzz && !light {
+        if !buzz && !more {
             let why = if self.book.is_steam_controller(id) {
                 format!(
                     "{id} is a Steam Controller that this system's kernel gives no rumble of its own: it can be buzzed while a running profile is using it"
@@ -827,19 +968,44 @@ impl Reactor {
             return Err(WireError::refusal(ErrorCode::PadWithoutRumble, why));
         }
         let Some((node, syspath)) = node else {
-            let setup = self.book.user(id).unwrap_or_default();
-            let level = buzz.then_some(BUZZ);
-            return self
-                .buzz(setup, id, level, light, request.millis)
-                .map(|()| None);
+            if buzz || light {
+                let setup = self.book.user(id).unwrap_or_default();
+                let level = buzz.then_some(BUZZ);
+                self.buzz(setup, id, level, light, request.millis)?;
+            }
+            self.play(tone);
+            return Ok(None);
         };
-        if !buzz {
-            return Err(nothing(id));
+        self.play(tone);
+        if !(buzz || free_light || free_sound) {
+            return Ok(None);
         }
         Ok(Some(ToBuzz {
             node: node.to_path_buf(),
             syspath: Some(syspath.to_path_buf()),
+            buzz,
+            light: free_light,
+            sound: free_sound,
         }))
+    }
+
+    /// Where the pad `id` would be played a tone, if it can be now.
+    fn tone_for(&self, id: &str) -> Option<Tone> {
+        self.audio.as_ref()?;
+        let bus = self.book.speaker_on(id)?;
+        let feeds = self.hiding.feeds.lock();
+        let feeds = feeds.unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(feed) = feeds.get(id) {
+            return Some(Tone::Feed(feed.clone()));
+        }
+        let (node, _) = self.book.placed_node(id)?;
+        (bus == BUS_USB).then(|| Tone::Card(node.to_path_buf()))
+    }
+
+    fn play(&self, tone: Option<Tone>) {
+        if let Some((tone, audio)) = tone.zip(self.audio.as_ref()) {
+            audio.tone(tone);
+        }
     }
 
     async fn pad_rpc(&mut self, query: Query) {

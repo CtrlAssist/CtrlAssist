@@ -102,16 +102,16 @@ Each with its tests; what only a pad can show is the maintainer's at the end.
 1. This plan, and the spike: a free DualSense's lights and tone by its raw node, on [USB](#a-free-dualsense-on-usb-lit-and-played-to) and [Bluetooth](#a-free-dualsense-on-bluetooth-lit-and-played-to). Done.
 2. **The request.** `IdentifyRequest` with the signals asked for; the clients ask for all, `ctrlassist identify` has its flag, the reference regenerated. The daemon still only buzzes. Built.
 3. **A held pad's lights.** The input thread's buzz becomes an identify: for its duration the output writer blinks a DualSense's light bar and player lights and a DualShock 4's light bar over what the games want, then goes back to that. Built.
-4. **The made tone, to a held pad and a virtual pad.** Two notes made in the daemon and played into a setup's sink as a game's sound, so that the profile routes it; a virtual pad's lights set as a game sets them.
-5. **A free pad's lights.** Its raw node opened by the daemon, or asked of the hiding service; the player lights blinked and the driver's given back; a DualShock 4's light bar.
-6. **A free pad's tone.** Into its card on USB, by reports on Bluetooth, with the route its speaker needs.
+4. **The made tone, to a held pad and a virtual pad.** Two notes made in the daemon and played into a setup's sink as a game's sound, so that the profile routes it; a virtual pad's lights set as a game sets them. Built.
+5. **A free pad's lights.** Its raw node opened by the daemon, or asked of the hiding service; the player lights blinked and the driver's given back; a DualShock 4's light bar. Built where the daemon can open the node; asking the hiding service is owed.
+6. **A free pad's tone.** Into its card on USB, by reports on Bluetooth, with the route its speaker needs. Built.
 7. **The theme's sound,** after its research: found, decoded, and played in place of the made tone.
 8. **What a pad says it can be identified by,** in the daemon's state, and the tray's, the window's and the terminal interface's words for it; the templates extracted.
 9. The architecture, the guide, and the idea doc for the other families' lights. The maintainer's look and listen on both pads, in and out of a setup, and with a game reading a free pad.
 
 ## State
 
-A held pad's lights are built, 2026-12-18, after the request: a DualSense or a DualShock 4 a setup has hidden blinks over the games' lights and gets them back, or its driver's where no game set any. Tested on a fake DualSense; not yet seen on a pad. Next: the made tone.
+Built, 2026-12-18: the request; lights for a pad a setup has hidden, for the pads behind a virtual pad and for a free pad whose raw node the daemon can open; the made tone into a virtual pad's sink, a USB pad's card and a Bluetooth pad by reports, held or free. Tested on fake pads and a PipeWire of the tests' own; the maintainer saw a held pad blink. Next: the maintainer's look and listen at the rest, then the hiding service opening a free pad's raw node, the theme's sound, and what a pad says it can be identified by.
 
 One pull request, a draft once a held pad's lights work.
 
@@ -119,4 +119,8 @@ One pull request, a draft once a held pad's lights work.
 
 - **The blinks are 150 ms on and 150 ms off for the caller's duration,** where the spike's were four of 250 ms: the clients ask for 600 ms, the buzz's length, which is two blinks at that pace and one at the spike's.
 - **A refusal of its own,** `nothing-to-identify-by`, for a pad that has none of what was asked; `pad-without-rumble` stays for one asked by its buzz that has neither a buzz nor lights.
+- **A virtual pad's lights aren't set as a game sets them:** the input thread blinks the pads its feedback goes to, which is where a game's lights go, each given back what it had. A report written to the virtual pad as a game's would have stayed as the games' lights after.
+- **A free pad whose raw node is open is buzzed there too,** and not by its driver's effect: a DualSense takes a report without rumble as the rumble's end, so the first blink would have cut the driver's buzz short.
+- **A tone for a pad a setup feeds is given to the pad's feed beside the game's sound,** block for block, and not mixed with it: while a game plays through the pad the two break each other up for the third of a second.
+- **A pad on USB is found its sink by its sound card's number,** asked of PipeWire's PulseAudio server, which also plays it: no PipeWire session of the daemon's runs while no setup has audio.
 - **Whether a held pad has lights is taken from its model and its being hidden,** not from the pad: a hidden DualSense whose raw node couldn't be opened, which is warned of, is said to blink and doesn't. What a pad says it can be identified by, a later step, is where the pad itself is asked.

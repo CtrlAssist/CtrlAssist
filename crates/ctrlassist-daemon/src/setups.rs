@@ -2865,6 +2865,24 @@ impl Reactor {
         })
     }
 
+    /// Blinks the lights of the pads the virtual pad `sink` of `setup`
+    /// sends a game's lights to, through the input thread. Nothing, for a
+    /// setup or a virtual pad that isn't there.
+    pub(crate) fn blink(&self, setup: &str, sink: &str, millis: u32) {
+        let place = self.setups.entries.get(setup).and_then(|entry| {
+            let sink = entry.sinks.iter().position(|made| made.name == sink)?;
+            Some((entry.id, sink))
+        });
+        if let Some((id, sink)) = place {
+            let command = Command::Blink {
+                setup: id,
+                sink: ctrlassist_core::SinkId(sink),
+                millis,
+            };
+            let _ = send(&self.input, command);
+        }
+    }
+
     /// Asks the input thread to have a node select as `request` says.
     fn select(&self, request: &rpc::SelectRequest) -> Result<(), WireError> {
         let entry = self
@@ -6563,30 +6581,37 @@ mod tests {
         );
         rig.reactor.setups.entries.get_mut("couch").unwrap().slots[0].present = true;
         assert_eq!(rig.reactor.rumble_now(ASSIST), Some(false), "no rumble");
-        let refused = rig.reactor.buzzable(&identify(ASSIST)).unwrap_err();
+        let by = |by: rpc::IdentifyBy| rpc::IdentifyRequest {
+            by,
+            ..identify(ASSIST)
+        };
+        let nothing = rpc::IdentifyBy {
+            buzz: false,
+            sound: false,
+            light: false,
+        };
+        let buzz = rpc::IdentifyBy {
+            buzz: true,
+            ..nothing
+        };
+        let refused = rig.reactor.buzzable(&by(buzz)).unwrap_err();
         assert_eq!(refused.code, ErrorCode::PadWithoutRumble);
         assert!(
             refused.message.ends_with("has no rumble to buzz with"),
             "{}",
             refused.message
         );
-        // Asked for by its lights or its speaker alone, it has neither;
-        // asked for by nothing, the request is wrong.
-        let by = |by: rpc::IdentifyBy| rpc::IdentifyRequest {
-            by,
-            ..identify(ASSIST)
+        // It is a DualShock 4, free: asked by everything, it is told
+        // apart by its lights, by its raw node. It has no speaker to be
+        // told by; and asked by nothing, the request is wrong.
+        let told = rig.reactor.buzzable(&identify(ASSIST)).unwrap().unwrap();
+        assert!(told.light && !told.buzz && !told.sound, "{told:?}");
+        let sound = rpc::IdentifyBy {
+            sound: true,
+            ..nothing
         };
-        let unlit = rpc::IdentifyBy {
-            buzz: false,
-            ..rpc::IdentifyBy::ALL
-        };
-        let refused = rig.reactor.buzzable(&by(unlit)).unwrap_err();
+        let refused = rig.reactor.buzzable(&by(sound)).unwrap_err();
         assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);
-        let nothing = rpc::IdentifyBy {
-            sound: false,
-            light: false,
-            ..unlit
-        };
         assert!(!nothing.any());
         let refused = rig.reactor.buzzable(&by(nothing)).unwrap_err();
         assert_eq!(refused.code, ErrorCode::BadRequest);

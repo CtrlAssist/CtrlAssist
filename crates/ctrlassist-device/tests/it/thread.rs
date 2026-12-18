@@ -1338,6 +1338,22 @@ fn a_pad_told_apart_blinks_its_lights_and_gets_the_game_s_back() {
         lasted >= std::time::Duration::from_millis(499),
         "500 ms of blinking ended after {lasted:?}"
     );
+
+    // Asked of the virtual pad, the pads its feedback goes to blink.
+    let before = real.outputs().len();
+    for (sink, setup) in [(SinkId(0), ID), (SinkId(3), ID), (SinkId(0), SetupId(9))] {
+        let millis = 200;
+        thread
+            .send(Command::Blink {
+                setup,
+                sink,
+                millis,
+            })
+            .unwrap();
+    }
+    wait_for(&|sent| sent.len() >= before + 3);
+    let colors: Vec<_> = real.outputs()[before..].iter().map(color).collect();
+    assert_eq!(colors, [Some(on), Some(off), Some([1, 2, 3])]);
 }
 
 /// A pad's audio is routed by its own driver, by its own headset jack.
@@ -1815,4 +1831,66 @@ fn where_a_virtual_pad_s_audio_is_joined_is_reported_as_it_changes() {
     ));
     selected(0);
     joined(PRIMARY, PRIMARY);
+}
+
+/// A pad no setup has is told apart by its raw node, its driver left
+/// bound: its motors run, its player LEDs blink with its lightbar left
+/// alone, and both are given back as it is let go, the LEDs as its
+/// driver has them.
+#[test]
+fn a_free_pad_is_told_apart_by_its_raw_node_and_given_back() {
+    const TEST: &str = "a_free_pad_is_told_apart_by_its_raw_node_and_given_back";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let real = ctrlassist_test::FakeDualSense::new(0x3a).unwrap();
+    let raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
+        return;
+    }
+    let event = real.event_node().file_name().unwrap();
+    let syspath = std::fs::canonicalize(std::path::Path::new("/sys/class/input").join(event));
+    let mut node = ctrlassist_device::FreeNode::open(&syspath.unwrap()).unwrap();
+    assert!(!node.plays(), "on USB it has a sound card for that");
+    let before = real.outputs().len();
+    let level = ctrlassist_core::Level {
+        strong: 0x8000,
+        weak: 0,
+    };
+    // The fake keeps the last of what comes between two looks, so each
+    // is waited for.
+    let written = |so_far: usize| {
+        for _ in 0..400 {
+            if real.outputs().len() >= before + so_far {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        unreachable!("not written: {:?}", real.outputs());
+    };
+    node.rumble(level).unwrap();
+    written(1);
+    node.blink(true).unwrap();
+    written(2);
+    node.blink(false).unwrap();
+    written(3);
+    drop(node);
+    written(4);
+    let sent = real.outputs()[before..].to_vec();
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    // The flags that mark the lights, the player LEDs, and the motor.
+    let said: Vec<_> = sent
+        .iter()
+        .map(|sent| (sent[2] & 0x14, sent[44], sent[4]))
+        .collect();
+    assert_eq!(
+        said[..3],
+        [(0, 0, 0x80), (0x10, 0x1f, 0x80), (0x10, 0, 0x80)]
+    );
+    let (marks, _, motor) = said[3];
+    assert_eq!((marks, motor), (0x10, 0), "the driver's LEDs, and stopped");
+    assert!(
+        std::path::Path::new("/dev/input").join(event).exists(),
+        "its driver still has it"
+    );
 }

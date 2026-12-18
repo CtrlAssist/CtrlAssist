@@ -349,7 +349,7 @@ fn sound_file(path: &Path, seconds: u32, level: i16, on: &[usize]) {
 /// A pad that says what it feels, and whether it has heard anything.
 struct Ear(std::sync::mpsc::Sender<[i8; 64]>, Arc<AtomicBool>);
 
-impl carry::Plays for Ear {
+impl Plays for Ear {
     fn way(&self) -> ctrlassist_device::Way {
         ctrlassist_device::Way::Speaker
     }
@@ -460,6 +460,58 @@ fn a_pad_on_bluetooth_is_carried_what_it_is_to_feel() {
         feels.recv_timeout(Duration::from_millis(200)).is_err()
     });
     drop(player);
+}
+
+/// The tone a pad is told by is heard by a pad that is fed, given to its
+/// feed; and played into a virtual pad's sink, it goes where the setup
+/// sends that sink's sound, here to the same pad.
+#[test]
+fn a_tone_is_heard_by_a_pad_that_is_fed_and_through_a_virtual_pad_s_sink() {
+    const TEST: &str = "a_tone_is_heard_by_a_pad_that_is_fed_and_through_a_virtual_pad_s_sink";
+    if !can_run_pipewire(TEST) {
+        return;
+    }
+    let mut rig = Rig::new();
+    let (fed, feels) = std::sync::mpsc::channel::<[i8; 64]>();
+    let heard = Arc::new(AtomicBool::new(false));
+    let feed = Feed::new(Ear(fed, Arc::clone(&heard)));
+    let tone = |rig: &Rig, into| rig.thread.as_ref().unwrap().tone(into);
+
+    // Fed, it needs no server: some 35 blocks, each with something heard.
+    tone(&rig, Tone::Feed(feed.clone()));
+    rig.until("the tone to be fed", |_| heard.load(Ordering::Relaxed));
+    let mut blocks = 1;
+    while feels.recv_timeout(Duration::from_millis(200)).is_ok() {
+        blocks += 1;
+    }
+    assert!((30..=36).contains(&blocks), "{blocks} blocks");
+    heard.store(false, Ordering::Relaxed);
+
+    rig.start_server();
+    let _pulse = Running(rig.command("pipewire-pulse").spawn().unwrap());
+    let socket = rig.dir.path().join("pulse/native");
+    rig.until("the PulseAudio server", |_| {
+        std::os::unix::net::UnixStream::connect(&socket).is_ok()
+    });
+    rig.ask(Wanted {
+        voices: vec![Voice {
+            speakers: vec!["wireless".to_string()],
+            ..Voice::new("couch", "pad", true)
+        }],
+        pads: pads(),
+        feeds: BTreeMap::from([("wireless".to_string(), feed)]),
+        attempt: 1,
+    });
+    let has_sound = Said::On {
+        cards: BTreeMap::from([("wired".to_string(), true), ("wireless".to_string(), true)]),
+    };
+    while rig.said() != has_sound {}
+    tone(&rig, Tone::Sink("ctrlassist_output.couch.pad".to_string()));
+    rig.until("the tone to be carried", |_| heard.load(Ordering::Relaxed));
+
+    // One for a sink that isn't there, or a pad with no card, is given up.
+    tone(&rig, Tone::Sink("ctrlassist_output.nothing".to_string()));
+    tone(&rig, Tone::Card(PathBuf::from("/dev/input/event8")));
 }
 
 /// The two pads: one on USB, with a card, and one that isn't.

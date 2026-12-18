@@ -21,6 +21,7 @@ mod announce;
 mod database;
 mod descriptor;
 mod dualsense;
+mod free;
 mod hidraw;
 mod hotplug;
 mod layout;
@@ -42,6 +43,7 @@ pub use announce::{Announcements, Bound, NotAnnounced, build_announced, udev_run
 pub use database::Database;
 pub use dualsense::DualSenseData;
 pub use dualsense::is_model as handles_playstation_raw_node;
+pub use free::FreeNode;
 pub use hotplug::{
     Change, Found, Monitor, SteamRaw, SteamRawError, anchors, connected, event_node_gone,
     open_node, steam_raw_node,
@@ -57,5 +59,7 @@ pub use sound::Way;
 pub use steam::Haptic;
 pub use steam::emulator::KNOWN_FIRMWARE as STEAM_CONTROLLER_FIRMWARE;
 pub use steam::is_model as is_steam_controller_model;
-pub use thread::{Command, InputThread, NewGraph, Place, Report, SendError, Setup, SetupId, Tap};
+pub use thread::{
+    BLINK_MS, Command, InputThread, NewGraph, Place, Report, SendError, Setup, SetupId, Tap,
+};
 pub use view::{Seen, View, Views};

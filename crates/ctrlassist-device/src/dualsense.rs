@@ -1119,6 +1119,7 @@ pub(crate) const RAW_SIZE: usize = BLUETOOTH_OUTPUT_SIZE;
 /// level the pad should be at: a DualSense takes a report without the
 /// rumble as the rumble's end, and the kernel's driver sends a DualShock
 /// 4 its own lightbar color with every rumble.
+#[derive(Debug)]
 pub(crate) struct Composer {
     kind: Kind,
     /// Over Bluetooth, the number of the next report.

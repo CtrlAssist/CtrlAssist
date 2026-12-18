@@ -602,6 +602,15 @@ impl Book {
         })
     }
 
+    /// The bus the pad `id` is connected on, if it is a DualSense, which
+    /// has a speaker: a sound card's on USB, and one played by reports on
+    /// Bluetooth.
+    pub(crate) fn speaker_on(&self, id: &str) -> Option<u16> {
+        let row = self.rows.get(id)?;
+        let dualsense = (row.known.vendor, row.known.product) == (0x054c, 0x0ce6);
+        (dualsense && row.connected()).then_some(row.bus)
+    }
+
     /// The id of the pad `exact`, a pad's name as a profile gives it,
     /// names: a known pad's whose id it is in other capitals, as a serial
     /// typed so, or itself.

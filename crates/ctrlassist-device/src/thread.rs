@@ -1053,8 +1053,9 @@ impl Setup {
     }
 }
 
-/// How long a pad's lights stay on, and then off, while it is told apart.
-const BLINK_MS: u64 = 150;
+/// How long a pad's lights stay on, and then off, while it is told apart,
+/// in milliseconds.
+pub const BLINK_MS: u64 = 150;
 
 /// A pad being told apart from the others.
 #[derive(Clone, Copy, Debug)]
@@ -1098,6 +1099,17 @@ pub enum Command {
         level: Option<Level>,
         /// Whether to blink its lights, if it has any this writes.
         light: bool,
+        /// For how long, in milliseconds: the asker's own duration.
+        millis: u32,
+    },
+    /// Blink the lights of the pads a virtual pad's feedback goes to, as
+    /// a game's lights would go: the ones of them whose lights this
+    /// writes, for that long, each given back what the games want of it.
+    Blink {
+        /// The setup.
+        setup: SetupId,
+        /// Which of its virtual pads.
+        sink: SinkId,
         /// For how long, in milliseconds: the asker's own duration.
         millis: u32,
     },
@@ -1262,6 +1274,7 @@ fn owed_by(command: &Command) -> usize {
         // What these end or fail is already counted with the setup.
         Command::Stop(_)
         | Command::Buzz { .. }
+        | Command::Blink { .. }
         | Command::Switch { .. }
         | Command::Select { .. }
         | Command::SwitchAudio { .. }
@@ -1903,6 +1916,25 @@ impl State {
                 if let Some(slot) = self.slot_of(setup) {
                     self.guarded(slot, now, |setup, _| {
                         setup.buzz(source.0, level, light, millis, now);
+                        None
+                    });
+                }
+            }
+            Command::Blink {
+                setup,
+                sink,
+                millis,
+            } => {
+                if let Some(slot) = self.slot_of(setup) {
+                    self.guarded(slot, now, |setup, _| {
+                        if sink.0 < setup.sinks.len() {
+                            for source in setup.graph.feedback_targets(sink).iter() {
+                                // A buzz under way on one of them goes on.
+                                let told = setup.buzz.get(source.0).copied().flatten();
+                                let level = told.and_then(|told| told.level);
+                                setup.buzz(source.0, level, true, millis, now);
+                            }
+                        }
                         None
                     });
                 }

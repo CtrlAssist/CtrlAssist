@@ -69,6 +69,11 @@ impl Feed {
         Self(Arc::new(pad))
     }
 
+    /// The pad, to play to.
+    pub(super) fn pad(&self) -> &dyn Plays {
+        &*self.0
+    }
+
     /// A pad that plays nothing of what it is given.
     #[cfg(test)]
     pub(crate) fn deaf() -> Self {
@@ -183,8 +188,8 @@ impl Drop for Carry {
 }
 
 /// The connection to the server.
-struct Server {
-    socket: BufReader<UnixStream>,
+pub(super) struct Server {
+    pub(super) socket: BufReader<UnixStream>,
     version: u16,
     /// How many requests have been made.
     asked: u32,
@@ -199,6 +204,49 @@ const COOKIE: usize = 256;
 const COMMAND: u32 = u32::MAX;
 
 impl Server {
+    /// The server on `socket`, greeted: let in, and told who this is.
+    pub(super) fn open(socket: UnixStream) -> Result<Self, ProtocolError> {
+        let mut server = Self {
+            socket: BufReader::new(socket),
+            version: MAX_VERSION,
+            asked: 0,
+            changed: false,
+        };
+        let auth: AuthReply = server.answer(&Command::Auth(AuthParams {
+            version: MAX_VERSION,
+            supports_shm: false,
+            supports_memfd: false,
+            // PipeWire lets in whoever can open the socket, and looks at no
+            // more of this than its length.
+            cookie: vec![0; COOKIE],
+        }))?;
+        server.version = MAX_VERSION.min(auth.version);
+        let mut props = Props::new();
+        props.set(Prop::ApplicationName, c"CtrlAssist");
+        let _: SetClientNameReply = server.answer(&Command::SetClientName(props))?;
+        Ok(server)
+    }
+
+    /// Asks `command`, which is answered with nothing but that it was
+    /// done, and waits for that. What else the server says meanwhile is
+    /// noted.
+    pub(super) fn done(&mut self, command: &Command) -> Result<(), ProtocolError> {
+        self.ask(command)?;
+        loop {
+            let (head, body) = self.message()?;
+            if head.channel != COMMAND {
+                continue;
+            }
+            match Command::read_tag_prefixed(&mut Cursor::new(&body), self.version)? {
+                (number, Command::Reply) if number == self.asked => return Ok(()),
+                (number, Command::Error(error)) if number == self.asked => {
+                    return Err(ProtocolError::ServerError(error));
+                }
+                _ => self.heard(&body)?,
+            }
+        }
+    }
+
     /// The next message, whole.
     fn message(&mut self) -> Result<(Descriptor, Vec<u8>), ProtocolError> {
         let head = read_descriptor(&mut self.socket)?;
@@ -231,7 +279,10 @@ impl Server {
 
     /// Asks `command` and waits for its answer. What else the server says
     /// meanwhile is noted.
-    fn answer<T: CommandReply>(&mut self, command: &Command) -> Result<T, ProtocolError> {
+    pub(super) fn answer<T: CommandReply>(
+        &mut self,
+        command: &Command,
+    ) -> Result<T, ProtocolError> {
         self.ask(command)?;
         loop {
             let (head, body) = self.message()?;
@@ -285,25 +336,7 @@ impl Server {
 /// Records `source` from the server on `socket` for as long as that lasts,
 /// and gives each block of it to whoever it is for then.
 fn record(socket: UnixStream, source: &CString, shared: &Shared) -> Result<(), ProtocolError> {
-    let mut server = Server {
-        socket: BufReader::new(socket),
-        version: MAX_VERSION,
-        asked: 0,
-        changed: false,
-    };
-    let auth: AuthReply = server.answer(&Command::Auth(AuthParams {
-        version: MAX_VERSION,
-        supports_shm: false,
-        supports_memfd: false,
-        // PipeWire lets in whoever can open the socket, and looks at no
-        // more of this than its length.
-        cookie: vec![0; COOKIE],
-    }))?;
-    server.version = MAX_VERSION.min(auth.version);
-    let mut props = Props::new();
-    props.set(Prop::ApplicationName, c"CtrlAssist");
-    let _: SetClientNameReply = server.answer(&Command::SetClientName(props))?;
-
+    let mut server = Server::open(socket)?;
     let source_index = server.source(source)?;
     let channels = [
         ChannelPosition::FrontLeft,

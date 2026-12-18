@@ -512,6 +512,31 @@ fn a_tone_is_heard_by_a_pad_that_is_fed_and_through_a_virtual_pad_s_sink() {
     // One for a sink that isn't there, or a pad with no card, is given up.
     tone(&rig, Tone::Sink("ctrlassist_output.nothing".to_string()));
     tone(&rig, Tone::Card(PathBuf::from("/dev/input/event8")));
+
+    // A pad on USB is played it into the sink of its sound card, found by
+    // the card's number: here a stand-in that says it is card 7's.
+    let made = rig
+        .command("pw-cli")
+        .args(["create-node", "adapter"])
+        .arg("{ factory.name=support.null-audio-sink node.name=card-seven media.class=Audio/Sink audio.position=[FL,FR,RL,RR] alsa.card=7 object.linger=true }")
+        .status()
+        .unwrap();
+    assert!(made.success());
+    std::fs::create_dir_all(rig.rigged.usb.join("1-1:1.0/sound/card7")).unwrap();
+    let sysfs = std::fs::canonicalize(rig.dir.path()).unwrap().join("sys");
+    let card = tone::card_of(Path::new("/dev/input/event8"), &sysfs);
+    assert_eq!(card, Some(7));
+    let sound = tone::made();
+    rig.until("card 7's sink", |_| {
+        tone::into_sink(&socket, None, Some(7), &sound).is_ok()
+    });
+    let lost = tone::into_sink(&socket, None, Some(9), &sound).unwrap_err();
+    assert!(
+        lost.to_string().contains("no sink is of sound card 9"),
+        "{lost}"
+    );
+    assert!(tone::into_sink(&socket, None, None, &sound).is_err());
+    tone(&rig, Tone::Card(PathBuf::from("/dev/input/event8")));
 }
 
 /// The two pads: one on USB, with a card, and one that isn't.

@@ -43,7 +43,7 @@ const LEVEL: f32 = 0.25;
     clippy::cast_possible_truncation,
     reason = "a frame's number and a sample within full scale, both far inside what a float holds"
 )]
-fn made() -> Vec<i16> {
+pub(super) fn made() -> Vec<i16> {
     (0..LENGTH)
         .map(|at| {
             let note = NOTES[usize::from(at >= LENGTH / 2)];
@@ -68,7 +68,7 @@ pub(crate) enum Into {
 /// ALSA's number of the sound card on the USB device the pad at `node` is
 /// on, if it is on one that has a card. `sysfs` is where the kernel's
 /// devices are.
-fn card_of(node: &Path, sysfs: &Path) -> Option<u32> {
+pub(super) fn card_of(node: &Path, sysfs: &Path) -> Option<u32> {
     let usb = route::usb_device(&sysfs.join("class/input").join(node.file_name()?))?;
     let interfaces = std::fs::read_dir(usb).ok()?;
     interfaces.filter_map(Result::ok).find_map(|interface| {
@@ -82,7 +82,7 @@ fn card_of(node: &Path, sysfs: &Path) -> Option<u32> {
 /// Plays `sound`, a sample a frame, into a sink of the server at
 /// `socket`: the one named, or the one of the sound card numbered. Ends
 /// once the server has played it out.
-fn into_sink(
+pub(super) fn into_sink(
     socket: &Path,
     name: Option<&str>,
     card: Option<u32>,

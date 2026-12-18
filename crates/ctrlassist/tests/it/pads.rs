@@ -7,7 +7,9 @@
 
 use std::time::{Duration, Instant};
 
-use ctrlassist::{DaemonClient, ErrorCode, Pad, StateEvent, StateWatcher, StateWatcherConfig};
+use ctrlassist::{
+    DaemonClient, ErrorCode, IdentifyBy, Pad, StateEvent, StateWatcher, StateWatcherConfig,
+};
 use ctrlassist_test::{FakePad, RumblePad, can_make_pads, uinput_available};
 
 use crate::client::{eventually, next_matching, socket, start_daemon};
@@ -312,4 +314,105 @@ async fn a_daemon_that_was_not_asked_to_takes_no_fake_pad_for_a_pad() {
     })
     .await;
     daemon.stop().await;
+}
+
+/// A DualSense no setup has is told apart by its raw node where the
+/// daemon can open it: buzzed there, its player LEDs blinked and its
+/// lightbar left alone, and all of it given back when the time asked is
+/// up. It is said to have something to be told by; asked by its lights
+/// alone it blinks, and by its speaker alone, having no sound card here,
+/// it is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn identify_blinks_a_free_dualsense_and_buzzes_it_by_its_raw_node() {
+    const TEST: &str = "identify_blinks_a_free_dualsense_and_buzzes_it_by_its_raw_node";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let fake = ctrlassist_test::FakeDualSense::new(0x3b).unwrap();
+    let raw = ctrlassist_test::raw_node_of(fake.event_node());
+    let raw = raw.expect("a DualSense its driver has bound has a raw node");
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
+        return;
+    }
+    let id = "address:02:ca:7e:00:51:3b";
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    eventually("the daemon never listed the fake", async || {
+        of_id(&client, id).is_some_and(|pad| pad.connected)
+    })
+    .await;
+    assert!(of_id(&client, id).unwrap().identify);
+
+    // What a report says of the lights it marks, and of the motors.
+    let said = |sent: &Vec<u8>| (sent[2] & 0x14, sent[44], sent[3] | sent[4]);
+    let since = |from: usize| -> Vec<_> { fake.outputs()[from..].iter().map(said).collect() };
+    let before = fake.outputs().len();
+    let asked = Instant::now();
+    client
+        .identify_pad(id, Duration::from_millis(400))
+        .await
+        .unwrap();
+    eventually("the lights never came on", async || {
+        since(before)
+            .iter()
+            .any(|(marks, players, motors)| (*marks, *players) == (0x10, 0x1f) && *motors != 0)
+    })
+    .await;
+    eventually("the lights never went off", async || {
+        since(before)
+            .iter()
+            .any(|(marks, players, motors)| (*marks, *players) == (0x10, 0) && *motors != 0)
+    })
+    .await;
+    eventually("it never was given back", async || {
+        since(before)
+            .last()
+            .is_some_and(|(_, _, motors)| *motors == 0)
+    })
+    .await;
+    assert!(asked.elapsed() >= Duration::from_millis(400));
+    let (marks, _, _) = *since(before).last().unwrap();
+    assert_eq!(
+        marks, 0x10,
+        "the player LEDs its driver has, and no lightbar"
+    );
+    assert!(
+        since(before).iter().all(|(marks, _, _)| marks & 0x04 == 0),
+        "the lightbar was left alone"
+    );
+
+    let none = IdentifyBy {
+        buzz: false,
+        light: false,
+        sound: false,
+    };
+    let before = fake.outputs().len();
+    let light = IdentifyBy {
+        light: true,
+        ..none
+    };
+    client
+        .identify_pad_by(id, Duration::from_millis(100), light)
+        .await
+        .unwrap();
+    eventually("the lights never blinked alone", async || {
+        since(before).contains(&(0x10, 0x1f, 0))
+    })
+    .await;
+    let sound = IdentifyBy {
+        sound: true,
+        ..none
+    };
+    let refused = client
+        .identify_pad_by(id, Duration::from_millis(100), sound)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.rpc_code(), Some(ErrorCode::NothingToIdentifyBy));
+    daemon.stop().await;
+}
+
+fn of_id(client: &DaemonClient, id: &str) -> Option<Pad> {
+    let pads = client.list_pads().unwrap();
+    pads.into_iter().find(|pad| pad.id == id)
 }

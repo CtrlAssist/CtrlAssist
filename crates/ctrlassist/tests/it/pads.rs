@@ -416,3 +416,75 @@ fn of_id(client: &DaemonClient, id: &str) -> Option<Pad> {
     let pads = client.list_pads().unwrap();
     pads.into_iter().find(|pad| pad.id == id)
 }
+
+/// A free DualSense on Bluetooth has no sound card: its tone goes to it
+/// in reports on its raw node, with its speaker set to play them, beside
+/// the reports that blink it; and by its speaker alone as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn identify_plays_a_free_dualsense_on_bluetooth_its_tone_in_reports() {
+    const TEST: &str = "identify_plays_a_free_dualsense_on_bluetooth_its_tone_in_reports";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let fake = ctrlassist_test::FakeBluetoothDualSense::new(0x3c).unwrap();
+    let raw = ctrlassist_test::raw_node_of(fake.event_node());
+    let raw = raw.expect("a DualSense its driver has bound has a raw node");
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
+        return;
+    }
+    let id = "address:02:ca:7e:00:b7:3c";
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    eventually("the daemon never listed the fake", async || {
+        of_id(&client, id).is_some_and(|pad| pad.connected)
+    })
+    .await;
+    let pad = of_id(&client, id).unwrap();
+    assert_eq!((pad.bus, pad.identify), (Some(5), true));
+
+    // The reports that carry sound, and the ones that set the pad's
+    // lights or its way out, each by its number.
+    let count = |from: usize, number: u8| {
+        let sent = fake.outputs();
+        sent[from..].iter().filter(|sent| sent[0] == number).count()
+    };
+    let before = fake.outputs().len();
+    client
+        .identify_pad(id, Duration::from_millis(300))
+        .await
+        .unwrap();
+    // 0.35 s of it, a report for each 10.7 ms.
+    eventually("the tone never was played", async || {
+        count(before, 0x36) >= 30
+    })
+    .await;
+    let sent = fake.outputs()[before..].to_vec();
+    let blinked = |sent: &&Vec<u8>| sent[0] == 0x31 && sent[4] & 0x10 != 0 && sent[46] == 0x1f;
+    assert!(sent.iter().any(|sent| blinked(&sent)), "its player LEDs");
+    let routed = |sent: &&Vec<u8>| sent[0] == 0x31 && sent[3] & 0x80 != 0 && sent[10] == 0x30;
+    assert!(sent.iter().any(|sent| routed(&sent)), "its speaker");
+    let heard = sent.iter().find(|sent| sent[0] == 0x36).unwrap();
+    assert_eq!((heard.len(), heard[77], heard[78]), (398, 0x93, 200));
+
+    let before = fake.outputs().len();
+    let sound = IdentifyBy {
+        buzz: false,
+        light: false,
+        sound: true,
+    };
+    client
+        .identify_pad_by(id, Duration::from_millis(100), sound)
+        .await
+        .unwrap();
+    eventually("the tone never was played alone", async || {
+        count(before, 0x36) >= 30
+    })
+    .await;
+    let lit = |sent: &Vec<u8>| sent[0] == 0x31 && sent[4] & 0x14 != 0;
+    assert!(
+        !fake.outputs()[before..].iter().any(lit),
+        "no light was touched"
+    );
+    daemon.stop().await;
+}

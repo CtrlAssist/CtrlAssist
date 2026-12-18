@@ -5805,6 +5805,25 @@ mod tests {
         );
         let told = rig.reactor.buzzable(&asked(ASSIST, rpc::IdentifyBy::ALL));
         assert!(matches!(told, Ok(None)), "its buzz is left: {told:?}");
+
+        // With audio to play it by, the DualSense, on USB, is played a
+        // tone into its sound card, and so can be told by its speaker
+        // alone; the DualShock 4 has none to be told by.
+        let (seen, _said) = tokio::sync::mpsc::unbounded_channel();
+        let nowhere = PathBuf::from("/nonexistent/pipewire-0");
+        rig.reactor.audio = Some(audio::AudioThread::start(nowhere, seen).unwrap());
+        let told = rig.reactor.buzzable(&asked(PRIMARY, sound));
+        assert!(matches!(told, Ok(None)), "{told:?}");
+        assert!(rig.reactor.identifiable(PRIMARY));
+        let refused = rig.reactor.buzzable(&asked(ASSIST, sound)).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);
+        // One a setup fed and has no longer isn't played to by that feed.
+        let feed = audio::Feed::deaf();
+        let mut feeds = rig.reactor.hiding.feeds.lock().unwrap();
+        feeds.insert(ASSIST.to_string(), feed);
+        drop(feeds);
+        let refused = rig.reactor.buzzable(&asked(ASSIST, sound)).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);
     }
 
     /// A profile that starts by itself, stopped by hand, stays stopped

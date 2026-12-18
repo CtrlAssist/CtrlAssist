@@ -705,6 +705,14 @@ impl Pad {
         self.output.as_mut().ok()?.take_sound()
     }
 
+    /// Shows the pad's lights all on or all off, over what the games set,
+    /// until told otherwise; told none, gives them back.
+    pub(crate) fn flash(&mut self, on: Option<bool>) {
+        if let Ok(output) = &mut self.output {
+            output.flash(on);
+        }
+    }
+
     /// Turns off the trigger effects a game left the pad with, if it has
     /// any, and leaves its lights as they are.
     pub(crate) fn free_triggers(&mut self) {

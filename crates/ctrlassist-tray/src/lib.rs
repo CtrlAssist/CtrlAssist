@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use ctrlassist::{DaemonClient, StateEvent, StateWatcher, StateWatcherConfig};
 use tokio::sync::{Notify, mpsc};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 pub use desktop::{TrayOptions, run};
 
@@ -317,7 +317,7 @@ fn couldnt(action: &Action) -> Option<String> {
         Action::Select { setup, choice, .. } => gettext("Couldn't hand {0} over to {1}")
             .replace("{0}", setup)
             .replace("{1}", choice),
-        Action::Identify(_) => gettext("Couldn't buzz the pad"),
+        Action::Identify(_) => gettext("Couldn't identify the pad"),
         Action::Forget(_) => gettext("Couldn't forget the pad"),
         Action::Put { name, .. } => gettext("Couldn't change {0}").replace("{0}", name),
         Action::Aim(_) | Action::Settings | Action::Quit => return None,
@@ -359,7 +359,11 @@ async fn perform(
         } => (daemon.select(&setup, &node, Some(&choice)).await, true),
         Action::Identify(pad) => (daemon.identify_pad(&pad, BUZZ).await, false),
         Action::Forget(pad) => (daemon.forget_pad(&pad).await, false),
-        Action::Put { name, toml } => {
+        Action::Put {
+            name,
+            toml,
+            identify,
+        } => {
             // The daemon the change is asked of: one that comes after
             // has nothing of it to answer.
             let asked_in = handle.update(|tray| tray.view.lifetime).await;
@@ -397,7 +401,17 @@ async fn perform(
                 notifier.notify(toast);
             }
             match outcome {
-                Ok(_) => return None,
+                Ok(_) => {
+                    // The pad picked shows itself, so the pick can be
+                    // checked against the pad in hand. A pad that won't
+                    // is no failure of the pick.
+                    if let Some(pad) = identify
+                        && let Err(error) = daemon.identify_pad(&pad, BUZZ).await
+                    {
+                        debug!(%error, pad, "the pad picked wasn't identified");
+                    }
+                    return None;
+                }
                 Err(Unapplied::Refused(error)) => (Err(error), false),
                 Err(Unapplied::Untaken(error)) => {
                     warn!(%error, setup = name, "a change was kept but not taken");
@@ -492,7 +506,7 @@ mod tests {
     use std::path::Path;
 
     use ctrlassist_daemon::{Daemon, Paths};
-    use ctrlassist_test::{FakePad, can_make_pads};
+    use ctrlassist_test::{FakePad, RumblePad, can_make_pads};
     use tokio::sync::Mutex;
 
     use super::*;
@@ -811,7 +825,7 @@ mod tests {
         rig.told("Couldn't start nothing").await;
         rig.click(Command::Identify(id("Tray Primary", 0x8701)))
             .await;
-        let silent = rig.told("Couldn't buzz the pad").await;
+        let silent = rig.told("Couldn't identify the pad").await;
         assert!(silent.body.contains("pad-without-rumble"), "{silent:?}");
         rig.click(Command::Forget(id("Tray Primary", 0x8701))).await;
         rig.told("Couldn't forget the pad").await;
@@ -822,6 +836,31 @@ mod tests {
         })
         .await;
         rig.told("Couldn't hand default over to assist").await;
+    }
+
+    /// A pad picked for a part of a profile is identified once the pick
+    /// is kept: it buzzes, so the pick can be checked against the pad in
+    /// hand.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pad_picked_from_the_menu_is_identified() {
+        const TEST: &str = "a_pad_picked_from_the_menu_is_identified";
+        if !can_make_pads(TEST) {
+            return;
+        }
+        let picked = RumblePad::new("Tray Picked", 0x1209, 0x8703).unwrap();
+        let rig = rig().await;
+        rig.shows("Tray Picked").await;
+        assert!(picked.motors().is_empty());
+        rig.click(pick("primary", &id("Tray Picked", 0x8703))).await;
+        rig.shows("Primary: Tray Picked >").await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        while !picked.motors().iter().any(|motors| *motors != (0, 0)) {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the pad picked never buzzed"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     /// Waits for a virtual pad of this name among the menu's pads.

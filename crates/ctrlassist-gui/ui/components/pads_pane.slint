@@ -575,7 +575,7 @@ component PadDetail inherits Rectangle {
                 // leads a TV's, with a line of state beside it.
                 Group {
                     title: @tr("STATUS");
-                    help: @tr("What the chips above say. Connected or Disconnected: whether this controller is plugged in or paired now. In couch, or In with another profile's name: that running profile is using it. Free: connected, and no running profile is using it. Remembered: seen before and away now; a profile can still name it. Virtual: a virtual controller, made by a running profile for games to read. Identify buzzes the controller for a moment, so you can tell two apart.");
+                    help: @tr("What the chips above say. Connected or Disconnected: whether this controller is plugged in or paired now. In couch, or In with another profile's name: that running profile is using it. Free: connected, and no running profile is using it. Remembered: seen before and away now; a profile can still name it. Virtual: a virtual controller, made by a running profile for games to read. Identify buzzes the controller for a moment, and blinks its lights and plays a tone if it has them, so you can tell two apart.");
                     help-id: root.id-prefix + "pads-help-status";
 
                     // As tall in a pad's card as in a profile's, whether
@@ -591,7 +591,7 @@ component PadDetail inherits Rectangle {
                                 nav-row: root.status-row;
                                 text: @tr("Identify");
                                 icon: Icons.identify;
-                                enabled: root.daemon-available && root.pad.connected && !root.pad.without-rumble;
+                                enabled: root.daemon-available && root.pad.connected && !root.pad.unidentifiable;
                                 accessible-id: root.id-prefix + "pads-identify";
                                 clicked => { Pads.identify(root.pad.id); }
                             }
@@ -600,11 +600,11 @@ component PadDetail inherits Rectangle {
                             horizontal-stretch: 1;
                             alignment: center;
                             Text {
-                                text: root.pad.is-virtual ? @tr("Rumbles this pad as a game would, so the pads behind it buzz as {} sends it on.", root.pad.setup)
-                                    : !root.pad.connected ? @tr("Remembered from when it was last connected.")
-                                    : root.pad.without-rumble && root.pad.steam-controller ? @tr("Its system gives it no rumble of its own: it can be buzzed while a profile uses it.")
-                                    : root.pad.without-rumble ? @tr("This pad has no rumble to buzz with.")
-                                    : @tr("Buzzes this pad, so you can tell which it is.");
+                                text: root.pad.is-virtual ? @tr("Signals the pads behind it, to show where {} sends rumble, lights and sound.", root.pad.setup)
+                                    : !root.pad.connected ? @tr("Remembered, not connected.")
+                                    : root.pad.unidentifiable && root.pad.steam-controller ? @tr("Can only buzz while a profile uses it.")
+                                    : root.pad.unidentifiable ? @tr("No rumble, lights or speaker to identify it by.")
+                                    : @tr("Buzzes, blinks and beeps this pad so you can tell which it is.");
                                 color: Theme.text-dim;
                                 font-size: Design.font-helper;
                                 wrap: word-wrap;

@@ -189,6 +189,7 @@ mod tests {
             closed: false,
             setup: None,
             rumble: None,
+            identify: true,
             bus: None,
         }
     }

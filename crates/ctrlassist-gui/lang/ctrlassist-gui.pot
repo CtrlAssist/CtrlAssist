@@ -206,7 +206,7 @@ msgid "No"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/pads.rs
-msgid "The pad couldn't be buzzed"
+msgid "The pad couldn't be identified"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/pads.rs
@@ -579,11 +579,6 @@ msgid "What this pad is doing now"
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/live_pad.slint
-msgctxt "GamepadDrawing"
-msgid "Touchpad"
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/live_pad.slint
 msgctxt "PlayStationDrawing"
 msgid "What this pad is doing now"
 msgstr ""
@@ -726,7 +721,8 @@ msgid ""
 "that running profile is using it. Free: connected, and no running profile is "
 "using it. Remembered: seen before and away now; a profile can still name it. "
 "Virtual: a virtual controller, made by a running profile for games to read. "
-"Identify buzzes the controller for a moment, so you can tell two apart."
+"Identify buzzes the controller for a moment, and blinks its lights and plays "
+"a tone if it has them, so you can tell two apart."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
@@ -737,30 +733,27 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
 msgid ""
-"Rumbles this pad as a game would, so the pads behind it buzz as {} sends it "
-"on."
+"Signals the pads behind it, to show where {} sends rumble, lights and sound."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
-msgid "Remembered from when it was last connected."
+msgid "Remembered, not connected."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
-msgid ""
-"Its system gives it no rumble of its own: it can be buzzed while a profile "
-"uses it."
+msgid "Can only buzz while a profile uses it."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
-msgid "This pad has no rumble to buzz with."
+msgid "No rumble, lights or speaker to identify it by."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
-msgid "Buzzes this pad, so you can tell which it is."
+msgid "Buzzes, blinks and beeps this pad so you can tell which it is."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint

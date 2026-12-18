@@ -123,6 +123,9 @@ pub struct Pad {
     /// driver has; free, it can only where its driver has force feedback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rumble: Option<bool>,
+    /// Whether `identify` has anything to tell it by now: its buzz, its
+    /// lights or its speaker.
+    pub identify: bool,
     /// The bus it is connected on now, as the kernel numbers them: 3 is
     /// USB, 5 Bluetooth. Absent while it isn't connected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -148,13 +151,15 @@ pub const fn is_steam_controller(vendor: u16, product: u16) -> bool {
     vendor == 0x28de && matches!(product, 0x1302..=0x1305)
 }
 
-/// Whether `vendor` and `product` are a PlayStation pad's the daemon
-/// knows as one: a DualSense, or either model of the DualShock 4. The
-/// device crate has the same list, which it reads the raw node of and
-/// writes to, and which the daemon's tests hold this one to.
+/// Whether `vendor` and `product` are a PlayStation pad's, shaped as
+/// one and drawn as one by the window: a DualSense or a DualSense Edge,
+/// either model of the DualShock 4, or Sony's USB wireless adapter for
+/// a DualShock 4. The device crate reads and writes the raw node of only
+/// some of these, by a list of its own that the daemon's tests hold to
+/// be a part of this one.
 #[must_use]
 pub const fn is_playstation(vendor: u16, product: u16) -> bool {
-    vendor == 0x054c && matches!(product, 0x0ce6 | 0x05c4 | 0x09cc)
+    vendor == 0x054c && matches!(product, 0x0ce6 | 0x0df2 | 0x05c4 | 0x09cc | 0x0ba0)
 }
 
 /// A profile the daemon keeps. Its key is
@@ -610,7 +615,7 @@ mod tests {
 
     #[test]
     fn a_pad_from_a_daemon_that_does_not_say_whether_it_is_closed_reads_as_open() {
-        let older = r#"{"id":"address:aa","name":"Pad","vendor":1356,"product":3302,"connected":true,"hidden":false}"#;
+        let older = r#"{"id":"address:aa","name":"Pad","vendor":1356,"product":3302,"connected":true,"hidden":false,"identify":true}"#;
         let pad: Pad = serde_json::from_str(older).unwrap();
         assert!(!pad.closed);
         // An open pad says nothing of it, as before.

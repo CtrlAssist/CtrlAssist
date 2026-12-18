@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// How long Identify buzzes a pad: the command line's default.
-const IDENTIFY: Duration = Duration::from_millis(600);
+pub(crate) const IDENTIFY: Duration = Duration::from_millis(600);
 
 /// The bus numbers the kernel gives the two a pad is usually on.
 const BUS_USB: u16 = 3;
@@ -260,7 +260,7 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                     Some(false) => gettext("No"),
                     None => String::new(),
                 }),
-                without_rumble: pad.rumble == Some(false),
+                unidentifiable: !pad.identify,
                 steam_controller: pad.is_steam_controller(),
                 setup: SharedString::from(pad.setup.clone().unwrap_or_default()),
                 role: SharedString::from(role),
@@ -361,8 +361,8 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) {
             let banner = match client.identify_pad(&id, IDENTIFY).await {
                 Ok(()) => ErrorState::default(),
                 Err(error) => {
-                    warn!(%error, pad = id, "the pad couldn't be buzzed");
-                    refused(&gettext("The pad couldn't be buzzed"), &error)
+                    warn!(%error, pad = id, "the pad couldn't be identified");
+                    refused(&gettext("The pad couldn't be identified"), &error)
                 }
             };
             on_ui(&weak, move |app| app.global::<Errors>().set_pads(banner));

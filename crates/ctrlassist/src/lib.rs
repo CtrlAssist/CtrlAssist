@@ -30,7 +30,8 @@ pub use ctrlassist_protocol::payload::{
 };
 use ctrlassist_protocol::rpc;
 pub use ctrlassist_protocol::rpc::{
-    NotificationSettings, NotificationSettingsPatch, ReloadReport, Reloaded, ServiceInfo, Updated,
+    IdentifyBy, NotificationSettings, NotificationSettingsPatch, ReloadReport, Reloaded,
+    ServiceInfo, Updated,
 };
 pub use error::{BoxError, Error, Result, Service};
 use tokio::sync::broadcast;
@@ -509,9 +510,8 @@ impl DaemonClient {
     /// `pad` is its id, its id's key segment, a bare address, or
     /// `model:<vendor>:<product>` when one known pad is of that model.
     /// Or a running setup's virtual pad, as `virtual:<setup>/<name>`,
-    /// which is rumbled as a game would rumble it: the pads behind it
-    /// buzz as the setup's profile sends it on. Returns once the buzz has
-    /// started.
+    /// which buzzes the pads behind it that the setup's profile sends a
+    /// game's rumble to. Returns once the buzz has started.
     ///
     /// # Errors
     ///
@@ -522,10 +522,29 @@ impl DaemonClient {
     /// duration of nothing or of more than five seconds; and fails as any
     /// rpc can.
     pub async fn identify_pad(&self, pad: &str, duration: Duration) -> Result<()> {
+        self.identify_pad_by(pad, duration, IdentifyBy::ALL).await
+    }
+
+    /// [`Self::identify_pad`] by less than everything the pad has: `by`
+    /// says which of its buzz, its lights and its speaker to use. What the
+    /// pad lacks of them is left out.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::identify_pad`], and refused with
+    /// [`ErrorCode::NothingToIdentifyBy`] for a pad that has none of what
+    /// `by` asks, or with [`ErrorCode::BadRequest`] if it asks for nothing.
+    pub async fn identify_pad_by(
+        &self,
+        pad: &str,
+        duration: Duration,
+        by: IdentifyBy,
+    ) -> Result<()> {
         let request = rpc::IdentifyRequest {
             pad: pad.to_string(),
             // Longer than the daemon accepts either way.
             millis: u32::try_from(duration.as_millis()).unwrap_or(u32::MAX),
+            by,
         };
         self.call::<pad::Identify>(&request).await.map(|_| ())
     }

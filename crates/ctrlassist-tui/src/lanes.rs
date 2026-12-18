@@ -172,6 +172,7 @@ mod tests {
         Request::Put {
             name: name.to_string(),
             toml: String::new(),
+            identify: None,
         }
     }
 

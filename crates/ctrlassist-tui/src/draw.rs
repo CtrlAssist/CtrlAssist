@@ -306,7 +306,9 @@ fn draw_pads(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App
     shown.heading("ACTIONS");
     for act in pad_rows(row) {
         match act {
-            PadAct::Identify => shown.row("Identify", "buzz it, to tell which it is"),
+            PadAct::Identify => {
+                shown.row("Identify", "buzz, blink and beep it, to tell which it is");
+            }
             PadAct::Forget => shown.row("Forget…", "drop it from this list"),
         }
     }
@@ -650,7 +652,7 @@ fn draw_modal(frame: &mut Frame, area: Rect, modal: &Modal) {
                 ("Tab", "the other page"),
                 ("s", "start or stop the profile"),
                 ("n", "a new profile"),
-                ("i", "identify the pad: buzz it"),
+                ("i", "identify the pad: buzz, blink and beep it"),
                 ("f", "forget a pad that is away"),
                 ("r", "have the daemon read its files again"),
                 ("q  or  Ctrl-C", "leave; nothing that runs is changed"),
@@ -854,7 +856,10 @@ pub(crate) mod tests {
         assert_shows(&first, "Connection   USB");
         assert_shows(&first, "Pad ID       address:0a:1b:2c:3d:4e:14");
         assert_shows(&first, "couch        primary  ▶ Running");
-        assert_shows(&first, "Identify     buzz it, to tell which it is");
+        assert_shows(
+            &first,
+            "Identify     buzz, blink and beep it, to tell which it is",
+        );
         assert!(!shows(&first, "Forget…"));
 
         app.pad = Some(EIGHTBITDO.to_string());

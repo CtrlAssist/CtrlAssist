@@ -23,6 +23,7 @@ fn pad(id: &str, name: &str, connected: bool, setup: Option<&str>) -> Pad {
         closed: false,
         setup: setup.map(str::to_string),
         rumble: Some(true),
+        identify: true,
         bus: connected.then_some(3),
     }
 }
@@ -159,18 +160,20 @@ fn rows_put_connected_pads_first_and_say_what_each_is() {
     let odd = Pad {
         bus: Some(6),
         rumble: None,
+        identify: true,
         ..pad("port:usb-1/input0", "Odd", true, None)
     };
     let row = &rows(&[odd], &[], &[], &[])[0];
     assert_eq!((row.connection.as_str(), row.rumble.as_str()), ("", ""));
     // What the pane goes by is apart from the word it shows.
-    assert!(!row.without_rumble && !dualsense.without_rumble);
+    assert!(!row.unidentifiable && !dualsense.unidentifiable);
     let still = Pad {
         rumble: Some(false),
+        identify: false,
         ..pad("port:usb-2/input0", "Still", true, None)
     };
     let row = &rows(&[still], &[], &[], &[])[0];
-    assert!(row.without_rumble);
+    assert!(row.unidentifiable);
     assert_eq!(row.rumble, "No");
     // Connected, and another user's to open.
     let theirs = Pad {
@@ -190,10 +193,11 @@ fn rows_put_connected_pads_first_and_say_what_each_is() {
         vendor: 0x28de,
         product: 0x1302,
         rumble: Some(false),
+        identify: false,
         ..pad("address:FX12345678", "Steam Controller", true, None)
     };
     let row = &rows(&[steam], &[], &[], &[])[0];
-    assert!(row.steam_controller && row.without_rumble);
+    assert!(row.steam_controller && row.unidentifiable);
     assert_eq!(row.rumble, "In a profile");
     assert_eq!(row.maker, "valve");
 }
@@ -432,8 +436,8 @@ fn virtual_pads_follow_the_real_ones() {
     settle();
     crate::support::activate_shown(&app, "pads-profile-quick");
     assert_eq!(*opened.borrow(), ["quick"]);
-    // It is buzzed by its own name, as a game would rumble it; it can't
-    // be forgotten.
+    // It is identified by its own name, which buzzes the pads behind
+    // it; it can't be forgotten.
     let buzzed: Rc<RefCell<Vec<String>>> = Rc::default();
     let felt = buzzed.clone();
     pads.on_identify(move |id| felt.borrow_mut().push(id.to_string()));
@@ -601,8 +605,9 @@ fn a_profile_not_set_up_is_listed_on_the_pads_it_names() {
 fn keys_into_a_detail_land_somewhere_when_identify_cannot_buzz() {
     use ctrlassist::SetupSink;
     let mut pads = some_pads();
-    // The Wireless Controller, connected, with no rumble.
+    // The Wireless Controller, connected, with nothing to tell it by.
     pads[1].rumble = Some(false);
+    pads[1].identify = false;
     let mut running = quick();
     // A virtual pad not made yet.
     running.sinks = vec![SetupSink {

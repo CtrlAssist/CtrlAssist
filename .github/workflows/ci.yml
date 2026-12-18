@@ -96,7 +96,7 @@ jobs:
 
       # Pinned to the dev shell's versions, so local and CI agree.
       - name: Setup
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: |
             just
@@ -184,7 +184,7 @@ jobs:
       # flake's when the action is bumped to one that carries it.
       # cargo-about is for the licenses-html hook the Lint step runs.
       - name: Setup
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: |
             cargo-about@0.9.1
@@ -357,7 +357,7 @@ jobs:
         run: rustup show
 
       - name: Setup
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: |
             lychee@0.24.2
@@ -411,7 +411,7 @@ jobs:
         run: rustup show
 
       - name: Setup
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: |
             cargo-about@0.9.1

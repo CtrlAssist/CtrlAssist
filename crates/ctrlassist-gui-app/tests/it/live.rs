@@ -31,6 +31,8 @@ const UNKNOWN: &str = "address:4a:5b:6c:7d:8e:ee";
 const STEAM: &str = "serial:28de:1302:FX12345678";
 const VIRTUAL_DUALSENSE: &str = "virtual:couch/twin";
 const VIRTUAL_STEAM: &str = "virtual:couch/deck";
+const EDGE: &str = "address:5a:6b:7c:8d:9e:df";
+const ADAPTER: &str = "address:6a:7b:8c:9d:ae:a0";
 
 /// A DualSense.
 fn pad(id: &str, name: &str, setup: Option<&str>) -> Pad {
@@ -48,6 +50,7 @@ fn model(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str
         closed: false,
         setup: setup.map(str::to_string),
         rumble: Some(true),
+        identify: true,
         bus: Some(3),
     }
 }
@@ -453,13 +456,17 @@ fn a_steam_controller_is_drawn_as_one() {
 #[test]
 fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
     let (app, _asked) = app();
-    // Every pad's drawing, then a Steam Controller's.
-    let every = vec!["pads-live-pad", "pads-live-touchpad"];
+    // A PlayStation pad's drawing, any other pad's, which has no
+    // touchpad, then a Steam Controller's.
     let mut steam_drawn = vec!["pads-live-pad"];
     steam_drawn.extend(STEAM_PARTS);
     for (pad, mirror, drawn) in [
-        (PRIMARY, everything(), every.clone()),
-        (XBOX, everything(), every),
+        (
+            PRIMARY,
+            everything(),
+            vec!["pads-live-pad", "pads-live-touchpad"],
+        ),
+        (XBOX, everything(), vec!["pads-live-pad"]),
         (STEAM, steam(), steam_drawn),
     ] {
         select(&app, pad);
@@ -518,7 +525,12 @@ fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
 
 #[test]
 fn a_pad_is_drawn_by_its_model_and_a_virtual_pad_by_what_it_presents() {
-    let rows = rows(&pads(true), &[couch()], &kept(), &identities());
+    let mut all = pads(true);
+    all.extend([
+        model(EDGE, "H DualSense Edge", (0x054c, 0x0df2), None),
+        model(ADAPTER, "I DualShock 4 adapter", (0x054c, 0x0ba0), None),
+    ]);
+    let rows = rows(&all, &[couch()], &kept(), &identities());
     let drawing = |id: &str| {
         rows.iter()
             .find(|row| row.id == id)
@@ -528,6 +540,8 @@ fn a_pad_is_drawn_by_its_model_and_a_virtual_pad_by_what_it_presents() {
     for (id, expected) in [
         (PRIMARY, PadDrawing::Playstation),
         (DUALSHOCK, PadDrawing::Playstation),
+        (EDGE, PadDrawing::Playstation),
+        (ADAPTER, PadDrawing::Playstation),
         (XBOX, PadDrawing::Gamepad),
         (UNKNOWN, PadDrawing::Gamepad),
         (STEAM, PadDrawing::SteamController),
@@ -783,6 +797,11 @@ fn a_playstation_pad_is_laid_out_as_one() {
 #[test]
 fn any_other_pad_is_laid_out_as_an_xbox_pad() {
     let (app, _asked) = app();
+    let names: Vec<&str> = BUTTONS
+        .iter()
+        .copied()
+        .filter(|name| *name != "touchpad")
+        .collect();
     for pad in [XBOX, UNKNOWN, VIRTUAL] {
         select(&app, pad);
         draw(&app, pad, &everything());
@@ -791,12 +810,47 @@ fn any_other_pad_is_laid_out_as_an_xbox_pad() {
             let at = format!("{pad} at {width}, couch {couch}");
             let drawn = drawn(&app);
             assert_eq!(drawn.kind, "GamepadDrawing", "{at}");
-            assert_laid_out(&drawn, &BUTTONS, &at, width);
+            assert_laid_out(&drawn, &names, &at, width);
+            // No touchpad, though the state carries one.
+            assert!(!drawn.parts.contains_key("touchpad"), "{at}");
             let part = |name: &str| drawn.parts[name];
-            // The left stick high, over the directional pad, and the
-            // face buttons over the right stick.
-            assert!(part("left-stick").bottom() <= part("dpad-up").y, "{at}");
-            assert!(part("south").bottom() <= part("right-stick").y, "{at}");
+            let (left, right) = (part("left-stick"), part("right-stick"));
+            let (dpad_left, dpad_right) = (part("dpad-left"), part("dpad-right"));
+            // The left stick high at the left, over the directional pad
+            // and outboard of it, and the face buttons high at the
+            // right, over the right stick and outboard of it.
+            assert!(left.bottom() <= part("dpad-up").y, "{at}");
+            assert!(left.right() <= dpad_left.x, "{at}");
+            assert!(part("south").bottom() <= right.y, "{at}");
+            assert!(right.right() <= part("west").x, "{at}");
+            // The directional pad and the right stick low, alike either
+            // side of the middle.
+            let middle = drawn.place.middle().0;
+            let dpad = (
+                f32::midpoint(dpad_left.x, dpad_right.right()),
+                f32::midpoint(part("dpad-up").y, part("dpad-down").bottom()),
+            );
+            assert!(
+                (dpad.0 + right.middle().0 - 2.0 * middle).abs() < 0.5
+                    && (dpad.1 - right.middle().1).abs() < 0.5,
+                "{at}: the directional pad about {dpad:?}, the right stick at {right:?}"
+            );
+            // The Xbox button high in the middle, and View and Menu
+            // under it at either side, over the directional pad and the
+            // right stick.
+            let (xbox, view, menu) = (part("mode"), part("select"), part("start"));
+            assert!((xbox.middle().0 - middle).abs() < 0.5, "{at}");
+            assert!(view.y >= xbox.bottom() && menu.y >= xbox.bottom(), "{at}");
+            assert!(view.right() <= xbox.x && menu.x >= xbox.right(), "{at}");
+            assert!(
+                (view.middle().0 + menu.middle().0 - 2.0 * middle).abs() < 0.5
+                    && (view.y - menu.y).abs() < 0.5,
+                "{at}"
+            );
+            assert!(
+                view.bottom() <= part("dpad-up").y && menu.bottom() <= right.y,
+                "{at}"
+            );
         }
     }
 }

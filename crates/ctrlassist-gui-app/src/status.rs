@@ -308,6 +308,7 @@ mod tests {
             closed: false,
             setup: setup.map(str::to_string),
             rumble: Some(true),
+            identify: true,
             bus: None,
         }
     }

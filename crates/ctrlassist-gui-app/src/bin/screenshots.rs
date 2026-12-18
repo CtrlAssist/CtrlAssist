@@ -20,7 +20,7 @@ use ctrlassist::{
     Phase, Profile, Setup, SetupNode, SetupSink, SetupSource,
 };
 use ctrlassist_gui::state::{Presence, Snapshot};
-use ctrlassist_gui::{AppWindow, Live, Pads, Pane, Profiles, Theme, live};
+use ctrlassist_gui::{AppWindow, Live, PadDrawing, Pads, Pane, Profiles, Theme, live};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle as _, Model as _};
@@ -87,8 +87,8 @@ const RED: Accent = (0xa9, 0x31, 0x44);
 enum View {
     /// The Pads page, on the pad with this name.
     Pad(&'static str),
-    /// The Pads page, on the first virtual pad.
-    VirtualPad,
+    /// The Pads page, on the virtual pad with this name.
+    VirtualPad(&'static str),
     /// The Profiles page, on the profile with this name.
     Profile(&'static str),
     Settings,
@@ -107,7 +107,8 @@ struct Shot {
 
 /// The accents are those of TisVlay's screenshots, so the two projects'
 /// pages look of a kind, but for its yellow, which is hard to read
-/// under white text.
+/// under white text. The three Pads pages show the three drawings: a
+/// DualSense, an Xbox pad, and the Steam Controller `handoff` presents.
 const SHOTS: &[Shot] = &[
     Shot {
         file: "pads_pane.png",
@@ -127,7 +128,7 @@ const SHOTS: &[Shot] = &[
         file: "pads_pane_virtual.png",
         scheme: Scheme::Dark,
         accent: LAVENDER,
-        view: View::VirtualPad,
+        view: View::VirtualPad(STEAM_NAME),
         tall: false,
     },
     Shot {
@@ -174,6 +175,9 @@ const XBOX_NAME: &str = "Xbox Wireless Controller";
 const EIGHTBITDO: &str = "address:2a:3b:4c:5d:6e:0f";
 const DUALSHOCK: &str = "address:3a:4b:5c:6d:7e:21";
 const SWITCH: &str = "address:4a:5b:6c:7d:8e:3c";
+/// What a virtual Steam Controller is called, as the daemon presents
+/// one.
+const STEAM_NAME: &str = "Steam Controller";
 
 fn pad(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str>) -> Pad {
     // A pad in no setup here is one that is away.
@@ -188,6 +192,7 @@ fn pad(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str>)
         closed: false,
         setup: setup.map(str::to_string),
         rumble: Some(true),
+        identify: true,
         // Bluetooth.
         bus: connected.then_some(5),
     }
@@ -301,7 +306,7 @@ fn made_up() -> Snapshot {
             running(
                 "handoff",
                 vec![source("primary", DUALSHOCK), source("assist", SWITCH)],
-                ("xbox", "/dev/input/event28"),
+                ("steam-controller", "/dev/input/event28"),
                 vec![SetupNode {
                     name: "mux".to_string(),
                     choices: vec!["primary".to_string(), "assist".to_string()],
@@ -323,7 +328,7 @@ fn made_up() -> Snapshot {
             profile(
                 "handoff",
                 format!(
-                    "mode = \"toggle\"\nprimary = \"{DUALSHOCK}\"\nassist = \"{SWITCH}\"\nidentity = \"xbox\"\n"
+                    "mode = \"toggle\"\nprimary = \"{DUALSHOCK}\"\nassist = \"{SWITCH}\"\nidentity = \"steam-controller\"\n"
                 ),
             ),
         ],
@@ -336,6 +341,7 @@ fn made_up() -> Snapshot {
                 0x0b12,
             ),
             identity("dualsense", "DualSense Wireless Controller", 0x054c, 0x0ce6),
+            identity("steam-controller", STEAM_NAME, 0x28de, 0x1302),
         ],
         notifications: Some(NotificationSettings::default()),
         fields: ctrlassist_protocol::form::fields(),
@@ -343,9 +349,13 @@ fn made_up() -> Snapshot {
 }
 
 /// What a pad in someone's hands holds at one moment: a stick pushed, a
-/// trigger half pulled, two buttons down; and with `sensed`, a pad that
-/// is tilted and turning, with a finger on its touchpad.
-fn held(sensed: bool) -> Mirror {
+/// trigger half pulled, two buttons down. A pad drawn as a PlayStation
+/// pad or a Steam Controller is also tilted and turning, with a finger on
+/// its touchpad, and a Steam Controller with another on its left
+/// trackpad, to show each part its drawing has; any other has no sensors
+/// drawn.
+fn held(drawing: PadDrawing) -> Mirror {
+    let sensed = drawing != PadDrawing::Gamepad;
     Mirror {
         left: [0.62, -0.48],
         right: [-0.2, 0.3],
@@ -364,13 +374,19 @@ fn held(sensed: bool) -> Mirror {
             },
             MirrorContact::default(),
         ]),
-        second_touchpad: None,
+        second_touchpad: (drawing == PadDrawing::SteamController).then_some([
+            MirrorContact {
+                down: true,
+                x: 0.55,
+                y: 0.35,
+            },
+            MirrorContact::default(),
+        ]),
     }
 }
 
 /// Has the pad shown drawn as it is held, as the window does once the
-/// daemon says what the pad holds: a pad that passes as a PlayStation
-/// pad with its sensors and touchpad, any other without.
+/// daemon says what the pad holds.
 fn hold(app: &AppWindow) {
     let pads = app.global::<Pads>();
     let shown = usize::try_from(pads.get_selected_index())
@@ -378,7 +394,7 @@ fn hold(app: &AppWindow) {
         .and_then(|at| pads.get_rows().row_data(at));
     if let Some(row) = shown {
         app.global::<Live>().set_pad(row.id.clone());
-        live::draw(app, &row.id, &held(row.maker == "sony"));
+        live::draw(app, &row.id, &held(row.drawing));
     }
 }
 
@@ -419,9 +435,11 @@ fn show(app: &AppWindow, view: View) -> Result<()> {
             pads.set_selected_index(at);
             hold(app);
         }
-        View::VirtualPad => {
+        View::VirtualPad(name) => {
             let pads = app.global::<Pads>();
-            let at = place(&pads.get_rows(), "virtual pad", |row| row.is_virtual)?;
+            let at = place(&pads.get_rows(), name, |row| {
+                row.is_virtual && row.name == name
+            })?;
             app.set_active_pane(Pane::Pads);
             pads.set_selected_index(at);
             hold(app);

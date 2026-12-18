@@ -290,8 +290,8 @@ async fn a_helper_s_gamepad_plays_beside_a_player_s_adaptive_pad() {
     assert!(pad_of("primary").ends_with("Recipe Adaptive Pad"));
     assert!(pad_of("assist").ends_with("Recipe Gamepad"));
 
-    // The virtual pad is buzzed as a game would rumble it, and both
-    // feel it, start to stop.
+    // The virtual pad buzzes the pads behind it, and both feel it,
+    // start to stop.
     let felt = |pad: &RumblePad| {
         pad.motors().iter().any(|motors| *motors != (0, 0)) && pad.motors().last() == Some(&(0, 0))
     };

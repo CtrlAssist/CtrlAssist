@@ -665,6 +665,23 @@ impl Book {
         })
     }
 
+    /// Whether the pad `id` is one whose lights the input thread writes
+    /// once it is given its raw node: a DualSense or a DualShock 4.
+    pub(crate) fn has_lights(&self, id: &str) -> bool {
+        self.rows.get(id).is_some_and(|row| {
+            ctrlassist_device::handles_playstation_raw_node(row.known.vendor, row.known.product)
+        })
+    }
+
+    /// The bus the pad `id` is connected on, if it is a DualSense, which
+    /// has a speaker: a sound card's on USB, and one played by reports on
+    /// Bluetooth.
+    pub(crate) fn speaker_on(&self, id: &str) -> Option<u16> {
+        let row = self.rows.get(id)?;
+        let dualsense = (row.known.vendor, row.known.product) == (0x054c, 0x0ce6);
+        (dualsense && row.connected()).then_some(row.bus)
+    }
+
     /// The id of the pad `exact`, a pad's name as a profile gives it,
     /// names: a known pad's whose id it is in other capitals, as a serial
     /// typed so, or itself.
@@ -877,6 +894,8 @@ impl Book {
             closed: row.closed(),
             setup: row.setup.clone(),
             rumble: row.known.rumble,
+            // The reactor's to say, which knows what a setup makes of it.
+            identify: row.known.rumble != Some(false),
             bus: row.connected().then_some(row.bus),
         })
     }
@@ -998,15 +1017,16 @@ mod tests {
         }
     }
 
-    /// The protocol's list of the PlayStation pads' numbers, which the
-    /// window draws a pad by, is the device crate's.
+    /// Every pad whose raw node the device crate reads and writes is in
+    /// the protocol's list of PlayStation pads, which the window draws a
+    /// pad by.
     #[test]
-    fn the_clients_know_a_playstation_pad_as_the_daemon_does() {
+    fn a_pad_whose_raw_node_the_daemon_handles_is_drawn_as_a_playstation_pad() {
         for vendor in [0x054c, 0x28de] {
             for product in 0..=u16::MAX {
-                assert_eq!(
-                    payload::is_playstation(vendor, product),
-                    ctrlassist_device::is_playstation_model(vendor, product),
+                assert!(
+                    !ctrlassist_device::handles_playstation_raw_node(vendor, product)
+                        || payload::is_playstation(vendor, product),
                     "{vendor:04x}:{product:04x}"
                 );
             }

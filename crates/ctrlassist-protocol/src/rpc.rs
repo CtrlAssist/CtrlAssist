@@ -38,12 +38,40 @@ pub fn parse_virtual_pad(name: &str) -> Option<(&str, &str)> {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct IdentifyRequest {
     /// The pad, named as in a [`PadRequest`]; or a setup's virtual pad,
-    /// by its [`virtual_pad`] name, which is rumbled as a game would
-    /// rumble it, so that the pads behind it buzz as the setup's profile
-    /// sends it.
+    /// by its [`virtual_pad`] name, which buzzes the pads behind it that
+    /// the setup's profile sends a game's rumble to.
     pub pad: String,
     /// How long to buzz, in milliseconds: from 1 to [`IDENTIFY_MAX_MS`].
     pub millis: u32,
+    /// What to tell the pad by. What the pad lacks of it is left out; a
+    /// pad that has none of it is refused, and so is asking for nothing.
+    pub by: IdentifyBy,
+}
+
+/// What `identify` tells a pad by: each is asked for or not.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IdentifyBy {
+    /// Its rumble motors.
+    pub buzz: bool,
+    /// Its lights.
+    pub light: bool,
+    /// Its speaker.
+    pub sound: bool,
+}
+
+impl IdentifyBy {
+    /// Everything a pad has.
+    pub const ALL: Self = Self {
+        buzz: true,
+        light: true,
+        sound: true,
+    };
+
+    /// Whether anything is asked for.
+    #[must_use]
+    pub fn any(self) -> bool {
+        self.buzz || self.light || self.sound
+    }
 }
 
 /// The longest buzz `identify` accepts, in milliseconds.

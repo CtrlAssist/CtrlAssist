@@ -409,6 +409,7 @@ mod tests {
                 closed: false,
                 setup: Some("couch".into()),
                 rumble: Some(true),
+                identify: true,
                 bus: None,
             }],
             setups: vec![setup],

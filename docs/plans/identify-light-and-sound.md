@@ -105,11 +105,11 @@ Each with its tests; what only a pad can show is the maintainer's at the end.
 5. **A free pad's lights.** Its raw node opened by the daemon, or asked of the hiding service; the player lights blinked and the driver's given back; a DualShock 4's light bar. Built where the daemon can open the node; asking the hiding service is owed.
 6. **A free pad's tone.** Into its card on USB, by reports on Bluetooth, with the route its speaker needs. Built.
 7. **What a pad says it can be identified by,** in the daemon's state, and the tray's, the window's and the terminal interface's words for it; the templates extracted. Built.
-8. The architecture, the guide, and the idea doc for the other families' lights. The maintainer's look and listen on both pads, in and out of a setup, and with a game reading a free pad. The architecture and the guide are written; the idea doc for the other families is owed.
+8. The architecture, the guide, and the idea doc for the other families' lights. The maintainer's look and listen on both pads, in and out of a setup, and with a game reading a free pad. Done, with [the idea doc](../ideas/identify-lights-of-other-pads.md); the maintainer saw and heard it on both pads.
 
 ## State
 
-Built and seen and heard by the maintainer on a DualSense on USB and on Bluetooth, 2026-12-18: lights and the tone for a pad in a running setup, a virtual pad and a free pad, each given back as it was. Since then, unseen by them: a pad's published `identify`, the clients' words (the tray's entry is "Identify"), the architecture and the guide. Owed: the hiding service opening a free pad's raw node where the daemon may not; the idea doc for the other families' lights; a look at the window, the tray and the terminal interface.
+Built, 2026-12-18, and every gate and the whole test suite passed with it: lights and the tone for a pad in a running setup, a virtual pad and a free pad, each given back as it was, seen and heard by the maintainer on a DualSense on USB and on Bluetooth; a pad's published `identify` and the clients' words, which they read; the architecture, the guide and its pictures. The plan is held open by one thing: who opens a free pad's raw node where the daemon may not. It is the hiding service by the decision above, unbuilt, and the maintainer is thinking it over beside the stream pads of the Moonshine work, whose nodes are handed to the daemon open.
 
 One pull request, a draft once a held pad's lights work.
 

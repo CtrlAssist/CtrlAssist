@@ -11,7 +11,7 @@ Asked of the maintainer, 2026-12-17.
 - **One Identify does all the pad has:** the buzz, its lights and its speaker. The tray, the window and the terminal interface gain no entry. `ctrlassist identify` gains a flag to pick fewer.
 - **For a pad no setup uses as for one a setup holds.** Telling pads apart matters most before a profile is started.
 - **A virtual pad is lit and played to as a game would,** its lights set and a tone played into its sink, and the profile sends each where it sends a game's.
-- **Which pads' lights and speakers** is open: see [Which pads](#which-pads).
+- **A DualSense's light bar, player lights and speaker, and a DualShock 4's light bar.** Every other pad keeps the buzz alone; [the rest](#which-pads) cost a new way in and are left for an idea doc when this plan retires.
 
 ## What is there today
 
@@ -53,22 +53,20 @@ Read from the kernel's drivers (Linux master, 2026-12-17) and this machine; noth
 
 ## Open
 
-- **Which pads,** above: the DualSense and the DualShock 4 alone, or a way into the LED class for the rest.
 - **A free pad's raw node:** whether writing a free DualSense's lights and sound through its raw node disturbs a game that reads it, its driver or Steam, and who opens the node where the seat user can't. A spike.
 - **A free DualSense's tone on USB:** played into its card through PipeWire, which the daemon only records from today.
 - **What the pad's state says:** whether `rumble` becomes what a pad can be identified by, so a client can say "flash" for a pad that can't buzz.
 
 ## Steps
 
-To be written once the two spikes are in and which pads is decided.
+To be written once the spike is in.
 
 1. This plan.
 2. Spike: a free DualSense's lights and tone by its raw node, with a game and with Steam reading the pad. Stop for the maintainer.
-3. Spike, if the rest are wanted: an LED-class light written by a group, on a fake pad and the kernel's own driver. Stop for the maintainer.
 
 ## State
 
-Planned, 2026-12-17. Nothing is built. Next: the maintainer's choice of pads, then the first spike.
+Planned, 2026-12-17. Nothing is built. Next: the spike.
 
 ## Deviations
 

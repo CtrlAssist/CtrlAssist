@@ -34,7 +34,7 @@ Controller assist: let several game controllers act as one, or one as several
 * `status` — Say whether the daemon is running, which release it is, and whether the setups' audio is on
 * `pads` — List the pads the daemon knows: those connected, and those it remembers
 * `identities` — List what a virtual pad can present itself as
-* `identify` — Buzz a pad, to tell which one it is
+* `identify` — Buzz a pad, flash its lights and play a tone from its speaker, as far as it has them, to tell which one it is
 * `forget` — Stop remembering a pad that isn't connected
 * `start` — Run a kept profile: its pads become its virtual pads
 * `stop` — Stop a setup: its virtual pads go
@@ -90,7 +90,7 @@ List what a virtual pad can present itself as
 
 ## `ctrlassist identify`
 
-Buzz a pad, to tell which one it is
+Buzz a pad, flash its lights and play a tone from its speaker, as far as it has them, to tell which one it is
 
 **Usage:** `ctrlassist identify [OPTIONS] <PAD>`
 
@@ -103,6 +103,16 @@ Buzz a pad, to tell which one it is
 * `--millis <MS>` — How long to buzz, in milliseconds
 
   Default value: `600`
+* `--only <WHAT>` — Tell it by these alone, and not by everything it has
+
+  Possible values:
+  - `buzz`:
+    Its rumble motors
+  - `light`:
+    Its lights
+  - `sound`:
+    Its speaker
+
 
 
 

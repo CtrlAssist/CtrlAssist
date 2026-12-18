@@ -100,7 +100,7 @@ The maintainer asked whether the tone could be a desktop's own sound. Desktops s
 Each with its tests; what only a pad can show is the maintainer's at the end.
 
 1. This plan, and the spike: a free DualSense's lights and tone by its raw node, on [USB](#a-free-dualsense-on-usb-lit-and-played-to) and [Bluetooth](#a-free-dualsense-on-bluetooth-lit-and-played-to). Done.
-2. **The request.** `IdentifyRequest` with the signals asked for; the clients ask for all, `ctrlassist identify` has its flag, the reference regenerated. The daemon still only buzzes.
+2. **The request.** `IdentifyRequest` with the signals asked for; the clients ask for all, `ctrlassist identify` has its flag, the reference regenerated. The daemon still only buzzes. Built.
 3. **A held pad's lights.** The input thread's buzz becomes an identify: for its duration the output writer blinks a DualSense's light bar and player lights and a DualShock 4's light bar over what the games want, then goes back to that.
 4. **The made tone, to a held pad and a virtual pad.** Two notes made in the daemon and played into a setup's sink as a game's sound, so that the profile routes it; a virtual pad's lights set as a game sets them.
 5. **A free pad's lights.** Its raw node opened by the daemon, or asked of the hiding service; the player lights blinked and the driver's given back; a DualShock 4's light bar.
@@ -111,7 +111,7 @@ Each with its tests; what only a pad can show is the maintainer's at the end.
 
 ## State
 
-Planned, 2026-12-17. Nothing is built. The spike is done on USB and on Bluetooth, and the steps are written. Next: the maintainer's review of both, then the request.
+The request is built, 2026-12-17: `by` in `IdentifyRequest`, `--only` on the command, and a refusal of its own, `nothing-to-identify-by`, for a pad asked by what it lacks, which until the lights are built is anything but the buzz. Next: a held pad's lights.
 
 One pull request, a draft once a held pad's lights work.
 

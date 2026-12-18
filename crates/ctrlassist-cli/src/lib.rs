@@ -7,7 +7,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use clap_complete::engine::{ArgValueCandidates, CompletionCandidate};
 use ctrlassist::{DaemonClient, StateEvent, StateWatcher, StateWatcherConfig};
 
@@ -25,6 +25,17 @@ pub struct Cli {
     /// What to do.
     #[command(subcommand)]
     pub command: Command,
+}
+
+/// What `identify` can tell a pad by.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    /// Its rumble motors.
+    Buzz,
+    /// Its lights.
+    Light,
+    /// Its speaker.
+    Sound,
 }
 
 /// The verbs.
@@ -51,7 +62,8 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Buzz a pad, to tell which one it is.
+    /// Buzz a pad, flash its lights and play a tone from its speaker, as
+    /// far as it has them, to tell which one it is.
     Identify {
         /// The pad: its id as `pads` prints it, a bare address, or
         /// `model:<vendor>:<product>` when one known pad is of that model.
@@ -63,6 +75,9 @@ pub enum Command {
         /// How long to buzz, in milliseconds.
         #[arg(long, value_name = "MS", default_value_t = 600)]
         millis: u32,
+        /// Tell it by these alone, and not by everything it has.
+        #[arg(long, value_name = "WHAT", value_enum, value_delimiter = ',')]
+        only: Vec<By>,
     },
     /// Stop remembering a pad that isn't connected.
     Forget {

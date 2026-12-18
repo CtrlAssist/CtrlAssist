@@ -752,6 +752,18 @@ impl Reactor {
                 request.millis
             )));
         }
+        if !request.by.any() {
+            return Err(WireError::bad_request(
+                "nothing to identify the pad by was asked for",
+            ));
+        }
+        // The buzz is all a pad is told by yet.
+        if !request.by.buzz {
+            return Err(WireError::refusal(
+                ErrorCode::NothingToIdentifyBy,
+                format!("{} has no lights or speaker to be told by", request.pad),
+            ));
+        }
         // A setup's virtual pad is rumbled as a game rumbles it, on its
         // own node: what the setup makes of that is the point.
         if let Some((setup, sink)) = rpc::parse_virtual_pad(&request.pad) {

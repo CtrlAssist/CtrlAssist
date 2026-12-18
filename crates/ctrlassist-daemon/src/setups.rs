@@ -5736,6 +5736,7 @@ mod tests {
         let request = rpc::IdentifyRequest {
             pad: PRIMARY.to_string(),
             millis: 100,
+            by: rpc::IdentifyBy::ALL,
         };
         let refused = rig.reactor.buzzable(&request).unwrap_err();
         assert_eq!(refused.code, ErrorCode::PadRefused);
@@ -6457,6 +6458,7 @@ mod tests {
         let identify = |pad: &str| rpc::IdentifyRequest {
             pad: pad.to_string(),
             millis: 100,
+            by: rpc::IdentifyBy::ALL,
         };
         let refused = rig.reactor.buzzable(&identify(PRIMARY)).unwrap_err();
         assert_eq!(refused.code, ErrorCode::PadWithoutRumble);
@@ -6494,6 +6496,26 @@ mod tests {
             "{}",
             refused.message
         );
+        // Asked for by its lights or its speaker alone, it has neither;
+        // asked for by nothing, the request is wrong.
+        let by = |by: rpc::IdentifyBy| rpc::IdentifyRequest {
+            by,
+            ..identify(ASSIST)
+        };
+        let unlit = rpc::IdentifyBy {
+            buzz: false,
+            ..rpc::IdentifyBy::ALL
+        };
+        let refused = rig.reactor.buzzable(&by(unlit)).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);
+        let nothing = rpc::IdentifyBy {
+            sound: false,
+            light: false,
+            ..unlit
+        };
+        assert!(!nothing.any());
+        let refused = rig.reactor.buzzable(&by(nothing)).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::BadRequest);
         finish(&mut rig.reactor).await;
     }
 

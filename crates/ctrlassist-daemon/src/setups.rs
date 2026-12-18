@@ -2877,9 +2877,8 @@ impl Reactor {
 
     /// Buzzes the pads a running setup's virtual pad sends its rumble to
     /// at `level`, if one is given, and blinks their lights if `light` is
-    /// asked, through the input thread: for a virtual pad's lights, and
-    /// for a virtual pad whose node can't be opened to rumble it as a game
-    /// does.
+    /// asked, through the input thread: what an `identify` of the virtual
+    /// pad does. A setup held for a missing pad buzzes the pads it has.
     pub(crate) fn buzz_sink(
         &self,
         setup: &str,
@@ -2888,11 +2887,9 @@ impl Reactor {
         light: bool,
         millis: u32,
     ) -> Result<(), WireError> {
-        let running = self
-            .setups
-            .entries
-            .get(setup)
-            .filter(|entry| entry.phase == Phase::Running && entry.taking.is_none());
+        let running = self.setups.entries.get(setup).filter(|entry| {
+            matches!(entry.phase, Phase::Running | Phase::Held) && entry.taking.is_none()
+        });
         let Some(entry) = running else {
             return Err(WireError::refusal(
                 ErrorCode::PadRefused,
@@ -5835,7 +5832,7 @@ mod tests {
             "the DualSense behind it: {told:?}"
         );
         let told = rig.reactor.buzzable(&asked(&made, rpc::IdentifyBy::ALL));
-        assert!(told.unwrap().is_some_and(|to| to.buzz && !to.light));
+        assert!(matches!(told, Ok(None)), "by the input thread: {told:?}");
         let refused = rig.reactor.buzzable(&asked(&made, sound)).unwrap_err();
         assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);
         let missing = rpc::virtual_pad("couch", "other");

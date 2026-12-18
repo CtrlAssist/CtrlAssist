@@ -848,7 +848,7 @@ fn pad_entries(view: &View) -> Vec<Entry> {
         })
         .collect();
     // The virtual pads that exist follow the real ones, as in the
-    // window: each is buzzed as a game would rumble it.
+    // window: each buzzes the pads behind it.
     let made: Vec<Entry> = view
         .setups
         .iter()

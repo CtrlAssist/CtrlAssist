@@ -510,9 +510,8 @@ impl DaemonClient {
     /// `pad` is its id, its id's key segment, a bare address, or
     /// `model:<vendor>:<product>` when one known pad is of that model.
     /// Or a running setup's virtual pad, as `virtual:<setup>/<name>`,
-    /// which is rumbled as a game would rumble it: the pads behind it
-    /// buzz as the setup's profile sends it on. Returns once the buzz has
-    /// started.
+    /// which buzzes the pads behind it that the setup's profile sends a
+    /// game's rumble to. Returns once the buzz has started.
     ///
     /// # Errors
     ///

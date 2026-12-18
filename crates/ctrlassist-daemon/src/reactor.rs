@@ -757,16 +757,18 @@ impl Reactor {
                 "nothing to identify the pad by was asked for",
             ));
         }
-        // The buzz is all a pad is told by yet.
-        if !request.by.buzz {
-            return Err(WireError::refusal(
+        let nothing = |pad: &str| {
+            WireError::refusal(
                 ErrorCode::NothingToIdentifyBy,
-                format!("{} has no lights or speaker to be told by", request.pad),
-            ));
-        }
+                format!("{pad} has no lights or speaker that it can be told by now"),
+            )
+        };
         // A setup's virtual pad is rumbled as a game rumbles it, on its
         // own node: what the setup makes of that is the point.
         if let Some((setup, sink)) = rpc::parse_virtual_pad(&request.pad) {
+            if !request.by.buzz {
+                return Err(nothing(&request.pad));
+            }
             let node = self
                 .setups
                 .setup(setup)
@@ -806,7 +808,15 @@ impl Reactor {
         // could be only by holding its raw node for the buzz, which would
         // take its joystick from games and give it back as a pad plugged
         // in: it is buzzed through its kernel driver, or not at all.
-        if self.rumble_now(id) == Some(false) {
+        //
+        // A DualSense or a DualShock 4 a setup has hidden has its lights
+        // written by the input thread, which blinks them.
+        let light = request.by.light && self.book.has_lights(id) && self.setups.hides(id);
+        let buzz = request.by.buzz && self.rumble_now(id) != Some(false);
+        if !request.by.buzz && !light {
+            return Err(nothing(id));
+        }
+        if !buzz && !light {
             let why = if self.book.is_steam_controller(id) {
                 format!(
                     "{id} is a Steam Controller that this system's kernel gives no rumble of its own: it can be buzzed while a running profile is using it"
@@ -818,8 +828,14 @@ impl Reactor {
         }
         let Some((node, syspath)) = node else {
             let setup = self.book.user(id).unwrap_or_default();
-            return self.buzz(setup, id, BUZZ, request.millis).map(|()| None);
+            let level = buzz.then_some(BUZZ);
+            return self
+                .buzz(setup, id, level, light, request.millis)
+                .map(|()| None);
         };
+        if !buzz {
+            return Err(nothing(id));
+        }
         Ok(Some(ToBuzz {
             node: node.to_path_buf(),
             syspath: Some(syspath.to_path_buf()),

@@ -992,7 +992,8 @@ fn a_buzz_outranks_a_game_s_rumble_and_then_gives_the_pad_back_to_it() {
         .send(Command::Buzz {
             setup: ID,
             source: PRIMARY,
-            level: buzz,
+            level: Some(buzz),
+            light: false,
             millis: 200,
         })
         .unwrap();
@@ -1016,7 +1017,8 @@ fn a_buzz_outranks_a_game_s_rumble_and_then_gives_the_pad_back_to_it() {
             .send(Command::Buzz {
                 setup,
                 source,
-                level: buzz,
+                level: Some(buzz),
+                light: false,
                 millis: 50,
             })
             .unwrap();
@@ -1240,6 +1242,102 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     unreachable!("no report set both: {:?}", real.outputs());
+}
+
+/// A pad told apart by its lights alone blinks them over the color a game
+/// gave it, on and off for as long as was asked, with its motors left
+/// alone; and then it shows the game's color again.
+#[test]
+fn a_pad_told_apart_blinks_its_lights_and_gets_the_game_s_back() {
+    const TEST: &str = "a_pad_told_apart_blinks_its_lights_and_gets_the_game_s_back";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let real = ctrlassist_test::FakeDualSense::new(0x39).unwrap();
+    let data = ctrlassist_test::synthetic_dualsense(true);
+    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b09)).unwrap();
+    let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
+    let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
+    if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
+        || !ctrlassist_test::can_open_raw(TEST, &sink_raw, true)
+    {
+        return;
+    }
+    let mut pad = writable(real.event_node());
+    let raw: OwnedFd = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&real_raw)
+        .unwrap()
+        .into();
+    pad.set_raw(raw).unwrap();
+    let graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
+        switches: Vec::new(),
+        sources: vec![source()],
+        nodes: vec![],
+        sinks: vec![Input::Source(PRIMARY)],
+    })
+    .unwrap();
+    let setup = Setup::new(graph, vec![Some(pad)], vec![sink]);
+    let (thread, _reports) = InputThread::spawn().unwrap();
+    thread.send(Command::Start(ID, Box::new(setup))).unwrap();
+
+    use std::io::Write as _;
+    let mut game = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&sink_raw)
+        .unwrap();
+    let mut lights = [0u8; 48];
+    lights[0] = 0x02;
+    (lights[2], lights[45], lights[46], lights[47]) = (0x04, 1, 2, 3);
+    game.write_all(&lights).unwrap();
+    let color = |sent: &Vec<u8>| (sent[2] & 0x04 != 0).then(|| [sent[45], sent[46], sent[47]]);
+    let wait_for = |what: &dyn Fn(&[Vec<u8>]) -> bool| {
+        for _ in 0..600 {
+            if what(&real.outputs()) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        unreachable!("not written: {:?}", real.outputs());
+    };
+    wait_for(&|sent| sent.iter().any(|sent| color(sent) == Some([1, 2, 3])));
+    let before = real.outputs().len();
+
+    let asked = std::time::Instant::now();
+    thread
+        .send(Command::Buzz {
+            setup: ID,
+            source: PRIMARY,
+            level: None,
+            light: true,
+            millis: 500,
+        })
+        .unwrap();
+    // On, off, on, off, and then the game's.
+    wait_for(&|sent| sent.len() >= before + 5);
+    let lasted = asked.elapsed();
+    let shown: Vec<_> = real.outputs()[before..].to_vec();
+    let colors: Vec<_> = shown.iter().map(|sent| color(sent).unwrap()).collect();
+    let (on, off) = ([0xff; 3], [0; 3]);
+    assert_eq!(colors, [on, off, on, off, [1, 2, 3]]);
+    let players: Vec<_> = shown
+        .iter()
+        .map(|sent| (sent[2] & 0x10, sent[44]))
+        .collect();
+    assert_eq!(
+        players[..4],
+        [(0x10, 0x1f), (0x10, 0), (0x10, 0x1f), (0x10, 0)]
+    );
+    assert!(
+        shown.iter().all(|sent| sent[3..5] == [0, 0]),
+        "its motors were left alone"
+    );
+    assert!(
+        lasted >= std::time::Duration::from_millis(499),
+        "500 ms of blinking ended after {lasted:?}"
+    );
 }
 
 /// A pad's audio is routed by its own driver, by its own headset jack.

@@ -594,6 +594,14 @@ impl Book {
         })
     }
 
+    /// Whether the pad `id` is one whose lights the input thread writes
+    /// once it is given its raw node: a DualSense or a DualShock 4.
+    pub(crate) fn has_lights(&self, id: &str) -> bool {
+        self.rows.get(id).is_some_and(|row| {
+            ctrlassist_device::handles_playstation_raw_node(row.known.vendor, row.known.product)
+        })
+    }
+
     /// The id of the pad `exact`, a pad's name as a profile gives it,
     /// names: a known pad's whose id it is in other capitals, as a serial
     /// typed so, or itself.

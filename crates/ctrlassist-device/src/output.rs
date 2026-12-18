@@ -31,7 +31,7 @@ use std::io::{self, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{JoinHandle, Thread};
 use std::time::Instant;
@@ -108,12 +108,18 @@ struct Shared {
     /// after the settings it came with are put, and taken by the writer
     /// between two looks at the mailbox (see [`write_out`]).
     once: AtomicU32,
+    /// The lights flashed over the games', to tell the pad by: 0 while
+    /// none are, [`FLASH_ON`] or [`FLASH_OFF`].
+    flash: AtomicU8,
     /// Something handed over to go after the pad's last write: dropped
     /// by the writer as it ends, and never by whoever let the pad go.
     after: Mutex<Option<Box<dyn Send>>>,
     /// Said once the writer has left the pad at rest.
     rested: Arc<Done>,
 }
+
+const FLASH_ON: u8 = 1;
+const FLASH_OFF: u8 = 2;
 
 /// Whether a writer has left its pad at rest, and a way to wait for it.
 #[derive(Debug, Default)]
@@ -263,6 +269,13 @@ pub(crate) trait Target: Send + 'static {
         false
     }
 
+    /// Shows the pad's lights all on or all off, over what the games set,
+    /// for as long as it is told so; told none, gives the lights back.
+    /// Nothing, for a pad whose lights aren't written here.
+    fn flash(&mut self, _on: Option<bool>) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Leaves the pad as no game had it. The writer's last act on it.
     fn rest(self);
 }
@@ -358,6 +371,28 @@ impl<W: Write + Send + 'static> Target for RawNode<W> {
             });
         }
         took
+    }
+
+    /// The lights given back are the games', and the driver's where no
+    /// game has set them: the driver's are read only then.
+    fn flash(&mut self, on: Option<bool>) -> io::Result<()> {
+        self.composer.flash(on);
+        let (report, length) = if on.is_some() {
+            self.composer.compose(None, self.level, Once::default())
+        } else {
+            let mut lights = self.composer.games_lights();
+            let whole = match self.kind {
+                Kind::DualSense { .. } => lights.color.is_some() && lights.players.is_some(),
+                Kind::DualShock4 { .. } => lights.color.is_some(),
+            };
+            if !whole {
+                let driver = self.kind.driver_lights(self.device.as_deref());
+                lights.color = lights.color.or(driver.color);
+                lights.players = lights.players.or(driver.players);
+            }
+            self.composer.show(lights, self.level)
+        };
+        self.out.write_all(report.get(..length).unwrap_or(&report))
     }
 
     fn rest(mut self) {
@@ -837,6 +872,7 @@ impl Output {
             refused: AtomicI32::new(0),
             broken: AtomicBool::new(false),
             once: AtomicU32::new(0),
+            flash: AtomicU8::new(0),
             after: Mutex::new(None),
             rested: Arc::new(Done::default()),
         });
@@ -967,6 +1003,24 @@ impl Output {
         self.once = self.once.then(once);
         self.change();
         self.refusal()
+    }
+
+    /// Shows the pad's lights all on or all off, over what the games set
+    /// and until told otherwise; told none, gives them back: the games',
+    /// or its driver's where no game set them. A pad whose lights aren't
+    /// written here is told nothing.
+    pub(crate) fn flash(&mut self, on: Option<bool>) {
+        if !self.takes_reports() {
+            return;
+        }
+        let flash = match on {
+            Some(true) => FLASH_ON,
+            Some(false) => FLASH_OFF,
+            None => 0,
+        };
+        if self.shared.flash.swap(flash, Ordering::AcqRel) != flash {
+            self.writer.unpark();
+        }
     }
 
     /// Turns a DualSense's trigger effects off, where what it was last
@@ -1101,12 +1155,24 @@ fn write_out<T: Target>(shared: &Shared, target: &mut T, between: &impl Fn()) {
     // What a refused write asked once: carried by the next write, and no
     // reason for one by itself.
     let mut unsent = Once::default();
+    // The flash last shown.
+    let mut flashed = 0u8;
     let gone = rustix::io::Errno::NODEV.raw_os_error();
     loop {
         // Before the mailbox is looked in, so that what was put before
         // the stop is written.
         let stopping = shared.stop.load(Ordering::Acquire);
         let drained = target.drain();
+        // A write the pad refuses here is past by the next blink.
+        let flash = shared.flash.load(Ordering::Acquire);
+        if flash != flashed {
+            flashed = flash;
+            let _ = target.flash(match flash {
+                FLASH_ON => Some(true),
+                FLASH_OFF => Some(false),
+                _ => None,
+            });
+        }
         let (sequence, words) = shared.mailbox.get();
         between();
         once = once.then(Once::from_bits(shared.once.swap(0, Ordering::AcqRel)));
@@ -1323,6 +1389,64 @@ mod tests {
     /// off, with the lights it was last given, and once: free already, or
     /// never given any, it is written nothing. Given them again, they are
     /// written again.
+    /// A pad told apart shows its lights all on and all off over the
+    /// games', whatever a game sets and whatever its motors are told
+    /// meanwhile, and then the games' again: the color one set while it
+    /// flashed, and no player LEDs, none having been set and this pad
+    /// having no driver to ask.
+    #[test]
+    fn a_flash_is_shown_over_the_games_lights_which_are_then_given_back() {
+        let (mut output, writer, reports, _) = recorded(false, None);
+        output.pass(&lights(0xee)).unwrap();
+        assert_eq!(reports.recv().unwrap()[45], 0xee);
+
+        output.flash(Some(true));
+        let on = reports.recv().unwrap();
+        assert_eq!(on[2] & 0x14, 0x14, "the lightbar and the player LEDs");
+        assert_eq!((on[44], &on[45..48]), (0x1f, &[0xff; 3][..]));
+        output.pass(&lights(0x11)).unwrap();
+        assert_eq!(reports.recv().unwrap()[45], 0xff, "a game's color waits");
+        // Told the same again, it writes nothing.
+        output.flash(Some(true));
+
+        output.flash(Some(false));
+        let off = reports.recv().unwrap();
+        assert_eq!((off[44], &off[45..48]), (0, &[0; 3][..]));
+        output.rumble(level(0x8000, 0)).unwrap();
+        let buzzed = reports.recv().unwrap();
+        assert_eq!((buzzed[4], buzzed[45]), (0x80, 0), "still dark");
+
+        output.flash(None);
+        let back = reports.recv().unwrap();
+        assert_eq!(back[45..48], [0x11, 0x22, 0x33], "the game's last color");
+        assert_eq!(back[2] & 0x10, 0, "no player LEDs are known");
+        assert_eq!(back[4], 0x80, "and its motors as they were");
+        output.flash(None);
+        drop(output);
+        writer.join().unwrap();
+        assert!(is_rest(&reports.recv().unwrap()));
+        assert!(reports.recv().is_err(), "nothing else was written");
+    }
+
+    /// A pad no game has lit is given back its driver's lights: here the
+    /// color the driver gives every DualSense, there being none to read.
+    #[test]
+    fn a_flash_on_a_pad_no_game_lit_gives_back_the_driver_s_lights() {
+        let (mut output, writer, reports, _) = recorded(false, None);
+        output.flash(Some(true));
+        assert_eq!(reports.recv().unwrap()[45..48], [0xff; 3]);
+        output.flash(None);
+        assert_eq!(reports.recv().unwrap()[45..48], [0, 0, 128]);
+        // A pad let go while it flashes is left at rest, not lit.
+        output.flash(Some(true));
+        assert_eq!(reports.recv().unwrap()[45..48], [0xff; 3]);
+        drop(output);
+        writer.join().unwrap();
+        let rest = reports.recv().unwrap();
+        assert!(is_rest(&rest));
+        assert_eq!(rest[45..48], [0, 0, 128]);
+    }
+
     #[test]
     fn a_pad_s_triggers_are_let_go_once_and_its_lights_kept() {
         let (mut output, writer, reports, _) = recorded(false, None);

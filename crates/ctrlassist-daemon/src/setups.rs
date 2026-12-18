@@ -519,6 +519,17 @@ impl Setups {
         })
     }
 
+    /// Whether a setup has the pad `id` hidden now, and so could be given
+    /// its raw node.
+    pub(crate) fn hides(&self, id: &str) -> bool {
+        self.entries.values().any(|entry| {
+            entry
+                .slots
+                .iter()
+                .any(|slot| slot.present && slot.token.is_some() && slot.pad.as_deref() == Some(id))
+        })
+    }
+
     fn name_of(&self, id: SetupId) -> Option<String> {
         self.entries
             .iter()
@@ -2815,13 +2826,15 @@ impl Reactor {
         }
     }
 
-    /// Buzzes a pad that a setup holds, through the input thread, which
-    /// is the only thing that can reach it.
+    /// Buzzes a pad that a setup holds at `level`, if one is given, and
+    /// blinks its lights if `light` is asked, through the input thread,
+    /// which is the only thing that can reach it.
     pub(crate) fn buzz(
         &self,
         setup: &str,
         pad: &str,
-        level: Level,
+        level: Option<Level>,
+        light: bool,
         millis: u32,
     ) -> Result<(), WireError> {
         let place = self.setups.entries.get(setup).and_then(|entry| {
@@ -2844,6 +2857,7 @@ impl Reactor {
             setup: id,
             source: SourceId(source),
             level,
+            light,
             millis,
         };
         send(&self.input, command).map_err(|error| {
@@ -4724,18 +4738,27 @@ mod tests {
         // A buzz reaches a pad its setup holds, and no other.
         let pad = "address:0a:1b:2c:3d:4e:14";
         let level = Level { strong: 1, weak: 1 };
-        let absent = rig.reactor.buzz("couch", pad, level, 100).unwrap_err();
+        let absent = rig
+            .reactor
+            .buzz("couch", pad, Some(level), false, 100)
+            .unwrap_err();
         assert_eq!(absent.code, ErrorCode::PadDisconnected);
         for slot in &mut rig.reactor.setups.entries.get_mut("couch").unwrap().slots {
             slot.present = true;
         }
-        rig.reactor.buzz("couch", pad, level, 100).unwrap();
+        rig.reactor
+            .buzz("couch", pad, Some(level), false, 100)
+            .unwrap();
         assert!(
             rig.reactor
-                .buzz("couch", "address:other", level, 100)
+                .buzz("couch", "address:other", Some(level), false, 100)
                 .is_err()
         );
-        assert!(rig.reactor.buzz("nothing", pad, level, 100).is_err());
+        assert!(
+            rig.reactor
+                .buzz("nothing", pad, Some(level), false, 100)
+                .is_err()
+        );
     }
 
     /// A stop asked while an update restarts a setup takes the update's
@@ -4944,7 +4967,11 @@ mod tests {
         let level = Level { strong: 1, weak: 1 };
         let pad = "address:0a:1b:2c:3d:4e:14";
         rig.reactor.setups.entries.get_mut("couch").unwrap().slots[1].present = true;
-        assert!(rig.reactor.buzz("couch", pad, level, 100).is_err());
+        assert!(
+            rig.reactor
+                .buzz("couch", pad, Some(level), false, 100)
+                .is_err()
+        );
         rig.reactor.bring_back("couch", 0);
         assert!(!rig.reactor.setups.entries["couch"].slots[0].returning);
         // A pad sent for before the change, open only now, is let go.
@@ -5695,6 +5722,53 @@ mod tests {
             rig.reactor.book.set_hidden(pad, true);
         }
         (hider, nodes)
+    }
+
+    /// A DualSense and a DualShock 4 a setup has hidden are told apart by
+    /// their lights alone, the input thread having them to blink. One only
+    /// grabbed has no raw node to write them by, and neither has a
+    /// speaker to be told by yet.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hidden_playstation_pad_is_told_apart_by_its_lights() {
+        let mut rig = rig().await;
+        let (_hider, _) = running_hidden(&mut rig, Script::default()).await;
+        let asked = |pad: &str, by: rpc::IdentifyBy| rpc::IdentifyRequest {
+            pad: pad.to_string(),
+            millis: 100,
+            by,
+        };
+        let none = rpc::IdentifyBy {
+            buzz: false,
+            light: false,
+            sound: false,
+        };
+        let light = rpc::IdentifyBy {
+            light: true,
+            ..none
+        };
+        let sound = rpc::IdentifyBy {
+            sound: true,
+            ..none
+        };
+        for pad in [PRIMARY, ASSIST] {
+            let told = rig.reactor.buzzable(&asked(pad, light));
+            assert!(matches!(told, Ok(None)), "{pad}: {told:?}");
+            let told = rig.reactor.buzzable(&asked(pad, rpc::IdentifyBy::ALL));
+            assert!(matches!(told, Ok(None)), "{pad}: {told:?}");
+            let refused = rig.reactor.buzzable(&asked(pad, sound)).unwrap_err();
+            assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);
+        }
+        let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
+        entry.slots[0].token = None;
+        let refused = rig.reactor.buzzable(&asked(ASSIST, light)).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);
+        assert!(
+            refused.message.ends_with("that it can be told by now"),
+            "{}",
+            refused.message
+        );
+        let told = rig.reactor.buzzable(&asked(ASSIST, rpc::IdentifyBy::ALL));
+        assert!(matches!(told, Ok(None)), "its buzz is left: {told:?}");
     }
 
     /// A profile that starts by itself, stopped by hand, stays stopped

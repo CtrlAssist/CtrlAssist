@@ -11,7 +11,7 @@ Asked of the maintainer, 2026-12-17.
 - **One Identify does all the pad has:** the buzz, its lights and its speaker. The tray, the window and the terminal interface gain no entry. `ctrlassist identify` gains `--only`, a list of `buzz`, `light` and `sound`, to pick fewer.
 - **For a pad no setup uses as for one a setup holds.** Telling pads apart matters most before a profile is started.
 - **A free pad's player lights blink and its light bar is left alone;** a DualShock 4, having the bar alone, flashes that. A game or Steam can set a free pad's lights past its driver, and what the driver doesn't know can't be given back. A pad a setup holds flashes both, the output writer knowing what the games want of each.
-- **The tone is the desktop's sound where one is found, and one CtrlAssist makes where none is:** on a machine with no desktop, in the Flatpak, with a theme that lacks the sound.
+- **The tone is two rising notes the daemon makes.** The desktop theme's sound in its place was chosen first and then [set aside](../ideas/identify-theme-sound.md), the made tone being good enough.
 - **A virtual pad is lit and played to as a game would,** its lights set and a tone played into its sink, and the profile sends each where it sends a game's.
 - **A DualSense's light bar, player lights and speaker, and a DualShock 4's light bar.** Every other pad keeps the buzz alone; [the rest](#which-pads) cost a new way in and are left for an idea doc when this plan retires.
 
@@ -48,18 +48,17 @@ Read from the kernel's drivers (Linux master, 2026-12-17) and this machine; noth
 
 - **One rpc, with what to use in the request.** `IdentifyRequest` gains the set of signals asked for, required, as every new wire field is; the clients ask for all. What a pad lacks is left out without an error; a pad that has none of what was asked is refused as one that can't be buzzed is today.
 - **The reply goes once the first signal runs,** as now.
-- **The lights' pattern and the tone are fixed,** not the caller's: four blinks, as tried, a held pad's light bar in white, and the theme's `device-added` or two rising notes, 880 Hz and 1175 Hz in a third of a second, which the maintainer heard clean on both connections.
+- **The lights' pattern and the tone are fixed,** not the caller's: four blinks, as tried, a held pad's light bar in white, and two rising notes, 880 Hz and 1175 Hz in a third of a second, which the maintainer heard clean on both connections.
 - **A free pad's raw node is opened by the hiding service,** which the daemon asks as it does for a pad to hide, where the daemon can't open it itself. No rule of CtrlAssist's gives the seat user the node: every program of theirs would have it. Without the hiding service and without another package's rule, a free pad keeps the buzz, and the tone on USB.
 - **A free DualSense's tone goes the way a setup's sound does:** into its card through PipeWire on USB, by reports on Bluetooth.
 - **Everything goes back to what it was.** The lights to the games' or the driver's, the speaker to the game's sound, as the buzz gives way to the games' rumble.
 - **No new timeout.** The duration is the caller's, as the buzz's is.
-- **The tone is quiet and short.** A pad's speaker is close to a person's hands and may be in another room; a theme's sound longer than the made one is cut to the duration.
+- **The tone is quiet and short.** A pad's speaker is close to a person's hands and may be in another room.
 
 ## Open
 
 - **A game reading a free pad meanwhile:** untried. Neither the driver nor Steam was disturbed.
 - **Playing into a card through PipeWire:** the daemon only records from its PulseAudio server today; the `pulseaudio` crate is to be tried for playing.
-- **The theme's sound,** `device-added` by the maintainer's choice: how the theme in use is found on each desktop, and a Vorbis decoder that passes the license and one-version gates. To be researched before its step.
 - **What the hiding service's request is:** a node handed over, as for a pad to hide, or the report written by the service.
 - **What the pad's state says:** whether `rumble` becomes what a pad can be identified by, so a client can say "flash" for a pad that can't buzz.
 
@@ -93,7 +92,7 @@ The maintainer asked whether the tone could be a desktop's own sound. Desktops s
 - **For:** a sound the person already knows, in the desktop's own style, and none of CtrlAssist's to make or license.
 - **Against:** a Vorbis decoder is a new dependency; which theme is in use is each desktop's own setting (KDE's `kdeglobals`, GNOME's `gsettings`), and a daemon with no desktop has none; the sound differs by machine and may be long or faint; and the Flatpak sees the runtime's theme, not the host's.
 - **A made tone** needs none of that and is the same everywhere.
-- **Chosen by the maintainer:** the theme's where it is found, the made tone where it isn't.
+- **Chosen by the maintainer:** the theme's where it is found, the made tone where it isn't; and then, the made tone heard, [the theme's set aside](../ideas/identify-theme-sound.md).
 
 ## Steps
 
@@ -105,18 +104,18 @@ Each with its tests; what only a pad can show is the maintainer's at the end.
 4. **The made tone, to a held pad and a virtual pad.** Two notes made in the daemon and played into a setup's sink as a game's sound, so that the profile routes it; a virtual pad's lights set as a game sets them. Built.
 5. **A free pad's lights.** Its raw node opened by the daemon, or asked of the hiding service; the player lights blinked and the driver's given back; a DualShock 4's light bar. Built where the daemon can open the node; asking the hiding service is owed.
 6. **A free pad's tone.** Into its card on USB, by reports on Bluetooth, with the route its speaker needs. Built.
-7. **The theme's sound,** after its research: found, decoded, and played in place of the made tone.
-8. **What a pad says it can be identified by,** in the daemon's state, and the tray's, the window's and the terminal interface's words for it; the templates extracted.
-9. The architecture, the guide, and the idea doc for the other families' lights. The maintainer's look and listen on both pads, in and out of a setup, and with a game reading a free pad.
+7. **What a pad says it can be identified by,** in the daemon's state, and the tray's, the window's and the terminal interface's words for it; the templates extracted.
+8. The architecture, the guide, and the idea doc for the other families' lights. The maintainer's look and listen on both pads, in and out of a setup, and with a game reading a free pad.
 
 ## State
 
-Built, 2026-12-18: the request; lights for a pad a setup has hidden, for the pads behind a virtual pad and for a free pad whose raw node the daemon can open; the made tone into a virtual pad's sink, a USB pad's card and a Bluetooth pad by reports, held or free. Tested on fake pads and a PipeWire of the tests' own; the maintainer saw a held pad blink. Next: the maintainer's look and listen at the rest, then the hiding service opening a free pad's raw node, the theme's sound, and what a pad says it can be identified by.
+Built and seen and heard by the maintainer on a DualSense on USB and on Bluetooth, 2026-12-18: lights and the tone for a pad in a running setup, a virtual pad and a free pad, each given back as it was. Next: what a pad says it can be identified by, with the clients' words; the hiding service opening a free pad's raw node; the docs.
 
 One pull request, a draft once a held pad's lights work.
 
 ## Deviations
 
+- **The theme's sound is set aside** as an idea, by the maintainer on 2026-12-18, once the made tone was heard on every kind of pad.
 - **The blinks are 150 ms on and 150 ms off for the caller's duration,** where the spike's were four of 250 ms: the clients ask for 600 ms, the buzz's length, which is two blinks at that pace and one at the spike's.
 - **A refusal of its own,** `nothing-to-identify-by`, for a pad that has none of what was asked; `pad-without-rumble` stays for one asked by its buzz that has neither a buzz nor lights.
 - **A virtual pad's lights aren't set as a game sets them:** the input thread blinks the pads its feedback goes to, which is where a game's lights go, each given back what it had. A report written to the virtual pad as a game's would have stayed as the games' lights after.

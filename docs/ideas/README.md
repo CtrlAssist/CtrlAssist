@@ -14,6 +14,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 
 - [`non-gamepad-pads.md`](non-gamepad-pads.md) — wheels, flight sticks and levers.
 - [`pad-nicknames.md`](pad-nicknames.md) — a name the user gives a pad.
+- [`identify-theme-sound.md`](identify-theme-sound.md) — the desktop sound theme's `device-added` played by `identify` in place of the tone the daemon makes.
 - [`live-view-of-a-free-pad.md`](live-view-of-a-free-pad.md) — the window drawing a pad that no profile is running with, which nobody reads today.
 - [`pad-drawings-by-family.md`](pad-drawings-by-family.md) — a LIVE drawing for each family of pad, a Switch Pro Controller's and an Xbox pad's own among them, in place of one generic layout; and a DualSense's mute button, which its driver keeps.
 - [`dualsense-edge-and-ds4-adapter.md`](dualsense-edge-and-ds4-adapter.md) — a DualSense Edge and Sony's USB adapter for a DualShock 4 read through their raw nodes, for their motion, touchpad and lights, as a DualSense and a DualShock 4 are.

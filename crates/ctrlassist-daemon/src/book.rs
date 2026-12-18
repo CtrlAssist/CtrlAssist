@@ -823,6 +823,8 @@ impl Book {
             closed: row.closed(),
             setup: row.setup.clone(),
             rumble: row.known.rumble,
+            // The reactor's to say, which knows what a setup makes of it.
+            identify: row.known.rumble != Some(false),
             bus: row.connected().then_some(row.bus),
         })
     }

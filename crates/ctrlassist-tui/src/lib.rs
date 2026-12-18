@@ -84,7 +84,7 @@ async fn perform(daemon: DaemonClient, request: Request) -> Answer {
     match request {
         Request::Identify(pad) => match daemon.identify_pad(&pad, BUZZ).await {
             Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't buzz {pad}"), &error),
+            Err(error) => refused(format!("couldn't identify {pad}"), &error),
         },
         Request::Forget(pad) => match daemon.forget_pad(&pad).await {
             Ok(()) => Answer::Done(Some(format!("forgot {pad}"))),

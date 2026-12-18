@@ -487,6 +487,7 @@ impl Reactor {
             Some(pad) => {
                 let pad = payload::Pad {
                     rumble: self.rumble_now(id),
+                    identify: self.identifiable(id),
                     ..pad
                 };
                 self.publish(keys::pad(&keys::pad_id(id)), &pad).await
@@ -987,6 +988,20 @@ impl Reactor {
             light: free_light,
             sound: free_sound,
         }))
+    }
+
+    /// Whether `identify` has anything to tell the pad `id` by now, which
+    /// is what is published: a buzz, lights the input thread writes, or a
+    /// free pad's by its raw node, which is found to open or not only as
+    /// it is tried, or a speaker.
+    pub(crate) fn identifiable(&self, id: &str) -> bool {
+        let free = self.book.user(id).is_none();
+        let lights = self.book.has_lights(id) && (free || self.setups.hides(id));
+        let on_bluetooth = self.book.speaker_on(id) == Some(BUS_BLUETOOTH);
+        self.rumble_now(id) != Some(false)
+            || lights
+            || self.tone_for(id).is_some()
+            || (free && on_bluetooth)
     }
 
     /// Where the pad `id` would be played a tone, if it can be now.

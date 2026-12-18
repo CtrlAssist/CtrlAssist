@@ -317,7 +317,7 @@ fn couldnt(action: &Action) -> Option<String> {
         Action::Select { setup, choice, .. } => gettext("Couldn't hand {0} over to {1}")
             .replace("{0}", setup)
             .replace("{1}", choice),
-        Action::Identify(_) => gettext("Couldn't buzz the pad"),
+        Action::Identify(_) => gettext("Couldn't identify the pad"),
         Action::Forget(_) => gettext("Couldn't forget the pad"),
         Action::Put { name, .. } => gettext("Couldn't change {0}").replace("{0}", name),
         Action::Aim(_) | Action::Settings | Action::Quit => return None,
@@ -811,7 +811,7 @@ mod tests {
         rig.told("Couldn't start nothing").await;
         rig.click(Command::Identify(id("Tray Primary", 0x8701)))
             .await;
-        let silent = rig.told("Couldn't buzz the pad").await;
+        let silent = rig.told("Couldn't identify the pad").await;
         assert!(silent.body.contains("pad-without-rumble"), "{silent:?}");
         rig.click(Command::Forget(id("Tray Primary", 0x8701))).await;
         rig.told("Couldn't forget the pad").await;

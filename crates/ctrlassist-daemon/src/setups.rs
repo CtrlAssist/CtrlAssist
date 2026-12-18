@@ -6569,6 +6569,7 @@ mod tests {
         assert_eq!(rig.reactor.rumble_now(PRIMARY), Some(true), "read");
         slot(&mut rig).refused = Some("its raw interface can't be opened".to_string());
         assert_eq!(rig.reactor.rumble_now(PRIMARY), Some(false), "refused");
+        assert!(!rig.reactor.identifiable(PRIMARY), "nothing to tell it by");
 
         slot(&mut rig).refused = None;
         let mut other = connecting(ASSIST, "/dev/input/event78");
@@ -6604,6 +6605,7 @@ mod tests {
         // It is a DualShock 4, free: asked by everything, it is told
         // apart by its lights, by its raw node. It has no speaker to be
         // told by; and asked by nothing, the request is wrong.
+        assert!(rig.reactor.identifiable(ASSIST), "its lights");
         let told = rig.reactor.buzzable(&identify(ASSIST)).unwrap().unwrap();
         assert!(told.light && !told.buzz && !told.sound, "{told:?}");
         let sound = rpc::IdentifyBy {

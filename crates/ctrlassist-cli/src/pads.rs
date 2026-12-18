@@ -216,6 +216,7 @@ mod tests {
             closed: false,
             setup: None,
             rumble,
+            identify: true,
             bus: None,
         };
         assert_eq!(
@@ -239,6 +240,7 @@ mod tests {
             closed,
             setup: None,
             rumble: None,
+            identify: true,
             bus: None,
         };
         assert_eq!(connected_word(&pad(true, false)), "yes");

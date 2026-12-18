@@ -1894,6 +1894,7 @@ mod tests {
             closed: false,
             setup: None,
             rumble: Some(true),
+            identify: true,
             bus: None,
         }
     }

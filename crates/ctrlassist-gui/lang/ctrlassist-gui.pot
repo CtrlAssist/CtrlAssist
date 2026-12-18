@@ -206,7 +206,7 @@ msgid "No"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/pads.rs
-msgid "The pad couldn't be buzzed"
+msgid "The pad couldn't be identified"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/pads.rs
@@ -721,7 +721,8 @@ msgid ""
 "that running profile is using it. Free: connected, and no running profile is "
 "using it. Remembered: seen before and away now; a profile can still name it. "
 "Virtual: a virtual controller, made by a running profile for games to read. "
-"Identify buzzes the controller for a moment, so you can tell two apart."
+"Identify buzzes the controller for a moment, and blinks its lights and plays "
+"a tone if it has them, so you can tell two apart."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
@@ -732,8 +733,8 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
 msgid ""
-"Rumbles this pad as a game would, so the pads behind it buzz as {} sends it "
-"on."
+"Rumbles, lights and plays a tone to this pad as a game would, so the pads "
+"behind it show where {} sends each."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
@@ -750,12 +751,14 @@ msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
-msgid "This pad has no rumble to buzz with."
+msgid "This pad has no rumble, lights or speaker to be told by."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint
 msgctxt "PadDetail"
-msgid "Buzzes this pad, so you can tell which it is."
+msgid ""
+"Buzzes this pad, and blinks its lights and plays a tone if it has them, so "
+"you can tell which it is."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint

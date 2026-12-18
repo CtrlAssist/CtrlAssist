@@ -44,7 +44,7 @@ msgid "Couldn't hand {0} over to {1}"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/lib.rs
-msgid "Couldn't buzz the pad"
+msgid "Couldn't identify the pad"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/lib.rs
@@ -194,11 +194,11 @@ msgid "Buzzed only while a profile uses it"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/menu.rs
-msgid "No rumble to buzz with"
+msgid "No rumble, lights or speaker to identify it by"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/menu.rs
-msgid "Identify (buzz)"
+msgid "Identify"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/menu.rs

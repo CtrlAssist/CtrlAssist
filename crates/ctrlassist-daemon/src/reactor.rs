@@ -907,9 +907,6 @@ impl Reactor {
                     .any(|voice| voice.output == output))
             .then_some(Tone::Sink(output));
             let tone = tone.zip(self.audio.as_ref());
-            if !(request.by.buzz || request.by.light || tone.is_some()) {
-                return Err(nothing(&request.pad));
-            }
             let made = self.setups.setup(setup).and_then(|setup| {
                 let at = setup.sinks.iter().position(|made| made.name == sink)?;
                 Some((at, setup.sinks.into_iter().nth(at)?.node?))
@@ -918,10 +915,21 @@ impl Reactor {
                 Some((at, node)) => {
                     // Its lights go where the setup sends a game's: the
                     // pads its feedback goes to are blinked through the
-                    // input thread, each given back what it had. A setup
-                    // that isn't running has none to blink.
-                    if request.by.light {
-                        let _ = self.buzz_sink(setup, at, None, true, request.millis);
+                    // input thread, each given back what it had. Only a
+                    // pad the setup has hidden has lights written there:
+                    // a setup with none, or one that isn't running, has
+                    // none to blink. Which of them its feedback goes to
+                    // now is the input thread's to know.
+                    let lit = request.by.light
+                        && self
+                            .setups
+                            .hidden(setup)
+                            .any(|pad| self.book.has_lights(pad))
+                        && self
+                            .buzz_sink(setup, at, None, true, request.millis)
+                            .is_ok();
+                    if !(request.by.buzz || lit || tone.is_some()) {
+                        return Err(nothing(&request.pad));
                     }
                     if let Some((tone, audio)) = tone {
                         audio.tone(tone);

@@ -113,6 +113,14 @@ Built, 2026-12-18, and every gate and the whole test suite passed with it: light
 
 One pull request, a draft once a held pad's lights work.
 
+## Known limits
+
+From the review of the change, left by the maintainer's choice on 2026-12-18.
+
+- **Two identifies of one pad at once share an end.** A pad has one end for its buzz and its blinking, which the later identify sets: a virtual pad told apart while a pad behind it is being told apart cuts that pad's buzz short, or stretches it. Putting it right is an end for each, in the input thread.
+- **The tone is played as far as it can be, and isn't waited for.** `identify` answers once the first of what it does has begun; the tone goes on a thread of its own, and one that can't be played, as with no PulseAudio server of PipeWire's, is said in the log. A pad told by its speaker alone is then answered as told, in silence, and a DualSense with no rumble is said to have something to be told by on the strength of it.
+- **Which of a virtual pad's pads blink isn't known to the daemon.** Asked by its lights alone it is refused where its setup has no pad hidden whose lights are written; where it has one that its feedback doesn't reach now, as with the rumble sent to neither, it is answered as told and nothing blinks.
+
 ## Deviations
 
 - **What tells a virtual pad's pads apart is the Moonshine work's command,** `BuzzSink`, with a level that may be none and whether to blink, and the daemon opens a free pad's event node and its raw node each in a function of its own: so that work, which buzzes a stream's pads by what was handed over, has one place to add that to each. Reconciled on 2026-12-18, this merging first.

@@ -530,6 +530,16 @@ impl Setups {
         })
     }
 
+    /// The pads the setup `name` has hidden now, by id.
+    pub(crate) fn hidden<'a>(&'a self, name: &str) -> impl Iterator<Item = &'a str> + use<'a> {
+        let slots = self.entries.get(name).map(|entry| entry.slots.iter());
+        slots.into_iter().flatten().filter_map(|slot| {
+            (slot.present && slot.token.is_some())
+                .then_some(slot.pad.as_deref())
+                .flatten()
+        })
+    }
+
     fn name_of(&self, id: SetupId) -> Option<String> {
         self.entries
             .iter()
@@ -5805,6 +5815,37 @@ mod tests {
         );
         let told = rig.reactor.buzzable(&asked(ASSIST, rpc::IdentifyBy::ALL));
         assert!(matches!(told, Ok(None)), "its buzz is left: {told:?}");
+
+        // The setup's virtual pad is told apart by the lights of the pads
+        // behind it only while it has one hidden whose lights are written;
+        // one that isn't there is said to be that, whatever was asked.
+        let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
+        entry.sinks = vec![payload::SetupSink {
+            name: "pad".to_string(),
+            identity: "dualsense".to_string(),
+            node: Some("/dev/input/event99".to_string()),
+            speakers: Vec::new(),
+            microphones: Vec::new(),
+            haptics: Vec::new(),
+        }];
+        let made = rpc::virtual_pad("couch", "pad");
+        let told = rig.reactor.buzzable(&asked(&made, light));
+        assert!(
+            matches!(told, Ok(None)),
+            "the DualSense behind it: {told:?}"
+        );
+        let told = rig.reactor.buzzable(&asked(&made, rpc::IdentifyBy::ALL));
+        assert!(told.unwrap().is_some_and(|to| to.buzz && !to.light));
+        let refused = rig.reactor.buzzable(&asked(&made, sound)).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);
+        let missing = rpc::virtual_pad("couch", "other");
+        let refused = rig.reactor.buzzable(&asked(&missing, sound)).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::UnknownPad);
+        let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
+        let token = entry.slots[1].token.take();
+        let refused = rig.reactor.buzzable(&asked(&made, light)).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);
+        rig.reactor.setups.entries.get_mut("couch").unwrap().slots[1].token = token;
 
         // With audio to play it by, the DualSense, on USB, is played a
         // tone into its sound card, and so can be told by its speaker

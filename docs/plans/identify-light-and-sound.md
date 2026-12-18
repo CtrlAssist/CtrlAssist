@@ -10,6 +10,8 @@ Asked of the maintainer, 2026-12-17.
 
 - **One Identify does all the pad has:** the buzz, its lights and its speaker. The tray, the window and the terminal interface gain no entry. `ctrlassist identify` gains a flag to pick fewer.
 - **For a pad no setup uses as for one a setup holds.** Telling pads apart matters most before a profile is started.
+- **A free pad's player lights blink and its light bar is left alone;** a DualShock 4, having the bar alone, flashes that. A game or Steam can set a free pad's lights past its driver, and what the driver doesn't know can't be given back. A pad a setup holds flashes both, the output writer knowing what the games want of each.
+- **The tone is the desktop's sound where one is found, and one CtrlAssist makes where none is:** on a machine with no desktop, in the Flatpak, with a theme that lacks the sound.
 - **A virtual pad is lit and played to as a game would,** its lights set and a tone played into its sink, and the profile sends each where it sends a game's.
 - **A DualSense's light bar, player lights and speaker, and a DualShock 4's light bar.** Every other pad keeps the buzz alone; [the rest](#which-pads) cost a new way in and are left for an idea doc when this plan retires.
 
@@ -46,15 +48,19 @@ Read from the kernel's drivers (Linux master, 2026-12-17) and this machine; noth
 
 - **One rpc, with what to use in the request.** `IdentifyRequest` gains the set of signals asked for, required, as every new wire field is; the clients ask for all. What a pad lacks is left out without an error; a pad that has none of what was asked is refused as one that can't be buzzed is today.
 - **The reply goes once the first signal runs,** as now.
-- **The lights' pattern and the tone are fixed,** not the caller's: a flash that reads as "this one" whatever color the pad had, and a short tone that is plainly not a game's. Both to be chosen on the maintainer's pad.
+- **The lights' pattern and the tone are fixed,** not the caller's: four blinks, as tried, and the theme's sound or two rising notes, 880 Hz and 1175 Hz in a third of a second, which the maintainer heard clean on both connections.
+- **A free pad's raw node is opened by the hiding service,** which the daemon asks as it does for a pad to hide, where the daemon can't open it itself. No rule of CtrlAssist's gives the seat user the node: every program of theirs would have it. Without the hiding service and without another package's rule, a free pad keeps the buzz, and the tone on USB.
+- **A free DualSense's tone goes the way a setup's sound does:** into its card through PipeWire on USB, by reports on Bluetooth.
 - **Everything goes back to what it was.** The lights to the games' or the driver's, the speaker to the game's sound, as the buzz gives way to the games' rumble.
 - **No new timeout.** The duration is the caller's, as the buzz's is.
-- **The tone is quiet and short by default.** A pad's speaker is close to a person's hands and may be in another room.
+- **The tone is quiet and short.** A pad's speaker is close to a person's hands and may be in another room; a theme's sound longer than the made one is cut to the duration.
 
 ## Open
 
-- **A free pad's raw node:** whether writing a free DualSense's lights and sound through its raw node disturbs a game that reads it, its driver or Steam, and who opens the node where the seat user can't. A spike.
-- **A free DualSense's tone on USB:** played into its card through PipeWire, which the daemon only records from today.
+- **A game reading a free pad meanwhile:** untried. Neither the driver nor Steam was disturbed.
+- **Playing into a card through PipeWire:** the daemon only records from its PulseAudio server today; the `pulseaudio` crate is to be tried for playing.
+- **The theme's sound:** which name (`bell`, `device-added` or another), how the theme in use is found on each desktop, and a Vorbis decoder that passes the license and one-version gates. To be researched before its step.
+- **What the hiding service's request is:** a node handed over, as for a pad to hide, or the report written by the service.
 - **What the pad's state says:** whether `rumble` becomes what a pad can be identified by, so a client can say "flash" for a pad that can't buzz.
 
 ## Findings
@@ -71,24 +77,41 @@ Read from the kernel's drivers (Linux master, 2026-12-17) and this machine; noth
 
 Not tried: a game reading the pad meanwhile; a pad whose lights Steam or a game had set, which the driver's LED class wouldn't say and which couldn't then be given back; Bluetooth; a machine where the seat user can't open the node; a DualShock 4.
 
+### A free DualSense on Bluetooth, lit and played to
+
+2026-12-17, a second DualSense of the maintainer's, on Bluetooth, free once the setup that had it was stopped; the node again the seat user's by another package's rule.
+
+- **Its player lights blink by its raw node, the light bar left alone.** Output report `0x31` with the player lights alone claimed (`0x10` in the second flag byte), all five and then none, four times, and then the driver's (the middle one): the maintainer saw them blink and go back, the light bar as it was, and found it clear enough to tell the pad by.
+- **A tone by reports is heard clean.** The pad routed to its speaker by the report the output writer sends, then 34 reports `0x36` 10.67 ms apart, each a frame from the daemon's encoder: 880 Hz and then 1175 Hz, 0.35 s in all, at a quarter of full scale. Both notes, clean, at a good volume.
+- **Its driver isn't disturbed** here either: bound, the same three input devices, its input reports arriving.
+- **The route is left as it was set,** the speaker at the volume the report gave, as a setup leaves it: the driver keeps no state of it to put back.
+
 ### Sound themes
 
 The maintainer asked whether the tone could be a desktop's own sound. Desktops ship them: the freedesktop sound theme specification, with themes under `share/sounds/<theme>/stereo/` and names from the sound naming specification (`bell`, `device-added`, `message`). This machine has `freedesktop` and KDE's `ocean`, each sound an Ogg Vorbis file at 48 kHz.
 
 - **For:** a sound the person already knows, in the desktop's own style, and none of CtrlAssist's to make or license.
 - **Against:** a Vorbis decoder is a new dependency; which theme is in use is each desktop's own setting (KDE's `kdeglobals`, GNOME's `gsettings`), and a daemon with no desktop has none; the sound differs by machine and may be long or faint; and the Flatpak sees the runtime's theme, not the host's.
-- **A made tone** needs none of that and is the same everywhere, and two notes or a short figure can be made as easily as one.
+- **A made tone** needs none of that and is the same everywhere.
+- **Chosen by the maintainer:** the theme's where it is found, the made tone where it isn't.
 
 ## Steps
 
-To be written once the spike is in.
+Each with its tests; what only a pad can show is the maintainer's at the end.
 
-1. This plan.
-2. Spike: a free DualSense's lights and tone by its raw node. Done on USB with Steam running ([finding](#a-free-dualsense-on-usb-lit-and-played-to)); a game reading the pad and Bluetooth are still to try.
+1. This plan, and the spike: a free DualSense's lights and tone by its raw node, on [USB](#a-free-dualsense-on-usb-lit-and-played-to) and [Bluetooth](#a-free-dualsense-on-bluetooth-lit-and-played-to). Done.
+2. **The request.** `IdentifyRequest` with the signals asked for; the clients ask for all, `ctrlassist identify` has its flag, the reference regenerated. The daemon still only buzzes.
+3. **A held pad's lights.** The input thread's buzz becomes an identify: for its duration the output writer blinks a DualSense's light bar and player lights and a DualShock 4's light bar over what the games want, then goes back to that.
+4. **The made tone, to a held pad and a virtual pad.** Two notes made in the daemon and played into a setup's sink as a game's sound, so that the profile routes it; a virtual pad's lights set as a game sets them.
+5. **A free pad's lights.** Its raw node opened by the daemon, or asked of the hiding service; the player lights blinked and the driver's given back; a DualShock 4's light bar.
+6. **A free pad's tone.** Into its card on USB, by reports on Bluetooth, with the route its speaker needs.
+7. **The theme's sound,** after its research: found, decoded, and played in place of the made tone.
+8. **What a pad says it can be identified by,** in the daemon's state, and the tray's, the window's and the terminal interface's words for it; the templates extracted.
+9. The architecture, the guide, and the idea doc for the other families' lights. The maintainer's look and listen on both pads, in and out of a setup, and with a game reading a free pad.
 
 ## State
 
-Planned, 2026-12-17. Nothing is built. The spike is done for USB. Next: the maintainer's review of it, and the tone: made, or the desktop's.
+Planned, 2026-12-17. Nothing is built. The spike is done on USB and on Bluetooth, and the steps are written. Next: the maintainer's review of both, then the request.
 
 ## Deviations
 

@@ -579,11 +579,6 @@ msgid "What this pad is doing now"
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/live_pad.slint
-msgctxt "GamepadDrawing"
-msgid "Touchpad"
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/live_pad.slint
 msgctxt "PlayStationDrawing"
 msgid "What this pad is doing now"
 msgstr ""

@@ -1,8 +1,8 @@
 // A pad drawn as it is held now: sticks, triggers and buttons, and its
-// touchpad and motion sensors where it has them; a PlayStation pad and
-// a Steam Controller each as it is laid out, the latter with its two
-// trackpads, its back buttons and where a hand rests. Only to look at:
-// it takes no pointer, no key and no focus.
+// touchpad and motion sensors where it has them; a PlayStation pad, a
+// Steam Controller and any other pad each as it is laid out, the Steam
+// Controller with its two trackpads, its back buttons and where a hand
+// rests. Only to look at: it takes no pointer, no key and no focus.
 //
 // Each part is named for its control, alike in every drawing
 // (`dpad-up := Lamp`), and a part lit while held or clicked is lit by a
@@ -213,59 +213,47 @@ component Grip inherits Rectangle {
 }
 
 // Every pad that has no drawing of its own, laid out as an Xbox pad
-// is: 296 units by 128.
+// is: 296 units by 128. The left stick and the face buttons are high
+// at either side, the directional pad and the right stick low and
+// inboard, where a PlayStation pad has its sticks, and the Xbox button
+// high in the middle with View and Menu under it at either side. No
+// touchpad is drawn: a pad whose touchpad is read has a drawing of its
+// own.
 component GamepadDrawing inherits Rectangle {
     in property <LiveState> state;
     in property <string> id-prefix;
     in property <length> u: 1px;
-    property <string> part: root.id-prefix + "pads-live-";
     width: 296 * root.u;
     height: 128 * root.u;
     accessible-role: AccessibleRole.image;
     accessible-label: @tr("What this pad is doing now");
     accessible-id: root.id-prefix + "pads-live-pad";
 
-    // The left hand: trigger, shoulder, stick, and the directional pad
-    // under it.
+    // The left hand: trigger, shoulder, and the stick.
     left-trigger := Trigger { x: 8 * root.u; y: 0 * root.u; u: root.u; pulled: root.state.left-trigger; }
     left-bumper := Lamp { x: 8 * root.u; y: 10 * root.u; width: 72 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.left-bumper; }
     left-stick := Stick { x: 22 * root.u; y: 26 * root.u; u: root.u; across: root.state.left-x; along: root.state.left-y; pressed: root.state.left-thumb; }
-    dpad-up := Lamp { x: 39 * root.u; y: 84 * root.u; width: 10 * root.u; height: 12 * root.u; border-radius: 2 * root.u; held: root.state.dpad-up; }
-    dpad-down := Lamp { x: 39 * root.u; y: 108 * root.u; width: 10 * root.u; height: 12 * root.u; border-radius: 2 * root.u; held: root.state.dpad-down; }
-    dpad-left := Lamp { x: 25 * root.u; y: 97 * root.u; width: 12 * root.u; height: 10 * root.u; border-radius: 2 * root.u; held: root.state.dpad-left; }
-    dpad-right := Lamp { x: 51 * root.u; y: 97 * root.u; width: 12 * root.u; height: 10 * root.u; border-radius: 2 * root.u; held: root.state.dpad-right; }
 
-    // The middle: the two small buttons with the maker's between them,
-    // and the touchpad of a pad that has one.
-    select := Lamp { x: 116 * root.u; y: 30 * root.u; width: 16 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.select; }
-    mode := Lamp { x: 142 * root.u; y: 28 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.mode; }
-    start := Lamp { x: 164 * root.u; y: 30 * root.u; width: 16 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.start; }
-    if root.state.has-touchpad: touchpad := Pad {
-        x: 98 * root.u;
-        y: 52 * root.u;
-        width: 100 * root.u;
-        height: 52 * root.u;
-        u: root.u;
-        click: root.state.touchpad-click;
-        touch-1: root.state.touch-1;
-        touch-1-x: root.state.touch-1-x;
-        touch-1-y: root.state.touch-1-y;
-        touch-2: root.state.touch-2;
-        touch-2-x: root.state.touch-2-x;
-        touch-2-y: root.state.touch-2-y;
-        accessible-label: @tr("Touchpad");
-        accessible-id: root.part + "touchpad";
-    }
+    // The middle: the Xbox button high, View and Menu under it at
+    // either side, and low and inboard the directional pad and the
+    // right stick.
+    mode := Lamp { x: 142 * root.u; y: 24 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.mode; }
+    select := Lamp { x: 112 * root.u; y: 44 * root.u; width: 16 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.select; }
+    start := Lamp { x: 168 * root.u; y: 44 * root.u; width: 16 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.start; }
+    dpad-up := Lamp { x: 97 * root.u; y: 84 * root.u; width: 10 * root.u; height: 12 * root.u; border-radius: 2 * root.u; held: root.state.dpad-up; }
+    dpad-down := Lamp { x: 97 * root.u; y: 108 * root.u; width: 10 * root.u; height: 12 * root.u; border-radius: 2 * root.u; held: root.state.dpad-down; }
+    dpad-left := Lamp { x: 83 * root.u; y: 97 * root.u; width: 12 * root.u; height: 10 * root.u; border-radius: 2 * root.u; held: root.state.dpad-left; }
+    dpad-right := Lamp { x: 109 * root.u; y: 97 * root.u; width: 12 * root.u; height: 10 * root.u; border-radius: 2 * root.u; held: root.state.dpad-right; }
+    right-stick := Stick { x: 172 * root.u; y: 80 * root.u; u: root.u; across: root.state.right-x; along: root.state.right-y; pressed: root.state.right-thumb; }
 
-    // The right hand: trigger, shoulder, the four face buttons by where
-    // they sit, and the stick under them.
+    // The right hand: trigger, shoulder, and the four face buttons by
+    // where they sit.
     right-trigger := Trigger { x: 216 * root.u; y: 0 * root.u; u: root.u; pulled: root.state.right-trigger; from-right: true; }
     right-bumper := Lamp { x: 216 * root.u; y: 10 * root.u; width: 72 * root.u; height: 8 * root.u; border-radius: 4 * root.u; held: root.state.right-bumper; }
     north := Lamp { x: 246 * root.u; y: 26 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.north; }
     south := Lamp { x: 246 * root.u; y: 54 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.south; }
     west := Lamp { x: 232 * root.u; y: 40 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.west; }
     east := Lamp { x: 260 * root.u; y: 40 * root.u; width: 12 * root.u; height: 12 * root.u; border-radius: 6 * root.u; held: root.state.east; }
-    right-stick := Stick { x: 230 * root.u; y: 80 * root.u; u: root.u; across: root.state.right-x; along: root.state.right-y; pressed: root.state.right-thumb; }
 }
 
 // A DualSense or a DualShock 4, as it is laid out: 296 units by 128.

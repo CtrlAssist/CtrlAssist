@@ -109,7 +109,7 @@ Each with its tests; what only a pad can show is the maintainer's at the end.
 
 ## State
 
-Built, 2026-12-18, and every gate and the whole test suite passed with it: lights and the tone for a pad in a running setup, a virtual pad and a free pad, each given back as it was, seen and heard by the maintainer on a DualSense on USB and on Bluetooth; a pad's published `identify` and the clients' words, which they read; the architecture, the guide and its pictures. The plan is held open by one thing: who gives the daemon a free pad's raw node where it can't open it. That waits for the Moonshine work to merge, by the maintainer's choice, and is built with it.
+Built, 2026-12-18, and every gate and the whole test suite passed with it: lights and the tone for a pad in a running setup, a virtual pad and a free pad, each given back as it was, seen and heard by the maintainer on a DualSense on USB and on Bluetooth; a pad's published `identify` and the clients' words, which they read; the architecture, the guide and its pictures; and a pad picked for a part of a profile identified as the pick is kept, tested with a fake pad's motors in the tray and the terminal interface. The plan is held open by one thing: who gives the daemon a free pad's raw node where it can't open it. That waits for the Moonshine work to merge, by the maintainer's choice, and is built with it.
 
 One pull request, a draft once a held pad's lights work.
 
@@ -123,6 +123,7 @@ From the review of the change, left by the maintainer's choice on 2026-12-18.
 
 ## Deviations
 
+- **A pad picked for a part of a profile is identified as the pick is kept,** in the window, the tray and the terminal interface, added by the maintainer on 2026-12-18 so that a pick can be checked against the pad in hand, two pads of one name above all. It is the clients' doing, by the `identify` they already ask, for the button's 600 ms: the pad picked alone where the pick made two change places, and only one that is connected and has something to be told by; one that then won't be identified is no failure of the pick. A pad in another running setup is signaled all the same. The command line has no pick of a pad to do it on: `select` moves a running setup's node, and a profile is kept there as a whole file. [Saying each pad's part](../ideas/identify-by-role.md) is an idea.
 - **What tells a virtual pad's pads apart is the Moonshine work's command,** `BuzzSink`, with a level that may be none and whether to blink, and the daemon opens a free pad's event node and its raw node each in a function of its own: so that work, which buzzes a stream's pads by what was handed over, has one place to add that to each. Reconciled on 2026-12-18, this merging first.
 - **The theme's sound is set aside** as an idea, by the maintainer on 2026-12-18, once the made tone was heard on every kind of pad.
 - **The blinks are 150 ms on and 150 ms off for the caller's duration,** where the spike's were four of 250 ms: the clients ask for 600 ms, the buzz's length, which is two blinks at that pace and one at the spike's.

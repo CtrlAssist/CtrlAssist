@@ -426,6 +426,19 @@ fn pads_meant<'a>(view: &'a View, name: &str, values: &Values) -> BTreeMap<&'a s
     meant
 }
 
+/// The pad a pick of `value` for the field `key` puts there, for the
+/// tray to identify: one named by its id that is connected and has
+/// something to be told by. None for a field that isn't a pad's, a pad
+/// named by its model, or a part left to choose.
+pub(crate) fn picked_pad(view: &View, key: &str, value: &str) -> Option<String> {
+    let is_pad = view
+        .fields
+        .iter()
+        .any(|field| field.key == key && field.kind == Kind::Pad);
+    let pad = view.pad(value).filter(|_| is_pad)?;
+    (pad.connected && pad.identify).then(|| pad.id.clone())
+}
+
 /// Works a pick at the profile `name` into its values. A pad picked for
 /// one part that another part names by its id changes places with it:
 /// the other part takes the pad this one had, or is left to choose.

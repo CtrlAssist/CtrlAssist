@@ -27,7 +27,7 @@ use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::nav::NavHandles;
 use crate::status::Status;
@@ -796,6 +796,10 @@ pub struct Change {
     /// A profile still short of pads is kept as not set up, and a setup
     /// running it can't take that up, so it isn't asked to.
     pub update: bool,
+    /// The pad a pick put on one of its parts, to identify once the
+    /// change is kept and taken up: one connected, with something to be
+    /// told by. A pad that changed places with it is left alone.
+    pub identify: Option<String>,
 }
 
 /// What the window asks of a setup: the one running a profile, by the
@@ -1196,6 +1200,13 @@ async fn apply(
             .await
             .map_err(Failed::Update)?;
     }
+    // The pad picked shows itself, so the pick can be checked against
+    // the pad in hand. A pad that won't is no failure of the pick.
+    if let Some(pad) = &change.identify
+        && let Err(error) = daemon.identify_pad(pad, crate::pads::IDENTIFY).await
+    {
+        debug!(%error, pad, "the pad picked wasn't identified");
+    }
     Ok(())
 }
 
@@ -1420,7 +1431,10 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
     if values.get(key).map(String::as_str) == Some(value) {
         return;
     }
-    KNOWN.with_borrow(|known| change_places(known, name, &mut values, key, value));
+    let identify = KNOWN.with_borrow(|known| {
+        change_places(known, name, &mut values, key, value);
+        picked_pad(known, key, value)
+    });
     values.insert(key.to_string(), value.to_string());
     let change = KNOWN.with_borrow(|known| {
         if key == form::PRESET {
@@ -1447,6 +1461,7 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
     let Some(mut change) = change else {
         return;
     };
+    change.identify = identify;
     change.number = COUNTED.get() + 1;
     COUNTED.set(change.number);
     ASKED.with_borrow_mut(|asked| asked.insert(name.to_string(), change.number));
@@ -1468,6 +1483,7 @@ fn change(fields: &[Field], name: &str, values: &Values) -> Option<Change> {
         number: 0,
         toml,
         update: unchosen.is_empty(),
+        identify: None,
     })
 }
 
@@ -1592,6 +1608,20 @@ fn pads_meant<'a>(known: &'a Known, name: &str, values: &Values) -> BTreeMap<Str
     let parts: Vec<(&str, &PadRef)> = parts.iter().map(|(key, pad)| (key.as_str(), pad)).collect();
     let setup = known.setups.iter().find(|setup| setup.name == name);
     crate::status::meant(&known.pads, &parts, setup)
+}
+
+/// The pad a pick of `value` for the field `key` puts there, for the
+/// window to identify: one named by its id that is connected and has
+/// something to be told by. None for a field that isn't a pad's, a pad
+/// named by its model, or a part left to choose.
+#[must_use]
+pub fn picked_pad(known: &Known, key: &str, value: &str) -> Option<String> {
+    let is_pad = known
+        .fields
+        .iter()
+        .any(|field| field.key == key && field.kind == Kind::Pad);
+    let pad = pad_named(value, &known.pads).filter(|_| is_pad)?;
+    (pad.connected && pad.identify).then(|| pad.id.clone())
 }
 
 /// Before `key` of the profile `name` takes the pad `value`: a part that
@@ -1946,6 +1976,84 @@ mod tests {
             .find(|row| row.name == name)
             .map(|row| row.word.to_string())
             .unwrap_or_default()
+    }
+
+    /// A pick names the pad it put on a part, to be identified once the
+    /// change is kept: the one picked, and not the one it changed
+    /// places with. A pad that is away, one with nothing to be told by,
+    /// one named by its model and a field that isn't a pad's name none.
+    #[test]
+    fn a_pick_names_the_pad_it_put_on_a_part_to_identify() {
+        const FIRST: &str = "address:0a:1b:2c:3d:4e:14";
+        const OTHER: &str = "address:1a:2b:3c:4d:5e:da";
+        let (app, mut asked) = window();
+        let profiles = app.global::<Profiles>();
+        // The assist's pad picked for the primary: they change places.
+        profiles.invoke_set_field("den".into(), "primary".into(), OTHER.into());
+        profiles.invoke_set_field("den".into(), "rumble".into(), "assist".into());
+        let named: Vec<_> = sent(&mut asked)
+            .into_iter()
+            .map(|op| match op {
+                Op::Put(change) => change.identify,
+                other => unreachable!("a field set is a put, not {other:?}"),
+            })
+            .collect();
+        assert_eq!(named, [Some(OTHER.to_string()), None]);
+
+        let mut known = Known {
+            pads: vec![pad(FIRST, "DualSense"), pad(OTHER, "Other DualSense")],
+            fields: form::fields(),
+            ..Known::default()
+        };
+        assert_eq!(picked_pad(&known, "primary", FIRST).as_deref(), Some(FIRST));
+        assert_eq!(picked_pad(&known, "rumble", FIRST), None);
+        assert_eq!(picked_pad(&known, "primary", "model:054c:0ce6"), None);
+        known.pads[0].connected = false;
+        known.pads[1].identify = false;
+        assert_eq!(picked_pad(&known, "primary", FIRST), None);
+        assert_eq!(picked_pad(&known, "primary", OTHER), None);
+    }
+
+    /// A change is kept whether or not the pad it names shows itself:
+    /// one the daemon doesn't know is no failure of the change.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_change_is_kept_though_its_pad_can_t_be_identified() {
+        let dir = tempfile::Builder::new()
+            .prefix("ca")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let socket = dir.path().join("zenoh.sock");
+        let (input, reports) = ctrlassist_daemon::Daemon::input_thread().unwrap();
+        let paths = ctrlassist_daemon::Paths {
+            socket: socket.clone(),
+            state: socket.with_file_name("state"),
+            config: socket.with_file_name("config"),
+            hider: socket.with_file_name("hider.sock"),
+            test_pads: false,
+            steam: vec![socket.with_file_name("config.vdf")],
+            audio: Err("none in a test".to_string()),
+        };
+        let _daemon = ctrlassist_daemon::Daemon::start(&paths, input, reports)
+            .await
+            .unwrap();
+        let client = DaemonClient::connect(&socket).await.unwrap();
+        let change = Change {
+            name: "den".to_string(),
+            number: 1,
+            toml: DEN.to_string(),
+            update: false,
+            identify: Some("address:00:00:00:00:00:00".to_string()),
+        };
+        // The client's link comes up after it connects.
+        let mut kept = apply(&client, &slint::Weak::default(), &change).await;
+        for _ in 0..200 {
+            if kept.is_ok() {
+                break;
+            }
+            tokio::task::yield_now().await;
+            kept = apply(&client, &slint::Weak::default(), &change).await;
+        }
+        kept.expect("the change is kept");
     }
 
     /// A field set, then a delete: both on the profile's lane, the
@@ -2401,6 +2509,7 @@ mod tests {
             number: 1,
             toml: DEN.to_string(),
             update: true,
+            identify: None,
         };
         finished(&app, &Op::Put(change), Err(Failed::Update(refused_error())));
         let warning = errors.get_profiles();

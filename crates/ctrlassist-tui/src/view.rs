@@ -236,7 +236,7 @@ impl View {
     /// The one pad `named` is, read as the daemon reads it: by its id,
     /// or by a bare address, either with its address or its numbers in
     /// capitals.
-    fn pad_exactly(&self, named: &str) -> Option<&Pad> {
+    pub fn pad_exactly(&self, named: &str) -> Option<&Pad> {
         self.pad(named).or_else(|| match PadRef::parse(named)? {
             PadRef::Exact(id) => self.pad(&id),
             PadRef::Model(..) => None,

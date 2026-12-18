@@ -14,7 +14,7 @@ use std::time::Duration;
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ctrlassist::{DaemonClient, Phase};
 use ctrlassist_daemon::{Daemon, Paths};
-use ctrlassist_test::{FakePad, can_make_pads};
+use ctrlassist_test::{FakePad, RumblePad, can_make_pads};
 use futures_util::stream;
 use ratatui::Terminal;
 use ratatui::backend::{Backend, ClearType, TestBackend, WindowSize};
@@ -300,6 +300,73 @@ async fn a_profile_is_made_changed_and_deleted_from_the_keys() {
     tui.shows("deleted den").await;
     eventually("the profile was never deleted", || {
         client.profile("den").unwrap().is_none()
+    })
+    .await;
+
+    tui.leave().await;
+    daemon.stop().await;
+}
+
+/// A pad picked for a part of a profile is identified once the profile
+/// is kept: it buzzes, so the pick can be checked against the pad in
+/// hand.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pad_picked_for_a_part_is_identified() {
+    const TEST: &str = "a_pad_picked_for_a_part_is_identified";
+    if !can_make_pads(TEST) {
+        return;
+    }
+    let picked = RumblePad::new("Tui Picked", 0x1209, 0x9503).unwrap();
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    // Named to be the first listed, where the cursor starts.
+    client
+        .put_profile("couch", "mode = \"priority\"\n")
+        .await
+        .unwrap();
+    eventually("the daemon never listed the fake", || {
+        client
+            .list_pads()
+            .is_ok_and(|pads| pads.iter().any(|pad| pad.name == "Tui Picked"))
+    })
+    .await;
+    let tui = Driven::open(&socket).await;
+    tui.shows("│› ○ couch").await;
+
+    // Its primary, the field under its mode, takes the fake: the list
+    // has this machine's own pads too, so the cursor is walked to it.
+    tui.press(KeyCode::Right);
+    tui.press(KeyCode::Down);
+    tui.press(KeyCode::Down);
+    tui.shows("│› Primary").await;
+    tui.press(KeyCode::Enter);
+    tui.shows("Tui Picked").await;
+    // The list's row under the cursor: the one marked in a box of its
+    // own, clear of the panes' edges, which mark their rows the same.
+    let under_cursor = || {
+        tui.terminal.screen().into_iter().find_map(|line| {
+            let at = line.rfind("│› ")?;
+            line[..at].ends_with(' ').then(|| line[at..].to_string())
+        })
+    };
+    eventually("the list of pads never opened", || under_cursor().is_some()).await;
+    loop {
+        let on = under_cursor().expect("the list stays open until a pick");
+        if on.contains("Tui Picked") {
+            break;
+        }
+        tui.press(KeyCode::Down);
+        eventually("the fake was never under the cursor", || {
+            under_cursor().is_some_and(|now| now != on)
+        })
+        .await;
+    }
+    assert!(picked.motors().is_empty());
+    tui.press(KeyCode::Enter);
+    tui.shows("Primary      Tui Picked").await;
+    eventually("the pad picked never buzzed", || {
+        picked.motors().iter().any(|motors| *motors != (0, 0))
     })
     .await;
 

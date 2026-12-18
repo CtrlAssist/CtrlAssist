@@ -158,6 +158,7 @@ mod tests {
         Action::Put {
             name: name.to_string(),
             toml: String::new(),
+            identify: None,
         }
     }
 

@@ -135,8 +135,20 @@ async fn perform(daemon: DaemonClient, request: Request) -> Answer {
             )),
             Err(error) => refused("couldn't reload".to_string(), &error),
         },
-        Request::Put { name, toml } => match daemon.put_profile(&name, &toml).await {
-            Ok(()) => Answer::Done(None),
+        Request::Put {
+            name,
+            toml,
+            identify,
+        } => match daemon.put_profile(&name, &toml).await {
+            Ok(()) => {
+                // The pad picked shows itself, so the pick can be
+                // checked against the pad in hand. A pad that won't is
+                // no failure of the pick.
+                if let Some(pad) = identify {
+                    drop(daemon.identify_pad(&pad, BUZZ).await);
+                }
+                Answer::Done(None)
+            }
             Err(error) => refused(format!("couldn't keep {name}"), &error),
         },
         Request::Delete(name) => match daemon.delete_profile(&name).await {
@@ -178,7 +190,7 @@ fn ask<F>(
 ) where
     F: Future<Output = Answer> + Send + 'static,
 {
-    if let Request::Put { name, toml } = &request {
+    if let Request::Put { name, toml, .. } = &request {
         // A profile being made has nothing to hold over: its change is
         // counted until answered, as any is.
         let was = view.profile(name).map_or("", |kept| kept.toml.as_str());
@@ -403,7 +415,7 @@ mod tests {
             let fake = Arc::clone(&fake);
             Box::pin(async move {
                 match request {
-                    Request::Put { name, toml } => {
+                    Request::Put { name, toml, .. } => {
                         fake.changes.acquire().await.unwrap().forget();
                         if fake.refuses {
                             return Answer::Refused(format!("couldn't keep {name}"));

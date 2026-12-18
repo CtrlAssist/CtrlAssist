@@ -49,6 +49,10 @@ pub enum Action {
         name: String,
         /// Its new text.
         toml: String,
+        /// The pad the pick put on one of its parts, to identify once
+        /// the change is kept: one connected, with something to be
+        /// told by. A pad that changed places with it is left alone.
+        identify: Option<String>,
     },
 
     /// Open the settings window, or raise it if it is open.
@@ -280,6 +284,7 @@ impl PadTray {
                 else {
                     return;
                 };
+                let identify = menu::picked_pad(&self.view, &key, &value);
                 menu::pick(&self.view, &profile, &mut values, &key, &value);
                 let toml = form::to_toml(&self.view.fields, &values);
                 let Some(kept) = self
@@ -301,6 +306,7 @@ impl PadTray {
                 Action::Put {
                     name: profile,
                     toml,
+                    identify,
                 }
             }
             Command::Start(name) => {
@@ -916,7 +922,7 @@ mod tests {
         tray.activate(Command::set("couch", "identity", "xbox"));
         tray.activate(Command::set("couch", "assist", "address:8bitdo"));
         let put = |action| match action {
-            Ok(Action::Put { name, toml }) => (name, toml),
+            Ok(Action::Put { name, toml, .. }) => (name, toml),
             other => unreachable!("a pick is a put, not {other:?}"),
         };
         let (name, first) = put(clicked.try_recv());
@@ -978,6 +984,7 @@ mod tests {
         let put = Action::Put {
             name: "couch".into(),
             toml: String::new(),
+            identify: None,
         };
         assert_eq!(put.named(), "keep couch as picked");
         let select = Action::Select {
@@ -1025,6 +1032,33 @@ mod tests {
         tray.scroll(120, ksni::Orientation::Vertical);
         assert_eq!(tray.aimed(), Some("alpha"));
         assert!(tray.tool_tip().description.contains("\n► alpha: Ready\n"));
+    }
+
+    /// A pick names the pad it put on a part, to be identified once the
+    /// change is kept: the one picked, and not the one it changed
+    /// places with. A pad with nothing to be told by, one that is away,
+    /// one named by its model and a field that isn't a pad's name none.
+    #[test]
+    fn a_pick_names_the_pad_it_put_on_a_part_to_identify() {
+        let (mut tray, mut clicked) = tray(Some(Phase::Held));
+        let mut named = |tray: &mut PadTray, key: &str, value: &str| {
+            tray.activate(Command::set("couch", key, value));
+            match clicked.try_recv() {
+                Ok(Action::Put { identify, .. }) => identify,
+                other => unreachable!("a pick is a put, not {other:?}"),
+            }
+        };
+        // The primary's pad picked for the assist: the two change
+        // places, and the one picked is the one named.
+        assert_eq!(
+            named(&mut tray, "assist", "address:dualsense").as_deref(),
+            Some("address:dualsense")
+        );
+        assert_eq!(named(&mut tray, "assist", "address:8bitdo"), None);
+        // Away, as a held setup's missing pad is.
+        assert_eq!(named(&mut tray, "assist", "serial:xbox"), None);
+        assert_eq!(named(&mut tray, "assist", "model:054c:0ce6"), None);
+        assert_eq!(named(&mut tray, "rumble", "assist"), None);
     }
 
     /// The text a pick asked to keep.
@@ -1232,7 +1266,7 @@ mod toolkit_tests {
         assert!(
             asked.iter().any(|action| matches!(
                 action,
-                Action::Put { name, toml } if name == "desk" && toml.contains("outputs = 8")
+                Action::Put { name, toml, .. } if name == "desk" && toml.contains("outputs = 8")
             )),
             "{asked:?}"
         );

@@ -433,6 +433,7 @@ pub(crate) mod tests {
             Action::Put {
                 name: name(),
                 toml: String::new(),
+                identify: None,
             },
         ] {
             shown.extend(crate::couldnt(&action));

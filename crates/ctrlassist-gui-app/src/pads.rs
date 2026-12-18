@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// How long Identify buzzes a pad: the command line's default.
-const IDENTIFY: Duration = Duration::from_millis(600);
+pub(crate) const IDENTIFY: Duration = Duration::from_millis(600);
 
 /// The bus numbers the kernel gives the two a pad is usually on.
 const BUS_USB: u16 = 3;

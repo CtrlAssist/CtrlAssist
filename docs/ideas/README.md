@@ -15,6 +15,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`non-gamepad-pads.md`](non-gamepad-pads.md) — wheels, flight sticks and levers.
 - [`pad-nicknames.md`](pad-nicknames.md) — a name the user gives a pad.
 - [`identify-theme-sound.md`](identify-theme-sound.md) — the desktop sound theme's `device-added` played by `identify` in place of the tone the daemon makes.
+- [`identify-by-role.md`](identify-by-role.md) — each pad of a profile saying its part by counted pulses, where a pick now identifies the picked pad alone.
 - [`identify-lights-of-other-pads.md`](identify-lights-of-other-pads.md) — `identify` blinking a Switch, DualShock 3 or Xbox 360 pad's lights, which the kernel gives through files only root writes.
 - [`live-view-of-a-free-pad.md`](live-view-of-a-free-pad.md) — the window drawing a pad that no profile is running with, which nobody reads today.
 - [`pad-drawings-by-family.md`](pad-drawings-by-family.md) — a LIVE drawing for each family of pad, a Switch Pro Controller's and an Xbox pad's own among them, in place of one generic layout; and a DualSense's mute button, which its driver keeps.

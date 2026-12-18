@@ -109,7 +109,7 @@ Each with its tests; what only a pad can show is the maintainer's at the end.
 
 ## State
 
-Built and seen and heard by the maintainer on a DualSense on USB and on Bluetooth, 2026-12-18: lights and the tone for a pad in a running setup, a virtual pad and a free pad, each given back as it was. Since then, unseen by them: a pad's published `identify`, the clients' words (the tray's entry is "Identify"), the architecture and the guide. Owed: the hiding service opening a free pad's raw node where the daemon may not; the idea doc for the other families' lights; the window's pictures in the guide, whose Pads page says the old words; a look at the window, the tray and the terminal interface.
+Built and seen and heard by the maintainer on a DualSense on USB and on Bluetooth, 2026-12-18: lights and the tone for a pad in a running setup, a virtual pad and a free pad, each given back as it was. Since then, unseen by them: a pad's published `identify`, the clients' words (the tray's entry is "Identify"), the architecture and the guide. Owed: the hiding service opening a free pad's raw node where the daemon may not; the idea doc for the other families' lights; a look at the window, the tray and the terminal interface.
 
 One pull request, a draft once a held pad's lights work.
 

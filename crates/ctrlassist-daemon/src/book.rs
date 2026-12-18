@@ -594,6 +594,23 @@ impl Book {
         })
     }
 
+    /// Whether the pad `id` is one whose lights the input thread writes
+    /// once it is given its raw node: a DualSense or a DualShock 4.
+    pub(crate) fn has_lights(&self, id: &str) -> bool {
+        self.rows.get(id).is_some_and(|row| {
+            ctrlassist_device::handles_playstation_raw_node(row.known.vendor, row.known.product)
+        })
+    }
+
+    /// The bus the pad `id` is connected on, if it is a DualSense, which
+    /// has a speaker: a sound card's on USB, and one played by reports on
+    /// Bluetooth.
+    pub(crate) fn speaker_on(&self, id: &str) -> Option<u16> {
+        let row = self.rows.get(id)?;
+        let dualsense = (row.known.vendor, row.known.product) == (0x054c, 0x0ce6);
+        (dualsense && row.connected()).then_some(row.bus)
+    }
+
     /// The id of the pad `exact`, a pad's name as a profile gives it,
     /// names: a known pad's whose id it is in other capitals, as a serial
     /// typed so, or itself.
@@ -806,6 +823,8 @@ impl Book {
             closed: row.closed(),
             setup: row.setup.clone(),
             rumble: row.known.rumble,
+            // The reactor's to say, which knows what a setup makes of it.
+            identify: row.known.rumble != Some(false),
             bus: row.connected().then_some(row.bus),
         })
     }

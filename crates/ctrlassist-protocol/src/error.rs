@@ -92,6 +92,8 @@ error_codes! {
     PadConnected = "pad-connected",
     /// The pad has no rumble motors the kernel can drive.
     PadWithoutRumble = "pad-without-rumble",
+    /// The pad has none of what `identify` was asked to tell it by.
+    NothingToIdentifyBy = "nothing-to-identify-by",
     /// The pad couldn't be opened, or refused what was asked of it.
     PadRefused = "pad-refused",
     /// The profile is wrong; the message says where and what.

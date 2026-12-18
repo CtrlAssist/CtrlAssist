@@ -59,6 +59,10 @@ pub enum Request {
         name: String,
         /// Its text.
         toml: String,
+        /// The pad a pick put on one of its parts, to identify once the
+        /// profile is kept: one connected, with something to be told
+        /// by. A pad that changed places with it is left alone.
+        identify: Option<String>,
     },
     /// Stop keeping a profile.
     Delete(String),
@@ -642,6 +646,7 @@ impl App {
                 return Some(Request::Put {
                     name: profile.name.clone(),
                     toml: form::to_toml(&view.fields, &values),
+                    identify: None,
                 });
             }
             Kind::Choice { choices } => choices
@@ -798,9 +803,14 @@ impl App {
                         };
                     }
                 }
+                let identify = view
+                    .pad_exactly(value)
+                    .filter(|pad| is_pad(key) && pad.connected && pad.identify)
+                    .map(|pad| pad.id.clone());
                 Some(Request::Put {
                     name: profile.name.clone(),
                     toml: form::to_toml(&view.fields, &values),
+                    identify,
                 })
             }
         }
@@ -818,10 +828,12 @@ impl App {
             Naming::New => Request::Put {
                 name: name.clone(),
                 toml: NEW_PROFILE.to_string(),
+                identify: None,
             },
             Naming::Duplicate(from) => Request::Put {
                 name: name.clone(),
                 toml: view.profile(from)?.toml.clone(),
+                identify: None,
             },
             Naming::Rename(from) => Request::Rename {
                 from: from.clone(),
@@ -1139,6 +1151,7 @@ mod tests {
             [Request::Put {
                 name: "couch".to_string(),
                 toml: "mode = \"toggle\"\nprimary = \"0a:1b:2c:3d:4e:14\"\nassist = \"serial:045e:0b12:3039\"\nidentity = \"dualsense\"\n".to_string(),
+                identify: None,
             }]
         );
     }
@@ -1148,7 +1161,7 @@ mod tests {
         let view = view(None);
         let mut app = at_field(&view, "couch", "managed");
         let asked = typed(&mut app, &view, &[Enter]);
-        let [Request::Put { name, toml }] = asked.as_slice() else {
+        let [Request::Put { name, toml, .. }] = asked.as_slice() else {
             panic!("{asked:?}");
         };
         assert_eq!(name, "couch");
@@ -1186,6 +1199,7 @@ mod tests {
                 toml: format!(
                     "mode = \"toggle\"\nprimary = \"{XBOX}\"\nassist = \"0a:1b:2c:3d:4e:14\"\nidentity = \"xbox\"\n"
                 ),
+                identify: Some(XBOX.to_string()),
             }]
         );
     }
@@ -1206,6 +1220,7 @@ mod tests {
             [Request::Put {
                 name: "default".to_string(),
                 toml: format!("mode = \"priority\"\nprimary = \"{EIGHTBITDO}\"\n"),
+                identify: None,
             }]
         );
     }
@@ -1220,6 +1235,7 @@ mod tests {
             [Request::Put {
                 name: "default".to_string(),
                 toml: "mode = \"unicast\"\noutputs = 3\n".to_string(),
+                identify: None,
             }]
         );
     }
@@ -1247,6 +1263,7 @@ mod tests {
             [Request::Put {
                 name: "den".to_string(),
                 toml: "mode = \"priority\"\n".to_string(),
+                identify: None,
             }]
         );
         // The cursor is where the profile will be.
@@ -1300,6 +1317,7 @@ mod tests {
             [Request::Put {
                 name: "graph-copy".to_string(),
                 toml,
+                identify: None,
             }]
         );
 
@@ -1497,6 +1515,7 @@ mod tests {
                 toml: format!(
                     "mode = \"toggle\"\nprimary = \"{XBOX}\"\nassist = \"{DUALSENSE}\"\n"
                 ),
+                identify: Some(DUALSENSE.to_string()),
             }]
         );
     }

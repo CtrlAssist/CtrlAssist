@@ -426,6 +426,19 @@ fn pads_meant<'a>(view: &'a View, name: &str, values: &Values) -> BTreeMap<&'a s
     meant
 }
 
+/// The pad a pick of `value` for the field `key` puts there, for the
+/// tray to identify: one named by its id that is connected and has
+/// something to be told by. None for a field that isn't a pad's, a pad
+/// named by its model, or a part left to choose.
+pub(crate) fn picked_pad(view: &View, key: &str, value: &str) -> Option<String> {
+    let is_pad = view
+        .fields
+        .iter()
+        .any(|field| field.key == key && field.kind == Kind::Pad);
+    let pad = view.pad(value).filter(|_| is_pad)?;
+    (pad.connected && pad.identify).then(|| pad.id.clone())
+}
+
 /// Works a pick at the profile `name` into its values. A pad picked for
 /// one part that another part names by its id changes places with it:
 /// the other part takes the pad this one had, or is left to choose.
@@ -808,19 +821,19 @@ fn pad_entries(view: &View) -> Vec<Entry> {
             };
             let mut entries = vec![said(icon::NONE, pad.id.clone())];
             if pad.connected {
-                entries.push(if pad.rumble == Some(false) {
+                entries.push(if !pad.identify {
                     said(
                         icon::NONE,
                         if pad.is_steam_controller() {
                             gettext("Buzzed only while a profile uses it")
                         } else {
-                            gettext("No rumble to buzz with")
+                            gettext("No rumble, lights or speaker to identify it by")
                         },
                     )
                 } else {
                     action(
                         icon::RUMBLE,
-                        gettext("Identify (buzz)"),
+                        gettext("Identify"),
                         Command::Identify(pad.id.clone()),
                     )
                 });
@@ -851,7 +864,7 @@ fn pad_entries(view: &View) -> Vec<Entry> {
                     said(icon::NONE, node),
                     action(
                         icon::RUMBLE,
-                        gettext("Identify (buzz)"),
+                        gettext("Identify"),
                         Command::Identify(rpc::virtual_pad(&setup.name, &sink.name)),
                     ),
                 ],
@@ -1263,13 +1276,13 @@ default ✓ (Not set up) >
         // Then the pads, with the virtual ones after, and the status.
         assert!(
             menu.contains(
-                "---\nPads (2/3 connected) >\n  DualSense (in couch) >\n    - address:dualsense\n    Identify (buzz)\n"
+                "---\nPads (2/3 connected) >\n  DualSense (in couch) >\n    - address:dualsense\n    Identify\n"
             ),
             "{menu}"
         );
         assert!(
             menu.contains(
-                "  ---\n  Generic (in couch) >\n    - /dev/input/event31\n    Identify (buzz)\n"
+                "  ---\n  Generic (in couch) >\n    - /dev/input/event31\n    Identify\n"
             ),
             "{menu}"
         );
@@ -1365,7 +1378,7 @@ default ✓ (Not set up) >
             made[1],
             Entry::Item {
                 icon: icon::RUMBLE,
-                label: "Identify (buzz)".to_string(),
+                label: "Identify".to_string(),
                 command: Some(Command::Identify("virtual:couch/virtual".to_string())),
             }
         );
@@ -1483,7 +1496,7 @@ default ✓ (Not set up) >
         let mut view = view(None, Hiding::Service);
         let menu = outline(&menu(&view));
         assert!(
-            menu.contains("  8BitDo Pro 2 >\n    - address:8bitdo\n    - No rumble to buzz with\n"),
+            menu.contains("  8BitDo Pro 2 >\n    - address:8bitdo\n    - No rumble, lights or speaker to identify it by\n"),
             "{menu}"
         );
         view.pads[1].name = "Steam Controller".to_string();

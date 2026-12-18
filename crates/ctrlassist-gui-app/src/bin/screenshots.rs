@@ -192,6 +192,7 @@ fn pad(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str>)
         closed: false,
         setup: setup.map(str::to_string),
         rumble: Some(true),
+        identify: true,
         // Bluetooth.
         bus: connected.then_some(5),
     }

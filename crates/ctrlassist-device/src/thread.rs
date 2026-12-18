@@ -172,7 +172,7 @@ pub struct NewGraph {
     keep: Vec<Option<SourceId>>,
     /// Room for what the thread keeps by source number.
     wanted: Vec<Level>,
-    buzz: Vec<Option<(Level, u64)>>,
+    buzz: Vec<Option<Told>>,
     reported: Vec<Option<Level>>,
 }
 
@@ -402,9 +402,9 @@ pub struct Setup {
     joined: Vec<AudioRoute>,
     /// The rumble level the games want of each pad, by source number.
     wanted: Vec<Level>,
-    /// A buzz under way on a pad, by source number: its level, and when
-    /// it ends. While it lasts it is what the pad plays.
-    buzz: Vec<Option<(Level, u64)>>,
+    /// A pad being told apart, by source number. While it lasts, its buzz
+    /// is what the pad plays and its flash what the pad shows.
+    buzz: Vec<Option<Told>>,
     /// The pads that have each virtual pad's last output report, by sink
     /// number.
     passed: Vec<SourceSet>,
@@ -929,7 +929,9 @@ impl Setup {
                 *want = level;
             }
             // A buzz outranks the games until it ends.
-            let buzzing = buzz.get(source.0).is_some_and(Option::is_some);
+            let buzzing = buzz
+                .get(source.0)
+                .is_some_and(|told| told.is_some_and(|told| told.level.is_some()));
             if !buzzing
                 && let Some(Some(pad)) = pads.get_mut(source.0)
                 // A pad that refuses rumble still plays; the control side
@@ -941,15 +943,29 @@ impl Setup {
             }
         });
         for (index, slot) in buzz.iter_mut().enumerate() {
-            let Some((_, until)) = *slot else { continue };
-            if now_ms < until {
-                *next_ms = Some(next_ms.map_or(until, |next| next.min(until)));
+            let Some(told) = *slot else { continue };
+            if now_ms < told.until {
+                let mut due = told.until;
+                if told.light {
+                    // On for one blink and off for the next, from on.
+                    let blinks = now_ms.saturating_sub(told.from) / BLINK_MS;
+                    if let Some(Some(pad)) = pads.get_mut(index) {
+                        pad.flash(Some(blinks.is_multiple_of(2)));
+                    }
+                    due = due.min(told.from + (blinks + 1) * BLINK_MS);
+                }
+                *next_ms = Some(next_ms.map_or(due, |next| next.min(due)));
                 continue;
             }
             // Over: the pad goes back to what the games want of it.
             *slot = None;
-            if let (Some(Some(pad)), Some(level)) = (pads.get_mut(index), wanted.get(index)) {
-                let _ = pad.rumble(*level);
+            if let Some(Some(pad)) = pads.get_mut(index) {
+                if let (Some(_), Some(level)) = (told.level, wanted.get(index)) {
+                    let _ = pad.rumble(*level);
+                }
+                if told.light {
+                    pad.flash(None);
+                }
             }
         }
         // The haptic reports a reader wrote a virtual Steam Controller go
@@ -1008,15 +1024,74 @@ impl Setup {
         }
     }
 
-    /// Starts a buzz on a pad: for `millis` it plays `level`, whatever
-    /// the games want of it. A pad that is missing has nothing to buzz.
-    fn buzz(&mut self, index: usize, level: Level, millis: u32, now_ms: u64) {
+    /// Starts telling a pad apart: for `millis` it plays `level`, if one
+    /// is given, whatever the games want of it, and blinks its lights
+    /// over theirs if `light` is asked and it has any. A pad that is
+    /// missing has nothing to be told by. One being told apart already is
+    /// told so anew.
+    fn buzz(&mut self, index: usize, level: Option<Level>, light: bool, millis: u32, now_ms: u64) {
         if let (Some(Some(pad)), Some(slot)) = (self.pads.get_mut(index), self.buzz.get_mut(index))
         {
-            let _ = pad.rumble(level);
-            *slot = Some((level, now_ms + u64::from(millis)));
+            if let Some(level) = level {
+                let _ = pad.rumble(level);
+            } else if slot.is_some_and(|told| told.level.is_some())
+                && let Some(wanted) = self.wanted.get(index)
+            {
+                let _ = pad.rumble(*wanted);
+            }
+            let light = light && pad.takes_output();
+            if !light {
+                pad.flash(None);
+            }
+            *slot = Some(Told {
+                level,
+                light,
+                from: now_ms,
+                until: now_ms + u64::from(millis),
+            });
         }
     }
+
+    /// Starts telling apart each pad the virtual pad `sink` sends its
+    /// rumble to now, as [`buzz`](Self::buzz) does one. A virtual pad the
+    /// setup doesn't have sends it to none. With no level given, a buzz
+    /// under way on one of them goes on.
+    fn buzz_sink(
+        &mut self,
+        sink: SinkId,
+        level: Option<Level>,
+        light: bool,
+        millis: u32,
+        now_ms: u64,
+    ) {
+        if sink.0 >= self.sinks.len() {
+            return;
+        }
+        let targets = self.graph.feedback_targets(sink);
+        for source in 0..self.pads.len() {
+            if targets.contains(SourceId(source)) {
+                let under_way = self.buzz.get(source).copied().flatten();
+                let level = level.or_else(|| under_way.and_then(|told| told.level));
+                self.buzz(source, level, light, millis, now_ms);
+            }
+        }
+    }
+}
+
+/// How long a pad's lights stay on, and then off, while it is told apart,
+/// in milliseconds.
+pub const BLINK_MS: u64 = 150;
+
+/// A pad being told apart from the others.
+#[derive(Clone, Copy, Debug)]
+struct Told {
+    /// The level its motors play meanwhile, if it is buzzed.
+    level: Option<Level>,
+    /// Whether its lights blink.
+    light: bool,
+    /// When it began and when it ends.
+    from: u64,
+    until: u64,
 }
 
 /// What the control side asks of the input thread.
@@ -1036,16 +1111,36 @@ pub enum Command {
         /// The pad, opened again.
         pad: Box<Pad>,
     },
-    /// Buzz one of a running setup's pads, so a person can tell which it
-    /// is. For that long the buzz is what the pad plays, and then it goes
-    /// back to what the games want of it.
+    /// Buzz one of a running setup's pads and blink its lights, so a
+    /// person can tell which it is. For that long the buzz is what the pad
+    /// plays and the blinking what it shows, and then it goes back to what
+    /// the games want of it.
     Buzz {
         /// The setup.
         setup: SetupId,
         /// Which of its pads.
         source: SourceId,
-        /// How hard.
-        level: Level,
+        /// How hard to buzz, if at all.
+        level: Option<Level>,
+        /// Whether to blink its lights, if it has any this writes.
+        light: bool,
+        /// For how long, in milliseconds: the asker's own duration.
+        millis: u32,
+    },
+    /// Buzz the pads a running setup's virtual pad sends its rumble to and
+    /// blink their lights, as a game that rumbled and lit the virtual pad
+    /// would have them: for a virtual pad's lights, which nothing written
+    /// to it as a game writes would give back, and for a virtual pad whose
+    /// node the control side can't open to rumble it as a game does.
+    BuzzSink {
+        /// The setup.
+        setup: SetupId,
+        /// Which of its virtual pads.
+        sink: SinkId,
+        /// How hard to buzz, if at all.
+        level: Option<Level>,
+        /// Whether to blink the lights of those whose lights this writes.
+        light: bool,
         /// For how long, in milliseconds: the asker's own duration.
         millis: u32,
     },
@@ -1210,6 +1305,7 @@ fn owed_by(command: &Command) -> usize {
         // What these end or fail is already counted with the setup.
         Command::Stop(_)
         | Command::Buzz { .. }
+        | Command::BuzzSink { .. }
         | Command::Switch { .. }
         | Command::Select { .. }
         | Command::SwitchAudio { .. }
@@ -1845,11 +1941,26 @@ impl State {
                 setup,
                 source,
                 level,
+                light,
                 millis,
             } => {
                 if let Some(slot) = self.slot_of(setup) {
                     self.guarded(slot, now, |setup, _| {
-                        setup.buzz(source.0, level, millis, now);
+                        setup.buzz(source.0, level, light, millis, now);
+                        None
+                    });
+                }
+            }
+            Command::BuzzSink {
+                setup,
+                sink,
+                level,
+                light,
+                millis,
+            } => {
+                if let Some(slot) = self.slot_of(setup) {
+                    self.guarded(slot, now, |setup, _| {
+                        setup.buzz_sink(sink, level, light, millis, now);
                         None
                     });
                 }

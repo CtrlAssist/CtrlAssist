@@ -1119,12 +1119,32 @@ pub(crate) const RAW_SIZE: usize = BLUETOOTH_OUTPUT_SIZE;
 /// level the pad should be at: a DualSense takes a report without the
 /// rumble as the rumble's end, and the kernel's driver sends a DualShock
 /// 4 its own lightbar color with every rumble.
+#[derive(Debug)]
 pub(crate) struct Composer {
     kind: Kind,
     /// Over Bluetooth, the number of the next report.
     sequence: u8,
     /// The lightbar color a game last asked of a DualShock 4, if one has.
     color: Option<[u8; 3]>,
+    /// The lights the games last asked of a DualSense, each if one has
+    /// and none has given the LEDs back to the pad since.
+    lit: Lights,
+    /// The lights shown over the games' while the pad is flashed: every
+    /// report carries them, whatever a game sets meanwhile.
+    over: Option<Lights>,
+}
+
+/// `report` with `lights` set, each that is given.
+fn lit(mut report: [u8; OUTPUT_SIZE], lights: Lights) -> [u8; OUTPUT_SIZE] {
+    if let Some(color) = lights.color {
+        report[FLAG1] |= 0x04;
+        report[45..48].copy_from_slice(&color);
+    }
+    if let Some(players) = lights.players {
+        report[FLAG1] |= 0x10;
+        report[44] = players;
+    }
+    report
 }
 
 impl Composer {
@@ -1133,6 +1153,61 @@ impl Composer {
             kind,
             sequence: 0,
             color: None,
+            lit: Lights::default(),
+            over: None,
+        }
+    }
+
+    /// Has every report from here on show the pad's lights all on, in
+    /// white, or all off, over what the games set: a flash, to tell the
+    /// pad by. With none, the games' are passed on again.
+    pub(crate) fn flash(&mut self, on: Option<bool>) {
+        self.over = on.map(|on| Lights {
+            color: Some(if on { [0xff; 3] } else { [0; 3] }),
+            players: Some(if on { 0x1f } else { 0 }),
+        });
+    }
+
+    /// The lights the games have asked of the pad, each if one has.
+    pub(crate) fn games_lights(&self) -> Lights {
+        match self.kind {
+            Kind::DualSense { .. } => self.lit,
+            Kind::DualShock4 { .. } => Lights {
+                color: self.color,
+                players: None,
+            },
+        }
+    }
+
+    /// The report that shows `lights` on the pad and leaves it at
+    /// `level`, with nothing kept of it: what gives the pad's lights back
+    /// after a flash.
+    pub(crate) fn show(&mut self, lights: Lights, level: Level) -> ([u8; RAW_SIZE], usize) {
+        match self.kind {
+            Kind::DualSense { newer, bluetooth } => {
+                self.dualsense(lit([0; OUTPUT_SIZE], lights), level, newer, bluetooth)
+            }
+            Kind::DualShock4 { bluetooth } => dualshock4_report(level, lights.color, bluetooth),
+        }
+    }
+
+    /// A DualSense's report of `settings` at `level`, as its bus has it.
+    fn dualsense(
+        &mut self,
+        settings: [u8; OUTPUT_SIZE],
+        level: Level,
+        newer: bool,
+        bluetooth: bool,
+    ) -> ([u8; RAW_SIZE], usize) {
+        let usb = with_rumble(settings, level, newer);
+        if bluetooth {
+            let report = over_bluetooth(usb, self.sequence);
+            self.sequence = self.sequence.wrapping_add(1) & 0x0f;
+            (report, BLUETOOTH_OUTPUT_SIZE)
+        } else {
+            let mut report = [0u8; RAW_SIZE];
+            report[..OUTPUT_SIZE].copy_from_slice(&usb);
+            (report, OUTPUT_SIZE)
         }
     }
 
@@ -1151,22 +1226,24 @@ impl Composer {
         match self.kind {
             Kind::DualSense { newer, bluetooth } => {
                 let settings = once.onto(game.copied().unwrap_or([0; OUTPUT_SIZE]));
-                let usb = with_rumble(settings, level, newer);
-                if bluetooth {
-                    let report = over_bluetooth(usb, self.sequence);
-                    self.sequence = self.sequence.wrapping_add(1) & 0x0f;
-                    (report, BLUETOOTH_OUTPUT_SIZE)
-                } else {
-                    let mut report = [0u8; RAW_SIZE];
-                    report[..OUTPUT_SIZE].copy_from_slice(&usb);
-                    (report, OUTPUT_SIZE)
+                if settings[FLAG1] & RELEASE_LEDS != 0 {
+                    self.lit = Lights::default();
                 }
+                if settings[FLAG1] & 0x04 != 0 {
+                    self.lit.color = Some([settings[45], settings[46], settings[47]]);
+                }
+                if settings[FLAG1] & 0x10 != 0 {
+                    self.lit.players = Some(settings[44]);
+                }
+                let settings = self.over.map_or(settings, |over| lit(settings, over));
+                self.dualsense(settings, level, newer, bluetooth)
             }
             Kind::DualShock4 { bluetooth } => {
                 if let Some(game) = game.filter(|game| self.kind.wants(game)) {
                     self.color = Some([game[45], game[46], game[47]]);
                 }
-                dualshock4_report(level, self.color, bluetooth)
+                let color = self.over.map_or(self.color, |over| over.color);
+                dualshock4_report(level, color, bluetooth)
             }
         }
     }
@@ -1198,6 +1275,7 @@ impl Composer {
     /// a volume and its microphone's LED, is left as it is: the driver
     /// keeps no state of those to put back.
     pub(crate) fn rest(&mut self, lights: Lights) -> ([u8; RAW_SIZE], usize) {
+        self.over = None;
         match self.kind {
             Kind::DualSense { .. } => {
                 let mut rest = [0u8; OUTPUT_SIZE];
@@ -2313,6 +2391,61 @@ mod tests {
         // The checksum is the CRC-32 everyone's is, over the seed byte
         // and then the rest: its check value, for "123456789".
         assert_eq!(crc32(b'1', b"23456789"), 0xcbf4_3926);
+    }
+
+    /// A DualShock 4 flashes its lightbar, which is all it has, over the
+    /// color a game gave it, and the game's is what it is said to have.
+    /// A DualSense on Bluetooth flashes in its own report, and a game
+    /// that gives the LEDs back leaves it with none set.
+    #[test]
+    fn a_flash_is_carried_by_every_report_and_the_games_lights_remembered() {
+        let mut game = [0u8; OUTPUT_SIZE];
+        game[0] = OUTPUT_REPORT;
+        (game[FLAG1], game[44]) = (0x04 | 0x10, 0x04);
+        game[45..48].copy_from_slice(&[1, 2, 3]);
+        let level = level_of(0x80, 0);
+
+        let mut ds4 = Composer::new(Kind::DualShock4 { bluetooth: false });
+        ds4.compose(Some(&game), level, Once::default());
+        ds4.flash(Some(true));
+        let (on, _) = ds4.compose(None, level, Once::default());
+        assert_eq!((on[1] & 0x02, &on[6..9]), (0x02, &[0xff; 3][..]));
+        ds4.flash(Some(false));
+        let (off, _) = ds4.compose(None, level, Once::default());
+        assert_eq!(off[6..9], [0; 3]);
+        ds4.flash(None);
+        let games = ds4.games_lights();
+        assert_eq!((games.color, games.players), (Some([1, 2, 3]), None));
+        let (back, length) = ds4.show(games, level);
+        assert_eq!((length, &back[6..9]), (32, &[1, 2, 3][..]));
+
+        let mut pad = Composer::new(Kind::DualSense {
+            newer: true,
+            bluetooth: true,
+        });
+        pad.compose(Some(&game), level, Once::default());
+        pad.flash(Some(true));
+        let (on, length) = pad.compose(None, level, Once::default());
+        assert_eq!((length, on[0]), (78, 0x31));
+        assert_eq!(
+            (on[4] & 0x14, on[46], &on[47..50]),
+            (0x14, 0x1f, &[0xff; 3][..])
+        );
+        let checksum = crc32(0xa2, &on[..74]).to_le_bytes();
+        assert_eq!(on[74..78], checksum);
+        pad.flash(None);
+        let games = pad.games_lights();
+        assert_eq!((games.color, games.players), (Some([1, 2, 3]), Some(0x04)));
+        let (back, _) = pad.show(games, level);
+        assert_eq!(
+            (back[4], back[46], &back[47..50]),
+            (0x14, 0x04, &[1, 2, 3][..])
+        );
+        assert_eq!(pad.games_lights(), games, "showing them is no game's doing");
+        let mut release = [0u8; OUTPUT_SIZE];
+        (release[0], release[FLAG1]) = (OUTPUT_REPORT, RELEASE_LEDS);
+        pad.compose(None, level, Once::of(&release));
+        assert_eq!(pad.games_lights(), Lights::default());
     }
 
     /// The way out of the pad, as the kernel's driver sets it on USB, with

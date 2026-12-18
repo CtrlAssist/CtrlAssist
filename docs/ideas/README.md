@@ -14,6 +14,10 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 
 - [`non-gamepad-pads.md`](non-gamepad-pads.md) — wheels, flight sticks and levers.
 - [`pad-nicknames.md`](pad-nicknames.md) — a name the user gives a pad.
+- [`identify-theme-sound.md`](identify-theme-sound.md) — the desktop sound theme's `device-added` played by `identify` in place of the tone the daemon makes.
+- [`identify-by-role.md`](identify-by-role.md) — each pad of a profile saying its part by counted pulses, where a pick now identifies the picked pad alone.
+- [`identify-free-pad-raw-node.md`](identify-free-pad-raw-node.md) — the hiding service handing the daemon a free PlayStation pad's raw node, for its lights and its tone where the seat user can't open it; a udev rule is the way not taken.
+- [`identify-lights-of-other-pads.md`](identify-lights-of-other-pads.md) — `identify` blinking a Switch, DualShock 3 or Xbox 360 pad's lights, which the kernel gives through files only root writes.
 - [`live-view-of-a-free-pad.md`](live-view-of-a-free-pad.md) — the window drawing a pad that no profile is running with, which nobody reads today.
 - [`pad-drawings-by-family.md`](pad-drawings-by-family.md) — a LIVE drawing for each family of pad, a Switch Pro Controller's and an Xbox pad's own among them, in place of one generic layout; and a DualSense's mute button, which its driver keeps.
 - [`dualsense-edge-and-ds4-adapter.md`](dualsense-edge-and-ds4-adapter.md) — a DualSense Edge and Sony's USB adapter for a DualShock 4 read through their raw nodes, for their motion, touchpad and lights, as a DualSense and a DualShock 4 are.

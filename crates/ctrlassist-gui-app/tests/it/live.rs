@@ -50,6 +50,7 @@ fn model(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str
         closed: false,
         setup: setup.map(str::to_string),
         rumble: Some(true),
+        identify: true,
         bus: Some(3),
     }
 }

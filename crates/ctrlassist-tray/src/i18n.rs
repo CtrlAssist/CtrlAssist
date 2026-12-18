@@ -389,6 +389,7 @@ pub(crate) mod tests {
         let mut steam = numbered(with_steam(None, Hiding::Service, 1));
         steam.pads[0].connected = true;
         steam.pads[0].rumble = Some(false);
+        steam.pads[0].identify = false;
         shown_by(steam, true, &mut shown);
         // A profile with audio, none to be had, and a pad with no card.
         let mut silent = numbered(view(Some(Phase::Running), Hiding::Service));
@@ -432,6 +433,7 @@ pub(crate) mod tests {
             Action::Put {
                 name: name(),
                 toml: String::new(),
+                identify: None,
             },
         ] {
             shown.extend(crate::couldnt(&action));

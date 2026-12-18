@@ -18,6 +18,7 @@ mod plugins;
 mod route;
 #[cfg(test)]
 mod tests;
+mod tone;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -38,9 +39,10 @@ use tracing::{error, info, warn};
 use crate::hotplug::Seen;
 use client::{Ended, Session};
 
-pub(crate) use carry::Feed;
+pub(crate) use carry::{Feed, Plays};
 pub(crate) use plugins::point_at_plugins;
 pub(crate) use route::{Voice, Wanted};
+pub(crate) use tone::{Into as Tone, Turn, Turns};
 
 /// Where the thread looks for what isn't its own.
 #[derive(Debug)]
@@ -311,12 +313,24 @@ fn keep(machine: &Machine, inbox: &Inbox, say: &mut dyn FnMut(Said)) -> io::Resu
     }
 }
 
+/// Plays the tone a pad is told by on a pad that is fed, at its `turn`,
+/// which takes no server, and waits for none of it.
+pub(crate) fn feed_tone(feed: Feed, turn: Arc<Turn>) {
+    if let Err(error) = tone::play(Tone::Feed(feed, turn), PathBuf::new(), PathBuf::new()) {
+        warn!(%error, "no thread could be started to play a tone");
+    }
+}
+
 /// The running audio thread.
 #[must_use = "dropping it ends the audio, and takes every virtual pad's sink and source away"]
 #[derive(Debug)]
 pub(crate) struct AudioThread {
     inbox: Arc<Inbox>,
     thread: Option<JoinHandle<()>>,
+    /// Where PipeWire's PulseAudio server listens, and where the kernel's
+    /// devices are: what a tone is played by.
+    sound_server: PathBuf,
+    sysfs: PathBuf,
 }
 
 impl AudioThread {
@@ -339,6 +353,7 @@ impl AudioThread {
     fn on(machine: Machine, seen: UnboundedSender<Seen>) -> io::Result<Self> {
         let inbox = Arc::new(Inbox::new()?);
         let asked = Arc::clone(&inbox);
+        let (sound_server, sysfs) = (machine.sound_server.clone(), machine.sysfs.clone());
         let thread = std::thread::Builder::new()
             .name("audio".into())
             .spawn(move || {
@@ -357,7 +372,17 @@ impl AudioThread {
         Ok(Self {
             inbox,
             thread: Some(thread),
+            sound_server,
+            sysfs,
         })
+    }
+
+    /// Plays the tone a pad is told by where `into` says, and waits for
+    /// none of it: one that can't be played is said in the log.
+    pub(crate) fn tone(&self, into: Tone) {
+        if let Err(error) = tone::play(into, self.sound_server.clone(), self.sysfs.clone()) {
+            warn!(%error, "no thread could be started to play a tone");
+        }
     }
 
     /// What is wanted from now on, whole.

@@ -123,6 +123,9 @@ pub struct Pad {
     /// driver has; free, it can only where its driver has force feedback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rumble: Option<bool>,
+    /// Whether `identify` has anything to tell it by now: its buzz, its
+    /// lights or its speaker.
+    pub identify: bool,
     /// The bus it is connected on now, as the kernel numbers them: 3 is
     /// USB, 5 Bluetooth. Absent while it isn't connected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -612,7 +615,7 @@ mod tests {
 
     #[test]
     fn a_pad_from_a_daemon_that_does_not_say_whether_it_is_closed_reads_as_open() {
-        let older = r#"{"id":"address:aa","name":"Pad","vendor":1356,"product":3302,"connected":true,"hidden":false}"#;
+        let older = r#"{"id":"address:aa","name":"Pad","vendor":1356,"product":3302,"connected":true,"hidden":false,"identify":true}"#;
         let pad: Pad = serde_json::from_str(older).unwrap();
         assert!(!pad.closed);
         // An open pad says nothing of it, as before.

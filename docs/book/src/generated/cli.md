@@ -34,7 +34,7 @@ Controller assist: let several game controllers act as one, or one as several
 * `status` — Say whether the daemon is running, which release it is, and whether the setups' audio is on
 * `pads` — List the pads the daemon knows: those connected, and those it remembers
 * `identities` — List what a virtual pad can present itself as
-* `identify` — Buzz a pad, to tell which one it is
+* `identify` — Buzz, blink and beep a pad to tell which one it is
 * `forget` — Stop remembering a pad that isn't connected
 * `start` — Run a kept profile: its pads become its virtual pads
 * `stop` — Stop a setup: its virtual pads go
@@ -90,19 +90,29 @@ List what a virtual pad can present itself as
 
 ## `ctrlassist identify`
 
-Buzz a pad, to tell which one it is
+Buzz, blink and beep a pad to tell which one it is
 
 **Usage:** `ctrlassist identify [OPTIONS] <PAD>`
 
 ###### **Arguments:**
 
-* `<PAD>` — The pad: its id as `pads` prints it, a bare address, or `model:<vendor>:<product>` when one known pad is of that model. Or a running profile's virtual pad, as `virtual:<profile>/<name>`, which is rumbled as a game would rumble it: the pads behind it buzz as the profile sends it on
+* `<PAD>` — The pad: its id as `pads` prints it, a bare address, or `model:<vendor>:<product>` when one known pad is of that model. Or a running profile's virtual pad, as `virtual:<profile>/<name>`, signaled as a game would
 
 ###### **Options:**
 
 * `--millis <MS>` — How long to buzz, in milliseconds
 
   Default value: `600`
+* `--only <WHAT>` — Use only these
+
+  Possible values:
+  - `buzz`:
+    Its rumble motors
+  - `light`:
+    Its lights
+  - `sound`:
+    Its speaker
+
 
 
 

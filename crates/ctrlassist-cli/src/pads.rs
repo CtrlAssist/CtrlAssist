@@ -7,7 +7,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use ctrlassist::{DaemonClient, Error, StateEvent, StateWatcher, StateWatcherConfig};
+use ctrlassist::{DaemonClient, Error, IdentifyBy, StateEvent, StateWatcher, StateWatcherConfig};
+use ctrlassist_cli::By;
 pub(crate) use ctrlassist_cli::printable;
 
 /// Connects to the daemon on `socket`, waits until the client has taken
@@ -164,10 +165,22 @@ pub(crate) async fn identities(socket: &Path, json: bool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn identify(socket: &Path, pad: &str, millis: u32) -> Result<()> {
+/// What `--only` asks for: everything where it wasn't given.
+fn asked(only: &[By]) -> IdentifyBy {
+    if only.is_empty() {
+        return IdentifyBy::ALL;
+    }
+    IdentifyBy {
+        buzz: only.contains(&By::Buzz),
+        light: only.contains(&By::Light),
+        sound: only.contains(&By::Sound),
+    }
+}
+
+pub(crate) async fn identify(socket: &Path, pad: &str, millis: u32, only: &[By]) -> Result<()> {
     let (client, _watcher) = connect(socket).await?;
     client
-        .identify_pad(pad, Duration::from_millis(u64::from(millis)))
+        .identify_pad_by(pad, Duration::from_millis(u64::from(millis)), asked(only))
         .await?;
     Ok(())
 }
@@ -183,6 +196,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_asks_for_what_it_names_and_nothing_given_asks_for_all() {
+        assert_eq!(asked(&[]), IdentifyBy::ALL);
+        let light = asked(&[By::Light]);
+        assert!(light.light && !light.buzz && !light.sound);
+        let two = asked(&[By::Sound, By::Buzz]);
+        assert!(two.buzz && two.sound && !two.light);
+    }
+
+    #[test]
     fn a_free_steam_controller_without_rumble_says_when_it_has_it() {
         let pad = |vendor, product, rumble| ctrlassist::Pad {
             id: "address:FX12345678".to_string(),
@@ -194,6 +216,7 @@ mod tests {
             closed: false,
             setup: None,
             rumble,
+            identify: true,
             bus: None,
         };
         assert_eq!(
@@ -217,6 +240,7 @@ mod tests {
             closed,
             setup: None,
             rumble: None,
+            identify: true,
             bus: None,
         };
         assert_eq!(connected_word(&pad(true, false)), "yes");

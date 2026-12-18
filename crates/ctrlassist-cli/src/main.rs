@@ -93,7 +93,9 @@ fn run() -> Result<()> {
                 Command::Status { json } => status::status(&socket, json).await,
                 Command::Pads { json } => pads::pads(&socket, json).await,
                 Command::Identities { json } => pads::identities(&socket, json).await,
-                Command::Identify { pad, millis } => pads::identify(&socket, &pad, millis).await,
+                Command::Identify { pad, millis, only } => {
+                    pads::identify(&socket, &pad, millis, &only).await
+                }
                 Command::Forget { pad } => pads::forget(&socket, &pad).await,
                 Command::Profile(command) => profiles::run(&socket, command).await,
                 Command::Start { profile } => setups::start(&socket, &profile).await,

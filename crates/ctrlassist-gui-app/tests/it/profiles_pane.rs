@@ -31,6 +31,7 @@ fn pad(id: &str, name: &str, connected: bool) -> Pad {
         closed: false,
         setup: None,
         rumble: Some(true),
+        identify: true,
         bus: connected.then_some(3),
     }
 }

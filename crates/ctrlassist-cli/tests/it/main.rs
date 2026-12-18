@@ -280,6 +280,12 @@ async fn pads_lists_a_connected_pad_and_forget_drops_it_once_it_has_left() {
     let silent = ctrlassist(&socket, &["identify", "model:1209:7b01"]);
     assert_eq!(silent.status.code(), Some(1));
     assert!(text(&silent.stderr).contains("pad-without-rumble"));
+    let unlit = ctrlassist(
+        &socket,
+        &["identify", "model:1209:7b01", "--only", "light,sound"],
+    );
+    assert_eq!(unlit.status.code(), Some(1));
+    assert!(text(&unlit.stderr).contains("nothing-to-identify-by"));
     let unknown = ctrlassist(&socket, &["identify", "no-such-pad", "--millis", "50"]);
     assert!(text(&unknown.stderr).contains("no known pad is called no-such-pad"));
 

@@ -766,6 +766,7 @@ pub(crate) mod tests {
             closed: false,
             setup: setup.map(str::to_string),
             rumble: Some(name != "8BitDo Pro 2"),
+            identify: name != "8BitDo Pro 2",
             bus: None,
         }
     }

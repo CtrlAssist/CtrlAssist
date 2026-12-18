@@ -1054,7 +1054,8 @@ fn a_rumble_reaches_the_pad_again_while_it_lasts_and_a_stop_follows() {
         .send(Command::Buzz {
             setup: ID,
             source: PRIMARY,
-            level,
+            level: Some(level),
+            light: false,
             millis: 400,
         })
         .unwrap();

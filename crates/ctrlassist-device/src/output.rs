@@ -1163,15 +1163,20 @@ fn write_out<T: Target>(shared: &Shared, target: &mut T, between: &impl Fn()) {
         // the stop is written.
         let stopping = shared.stop.load(Ordering::Acquire);
         let drained = target.drain();
-        // A write the pad refuses here is past by the next blink.
+        // A blink the pad refuses is past by the next. The lights given
+        // back have no next: refused by a pad that is still there, they
+        // are written again at the next look.
         let flash = shared.flash.load(Ordering::Acquire);
         if flash != flashed {
-            flashed = flash;
-            let _ = target.flash(match flash {
+            let shown = target.flash(match flash {
                 FLASH_ON => Some(true),
                 FLASH_OFF => Some(false),
                 _ => None,
             });
+            let owed = flash == 0 && shown.is_err_and(|error| error.raw_os_error() != Some(gone));
+            if !owed {
+                flashed = flash;
+            }
         }
         let (sequence, words) = shared.mailbox.get();
         between();
@@ -1445,6 +1450,45 @@ mod tests {
         let rest = reports.recv().unwrap();
         assert!(is_rest(&rest));
         assert_eq!(rest[45..48], [0, 0, 128]);
+    }
+
+    /// The lights a pad refuses as they are given back are written again
+    /// with whatever it is told next, there being no blink after to put
+    /// them right.
+    ///
+    /// The gate takes a wake meant for the writer while the writer waits
+    /// at it, and the writer looks at everything again only after writing
+    /// a level: so a level is written before the flash is next changed,
+    /// and before the pad is let go.
+    #[test]
+    fn lights_a_pad_refuses_as_they_are_given_back_are_written_again() {
+        let (mut output, writer, reports, open) = recorded(true, None);
+        let next = |errno| {
+            let report: Vec<u8> = reports.recv().unwrap();
+            open.send(errno).unwrap();
+            report
+        };
+        output.flash(Some(true));
+        assert_eq!(next(0)[45..48], [0xff; 3]);
+        output.rumble(level(0x4000, 0)).unwrap();
+        assert_eq!(next(0)[4], 0x40);
+        output.flash(None);
+        let refused = next(rustix::io::Errno::TIMEDOUT.raw_os_error());
+        assert_eq!(refused[45..48], [0, 0, 128]);
+        // The level it is told next wakes the writer, which writes the
+        // lights again before it or after, as the two fall, and once.
+        output.rumble(level(0x8000, 0)).unwrap();
+        let mut after = [next(0), next(0)];
+        after.sort_by_key(|report| report[2] & 0x04);
+        let [buzzed, back] = after;
+        assert_eq!((buzzed[2] & 0x04, buzzed[4]), (0, 0x80));
+        assert_eq!((back[2] & 0x04, &back[45..48]), (0x04, &[0, 0, 128][..]));
+        output.rumble(level(0, 0)).unwrap();
+        let stopped = next(0);
+        assert_eq!((stopped[2] & 0x04, stopped[4]), (0, 0), "not a third time");
+        drop(output);
+        assert!(is_rest(&next(0)));
+        writer.join().unwrap();
     }
 
     #[test]

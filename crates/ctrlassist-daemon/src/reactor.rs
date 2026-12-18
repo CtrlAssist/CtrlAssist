@@ -155,6 +155,9 @@ pub(crate) struct ToBuzz {
     /// Whether to play it a tone by its raw node: a free DualSense's on
     /// Bluetooth, which has no sound card.
     pub(crate) sound: bool,
+    /// Whether it is played a tone already, into its sound card: its raw
+    /// node not opening then leaves it told by that, and is no refusal.
+    pub(crate) toned: bool,
 }
 
 /// A free pad's raw node, shared by what blinks it and what plays it a
@@ -182,6 +185,7 @@ impl crate::audio::Plays for Fed {
 }
 
 /// What an identify holds of a free pad while it lasts.
+#[must_use = "dropping it stops the pad's motors and gives its lights back to its driver"]
 struct Told {
     /// Its event node, while the kernel's driver buzzes it: dropped, its
     /// motors stop.
@@ -237,6 +241,14 @@ fn tell(to: &ToBuzz) -> Result<Told, WireError> {
         });
     }
     if !to.buzz {
+        // The tone it was played into its sound card is what it is told
+        // by, with nothing here to hold for it.
+        if to.toned {
+            return Ok(Told {
+                pad: None,
+                raw: None,
+            });
+        }
         return Err(WireError::refusal(
             ErrorCode::NothingToIdentifyBy,
             "the pad's raw interface, which its lights and its speaker are reached by, can't be opened"
@@ -920,6 +932,7 @@ impl Reactor {
                         buzz: true,
                         light: false,
                         sound: false,
+                        toned: false,
                     }))
                 }
                 None => Err(WireError::refusal(
@@ -990,6 +1003,7 @@ impl Reactor {
             self.play(tone);
             return Ok(None);
         };
+        let toned = tone.is_some();
         self.play(tone);
         if !(buzz || free_light || free_sound) {
             return Ok(None);
@@ -1000,6 +1014,7 @@ impl Reactor {
             buzz,
             light: free_light,
             sound: free_sound,
+            toned,
         }))
     }
 
@@ -1023,7 +1038,11 @@ impl Reactor {
         let bus = self.book.speaker_on(id)?;
         let feeds = self.hiding.feeds.lock();
         let feeds = feeds.unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(feed) = feeds.get(id) {
+        // A feed is kept past the pad it was taken from, and goes nowhere
+        // then: only a pad a setup has hidden now is played to by its own.
+        if self.setups.hides(id)
+            && let Some(feed) = feeds.get(id)
+        {
             return Some(Tone::Feed(feed.clone()));
         }
         let (node, _) = self.book.placed_node(id)?;
@@ -1142,5 +1161,29 @@ impl Reactor {
         // the runtime's workers, and what it made is dropped there; the
         // setups themselves go with the input thread.
         self.work.detach_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A free pad whose raw node can't be had, asked by its lights and its
+    /// speaker alone, is refused; played a tone into its sound card
+    /// already, it is told by that, with no raw node held for it.
+    #[test]
+    fn a_pad_played_a_tone_already_is_not_refused_for_its_raw_node() {
+        let asked = |toned| ToBuzz {
+            node: PathBuf::from("/dev/input/no-event"),
+            syspath: None,
+            buzz: false,
+            light: true,
+            sound: false,
+            toned,
+        };
+        let refused = tell(&asked(false)).map(|_| ()).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);
+        let told = tell(&asked(true)).unwrap();
+        assert!(told.raw.is_none());
     }
 }

@@ -348,9 +348,13 @@ fn made_up() -> Snapshot {
 }
 
 /// What a pad in someone's hands holds at one moment: a stick pushed, a
-/// trigger half pulled, two buttons down; and with `sensed`, a pad that
-/// is tilted and turning, with a finger on its touchpad.
-fn held(sensed: bool) -> Mirror {
+/// trigger half pulled, two buttons down. A pad drawn as a PlayStation
+/// pad or a Steam Controller is also tilted and turning, with a finger on
+/// its touchpad, and a Steam Controller with another on its left
+/// trackpad, to show each part its drawing has; any other has no sensors
+/// drawn.
+fn held(drawing: PadDrawing) -> Mirror {
+    let sensed = drawing != PadDrawing::Gamepad;
     Mirror {
         left: [0.62, -0.48],
         right: [-0.2, 0.3],
@@ -369,15 +373,19 @@ fn held(sensed: bool) -> Mirror {
             },
             MirrorContact::default(),
         ]),
-        second_touchpad: None,
+        second_touchpad: (drawing == PadDrawing::SteamController).then_some([
+            MirrorContact {
+                down: true,
+                x: 0.55,
+                y: 0.35,
+            },
+            MirrorContact::default(),
+        ]),
     }
 }
 
 /// Has the pad shown drawn as it is held, as the window does once the
-/// daemon says what the pad holds: a pad drawn as a PlayStation pad or a
-/// Steam Controller with its sensors and touchpad, as `handoff`'s
-/// Steam Controller has the DualShock 4's behind it, and any other
-/// without.
+/// daemon says what the pad holds.
 fn hold(app: &AppWindow) {
     let pads = app.global::<Pads>();
     let shown = usize::try_from(pads.get_selected_index())
@@ -385,7 +393,7 @@ fn hold(app: &AppWindow) {
         .and_then(|at| pads.get_rows().row_data(at));
     if let Some(row) = shown {
         app.global::<Live>().set_pad(row.id.clone());
-        live::draw(app, &row.id, &held(row.drawing != PadDrawing::Gamepad));
+        live::draw(app, &row.id, &held(row.drawing));
     }
 }
 

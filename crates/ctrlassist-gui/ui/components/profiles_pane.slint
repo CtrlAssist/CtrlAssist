@@ -592,6 +592,11 @@ component ProfileDetailHeader inherits Rectangle {
     callback request-duplicate();
     callback request-delete();
 
+    // A draft: made with "+", not yet whole enough for the daemon to
+    // keep. It has the buttons a kept profile has, where they are for
+    // one, and only its Delete works, which discards it.
+    property <bool> draft: !root.profile.kept && root.profile.unfinished;
+
     height: header-layout.preferred-height;
     background: Theme.surface;
 
@@ -673,7 +678,7 @@ component ProfileDetailHeader inherits Rectangle {
                 // In a box of the line's own height, which they stand
                 // a little taller than, so that the header is as tall as
                 // a pad's and the two panes' lines stay level.
-                if root.profile.kept: Rectangle {
+                if root.profile.kept || root.draft: Rectangle {
                     width: buttons.preferred-width;
                     buttons := HorizontalLayout {
                         y: (parent.height - self.height) / 2;
@@ -685,9 +690,10 @@ component ProfileDetailHeader inherits Rectangle {
                                 nav-row: root.nav-row;
                                 source: Icons.edit;
                                 // The default profile keeps its name.
-                                enabled: root.daemon-available && root.profile.setup-index < 0 && !root.profile.is-default;
+                                enabled: root.daemon-available && !root.draft && root.profile.setup-index < 0 && !root.profile.is-default;
                                 accessible-label: @tr("Rename profile");
-                                tip: root.profile.is-default ? @tr("The default profile keeps its name")
+                                tip: root.draft ? @tr("It isn't kept yet")
+                                    : root.profile.is-default ? @tr("The default profile keeps its name")
                                     : root.profile.setup-index < 0 ? @tr("Rename profile") : @tr("Stop it to rename it");
                                 accessible-id: root.id-prefix + "profiles-rename";
                                 clicked => { root.request-rename(); }
@@ -698,9 +704,9 @@ component ProfileDetailHeader inherits Rectangle {
                             IconBtn {
                                 nav-row: root.nav-row;
                                 source: Icons.copy;
-                                enabled: root.daemon-available;
+                                enabled: root.daemon-available && !root.draft;
                                 accessible-label: @tr("Duplicate profile");
-                                tip: @tr("Duplicate profile");
+                                tip: root.draft ? @tr("It isn't kept yet") : @tr("Duplicate profile");
                                 accessible-id: root.id-prefix + "profiles-duplicate";
                                 clicked => { root.request-duplicate(); }
                             }
@@ -710,8 +716,10 @@ component ProfileDetailHeader inherits Rectangle {
                             IconBtn {
                                 nav-row: root.nav-row;
                                 source: Icons.folder_open;
+                                // A draft has no file yet.
+                                enabled: !root.draft;
                                 accessible-label: @tr("Show its file");
-                                tip: @tr("Show its file");
+                                tip: root.draft ? @tr("It isn't kept yet") : @tr("Show its file");
                                 accessible-id: root.id-prefix + "profiles-reveal";
                                 clicked => { Profiles.reveal(root.profile.name); }
                             }
@@ -721,8 +729,10 @@ component ProfileDetailHeader inherits Rectangle {
                             IconBtn {
                                 nav-row: root.nav-row;
                                 source: Icons.delete;
-                                // The daemon always keeps the default profile.
-                                enabled: root.daemon-available && !root.profile.is-default;
+                                // The daemon always keeps the default
+                                // profile. A draft is only the window's
+                                // to discard, with the daemon there or not.
+                                enabled: root.draft || (root.daemon-available && !root.profile.is-default);
                                 accessible-label: @tr("Delete profile");
                                 tip: root.profile.is-default ? @tr("The default profile is always kept") : @tr("Delete profile");
                                 accessible-id: root.id-prefix + "profiles-delete";
@@ -940,11 +950,16 @@ component ProfileDetail inherits Rectangle {
                         }
                     }
 
+                    // What it lacks. A kept profile's change that can't
+                    // be kept yet is undone here, beside what it lacks, as
+                    // an editor reverts an unsaved edit; a draft is
+                    // discarded by the header's Delete, as a profile is
+                    // deleted.
                     if root.profile.unfinished: HorizontalLayout {
                         spacing: Design.gap-row;
-                        ThemedButton {
+                        if root.profile.kept: ThemedButton {
                             nav-row: root.discard-row;
-                            text: root.profile.kept ? @tr("Discard change") : @tr("Discard");
+                            text: @tr("Discard change");
                             accessible-id: root.id-prefix + "profiles-discard";
                             clicked => { Profiles.discard(root.profile.name); }
                         }
@@ -1244,12 +1259,16 @@ export component ProfilesPane {
     in property <ServiceHealth> daemon-health;
 
     property <string> pending-delete: "";
+    property <string> pending-discard: "";
     // Delete asks first, for a profile the detail's Delete is enabled
     // for: one that is kept and isn't the default, with the daemon
-    // there. The Delete key asks the same of the selected profile, with
-    // focus in the list or the detail (`Nav.request-remove`).
+    // there; or a draft, not kept yet, which it discards. The Delete key
+    // asks the same of the selected profile, with focus in the list or
+    // the detail (`Nav.request-remove`).
     function ask-delete(profile: ProfileRow) {
-        if (root.daemon-available && profile.kept && !profile.is-default) {
+        if (!profile.kept && profile.unfinished) {
+            root.pending-discard = profile.name;
+        } else if (root.daemon-available && profile.kept && !profile.is-default) {
             root.pending-delete = profile.name;
         }
     }
@@ -1478,6 +1497,22 @@ export component ProfilesPane {
         }
         cancelled => {
             root.pending-delete = "";
+        }
+    }
+
+    // A draft has nothing kept to delete: what goes is what was chosen
+    // for it.
+    ConfirmDialog {
+        open: root.pending-discard != "";
+        title: @tr("Delete profile");
+        message: @tr("'{}' isn't kept yet. Discard what was chosen for it?", root.pending-discard);
+        confirm-label: @tr("Discard");
+        confirmed => {
+            Profiles.discard(root.pending-discard);
+            root.pending-discard = "";
+        }
+        cancelled => {
+            root.pending-discard = "";
         }
     }
 

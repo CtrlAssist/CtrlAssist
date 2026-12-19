@@ -809,6 +809,20 @@ fn delete_asks_to_delete_the_selected_profile_where_delete_could() {
     assert_eq!(nav.get_focus_id(), "profiles-row-broken");
     crate::support::press(&app, Key::UpArrow);
     assert_eq!(nav.get_focus_id(), "profiles-row-default");
+
+    // A draft, not kept yet: Delete asks to discard it, which the window
+    // does itself, asking nothing of the daemon. Made as the "+" makes
+    // one, from its dialog, with focus off the rows.
+    app.invoke_focus_active_sidebar_item();
+    pane.invoke_create("den".into());
+    crate::support::frame(&app);
+    focus_row("den");
+    crate::support::press(&app, Key::Delete);
+    assert_eq!(nav.get_focus_id(), "dialog-cancel");
+    activate_shown(&app, "dialog-confirm");
+    assert!(!pane.get_rows().iter().any(|row| row.name == "den"));
+    assert_eq!(selected(), "broken");
+    assert_eq!(*deleted.borrow(), ["couch"], "the daemon was asked nothing");
 }
 
 #[test]
@@ -1431,10 +1445,11 @@ fn any_pad_of_a_model_is_said_by_the_one_a_start_would_take() {
     assert_eq!(used.pad, "address:aa:aa:aa:aa:aa:02");
 }
 
-/// Leaving a draft that isn't a profile yet asks first; discarding it
-/// asks nothing, though the selection moves off it too.
+/// Leaving a draft that isn't a profile yet asks first. It is discarded
+/// as a profile is deleted, by the header's Delete, which asks only
+/// that, though the selection moves off it too: not whether to leave it.
 #[test]
-fn leaving_an_unfinished_draft_asks_and_discarding_it_does_not() {
+fn leaving_an_unfinished_draft_asks_and_deleting_it_asks_only_that() {
     let app = app();
     let pane = app.global::<Profiles>();
     // The pane is made as the tree is first walked, as a window shown
@@ -1442,7 +1457,22 @@ fn leaving_an_unfinished_draft_asks_and_discarding_it_does_not() {
     assert!(find_by_accessible_id(&app, "profiles-new").is_some());
     pane.invoke_create("den".into());
     settle();
-    assert!(find_by_accessible_id(&app, "profiles-discard").is_some());
+    // A draft has a kept profile's buttons, and only Delete works; its
+    // status card says what it lacks, with no button of its own.
+    let enabled = |id: &str| {
+        find_by_accessible_id(&app, id)
+            .and_then(|control| control.accessible_enabled())
+            .unwrap_or(false)
+    };
+    assert!(enabled("profiles-delete"));
+    for id in ["profiles-rename", "profiles-duplicate", "profiles-reveal"] {
+        assert!(
+            find_by_accessible_id(&app, id).is_some() && !enabled(id),
+            "{id}"
+        );
+    }
+    assert!(find_by_accessible_id(&app, "profiles-discard").is_none());
+    assert!(find_by_accessible_id(&app, "profiles-unfinished-why").is_some());
     pane.invoke_select("couch".into());
     settle();
     assert!(find_by_accessible_id(&app, "dialog-confirm").is_some());
@@ -1453,10 +1483,15 @@ fn leaving_an_unfinished_draft_asks_and_discarding_it_does_not() {
         rows[usize::try_from(pane.get_selected_index()).unwrap()].name,
         "den"
     );
-    pane.invoke_discard("den".into());
-    settle();
+    activate_shown(&app, "profiles-delete");
+    assert!(
+        pane.get_rows().iter().any(|row| row.name == "den"),
+        "nothing is discarded until confirmed"
+    );
+    activate_shown(&app, "dialog-confirm");
     assert!(find_by_accessible_id(&app, "dialog-confirm").is_none());
     let rows: Vec<ProfileRow> = pane.get_rows().iter().collect();
+    assert!(!rows.iter().any(|row| row.name == "den"));
     assert_eq!(
         rows[usize::try_from(pane.get_selected_index()).unwrap()].name,
         "couch"

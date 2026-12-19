@@ -282,9 +282,9 @@ Left alone unless the maintainer asks:
 
 ## State
 
-Every area is done, on `docs/touchup2`, 2026-12-19: a commit an area, two for the plans, and then one agent's review of the whole and a commit of what it found. Nothing is pushed. Next action: the maintainer's read of the branch, and its pull request. This plan retires in that pull request's last commit; its decisions are in the docs it changed, and its record is this file's history.
+Every area is done, on `docs/touchup2`, 2026-12-19: a commit an area, two for the plans, and then one agent's review of the whole and a commit of what it found. Next action: the maintainer's read of the draft pull request. This plan retires in the last commit before that is marked ready; its decisions are in the docs it changed, and its record is this file's history.
 
-Left for the maintainer, by the review: whether the microphone's way round the kernel is still undecided, as pad-audio.md's State says, its branch having since built the filter; and the earlier entries of the retired review plan's State, whose own closing list was rehomed and which were not read again one by one.
+The retired review plan's earlier State entries were then read one by one (2026-12-19). Nearly every remark in them was decided in a later entry, fixed, filed already, or about code since gone. Three were still true with no home, and each is filed as the maintainer chose: the hiding service's tests failing where the checkout's path is long, as a concern; two looks at the window, in the checks owed; and two runs of the suite at once, in `testing.md`. Three low findings of the hiding service left "with reasons in the agent's report" are dropped: a second joystick node is hidden as itself since, pads hidden on one connection are bounded by the pads that exist, and Bluetooth's HID transport was seen on a real pad. The microphone's line in pad-audio.md's State is left to its own branch.
 
 ## Deviations
 

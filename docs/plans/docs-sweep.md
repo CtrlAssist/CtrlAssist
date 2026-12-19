@@ -152,12 +152,17 @@ Done, each checked against the code first. Decided on the way:
 
 ## 4. Packaging and `.github/`
 
-- [ ] **SC `packaging/README.md` § What a package installs** and the `postremove.sh` bullet: `hid-steam` among the modules; the Steam Controller's raw node in the grant and in what removal takes back.
-- [ ] **`packaging/README.md`:** "the user guide's Installation page" covers the Flatpak no longer (`7491ef9`); point to Experimental › Flatpak. "a profile's controllers are grabbed" is pads.
-- [ ] **`packaging/README.md` § Releasing:** no step names approving the Nix cache push (`release.yml`'s `nix-cache` job). *(check)*
-- [ ] **`packaging/nix/README.md`:** Contents lacks `evdev-tests.nix` and says one udev rule of two; the VM-check list lacks `hider-old-kernel`.
-- [ ] **`.github/CONTRIBUTING.md` § Setup:** the VM checks don't "run them all", running no cargo tests; and the fakes need uhid as well as uinput. *(check)*
-- [ ] **`.github/SECURITY.md` § Supported versions** and the bug report form's "How is it installed?": no Flatpak. *(check: or say it is out of scope, being experimental)*
+- [x] **SC `packaging/README.md` § What a package installs** and the `postremove.sh` bullet: `hid-steam` among the modules; the Steam Controller's raw node in the grant and in what removal takes back.
+- [x] **`packaging/README.md`:** "the user guide's Installation page" covers the Flatpak no longer (`7491ef9`); point to Experimental › Flatpak. "a profile's controllers are grabbed" is pads.
+- [x] **`packaging/README.md` § Releasing:** no step names approving the Nix cache push (`release.yml`'s `nix-cache` job). *(check)*
+- [x] **`packaging/nix/README.md`:** Contents lacks `evdev-tests.nix` and says one udev rule of two; the VM-check list lacks `hider-old-kernel`.
+- [x] **`.github/CONTRIBUTING.md` § Setup:** the VM checks don't "run them all", running no cargo tests; and the fakes need uhid as well as uinput. *(check)*
+- [x] **`.github/SECURITY.md` § Supported versions** and the bug report form's "How is it installed?": no Flatpak. *(check: or say it is out of scope, being experimental)*
+
+Done, each checked against the files first. Decided on the way:
+
+- **`SECURITY.md` is left as it is,** and the bug report form gains a Flatpak option. Whether the experimental Flatpak is among the supported versions is the maintainer's to say, not a fact to correct; a report from one still has to be able to say so.
+- **Steam's own rule is no longer named in the contributing guide** as arranging the fakes' access: it gives uinput and not uhid, which most fakes need.
 
 ## 5. `.claude/CLAUDE.md` and facts repeated across the developer docs
 

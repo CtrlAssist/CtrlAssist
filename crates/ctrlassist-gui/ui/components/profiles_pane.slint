@@ -1275,12 +1275,9 @@ export component ProfilesPane {
             root.detail-open = Nav.anchor-column == 2 && root.has-selection;
         }
     }
+    // A selected profile that goes hands the selection to its neighbor,
+    // and focus to the list (`profiles::render`).
     property <bool> has-selection: Profiles.selected-index >= 0 && Profiles.selected-index < Profiles.rows.length;
-    changed has-selection => {
-        if (!root.has-selection && Nav.column == 2) {
-            Nav.request-column(1);
-        }
-    }
 
     // A profile left with a change the window holds and the daemon
     // doesn't: ask before it is dropped. `shown` is the row the detail

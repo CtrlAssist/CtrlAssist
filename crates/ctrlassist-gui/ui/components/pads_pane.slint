@@ -855,14 +855,9 @@ export component PadsPane {
             root.detail-open = Nav.anchor-column == 2 && root.has-selection;
         }
     }
+    // A selected pad that goes hands the selection to its neighbor, and
+    // focus to the list (`pads::show`).
     property <bool> has-selection: Pads.selected-index >= 0 && Pads.selected-index < Pads.rows.length;
-    // The selected pad went (forgotten) while focus was in its detail:
-    // back to the list.
-    changed has-selection => {
-        if (!root.has-selection && Nav.column == 2) {
-            Nav.request-column(1);
-        }
-    }
 
     VerticalLayout {
         width: 100%;

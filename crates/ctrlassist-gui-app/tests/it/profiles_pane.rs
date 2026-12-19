@@ -664,9 +664,14 @@ fn a_new_profile_is_a_draft_that_is_named_checked_and_can_be_dropped() {
     profiles::show(&app, known());
     assert!(pane.get_rows().iter().any(|row| row.name == "den"));
 
+    // Dropped, the row before it, the last now, is selected.
     pane.invoke_discard("den".into());
-    assert!(!pane.get_rows().iter().any(|row| row.name == "den"));
-    assert_eq!(pane.get_selected_index(), -1);
+    let rows: Vec<ProfileRow> = pane.get_rows().iter().collect();
+    assert!(!rows.iter().any(|row| row.name == "den"));
+    assert_eq!(
+        rows[usize::try_from(pane.get_selected_index()).unwrap()].name,
+        "couch"
+    );
 }
 
 #[test]
@@ -773,6 +778,20 @@ fn delete_asks_to_delete_the_selected_profile_where_delete_could() {
     crate::support::press(&app, Key::Escape);
     assert_eq!(nav.get_focus_id(), "profiles-rename");
     assert_eq!(*deleted.borrow(), ["couch"]);
+
+    // The daemon drops couch, the last row, while its row has focus:
+    // the row before it is selected, and has focus.
+    focus_row("couch");
+    let mut fewer = known();
+    fewer.profiles.retain(|profile| profile.name != "couch");
+    profiles::show(&app, fewer);
+    settle();
+    let selected = pane
+        .get_rows()
+        .row_data(usize::try_from(pane.get_selected_index()).unwrap())
+        .unwrap();
+    assert_eq!(selected.name, "broken");
+    assert_eq!(nav.get_focus_id(), "profiles-row-broken");
 }
 
 #[test]
@@ -1420,7 +1439,11 @@ fn leaving_an_unfinished_draft_asks_and_discarding_it_does_not() {
     pane.invoke_discard("den".into());
     settle();
     assert!(find_by_accessible_id(&app, "dialog-confirm").is_none());
-    assert_eq!(pane.get_selected_index(), -1);
+    let rows: Vec<ProfileRow> = pane.get_rows().iter().collect();
+    assert_eq!(
+        rows[usize::try_from(pane.get_selected_index()).unwrap()].name,
+        "couch"
+    );
 }
 
 /// Cancel goes back to a draft the keys stepped off: the row stepped

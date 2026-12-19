@@ -686,16 +686,20 @@ fn render(app: &AppWindow) {
         }
     }
     let now = selection_after(&was, &rows);
-    let index = rows
+    let found = rows
         .iter()
         .position(|row| row.name == now)
-        .filter(|_| !now.is_empty())
-        .and_then(|at| i32::try_from(at).ok())
-        .unwrap_or(-1);
+        .filter(|_| !now.is_empty());
+    // One that went (deleted, its file removed): the row that took its
+    // place, or the last row.
+    let index = crate::models::selection_index(profiles.get_selected_index(), found, rows.len());
     let running = rows.iter().filter(|row| row.setup_index >= 0).count();
     profiles.set_running_count(i32::try_from(running).unwrap_or(i32::MAX));
     profiles.set_rows(crate::models::sync(&current, rows, |a, b| a.name == b.name));
     profiles.set_selected_index(index);
+    if !was.is_empty() && found.is_none() {
+        crate::nav::selection_went(app, crate::Pane::Profiles);
+    }
 }
 
 /// Whether the profile `name`, as `known` has it kept, says `values`.
@@ -2226,12 +2230,13 @@ mod tests {
         assert_eq!(on(), "loft");
         assert!(!following());
 
-        // An old name that goes before the new one has a row leaves
-        // nothing selected, and no rename to move a later selection.
+        // An old name that goes before the new one has a row is a
+        // profile that went: the selection moves on to its neighbor,
+        // and no rename is left to move a later selection.
         select(&app, "shed");
         profiles.invoke_rename("shed".into(), "yard".into());
         keeps(&["loft"]);
-        assert_eq!(on(), "");
+        assert_eq!(on(), "loft");
         assert!(!following());
         forget_held();
     }

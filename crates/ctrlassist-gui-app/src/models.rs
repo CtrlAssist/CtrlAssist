@@ -31,9 +31,37 @@ pub(crate) fn sync<T: Clone + 'static>(
     ModelRc::new(VecModel::from(new))
 }
 
+/// The selected index once a list's rows change, having been `was`
+/// (-1 for none): the row of the same thing, where it is now (`found`);
+/// for one that went, the row that took its place, or the last row when
+/// it was the last, as a file manager or a mail client moves on to the
+/// next item after a delete; none in an empty list, or where nothing was
+/// selected.
+pub(crate) fn selection_index(was: i32, found: Option<usize>, len: usize) -> i32 {
+    let at = match (found, usize::try_from(was)) {
+        (Some(at), _) => at,
+        (None, Ok(was)) if len > 0 => was.min(len - 1),
+        _ => return -1,
+    };
+    i32::try_from(at).unwrap_or(-1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_selection_stays_on_its_row_and_moves_to_its_neighbor_when_it_goes() {
+        // Its row moved: it follows.
+        assert_eq!(selection_index(1, Some(3), 5), 3);
+        // Its row went: the next takes its place, or the last when it
+        // was the last, and none when no row is left.
+        assert_eq!(selection_index(1, None, 4), 1);
+        assert_eq!(selection_index(4, None, 4), 3);
+        assert_eq!(selection_index(0, None, 0), -1);
+        // Nothing selected stays so.
+        assert_eq!(selection_index(-1, None, 4), -1);
+    }
 
     #[test]
     fn the_same_rows_keep_their_model_and_other_rows_get_a_new_one() {

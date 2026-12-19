@@ -183,6 +183,20 @@ impl std::fmt::Debug for NavHandles {
     }
 }
 
+/// The item selected in `pane`'s list went (a pad forgotten, a profile
+/// deleted), and the selection moved on to the row that took its place.
+/// Where `pane` is shown with focus in its list or its detail, focus was
+/// on that item, and went with its row or its detail: it is sent to the
+/// list, which lands it on the row now selected, so the next key isn't
+/// spent finding it again. A list left with no rows sends it on to the
+/// sidebar.
+pub(crate) fn selection_went(app: &AppWindow, pane: Pane) {
+    let nav = app.global::<Nav>();
+    if app.get_active_pane() == pane && nav.get_column() != 0 {
+        nav.invoke_request_column(1);
+    }
+}
+
 /// Wire the `navigate` / `nav-back` / `nav-forward` Slint callbacks to a
 /// fresh history seeded at the current pane, and hand back the entry
 /// points the rest of the app drives navigation through.

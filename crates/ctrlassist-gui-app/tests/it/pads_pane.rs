@@ -216,7 +216,7 @@ pub(crate) fn app() -> AppWindow {
 }
 
 #[test]
-fn the_selection_stays_on_its_pad_as_rows_move_and_goes_with_it() {
+fn the_selection_stays_on_its_pad_as_rows_move_and_moves_on_to_its_neighbor_when_it_goes() {
     let app = app();
     let pads = app.global::<Pads>();
     assert_eq!(pads.get_connected_count(), 3);
@@ -232,9 +232,18 @@ fn the_selection_stays_on_its_pad_as_rows_move_and_goes_with_it() {
         pads.get_rows().row_data(1).unwrap().name,
         "Wireless Controller"
     );
-    // It is forgotten: nothing is selected.
+    // It is forgotten: the row that took its place is selected, the Xbox
+    // pad, last of all.
     fewer.remove(1);
     show(&app, rows(&fewer, &[], &[], &[]));
+    assert_eq!(pads.get_selected_index(), 1);
+    assert_eq!(pads.get_rows().row_data(1).unwrap().name, "Xbox pad");
+    // The last row goes: the one before it, now the last.
+    fewer.retain(|pad| pad.name != "Xbox pad");
+    show(&app, rows(&fewer, &[], &[], &[]));
+    assert_eq!(pads.get_selected_index(), 0);
+    // None left: nothing is selected.
+    show(&app, rows(&[], &[], &[], &[]));
     assert_eq!(pads.get_selected_index(), -1);
 }
 
@@ -336,6 +345,17 @@ fn delete_asks_to_forget_the_selected_pad_where_forget_could() {
     assert_ne!(nav.get_focus_id(), REMEMBERED, "focus is in the detail");
     press(&app, Key::Delete);
     assert_eq!(nav.get_focus_id(), "dialog-cancel");
+    press(&app, Key::Escape);
+    assert_eq!(nav.get_focus_id(), "pads-forget");
+
+    // The daemon drops the Xbox pad, the last row, while focus is in its
+    // detail: the row before it is selected, and has focus.
+    let mut fewer = some_pads();
+    fewer.retain(|pad| pad.name != "Xbox pad");
+    show(&app, rows(&fewer, &[quick()], &profiles(), &[]));
+    settle();
+    assert_eq!(pads.get_selected_index(), 2);
+    assert_eq!(nav.get_focus_id(), "pads-row-address-1a-2b-3c-4d-5e-da");
 }
 
 /// A pad's detail lists the profiles that name it, and a row opens its

@@ -222,34 +222,46 @@ Done but for `ideas/gui.md`, which goes with its plan in area 7. Decided on the 
 
 States brought up to `origin/main`, the plans staying:
 
-- [ ] **`tui.md` § State:** merged as #77 (2026-12-10), so CI has run it; kept while the interface settles.
-- [ ] **`face-buttons.md` § State:** it retires once the hardware table is played.
-- [ ] **`steam-controller.md` § State:** #63 and #64 merged. Built; held open by the sitting with a real pad, which gains the look at a real Steam Controller in the window's LIVE group, from the GUI plan.
-- [ ] **`pad-audio.md` § State:** the Bluetooth steps merged as #126 (2026-12-17); the microphone's step is on `feat/pad-microphone-bluetooth`. The spike branch is kept until the kernel-rumble patch is sent and the microphone's way round the kernel is decided; the stale commit id goes.
-- [ ] **`evdev-upstream.md` § State:** the comment on #183, and the date it was last read.
-- [ ] **`plans/README.md` § Active plans:** each line follows its State.
+- [x] **`tui.md` § State:** merged as #77 (2026-12-10), so CI has run it; kept while the interface settles.
+- [x] **`face-buttons.md` § State:** it retires once the hardware table is played.
+- [x] **`steam-controller.md` § State:** #63 and #64 merged. Built; held open by the sitting with a real pad, which gains the look at a real Steam Controller in the window's LIVE group, from the GUI plan.
+- [x] **`pad-audio.md` § State:** the Bluetooth steps merged as #126 (2026-12-17); the microphone's step is on `feat/pad-microphone-bluetooth`. The spike branch is kept until the kernel-rumble patch is sent and the microphone's way round the kernel is decided; the stale commit id goes.
+- [x] **`evdev-upstream.md` § State:** the comment on #183, and the date it was last read.
+- [x] **`plans/README.md` § Active plans:** each line follows its State.
 
 Retire `gui.md`:
 
 - [ ] **Its leftovers, checked first.** Each is checked against today's code and against the ideas and concerns there already are, and the list of what is still true and unfiled is shown to the maintainer before anything is written: no Reset all for a profile's fields; a field's own sentence shown nowhere (`ideas/choice-descriptions.md` may cover it); the two things the guide says of the window that the window doesn't do; the two labels with no room in a longer language; no command that prints a pad's state (the watch idea may cover it); the window following a pad while minimized.
-- [ ] **The pseudo-language look** goes to `concerns/hardware-checks-owed.md`.
+- [x] **The pseudo-language look** goes to `concerns/hardware-checks-owed.md`.
 - [ ] **`.claude/CLAUDE.md` § References:** "The GUI plan holds the settings window's decisions" points to `docs/gui/` and the architecture's sections instead.
 - [ ] Delete the plan and `ideas/gui.md`, with their index lines.
 
 Retire `review.md`:
 
-- [ ] **Three concerns** from its "Left for the maintainer": the resync's wait on another program's request; the gap before a pad plugged in while hidden is hidden; the tray's words for the daemon's own re-bind. Each read in the code first, so the concern describes what is there today.
-- [ ] **"Not verified anywhere", split by what it needs,** after checking which concerns cover a part already. What wants a pad in hand goes to `concerns/hardware-checks-owed.md`: a pad on a wireless receiver, the receiver's pad switched off between the request and udev running it, a USB pad that comes back on another port while hidden. What wants another system goes to a new concern: systemd before 262, SELinux, the removal script and the Arch upgrade script on a built package, `just verify-release` against a signed release, a notification's body on a server that reads markup.
-- [ ] **Inbound references re-pointed** (`grep -rn 'docs/plans/review'`), the plan deleted, its index line removed.
-- [ ] **For TisVlay:** a concern in its tree (`~/ws/lgtv/orlgtv/docs/concerns/`) for `preremove.sh`'s count, left uncommitted for the maintainer.
+- [x] **Three concerns** from its "Left for the maintainer": the resync's wait on another program's request; the gap before a pad plugged in while hidden is hidden; the tray's words for the daemon's own re-bind. Each read in the code first, so the concern describes what is there today.
+- [x] **"Not verified anywhere", split by what it needs,** after checking which concerns cover a part already. What wants a pad in hand goes to `concerns/hardware-checks-owed.md`: a pad on a wireless receiver, the receiver's pad switched off between the request and udev running it, a USB pad that comes back on another port while hidden. What wants another system goes to a new concern: systemd before 262, SELinux, the removal script and the Arch upgrade script on a built package, `just verify-release` against a signed release, a notification's body on a server that reads markup.
+- [x] **Inbound references re-pointed** (`grep -rn 'docs/plans/review'`), the plan deleted, its index line removed.
+- [x] **For TisVlay:** a concern in its tree (`~/ws/lgtv/orlgtv/docs/concerns/`) for `preremove.sh`'s count, left uncommitted for the maintainer.
+
+The States, the index and the review plan's retirement are done; the GUI plan's waits on the maintainer's read of its leftovers. Decided on the way:
+
+- **The guide was wrong about the window, as the GUI plan had noted and left:** a change made in the window is taken up by a running profile at once, as from the tray, and **Update…** is for a profile changed some other way; a controller that is away or busy can be picked in the window, marked, and not in the tray. GUI & Tray and Profiles now say so (`apply` in `gui-app/src/profiles.rs`).
+- **The GUI plan's leftovers, checked.** Still true and unfiled: no Reset all for a profile's fields; "Settings" and "Has control" having no room in a longer language; the window following a pad while minimized or covered. Covered already: a field's or a choice's own sentence, by `ideas/choice-descriptions.md`. Partly covered: a command that prints a pad's state, which `ideas/cli-watch.md` would hold and doesn't name.
+- **The tray's words for the daemon's own re-bind were confirmed by reading,** not seen: a setup with a pad away is held, and the tray speaks on each change of phase.
+- **For TisVlay,** `docs/concerns/preremove-rpm-upgrade-count.md` and its index line are written in that checkout, on `main`, uncommitted.
 
 ## 8. Gaps in the code
 
 Filed, not fixed:
 
-- [ ] **Wire fields kept optional for an older daemon:** `Daemon::config` (`protocol/src/payload.rs`, "Empty from a daemon that doesn't say") and `Updated.start` (`protocol/src/rpc.rs`, "0 from a daemon too old to say"), against the rule of no compatibility with what came before. One concern for both.
-- [ ] **The hiding mechanism from a terminal:** an idea, for `status` or `setups` to say what the tray's status line says.
-- [ ] **The hiding service's connection cap:** the daemon's own list of its connections (architecture § The control side) counts one more kind than the cap's arithmetic (`hider/src/connections.rs`) allows for. Read `daemon/src/hiding.rs` first, and file a concern only if it holds.
+- [x] **Wire fields kept optional for an older daemon:** `Daemon::config` (`protocol/src/payload.rs`, "Empty from a daemon that doesn't say") and `Updated.start` (`protocol/src/rpc.rs`, "0 from a daemon too old to say"), against the rule of no compatibility with what came before. One concern for both.
+- [x] **The hiding mechanism from a terminal:** an idea, for `status` or `setups` to say what the tray's status line says.
+- [x] **The hiding service's connection cap:** the daemon's own list of its connections (architecture § The control side) counts one more kind than the cap's arithmetic (`hider/src/connections.rs`) allows for. Read `daemon/src/hiding.rs` first, and file a concern only if it holds.
+
+The three are filed or settled. Decided on the way:
+
+- **The setup's start number joins the two fields:** `concerns/wire-fields-for-an-older-daemon.md` names three, and says why the rpc's `Info` isn't one of them.
+- **The connection cap holds, and no concern is filed.** A hide waits for its pad to be shown again before it connects (`wait_for`, then `connect`, in `daemon/src/hiding.rs`), so a pad holds one connection at a time, hidden or being shown, and the daemon's count is its pads and two more: well inside the service's 40 for sixteen pads.
 
 Fixed, in one last commit with every gate run (Steam closed first, the tests making fake pads):
 

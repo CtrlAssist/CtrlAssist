@@ -6,6 +6,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 ## Clients
 
 - [`gui.md`](gui.md) — a settings window.
+- [`status-says-how-pads-are-hidden.md`](status-says-how-pads-are-hidden.md) — `ctrlassist status` saying how pads are hidden and whether real-time scheduling was granted, as the tray's menu does.
 - [`cli-watch.md`](cli-watch.md) — a verb that stays running and prints each change.
 - [`graph-editor.md`](graph-editor.md) — editing a graph visually.
 - [`switch-chords.md`](switch-chords.md) — a button chord as the switch.

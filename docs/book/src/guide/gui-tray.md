@@ -37,12 +37,12 @@ A virtual controller is made by a profile while it runs, and games read it in pl
 Profiles are listed with the running ones first. The **+** at the top makes a new one, and the buttons under a profile's name, beside its mode, rename it, duplicate it, show its file and delete it. **default ✓** is always there and can't be renamed or deleted.
 
 - **STATUS** has **Start** or **Stop**, with a line saying what games see. **Managed** has CtrlAssist start the profile itself whenever its controllers are connected.
-- **INPUTS** is who plays which part. A controller that is unplugged, or busy in another running profile, can't be picked. The pencil shows that controller on the Pads page.
+- **INPUTS** is who plays which part. A controller that is unplugged, or busy in another running profile, is marked so and can still be picked: the profile then waits for it. The pencil shows that controller on the Pads page.
 - **OUTPUTS** is the virtual controller, and what it presents itself as to games.
 - **PRESET** is how the controllers are combined: the mode, who feels rumble, whose motion a game gets, and how the real controllers are kept from games. For a profile written by hand it reads **PROFILE**.
 - **AUDIO**, for a profile of two controllers, is whose speaker plays a game's sound and whose microphone it hears: see [Audio](./audio.md).
 
-What you pick is kept at once. A profile that is running goes on as it was, and its page says the profile has changed since it started: **Update…** then says what taking the change up [costs](./profiles.md#changing-a-running-profile), and takes it up when you agree. [Profiles](./profiles.md) says what each choice means.
+What you pick is kept at once, and a profile that is running takes it up at once too, by a restart where it must ([Profiles](./profiles.md#changing-a-running-profile)). A profile changed some other way while it runs, as by a command, goes on as it was, and its page says the profile has changed since it started: **Update…** then says what taking the change up costs, and takes it up when you agree. [Profiles](./profiles.md) says what each choice means.
 
 ![A running profile in Toggle mode](../docs/screenshots/profiles_pane_running.png)
 

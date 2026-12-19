@@ -16,7 +16,7 @@ The button that gives a game the assist's motion sensors is chosen under [Gyro](
 
 ## Inputs
 
-**Primary** and **Assist**, or **Pad**, are the controllers that take part. The GUI and the tray list the ones CtrlAssist knows; one that is unplugged, or busy in another running profile, can't be picked. Picking for one part the controller the other part has swaps the two, so the player and the helper change places in one pick.
+**Primary** and **Assist**, or **Pad**, are the controllers that take part. The GUI and the tray list the ones CtrlAssist knows. One that is unplugged, or busy in another running profile, can't be picked in the tray; the GUI marks it and takes the pick, and the profile waits for it. Picking for one part the controller the other part has swaps the two, so the player and the helper change places in one pick.
 
 A part can be given one particular controller, or any controller of a model; the second is handy, and can't tell two identical controllers apart. [Configuration Files](./configuration.md#naming-a-controller) has the ways to write each. Once a part has taken a controller, it waits for that same one if it disconnects.
 
@@ -84,9 +84,9 @@ CtrlAssist always keeps one profile, `default`: it is there from the first start
 
 ## Changing a running profile
 
-What you pick in the GUI or the tray is kept at once, and a running profile can take the change up: at once from the tray, and from the GUI when you press **Update…** on the profile's page.
+What you pick in the GUI or the tray is kept at once, and a running profile takes the change up at once.
 
 - **As it runs,** where the virtual controllers stay as many and of the same identities: other controllers, another mode, who feels rumble, the audio, the Gyro button. A game notices nothing. A controller that is swapped out is given back to the system and the new one hidden, and a Toggle goes on with whoever had control.
 - **By a restart,** where a virtual controller has to be made anew: another identity, another number of outputs, or another Visibility. A game sees its controller disconnect and another connect.
 
-The GUI's **Update…** says which it will be before it does it, and the tray tells you afterwards when it was a restart. [Configuration Files](./configuration.md#changing-a-running-setup) has the same from a terminal.
+The tray tells you afterwards when it was a restart. A profile changed some other way while it runs, as by a command, goes on as it was until it is updated: the GUI's **Update…** says which of the two it will be before it does it. [Configuration Files](./configuration.md#changing-a-running-setup) has the same from a terminal.

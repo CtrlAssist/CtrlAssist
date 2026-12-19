@@ -22,13 +22,12 @@ Working space for in-progress plan docs. Which changes need one, and the steps f
 
 ## Active plans
 
-- [`gui.md`](gui.md) — the settings window, on TisVlay's GUI: what is copied, the panes, and the build steps. All are built, the last, the live view of a pad, in review; the looks owed on a screen hold the plan open.
-- [`steam-controller.md`](steam-controller.md) — Valve's new Steam Controller as a pad CtrlAssist reads, and whether it can present one: research, a fake, the build, and an identity behind a spike.
-- [`tui.md`](tui.md) — `ctrlassist tui`: the settings window's daily use in a terminal, on ratatui.
+- [`gui.md`](gui.md) — the settings window, on TisVlay's GUI: what is copied, the panes, and the build steps. All are built and merged, and its choices accepted; it retires once what it leaves undone is filed.
+- [`steam-controller.md`](steam-controller.md) — Valve's new Steam Controller as a pad CtrlAssist reads, and whether it can present one: research, a fake, the build, and the identity. Built and merged; held open for a real pad.
+- [`tui.md`](tui.md) — `ctrlassist tui`: the settings window's daily use in a terminal, on ratatui. Merged; kept while it settles.
 - [`evdev-upstream.md`](evdev-upstream.md) — the fixes carried in `vendor/evdev` moved to a fork, pinned from there, and offered upstream one pull request each.
-- [`review.md`](review.md) — the workspace review made before 0.5.0, which is released: every finding triaged by area, the hiding service without root, and the fix batches. Every finding is ticked; what it leaves to the maintainer is in its State.
-- [`face-buttons.md`](face-buttons.md) — the two upper face buttons by position for every pad family: which drivers report them by label, and the conversion at both edges.
+- [`face-buttons.md`](face-buttons.md) — the two upper face buttons by position for every pad family: which drivers report them by label, and the conversion at both edges. Merged; kept until its table on hardware is played.
 - [`docs-sweep.md`](docs-sweep.md) — the docs brought back in line with the code: what four read-only sweeps found stale, repeated or shipped in the user guide, the architecture, the developer docs and the trackers, as a checklist by area, with the maintainer's answers on each plan. Nothing is fixed yet.
-- [`pad-audio.md`](pad-audio.md) — a DualSense's speaker, headphone jack, microphone and audio haptics routed by a profile, as audio nodes in the graph: by PipeWire's links for a pad on USB, then by reports of its own for one on Bluetooth. Researched, spiked on both and its steps written; the USB half is built: the core's audio nodes, the profile schema, the route into the daemon's state, the audio thread, audio haptics with feedback, what `ctrlassist status` and `setups` say of it, the presets' choices in the tray, the window and the terminal interface, the packages, and the guide.
+- [`pad-audio.md`](pad-audio.md) — a DualSense's speaker, headphone jack, microphone and audio haptics routed by a profile, as audio nodes in the graph: by PipeWire's links for a pad on USB, then by reports of its own for one on Bluetooth. Both halves are built and merged but for the microphone over Bluetooth, which is on a branch of its own and waits on a way round the kernel's driver.
 
 Remove the entry when the plan retires and its file deletes (per Convention above). Git history is the archive, so there is no retired-plans list here.

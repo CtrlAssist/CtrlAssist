@@ -7,6 +7,11 @@ Things the design depends on that have not been observed, or risks accepted for 
 - [`hiding-untested-drivers.md`](hiding-untested-drivers.md) — hiding by re-bind is unobserved for an Xbox pad over Bluetooth.
 - [`pad-marked-as-keyboard.md`](pad-marked-as-keyboard.md) — a pad with a keyboard's key on its own node, as a Stadia pad's volume keys or an Elite Series 2's keyboard collection over Bluetooth, is grabbed, not hidden; a share button, above the keyboard's keys, is hidden with its pad.
 - [`pad-identity-across-transports.md`](pad-identity-across-transports.md) — a pad's identifier is unverified across transports.
+- [`untried-on-other-systems.md`](untried-on-other-systems.md) — older systemd, SELinux, the packages' removal and upgrade scripts, a release verified from the maintainer's machine and a notification read as markup are untried.
+- [`resync-waits-on-another-program.md`](resync-waits-on-another-program.md) — the input thread's resync after dropped events can wait on a request another program holds on the pad's node.
+- [`pad-plugged-in-while-hidden-open-briefly.md`](pad-plugged-in-while-hidden-open-briefly.md) — a pad plugged in while hidden has its touchpad's and sensors' nodes open until udev's next event hides them.
+- [`tray-says-held-for-own-rebind.md`](tray-says-held-for-own-rebind.md) — the tray says a setup is held and running again when the daemon itself has a pad's driver re-bound.
+- [`wire-fields-for-an-older-daemon.md`](wire-fields-for-an-older-daemon.md) — three wire fields carry a default for a daemon too old to send them, which the check of releases never lets a client meet.
 - [`suspend-and-reconnect.md`](suspend-and-reconnect.md) — a suspend and resume is untested, and a pad's reconnect was seen to hold and hide again with no game running.
 - [`realtime-refused.md`](realtime-refused.md) — without real-time scheduling the latency tail is not dependable under load.
 - [`slide-text-right-to-left.md`](slide-text-right-to-left.md) — a name too long for its place slides the wrong way in a right-to-left script.

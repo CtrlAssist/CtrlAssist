@@ -674,6 +674,41 @@ fn a_new_profile_is_a_draft_that_is_named_checked_and_can_be_dropped() {
     );
 }
 
+/// A draft discarded while its first put is on its way is deleted after
+/// it, on its lane, so the daemon doesn't keep it; one with nothing put
+/// is only dropped, and the daemon is asked nothing.
+#[test]
+fn a_draft_discarded_while_it_is_being_saved_is_deleted_after_it() {
+    let app = app();
+    let (writer, mut asked) = profiles::Writer::detached();
+    profiles::bind_edits(&app, &writer);
+    let pane = app.global::<Profiles>();
+    pane.invoke_create("den".into());
+    pane.invoke_discard("den".into());
+    assert!(asked.try_recv().is_err(), "nothing of it was put");
+
+    pane.invoke_create("den".into());
+    pane.invoke_set_field("den".into(), "rumble".into(), "assist".into());
+    match asked.try_recv() {
+        Ok(profiles::Op::Put(change)) => assert_eq!(change.name, "den"),
+        other => unreachable!("a preset lacking only its pads is put, not {other:?}"),
+    }
+    pane.invoke_discard("den".into());
+    match asked.try_recv() {
+        Ok(profiles::Op::Delete(name)) => assert_eq!(name, "den"),
+        other => unreachable!("the put is followed by its delete, not {other:?}"),
+    }
+    // The daemon keeps it, then deletes it: gone, not back as kept.
+    let mut known_now = known();
+    known_now.profiles.push(Profile {
+        unset: vec!["primary".to_string(), "assist".to_string()],
+        ..profile("den", "mode = \"priority\"\nrumble = \"assist\"\n")
+    });
+    profiles::show(&app, known_now);
+    profiles::show(&app, known());
+    assert!(!pane.get_rows().iter().any(|row| row.name == "den"));
+}
+
 #[test]
 fn a_held_change_goes_once_the_kept_profile_says_the_same() {
     let app = app();
@@ -2163,6 +2198,54 @@ fn a_profile_that_stopped_under_focus_takes_none_as_it_runs_again() {
     }
     assert!(find_by_accessible_id(&app, "sidebar-status-quick").is_some());
     assert_eq!(focus(), "sidebar-about");
+}
+
+/// A profile started from the tray while the window is in the background
+/// makes the sidebar's rows again: the row that had focus has it once
+/// the window is back, and the keys go on from it.
+#[test]
+fn a_running_profile_s_row_keeps_focus_through_rows_made_in_the_background() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::{Key, WindowEvent};
+
+    use crate::support::{press, refocus};
+
+    let app = app();
+    app.show().expect("the testing backend shows a window");
+    let kept: Vec<String> = known()
+        .profiles
+        .iter()
+        .map(|profile| profile.name.clone())
+        .collect();
+    let quick = known().setups.remove(0);
+    setups::show(&app, setups::rows(std::slice::from_ref(&quick), &kept));
+    settle();
+    let focus = || app.global::<Nav>().get_focus_id().to_string();
+    app.invoke_focus_active_sidebar_item();
+    settle();
+    for _ in 0..8 {
+        if focus() == "sidebar-status-quick" {
+            break;
+        }
+        press(&app, Key::DownArrow);
+    }
+    assert_eq!(focus(), "sidebar-status-quick");
+
+    let window = app.window();
+    window.dispatch_event(WindowEvent::WindowActiveChanged(false));
+    settle();
+    let attic = Setup {
+        name: "attic".to_string(),
+        ..quick.clone()
+    };
+    setups::show(&app, setups::rows(&[attic, quick], &kept));
+    refocus();
+    refocus();
+    window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    settle();
+    // Up moves on from it, to attic's row above, at once.
+    press(&app, Key::UpArrow);
+    assert_eq!(focus(), "sidebar-status-attic");
 }
 
 /// A profile renamed from its detail by keys stays the one shown, under

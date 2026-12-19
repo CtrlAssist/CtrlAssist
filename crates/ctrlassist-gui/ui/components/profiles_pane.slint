@@ -114,8 +114,10 @@ component ProfileRows inherits VerticalLayout {
                     root.again();
                 }
             }
-            changed focused => {
-                if (self.focused) {
+            // Kept while the window is in the background, where rows
+            // made again have to find it when it comes back.
+            changed holds-focus => {
+                if (self.holds-focus) {
                     root.held = profile.name;
                 } else if (root.held == profile.name) {
                     root.held = "";

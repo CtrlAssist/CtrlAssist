@@ -274,8 +274,8 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
 /// Puts the rows on the window, keeping the selection on the pad it was
 /// on: rows move as pads come and go, and the pad selected should stay
 /// selected wherever its row lands. For one that is gone (forgotten, a
-/// setup stopped) the row that took its place is selected, or the last
-/// row: see `models::selection_index`.
+/// setup stopped) the row that took its place in its list (the real
+/// pads' or the virtual ones') is selected: see `models::selection_index`.
 pub fn show(app: &AppWindow, mut rows: Vec<PadRow>) {
     let pads = app.global::<Pads>();
     let current = pads.get_rows();
@@ -296,8 +296,13 @@ pub fn show(app: &AppWindow, mut rows: Vec<PadRow>) {
     let found = selected
         .as_ref()
         .and_then(|(id, _)| rows.iter().position(|row| row.id == id));
-    let index = crate::models::selection_index(was, found, rows.len());
     let real = rows.iter().filter(|row| !row.is_virtual).count();
+    // The real pads and the virtual ones are two lists.
+    let split = crate::models::Split {
+        was: usize::try_from(pads.get_real_count()).unwrap_or(0),
+        now: real,
+    };
+    let index = crate::models::selection_index(was, found, split, rows.len());
     let connected = rows
         .iter()
         .filter(|row| !row.is_virtual && row.connected)

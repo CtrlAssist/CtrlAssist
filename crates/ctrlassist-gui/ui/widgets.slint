@@ -95,6 +95,11 @@ export component Focusable inherits Rectangle {
     out property <bool> hovered: touch.has-hover;
     out property <bool> pressed: touch.pressed;
     out property <bool> focused: fs.has-focus;
+    /// Whether the control has focus, kept while the window itself is
+    /// in the background: going inactive takes focus from the control
+    /// and coming back gives it back (`window-activation`), with no
+    /// other control having had it.
+    out property <bool> holds-focus;
 
     forward-focus: fs;
     accessible-role: button;
@@ -139,8 +144,14 @@ export component Focusable inherits Rectangle {
         // shell's row walks read the column and row as soon as a
         // synthesized Tab lands here.
         focus-gained(reason) => {
+            root.holds-focus = true;
             if (Nav.focus-seq != root.anchor) {
                 root.take-anchor();
+            }
+        }
+        focus-lost(reason) => {
+            if (reason != FocusReason.window-activation) {
+                root.holds-focus = false;
             }
         }
         changed has-focus => {

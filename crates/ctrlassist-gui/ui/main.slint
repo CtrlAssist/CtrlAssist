@@ -779,11 +779,20 @@ export component AppWindow inherits Window {
                                             status-again.running = true;
                                         }
                                     }
+                                    // Kept while the window is in the
+                                    // background, where rows made again
+                                    // have to find it when it comes back.
+                                    changed holds-focus => {
+                                        if (self.holds-focus) {
+                                            root.status-held = setup.name;
+                                        } else if (root.status-held == setup.name) {
+                                            root.status-held = "";
+                                        }
+                                    }
                                     changed focused => {
                                         if (self.focused) {
                                             root.status-focused = index;
                                             root.status-stop = index;
-                                            root.status-held = setup.name;
                                             if (index * status.row-height < -status.content-y) {
                                                 status.content-y = -index * status.row-height;
                                             } else if ((index + 1) * status.row-height > status.height - status.content-y) {
@@ -791,7 +800,6 @@ export component AppWindow inherits Window {
                                             }
                                         } else if (root.status-focused == index) {
                                             root.status-focused = -1;
-                                            root.status-held = "";
                                         }
                                     }
                                     activated => {

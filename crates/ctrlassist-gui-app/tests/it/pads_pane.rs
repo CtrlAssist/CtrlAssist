@@ -416,6 +416,34 @@ fn a_click_that_makes_the_rows_again_keeps_the_pad_it_picked() {
     assert_ne!(nav.get_focus_id(), DUALSENSE);
 }
 
+/// Rows made again while the window is in the background (a pad plugged
+/// in, a profile started from the tray) give focus back to the pad whose
+/// row had it: the window's going inactive takes focus from the row
+/// without another stop taking it.
+#[test]
+fn rows_made_again_in_the_background_keep_focus_on_their_pad() {
+    const WIRELESS: &str = "pads-row-address-1a-2b-3c-4d-5e-da";
+    let app = app();
+    let pads = app.global::<Pads>();
+    let nav = app.global::<Nav>();
+    pads.set_selected_index(2);
+    app.invoke_focus_active_sidebar_item();
+    press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), WIRELESS);
+    let window = app.window();
+    window.dispatch_event(WindowEvent::WindowActiveChanged(false));
+    settle();
+    let mut fewer = some_pads();
+    fewer.retain(|pad| pad.name != "Xbox pad");
+    show(&app, rows(&fewer, &[quick()], &profiles(), &[]));
+    crate::support::refocus();
+    window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    settle();
+    // Up moves on from it, to the DualSense, at once.
+    press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), "pads-row-address-0a-1b-2c-3d-4e-14");
+}
+
 /// The Forget dialog takes Delete while it is open, also once focus was
 /// moved out from under it: the pad it asks about going from elsewhere
 /// sends focus to the list behind it, and Delete there doesn't turn the
@@ -466,6 +494,41 @@ fn a_pad_s_profiles_open_from_its_detail() {
     pads.set_selected_index(0);
     settle();
     assert!(find_by_accessible_id(&app, "pads-no-profiles").is_some());
+}
+
+/// A remembered pad forgotten last of the real pads selects the real pad
+/// before it, not the virtual pad below it in a list of its own, which
+/// Delete can't forget.
+#[test]
+fn a_pad_forgotten_hands_the_selection_on_within_its_own_list() {
+    use ctrlassist::SetupSink;
+
+    let app = app();
+    let pads = app.global::<Pads>();
+    let mut running = quick();
+    running.sinks = vec![SetupSink {
+        name: "virtual".to_string(),
+        identity: "xbox".to_string(),
+        node: Some("/dev/input/event31".to_string()),
+        speakers: Vec::new(),
+        microphones: Vec::new(),
+        haptics: Vec::new(),
+    }];
+    show(
+        &app,
+        rows(&some_pads(), &[running.clone()], &profiles(), &[]),
+    );
+    assert_eq!(pads.get_real_count(), 4);
+    pads.set_selected_index(3);
+    assert_eq!(pads.get_rows().row_data(3).unwrap().name, "Xbox pad");
+    let mut fewer = some_pads();
+    fewer.retain(|pad| pad.name != "Xbox pad");
+    show(&app, rows(&fewer, &[running], &profiles(), &[]));
+    assert_eq!(pads.get_selected_index(), 2);
+    assert_eq!(
+        pads.get_rows().row_data(2).unwrap().name,
+        "Wireless Controller"
+    );
 }
 
 /// The virtual pads the running profiles make follow the real pads,

@@ -31,16 +31,43 @@ pub(crate) fn sync<T: Clone + 'static>(
     ModelRc::new(VecModel::from(new))
 }
 
+/// Where a list's rows split in two, as its pane shows them in two lists:
+/// the rows before the split are one list, the rest the other. Before
+/// the change and after it.
+#[derive(Clone, Copy)]
+pub(crate) struct Split {
+    pub(crate) was: usize,
+    pub(crate) now: usize,
+}
+
 /// The selected index once a list's rows change, having been `was`
 /// (-1 for none): the row of the same thing, where it is now (`found`);
-/// for one that went, the row that took its place, or the last row when
-/// it was the last, as a file manager or a mail client moves on to the
-/// next item after a delete; none in an empty list, or where nothing was
-/// selected.
-pub(crate) fn selection_index(was: i32, found: Option<usize>, len: usize) -> i32 {
+/// for one that went, the row that took its place in its own list, or
+/// that list's last row when it was the last, as a file manager or a
+/// mail client moves on to the next item after a delete. Its list
+/// emptied, the row of the other list nearest it: the first below, the
+/// last above. None in an empty list, or where nothing was selected.
+pub(crate) fn selection_index(was: i32, found: Option<usize>, split: Split, len: usize) -> i32 {
     let at = match (found, usize::try_from(was)) {
         (Some(at), _) => at,
-        (None, Ok(was)) if len > 0 => was.min(len - 1),
+        (None, Ok(_)) if len == 0 => return -1,
+        (None, Ok(was)) => {
+            let split_now = split.now.min(len);
+            let (start, end, offset) = if was < split.was {
+                (0, split_now, was)
+            } else {
+                (split_now, len, was - split.was)
+            };
+            if start < end {
+                start + offset.min(end - start - 1)
+            } else if was < split.was {
+                // The upper list emptied: the lower one's first row.
+                0
+            } else {
+                // The lower list emptied: the upper one's last row.
+                len - 1
+            }
+        }
         _ => return -1,
     };
     i32::try_from(at).unwrap_or(-1)
@@ -52,15 +79,32 @@ mod tests {
 
     #[test]
     fn a_selection_stays_on_its_row_and_moves_to_its_neighbor_when_it_goes() {
+        let one = Split { was: 0, now: 0 };
         // Its row moved: it follows.
-        assert_eq!(selection_index(1, Some(3), 5), 3);
+        assert_eq!(selection_index(1, Some(3), one, 5), 3);
         // Its row went: the next takes its place, or the last when it
         // was the last, and none when no row is left.
-        assert_eq!(selection_index(1, None, 4), 1);
-        assert_eq!(selection_index(4, None, 4), 3);
-        assert_eq!(selection_index(0, None, 0), -1);
+        assert_eq!(selection_index(1, None, one, 4), 1);
+        assert_eq!(selection_index(4, None, one, 4), 3);
+        assert_eq!(selection_index(0, None, one, 0), -1);
         // Nothing selected stays so.
-        assert_eq!(selection_index(-1, None, 4), -1);
+        assert_eq!(selection_index(-1, None, one, 4), -1);
+    }
+
+    #[test]
+    fn a_selection_that_goes_stays_in_its_own_list_while_it_has_rows() {
+        // Rows [a b c | d e]: c, last of the upper list, goes.
+        assert_eq!(selection_index(2, None, Split { was: 3, now: 2 }, 4), 1);
+        // a goes: b takes its place.
+        assert_eq!(selection_index(0, None, Split { was: 3, now: 2 }, 4), 0);
+        // e, last of the lower list, goes: d.
+        assert_eq!(selection_index(4, None, Split { was: 3, now: 3 }, 4), 3);
+        // d goes from [a b c | d e]: e takes its place.
+        assert_eq!(selection_index(3, None, Split { was: 3, now: 3 }, 4), 3);
+        // The upper list's only row goes: the lower list's first.
+        assert_eq!(selection_index(0, None, Split { was: 1, now: 0 }, 2), 0);
+        // The lower list's only row goes: the upper list's last.
+        assert_eq!(selection_index(3, None, Split { was: 3, now: 3 }, 3), 2);
     }
 
     #[test]

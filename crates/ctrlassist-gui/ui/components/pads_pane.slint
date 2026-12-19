@@ -131,8 +131,10 @@ component PadRows inherits VerticalLayout {
                     root.again();
                 }
             }
-            changed focused => {
-                if (self.focused) {
+            // Kept while the window is in the background, where rows
+            // made again have to find it when it comes back.
+            changed holds-focus => {
+                if (self.holds-focus) {
                     root.held = pad.id;
                 } else if (root.held == pad.id) {
                     root.held = "";

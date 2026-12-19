@@ -2,7 +2,7 @@
 
 ## State
 
-Written 2026-12-19, on `feat/pad-battery`. Nothing is built. Next action: the maintainer's review of the decisions and the open questions below; then the trial on hardware that the first step is.
+Written 2026-12-19, on `feat/pad-battery`. Nothing is built. Next action: the maintainer's answers to the first open question, when a level is read, and to whether the plan goes on without Steam's icon; then the trial on hardware that the first step is.
 
 ## Goal
 
@@ -20,7 +20,9 @@ Today a virtual DualSense's report says a full battery on a USB cable whatever i
 | A real one (bus 5) | Discharging | 15 |
 | The other (bus 5) | Discharging | 95 |
 
-Steam showed a battery icon for each real pad and none for the virtual one. Why isn't known: the virtual pad differs from them in saying it is full and in being on USB, and either could be what Steam goes by.
+Steam showed a battery icon for each real pad and none for the virtual one.
+
+**Steam shows a battery only for a pad it takes for wireless,** by what the maintainer then tried: one DualSense moved to a USB cable into the machine, the other left on Bluetooth and put on a charger that carries no data, and the profile restarted. Steam showed an icon for the one on Bluetooth alone: none for the real pad on its cable, and none for the virtual one. So a real DualSense on USB is treated as the virtual one is, and charging doesn't hide the icon. The maintainer also recalls, from a Moonshine stream (#120), Steam showing a battery for the stream's own DualSenses, a client's pads over Moonlight, and none for the virtual pad CtrlAssist made beside them; that is a recollection, not a run recorded.
 
 **A DualSense's report carries its battery in one byte,** `status[0]`, byte 53 of the USB report: the level in the low four bits, 0 to 10, and the charging state in the high four (0 discharging, 1 charging, 2 full, `0xa` and `0xb` not charging for voltage or temperature, `0xf` an error). The kernel's driver (`dualsense_parse_report` in `drivers/hid/hid-playstation.c`) and SDL (`SDL_hidapi_ps5.c`) read it alike: a level is `level * 10 + 5` percent, 100 at most, and full is 100. The virtual pad sends `0x2a`, full at level 10 (`input_report` in `crates/ctrlassist-device/src/dualsense.rs`). SDL reports a battery for a DualSense on USB as on Bluetooth.
 
@@ -52,16 +54,16 @@ For the maintainer's review. The first two decide the shape of the work.
    - *Listen to UPower,* which polls and says when a level moved. No timer of CtrlAssist's own, but the daemon gains a D-Bus connection and a level that goes stale where UPower isn't running.
    - *A period of the daemon's own,* a read of one small file a pad every so many minutes. The simplest, and a new duration, which the conventions call a smell.
    - *Open the raw node of such a pad just to watch it,* where the seat user can. That is a second reader of a pad nobody asked to be read.
-2. **What does Steam go by?** If it shows no battery for any DualSense on USB, a right level in the report still shows nothing in Steam, though a game, SDL, the kernel and the desktop would all have it; the only way to Steam's icon would then be a virtual DualSense that says it is on Bluetooth, which is another descriptor, another report with a checksum, and another route for its sound: a plan of its own. The first step finds out. Something the maintainer may already know: whether Steam shows a battery for a real DualSense on a cable.
-3. **The desktop will warn twice.** KDE lists the virtual pad's battery beside the real ones', by the kernel's device ([the PlayStation identity](../architecture.md#the-playstation-identity) names it a side effect). At the lowest pad's level it will say low for the real pad and again for the virtual one. Accept it, or look for a way to mark the virtual one's as not a battery of its own.
-4. **Should anything be said when a pad in a running setup gets low,** as a notification from the tray or in its icon's tip? Proposed: not here; an idea filed for it.
+2. **Answered, 2026-12-19: Steam's icon won't come from the level alone.** Steam shows no battery for a DualSense on USB, real or virtual (above). A right level in the report reaches a game, SDL, the kernel and the desktop, and not Steam's icon. The way to that would be a virtual DualSense that says it is on Bluetooth: another descriptor, another report with a checksum, and another route for its sound, a plan of its own. Still to choose: whether this plan goes on without Steam's icon, with that filed as an idea, or waits for it.
+3. **The desktop will warn twice; to be decided after the trial.** KDE lists the virtual pad's battery beside the real ones', by the kernel's device ([the PlayStation identity](../architecture.md#the-playstation-identity) names it a side effect). At the lowest pad's level it will say low for the real pad and again for the virtual one. Accept it, or look for a way to mark the virtual one's as not a battery of its own.
+4. **Answered, 2026-12-19: nothing is said here when a pad in a running setup gets low;** a notification from the tray is filed as an idea, with the build.
 5. **A level over the wire each time it moves,** or only its tens? A DualSense's own moves in tens; a Steam Controller's and a generic HID pad's in ones. Proposed: as the kernel says it, the published pad changing at most as often as the kernel's value.
 
 ## Steps
 
 Each is a commit or a few, verified as said. The first is a trial and ends in a finding for the maintainer before anything is built on it.
 
-1. **What Steam and a game show, tried by hand.** A throwaway change that has the virtual DualSense say a low level, discharging, on the maintainer's machine: what Steam shows for it, what KDE says, and what SDL's probe (`ctrlassist-sdl-probe`) reports. Then the same saying charging. Written up under What was found; the second open question is answered by it. Not merged.
+1. **What Steam and a game show, tried by hand.** A throwaway change that has the virtual DualSense say a low level, discharging, on the maintainer's machine: what Steam shows for it, what KDE says, and what SDL's probe (`ctrlassist-sdl-probe`) reports. Then the same saying charging. Written up under What was found; the third open question is decided on it. What Steam shows is known already, and is looked at again only to confirm. Not merged.
 2. **A pad's battery, read and published.** The device crate finds the `power_supply` under a pad's HID device and reads it; the daemon reads it as a pad connects and at udev's change events for it, and publishes it in the pad. Verified by a test on a `FakeDualSense`, whose report the kernel's driver reads the level from, and on a fake pad with none; the protocol's and the SDK's tests for the field.
 3. **The cue from a held pad.** The input thread says when a PlayStation pad's battery byte, or a Steam Controller's battery report, differs from the last, and the daemon reads the level again then. Verified on a `FakeDualSense` whose level is changed as a setup holds it, the published pad following.
 4. **What the first open question decides,** for the pads with no cue.

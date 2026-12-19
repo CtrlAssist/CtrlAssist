@@ -123,6 +123,9 @@ enum Command {
         #[arg(long)]
         motion: bool,
     },
+    /// Create a fake DualSense on Bluetooth with an address ending in
+    /// `last`, and hold it.
+    FakeBluetoothDualsense { last: u8 },
     /// Create a virtual Steam Controller, as a profile's Steam Controller
     /// identity makes one, and hold it, answering the kernel; says its
     /// `node`, which is its raw node. With --pulse, press and release its
@@ -191,8 +194,8 @@ enum Command {
     Pads,
     /// Ask the hiding service to hide the pad at `node`, then hold the
     /// connection and take orders from files in `control`: `reopen`,
-    /// `restore`, `raw` or `count` appearing there is carried out, and the
-    /// outcome written beside it as `<order>.done`.
+    /// `restore`, `raw`, `microphone` or `count` appearing there is
+    /// carried out, and the outcome written beside it as `<order>.done`.
     Hide {
         node: PathBuf,
         #[arg(long)]
@@ -376,7 +379,7 @@ fn hide(node: &Path, socket: &Path, control: &Path) -> Result<()> {
     drop(pad);
     done("hide", format!("ok token={}", hidden.token.0))?;
     loop {
-        for order in ["reopen", "restore", "raw", "count"] {
+        for order in ["reopen", "restore", "raw", "microphone", "count"] {
             let trigger = control.join(order);
             if !trigger.exists() {
                 continue;
@@ -395,6 +398,10 @@ fn hide(node: &Path, socket: &Path, control: &Path) -> Result<()> {
                     Err(error) => format!("refused: {error}"),
                 },
                 "raw" => match client.raw_of(hidden.token) {
+                    Ok(_) => "ok".to_string(),
+                    Err(error) => format!("refused: {error}"),
+                },
+                "microphone" => match client.microphone_of(hidden.token) {
                     Ok(_) => "ok".to_string(),
                     Err(error) => format!("refused: {error}"),
                 },
@@ -574,6 +581,13 @@ fn run(command: Command) -> Result<()> {
                 FakeHidPad::new(&name, &uniq, vendor, product).context("creating the uhid pad")?;
             say("created")?;
             hold(pulse, |pressed| pad.report(u8::from(pressed), 0, 0))
+        }
+        Command::FakeBluetoothDualsense { last } => {
+            let _pad = ctrlassist_test::FakeBluetoothDualSense::new(last)?;
+            writeln!(io::stdout(), "holding")?;
+            loop {
+                std::thread::park();
+            }
         }
         Command::VirtualSteam {
             pulse,

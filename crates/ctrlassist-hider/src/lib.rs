@@ -104,6 +104,20 @@ pub struct Hidden {
     pub event: OwnedFd,
 }
 
+/// The microphone of a DualSense on Bluetooth, kept by a filter in the
+/// kernel from being read as the pad's buttons.
+#[derive(Debug)]
+#[must_use = "dropping it ends the filter, after which the pad's driver reads its microphone as buttons"]
+pub struct Microphone {
+    /// The filter's attachment: the filter lasts as long as this is open,
+    /// wherever it is. Switch the microphone off before it is closed.
+    pub filter: OwnedFd,
+    /// The ring buffer its frames come by, each a whole input report of
+    /// 78 bytes: a BPF ring of two pages of 4096 bytes, as the kernel's
+    /// `BPF_MAP_TYPE_RINGBUF` is laid out.
+    pub frames: OwnedFd,
+}
+
 /// A connection to the hiding service.
 ///
 /// Dropping it closes the connection, and the service then restores every
@@ -443,6 +457,48 @@ impl Client {
     pub fn raw_opened(&self) -> Result<OwnedFd, Error> {
         let (_, fds) = self.answer()?;
         fds.into_iter().next().ok_or(Error::Protocol)
+    }
+
+    /// Has the microphone of a DualSense on Bluetooth hidden through this
+    /// connection kept from being read as its buttons, by a filter the
+    /// service has loaded for that pad. It doesn't switch the microphone
+    /// on. A pad that reconnects is another to the kernel and is asked for
+    /// again.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the token is unknown, the pad isn't a DualSense on
+    /// Bluetooth or isn't there, the filter can't be had, as on a kernel
+    /// that takes none, or the connection breaks.
+    pub fn microphone_of(&self, token: Token) -> Result<Microphone, Error> {
+        self.send_microphone_of(token)?;
+        self.microphone_kept()
+    }
+
+    /// Asks for a hidden pad's microphone, as
+    /// [`microphone_of`](Self::microphone_of) does, and returns without
+    /// waiting for the reply: [`wait`](Self::wait) waits for it and
+    /// [`microphone_kept`](Self::microphone_kept) reads it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the connection breaks.
+    pub fn send_microphone_of(&self, token: Token) -> Result<(), Error> {
+        self.send(Request::MicrophoneOf(token), None)
+    }
+
+    /// The reply to a [`send_microphone_of`](Self::send_microphone_of).
+    ///
+    /// # Errors
+    ///
+    /// As [`microphone_of`](Self::microphone_of).
+    pub fn microphone_kept(&self) -> Result<Microphone, Error> {
+        let (_, fds) = self.answer()?;
+        let mut fds = fds.into_iter();
+        match (fds.next(), fds.next()) {
+            (Some(filter), Some(frames)) => Ok(Microphone { filter, frames }),
+            _ => Err(Error::Protocol),
+        }
     }
 
     /// Restores a hidden pad.

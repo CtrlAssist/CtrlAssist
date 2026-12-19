@@ -68,8 +68,9 @@ DevicePolicy=closed
 DeviceAllow=char-input rw
 DeviceAllow=char-hidraw rw
 # Its listener comes from systemd and its connections from accept: the
-# one socket it makes is udev's monitor.
-RestrictAddressFamilies=AF_NETLINK
+# sockets it makes are udev's monitor, and one to the helper that keeps a
+# Bluetooth DualSense's microphone from being read as its buttons.
+RestrictAddressFamilies=AF_NETLINK AF_UNIX
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectClock=yes

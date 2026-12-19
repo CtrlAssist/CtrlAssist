@@ -6,6 +6,7 @@
   rustPlatform,
   pkg-config,
   udev,
+  llvmPackages,
   coreutils,
   systemd,
   # The crate to build, and the binary to call its main program.
@@ -56,6 +57,10 @@ rustPlatform.buildRustPackage {
   doCheck = false;
 
   nativeBuildInputs = [ pkg-config ];
+  # Builds the filter for the microphone's helper, where that is the crate:
+  # without nixpkgs' wrapper, whose flags are for the machine and not for
+  # the kernel's.
+  env.CTRLASSIST_BPF_CLANG = "${llvmPackages.clang-unwrapped}/bin/clang";
   # libudev, and libsystemd for the hiding service's session check.
   buildInputs = [ udev ] ++ extraBuildInputs;
 

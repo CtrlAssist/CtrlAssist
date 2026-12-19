@@ -6,6 +6,7 @@
   pkgs,
   fixture,
   hider,
+  mic-filter,
 }:
 let
   # A pad on the USB bus, as a USB gadget made through configfs and
@@ -720,8 +721,12 @@ pkgs.testers.runNixOSTest {
 
     # The units and the rule as packaged, hardening included, and the
     # user the unit runs as, as the module makes it.
-    systemd.packages = [ hider ];
+    systemd.packages = [
+      hider
+      mic-filter
+    ];
     systemd.sockets.ctrlassist-hider.wantedBy = [ "sockets.target" ];
+    systemd.sockets.ctrlassist-mic-filter.wantedBy = [ "sockets.target" ];
     users.users.ctrlassist-hider = {
       isSystemUser = true;
       group = "ctrlassist-hider";
@@ -788,6 +793,8 @@ pkgs.testers.runNixOSTest {
       hider
       probe
       pkgs.acl
+      # What the kernel has loaded, for the microphone's filter.
+      pkgs.bpftools
       # libinput's own tools, to see what a compositor would take.
       pkgs.libinput
     ];
@@ -1080,6 +1087,42 @@ pkgs.testers.runNixOSTest {
         wait_restored()
         machine.succeed("systemctl stop pad-ds")
         machine.wait_until_fails("ctrlassist-fixture pads | grep -c 02:ca:7e:00:00:01")
+
+    with subtest("the microphone of a DualSense on Bluetooth is kept from its driver, through a helper that ends, and no other pad's"):
+        def filters():
+            """The filters the kernel has, by the name of the one function in ours."""
+            return machine.succeed("bpftool prog show | grep -c 'name keep_sound' || true").strip()
+
+        def helpers():
+            return machine.succeed("systemctl list-units --all --no-legend 'ctrlassist-mic-filter@*'").strip()
+
+        BT = "02:ca:7e:00:b7:01"
+        fake("pad-bt", "fake-bluetooth-dualsense", "1")
+        machine.wait_until_succeeds(f"ctrlassist-fixture pads | grep -F {BT} | grep -q hidraw=")
+        machine.succeed("udevadm settle")
+        assert filters() == "0"
+        control, told = hide("hide-bt", pads()[BT]["event"][0])
+        assert told.startswith("ok"), told
+        assert order(control, "microphone") == "ok", machine.execute("journalctl -o cat -t ctrlassist-mic-filter -u ctrlassist-hider | tail")[1]
+        assert filters() == "1", "the filter is in the kernel"
+        # What had the privilege has gone, and what holds the filter has none.
+        machine.wait_until_fails("pgrep -x ctrlassist-mic-f")
+        assert helpers() == "", helpers()
+        # It goes with whoever holds it, however that ends.
+        machine.succeed("systemctl kill -s KILL hide-bt")
+        machine.wait_until_succeeds("test $(bpftool prog show | grep -c 'name keep_sound') = 0")
+        wait_restored()
+        machine.succeed("systemctl stop pad-bt")
+
+        control, told = hide("hide-plain-mic", pads()[A]["event"][0])
+        assert told.startswith("ok"), told
+        assert "can't do that for this kind of pad" in order(control, "microphone")
+        assert order(control, "restore") == "ok"
+        assert "no such hidden pad" in order(control, "microphone")
+        machine.succeed("systemctl stop hide-plain-mic")
+        wait_restored()
+        # Only the hiding service may ask the helper.
+        machine.fail("su -l alice -c 'echo | ${pkgs.netcat}/bin/nc -NU /run/ctrlassist/mic-filter.sock'")
 
     with subtest("someone not in front of the machine is refused"):
         _, told = hide("as-root", pads()[A]["event"][0], user="root")

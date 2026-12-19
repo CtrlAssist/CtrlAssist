@@ -170,6 +170,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libudev-dev libsystemd-dev libfontconfig1-dev libsdl3-dev pkg-config \
+            clang libelf-dev zlib1g-dev \
             gettext locales libspa-0.2-dev pipewire pipewire-pulse wireplumber
           sudo locale-gen en_US.UTF-8
 
@@ -318,7 +319,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libudev-dev libsystemd-dev libfontconfig1-dev libsdl3-dev pkg-config
+            libudev-dev libsystemd-dev libfontconfig1-dev libsdl3-dev pkg-config \
+            clang libelf-dev zlib1g-dev
 
       # The floor is read from Cargo.toml, padded to x.y.z for rustup.
       - name: Toolchain

@@ -2018,6 +2018,13 @@ export component ConfirmDialog inherits Rectangle {
         root.opener-anchor = -1;
         root.opener-id = "";
     }
+    /// Close onto `column` and not the opener: for a confirm that takes
+    /// the opener away with what it was about, whose place another's
+    /// control with the opener's id would take.
+    public function close-onto(column: int) {
+        root.forget-opener();
+        root.opener-column = column;
+    }
     function cycle(forward: bool) {
         if (cancel-button.focused && forward && root.confirm-enabled) {
             confirm-button.focus();

@@ -1269,6 +1269,11 @@ msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfilesPane"
+msgid "Discard profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
 msgid "'{}' isn't kept yet. Discard what was chosen for it?"
 msgstr ""
 

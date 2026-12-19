@@ -7,7 +7,7 @@ use std::rc::Rc;
 use ctrlassist::{Pad, Phase, Profile, Setup, SetupSource};
 use ctrlassist_gui::pads::{rows, show};
 use ctrlassist_gui::{AppWindow, Nav, Pads, keys, nav};
-use slint::platform::Key;
+use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, Model as _};
 
 use crate::support::{find_by_accessible_id, press, settle};
@@ -358,7 +358,7 @@ fn delete_asks_to_forget_the_selected_pad_where_forget_could() {
     fewer.retain(|pad| pad.name != "Xbox pad");
     show(&app, rows(&fewer, &[quick()], &profiles(), &[]));
     settle();
-    crate::support::frame(&app);
+    crate::support::refocus();
     assert_eq!(pads.get_selected_index(), 2);
     assert_eq!(nav.get_focus_id(), WIRELESS);
     press(&app, Key::UpArrow);
@@ -369,11 +369,81 @@ fn delete_asks_to_forget_the_selected_pad_where_forget_could() {
     fewer.retain(|pad| pad.name != "DualSense");
     show(&app, rows(&fewer, &[quick()], &profiles(), &[]));
     settle();
-    crate::support::frame(&app);
+    crate::support::refocus();
     assert_eq!(pads.get_selected_index(), 1);
     assert_eq!(nav.get_focus_id(), WIRELESS);
     press(&app, Key::UpArrow);
     assert_eq!(nav.get_focus_id(), "pads-row-model-1209-0001");
+}
+
+/// The row made again for the pad whose row had focus takes it back,
+/// but not from a stop that took focus after the row was made: a click
+/// that made the rows on its way in, the pads having changed since the
+/// last frame was drawn, keeps the pad it picked.
+#[test]
+fn a_click_that_makes_the_rows_again_keeps_the_pad_it_picked() {
+    const DUALSENSE: &str = "pads-row-address-0a-1b-2c-3d-4e-14";
+    let app = app();
+    let pads = app.global::<Pads>();
+    let nav = app.global::<Nav>();
+    pads.set_selected_index(1);
+    app.invoke_focus_active_sidebar_item();
+    press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), DUALSENSE);
+    // The Xbox pad is forgotten from elsewhere: other rows, which the
+    // click on the Wireless Controller's row makes.
+    let mut fewer = some_pads();
+    fewer.retain(|pad| pad.name != "Xbox pad");
+    show(&app, rows(&fewer, &[quick()], &profiles(), &[]));
+    // A tap, as a touchpad sends it: pressed and released at once, with
+    // no time between for the timers.
+    let at = crate::support::middle(
+        &find_by_accessible_id(&app, "pads-row-address-1a-2b-3c-4d-5e-da")
+            .expect("the Wireless Controller's row"),
+    );
+    let button = slint::platform::PointerEventButton::Left;
+    let window = app.window();
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: at,
+        button,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: at,
+        button,
+    });
+    crate::support::refocus();
+    assert_eq!(pads.get_selected_index(), 2);
+    assert_ne!(nav.get_focus_id(), DUALSENSE);
+}
+
+/// The Forget dialog takes Delete while it is open, also once focus was
+/// moved out from under it: the pad it asks about going from elsewhere
+/// sends focus to the list behind it, and Delete there doesn't turn the
+/// dialog to the pad focus is on.
+#[test]
+fn an_open_dialog_keeps_delete_from_the_pane_behind_it() {
+    let app = app();
+    let pads = app.global::<Pads>();
+    let nav = app.global::<Nav>();
+    let forgotten: Rc<RefCell<Vec<String>>> = Rc::default();
+    let seen = forgotten.clone();
+    pads.on_forget(move |id| seen.borrow_mut().push(id.to_string()));
+    // Another remembered pad, after the Xbox pad.
+    let mut more = some_pads();
+    more.push(pad("serial:045e:02dd:5EB4A", "Zebra pad", false, None));
+    show(&app, rows(&more, &[quick()], &profiles(), &[]));
+    pads.set_selected_index(3);
+    app.invoke_focus_active_sidebar_item();
+    press(&app, Key::RightArrow);
+    press(&app, Key::Delete);
+    assert_eq!(nav.get_focus_id(), "dialog-cancel");
+    more.retain(|pad| pad.name != "Xbox pad");
+    show(&app, rows(&more, &[quick()], &profiles(), &[]));
+    settle();
+    crate::support::refocus();
+    press(&app, Key::Delete);
+    crate::support::activate_shown(&app, "dialog-confirm");
+    assert_eq!(*forgotten.borrow(), ["serial:045e:02dd:7EED821FFB17"]);
 }
 
 /// A pad's detail lists the profiles that name it, and a row opens its

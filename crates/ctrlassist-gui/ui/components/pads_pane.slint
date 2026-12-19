@@ -200,15 +200,24 @@ component PadList inherits Rectangle {
         }
     }
     // The pad whose row has focus, and the row made again for it taking
-    // focus back a tick after it is made, when it can be found.
+    // focus back a tick after it is made, when it can be found: unless a
+    // stop took focus since it was made (`Nav.focus-seq`), as a tap that
+    // made the rows on its way in does, before the tick.
     property <string> held;
+    property <int> again-seq;
+    function again-later() {
+        root.again-seq = Nav.focus-seq;
+        again.running = true;
+    }
     again := Timer {
         interval: 1ms;
         running: false;
         triggered => {
             self.running = false;
-            root.focus-row-id = root.held;
-            root.focus-row-tick += 1;
+            if (Nav.focus-seq == root.again-seq) {
+                root.focus-row-id = root.held;
+                root.focus-row-tick += 1;
+            }
         }
     }
     function serve-column-request() {
@@ -312,7 +321,7 @@ component PadList inherits Rectangle {
                     activated => { root.activated(); }
                     step-to(slot) => { root.focus-slot(slot); }
                     held <=> root.held;
-                    again => { again.running = true; }
+                    again => { root.again-later(); }
                 }
             }
             if area.virtual-count > 0: ListCaption {
@@ -333,7 +342,7 @@ component PadList inherits Rectangle {
                     activated => { root.activated(); }
                     step-to(slot) => { root.focus-slot(slot); }
                     held <=> root.held;
-                    again => { again.running = true; }
+                    again => { root.again-later(); }
                 }
             }
         }
@@ -840,9 +849,12 @@ export component PadsPane {
             root.pending-forget-name = pad.name;
         }
     }
+    // While the dialog is open Delete is its, also once focus was moved
+    // out from under it (the pad it asks about going from elsewhere sends
+    // focus to the list): it isn't turned to the pad focus is on.
     property <int> remove-mirror: Nav.remove-tick;
     changed remove-mirror => {
-        if (root.has-selection) {
+        if (root.has-selection && root.pending-forget-id == "") {
             root.ask-forget(Pads.rows[Pads.selected-index]);
         }
     }

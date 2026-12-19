@@ -292,10 +292,10 @@ pub fn show(app: &AppWindow, mut rows: Vec<PadRow>) {
     let selected = pads
         .get_rows()
         .row_data(usize::try_from(was).unwrap_or(usize::MAX))
-        .map(|row| row.id);
+        .map(|row| (row.id, row.key));
     let found = selected
         .as_ref()
-        .and_then(|id| rows.iter().position(|row| row.id == id));
+        .and_then(|(id, _)| rows.iter().position(|row| row.id == id));
     let index = crate::models::selection_index(was, found, rows.len());
     let real = rows.iter().filter(|row| !row.is_virtual).count();
     let connected = rows
@@ -307,8 +307,10 @@ pub fn show(app: &AppWindow, mut rows: Vec<PadRow>) {
     // In place where the pads are the same ones: see `models`.
     pads.set_rows(crate::models::sync(&current, rows, |a, b| a.id == b.id));
     pads.set_selected_index(index);
-    if selected.is_some() && found.is_none() {
-        crate::nav::selection_went(app, crate::Pane::Pads);
+    if let Some((_, key)) = selected.filter(|_| found.is_none()) {
+        // The row's `accessible-id`, as `PadListRow` has it.
+        let row = format!("pads-row-{key}");
+        crate::nav::selection_went(app, crate::Pane::Pads, &row);
     }
 }
 

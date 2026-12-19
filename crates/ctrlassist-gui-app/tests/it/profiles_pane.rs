@@ -794,7 +794,7 @@ fn delete_asks_to_delete_the_selected_profile_where_delete_could() {
     fewer.profiles.retain(|profile| profile.name != "attic");
     profiles::show(&app, fewer.clone());
     settle();
-    crate::support::frame(&app);
+    crate::support::refocus();
     assert_eq!(selected(), "broken");
     assert_eq!(nav.get_focus_id(), "profiles-row-broken");
     crate::support::press(&app, Key::DownArrow);
@@ -804,7 +804,7 @@ fn delete_asks_to_delete_the_selected_profile_where_delete_could() {
     fewer.profiles.retain(|profile| profile.name != "couch");
     profiles::show(&app, fewer);
     settle();
-    crate::support::frame(&app);
+    crate::support::refocus();
     assert_eq!(selected(), "broken");
     assert_eq!(nav.get_focus_id(), "profiles-row-broken");
     crate::support::press(&app, Key::UpArrow);
@@ -815,7 +815,7 @@ fn delete_asks_to_delete_the_selected_profile_where_delete_could() {
     // one, from its dialog, with focus off the rows.
     app.invoke_focus_active_sidebar_item();
     pane.invoke_create("den".into());
-    crate::support::frame(&app);
+    settle();
     focus_row("den");
     crate::support::press(&app, Key::Delete);
     assert_eq!(nav.get_focus_id(), "dialog-cancel");
@@ -823,6 +823,94 @@ fn delete_asks_to_delete_the_selected_profile_where_delete_could() {
     assert!(!pane.get_rows().iter().any(|row| row.name == "den"));
     assert_eq!(selected(), "broken");
     assert_eq!(*deleted.borrow(), ["couch"], "the daemon was asked nothing");
+    crate::support::refocus();
+    assert_eq!(nav.get_focus_id(), "profiles-row-broken");
+}
+
+/// A dialog of the pane's takes Delete while it is open, also once focus
+/// was moved out from under it: the profile it asks about going from
+/// elsewhere sends focus to the list behind it, and Delete there doesn't
+/// turn the dialog to the profile focus is on, nor open another.
+#[test]
+fn an_open_dialog_keeps_delete_from_the_pane_behind_it() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    let app = app();
+    let pane = app.global::<Profiles>();
+    let nav = app.global::<Nav>();
+    let deleted: Rc<RefCell<Vec<String>>> = Rc::default();
+    let seen = deleted.clone();
+    pane.on_delete(move |name| seen.borrow_mut().push(name.to_string()));
+    pane.invoke_select("attic".into());
+    settle();
+    app.invoke_focus_active_sidebar_item();
+    crate::support::press(&app, Key::RightArrow);
+    crate::support::press(&app, Key::Delete);
+    assert_eq!(nav.get_focus_id(), "dialog-cancel");
+    let mut fewer = known();
+    fewer.profiles.retain(|profile| profile.name != "attic");
+    profiles::show(&app, fewer);
+    settle();
+    crate::support::refocus();
+    crate::support::press(&app, Key::Delete);
+    activate_shown(&app, "dialog-confirm");
+    assert_eq!(*deleted.borrow(), ["attic"]);
+}
+
+/// Delete with no stop focused, after a click on the window's empty
+/// background, asks nothing: the column the last stop reported isn't
+/// where focus is.
+#[test]
+fn delete_after_a_click_on_the_background_asks_nothing() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    let app = app();
+    let pane = app.global::<Profiles>();
+    let nav = app.global::<Nav>();
+    pane.invoke_select("couch".into());
+    settle();
+    app.invoke_focus_active_sidebar_item();
+    crate::support::press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-row-couch");
+    // The sidebar's corner, its padding: nothing there takes a click.
+    let (position, button) = (
+        slint::LogicalPosition::new(2.0, 2.0),
+        PointerEventButton::Left,
+    );
+    let window = app.window();
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    settle();
+    crate::support::press(&app, Key::Delete);
+    assert!(find_by_accessible_id(&app, "dialog-cancel").is_none());
+    assert_eq!(nav.get_focus_id(), "profiles-row-couch");
+}
+
+/// Focus on the list's "+" stays there when the profile selected goes
+/// from elsewhere: it was neither on that profile's row nor in its
+/// detail, so nothing went from under it.
+#[test]
+fn focus_on_the_new_button_stays_when_the_selected_profile_goes() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    let app = app();
+    let pane = app.global::<Profiles>();
+    let nav = app.global::<Nav>();
+    // Up from the first row, quick's.
+    pane.invoke_select("quick".into());
+    settle();
+    app.invoke_focus_active_sidebar_item();
+    crate::support::press(&app, Key::RightArrow);
+    crate::support::press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-new");
+    pane.invoke_select("couch".into());
+    settle();
+    let mut fewer = known();
+    fewer.profiles.retain(|profile| profile.name != "couch");
+    profiles::show(&app, fewer);
+    settle();
+    crate::support::refocus();
+    assert_eq!(nav.get_focus_id(), "profiles-new");
 }
 
 #[test]
@@ -1496,6 +1584,69 @@ fn leaving_an_unfinished_draft_asks_and_deleting_it_asks_only_that() {
         rows[usize::try_from(pane.get_selected_index()).unwrap()].name,
         "couch"
     );
+}
+
+/// A draft discarded from its detail, by the header's Delete or by the
+/// Delete key, hands focus to the list on the row that took its place,
+/// as a profile deleted under focus does: not to the control in that
+/// row's detail that has the opener's place, which the dialog closing
+/// onto its opener would find by the opener's id.
+#[test]
+fn a_draft_discarded_from_its_detail_lands_on_the_row_that_took_its_place() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    let app = app();
+    let pane = app.global::<Profiles>();
+    let nav = app.global::<Nav>();
+    let selected = || {
+        pane.get_rows()
+            .row_data(usize::try_from(pane.get_selected_index()).unwrap())
+            .unwrap()
+            .name
+    };
+    // Picked with the mouse, which sends focus into the detail.
+    let into_detail = |name: &str| {
+        pane.invoke_create(name.into());
+        settle();
+        find_by_accessible_id(&app, &format!("profiles-row-{name}"))
+            .expect("the draft's row")
+            .mock_single_click(slint::platform::PointerEventButton::Left);
+        settle();
+        assert_eq!(selected(), name);
+        assert!(
+            !nav.get_focus_id().starts_with("profiles-row-"),
+            "focus is in the detail: {}",
+            nav.get_focus_id()
+        );
+    };
+    let discard = || {
+        assert_eq!(nav.get_focus_id(), "dialog-cancel");
+        crate::support::press(&app, Key::RightArrow);
+        assert_eq!(nav.get_focus_id(), "dialog-confirm");
+        crate::support::press(&app, Key::Return);
+        crate::support::refocus();
+        assert!(!pane.get_rows().iter().any(|row| row.name == "den"));
+        assert_eq!(selected(), "couch");
+        assert_eq!(nav.get_focus_id(), "profiles-row-couch");
+    };
+
+    // The Delete key, from the stop the click landed on.
+    into_detail("den");
+    crate::support::press(&app, Key::Delete);
+    discard();
+
+    // The header's Delete, reached by keys: its row is the detail's
+    // first, and the only stop there a draft can use.
+    into_detail("den");
+    for _ in 0..4 {
+        if nav.get_focus_id() == "profiles-delete" {
+            break;
+        }
+        crate::support::press(&app, Key::UpArrow);
+    }
+    assert_eq!(nav.get_focus_id(), "profiles-delete");
+    crate::support::press(&app, Key::Return);
+    discard();
 }
 
 /// Cancel goes back to a draft the keys stepped off: the row stepped

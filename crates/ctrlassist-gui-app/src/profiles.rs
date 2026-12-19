@@ -698,7 +698,9 @@ fn render(app: &AppWindow) {
     profiles.set_rows(crate::models::sync(&current, rows, |a, b| a.name == b.name));
     profiles.set_selected_index(index);
     if !was.is_empty() && found.is_none() {
-        crate::nav::selection_went(app, crate::Pane::Profiles);
+        // The row's `accessible-id`, as `ProfileListRow` has it.
+        let row = format!("profiles-row-{was}");
+        crate::nav::selection_went(app, crate::Pane::Profiles, &row);
     }
 }
 

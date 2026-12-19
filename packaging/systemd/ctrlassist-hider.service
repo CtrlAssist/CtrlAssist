@@ -20,8 +20,9 @@ ExecStopPost=/usr/bin/ctrlassist-hider reconcile
 
 # A user of its own, with no capabilities. Its power is what the shipped
 # udev rule (72-ctrlassist-hide.rules) gives its group: the nodes of pads
-# it has hidden, PlayStation pads' raw nodes, and the uevent files of
-# pads' devices, through which it asks udev to re-bind a driver.
+# it has hidden, the raw nodes of PlayStation pads and of a Steam
+# Controller on its cable, and the uevent files of pads' devices, through
+# which it asks udev to re-bind a driver.
 User=ctrlassist-hider
 Group=ctrlassist-hider
 CapabilityBoundingSet=

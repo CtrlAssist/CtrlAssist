@@ -263,11 +263,11 @@ The three are filed or settled. Decided on the way:
 - **The setup's start number joins the two fields:** `concerns/wire-fields-for-an-older-daemon.md` names three, and says why the rpc's `Info` isn't one of them.
 - **The connection cap holds, and no concern is filed.** A hide waits for its pad to be shown again before it connects (`wait_for`, then `connect`, in `daemon/src/hiding.rs`), so a pad holds one connection at a time, hidden or being shown, and the daemon's count is its pads and two more: well inside the service's 40 for sixteen pads.
 
-Fixed, in one last commit with every gate run (Steam closed first, the tests making fake pads):
+Fixed, in one last commit. The gates run for it were build, clippy, doc and the tests of the two crates touched, the core and the protocol, which make no pads: a browser that could take a fake pad was open, and the maintainer chose not to run the tests that make them. CI runs the whole suite.
 
-- [ ] **`Identity::DualSense`'s doc comment** (`protocol/src/profile.rs`) says the identity is "made from one that has been connected"; its descriptor ships.
-- [ ] **SC `packaging/systemd/ctrlassist-hider.service`'s comment** leaves out the Steam Controller's raw node.
-- [ ] **`crates/ctrlassist-core/README.md`'s module list** lacks `ids`; the README is a doctest.
+- [x] **`Identity::DualSense`'s doc comment** (`protocol/src/profile.rs`) says the identity is "made from one that has been connected"; its descriptor ships.
+- [x] **SC `packaging/systemd/ctrlassist-hider.service`'s comment** leaves out the Steam Controller's raw node.
+- [x] **`crates/ctrlassist-core/README.md`'s module list** lacks `ids`; the README is a doctest.
 
 ## Not checked
 

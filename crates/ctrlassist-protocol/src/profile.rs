@@ -329,7 +329,7 @@ pub enum Identity {
     Generic,
     /// An Xbox pad.
     Xbox,
-    /// A DualSense, made from one that has been connected.
+    /// A DualSense, through uhid and the kernel's PlayStation driver.
     #[serde(rename = "dualsense")]
     DualSense,
     /// A Steam Controller (2026), for what reads one as Steam does.

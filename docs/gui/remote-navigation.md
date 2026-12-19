@@ -4,7 +4,7 @@ How `ctrlassist-gui` is driven by keys alone: a gamepad or a TV remote under a 1
 
 ## The contract
 
-**The window binds no gamepad; it reads keys.** A running setup may have hidden the pads in the user's hands, and deciding which pad may steer a window while a game runs is a design of its own (the GUI plan's "Keys only"). Bigscreen's input handler turns gamepads (SDL3) and CEC remotes (libcec) into evdev key presses through the xdg RemoteDesktop portal, so the window sees an ordinary Wayland keyboard. A key-level contract works under any session that maps a pad or a remote to keys, and with a keyboard.
+**The window binds no gamepad; it reads keys.** A running setup may have hidden the pads in the user's hands, and deciding which pad may steer a window while a game runs is a design of its own. Bigscreen's input handler turns gamepads (SDL3) and CEC remotes (libcec) into evdev key presses through the xdg RemoteDesktop portal, so the window sees an ordinary Wayland keyboard. A key-level contract works under any session that maps a pad or a remote to keys, and with a keyboard.
 
 **Invariant: every function is reachable with arrows, Return and Escape alone.** Tab and Menu are accelerators, since CEC remotes have neither. Space, Alt+arrows and the mouse's back and forward buttons keep working. The vocabulary, as TisVlay checked it: the gamepad column on a KDE neon VM with Plasma Bigscreen and a DualShock 4, the remote columns traced through Bigscreen's input handler source, the kernel's `rc-cec` keymap, xkb and winit:
 

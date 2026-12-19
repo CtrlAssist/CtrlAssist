@@ -43,7 +43,7 @@
   - Scaled-up 10-foot layout, automatic under Plasma Bigscreen
 - ⌨️ Scriptable for custom automation
   - A `ctrlassist` CLI for everything, with shell completions
-  - Profiles as short files, for arrangements of your own
+  - Profile configs for bespoke multiplexing beyond mode presets
 - ⚡ Low latency and minimal overhead
   - One thread carries all input, real-time where the system allows
   - Tens of microseconds from a real controller to the virtual one

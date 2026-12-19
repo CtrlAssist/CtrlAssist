@@ -36,14 +36,13 @@
   - The other player carries on with the same virtual controller
   - A returning controller takes its place again
 - 🖱️ Graphical user interfaces
-  - A GUI for controllers, profiles and settings
-  - A system tray for quick start, stop and hand-over
-  - A terminal interface, `ctrlassist tui`, for SSH and sessions with no desktop
+  - Desktop GUI to manage controllers, profiles and settings
+  - System tray menu for quick actions and status indicators
 - 🛋️ Couch mode for the big screen
   - Drive the GUI from a TV remote or a gamepad, no mouse needed
   - Scaled-up 10-foot layout, automatic under Plasma Bigscreen
 - ⌨️ Scriptable for custom automation
-  - A `ctrlassist` command for everything, with shell completions
+  - A `ctrlassist` CLI for everything, with shell completions
   - Profiles as short files, for arrangements of your own
 - ⚡ Low latency and minimal overhead
   - One thread carries all input, real-time where the system allows

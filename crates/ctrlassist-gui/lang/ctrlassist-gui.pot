@@ -989,6 +989,11 @@ msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfileDetailHeader"
+msgid "It isn't kept yet"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
 msgid "The default profile keeps its name"
 msgstr ""
 
@@ -1074,11 +1079,6 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfileDetail"
 msgid "Discard change"
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
-msgctxt "ProfileDetail"
-msgid "Discard"
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
@@ -1265,6 +1265,21 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfilesPane"
 msgid "Delete"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Discard profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "'{}' isn't kept yet. Discard what was chosen for it?"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Discard"
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint

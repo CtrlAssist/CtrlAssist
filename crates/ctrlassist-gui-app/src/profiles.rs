@@ -686,16 +686,27 @@ fn render(app: &AppWindow) {
         }
     }
     let now = selection_after(&was, &rows);
-    let index = rows
+    let found = rows
         .iter()
         .position(|row| row.name == now)
-        .filter(|_| !now.is_empty())
-        .and_then(|at| i32::try_from(at).ok())
-        .unwrap_or(-1);
+        .filter(|_| !now.is_empty());
     let running = rows.iter().filter(|row| row.setup_index >= 0).count();
+    // One that went (deleted, its file removed): the row that took its
+    // place in its list, the running profiles' or the rest.
+    let split = crate::models::Split {
+        was: usize::try_from(profiles.get_running_count()).unwrap_or(0),
+        now: running,
+    };
+    let index =
+        crate::models::selection_index(profiles.get_selected_index(), found, split, rows.len());
     profiles.set_running_count(i32::try_from(running).unwrap_or(i32::MAX));
     profiles.set_rows(crate::models::sync(&current, rows, |a, b| a.name == b.name));
     profiles.set_selected_index(index);
+    if !was.is_empty() && found.is_none() {
+        // The row's `accessible-id`, as `ProfileListRow` has it.
+        let row = format!("profiles-row-{was}");
+        crate::nav::selection_went(app, crate::Pane::Profiles, &row);
+    }
 }
 
 /// Whether the profile `name`, as `known` has it kept, says `values`.
@@ -1723,6 +1734,17 @@ pub fn bind_local(app: &AppWindow, nav: &NavHandles) {
     profiles.on_discard(move |name| {
         if let Some(app) = weak.upgrade() {
             HELD.with_borrow_mut(|held| held.remove(name.as_str()));
+            // A draft put already, its outcome still to come, is kept by
+            // the time that lands: it is deleted after it, on its lane.
+            let kept = KNOWN.with_borrow(|known| {
+                known
+                    .profiles
+                    .iter()
+                    .any(|profile| profile.name == name.as_str())
+            });
+            if !kept && ASKED.with_borrow(|asked| asked.contains_key(name.as_str())) {
+                app.global::<Profiles>().invoke_delete(name);
+            }
             render(&app);
         }
     });
@@ -2226,12 +2248,13 @@ mod tests {
         assert_eq!(on(), "loft");
         assert!(!following());
 
-        // An old name that goes before the new one has a row leaves
-        // nothing selected, and no rename to move a later selection.
+        // An old name that goes before the new one has a row is a
+        // profile that went: the selection moves on to its neighbor,
+        // and no rename is left to move a later selection.
         select(&app, "shed");
         profiles.invoke_rename("shed".into(), "yard".into());
         keeps(&["loft"]);
-        assert_eq!(on(), "");
+        assert_eq!(on(), "loft");
         assert!(!following());
         forget_held();
     }

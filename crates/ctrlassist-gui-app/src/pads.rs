@@ -273,8 +273,9 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
 
 /// Puts the rows on the window, keeping the selection on the pad it was
 /// on: rows move as pads come and go, and the pad selected should stay
-/// selected wherever its row lands. One that is gone leaves nothing
-/// selected.
+/// selected wherever its row lands. For one that is gone (forgotten, a
+/// setup stopped) the row that took its place in its list (the real
+/// pads' or the virtual ones') is selected: see `models::selection_index`.
 pub fn show(app: &AppWindow, mut rows: Vec<PadRow>) {
     let pads = app.global::<Pads>();
     let current = pads.get_rows();
@@ -287,15 +288,21 @@ pub fn show(app: &AppWindow, mut rows: Vec<PadRow>) {
                 });
         }
     }
+    let was = pads.get_selected_index();
     let selected = pads
         .get_rows()
-        .row_data(usize::try_from(pads.get_selected_index()).unwrap_or(usize::MAX))
-        .map(|row| row.id);
-    let index = selected
-        .and_then(|id| rows.iter().position(|row| row.id == id))
-        .and_then(|at| i32::try_from(at).ok())
-        .unwrap_or(-1);
+        .row_data(usize::try_from(was).unwrap_or(usize::MAX))
+        .map(|row| (row.id, row.key));
+    let found = selected
+        .as_ref()
+        .and_then(|(id, _)| rows.iter().position(|row| row.id == id));
     let real = rows.iter().filter(|row| !row.is_virtual).count();
+    // The real pads and the virtual ones are two lists.
+    let split = crate::models::Split {
+        was: usize::try_from(pads.get_real_count()).unwrap_or(0),
+        now: real,
+    };
+    let index = crate::models::selection_index(was, found, split, rows.len());
     let connected = rows
         .iter()
         .filter(|row| !row.is_virtual && row.connected)
@@ -305,6 +312,11 @@ pub fn show(app: &AppWindow, mut rows: Vec<PadRow>) {
     // In place where the pads are the same ones: see `models`.
     pads.set_rows(crate::models::sync(&current, rows, |a, b| a.id == b.id));
     pads.set_selected_index(index);
+    if let Some((_, key)) = selected.filter(|_| found.is_none()) {
+        // The row's `accessible-id`, as `PadListRow` has it.
+        let row = format!("pads-row-{key}");
+        crate::nav::selection_went(app, crate::Pane::Pads, &row);
+    }
 }
 
 /// The id of the pad selected, empty for none.

@@ -84,9 +84,15 @@ component ProfileRows inherits VerticalLayout {
     in property <bool> has-selection;
     in property <int> focus-row-tick;
     in property <string> focus-row-name;
+    /// The profile whose row has focus, as the sidebar's running
+    /// profiles hold theirs.
+    in-out property <string> held;
     callback activated();
     /// Focus the row at this place among all the rows.
     callback step-to(int);
+    /// A row was made again while its profile's had focus: the list
+    /// gives it focus back.
+    callback again();
 
     alignment: start;
     for profile[i] in Profiles.rows: VerticalLayout {
@@ -98,9 +104,32 @@ component ProfileRows inherits VerticalLayout {
             tab-stop: root.has-selection ? i == Profiles.selected-index : i == 0;
             focus-tick: root.focus-row-tick;
             focus-wanted: profile.name == root.focus-row-name;
-            // Focusing a row selects it, however focus got there.
+            // Rows are made again as the profiles come and go, as the
+            // tree is next walked. The row made for the profile whose
+            // row had focus takes it back, while no other stop has had
+            // focus since (`Nav.focus-id`): the old row couldn't say it
+            // lost focus.
+            init => {
+                if (profile.name == root.held && Nav.focus-id == self.accessible-id) {
+                    root.again();
+                }
+            }
+            // Kept while the window is in the background, where rows
+            // made again have to find it when it comes back.
+            changed holds-focus => {
+                if (self.holds-focus) {
+                    root.held = profile.name;
+                } else if (root.held == profile.name) {
+                    root.held = "";
+                }
+            }
+            // Focusing a row selects it, however focus got there; not
+            // where the rows have moved since this one was made, whose
+            // place is another profile's now.
             focus-in => {
-                Profiles.selected-index = i;
+                if (i < Profiles.rows.length && Profiles.rows[i].name == profile.name) {
+                    Profiles.selected-index = i;
+                }
             }
             clicked => {
                 Profiles.selected-index = i;
@@ -161,6 +190,27 @@ component ProfileList inherits Rectangle {
         triggered => {
             self.running = false;
             root.serve-column-request();
+        }
+    }
+    // The profile whose row has focus, and the row made again for it
+    // taking focus back a tick after it is made, when it can be found:
+    // unless a stop took focus since it was made (`Nav.focus-seq`), as a
+    // tap that made the rows on its way in does, before the tick.
+    property <string> held;
+    property <int> again-seq;
+    function again-later() {
+        root.again-seq = Nav.focus-seq;
+        again.running = true;
+    }
+    again := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if (Nav.focus-seq == root.again-seq) {
+                root.focus-row-name = root.held;
+                root.focus-row-tick += 1;
+            }
         }
     }
     function serve-column-request() {
@@ -302,6 +352,8 @@ component ProfileList inherits Rectangle {
                     focus-row-name: root.focus-row-name;
                     activated => { root.activated(); }
                     step-to(slot) => { root.focus-slot(slot); }
+                    held <=> root.held;
+                    again => { root.again-later(); }
                 }
             }
             if area.caption > 0px: ListCaption {
@@ -321,6 +373,8 @@ component ProfileList inherits Rectangle {
                     focus-row-name: root.focus-row-name;
                     activated => { root.activated(); }
                     step-to(slot) => { root.focus-slot(slot); }
+                    held <=> root.held;
+                    again => { root.again-later(); }
                 }
             }
         }
@@ -549,6 +603,11 @@ component ProfileDetailHeader inherits Rectangle {
     callback request-duplicate();
     callback request-delete();
 
+    // A draft: made with "+", not yet whole enough for the daemon to
+    // keep. It has the buttons a kept profile has, where they are for
+    // one, and only its Delete works, which discards it.
+    property <bool> draft: !root.profile.kept && root.profile.unfinished;
+
     height: header-layout.preferred-height;
     background: Theme.surface;
 
@@ -630,7 +689,7 @@ component ProfileDetailHeader inherits Rectangle {
                 // In a box of the line's own height, which they stand
                 // a little taller than, so that the header is as tall as
                 // a pad's and the two panes' lines stay level.
-                if root.profile.kept: Rectangle {
+                if root.profile.kept || root.draft: Rectangle {
                     width: buttons.preferred-width;
                     buttons := HorizontalLayout {
                         y: (parent.height - self.height) / 2;
@@ -642,9 +701,10 @@ component ProfileDetailHeader inherits Rectangle {
                                 nav-row: root.nav-row;
                                 source: Icons.edit;
                                 // The default profile keeps its name.
-                                enabled: root.daemon-available && root.profile.setup-index < 0 && !root.profile.is-default;
+                                enabled: root.daemon-available && !root.draft && root.profile.setup-index < 0 && !root.profile.is-default;
                                 accessible-label: @tr("Rename profile");
-                                tip: root.profile.is-default ? @tr("The default profile keeps its name")
+                                tip: root.draft ? @tr("It isn't kept yet")
+                                    : root.profile.is-default ? @tr("The default profile keeps its name")
                                     : root.profile.setup-index < 0 ? @tr("Rename profile") : @tr("Stop it to rename it");
                                 accessible-id: root.id-prefix + "profiles-rename";
                                 clicked => { root.request-rename(); }
@@ -655,9 +715,9 @@ component ProfileDetailHeader inherits Rectangle {
                             IconBtn {
                                 nav-row: root.nav-row;
                                 source: Icons.copy;
-                                enabled: root.daemon-available;
+                                enabled: root.daemon-available && !root.draft;
                                 accessible-label: @tr("Duplicate profile");
-                                tip: @tr("Duplicate profile");
+                                tip: root.draft ? @tr("It isn't kept yet") : @tr("Duplicate profile");
                                 accessible-id: root.id-prefix + "profiles-duplicate";
                                 clicked => { root.request-duplicate(); }
                             }
@@ -667,8 +727,10 @@ component ProfileDetailHeader inherits Rectangle {
                             IconBtn {
                                 nav-row: root.nav-row;
                                 source: Icons.folder_open;
+                                // A draft has no file yet.
+                                enabled: !root.draft;
                                 accessible-label: @tr("Show its file");
-                                tip: @tr("Show its file");
+                                tip: root.draft ? @tr("It isn't kept yet") : @tr("Show its file");
                                 accessible-id: root.id-prefix + "profiles-reveal";
                                 clicked => { Profiles.reveal(root.profile.name); }
                             }
@@ -678,8 +740,10 @@ component ProfileDetailHeader inherits Rectangle {
                             IconBtn {
                                 nav-row: root.nav-row;
                                 source: Icons.delete;
-                                // The daemon always keeps the default profile.
-                                enabled: root.daemon-available && !root.profile.is-default;
+                                // The daemon always keeps the default
+                                // profile. A draft is only the window's
+                                // to discard, with the daemon there or not.
+                                enabled: root.draft || (root.daemon-available && !root.profile.is-default);
                                 accessible-label: @tr("Delete profile");
                                 tip: root.profile.is-default ? @tr("The default profile is always kept") : @tr("Delete profile");
                                 accessible-id: root.id-prefix + "profiles-delete";
@@ -897,11 +961,16 @@ component ProfileDetail inherits Rectangle {
                         }
                     }
 
+                    // What it lacks. A kept profile's change that can't
+                    // be kept yet is undone here, beside what it lacks, as
+                    // an editor reverts an unsaved edit; a draft is
+                    // discarded by the header's Delete, as a profile is
+                    // deleted.
                     if root.profile.unfinished: HorizontalLayout {
                         spacing: Design.gap-row;
-                        ThemedButton {
+                        if root.profile.kept: ThemedButton {
                             nav-row: root.discard-row;
-                            text: root.profile.kept ? @tr("Discard change") : @tr("Discard");
+                            text: @tr("Discard change");
                             accessible-id: root.id-prefix + "profiles-discard";
                             clicked => { Profiles.discard(root.profile.name); }
                         }
@@ -1201,6 +1270,32 @@ export component ProfilesPane {
     in property <ServiceHealth> daemon-health;
 
     property <string> pending-delete: "";
+    property <string> pending-discard: "";
+    // Delete asks first, for a profile the detail's Delete is enabled
+    // for: one that is kept and isn't the default, with the daemon
+    // there; or a draft, not kept yet, which it discards. The Delete key
+    // asks the same of the selected profile, with focus in the list or
+    // the detail (`Nav.request-remove`).
+    function ask-delete(profile: ProfileRow) {
+        if (!profile.kept && profile.unfinished) {
+            root.pending-discard = profile.name;
+        } else if (root.daemon-available && profile.kept && !profile.is-default) {
+            root.pending-delete = profile.name;
+        }
+    }
+    // While a dialog of the pane's is open Delete is its, also once focus
+    // was moved out from under it (the profile it asks about going from
+    // elsewhere sends focus to the list; a dialog closing onto its opener
+    // under another that opened meanwhile): it isn't turned to the
+    // profile focus is on, nor does another open under it.
+    property <bool> asking: root.pending-delete != "" || root.pending-discard != ""
+        || root.pending-leave != "" || root.naming != "" || Setups.pending-update != "";
+    property <int> remove-mirror: Nav.remove-tick;
+    changed remove-mirror => {
+        if (root.has-selection && !root.asking) {
+            root.ask-delete(Profiles.rows[Profiles.selected-index]);
+        }
+    }
 
     // An update's ask outlives the pane it was made in: its answer can
     // come after the pane was left, and the mouse's Back button leaves
@@ -1260,12 +1355,9 @@ export component ProfilesPane {
             root.detail-open = Nav.anchor-column == 2 && root.has-selection;
         }
     }
+    // A selected profile that goes hands the selection to its neighbor,
+    // and focus to the list (`profiles::render`).
     property <bool> has-selection: Profiles.selected-index >= 0 && Profiles.selected-index < Profiles.rows.length;
-    changed has-selection => {
-        if (!root.has-selection && Nav.column == 2) {
-            Nav.request-column(1);
-        }
-    }
 
     // A profile left with a change the window holds and the daemon
     // doesn't: ask before it is dropped. `shown` is the row the detail
@@ -1371,7 +1463,7 @@ export component ProfilesPane {
                     one-column: root.one-column;
                     on-screen: root.detail-shown;
                     focus-tick: root.focus-detail-tick;
-                    request-delete => { root.pending-delete = profile.name; }
+                    request-delete => { root.ask-delete(profile); }
                     // Done as pressed: Start beside it undoes it.
                     request-stop => { Setups.stop(profile.name); }
                     request-duplicate => {
@@ -1423,6 +1515,25 @@ export component ProfilesPane {
         }
         cancelled => {
             root.pending-delete = "";
+        }
+    }
+
+    // A draft has nothing kept to delete: what goes is what was chosen
+    // for it. It goes at once, with its row and its detail, so the dialog
+    // closes onto the list, where the row that took its place is now
+    // selected (`nav::selection_went`): the opener was in what went.
+    discard := ConfirmDialog {
+        open: root.pending-discard != "";
+        title: @tr("Discard profile");
+        message: @tr("'{}' isn't kept yet. Discard what was chosen for it?", root.pending-discard);
+        confirm-label: @tr("Discard");
+        confirmed => {
+            discard.close-onto(1);
+            Profiles.discard(root.pending-discard);
+            root.pending-discard = "";
+        }
+        cancelled => {
+            root.pending-discard = "";
         }
     }
 

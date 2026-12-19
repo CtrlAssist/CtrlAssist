@@ -95,6 +95,11 @@ export component Focusable inherits Rectangle {
     out property <bool> hovered: touch.has-hover;
     out property <bool> pressed: touch.pressed;
     out property <bool> focused: fs.has-focus;
+    /// Whether the control has focus, kept while the window itself is
+    /// in the background: going inactive takes focus from the control
+    /// and coming back gives it back (`window-activation`), with no
+    /// other control having had it.
+    out property <bool> holds-focus;
 
     forward-focus: fs;
     accessible-role: button;
@@ -139,8 +144,14 @@ export component Focusable inherits Rectangle {
         // shell's row walks read the column and row as soon as a
         // synthesized Tab lands here.
         focus-gained(reason) => {
+            root.holds-focus = true;
             if (Nav.focus-seq != root.anchor) {
                 root.take-anchor();
+            }
+        }
+        focus-lost(reason) => {
+            if (reason != FocusReason.window-activation) {
+                root.holds-focus = false;
             }
         }
         changed has-focus => {
@@ -2018,6 +2029,13 @@ export component ConfirmDialog inherits Rectangle {
         root.opener-anchor = -1;
         root.opener-id = "";
     }
+    /// Close onto `column` and not the opener: for a confirm that takes
+    /// the opener away with what it was about, whose place another's
+    /// control with the opener's id would take.
+    public function close-onto(column: int) {
+        root.forget-opener();
+        root.opener-column = column;
+    }
     function cycle(forward: bool) {
         if (cancel-button.focused && forward && root.confirm-enabled) {
             confirm-button.focus();
@@ -2062,6 +2080,11 @@ export component ConfirmDialog inherits Rectangle {
                 } else if (root.confirm-enabled) {
                     confirm-button.focus();
                 }
+                return accept;
+            }
+            // Taken so it doesn't ask to remove the selection of the
+            // pane behind the dialog.
+            if (event.text == Key.Delete) {
                 return accept;
             }
             reject
@@ -2221,6 +2244,11 @@ export component NameInputDialog inherits Rectangle {
                 } else if (event.text == Key.RightArrow && cancel-button.focused && root.confirm-enabled) {
                     confirm-button.focus();
                 }
+                return accept;
+            }
+            // Taken so it doesn't ask to remove the selection of the
+            // pane behind the dialog; the field takes its own first.
+            if (event.text == Key.Delete) {
                 return accept;
             }
             reject

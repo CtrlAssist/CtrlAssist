@@ -101,9 +101,15 @@ component PadRows inherits VerticalLayout {
     in property <bool> has-selection;
     in property <int> focus-row-tick;
     in property <string> focus-row-id;
+    /// The pad whose row has focus, as the sidebar's running profiles
+    /// hold theirs.
+    in-out property <string> held;
     callback activated();
     /// Focus the row at this place among all the rows.
     callback step-to(int);
+    /// A row was made again while its pad's had focus: the list gives
+    /// it focus back.
+    callback again();
 
     alignment: start;
     for pad[i] in Pads.rows: VerticalLayout {
@@ -115,9 +121,32 @@ component PadRows inherits VerticalLayout {
             tab-stop: root.has-selection ? i == Pads.selected-index : i == 0;
             focus-tick: root.focus-row-tick;
             focus-wanted: pad.id == root.focus-row-id;
-            // Focusing a row selects it, however focus got there.
+            // Rows are made again as the pads come and go, as the tree
+            // is next walked. The row made for the pad whose row had
+            // focus takes it back, while no other stop has had focus
+            // since (`Nav.focus-id`): the old row couldn't say it lost
+            // focus.
+            init => {
+                if (pad.id == root.held && Nav.focus-id == self.accessible-id) {
+                    root.again();
+                }
+            }
+            // Kept while the window is in the background, where rows
+            // made again have to find it when it comes back.
+            changed holds-focus => {
+                if (self.holds-focus) {
+                    root.held = pad.id;
+                } else if (root.held == pad.id) {
+                    root.held = "";
+                }
+            }
+            // Focusing a row selects it, however focus got there; not
+            // where the rows have moved since this one was made, whose
+            // place is another pad's now.
             focus-in => {
-                Pads.selected-index = i;
+                if (i < Pads.rows.length && Pads.rows[i].id == pad.id) {
+                    Pads.selected-index = i;
+                }
             }
             clicked => {
                 Pads.selected-index = i;
@@ -170,6 +199,27 @@ component PadList inherits Rectangle {
         triggered => {
             self.running = false;
             root.serve-column-request();
+        }
+    }
+    // The pad whose row has focus, and the row made again for it taking
+    // focus back a tick after it is made, when it can be found: unless a
+    // stop took focus since it was made (`Nav.focus-seq`), as a tap that
+    // made the rows on its way in does, before the tick.
+    property <string> held;
+    property <int> again-seq;
+    function again-later() {
+        root.again-seq = Nav.focus-seq;
+        again.running = true;
+    }
+    again := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if (Nav.focus-seq == root.again-seq) {
+                root.focus-row-id = root.held;
+                root.focus-row-tick += 1;
+            }
         }
     }
     function serve-column-request() {
@@ -272,6 +322,8 @@ component PadList inherits Rectangle {
                     focus-row-id: root.focus-row-id;
                     activated => { root.activated(); }
                     step-to(slot) => { root.focus-slot(slot); }
+                    held <=> root.held;
+                    again => { root.again-later(); }
                 }
             }
             if area.virtual-count > 0: ListCaption {
@@ -291,6 +343,8 @@ component PadList inherits Rectangle {
                     focus-row-id: root.focus-row-id;
                     activated => { root.activated(); }
                     step-to(slot) => { root.focus-slot(slot); }
+                    held <=> root.held;
+                    again => { root.again-later(); }
                 }
             }
         }
@@ -787,6 +841,25 @@ export component PadsPane {
     // The pad a Forget is waiting on the dialog for.
     property <string> pending-forget-id: "";
     property <string> pending-forget-name: "";
+    // Forget asks first, for a pad the detail's Forget is enabled for:
+    // a real one, not connected, with the daemon there. Delete asks the
+    // same of the selected pad, with focus in the list or the detail
+    // (`Nav.request-remove`).
+    function ask-forget(pad: PadRow) {
+        if (root.daemon-available && !pad.is-virtual && !pad.connected) {
+            root.pending-forget-id = pad.id;
+            root.pending-forget-name = pad.name;
+        }
+    }
+    // While the dialog is open Delete is its, also once focus was moved
+    // out from under it (the pad it asks about going from elsewhere sends
+    // focus to the list): it isn't turned to the pad focus is on.
+    property <int> remove-mirror: Nav.remove-tick;
+    changed remove-mirror => {
+        if (root.has-selection && root.pending-forget-id == "") {
+            root.ask-forget(Pads.rows[Pads.selected-index]);
+        }
+    }
 
     // One column (docs/gui/remote-navigation.md): where the list and the
     // least width a detail is drawn at don't fit side by side, the pane
@@ -839,14 +912,9 @@ export component PadsPane {
             root.detail-open = Nav.anchor-column == 2 && root.has-selection;
         }
     }
+    // A selected pad that goes hands the selection to its neighbor, and
+    // focus to the list (`pads::show`).
     property <bool> has-selection: Pads.selected-index >= 0 && Pads.selected-index < Pads.rows.length;
-    // The selected pad went (forgotten) while focus was in its detail:
-    // back to the list.
-    changed has-selection => {
-        if (!root.has-selection && Nav.column == 2) {
-            Nav.request-column(1);
-        }
-    }
 
     VerticalLayout {
         width: 100%;
@@ -916,10 +984,7 @@ export component PadsPane {
                     one-column: root.one-column;
                     on-screen: root.detail-shown;
                     focus-tick: root.focus-detail-tick;
-                    request-forget => {
-                        root.pending-forget-id = pad.id;
-                        root.pending-forget-name = pad.name;
-                    }
+                    request-forget => { root.ask-forget(pad); }
                 }
             }
         }

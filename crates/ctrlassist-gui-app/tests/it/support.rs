@@ -52,9 +52,21 @@ pub(crate) fn press_text(app: &AppWindow, text: SharedString) {
 
 /// Run the deferred work a key may have queued: advance the backend's
 /// mock clock past a frame and fire due timers, so zero-interval timers
-/// (deferred focus, synthesized keys) have run before the test asserts.
+/// (deferred focus, synthesized keys) have run before the test asserts;
+/// then the change handlers, and the making of the rows a model's change
+/// asked for.
 pub(crate) fn settle() {
     elapse(16);
+}
+
+/// One more [`settle`], after a model's rows change under focus. A settle
+/// makes the rows the change asked for, as a drawn frame does, but after
+/// the timers it fires; the row made again for the item whose row had
+/// focus asks for it back through its list's 1 ms timer, which only the
+/// next settle fires. Until then nothing has focus, and the next key
+/// reaches no control.
+pub(crate) fn refocus() {
+    settle();
 }
 
 /// Advance the backend's mock clock by `millis` and run what came due:

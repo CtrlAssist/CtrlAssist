@@ -779,19 +779,36 @@ fn delete_asks_to_delete_the_selected_profile_where_delete_could() {
     assert_eq!(nav.get_focus_id(), "profiles-rename");
     assert_eq!(*deleted.borrow(), ["couch"]);
 
-    // The daemon drops couch, the last row, while its row has focus:
-    // the row before it is selected, and has focus.
-    focus_row("couch");
+    let selected = || {
+        pane.get_rows()
+            .row_data(usize::try_from(pane.get_selected_index()).unwrap())
+            .unwrap()
+            .name
+    };
+    // The daemon drops attic, amid the rows, while its row has focus:
+    // the row that took its place is selected, and has focus, which Down
+    // moves on from. Focus lost with attic's row would be found again by
+    // that Down instead.
+    focus_row("attic");
     let mut fewer = known();
+    fewer.profiles.retain(|profile| profile.name != "attic");
+    profiles::show(&app, fewer.clone());
+    settle();
+    crate::support::frame(&app);
+    assert_eq!(selected(), "broken");
+    assert_eq!(nav.get_focus_id(), "profiles-row-broken");
+    crate::support::press(&app, Key::DownArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-row-couch");
+
+    // Then couch, the last row: the row before it.
     fewer.profiles.retain(|profile| profile.name != "couch");
     profiles::show(&app, fewer);
     settle();
-    let selected = pane
-        .get_rows()
-        .row_data(usize::try_from(pane.get_selected_index()).unwrap())
-        .unwrap();
-    assert_eq!(selected.name, "broken");
+    crate::support::frame(&app);
+    assert_eq!(selected(), "broken");
     assert_eq!(nav.get_focus_id(), "profiles-row-broken");
+    crate::support::press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), "profiles-row-default");
 }
 
 #[test]

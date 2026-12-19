@@ -57,6 +57,17 @@ pub(crate) fn settle() {
     elapse(16);
 }
 
+/// What a frame drawn on a real window does, which the testing backend
+/// draws none of: walk the element tree, which makes the rows a model's
+/// change asked for (Slint makes a `for`'s rows again as the tree is
+/// next walked, and until then the old ones stand), then [`settle`].
+/// Without it the next key is the first to walk the tree, and a focused
+/// row made again under it goes with focus as the key arrives.
+pub(crate) fn frame(app: &AppWindow) {
+    let _ = ElementQuery::from_root(app).match_descendants().find_all();
+    settle();
+}
+
 /// Advance the backend's mock clock by `millis` and run what came due:
 /// timers, and animations such as a wheel scroll's (180 ms in Slint's
 /// Flickable), which [`settle`]'s one frame leaves mid-flight.

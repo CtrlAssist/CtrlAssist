@@ -101,9 +101,15 @@ component PadRows inherits VerticalLayout {
     in property <bool> has-selection;
     in property <int> focus-row-tick;
     in property <string> focus-row-id;
+    /// The pad whose row has focus, as the sidebar's running profiles
+    /// hold theirs.
+    in-out property <string> held;
     callback activated();
     /// Focus the row at this place among all the rows.
     callback step-to(int);
+    /// A row was made again while its pad's had focus: the list gives
+    /// it focus back.
+    callback again();
 
     alignment: start;
     for pad[i] in Pads.rows: VerticalLayout {
@@ -115,9 +121,30 @@ component PadRows inherits VerticalLayout {
             tab-stop: root.has-selection ? i == Pads.selected-index : i == 0;
             focus-tick: root.focus-row-tick;
             focus-wanted: pad.id == root.focus-row-id;
-            // Focusing a row selects it, however focus got there.
+            // Rows are made again as the pads come and go, as the tree
+            // is next walked. The row made for the pad whose row had
+            // focus takes it back, while no other stop has had focus
+            // since (`Nav.focus-id`): the old row couldn't say it lost
+            // focus.
+            init => {
+                if (pad.id == root.held && Nav.focus-id == self.accessible-id) {
+                    root.again();
+                }
+            }
+            changed focused => {
+                if (self.focused) {
+                    root.held = pad.id;
+                } else if (root.held == pad.id) {
+                    root.held = "";
+                }
+            }
+            // Focusing a row selects it, however focus got there; not
+            // where the rows have moved since this one was made, whose
+            // place is another pad's now.
             focus-in => {
-                Pads.selected-index = i;
+                if (i < Pads.rows.length && Pads.rows[i].id == pad.id) {
+                    Pads.selected-index = i;
+                }
             }
             clicked => {
                 Pads.selected-index = i;
@@ -170,6 +197,18 @@ component PadList inherits Rectangle {
         triggered => {
             self.running = false;
             root.serve-column-request();
+        }
+    }
+    // The pad whose row has focus, and the row made again for it taking
+    // focus back a tick after it is made, when it can be found.
+    property <string> held;
+    again := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.focus-row-id = root.held;
+            root.focus-row-tick += 1;
         }
     }
     function serve-column-request() {
@@ -272,6 +311,8 @@ component PadList inherits Rectangle {
                     focus-row-id: root.focus-row-id;
                     activated => { root.activated(); }
                     step-to(slot) => { root.focus-slot(slot); }
+                    held <=> root.held;
+                    again => { again.running = true; }
                 }
             }
             if area.virtual-count > 0: ListCaption {
@@ -291,6 +332,8 @@ component PadList inherits Rectangle {
                     focus-row-id: root.focus-row-id;
                     activated => { root.activated(); }
                     step-to(slot) => { root.focus-slot(slot); }
+                    held <=> root.held;
+                    again => { again.running = true; }
                 }
             }
         }

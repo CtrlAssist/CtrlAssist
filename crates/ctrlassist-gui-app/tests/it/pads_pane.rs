@@ -299,6 +299,8 @@ fn identify_needs_the_pad_there_and_forget_needs_it_gone_and_asks_first() {
 #[test]
 fn delete_asks_to_forget_the_selected_pad_where_forget_could() {
     const CONNECTED: &str = "pads-row-address-0a-1b-2c-3d-4e-14";
+    const DUALSENSE: &str = CONNECTED;
+    const WIRELESS: &str = "pads-row-address-1a-2b-3c-4d-5e-da";
     const REMEMBERED: &str = "pads-row-serial-045e-02dd-7EED821FFB17";
     let app = app();
     let pads = app.global::<Pads>();
@@ -349,13 +351,29 @@ fn delete_asks_to_forget_the_selected_pad_where_forget_could() {
     assert_eq!(nav.get_focus_id(), "pads-forget");
 
     // The daemon drops the Xbox pad, the last row, while focus is in its
-    // detail: the row before it is selected, and has focus.
+    // detail: the row before it is selected, and has focus, which Up
+    // moves on from. Focus lost with the detail would be found again by
+    // that Up instead.
     let mut fewer = some_pads();
     fewer.retain(|pad| pad.name != "Xbox pad");
     show(&app, rows(&fewer, &[quick()], &profiles(), &[]));
     settle();
+    crate::support::frame(&app);
     assert_eq!(pads.get_selected_index(), 2);
-    assert_eq!(nav.get_focus_id(), "pads-row-address-1a-2b-3c-4d-5e-da");
+    assert_eq!(nav.get_focus_id(), WIRELESS);
+    press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), DUALSENSE);
+
+    // Then the DualSense, amid the rows, while its row has focus: the
+    // row that took its place.
+    fewer.retain(|pad| pad.name != "DualSense");
+    show(&app, rows(&fewer, &[quick()], &profiles(), &[]));
+    settle();
+    crate::support::frame(&app);
+    assert_eq!(pads.get_selected_index(), 1);
+    assert_eq!(nav.get_focus_id(), WIRELESS);
+    press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), "pads-row-model-1209-0001");
 }
 
 /// A pad's detail lists the profiles that name it, and a row opens its

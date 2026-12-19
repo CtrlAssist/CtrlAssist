@@ -1201,6 +1201,21 @@ export component ProfilesPane {
     in property <ServiceHealth> daemon-health;
 
     property <string> pending-delete: "";
+    // Delete asks first, for a profile the detail's Delete is enabled
+    // for: one that is kept and isn't the default, with the daemon
+    // there. The Delete key asks the same of the selected profile, with
+    // focus in the list or the detail (`Nav.request-remove`).
+    function ask-delete(profile: ProfileRow) {
+        if (root.daemon-available && profile.kept && !profile.is-default) {
+            root.pending-delete = profile.name;
+        }
+    }
+    property <int> remove-mirror: Nav.remove-tick;
+    changed remove-mirror => {
+        if (root.has-selection) {
+            root.ask-delete(Profiles.rows[Profiles.selected-index]);
+        }
+    }
 
     // An update's ask outlives the pane it was made in: its answer can
     // come after the pane was left, and the mouse's Back button leaves
@@ -1371,7 +1386,7 @@ export component ProfilesPane {
                     one-column: root.one-column;
                     on-screen: root.detail-shown;
                     focus-tick: root.focus-detail-tick;
-                    request-delete => { root.pending-delete = profile.name; }
+                    request-delete => { root.ask-delete(profile); }
                     // Done as pressed: Start beside it undoes it.
                     request-stop => { Setups.stop(profile.name); }
                     request-duplicate => {

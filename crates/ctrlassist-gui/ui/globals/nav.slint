@@ -43,6 +43,14 @@ export global Nav {
         self.column-tick += 1;
     }
 
+    /// Delete with focus in a pane's list or detail, which nothing
+    /// focused took: the pane shown asks to remove its selection, as
+    /// its detail's trash button does (forget a pad, delete a profile).
+    in-out property <int> remove-tick: 0;
+    public function request-remove() {
+        self.remove-tick += 1;
+    }
+
     /// Counts every key the shell's capture handler sees. Slint runs no
     /// handler at all once the focused item is gone, so a key that
     /// doesn't move this count arrived with no focus: Rust then asks

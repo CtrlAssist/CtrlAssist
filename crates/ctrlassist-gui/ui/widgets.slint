@@ -2064,6 +2064,11 @@ export component ConfirmDialog inherits Rectangle {
                 }
                 return accept;
             }
+            // Taken so it doesn't ask to remove the selection of the
+            // pane behind the dialog.
+            if (event.text == Key.Delete) {
+                return accept;
+            }
             reject
         }
 
@@ -2221,6 +2226,11 @@ export component NameInputDialog inherits Rectangle {
                 } else if (event.text == Key.RightArrow && cancel-button.focused && root.confirm-enabled) {
                     confirm-button.focus();
                 }
+                return accept;
+            }
+            // Taken so it doesn't ask to remove the selection of the
+            // pane behind the dialog; the field takes its own first.
+            if (event.text == Key.Delete) {
                 return accept;
             }
             reject

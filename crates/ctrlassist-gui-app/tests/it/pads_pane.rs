@@ -284,6 +284,60 @@ fn identify_needs_the_pad_there_and_forget_needs_it_gone_and_asks_first() {
     );
 }
 
+/// Delete asks to forget the selected pad, as the detail's Forget does,
+/// with focus on its row or in its detail, and only where Forget could:
+/// for a connected pad it does nothing.
+#[test]
+fn delete_asks_to_forget_the_selected_pad_where_forget_could() {
+    const CONNECTED: &str = "pads-row-address-0a-1b-2c-3d-4e-14";
+    const REMEMBERED: &str = "pads-row-serial-045e-02dd-7EED821FFB17";
+    let app = app();
+    let pads = app.global::<Pads>();
+    let nav = app.global::<Nav>();
+    let forgotten: Rc<RefCell<Vec<String>>> = Rc::default();
+    let seen = forgotten.clone();
+    pads.on_forget(move |id| seen.borrow_mut().push(id.to_string()));
+    // From the sidebar, Right lands on the selected row.
+    let focus_row = |index: i32| {
+        pads.set_selected_index(index);
+        app.invoke_focus_active_sidebar_item();
+        press(&app, Key::RightArrow);
+    };
+
+    focus_row(1);
+    assert_eq!(nav.get_focus_id(), CONNECTED);
+    press(&app, Key::Delete);
+    assert_eq!(
+        nav.get_focus_id(),
+        CONNECTED,
+        "no dialog for a connected pad"
+    );
+
+    // A remembered pad: the dialog, on Cancel, closing onto the row.
+    focus_row(3);
+    assert_eq!(nav.get_focus_id(), REMEMBERED);
+    press(&app, Key::Delete);
+    assert_eq!(nav.get_focus_id(), "dialog-cancel");
+    press(&app, Key::Escape);
+    assert_eq!(nav.get_focus_id(), REMEMBERED);
+    assert!(
+        forgotten.borrow().is_empty(),
+        "nothing forgotten unconfirmed"
+    );
+    press(&app, Key::Delete);
+    crate::support::activate_shown(&app, "dialog-confirm");
+    assert_eq!(*forgotten.borrow(), ["serial:045e:02dd:7EED821FFB17"]);
+
+    // Picked with the mouse, which sends focus into the detail.
+    find_by_accessible_id(&app, REMEMBERED)
+        .expect("the remembered pad's row")
+        .mock_single_click(slint::platform::PointerEventButton::Left);
+    settle();
+    assert_ne!(nav.get_focus_id(), REMEMBERED, "focus is in the detail");
+    press(&app, Key::Delete);
+    assert_eq!(nav.get_focus_id(), "dialog-cancel");
+}
+
 /// A pad's detail lists the profiles that name it, and a row opens its
 /// profile; the pads that are only remembered sit under their own
 /// caption.

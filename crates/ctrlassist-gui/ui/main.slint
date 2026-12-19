@@ -638,7 +638,10 @@ export component AppWindow inherits Window {
         // Shift+Tab cycle the panes, as console menus do with the
         // shoulder buttons; a dialog, which cycles its own controls,
         // takes them first, and a Tab Rust synthesized for an arrow is
-        // left to Slint's traversal.
+        // left to Slint's traversal. Delete in a pane's list or detail
+        // asks to remove the pane's selection, wherever focus is in the
+        // pane, since a click on a row sends it into the detail; an
+        // editing field and a dialog take Delete first.
         key-pressed(event) => {
             if (root.nav-enabled && event.modifiers.alt && event.text == Key.LeftArrow) {
                 root.nav-back();
@@ -659,6 +662,11 @@ export component AppWindow inherits Window {
             }
             if (event.text == Key.Escape && !event.modifiers.alt && !event.modifiers.control) {
                 return root.escape() ? accept : reject;
+            }
+            if (event.text == Key.Delete && Nav.column != 0
+                && !event.modifiers.alt && !event.modifiers.control && !event.modifiers.shift) {
+                Nav.request-remove();
+                return accept;
             }
             return reject;
         }

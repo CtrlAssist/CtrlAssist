@@ -708,6 +708,73 @@ fn a_held_change_goes_once_the_kept_profile_says_the_same() {
     assert!(row(&rows, "loft").kept && !row(&rows, "loft").unfinished);
 }
 
+/// Delete asks to delete the selected profile, as the detail's Delete
+/// does, with focus on its row or in its detail, and only where Delete
+/// could: for the default it does nothing. A dialog keeps it from the
+/// pane behind.
+#[test]
+fn delete_asks_to_delete_the_selected_profile_where_delete_could() {
+    use ctrlassist_gui::Nav;
+    use slint::platform::Key;
+    let app = app();
+    let pane = app.global::<Profiles>();
+    let nav = app.global::<Nav>();
+    let deleted: Rc<RefCell<Vec<String>>> = Rc::default();
+    let seen = deleted.clone();
+    pane.on_delete(move |name| seen.borrow_mut().push(name.to_string()));
+    // From the sidebar, Right lands on the selected row.
+    let focus_row = |name: &str| {
+        pane.invoke_select(name.into());
+        settle();
+        app.invoke_focus_active_sidebar_item();
+        crate::support::press(&app, Key::RightArrow);
+        assert_eq!(nav.get_focus_id(), format!("profiles-row-{name}"));
+    };
+
+    focus_row("default");
+    crate::support::press(&app, Key::Delete);
+    assert_eq!(
+        nav.get_focus_id(),
+        "profiles-row-default",
+        "no dialog for the default profile"
+    );
+
+    // Another: the dialog, on Cancel, closing onto the row.
+    focus_row("couch");
+    crate::support::press(&app, Key::Delete);
+    assert_eq!(nav.get_focus_id(), "dialog-cancel");
+    crate::support::press(&app, Key::Escape);
+    assert_eq!(nav.get_focus_id(), "profiles-row-couch");
+    assert!(deleted.borrow().is_empty(), "nothing deleted unconfirmed");
+    crate::support::press(&app, Key::Delete);
+    activate_shown(&app, "dialog-confirm");
+    assert_eq!(*deleted.borrow(), ["couch"]);
+
+    // Picked with the mouse, which sends focus into the detail.
+    find_by_accessible_id(&app, "profiles-row-couch")
+        .expect("couch's row")
+        .mock_single_click(slint::platform::PointerEventButton::Left);
+    settle();
+    assert!(
+        !nav.get_focus_id().starts_with("profiles-row-"),
+        "focus is in the detail: {}",
+        nav.get_focus_id()
+    );
+    crate::support::press(&app, Key::Delete);
+    assert_eq!(nav.get_focus_id(), "dialog-cancel");
+    crate::support::press(&app, Key::Escape);
+
+    // On the Rename dialog's buttons, Delete opens nothing behind it:
+    // Escape closes the one dialog, onto its opener.
+    activate_shown(&app, "profiles-rename");
+    crate::support::press(&app, Key::Tab);
+    assert!(nav.get_focus_id().starts_with("dialog-"));
+    crate::support::press(&app, Key::Delete);
+    crate::support::press(&app, Key::Escape);
+    assert_eq!(nav.get_focus_id(), "profiles-rename");
+    assert_eq!(*deleted.borrow(), ["couch"]);
+}
+
 #[test]
 fn the_pane_s_buttons_go_by_what_a_profile_is_and_the_dialogs_name_and_confirm() {
     let app = app();

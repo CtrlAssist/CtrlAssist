@@ -57,33 +57,33 @@ Each is the maintainer's, of 2026-12-19, unless marked proposed.
 
 ## Open questions
 
-1. **Answered, 2026-12-19: at udev's change events and the moments that already happen** (the ninth decision). The ways weighed were these:
+For the maintainer. The first, second and fourth are answered; the sixth decides the shape of the build.
 
-1. **When is a PlayStation pad's level read, where no setup has its raw node?** A pad that is Visible or Grabbed, or free, gives no cue on a kernel before 7.5, the driver announcing nothing; from 7.5 udev's change event is the cue for it as for the others, and the question is only what an older kernel gets. The ways seen:
+1. **Answered, 2026-12-19: at udev's change events and the moments that already happen** (the ninth decision). The ways weighed:
    - *Read at the moments that already happen:* as the pad connects, as a setup with it starts or changes, and as a client asks. Between those the level is as old as the last one. No timer.
    - *Listen to UPower,* which polls and says when a level moved. No timer of CtrlAssist's own, but the daemon gains a D-Bus connection and a level that goes stale where UPower isn't running.
    - *A period of the daemon's own,* a read of one small file a pad every so many minutes. The simplest, and a new duration, which the conventions call a smell.
    - *Open the raw node of such a pad just to watch it,* where the seat user can. That is a second reader of a pad nobody asked to be read.
 2. **Answered, 2026-12-19: Steam's icon won't come from the level alone.** Steam shows no battery for a DualSense on USB, real or virtual (above). A right level in the report reaches a game, SDL, the kernel and the desktop, and not Steam's icon. The way to that would be a virtual DualSense that says it is on Bluetooth: another descriptor, another report with a checksum, and another route for its sound, a plan of its own. The maintainer chose to try that first, and the trial says Steam would show it (above). It is part of this plan (the third decision).
 3. **The desktop will warn twice; to be decided after the trial.** KDE lists the virtual pad's battery beside the real ones', by the kernel's device ([the PlayStation identity](../architecture.md#the-playstation-identity) names it a side effect). At the lowest pad's level it will say low for the real pad and again for the virtual one. Accept it, or look for a way to mark the virtual one's as not a battery of its own.
+4. **Answered, 2026-12-19: nothing is said here when a pad in a running setup gets low;** a notification from the tray is filed as an idea, with the build.
+5. **A level over the wire each time it moves,** or only its tens? A DualSense's own moves in tens; a Steam Controller's and a generic HID pad's in ones. Proposed: as the kernel says it, the published pad changing at most as often as the kernel's value.
 6. **When does a virtual DualSense say Bluetooth?** Always; when a pad behind it is on its battery, and USB when all are on cables; or by a key of the profile. What decides it is what a game makes of a DualSense on Bluetooth: by what is commonly said, and not checked here, PC games offer a DualSense's audio haptics, and some its adaptive triggers, only on a cable, and Cyberpunk 2077 under Proton was seen to give the virtual one on USB its sound, haptics and triggers ([the audio plan](pad-audio.md)). The first step tries it. The pad's own sound is not at issue: a virtual pad's speaker and microphone are PipeWire nodes the daemon makes, whatever bus the pad says.
 7. **Whose descriptor does it present?** The one shipped is a retail DualSense's over USB; over Bluetooth a pad's is another. Either one read from the maintainer's pad over Bluetooth is shipped beside it, or one is written that declares the same reports, as the test crate's fake does, which the kernel's driver and Steam both took.
-4. **Answered, 2026-12-19: nothing is said here when a pad in a running setup gets low;** a notification from the tray is filed as an idea, with the build.
+
+## Steps
+
 Each is a commit or a few, verified as said. The first is trials and ends in findings for the maintainer before anything is built on them.
 
 1. **What a pad on Bluetooth gains and costs, tried by hand,** with throwaways on `spike/bluetooth-battery`. On the fake: Steam's icon at a low, a middle and a high level and charging, what KDE says of it, and what SDL's probe (`ctrlassist-sdl-probe`) reports. Then the daemon's own virtual DualSense made to say Bluetooth, roughly: whether the kernel's driver, SDL and Steam take it, and Cyberpunk 2077 under Proton played on it, for its haptics and adaptive triggers beside the same on USB. And the driver's patch on the maintainer's kernel: udev's events as a DualSense is put on a charger and taken off. Written up under What was found; the third, sixth and seventh open questions are decided on it. Not merged.
-
-Each is a commit or a few, verified as said. The first is a trial and ends in a finding for the maintainer before anything is built on it.
-
-1. **What Steam and a game show, tried by hand.** A throwaway change that has the virtual DualSense say a low level, discharging, on the maintainer's machine: what Steam shows for it, what KDE says, and what SDL's probe (`ctrlassist-sdl-probe`) reports. Then the same saying charging. Written up under What was found; the third open question is decided on it. What Steam shows is known already, and is looked at again only to confirm. Not merged.
-   **And a virtual DualSense on Bluetooth,** as the sixth open question is decided: its descriptor, its input report as `0x31` with its tag and checksum, its feature reports checksummed, a game's output report read in the Bluetooth layout beside the USB one, and making it without the answer the driver gives a pad on USB alone. Verified by the device crate's tests of each report against the kernel's driver bound to it, by SDL's probe in the virtual machine check, and on hardware by Steam's icon.
 2. **A pad's battery, read and published.** The device crate finds the `power_supply` under a pad's HID device and reads it; the daemon reads it as a pad connects and at udev's change events for it, and publishes it in the pad. Verified by a test on a `FakeDualSense`, whose report the kernel's driver reads the level from, and on a fake pad with none; the protocol's and the SDK's tests for the field.
 3. **The cue from a held pad.** The input thread says when a PlayStation pad's battery byte, or a Steam Controller's battery report, differs from the last, and the daemon reads the level again then. Verified on a `FakeDualSense` whose level is changed as a setup holds it, the published pad following.
-4. **What the first open question decides,** for the pads with no cue.
+4. **The moments that already happen,** for a pad with no cue: its level read again as a setup with it starts or changes and as a client asks for the pads. Verified by a test that changes a fake's level with no event and asks.
 5. **A setup's level in a virtual DualSense's report.** The lowest by the first decision, handed to the virtual pad and written in byte 53 of each report from then on. Verified by unit tests of the byte for each state, and end to end on fakes: the virtual pad's own `power_supply`, read back, says the level and state of the lower of two `FakeDualSense`s behind it.
-6. **A virtual Steam Controller's battery report.** Sent as the level changes and as the pad is made, in the layout the driver reads. Verified where the Steam Controller tests run, by the virtual pad's `power_supply`.
-7. **The clients.** `ctrlassist pads` and its JSON, the window's Pads page, the terminal interface's Pads, the tray's Pads submenu; the strings extracted. Verified by each client's tests and a picture of the page.
-8. **The guide and the architecture.** What a virtual pad says of its battery and where a level is seen; the PlayStation identity's bullet; what wasn't tried, as concerns.
+6. **A virtual DualSense on Bluetooth,** as the sixth open question is decided: its descriptor, its input report as `0x31` with its tag and checksum, its feature reports checksummed, a game's output report read in the Bluetooth layout beside the USB one, and making it without the answer the driver gives a pad on USB alone. Verified by the device crate's tests of each report against the kernel's driver bound to it, by SDL's probe in the virtual machine check, and on hardware by Steam's icon.
+7. **A virtual Steam Controller's battery report.** Sent as the level changes and as the pad is made, in the layout the driver reads. Verified where the Steam Controller tests run, by the virtual pad's `power_supply`.
+8. **The clients.** `ctrlassist pads` and its JSON, the window's Pads page, the terminal interface's Pads, the tray's Pads submenu; the strings extracted. Verified by each client's tests and a picture of the page.
+9. **The guide and the architecture.** What a virtual pad says of its battery and where a level is seen; the PlayStation identity's bullet; what wasn't tried, as concerns.
 
 ### On hardware
 

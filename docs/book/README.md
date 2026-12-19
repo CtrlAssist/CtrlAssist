@@ -35,7 +35,7 @@ The rules below were each learned by getting it wrong first. The reasons are her
 | The Steam Controller: what carries over and what is dropped, when it is hidden and when only grabbed, Steam beside it, lizard mode, identifying and naming it, its back buttons' places, what has been tried with it | Steam Controller |
 | What a profile's audio choices do, the sound device it makes, headphones, haptics, what has been tried with it | Audio |
 | A profile file's keys, naming a controller, the full form, the commands that keep and update profiles, hand edits and `reload` | Configuration Files |
-| The worked examples, and the adaptive controller they were tried with | Recipes |
+| The worked examples, and which of them a person has tried | Recipes |
 | What each command does from a terminal | Command Line |
 | What the packages and the NixOS module install, and removing them | Installation |
 | The pieces, hiding, latency, layouts, and where things are kept | How It Works |

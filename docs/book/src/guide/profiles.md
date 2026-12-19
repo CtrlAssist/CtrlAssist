@@ -16,7 +16,7 @@ The button that gives a game the assist's motion sensors is chosen under [Gyro](
 
 ## Inputs
 
-**Primary** and **Assist**, or **Pad**, are the controllers that take part. The GUI and the tray list the ones CtrlAssist knows. One that is unplugged, or busy in another running profile, can't be picked in the tray; the GUI marks it and takes the pick, and the profile waits for it. Picking for one part the controller the other part has swaps the two, so the player and the helper change places in one pick.
+**Primary** and **Assist**, or **Pad**, are the controllers that take part. The GUI and the tray list the ones CtrlAssist knows. One that is unplugged, or busy in another running profile, can't be picked in the tray. The GUI takes the pick: the profile waits for a controller that is unplugged, and can't start with one another running profile has until that profile lets it go. Picking for one part the controller the other part has swaps the two, so the player and the helper change places in one pick.
 
 A part can be given one particular controller, or any controller of a model; the second is handy, and can't tell two identical controllers apart. [Configuration Files](./configuration.md#naming-a-controller) has the ways to write each. Once a part has taken a controller, it waits for that same one if it disconnects.
 

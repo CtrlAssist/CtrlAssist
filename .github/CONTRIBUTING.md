@@ -39,7 +39,7 @@ In VS Code, the `all: start`, `all: stop` and `all: restart` tasks run the stack
 
 `just cli <verb>` runs any command against that stack, and `just stop-all` ends it. Run `just` to list every recipe. The dev daemon keeps its profiles and its list of pads under `target/`, apart from an installed daemon's, but it uses the same socket: stop an installed one first (`systemctl --user stop ctrlassist-daemon ctrlassist-tray`).
 
-Tests that make fake pads need `/dev/uinput`, and most of them `/dev/uhid`, to be writable by you, which the packaged udev rule arranges. Where one isn't, those tests skip and say so; the virtual machine checks (`just vm <name>`) cover the same ground as root on a clean machine, and never skip ([testing](/docs/testing.md#fake-pads)).
+Tests that make fake pads need `/dev/uinput`, and some of them `/dev/uhid`, to be writable by you, which the packaged udev rule arranges. Where one isn't, those tests skip and say so; the virtual machine checks (`just vm <name>`) drive the same fakes by scripts of their own, as root on a clean machine, and never skip ([testing](/docs/testing.md#fake-pads)).
 
 ## How changes land
 

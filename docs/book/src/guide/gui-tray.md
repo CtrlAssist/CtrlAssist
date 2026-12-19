@@ -37,7 +37,7 @@ A virtual controller is made by a profile while it runs, and games read it in pl
 Profiles are listed with the running ones first. The **+** at the top makes a new one, and the buttons under a profile's name, beside its mode, rename it, duplicate it, show its file and delete it. **default ✓** is always there and can't be renamed or deleted.
 
 - **STATUS** has **Start** or **Stop**, with a line saying what games see. **Managed** has CtrlAssist start the profile itself whenever its controllers are connected.
-- **INPUTS** is who plays which part. A controller that is unplugged, or busy in another running profile, is marked so and can still be picked: the profile then waits for it. The pencil shows that controller on the Pads page.
+- **INPUTS** is who plays which part. A controller that is unplugged, or busy in another running profile, can still be picked. The profile waits for one that is unplugged, and can't start with one another running profile has until that profile lets it go. The pencil shows that controller on the Pads page.
 - **OUTPUTS** is the virtual controller, and what it presents itself as to games.
 - **PRESET** is how the controllers are combined: the mode, who feels rumble, whose motion a game gets, and how the real controllers are kept from games. For a profile written by hand it reads **PROFILE**.
 - **AUDIO**, for a profile of two controllers, is whose speaker plays a game's sound and whose microphone it hears: see [Audio](./audio.md).
@@ -104,7 +104,7 @@ Profiles come first: each one you have kept, and anything running. **default ✓
 - A profile that isn't running offers **Start**. One whose controllers aren't chosen yet says so instead.
 - A running one shows its state in brackets and offers **Stop**, and for a toggle, **Has control**: who plays now, and a click to hand over. A controller that isn't connected can't be handed to.
 - One that has failed says why. **Stop** clears it.
-- Under those are the profile's settings, the same as the GUI's profile page: its controllers, what its virtual controller presents itself as, its mode, who feels rumble, whose motion a game gets, whose speaker and microphone it uses, how the real controllers are hidden, and whether it is managed. A profile written by hand in the full form has no settings here; while it runs its menu lists its controllers.
+- Under those are the profile's settings, the same as the GUI's profile page: its controllers, what its virtual controller presents itself as, its mode, who feels rumble, whose motion a game gets, whose speaker and microphone it uses, how many virtual controllers it makes, how the real controllers are hidden, and whether it is managed. A profile written by hand in the full form has no settings here; while it runs its menu lists its controllers.
 
 What you pick is kept at once. While the profile runs it also takes effect at once, by a restart where it must: [Profiles](./profiles.md#changing-a-running-profile) says which changes a game notices. A controller that is unplugged or busy in another arrangement can't be picked. Picking the one the other part has swaps the two, so the player and the helper change places in one click. The controller you pick identifies itself as it is kept, so you can check it is the one you meant. The [Quick Start](../getting-started/quick-start.md) walks through it.
 

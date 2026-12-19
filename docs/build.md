@@ -38,7 +38,7 @@ The Flatpak's recipes (`just flatpak-sources`, `flatpak-build`, `flatpak-bundle`
 |---|---|---|
 | `checks` | File checks, spelling, the workflow linters and the validation of the metainfo and the desktop entry; on every run, drafts included | `prek run -a` |
 | `changes` | Decides whether the change touches code or only docs, and whether it touches what the packages, or the Flatpak, are built from | |
-| `ci` | The hooks no other job or step runs (formatting, the file checks, `doc`, `deny`, `licenses-html`, `shear`, `typos`), then clippy and the tests under one coverage-instrumented build | `just test-ci` |
+| `ci` | These hooks: formatting, the file checks, `doc`, `deny`, `licenses-html`, `shear` and `typos`; then clippy and the tests under one coverage-instrumented build | `just test-ci` |
 | `msrv` | The workspace builds on its oldest supported compiler | `just msrv` |
 | `docs` | The user guide's generated pages are current, and the guide builds with its local links and anchors intact | `just docs-gen-check`, `just docs-links` |
 | `packages` | The packages and their SBOMs build as the release builds them, unsigned, on both architectures; only for a change to the recipes, `packaging/` outside `packaging/nix/` and `packaging/flatpak/`, `Cargo.lock`, the workspace's or the command's `Cargo.toml`, the toolchain, or `build-packages.yml` and `release.yml` | `just package-all`, `just sbom-check` |

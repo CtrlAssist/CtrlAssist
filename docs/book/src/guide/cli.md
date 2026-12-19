@@ -69,7 +69,7 @@ A remote that sends arrows, OK and Back drives it. What the daemon refuses is sa
 
 ## For scripts
 
-Each command that reports takes `--json` and prints one JSON value; the reference below says which.
+Each command that lists takes `--json` and prints one JSON value, as `status` does; the reference below says which.
 
 ```sh
 ctrlassist setups --json | jq -r '.[] | "\(.name) \(.phase)"'

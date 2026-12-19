@@ -245,7 +245,7 @@ Retire `review.md`:
 
 The States, the index and the review plan's retirement are done; the GUI plan's followed once the maintainer had read its leftovers, all four of which are filed: two ideas, a bullet in the translation follow-ups and a sentence in the watch idea. Decided on the way:
 
-- **The guide was wrong about the window, as the GUI plan had noted and left:** a change made in the window is taken up by a running profile at once, as from the tray, and **Update…** is for a profile changed some other way; a controller that is away or busy can be picked in the window, marked, and not in the tray. GUI & Tray and Profiles now say so (`apply` in `gui-app/src/profiles.rs`).
+- **The guide was wrong about the window, as the GUI plan had noted and left:** a change made in the window is taken up by a running profile at once, as from the tray, and **Update…** is for a profile changed some other way; a controller that is away or busy can be picked in the window and not in the tray, the profile waiting for one that is away and refused a start with one another running profile has. GUI & Tray and Profiles now say so (`apply` in `gui-app/src/profiles.rs`).
 - **The GUI plan's leftovers, checked.** Still true and unfiled: no Reset all for a profile's fields; "Settings" and "Has control" having no room in a longer language; the window following a pad while minimized or covered. Covered already: a field's or a choice's own sentence, by `ideas/choice-descriptions.md`. Partly covered: a command that prints a pad's state, which `ideas/cli-watch.md` would hold and doesn't name.
 - **The tray's words for the daemon's own re-bind were confirmed by reading,** not seen: a setup with a pad away is held, and the tray speaks on each change of phase.
 - **For TisVlay,** `docs/concerns/preremove-rpm-upgrade-count.md` and its index line are written in that checkout, on `main`, uncommitted.
@@ -282,7 +282,9 @@ Left alone unless the maintainer asks:
 
 ## State
 
-Plan written on `docs/touchup2` on 2026-12-19, and revised the same day with the maintainer's answers, plan by plan. Nothing is fixed yet. Next action: the maintainer's word to begin, then the areas in order, one commit each.
+Every area is done, on `docs/touchup2`, 2026-12-19: a commit an area, two for the plans, and then one agent's review of the whole and a commit of what it found. Nothing is pushed. Next action: the maintainer's read of the branch, and its pull request. This plan retires in that pull request's last commit; its decisions are in the docs it changed, and its record is this file's history.
+
+Left for the maintainer, by the review: whether the microphone's way round the kernel is still undecided, as pad-audio.md's State says, its branch having since built the filter; and the earlier entries of the retired review plan's State, whose own closing list was rehomed and which were not read again one by one.
 
 ## Deviations
 
@@ -290,3 +292,4 @@ Plan written on `docs/touchup2` on 2026-12-19, and revised the same day with the
 - **No architecture section for the Steam Controller identity,** which the first draft proposed: only the contradictions are fixed and the table's row added, the design waiting on a real pad.
 - **Three small fixes outside the docs are made here,** in a commit of their own, where the first draft filed every gap in the code as a concern.
 - **The terminal interface isn't added to the architecture's Processes,** as the sweep proposed: the maintainer adds nothing of it there until it has settled.
+- **The review found thirteen things the sweep itself got wrong,** fixed in a commit of their own. The ones that mattered: the guide said a profile waits for a controller another running profile has, where its start is refused; the concern on the resync named a second program where the daemon's own update of a pad's effect holds the node; a sentence kept in testing.md described a wait the Steam Controller's test no longer makes; and CLAUDE.md's shortened line had the commit hook the only check of both templates, where CI checks the tray's. It also found a comment in the protocol crate that said the hiding service doesn't take a Steam Controller, fixed with them.

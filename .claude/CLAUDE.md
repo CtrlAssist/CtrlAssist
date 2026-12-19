@@ -112,7 +112,7 @@ One word per thing, in code, docs and messages. The table is in [the architectur
 
 ## Translations
 
-The settings window and the tray are wired for gettext; only English ships. After changing a string either shows, run `just i18n-extract` and commit both templates: the commit hook is the only check of them, CI not running it. Nothing may start a thread ahead of the tray's `service::main`, which takes its locale first and is `unsafe` for it. [docs/i18n.md](../docs/i18n.md) has the rest.
+The settings window and the tray are wired for gettext; only English ships. After changing a string either shows, run `just i18n-extract` and commit both templates: the commit hook is the only check of the window's, CI not running it. Nothing may start a thread ahead of the tray's `service::main`, which takes its locale first and is `unsafe` for it. [docs/i18n.md](../docs/i18n.md) has the rest.
 
 ## Tasks and commands (`just`)
 
@@ -127,4 +127,4 @@ After a `flake.nix` change, run `direnv reload` before relying on the shell.
 - **A draft runs only the fast checks.** A push made while a pull request is a draft skips the tests, coverage, packages and Flatpak; marking it ready starts the full run, so mark it ready before reading CI as a verdict ([build.md § CI](../docs/build.md#ci)).
 - **A red `codecov/patch` blocks a merge for the maintainer,** though `CI result` is the only required check. Cover the change's own lines, or say which can't be reached and why.
 - **CI's runner doesn't run the Steam Controller tests,** its kernel being older than their driver, so the code only they reach counts as uncovered there.
-- **Close Steam, programs built on SDL3 and Chromium browsers before tests that make pads:** each takes a fake's gamepad mid-test. A test that can't run where it is skips and says why; the VM checks (`just vm <name>`, KVM) never skip. [testing.md § Fake pads](../docs/testing.md#fake-pads) has every case.
+- **Close Steam, programs built on SDL3 and Chromium browsers before tests that make pads:** each takes a fake's gamepad mid-test. A test that can't run where it is skips and says why, or fails where fake pads are required, as in CI; the VM checks (`just vm <name>`, KVM) never skip. [testing.md § Fake pads](../docs/testing.md#fake-pads) has every case.

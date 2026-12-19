@@ -125,7 +125,7 @@ journalctl --user -u ctrlassist-daemon | grep -i real-time
 
 If it was refused, the limit that allows it hasn't reached your session: log out and back in after installing. On NixOS, check `services.ctrlassist.realtime` is on.
 
-## "runs release …, which this client can't talk to"
+## "runs release … can't talk to"
 
 The daemon and the command (or the tray) are from different releases, usually just after an upgrade while the old daemon is still running. Restart it:
 

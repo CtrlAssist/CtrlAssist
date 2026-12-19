@@ -270,7 +270,10 @@ async fn a_profile_is_made_changed_and_deleted_from_the_keys() {
     tui.shows("✗ den can't start yet: choose").await;
 
     // Its mode is picked from the served choices, and kept at once:
-    // the first field under the start row, and the second choice.
+    // the first field under the start row, and the second choice. The
+    // fields are served apart from the daemon's state, and the rows are
+    // counted, so they are waited for first.
+    tui.shows("Mode         Priority").await;
     tui.press(KeyCode::Right);
     tui.press(KeyCode::Down);
     tui.shows("│› Mode         Priority").await;
@@ -333,6 +336,11 @@ async fn a_pad_picked_for_a_part_is_identified() {
     .await;
     let tui = Driven::open(&socket).await;
     tui.shows("│› ○ couch").await;
+    // The detail's rows are counted below, so its settings are waited
+    // for: the daemon serves them apart from its state, and the cursor
+    // moved before they come stays on the row it was moved to, then a
+    // row below them.
+    tui.shows("Primary      — choose —").await;
 
     // Its primary, the field under its mode, takes the fake: the list
     // has this machine's own pads too, so the cursor is walked to it.

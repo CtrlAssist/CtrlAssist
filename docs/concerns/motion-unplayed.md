@@ -8,4 +8,4 @@ What a game could show that the test doesn't: the virtual pad's neutral calibrat
 
 **Mitigation.** The readings are checked against the kernel's driver's and SDL's own arithmetic in the device crate's tests, and end to end in the daemon's VM check.
 
-**Closes when.** A game that aims by gyro and one that steers by tilt have each been played through a virtual DualSense, natively and under Proton, with the assist taking the motion and handing it back. A step or a jump that shows at the hand-over is a reason to look again at a ramp there, or at [bias measured at rest](../ideas/gyro-bias-at-rest.md).
+**Closes when.** A game that aims by gyro and one that steers by tilt have each been played through a virtual DualSense, natively and under Proton, with the assist taking the motion and handing it back; the same sittings close [each identity's input](identity-unverified-input.md) and [the modes' check](hardware-checks-owed.md). A step or a jump that shows at the hand-over is a reason to look again at a ramp there, or at [bias measured at rest](../ideas/gyro-bias-at-rest.md).

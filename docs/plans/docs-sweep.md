@@ -196,21 +196,27 @@ Of 46 concerns, 40 stand; of 45 ideas, 41 stand.
 
 Retire:
 
-- [ ] **`concerns/cli-closed-pipe-untested.md`:** covered by `status_as_json_without_a_socket_ends_quietly_when_its_reader_has_gone` (#109). Delete, with its index line.
+- [x] **`concerns/cli-closed-pipe-untested.md`:** covered by `status_as_json_without_a_socket_ends_quietly_when_its_reader_has_gone` (#109). Delete, with its index line.
 - [ ] **`ideas/gui.md`:** shipped in 0.5.0. Delete with the GUI plan (area 7), and its index line.
 
 Rewrite:
 
-- [ ] **SC `ideas/virtual-steam-controller.md`:** shipped (`426dbba`). Kept under its name, cut down to the two ideas not built ("Either player's touch", "Typing and pointing from the virtual pad"), with its index line reworded.
-- [ ] **SC `ideas/steam-controller-extras-to-games.md`:** what remains is reaching the extras through the other identities.
-- [ ] **`ideas/relative-controls.md`:** gyro and touchpad shipped; retitle and re-index as a mouse and a keyboard.
-- [ ] **`concerns/identity-unverified-input.md`:** the face buttons were played on 2026-12-09 (`3cb6a15`); the Mitigation points at retired plans' steps; LEDs through a uhid pad are no longer untested. *(check)*
-- [ ] **`concerns/hardware-checks-owed.md`:** identify now buzzes, blinks and plays a tone, and was seen and heard on a DualSense; an Xbox pad is what is left. It says no other concern tracks owed checks; it should say the plans in flight hold their own. *(check)*
-- [ ] **SC `concerns/steam-raw-node-grant.md` § Closes when:** the decision it waits on was made and built (`6bbd7bab88`); say what closing waits on now.
-- [ ] **`concerns/rewrite-decisions-unreviewed.md` § Pads:** "`identify` buzzes the first" is "identifies the first".
-- [ ] **`concerns/slint-unstable-winit-030.md`:** two hard-wrapped paragraphs; and its Risk argues about `slint = "1.17"`, two minors behind the pin.
-- [ ] **Cross-links:** `hardware-checks-owed.md`, `identity-unverified-input.md` and `motion-unplayed.md` close on the same play sessions; the third links neither.
-- [ ] **Terms:** "controller" for a pad in `concerns/steam-controller-haptics.md`, `ideas/restart-warning.md` and `ideas/show-who-has-the-motion.md`.
+- [x] **SC `ideas/virtual-steam-controller.md`:** shipped (`426dbba`). Kept under its name, cut down to the two ideas not built ("Either player's touch", "Typing and pointing from the virtual pad"), with its index line reworded.
+- [x] **SC `ideas/steam-controller-extras-to-games.md`:** what remains is reaching the extras through the other identities.
+- [x] **`ideas/relative-controls.md`:** gyro and touchpad shipped; retitle and re-index as a mouse and a keyboard.
+- [x] **`concerns/identity-unverified-input.md`:** the face buttons were played on 2026-12-09 (`3cb6a15`); the Mitigation points at retired plans' steps; LEDs through a uhid pad are no longer untested. *(check)*
+- [x] **`concerns/hardware-checks-owed.md`:** identify now buzzes, blinks and plays a tone, and was seen and heard on a DualSense; an Xbox pad is what is left. It says no other concern tracks owed checks; it should say the plans in flight hold their own. *(check)*
+- [x] **SC `concerns/steam-raw-node-grant.md` § Closes when:** the decision it waits on was made and built (`6bbd7bab88`); say what closing waits on now.
+- [x] **`concerns/rewrite-decisions-unreviewed.md` § Pads:** "`identify` buzzes the first" is "identifies the first".
+- [x] **`concerns/slint-unstable-winit-030.md`:** two hard-wrapped paragraphs; and its Risk argues about `slint = "1.17"`, two minors behind the pin.
+- [x] **Cross-links:** `hardware-checks-owed.md`, `identity-unverified-input.md` and `motion-unplayed.md` close on the same play sessions; the third links neither.
+- [x] **Terms:** "controller" for a pad in `concerns/steam-controller-haptics.md`, `ideas/restart-warning.md` and `ideas/show-who-has-the-motion.md`.
+
+Done but for `ideas/gui.md`, which goes with its plan in area 7. Decided on the way:
+
+- **The two Steam Controller ideas link each other no longer:** the one is what the identity leaves undone, the other what another identity could carry.
+- **`identity-unverified-input.md` keeps gyro and the touchpad as untested through a uhid pad,** `motion-unplayed.md` being the concern that says what playing them takes; the three concerns that close on the same sittings now name each other.
+- **"People who share a controller" is left** in `ideas/show-who-has-the-motion.md`: it is a study's subject, not a pad of ours.
 
 ## 7. Plans
 

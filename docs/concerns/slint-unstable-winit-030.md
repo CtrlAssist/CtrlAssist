@@ -19,7 +19,7 @@ Slint marks the `winit_030` module as "may be removed or changed in future minor
 
 ### Risk
 
-A caret `slint = "1.17"` constraint would let `cargo update` pick any future 1.17.x — or a later minor. Slint patch releases historically don't break stable API, but `unstable-winit-030` is explicitly excluded from the stability contract — Slint reserves the right to change it within minor versions. The exact pin bounds that risk; a committed `Cargo.lock` adds reproducibility but doesn't replace the pin — it only governs what a `cargo update` may move to.
+A caret constraint on `slint` would let `cargo update` pick any later patch release, or a later minor. Slint patch releases historically don't break stable API, but `unstable-winit-030` is explicitly excluded from the stability contract — Slint reserves the right to change it within minor versions. The exact pin bounds that risk; a committed `Cargo.lock` adds reproducibility but doesn't replace the pin — it only governs what a `cargo update` may move to.
 
 ### Mitigation options
 
@@ -38,20 +38,9 @@ The window came to CtrlAssist on Slint 1.19.0. The notes below are TisVlay's, fr
 
 ### On 1.17.0 — ksni coupling resolved upstream
 
-1.17's new `SystemTrayIcon` made `i-slint-core` pull `ksni` on a hardcoded
-`async-io` backend, which would clash (Cargo feature unification) with
-`tisvlay-tray`'s default-tokio ksni. TisVlay filed and landed the upstream fix —
-[slint-ui/slint#12141](https://github.com/slint-ui/slint/pull/12141), gating the
-tray/ksni backend behind a `system-tray` Cargo feature, released in 1.17.0. So
-`ctrlassist-gui` builds `default-features = false` without `system-tray`, Slint pulls
-no `ksni`, and `ctrlassist-tray` keeps its tokio backend.
+1.17's new `SystemTrayIcon` made `i-slint-core` pull `ksni` on a hardcoded `async-io` backend, which would clash (Cargo feature unification) with `tisvlay-tray`'s default-tokio ksni. TisVlay filed and landed the upstream fix — [slint-ui/slint#12141](https://github.com/slint-ui/slint/pull/12141), gating the tray/ksni backend behind a `system-tray` Cargo feature, released in 1.17.0. So `ctrlassist-gui` builds `default-features = false` without `system-tray`, Slint pulls no `ksni`, and `ctrlassist-tray` keeps its tokio backend.
 
-**1.16.1 → 1.17.0 audit (done).** The three `winit_030` call sites below compile
-unchanged against 1.17.0 (`just check` green); the module is still present and its
-API surface (`WinitWindowAccessor::with_winit_window`,
-`with_winit_window_attributes_hook`, the `activation-token` plumbing) is intact.
-Behavioral checks (taskbar pulse on re-activation, startup-notify activation
-token) are manual KDE QA.
+**1.16.1 → 1.17.0 audit (done).** The three `winit_030` call sites below compile unchanged against 1.17.0 (`just check` green); the module is still present and its API surface (`WinitWindowAccessor::with_winit_window`, `with_winit_window_attributes_hook`, the `activation-token` plumbing) is intact. Behavioral checks (taskbar pulse on re-activation, startup-notify activation token) are manual KDE QA.
 
 **1.17.0 → 1.18.1 audit (done).** The `winit_030` module still wraps winit 0.30 and the three call sites compile unchanged (`just check` green). 1.18 deprecates the `ScrollView` / `Flickable` `viewport-*` properties as aliases of `content-*`; the UI now uses `content-width` / `content-y`. Behavioral changes worth a manual pass: `Slider` no longer emits `changed` when already at min/max (the volume/backlight `OptimisticSlider` at 0 and 100), focus clears when the focused item turns invisible, and the winit/Wayland first-frame-size and fractional-scaling fixes.
 

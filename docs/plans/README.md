@@ -22,7 +22,6 @@ Working space for in-progress plan docs. Which changes need one, and the steps f
 
 ## Active plans
 
-- [`gui.md`](gui.md) — the settings window, on TisVlay's GUI: what is copied, the panes, and the build steps. All are built and merged, and its choices accepted; it retires once what it leaves undone is filed.
 - [`steam-controller.md`](steam-controller.md) — Valve's new Steam Controller as a pad CtrlAssist reads, and whether it can present one: research, a fake, the build, and the identity. Built and merged; held open for a real pad.
 - [`tui.md`](tui.md) — `ctrlassist tui`: the settings window's daily use in a terminal, on ratatui. Merged; kept while it settles.
 - [`evdev-upstream.md`](evdev-upstream.md) — the fixes carried in `vendor/evdev` moved to a fork, pinned from there, and offered upstream one pull request each.

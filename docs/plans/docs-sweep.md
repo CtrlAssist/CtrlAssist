@@ -197,7 +197,7 @@ Of 46 concerns, 40 stand; of 45 ideas, 41 stand.
 Retire:
 
 - [x] **`concerns/cli-closed-pipe-untested.md`:** covered by `status_as_json_without_a_socket_ends_quietly_when_its_reader_has_gone` (#109). Delete, with its index line.
-- [ ] **`ideas/gui.md`:** shipped in 0.5.0. Delete with the GUI plan (area 7), and its index line.
+- [x] **`ideas/gui.md`:** shipped in 0.5.0. Delete with the GUI plan (area 7), and its index line.
 
 Rewrite:
 
@@ -231,10 +231,10 @@ States brought up to `origin/main`, the plans staying:
 
 Retire `gui.md`:
 
-- [ ] **Its leftovers, checked first.** Each is checked against today's code and against the ideas and concerns there already are, and the list of what is still true and unfiled is shown to the maintainer before anything is written: no Reset all for a profile's fields; a field's own sentence shown nowhere (`ideas/choice-descriptions.md` may cover it); the two things the guide says of the window that the window doesn't do; the two labels with no room in a longer language; no command that prints a pad's state (the watch idea may cover it); the window following a pad while minimized.
+- [x] **Its leftovers, checked first.** Each is checked against today's code and against the ideas and concerns there already are, and the list of what is still true and unfiled is shown to the maintainer before anything is written: no Reset all for a profile's fields; a field's own sentence shown nowhere (`ideas/choice-descriptions.md` may cover it); the two things the guide says of the window that the window doesn't do; the two labels with no room in a longer language; no command that prints a pad's state (the watch idea may cover it); the window following a pad while minimized.
 - [x] **The pseudo-language look** goes to `concerns/hardware-checks-owed.md`.
-- [ ] **`.claude/CLAUDE.md` § References:** "The GUI plan holds the settings window's decisions" points to `docs/gui/` and the architecture's sections instead.
-- [ ] Delete the plan and `ideas/gui.md`, with their index lines.
+- [x] **`.claude/CLAUDE.md` § References:** "The GUI plan holds the settings window's decisions" points to `docs/gui/` and the architecture's sections instead.
+- [x] Delete the plan and `ideas/gui.md`, with their index lines.
 
 Retire `review.md`:
 
@@ -243,7 +243,7 @@ Retire `review.md`:
 - [x] **Inbound references re-pointed** (`grep -rn 'docs/plans/review'`), the plan deleted, its index line removed.
 - [x] **For TisVlay:** a concern in its tree (`~/ws/lgtv/orlgtv/docs/concerns/`) for `preremove.sh`'s count, left uncommitted for the maintainer.
 
-The States, the index and the review plan's retirement are done; the GUI plan's waits on the maintainer's read of its leftovers. Decided on the way:
+The States, the index and the review plan's retirement are done; the GUI plan's followed once the maintainer had read its leftovers, all four of which are filed: two ideas, a bullet in the translation follow-ups and a sentence in the watch idea. Decided on the way:
 
 - **The guide was wrong about the window, as the GUI plan had noted and left:** a change made in the window is taken up by a running profile at once, as from the tray, and **Update…** is for a profile changed some other way; a controller that is away or busy can be picked in the window, marked, and not in the tray. GUI & Tray and Profiles now say so (`apply` in `gui-app/src/profiles.rs`).
 - **The GUI plan's leftovers, checked.** Still true and unfiled: no Reset all for a profile's fields; "Settings" and "Has control" having no room in a longer language; the window following a pad while minimized or covered. Covered already: a field's or a choice's own sentence, by `ideas/choice-descriptions.md`. Partly covered: a command that prints a pad's state, which `ideas/cli-watch.md` would hold and doesn't name.

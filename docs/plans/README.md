@@ -27,5 +27,6 @@ Working space for in-progress plan docs. Which changes need one, and the steps f
 - [`evdev-upstream.md`](evdev-upstream.md) — the fixes carried in `vendor/evdev` moved to a fork, pinned from there, and offered upstream one pull request each.
 - [`face-buttons.md`](face-buttons.md) — the two upper face buttons by position for every pad family: which drivers report them by label, and the conversion at both edges. Merged; kept until its table on hardware is played.
 - [`pad-audio.md`](pad-audio.md) — a DualSense's speaker, headphone jack, microphone and audio haptics routed by a profile, as audio nodes in the graph: by PipeWire's links for a pad on USB, then by reports of its own for one on Bluetooth. Both halves are built and merged but for the microphone over Bluetooth, which is on a branch of its own and waits on a way round the kernel's driver.
+- [`pad-battery.md`](pad-battery.md) — a pad's battery read from the kernel, the lowest of a setup's carried to its virtual DualSense or Steam Controller, and each pad's shown by the clients. Planned; waits on the maintainer's review.
 
 Remove the entry when the plan retires and its file deletes (per Convention above). Git history is the archive, so there is no retired-plans list here.

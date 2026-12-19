@@ -2,7 +2,7 @@
 
 ## State
 
-Written 2026-12-19, on `feat/pad-battery`. A day of trials is under What was found. A virtual DualSense on Bluetooth is out of this plan, for [an idea](../ideas/virtual-dualsense-on-bluetooth.md): Steam draws its battery and never reads its level, whatever it sends. The build begins at the second step. Next action: a pad's battery read from the kernel and published. The maintainer's machine runs the patched `hid-playstation` until its next boot.
+Written 2026-12-19, on `feat/pad-battery`. A day of trials is under What was found. A virtual DualSense on Bluetooth is out of this plan, for [an idea](../ideas/virtual-dualsense-on-bluetooth.md): what Steam shows for one was left unsettled after a day, and the maintainer dropped Steam from this plan. The build begins at the second step. Next action: a pad's battery read from the kernel and published. The maintainer's machine runs the patched `hid-playstation` until its next boot.
 
 ## Goal
 
@@ -32,7 +32,7 @@ Steam showed a battery icon for each real pad and none for the virtual one.
 
 **The patch does it, on the maintainer's machine,** 2026-12-19: `hid-playstation.ko` built alone with the patch against the running 7.3.9 and loaded by hand in the stock module's place, every PlayStation pad disconnected first, since udev loads the stock one again the moment a pad loses its driver. A DualSense connected over Bluetooth then gave two change events 5 ms apart, the core's own at registering and the driver's for its first reading; and a charger with no data put in and pulled five times gave five change events, each within the two seconds between this record's readings of `status` going between Charging and Discharging. The stock module gave none for the same. The build is in the maintainer's drafts, outside this repository.
 
-**Steam draws a battery for a fake DualSense on Bluetooth and never reads its level,** which corrects what the first look seemed to say: through a day of looks its icon stayed full, the last with a real pad's own reports passed on live and the battery byte alone replaced, and a capture of a real pad's Bluetooth traffic had the host ask and send it nothing the fake wasn't. So Steam goes by something outside a pad's reports. Each look, and what games make of a DualSense on Bluetooth, is in [the idea](../ideas/virtual-dualsense-on-bluetooth.md).
+**Steam draws a battery for a fake DualSense on Bluetooth, and whether it reads its level was left unsettled:** through most of a day of looks its icon stayed full, and the one long look, with a real pad's own reports passed on live and the battery byte alone replaced, ended with an empty icon that could have been either pad's. Steam also puts an icon back to full whenever its list changes. Each look, and what games make of a DualSense on Bluetooth, is in [the idea](../ideas/virtual-dualsense-on-bluetooth.md).
 
 **How others learn of a level,** by the same report. UPower reads such a battery every 30 s (`UP_DAEMON_SHORT_TIMEOUT`, set for a supply of a device in `src/linux/up-device-supply.c`) and at udev's change events; KDE has its batteries from UPower alone. SDL's evdev backend knows no battery: a DualSense's comes only from its HIDAPI driver reading the raw report, sent on when it changes. Steam is closed, and is taken to read the raw report as SDL does, which the fake's raw node opened by Steam fits.
 
@@ -68,7 +68,7 @@ For the maintainer. The first, second and fourth are answered.
    - *Listen to UPower,* which polls and says when a level moved. No timer of CtrlAssist's own, but the daemon gains a D-Bus connection and a level that goes stale where UPower isn't running.
    - *A period of the daemon's own,* a read of one small file a pad every so many minutes. The simplest, and a new duration, which the conventions call a smell.
    - *Open the raw node of such a pad just to watch it,* where the seat user can. That is a second reader of a pad nobody asked to be read.
-2. **Answered, 2026-12-19: Steam's icon isn't had.** Steam shows no battery for a DualSense on USB, real or virtual, and for one that says Bluetooth an icon that stays full (above). A right level in the report reaches a game, SDL, the kernel and the desktop.
+2. **Answered, 2026-12-19: Steam's icon isn't had.** Steam shows no battery for a DualSense on USB, real or virtual, and for one that says Bluetooth an icon not shown to follow its level (above). Steam is out of this plan by the maintainer's choice. A right level in the report reaches a game, SDL, the kernel and the desktop.
 3. **The desktop will warn twice; to be decided after the trial.** KDE lists the virtual pad's battery beside the real ones', by the kernel's device ([the PlayStation identity](../architecture.md#the-playstation-identity) names it a side effect). At the lowest pad's level it will say low for the real pad and again for the virtual one. Accept it, or look for a way to mark the virtual one's as not a battery of its own.
 4. **Answered, 2026-12-19: nothing is said here when a pad in a running setup gets low;** a notification from the tray is filed as an idea, with the build.
 5. **A level over the wire each time it moves,** or only its tens? A DualSense's own moves in tens; a Steam Controller's and a generic HID pad's in ones. Proposed: as the kernel says it, the published pad changing at most as often as the kernel's value.

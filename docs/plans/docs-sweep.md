@@ -180,9 +180,15 @@ The homes:
 | Element ids compiled into the window | testing.md |
 | The docs-only prek command; the dev daemon's files | CONTRIBUTING.md |
 
-- [ ] Each copy outside its home becomes a clause and a link, in CLAUDE.md, build.md § Gates (the Flatpak paragraph), packaging/README.md § Licenses, slint.md and CONTRIBUTING.md.
-- [ ] **CLAUDE.md § Current structure:** `udev/` also gives the seat user a Steam Controller's raw node; docgen also writes the release version; the tree leaves out `.config/`, `.cargo/` and `.github/`. *(check)*
-- [ ] **CLAUDE.md § References:** "The GUI plan holds the settings window's decisions" stays true while that plan stays.
+- [x] Each copy outside its home becomes a clause and a link, in CLAUDE.md, build.md § Gates (the Flatpak paragraph), packaging/README.md § Licenses, slint.md and CONTRIBUTING.md.
+- [x] **CLAUDE.md § Current structure:** `udev/` also gives the seat user a Steam Controller's raw node; docgen also writes the release version; the tree leaves out `.config/`, `.cargo/` and `.github/`. *(check)*
+- [x] **CLAUDE.md § References:** "The GUI plan holds the settings window's decisions" stays true while that plan stays.
+
+Done. `.claude/CLAUDE.md` went from about 2,160 words to 1,630. Decided on the way:
+
+- **The tree gained the root's files and `.config/`, `.cargo/` and `.github/`,** and lost what each crate holds, which the Crates table has.
+- **Left as they are:** build.md § CI's bullet on the translation templates, which is CI's own fact and says more than i18n.md does of it; the packaging README's one clause on what `just deny` fails on; and slint.md, with the wrapping rule beside it, by the maintainer's answer.
+- **The line about the GUI plan** goes with that plan, in area 7.
 
 ## 6. Concerns and ideas
 

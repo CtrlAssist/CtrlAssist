@@ -28,7 +28,7 @@ Build and clippy use the test profile, so the tests reuse what they compiled.
 
 `just metainfo` and `just desktop-entry` run as hooks when the file each reads or the justfile changes, and in CI's `checks` job on every change. That job installs `appstream` and `desktop-file-utils` from the runner's distribution, so their releases aren't pinned to the dev shell's, and an older one may check less: the dev shell's is the stricter of the two.
 
-`just flatpak-sources`, `flatpak-build` and `flatpak-bundle` build the Flatpak from `packaging/flatpak/`, under `target/flatpak/`. Their tools are the dev shell's. What they build with is not: the runtime, the Sdk and its Rust extension come from Flathub into the user's own Flatpak installation, as `just package-test` takes its distributions' images from docker. The flake has a second, smaller shell, `flatpak`, with these recipes' tools and nothing else, which is what CI's `flatpak` job and the release's build them in: `nix develop .#flatpak -c just flatpak-bundle` is what both run.
+The Flatpak's recipes (`just flatpak-sources`, `flatpak-build`, `flatpak-bundle`) are not gates: [packaging/README.md](../packaging/README.md#flatpak) has what they build, with what, and in which of the flake's shells.
 
 ## CI
 

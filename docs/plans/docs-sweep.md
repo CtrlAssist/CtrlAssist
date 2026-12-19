@@ -101,28 +101,35 @@ Done, each checked against the code first. Decided on the way:
 
 Stale:
 
-- [ ] **SC § Hiding** ("A Steam Controller pad is never hidden"), **§ The hiding service's protocol** (the keyboard-or-pointer refusal, with no exception) and **§ A Steam Controller's kernel driver** (last bullet): the service hides one on its cable (`hider/src/pad.rs`, `is_steam_controller`), as two other sections of the file already say.
-- [ ] **SC § The rule and its markers / § The hiding service's protocol:** the raw-node grant reads as PlayStation-only in three places; and the Terms row "raw node" leaves out the DualShock 4.
-- [ ] **SC § Motion and the touchpad:** "Only a virtual DualSense carries them" is contradicted two paragraphs on. **§ Virtual pads:** the identity table has no Steam Controller row.
-- [ ] **§ Control plane, the key table:** the daemon row lacks `hider_version`, `audio`, `config`; the pad row `closed`, `identify`, `bus`; the setup row `stale` and the audio routes (`protocol/src/payload.rs`).
-- [ ] **§ What the daemon stores:** "with a schema version" contradicts § Profiles and the code (`DEFAULT_TOML`).
-- [ ] **§ Profiles:** named switches and the `[switch.<name>]` and `[audio.<name>]` tables are never named.
-- [ ] **§ Crates:** the rows for the daemon (the tray and the window link it too), the window's UI crate (the tray owns a gettext domain of its own), the test crate (bench, SDL probe), the SDK (a pad's mirror) and the device crate (`steam/`).
-- [ ] **§ The core model:** the list of what building a graph rejects lacks a demux's 16 outputs and the audio-node checks. *(check)*
-- [ ] **§ Control plane:** the window has no `--config-dir`; with no directory it refuses outright. *(check)*
+- [x] **SC § Hiding** ("A Steam Controller pad is never hidden"), **§ The hiding service's protocol** (the keyboard-or-pointer refusal, with no exception) and **§ A Steam Controller's kernel driver** (last bullet): the service hides one on its cable (`hider/src/pad.rs`, `is_steam_controller`), as two other sections of the file already say.
+- [x] **SC § The rule and its markers / § The hiding service's protocol:** the raw-node grant reads as PlayStation-only in three places; and the Terms row "raw node" leaves out the DualShock 4.
+- [x] **SC § Motion and the touchpad:** "Only a virtual DualSense carries them" is contradicted two paragraphs on. **§ Virtual pads:** the identity table has no Steam Controller row.
+- [x] **§ Control plane, the key table:** the daemon row lacks `hider_version`, `audio`, `config`; the pad row `closed`, `identify`, `bus`; the setup row `stale` and the audio routes (`protocol/src/payload.rs`).
+- [x] **§ What the daemon stores:** "with a schema version" contradicts § Profiles and the code (`DEFAULT_TOML`).
+- [x] **§ Profiles:** named switches and the `[switch.<name>]` and `[audio.<name>]` tables are never named.
+- [x] **§ Crates:** the rows for the daemon (the tray and the window link it too), the window's UI crate (the tray owns a gettext domain of its own), the test crate (bench, SDL probe), the SDK (a pad's mirror) and the device crate (`steam/`).
+- [x] **§ The core model:** the list of what building a graph rejects lacks a demux's 16 outputs and the audio-node checks. *(check)*
+- [x] **§ Control plane:** the window has no `--config-dir`; with no directory it refuses outright. *(check)*
 
 Repeated, within the file:
 
-- [ ] **The anchor rules,** in § The hiding service's protocol and § A pad's anchor. Home: the latter.
-- [ ] **libinput and a hidden pad's touchpad,** recorded twice under What the platform does and once as design. Home: the hiding-mechanisms bullet.
-- [ ] **A stop's lane rules,** in full for the tray and again for the window. One statement of the SDK's lanes. *(check)*
-- [ ] **The neutral calibration's counts,** three times. Home: the calibration bullet.
-- [ ] **§ Errors, logging and testing:** restates conventions.md and testing.md without linking either. *(check)*
+- [x] **The anchor rules,** in § The hiding service's protocol and § A pad's anchor. Home: the latter.
+- [x] **libinput and a hidden pad's touchpad,** recorded twice under What the platform does and once as design. Home: the hiding-mechanisms bullet.
+- [x] **A stop's lane rules,** in full for the tray and again for the window. One statement of the SDK's lanes. *(check)*
+- [x] **The neutral calibration's counts,** three times. Home: the calibration bullet.
+- [x] **§ Errors, logging and testing:** restates conventions.md and testing.md without linking either. *(check)*
 
 Terms:
 
-- [ ] **§ Terms, "node":** audio nodes are nodes too; the file also says node for a kernel device node and a PipeWire node.
-- [ ] "greyed" is "grayed"; "controller" for a pad in § Motion and the touchpad and § A Steam Controller's kernel driver. *(check: the first may be Sony's name for the feature)*
+- [x] **§ Terms, "node":** audio nodes are nodes too; the file also says node for a kernel device node and a PipeWire node.
+- [x] "greyed" is "grayed"; "controller" for a pad in § Motion and the touchpad and § A Steam Controller's kernel driver. *(check: the first may be Sony's name for the feature)*
+
+Done, each checked against the code first. Decided on the way:
+
+- **A Steam Controller behind a Puck or on Bluetooth is still refused** by the hiding service (`STEAM_CABLE` in `hider/src/pad.rs`), so § Hiding says hidden only on its cable, and the refusal's sentences name that one exception.
+- **The setup's start number has the same "from a daemon too old to say"** as the two wire fields of area 8, and joins their concern.
+- **Left as they are:** the lanes' rules, told for the tray and again for the window, each with what only that client asks; the neutral calibration's counts, each telling in service of another point; and "the assist controller's motion sensor", which is PlayStation's own feature in its own word.
+- **Trimmed, not moved:** the protocol's bullet keeps "a re-bind is known by its request" and points to the anchor's section for the rest; the third telling of what libinput does points to the first.
 
 ## 3. Developer docs (`docs/build.md`, `testing.md`, `diagnostics.md`, `docs/gui/`, `docs/kde/`, `.claude/slint.md`)
 

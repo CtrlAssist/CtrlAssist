@@ -6,7 +6,7 @@ Each profile is also a short file, which you can write by hand, and which can de
 
 ## Mode
 
-How the controllers are combined: three modes make two controllers into one, a **Primary**, the main player's, and an **Assist**, the helper's, and two go the other way and make one controller, the **Pad**, into several virtual ones.
+How the controllers are combined: some modes make two controllers into one, a **Primary**, the main player's, and an **Assist**, the helper's, and the others go the other way and make one controller, the **Pad**, into several virtual ones.
 
 {{#include ../../../../README.md:modes}}
 
@@ -49,7 +49,7 @@ A controller that no longer gets any of it, as the one a Toggle was handed over 
 
 ## Audio
 
-Whose speaker plays a game's sound, and whose microphone it hears: **Speaker** and **Microphone**, for a DualSense on a USB cable. [Audio](./audio.md) has what each choice does and how to point a game at it.
+Whose speaker plays a game's sound, and whose microphone it hears: **Speaker** and **Microphone**. [Audio](./audio.md) has what each choice does and how to point a game at it.
 
 ## Gyro
 
@@ -80,9 +80,7 @@ A profile is started by hand unless it is **Managed**. A managed profile is star
 
 ## The default profile
 
-CtrlAssist always keeps one profile, `default`: it is there from the first start, with its controllers still to choose, so there is always a profile to fill in from the tray or the GUI. It is listed first, with a check mark. Change it as you like; it can't be deleted or renamed, and if its file is removed it is made again.
-
-A profile whose controllers aren't chosen yet is kept and shown as **Not set up**. It isn't wrong; it starts once its controllers are chosen. `ctrlassist profile list` says which ones those are.
+CtrlAssist always keeps one profile, `default`: it is there from the first start, with its controllers still to choose, so there is always a profile to fill in from the tray or the GUI. It is listed with a check mark: first in the tray, and in the GUI first among the profiles that aren't running. Change it as you like; it can't be deleted or renamed, and if its file is removed it is made again.
 
 ## Changing a running profile
 
@@ -91,4 +89,4 @@ What you pick in the GUI or the tray is kept at once, and a running profile can 
 - **As it runs,** where the virtual controllers stay as many and of the same identities: other controllers, another mode, who feels rumble, the audio, the Gyro button. A game notices nothing. A controller that is swapped out is given back to the system and the new one hidden, and a Toggle goes on with whoever had control.
 - **By a restart,** where a virtual controller has to be made anew: another identity, another number of outputs, or another Visibility. A game sees its controller disconnect and another connect.
 
-The GUI's **Update…** says which it will be before it does it, and the tray tells you afterwards when it was a restart. From a terminal, `ctrlassist update` does the same; see [Configuration Files](./configuration.md#changing-a-running-setup).
+The GUI's **Update…** says which it will be before it does it, and the tray tells you afterwards when it was a restart. [Configuration Files](./configuration.md#changing-a-running-setup) has the same from a terminal.

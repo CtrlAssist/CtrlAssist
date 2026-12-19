@@ -45,7 +45,7 @@ ctrlassist --socket /run/user/$(id -u)/ctrlassist/zenoh.sock status
 Look at the tray menu's **Hiding:** line, just above **Settings**, or the daemon's log from when it started.
 
 - **Hiding: service** means controllers are truly hidden while an arrangement runs. If the game still shows one, it was probably started before the arrangement; restart the game.
-- **Hiding: grab** means the hiding service hasn't been reachable, so controllers are only grabbed. Most games then see just the virtual controller, but a program that reads controllers its own way still sees the real ones. Steam does this for PlayStation controllers. Check `systemctl status ctrlassist-hider.socket`. The daemon looks for the service again each time an arrangement starts, so once the service is there, stop and start the arrangement. While a controller is only grabbed, CtrlAssist also asks Steam to leave its model alone, by adding it to Steam's controller blacklist for as long as the arrangement holds it so, a controller that joins later included; Steam reads that list only as it starts, so restart Steam once the arrangement has its controllers.
+- **Hiding: grab** means the hiding service hasn't been reachable, so controllers are only grabbed. Most games then see just the virtual controller, but a program that reads controllers its own way still sees the real ones. Steam does this for PlayStation controllers. Check `systemctl status ctrlassist-hider.socket`. The daemon looks for the service again whenever its socket appears, and hides what it had only grabbed once the service is there, so nothing needs restarting. While a controller is only grabbed, CtrlAssist also asks Steam to leave its model alone, by adding it to Steam's controller blacklist for as long as the arrangement holds it so, a controller that joins later included; Steam reads that list only as it starts, so restart Steam once the arrangement has its controllers.
 - **Hiding: looking for the service…** means the daemon has only just started and hasn't heard from the hiding service yet. It changes to `service` or `grab` as soon as it has; an arrangement started meanwhile waits for that answer.
 
 ## A game stutters when I press a button
@@ -54,7 +54,7 @@ The picture and the sound stall at each press, and not when the profile is stopp
 
 The GUI's **Profiles** page says so on the running profile: "isn't hidden, so some games see it twice and stutter". To hide it:
 
-- if it says the hiding service isn't running, start it: `sudo systemctl start ctrlassist-hider.socket`, then stop and start the profile;
+- if it says the hiding service isn't running, start it: `sudo systemctl start ctrlassist-hider.socket`;
 - otherwise set the profile's **Visibility** to **Hidden**.
 
 Then restart the game.
@@ -125,7 +125,7 @@ journalctl --user -u ctrlassist-daemon | grep -i real-time
 
 If it was refused, the limit that allows it hasn't reached your session: log out and back in after installing. On NixOS, check `services.ctrlassist.realtime` is on.
 
-## "runs release …, which this command can't talk to"
+## "runs release …, which this client can't talk to"
 
 The daemon and the command (or the tray) are from different releases, usually just after an upgrade while the old daemon is still running. Restart it:
 

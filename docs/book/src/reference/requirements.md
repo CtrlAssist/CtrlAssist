@@ -11,7 +11,7 @@
 
 ## What has been tried
 
-CtrlAssist is developed and tested on NixOS with KDE Plasma. The least versions of systemd and Linux above were worked out from when each feature CtrlAssist uses arrived; it has been tested on systemd 262 only. The packages for Debian, Ubuntu, Fedora and Arch are installed and tried in clean containers of each, which shows they install and run there, but not that every desktop on each behaves the same. The Steam Controller has been tried only against a stand-in, never a real one ([Steam Controller](../guide/steam-controller.md)). Reports from other setups are welcome.
+CtrlAssist is developed and tested on NixOS with KDE Plasma. The least versions of systemd and Linux above were worked out from when each feature CtrlAssist uses arrived; it has been tested on systemd 262 only. The packages for Debian, Ubuntu, Fedora and Arch are installed and tried in clean containers of each, which shows they install and run there, but not that every desktop on each behaves the same. The Steam Controller has been tried only against a stand-in, never a real one ([Steam Controller](../guide/steam-controller.md)). The real controllers behind everything else are a DualSense, a DualShock 4 and an Xbox One controller. Reports from other setups are welcome.
 
 ## Compatibility between releases
 

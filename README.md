@@ -56,7 +56,7 @@ GUI and system tray follow your desktop's theme and accent color.
 |:---:|:---:|
 | ![Pads page showing a DualSense that the running couch profile has hidden](docs/screenshots/pads_pane.png) | ![Pads page in the light theme, on the assist's controller](docs/screenshots/pads_pane_light.png) |
 | **Profiles** — who plays which part | **Virtual controller** — what games see |
-| ![Profiles page on a running profile, with its Stop button and its two controllers](docs/screenshots/profiles_pane.png) | ![Pads page on the virtual DualSense a running profile makes](docs/screenshots/pads_pane_virtual.png) |
+| ![Profiles page on a running profile, with its Stop button and its two controllers](docs/screenshots/profiles_pane.png) | ![Pads page on the virtual Steam Controller a running profile makes](docs/screenshots/pads_pane_virtual.png) |
 | **Settings** — notifications and couch mode | **About** — component status and versions |
 | ![Settings page with a switch for each kind of notification](docs/screenshots/settings_pane.png) | ![About page listing the daemon, the hiding service, the tray, GUI and CLI](docs/screenshots/about_pane.png) |
 | **Tray menu** — start, stop and change a profile | **Tray tip** — what runs, at a glance |

@@ -33,7 +33,7 @@ It is for Steam, and for games that read a Steam Controller as Steam does, which
 
 Steam takes a virtual Steam Controller as its own, as it does a real one: it applies its own configuration to it and shows the game a controller of Steam's making. The virtual one keeps the same serial number each time a profile runs, so Steam keeps one configuration for each profile. What Steam writes to it stays in the virtual controller and never reaches a real one, its settings among it. Steam offers it no firmware: the virtual controller says it has the firmware your Steam has, read from Steam as a profile starts. If Steam updates itself while a profile runs it may offer one all the same; the update fails and harms nothing, and restarting the profile ends the offer. Its haptics do: the clicks, tones and effects Steam or a game sends the virtual controller's trackpads go on to each real Steam Controller the profile's [Rumble](./profiles.md#rumble) choice names, as they were sent.
 
-It needs Linux 7.3 or newer, as a real one does. It has been tried with Steam on Linux, which lists it as a Steam Controller on a cable, keeps it while it sits idle and gives it a configuration of its own; no game has been played through it yet, and no real Steam Controller has been behind it.
+It needs the kernel a real one does ([Requirements](../reference/requirements.md)). It has been tried with Steam on Linux, which lists it as a Steam Controller on a cable, keeps it while it sits idle and gives it a configuration of its own; no game has been played through it yet, and no real Steam Controller has been behind it.
 
 ## Visibility
 

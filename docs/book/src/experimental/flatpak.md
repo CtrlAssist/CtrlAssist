@@ -40,10 +40,11 @@ The rest are small, for the window, the tray and Steam's controller settings; th
 
 ## What your system must already allow
 
-A Flatpak can't change the system it runs on, so two things a package sets up are yours to check.
+A Flatpak can't change the system it runs on, so what a package sets up is yours to check.
 
 - **Making virtual controllers.** The daemon needs `/dev/uinput`. A system with Steam's own udev rules installed already gives you that, and the GUI's **Pads** page then offers the generic and Xbox virtual controllers.
 - **A virtual DualSense** also needs `/dev/uhid` and the system's PlayStation controller driver loaded, which Steam's rules don't cover.
+- **A [Steam Controller](../guide/steam-controller.md)** is read through its raw interface, which Steam's rules give you too. A virtual one also needs `/dev/uhid` and the system's Steam Controller driver loaded.
 
 <details>
 <summary id="flatpak-udev-rule">Adding the rule and the modules by hand</summary>
@@ -63,9 +64,10 @@ and the second as `/etc/modules-load.d/ctrlassist.conf`:
 Then restart, or load them now:
 
 ```sh
-sudo modprobe -a uinput uhid hid-playstation
+sudo modprobe -a uinput uhid hid-playstation hid-steam
 sudo udevadm control --reload
 sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput --sysname-match=uhid
+sudo udevadm trigger --action=change --subsystem-match=hidraw
 ```
 
 </details>

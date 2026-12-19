@@ -9,7 +9,7 @@ ctrlassist profile put two-hands.toml   # kept, named `two-hands` after the file
 ctrlassist start two-hands
 ```
 
-Every recipe on this page is run by CtrlAssist's own tests, with made-up controllers: each press named below is made and read back from the virtual controller a game would read. All but one have also been tried by a person with real controllers, a DualSense, a DualShock 4 and an Xbox One controller, read back with a controller tester and not yet in a game. The exception is the adaptive controller's, which nobody here has one to try with. If one behaves otherwise for you, please [say so](https://github.com/CtrlAssist/CtrlAssist/issues).
+Every recipe on this page is run by CtrlAssist's own tests, with made-up controllers: each press named below is made and read back from the virtual controller a game would read. All but one have also been tried by a person with real controllers ([Requirements](../reference/requirements.md#what-has-been-tried) says which), read back with a controller tester and not yet in a game. The exception is the adaptive controller's, which nobody here has one to try with. If one behaves otherwise for you, please [say so](https://github.com/CtrlAssist/CtrlAssist/issues).
 
 ## One controller in each hand
 

@@ -2,11 +2,11 @@
 
 A DualSense has a speaker, a headphone jack and a microphone, and can play sound as fine vibration, its **haptics**. A profile can send a game's sound to the controllers that play in it, and let the game hear their microphones, the same way it shares out their buttons and rumble.
 
-It works with a **DualSense**, on a USB cable or over Bluetooth. [Over Bluetooth](#over-bluetooth) its microphone isn't heard, and it has to be hidden. Any other controller takes part in everything else as before, and the GUI says of one without a sound card that it carries no audio.
+It works with a **DualSense**, on a USB cable or over Bluetooth. [Over Bluetooth](#over-bluetooth) its microphone isn't heard, and it has to be hidden. Any other controller takes part in everything else as before, and the GUI says of one without a sound card that it carries no audio. One with a sound card of its own may carry audio too; none has been tried.
 
 ## Turning it on
 
-On the GUI's **Profiles** page, in a mode of two controllers, the **Audio** card has two choices; the tray's menu and the terminal interface have the same two.
+On the GUI's **Profiles** page, in a mode of two controllers, the **AUDIO** card has two choices; the tray's menu and the terminal interface have the same two.
 
 - **Speaker**: whose speaker or headphones the game's sound is heard on.
 - **Microphone**: whose microphone the game hears.

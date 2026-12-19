@@ -48,7 +48,7 @@ The same thing as a file, saying who plays which part:
 # couch.toml
 mode = "priority"
 primary = "model:054c:0ce6"   # any DualSense
-assist = "model:045e:0b12"    # any Xbox Series pad
+assist = "model:045e:0b12"    # any Xbox Series controller
 ```
 
 `ctrlassist pads` lists your controllers and what to call them. Then:
@@ -66,4 +66,4 @@ ctrlassist stop couch
 
 ## If a controller disconnects
 
-The game keeps its controller. CtrlAssist holds the arrangement: the missing pad reads as untouched, the other plays on, and a notification says so. Reconnect the pad and it takes its place again.
+The game keeps its controller. CtrlAssist holds the arrangement: the missing controller reads as untouched, the other plays on, and a notification says so. Reconnect it and it takes its place again.

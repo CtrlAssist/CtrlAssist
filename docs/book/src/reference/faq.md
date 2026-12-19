@@ -57,7 +57,7 @@ It sees a real controller beside the virtual one. A running profile keeps its re
 
 CtrlAssist supports most standard gamepads, such as those with a conventional Xbox or PlayStation layout, including those with strong and weak force feedback (rumble) capabilities. Xbox and PlayStation controllers are read through their own drivers, and others through the community controller database that SDL also uses; a [Steam Controller](../guide/steam-controller.md) is read too, though not yet tried on a real one. [Requirements](./requirements.md) has what has been tried, and [How It Works](./how-it-works.md#controller-layouts) how to add a layout.
 
-Specialized controller features are supported for a DualSense and a DualShock 4, [as below](#do-the-gyro-and-the-touchpad-carry-over); other controllers' own extras are not yet. If you have device driver expertise and would like to contribute support for additional controller features, please consider opening a pull request!
+Specialized controller features are supported for a DualSense and a DualShock 4, [as below](#do-the-gyro-and-the-touchpad-carry-over), and a Steam Controller's [through an identity of its own](../guide/steam-controller.md#as-an-identity); other controllers' own extras are not yet. If you have device driver expertise and would like to contribute support for additional controller features, please consider opening a pull request!
 
 ### Are mice or keyboards supported?
 

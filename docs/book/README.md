@@ -15,7 +15,7 @@ The rules below were each learned by getting it wrong first. The reasons are her
 
 ## Rules
 
-- **Written for someone who has never seen the project.** It says "controller" where the code and the developer docs say "pad", and the table of words on the introduction is the guide's own vocabulary.
+- **Written for someone who has never seen the project.** It says "controller" where the code and the developer docs say "pad".
 - **One canonical home per fact.** Elsewhere, keep only the consequence the reader needs at that point, in a clause, plus a link.
 - **The CLI reference and the release version are generated,** into `src/generated/` behind a drift gate (`just docs-gen-check`). Don't hand-copy a flag into the prose.
 - **Describe tasks with the labels the tray and the window show,** taken from `crates/ctrlassist-tray/src/menu.rs` and `crates/ctrlassist-gui/ui/`, and keep implementation vocabulary (sockets, keys, rpcs) off the main path. When a label changes, grep the book and `.github/` for the old one.
@@ -34,7 +34,8 @@ The rules below were each learned by getting it wrong first. The reasons are her
 | What each choice of a profile means: modes, inputs, identities, rumble, gyro, visibility, managed, the default profile, changing a running one | Profiles |
 | The Steam Controller: what carries over and what is dropped, when it is hidden and when only grabbed, Steam beside it, lizard mode, identifying and naming it, its back buttons' places, what has been tried with it | Steam Controller |
 | What a profile's audio choices do, the sound device it makes, headphones, haptics, what has been tried with it | Audio |
-| A profile file's keys, naming a controller, the full form, the commands that keep and update profiles, hand edits and `reload`, where profiles live | Configuration Files |
+| A profile file's keys, naming a controller, the full form, the commands that keep and update profiles, hand edits and `reload` | Configuration Files |
+| The worked examples, and the adaptive controller they were tried with | Recipes |
 | What each command does from a terminal | Command Line |
 | What the packages and the NixOS module install, and removing them | Installation |
 | The pieces, hiding, latency, layouts, and where things are kept | How It Works |
@@ -48,4 +49,4 @@ The rules below were each learned by getting it wrong first. The reasons are her
 - **Why mdBook:** it's a single Rust binary in nixpkgs, with no Python toolchain to add. Reconsider it if the guide ever needs versioned or translated docs.
 - **A new preprocessor** has to be installed in three places: `flake.nix`, the `docs` job in `.github/workflows/ci.yml`, and `.config/.readthedocs.yaml`. Keep their versions in step.
 - **The screenshots are this machine's:** the tool draws with Slint's software renderer and takes the fonts and the icon theme it finds, so two machines don't make the same bytes, and nothing in CI makes or compares them. `just docs-links` fails on a page that links one that isn't there. The accent colors are those Plasma reports under Breeze Dark, in the order of TisVlay's screenshots.
-- **The release version partial** comes from the workspace `Cargo.toml`: `just release-bump` regenerates it with the bump, and `just docs-gen-check` fails if it's stale. It assumes `main`'s version equals the latest release, which is untrue from a release PR's merge until that release is published, and untrue now, before 0.5.0's first release.
+- **The release version partial** comes from the workspace `Cargo.toml`: `just release-bump` regenerates it with the bump, and `just docs-gen-check` fails if it's stale. It assumes `main`'s version equals the latest release, which is untrue from a release PR's merge until that release is published.

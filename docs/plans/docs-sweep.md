@@ -56,38 +56,46 @@ Users read these, so they go first.
 
 Stale:
 
-- [ ] **`guide/cli.md` § Which command does what the tray does** and **`reference/how-it-works.md` § Hiding:** neither `status` nor `setups` shows the hiding mechanism (`cli/src/status.rs`, `setups.rs`; the `Setup` payload has no such field). The guide says the tray shows it; the Command Line table's row goes.
-- [ ] **SC `getting-started/installation.md` § What gets installed:** the boot setting also loads `hid-steam` (`packaging/modules-load/ctrlassist.conf`).
-- [ ] **SC `experimental/flatpak.md` § Adding the rule and the modules by hand:** the `modprobe` line lacks `hid-steam`, the trigger lacks hidraw, and "two things a package sets up" lacks the Steam Controller's raw-node grant. Follow `postinstall.sh`.
-- [ ] **SC `reference/security-supply-chain.md` § What runs with privilege:** the raw-node grant also covers a Steam Controller on its cable (`72-ctrlassist-hide.rules`), so "no other kind of device" is wrong. *(check whether the service opens it unhidden)*
-- [ ] **SC `reference/faq.md` § Which controllers are supported?:** a Steam Controller's extras are carried too; name it or link its page. *(check)*
-- [ ] **`guide/gui-tray.md` § The menu:** a profile's menu also has Gyro, Speaker, Microphone, and Outputs for a demux (`tray/src/menu.rs`). **§ Profiles:** the AUDIO card is missing, and PROFILE in PRESET's place for a full-form profile (`profiles_pane.slint`).
-- [ ] **`guide/profiles.md` § Audio:** "for a DualSense on a USB cable" contradicts the Audio page (Bluetooth) and the field's help. Cut to a clause and a link to Audio.
-- [ ] **`guide/audio.md` intro:** it keeps to the DualSense, and adds a clause that another controller with a sound card of its own may work and has not been tried. The window's help for Speaker says "and any other pad with a sound card of its own", and the daemon goes by the USB device, not the model.
-- [ ] **`guide/profiles.md` § The default profile** and Quick Start's "the first entry": the window lists running profiles first (`gui-app/src/profiles.rs`), so `default` is first only in the tray. *(check)*
-- [ ] **`guide/configuration.md` § The full form:** "every key the form has in use" is untrue of the example (no `switch`, `gyro`, `[switch.<name>]`, `[audio.<name>]`, `hide`, `managed`); and the `switch` bullet lacks the table form.
-- [ ] **`operations/troubleshooting.md`:** two places say to stop and start the profile once the hiding service is back; the daemon hides grabbed pads by itself when the service appears (`daemon/src/hiding.rs`). *(check the socket watch end to end before dropping the step)*
-- [ ] **`operations/troubleshooting.md` § "runs release …":** the quoted words aren't what is printed (`status` says "this command (X)", every other client "this client (X)"). Quote only "can't talk to".
-- [ ] **`README.md` § Screenshots:** `pads_pane_virtual.png` shows the virtual Steam Controller, not a DualSense (`screenshots.rs`).
-- [ ] **`docs/book/README.md`:** "the table of words on the introduction" was removed in `4260130`; "untrue now, before 0.5.0's first release" is past, `v0.5.0` being tagged; the canonical-homes table has no row for Recipes.
+- [x] **`guide/cli.md` § Which command does what the tray does** and **`reference/how-it-works.md` § Hiding:** neither `status` nor `setups` shows the hiding mechanism (`cli/src/status.rs`, `setups.rs`; the `Setup` payload has no such field). The guide says the tray shows it; the Command Line table's row goes.
+- [x] **SC `getting-started/installation.md` § What gets installed:** the boot setting also loads `hid-steam` (`packaging/modules-load/ctrlassist.conf`).
+- [x] **SC `experimental/flatpak.md` § Adding the rule and the modules by hand:** the `modprobe` line lacks `hid-steam`, the trigger lacks hidraw, and "two things a package sets up" lacks the Steam Controller's raw-node grant. Follow `postinstall.sh`.
+- [x] **SC `reference/security-supply-chain.md` § What runs with privilege:** the raw-node grant also covers a Steam Controller on its cable (`72-ctrlassist-hide.rules`), so "no other kind of device" is wrong. *(check whether the service opens it unhidden)*
+- [x] **SC `reference/faq.md` § Which controllers are supported?:** a Steam Controller's extras are carried too; name it or link its page. *(check)*
+- [x] **`guide/gui-tray.md` § The menu:** a profile's menu also has Gyro, Speaker, Microphone, and Outputs for a demux (`tray/src/menu.rs`). **§ Profiles:** the AUDIO card is missing, and PROFILE in PRESET's place for a full-form profile (`profiles_pane.slint`).
+- [x] **`guide/profiles.md` § Audio:** "for a DualSense on a USB cable" contradicts the Audio page (Bluetooth) and the field's help. Cut to a clause and a link to Audio.
+- [x] **`guide/audio.md` intro:** it keeps to the DualSense, and adds a clause that another controller with a sound card of its own may work and has not been tried. The window's help for Speaker says "and any other pad with a sound card of its own", and the daemon goes by the USB device, not the model.
+- [x] **`guide/profiles.md` § The default profile** and Quick Start's "the first entry": the window lists running profiles first (`gui-app/src/profiles.rs`), so `default` is first only in the tray. *(check)*
+- [x] **`guide/configuration.md` § The full form:** "every key the form has in use" is untrue of the example (no `switch`, `gyro`, `[switch.<name>]`, `[audio.<name>]`, `hide`, `managed`); and the `switch` bullet lacks the table form.
+- [x] **`operations/troubleshooting.md`:** two places say to stop and start the profile once the hiding service is back; the daemon hides grabbed pads by itself when the service appears (`daemon/src/hiding.rs`). *(check the socket watch end to end before dropping the step)*
+- [x] **`operations/troubleshooting.md` § "runs release …":** the quoted words aren't what is printed (`status` says "this command (X)", every other client "this client (X)"). Quote only "can't talk to".
+- [x] **`README.md` § Screenshots:** `pads_pane_virtual.png` shows the virtual Steam Controller, not a DualSense (`screenshots.rs`).
+- [x] **`docs/book/README.md`:** "the table of words on the introduction" was removed in `4260130`; "untrue now, before 0.5.0's first release" is past, `v0.5.0` being tagged; the canonical-homes table has no row for Recipes.
 
 Repeated (the home is named; the other copies become a clause and a link):
 
-- [ ] **Changing a running profile,** in four places. Home: Profiles, with the file-level detail on Configuration Files. Cut the two GUI & Tray copies.
-- [ ] **"Not set up",** twice on Profiles. Keep it under Inputs.
-- [ ] **Where things are kept.** The canonical-homes table names two homes (Configuration Files, How It Works). Home: How It Works § What is kept where, which also gains `tray.toml`; the table's row is fixed.
-- [ ] **Hand-copied versions:** Linux 7.3 on the Steam Controller page and glibc 2.39 on Installation. Home: Requirements.
-- [ ] **`guide/cli.md` § For scripts:** which commands take `--json` and `status --json`'s exit status are in the generated reference. Keep the `reason` values, which it lacks.
-- [ ] **Smaller copies:** real-time "up to priority 10" (home: Installation); a Steam Controller hidden only on its cable (home: Steam Controller); what the hiding service runs as (home: Security); how pads are read (home: How It Works); "it waits for that same one" (keep one); "tens of microseconds" in the FAQ (link). *(each is a judgment: a clause may be the right amount already)*
-- [ ] **`guide/recipes.md`:** a tested-model list on a page that isn't a home for what has been tried. Move it to Requirements or drop the models.
+- [x] **Changing a running profile,** in four places. Home: Profiles, with the file-level detail on Configuration Files. Cut the two GUI & Tray copies.
+- [x] **"Not set up",** twice on Profiles. Keep it under Inputs.
+- [x] **Where things are kept.** The canonical-homes table names two homes (Configuration Files, How It Works). Home: How It Works § What is kept where, which also gains `tray.toml`; the table's row is fixed.
+- [x] **Hand-copied versions:** Linux 7.3 on the Steam Controller page and glibc 2.39 on Installation. Home: Requirements.
+- [x] **`guide/cli.md` § For scripts:** which commands take `--json` and `status --json`'s exit status are in the generated reference. Keep the `reason` values, which it lacks.
+- [x] **Smaller copies:** real-time "up to priority 10" (home: Installation); a Steam Controller hidden only on its cable (home: Steam Controller); what the hiding service runs as (home: Security); how pads are read (home: How It Works); "it waits for that same one" (keep one); "tens of microseconds" in the FAQ (link). *(each is a judgment: a clause may be the right amount already)*
+- [x] **`guide/recipes.md`:** a tested-model list on a page that isn't a home for what has been tried. Move it to Requirements or drop the models.
 
 Terms and rules:
 
-- [ ] **Quick Start § If a controller disconnects:** "pad", twice, where the guide says controller.
-- [ ] **`README.md` § Architecture:** "Hider" in the table and the diagram; the term is hiding service.
-- [ ] **Command-line equivalents outside the table or a `<details>`:** Profiles (two), How It Works, Troubleshooting (three).
-- [ ] **Counts beside their list:** Configuration § Presets ("five"), GUI & Tray ("four pages", "three dots"), Profiles § Mode ("three… two").
-- [ ] **Labels:** Audio's "the **Audio** card" is **AUDIO**; GUI & Tray's bold "**Profiles** come first" isn't a label.
+- [x] **Quick Start § If a controller disconnects:** "pad", twice, where the guide says controller.
+- [x] **`README.md` § Architecture:** "Hider" in the table and the diagram; the term is hiding service.
+- [x] **Command-line equivalents outside the table or a `<details>`:** Profiles (two), How It Works, Troubleshooting (three).
+- [x] **Counts beside their list:** Configuration § Presets ("five"), GUI & Tray ("four pages", "three dots"), Profiles § Mode ("three… two").
+- [x] **Labels:** Audio's "the **Audio** card" is **AUDIO**; GUI & Tray's bold "**Profiles** come first" isn't a label.
+
+Done, each checked against the code first. Decided on the way:
+
+- **The hiding service coming back** was confirmed: the daemon watches for its socket (`daemon/src/hider_socket.rs`) and hides what it had grabbed, so both stop-and-start steps are gone.
+- **`README.md`'s "Hider" is left:** its table and chart name each part by one word, and the chart says "hiding service" under it.
+- **Configuration's § Where profiles live is gone,** every sentence of it being in § Editing the files by hand above it; the path stays there, where it is needed.
+- **The tried controllers moved to Requirements,** which had not named them, and Recipes links there.
+- **Left as they are:** Quick Start's "the first entry", true on a first run with nothing running; the terminal interface's sample screen with its release number, an illustration; Troubleshooting's commands, a terminal being the fix there; and, of the smaller copies, a Steam Controller hidden only on its cable, what the hiding service runs as, how controllers are read and the FAQ's latency, each already a clause beside a link.
 
 ## 2. `docs/architecture.md`
 

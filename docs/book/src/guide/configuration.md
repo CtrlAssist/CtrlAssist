@@ -21,7 +21,7 @@ Putting a profile doesn't change a setup that is already running. `ctrlassist up
 
 ## Presets
 
-A preset is a whole arrangement in a few lines: `mode` names one of five arrangements, and the rest fill it in.
+A preset is a whole arrangement in a few lines: `mode` names an arrangement, and the rest fill it in.
 
 ```toml
 mode = "priority"
@@ -85,11 +85,9 @@ A [Steam Controller](./steam-controller.md)'s four are marked and placed as an X
 
 A `model:` name is handy but can't tell two identical controllers apart. If two parts name the same model, each takes a different controller, in the order they were connected. When that order matters, name them exactly.
 
-Once a part has taken a controller, it waits for that same controller if it disconnects.
-
 ## The full form
 
-A preset is shorthand. The full form names every part, for arrangements a preset can't describe. Here one helper assists two players in turn, with every key the form has in use ([Recipes](./recipes.md) has plainer ones to start from):
+A preset is shorthand. The full form names every part, for arrangements a preset can't describe. Here one helper assists two players in turn, with most of its keys in use ([Recipes](./recipes.md) has plainer ones to start from):
 
 ```toml
 [source.one]
@@ -133,7 +131,7 @@ identity = "xbox"
 - A **sink** is a virtual controller, following a source or a node.
 - `engage` and `release` are how far a stick or trigger must move for a mux to count an input as touching it, and how far back before it lets go.
 - `feedback` says who feels rumble: `"active"` (whoever is playing), `"none"`, or a list of a mux's inputs.
-- `switch` is the button that hands over a toggle or a unicast: a [button's name](#button-names), or `false` for none.
+- `switch` is the button that hands over a toggle or a unicast: a [button's name](#button-names), on any of its inputs; a table that says whose button it is, `{ button = "select", input = "one" }`, for a mux; or `false` for none.
 - A `[switch.<name>]` table is a switch several toggles follow: each says `switch = "<name>"`, and one press of its `button`, on any of their controllers, hands all of them over together. It is the Mode button if `button` isn't written, and no virtual controller sees it. A toggle that follows one waits for its controller if it disconnects, where a toggle with a button of its own passes on to the next. [Two players who swap](./recipes.md#two-players-who-swap) is made of one.
 - `gyro` is a mux's button that hands the motion sensors to one of its inputs while that input holds it: `{ button = "left-bumper", input = "assist" }`. A mux that selects an input, as a toggle does, has none.
 
@@ -198,7 +196,3 @@ ctrlassist select couch mux          # the next one
 ```
 
 `ctrlassist setups` shows each such node with its choices, the current one in brackets. A toggle isn't handed to a controller that isn't connected: naming one changes nothing, unless the toggle follows a `[switch.<name>]` table, which waits for a controller that is away.
-
-## Where profiles live
-
-In `~/.config/ctrlassist/profiles/`, one file each. `profile put` is the usual way to write them. A file edited in place is read at `ctrlassist reload` or when the daemon next starts, as [above](#editing-the-files-by-hand), and one it can't understand is listed with what is wrong and left untouched.

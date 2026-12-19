@@ -57,7 +57,8 @@ pub enum Hiding {
     /// read its event or joystick node hear nothing, but one that reads
     /// it some other way, as Steam reads a PlayStation pad or a Steam
     /// Controller, still sees it. A Steam Controller in a setup is held
-    /// so whichever this is: the hiding service doesn't take it.
+    /// by its raw node whichever this is, and the hiding service takes it
+    /// only on its cable.
     Grab,
     /// The daemon has just started and is still finding out whether the
     /// hiding service is there, which it does without holding up its

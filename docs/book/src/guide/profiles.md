@@ -6,7 +6,7 @@ Each profile is also a short file, which you can write by hand, and which can de
 
 ## Mode
 
-How the controllers are combined: three modes make two controllers into one, a **Primary**, the main player's, and an **Assist**, the helper's, and two go the other way and make one controller, the **Pad**, into several virtual ones.
+How the controllers are combined: some modes make two controllers into one, a **Primary**, the main player's, and an **Assist**, the helper's, and the others go the other way and make one controller, the **Pad**, into several virtual ones.
 
 {{#include ../../../../README.md:modes}}
 
@@ -16,7 +16,7 @@ The button that gives a game the assist's motion sensors is chosen under [Gyro](
 
 ## Inputs
 
-**Primary** and **Assist**, or **Pad**, are the controllers that take part. The GUI and the tray list the ones CtrlAssist knows; one that is unplugged, or busy in another running profile, can't be picked. Picking for one part the controller the other part has swaps the two, so the player and the helper change places in one pick.
+**Primary** and **Assist**, or **Pad**, are the controllers that take part. The GUI and the tray list the ones CtrlAssist knows. One that is unplugged, or busy in another running profile, can't be picked in the tray. The GUI takes the pick: the profile waits for a controller that is unplugged, and can't start with one another running profile has until that profile lets it go. Picking for one part the controller the other part has swaps the two, so the player and the helper change places in one pick.
 
 A part can be given one particular controller, or any controller of a model; the second is handy, and can't tell two identical controllers apart. [Configuration Files](./configuration.md#naming-a-controller) has the ways to write each. Once a part has taken a controller, it waits for that same one if it disconnects.
 
@@ -49,7 +49,7 @@ A controller that no longer gets any of it, as the one a Toggle was handed over 
 
 ## Audio
 
-Whose speaker plays a game's sound, and whose microphone it hears: **Speaker** and **Microphone**, for a DualSense on a USB cable. [Audio](./audio.md) has what each choice does and how to point a game at it.
+Whose speaker plays a game's sound, and whose microphone it hears: **Speaker** and **Microphone**. [Audio](./audio.md) has what each choice does and how to point a game at it.
 
 ## Gyro
 
@@ -80,15 +80,13 @@ A profile is started by hand unless it is **Managed**. A managed profile is star
 
 ## The default profile
 
-CtrlAssist always keeps one profile, `default`: it is there from the first start, with its controllers still to choose, so there is always a profile to fill in from the tray or the GUI. It is listed first, with a check mark. Change it as you like; it can't be deleted or renamed, and if its file is removed it is made again.
-
-A profile whose controllers aren't chosen yet is kept and shown as **Not set up**. It isn't wrong; it starts once its controllers are chosen. `ctrlassist profile list` says which ones those are.
+CtrlAssist always keeps one profile, `default`: it is there from the first start, with its controllers still to choose, so there is always a profile to fill in from the tray or the GUI. It is listed with a check mark: first in the tray, and in the GUI first among the profiles that aren't running. Change it as you like; it can't be deleted or renamed, and if its file is removed it is made again.
 
 ## Changing a running profile
 
-What you pick in the GUI or the tray is kept at once, and a running profile can take the change up: at once from the tray, and from the GUI when you press **Update…** on the profile's page.
+What you pick in the GUI or the tray is kept at once, and a running profile takes the change up at once.
 
 - **As it runs,** where the virtual controllers stay as many and of the same identities: other controllers, another mode, who feels rumble, the audio, the Gyro button. A game notices nothing. A controller that is swapped out is given back to the system and the new one hidden, and a Toggle goes on with whoever had control.
 - **By a restart,** where a virtual controller has to be made anew: another identity, another number of outputs, or another Visibility. A game sees its controller disconnect and another connect.
 
-The GUI's **Update…** says which it will be before it does it, and the tray tells you afterwards when it was a restart. From a terminal, `ctrlassist update` does the same; see [Configuration Files](./configuration.md#changing-a-running-setup).
+The tray tells you afterwards when it was a restart. A profile changed some other way while it runs, as by a command, goes on as it was until it is updated: the GUI's **Update…** says which of the two it will be before it does it. [Configuration Files](./configuration.md#changing-a-running-setup) has the same from a terminal.

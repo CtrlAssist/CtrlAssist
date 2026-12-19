@@ -6,7 +6,7 @@ CtrlAssist has two faces on a desktop. The **GUI** shows every controller and ev
 
 Open it from your application menu, or with **Settings** in the tray's menu, or a left click on the tray's icon. A second launch brings the open window to the front.
 
-A sidebar on the left has the GUI's four pages. Under them, each profile that is running has a line of its own, whichever page is open: a green ▶ while it runs, a blue ⏸ while it waits for a controller that left, a red ■ if it failed, and a dim ⟳ in the moment it is starting. Click one to open that profile. Under those, **Reload** has the daemon read its profiles again, and the tray its settings, for when a file was edited outside the GUI. The three dots at the bottom say whether the **Daemon**, the **Hiding** service and the **Tray** are running: filled for one that is, hollow for one that isn't, and dotted gray for one the GUI is still looking for, as in the moment it opens. [About](#about) says more of each.
+A sidebar on the left has the GUI's pages. Under them, each profile that is running has a line of its own, whichever page is open: a green ▶ while it runs, a blue ⏸ while it waits for a controller that left, a red ■ if it failed, and a dim ⟳ in the moment it is starting. Click one to open that profile. Under those, **Reload** has the daemon read its profiles again, and the tray its settings, for when a file was edited outside the GUI. The dots at the bottom say whether the **Daemon**, the **Hiding** service and the **Tray** are running: filled for one that is, hollow for one that isn't, and dotted gray for one the GUI is still looking for, as in the moment it opens. [About](#about) says more of each.
 
 The GUI follows your desktop's light or dark theme and its accent color. An **ⓘ** beside a section's title or at the end of a row explains it. A name too long for its place is cut short with an ellipsis; point at it, or move to it with the keys, and it slides to show the rest. The mouse wheel changes a number only while you're in its field, having clicked into it or pressed OK (Enter) on it; anywhere else the wheel scrolls the page, even with the pointer over a number.
 
@@ -37,11 +37,12 @@ A virtual controller is made by a profile while it runs, and games read it in pl
 Profiles are listed with the running ones first. The **+** at the top makes a new one, and the buttons under a profile's name, beside its mode, rename it, duplicate it, show its file and delete it. **default ✓** is always there and can't be renamed or deleted.
 
 - **STATUS** has **Start** or **Stop**, with a line saying what games see. **Managed** has CtrlAssist start the profile itself whenever its controllers are connected.
-- **INPUTS** is who plays which part. A controller that is unplugged, or busy in another running profile, can't be picked. The pencil shows that controller on the Pads page.
+- **INPUTS** is who plays which part. A controller that is unplugged, or busy in another running profile, can still be picked. The profile waits for one that is unplugged, and can't start with one another running profile has until that profile lets it go. The pencil shows that controller on the Pads page.
 - **OUTPUTS** is the virtual controller, and what it presents itself as to games.
-- **PRESET** is how the controllers are combined: the mode, who feels rumble, whose motion a game gets, and how the real controllers are kept from games.
+- **PRESET** is how the controllers are combined: the mode, who feels rumble, whose motion a game gets, and how the real controllers are kept from games. For a profile written by hand it reads **PROFILE**.
+- **AUDIO**, for a profile of two controllers, is whose speaker plays a game's sound and whose microphone it hears: see [Audio](./audio.md).
 
-What you pick is kept at once. A profile that is running goes on as it was, and its page says the profile has changed since it started: **Update…** then says what taking the change up costs, nothing a game notices or a restart that a game sees as its controller disconnecting and another connecting, and takes it up when you agree. [Profiles](./profiles.md) says what each choice means.
+What you pick is kept at once, and a profile that is running takes it up at once too, by a restart where it must ([Profiles](./profiles.md#changing-a-running-profile)). A profile changed some other way while it runs, as by a command, goes on as it was, and its page says the profile has changed since it started: **Update…** then says what taking the change up costs, and takes it up when you agree. [Profiles](./profiles.md) says what each choice means.
 
 ![A running profile in Toggle mode](../docs/screenshots/profiles_pane_running.png)
 
@@ -88,7 +89,7 @@ When the GUI is too narrow for a list and its page side by side, as on a small T
 
 The tray starts with your graphical session. Its icon says what is going on at a glance, by a mark at its corner: a green ▶ while an arrangement runs, a blue ⏸ while one waits for a controller that left, a red ■ if one has failed, and an amber plug when the daemon isn't running or is another release than the tray. With several running it shows the one that most wants a look: failed before waiting, waiting before starting, which has no mark, and starting before running. With nothing running it is the plain controller. Hovering over it lists what runs: each arrangement with its mode, its controllers, a ● beside the one that has control, and its virtual controller. After them come the profiles that are ready to start, and when nothing runs, how many controllers are connected.
 
-A **left click** on the icon opens the [CtrlAssist GUI](#the-ctrlassist-gui), and a **right click** opens [the menu](#the-menu), as KDE Plasma's tray has them. With GNOME's AppIndicator extension, which hasn't been tried, it should take a double click to open the GUI: a single left click opens the menu there, after the moment the desktop waits for a second click.
+A **left click** on the icon opens the [CtrlAssist GUI](#the-ctrlassist-gui), and a **right click** opens [the menu](#the-menu), as KDE Plasma's tray has them. With GNOME's AppIndicator extension a double click opens the GUI: a single left click opens the menu there, after the moment the desktop waits for a second click.
 
 A **middle click** on the icon starts or stops one profile without opening the menu: the one marked ► in that list. That is the profile you last started or stopped, and scrolling the **mouse wheel** over the icon moves the mark to another. The icon and the menu's icons come from your desktop's icon theme. The menu's are in its flat single-color style where the theme has one, so they follow a light or dark panel; the tray's own icon is the theme's controller in color, with its mark.
 
@@ -98,14 +99,14 @@ A **middle click** on the icon starts or stops one profile without opening the m
 
 ![The tray's menu, open on a running profile](../docs/screenshots/system_tray_menu.png)
 
-**Profiles** come first: each one you have kept, and anything running. **default ✓** is first: CtrlAssist always keeps it, so there is always a profile to fill in, and it can't be deleted or renamed.
+Profiles come first: each one you have kept, and anything running. **default ✓** is first: CtrlAssist always keeps it, so there is always a profile to fill in, and it can't be deleted or renamed.
 
 - A profile that isn't running offers **Start**. One whose controllers aren't chosen yet says so instead.
 - A running one shows its state in brackets and offers **Stop**, and for a toggle, **Has control**: who plays now, and a click to hand over. A controller that isn't connected can't be handed to.
 - One that has failed says why. **Stop** clears it.
-- Under those are the profile's settings, the same as the GUI's profile page: its controllers, what its virtual controller presents itself as, its mode, who feels rumble, how the real controllers are hidden, and whether it is managed. A profile written by hand in the full form has no settings here; while it runs its menu lists its controllers.
+- Under those are the profile's settings, the same as the GUI's profile page: its controllers, what its virtual controller presents itself as, its mode, who feels rumble, whose motion a game gets, whose speaker and microphone it uses, how many virtual controllers it makes, how the real controllers are hidden, and whether it is managed. A profile written by hand in the full form has no settings here; while it runs its menu lists its controllers.
 
-What you pick is kept at once. While the profile runs it also takes effect at once, without the game noticing: other controllers, a new mode, who feels rumble. A controller you swap out is given back to the system, and the new one is hidden. Picking another identity takes effect at once too, but needs a new virtual controller, which a game sees as its controller disconnecting and another connecting. A controller that is unplugged or busy in another arrangement can't be picked. Picking the one the other part has swaps the two, so the player and the helper change places in one click. The controller you pick identifies itself as it is kept, so you can check it is the one you meant. The [Quick Start](../getting-started/quick-start.md) walks through it.
+What you pick is kept at once. While the profile runs it also takes effect at once, by a restart where it must: [Profiles](./profiles.md#changing-a-running-profile) says which changes a game notices. A controller that is unplugged or busy in another arrangement can't be picked. Picking the one the other part has swaps the two, so the player and the helper change places in one click. The controller you pick identifies itself as it is kept, so you can check it is the one you meant. The [Quick Start](../getting-started/quick-start.md) walks through it.
 
 **Pads** lists every controller CtrlAssist knows, connected or remembered, and after them the virtual controllers that exist now.
 
@@ -131,7 +132,7 @@ CtrlAssist tells you when:
 - a controller that no arrangement uses **connected** or **disconnected**;
 - something you asked for from the menu **couldn't be done**, with the reason.
 
-Each kind can be turned off on the GUI's [Settings](#settings) page. The switches are kept in `tray.toml`, in `~/.config/ctrlassist` beside your profiles, and everything is on until you turn it off:
+Each kind can be turned off on the GUI's [Settings](#settings) page. The switches are kept in a [file of the tray's own](../reference/how-it-works.md#what-is-kept-where), and everything is on until you turn it off:
 
 ```toml
 schema = 1

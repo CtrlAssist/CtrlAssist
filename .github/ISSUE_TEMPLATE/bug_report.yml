@@ -35,6 +35,7 @@ body:
         - Fedora package
         - Arch package
         - NixOS module or Nix package
+        - Flatpak (experimental)
         - From source
     validations:
       required: true

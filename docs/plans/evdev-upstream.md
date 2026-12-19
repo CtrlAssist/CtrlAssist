@@ -2,7 +2,7 @@
 
 ## State
 
-- **Status:** the fixes are seven branches of the fork, reviewed and reworked; this repository builds from the fork's `ctrlassist` branch at a pinned, tagged commit with `vendor/` gone; and the seven pull requests are open on emberian/evdev since 2026-11-28, [#180](https://github.com/emberian/evdev/pull/180) to [#186](https://github.com/emberian/evdev/pull/186), unanswered. Upstream's workflow hasn't run on them, as it waits for its maintainer's approval of a first contribution.
+- **Status:** the fixes are seven branches of the fork, reviewed and reworked; this repository builds from the fork's `ctrlassist` branch at a pinned, tagged commit with `vendor/` gone; and the seven pull requests are open on emberian/evdev since 2026-11-28, [#180](https://github.com/emberian/evdev/pull/180) to [#186](https://github.com/emberian/evdev/pull/186), unanswered by its maintainer as of 2026-12-19; another contributor wrote on #183 on 2026-12-11 that they prefer it to their own #172. Upstream's workflow hasn't run on them, as it waits for its maintainer's approval of a first contribution.
 - **Next action:** upstream's answer to each; a fix that is merged leaves `ctrlassist`, and one that is changed in review moves the pin.
 
 ## Goal

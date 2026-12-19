@@ -44,7 +44,7 @@ The renderer is [`crates/ctrlassist-gui-app/src/diagnostic.rs`](../crates/ctrlas
 | `window.profile` | `debug` or `release`, by `debug_assertions` |
 | `window.target` | the target triple, set by `ctrlassist-gui-app`'s build script |
 | `parts.<name>` | the About pane's rows, one per part: its release, whether it is there, and what its chip says |
-| `daemon` | the daemon's published state, field by field: its release, whether real-time scheduling was granted, the hiding mechanism, and the hiding service's release; `null` with no daemon |
+| `daemon` | the daemon's published state, field by field: its release, whether real-time scheduling was granted, the hiding mechanism, the hiding service's release, and how the setups' audio is, as `daemon.audio`, without the reason there is none, which can name a directory; `null` with no daemon |
 | `daemon.config` | whether the daemon named the directory it keeps the user's files in: a bool, the path itself being left out |
 | `machine.kernel` | `/proc/sys/kernel/osrelease` |
 | `machine.os_id`, `machine.os_version` | `ID` and `VERSION_ID` in `/etc/os-release`, read as written, so NixOS's `26.05` stays `26.05` |

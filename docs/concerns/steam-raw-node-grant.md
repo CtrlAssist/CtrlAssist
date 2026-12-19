@@ -16,4 +16,4 @@ The daemon reads a Steam Controller (2026) pad through the raw node of the clien
 
 **Mitigation.** The rule matches the client device by its driver, its group and its four product numbers, so no other raw node of Valve's, a Puck's charging-pin interface say, is given.
 
-**Closes when.** The raw node is opened for the daemon by something the system trusts, as the hiding service opens a PlayStation pad's, and the seat is given nothing. That waits on the hiding service taking a pad that has a keyboard and a mouse beside its gamepad, which is the maintainer's to decide.
+**Closes when.** The raw node is opened for the daemon by something the system trusts, as the hiding service opens a PlayStation pad's, and the seat is given nothing. The hiding service does so for the pad on its cable, since 2026-11-26. The seat's grant stays for what the service doesn't take: the pad behind a Puck or over Bluetooth ([its own concern](steam-controller-hiding.md)), and any pad on a machine with no hiding service. It closes when those are read through the service too, or the grant is narrowed to them.

@@ -13,7 +13,7 @@ One on a group's title says what the group is about, and one at the end of a row
 | Pane | Groups with an "i" | Rows with an "i" |
 |---|---|---|
 | Pads | STATUS, LIVE, PROFILES, INFO | Visibility |
-| Profiles | STATUS, INPUTS, OUTPUTS, PRESET | Managed, Has control (a row for each choice a running profile has) |
+| Profiles | STATUS, INPUTS, OUTPUTS, PRESET, and AUDIO where a profile has audio to choose | Managed, Has control (a row for each choice a running profile has) |
 | Settings | NOTIFY ME WHEN, COUCH MODE | |
 | About | COMPONENTS | |
 

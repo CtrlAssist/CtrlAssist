@@ -36,15 +36,14 @@
   - The other player carries on with the same virtual controller
   - A returning controller takes its place again
 - 🖱️ Graphical user interfaces
-  - A GUI for controllers, profiles and settings
-  - A system tray for quick start, stop and hand-over
-  - A terminal interface, `ctrlassist tui`, for SSH and sessions with no desktop
+  - Desktop GUI to manage controllers, profiles and settings
+  - System tray menu for quick actions and status indicators
 - 🛋️ Couch mode for the big screen
   - Drive the GUI from a TV remote or a gamepad, no mouse needed
   - Scaled-up 10-foot layout, automatic under Plasma Bigscreen
 - ⌨️ Scriptable for custom automation
-  - A `ctrlassist` command for everything, with shell completions
-  - Profiles as short files, for arrangements of your own
+  - A `ctrlassist` CLI for everything, with shell completions
+  - Profile configs for bespoke multiplexing beyond mode presets
 - ⚡ Low latency and minimal overhead
   - One thread carries all input, real-time where the system allows
   - Tens of microseconds from a real controller to the virtual one
@@ -57,7 +56,7 @@ GUI and system tray follow your desktop's theme and accent color.
 |:---:|:---:|
 | ![Pads page showing a DualSense that the running couch profile has hidden](docs/screenshots/pads_pane.png) | ![Pads page in the light theme, on the assist's controller](docs/screenshots/pads_pane_light.png) |
 | **Profiles** — who plays which part | **Virtual controller** — what games see |
-| ![Profiles page on a running profile, with its Stop button and its two controllers](docs/screenshots/profiles_pane.png) | ![Pads page on the virtual DualSense a running profile makes](docs/screenshots/pads_pane_virtual.png) |
+| ![Profiles page on a running profile, with its Stop button and its two controllers](docs/screenshots/profiles_pane.png) | ![Pads page on the virtual Steam Controller a running profile makes](docs/screenshots/pads_pane_virtual.png) |
 | **Settings** — notifications and couch mode | **About** — component status and versions |
 | ![Settings page with a switch for each kind of notification](docs/screenshots/settings_pane.png) | ![About page listing the daemon, the hiding service, the tray, GUI and CLI](docs/screenshots/about_pane.png) |
 | **Tray menu** — start, stop and change a profile | **Tray tip** — what runs, at a glance |

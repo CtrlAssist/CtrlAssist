@@ -2,7 +2,7 @@
 
 A DualSense has a speaker, a headphone jack and a microphone, and can play sound as fine vibration, its **haptics**. A profile can send a game's sound to the controllers that play in it, and let the game hear their microphones, the same way it shares out their buttons and rumble.
 
-It works with a **DualSense**, on a USB cable or over Bluetooth. [Over Bluetooth](#over-bluetooth) its microphone isn't heard, and it has to be hidden. Any other controller takes part in everything else as before, and the GUI says of one without a sound card that it carries no audio. One with a sound card of its own may carry audio too; none has been tried.
+It works with a **DualSense**, on a USB cable or over Bluetooth. [Over Bluetooth](#over-bluetooth) its microphone isn't heard, and it has to be hidden. Any other controller takes part in everything else as before, and the GUI says of one without a sound card that it carries no audio.
 
 ## Turning it on
 
@@ -50,9 +50,5 @@ Linux gives a DualSense on Bluetooth no sound card, so CtrlAssist sends it its s
 - **The controller has to be hidden.** Only the [hiding service](./profiles.md#visibility) can open the way the sound goes in. One that is only grabbed is said to have no sound card, and is silent.
 - **Its microphone isn't heard.** Linux takes the microphone's sound there for button presses, so CtrlAssist leaves it off. Use the cable, or another microphone.
 - **Sound has to come through a profile.** The controller isn't in your system's list of devices; CtrlAssist's own device is.
-
-## What has been tried
-
-A DualSense on USB and over Bluetooth, on NixOS with KDE Plasma: the speaker, headphones, both microphones on USB, the hand-over between them as a headset is plugged in, and Cyberpunk 2077 under Proton with its sound, haptics and adaptive triggers. Two DualSenses at once, a DualSense Edge, and other games have not been. If yours does something else, please [say so](https://github.com/CtrlAssist/CtrlAssist/issues).
 
 No sound? See [Troubleshooting](../operations/troubleshooting.md#no-sound-from-the-controller).

@@ -11,7 +11,13 @@
 
 ## What has been tried
 
-CtrlAssist is developed and tested on NixOS with KDE Plasma. The least versions of systemd and Linux above were worked out from when each feature CtrlAssist uses arrived; it has been tested on systemd 262 only. The packages for Debian, Ubuntu, Fedora and Arch are installed and tried in clean containers of each, which shows they install and run there, but not that every desktop on each behaves the same. The Steam Controller has been tried only against a stand-in, never a real one ([Steam Controller](../guide/steam-controller.md)). The real controllers behind everything else are a DualSense, a DualShock 4 and an Xbox One controller. Reports from other setups are welcome.
+CtrlAssist is developed and tested on NixOS with KDE Plasma, and this is what has been tried beyond its own tests. If something behaves otherwise for you, on these or on anything else, please [say so](https://github.com/CtrlAssist/CtrlAssist/issues).
+
+- **Systems.** NixOS, with systemd 262. The least versions of systemd and Linux above were worked out from when each feature CtrlAssist uses arrived. The packages for Debian, Ubuntu, Fedora and Arch are installed and tried in clean containers of each, which shows they install and run there, but not that every desktop on each behaves the same.
+- **Desktops.** KDE Plasma. What a click on the tray's icon does with GNOME's AppIndicator extension is from reading the extension, not from clicking.
+- **Controllers.** A DualSense, a DualShock 4 and an Xbox One controller. Each of the [recipes](../guide/recipes.md) was tried with these and read back with a controller tester, not in a game, but for the adaptive controller's, which nobody here has one to try with.
+- **A [Steam Controller](../guide/steam-controller.md).** Never a real one. It was built and tested against a stand-in that the kernel's own driver takes for the controller on a USB cable; its Puck and Bluetooth only in part, by stand-ins whose shape is a guess. As an identity it was tried with Steam on Linux, with no game played through it.
+- **[Audio](../guide/audio.md).** A DualSense on USB and over Bluetooth: the speaker, headphones, both microphones on USB, the hand-over between them as a headset is plugged in, and Cyberpunk 2077 under Proton with its sound, haptics and adaptive triggers. Not two DualSenses at once, a DualSense Edge, other games, or any other controller with a sound card of its own.
 
 ## Compatibility between releases
 

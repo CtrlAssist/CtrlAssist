@@ -289,6 +289,7 @@ The retired review plan's earlier State entries were then read one by one (2026-
 ## Deviations
 
 - **Fewer plans retire than first proposed.** The first draft had face-buttons, review and tui retire and steam-controller and gui stay. The maintainer keeps tui and face-buttons, the one not settled and the other not played, and retires gui, whose decisions were then found to be in durable docs already.
+- **The guide says what has been tried on one page.** Its rule was "say what has been tried, and on what", on whichever page the thing is described; the maintainer, reading the draft, found such remarks go stale where they sit. Requirements § What has been tried is now their one home, the other pages say what CtrlAssist does and link there, and the Flatpak's page, being experimental, keeps its own. The Audio page no longer mentions other controllers with a sound card.
 - **No architecture section for the Steam Controller identity,** which the first draft proposed: only the contradictions are fixed and the table's row added, the design waiting on a real pad.
 - **Three small fixes outside the docs are made here,** in a commit of their own, where the first draft filed every gap in the code as a concern.
 - **The terminal interface isn't added to the architecture's Processes,** as the sweep proposed: the maintainer adds nothing of it there until it has settled.

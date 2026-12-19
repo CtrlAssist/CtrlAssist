@@ -13,21 +13,42 @@ The largest single cause is the Steam Controller: the hiding service hiding one 
 | Process | This plan is the checklist. Commit it, the maintainer reviews it, the fixes go one commit per area, then one agent review at the end. Merge commit. |
 | Shipped or moot items | Delete them (git history is the archive), after moving any lasting rationale to its durable doc. Rewrite items whose gap still exists, in today's terms. |
 | Duplicates | One home per fact; other copies become a clause and a link. |
-| Gaps in the code | Filed as concerns, not fixed here, so every commit is docs-only (area 8). |
+| Gaps in the code | Filed as concerns or ideas, not fixed here, so every commit but the last is docs-only. Three small fixes outside the docs go in that last commit, with every gate run (area 8). |
 | Unchecked items | What an agent couldn't check from the code is listed under Not checked, and is left alone unless the maintainer says otherwise. |
 
-## Questions for the maintainer
+## Answered by the maintainer
 
-Each changes what an area does. The answer proposed is the one the plan assumes until told otherwise.
+Asked and answered on 2026-12-19, a plan at a time.
 
-1. **The hiding mechanism from a terminal.** The guide says `ctrlassist status` and `ctrlassist setups` show the hiding mechanism and real-time state; neither prints them, in text or JSON. Proposed: the guide says the tray shows them, and the missing output is filed as an idea. The other answer is a line in `status`, which is a feature and not this sweep's.
-2. **Which plans retire here.** face-buttons, review and tui are finished, and what holds each open has a durable home (owed hardware rows in `hardware-checks-owed.md`, the maintainer's vetoes in `rewrite-decisions-unreviewed.md`). Proposed: retire all three here (area 7). steam-controller and gui are also built, but their decisions have no durable home yet. Proposed: the Steam Controller's identity gets its architecture section here, since the architecture is stale on it anyway (area 2), and the plan stays until the sitting with a real pad; the settings window's architecture section is its own piece of work, filed as an idea, and the GUI plan stays.
-3. **The `spike/pad-audio` branch.** pad-audio.md says to delete it once the Bluetooth steps are built, which they are (#126). The kernel-rumble concern points at that branch for the programs behind its tables, and its patch isn't sent. Proposed: the plan says the branch is kept until the patch is sent.
-4. **How far to trim `.claude/CLAUDE.md`.** It restates what other docs own: each crate's contents (against the architecture's Crates table, which it says it defers to, and the two have drifted), the test skip conditions, what a draft runs, the Flatpak's build, the translations' check, the release flow, the dev daemon's files. Proposed: the Crates table is brought up to date and CLAUDE.md's tree keeps its paths with a shorter line each; the four CI and tests bullets, the Translations section and the release bullet each shrink to what a session must not get wrong, plus the link. Say if any of those should stay whole.
-5. **`.claude/slint.md` is hard-wrapped,** and says why at its top (so it can be diffed against TisVlay's). Proposed: CLAUDE.md's wrapping rule names the exception.
-6. **Audio for a pad that isn't a DualSense.** The guide's Audio page says audio works with a DualSense and other pads take part "in everything else"; the window's help for Speaker says "and any other pad with a sound card of its own", and the daemon goes by the USB device, not the model. Which is right for the guide: say it, or keep the guide to what has been tried?
-7. **Two stale comments in code** (`Identity::DualSense`'s doc comment says the identity is "made from one that has been connected"; `ctrlassist-hider.service`'s comment leaves out the Steam Controller's raw node), and `crates/ctrlassist-core/README.md`'s module list lacks `ids`, which is a doctest. None is docs-only to the gates. Proposed: one commit for the three at the end, with every gate run. The other answer is one concern for them.
-8. **`evdev-upstream.md`.** Its State says the seven pull requests on emberian/evdev are unanswered; checking that means reading GitHub. Proposed: I look with `gh`, and if nothing has changed the plan stays as it is.
+**The sweep's own questions:**
+
+- **The hiding mechanism from a terminal:** the guide says the tray shows it, and the missing output of `status` and `setups` is filed as an idea.
+- **`.claude/CLAUDE.md` is trimmed:** the architecture's Crates table is brought up to date and CLAUDE.md's tree keeps its paths with a shorter line each; the CI and tests bullets, the Translations section and the release bullet each shrink to what a session must not get wrong, plus a link.
+- **`.claude/slint.md` and the wrapping rule are both left alone:** the file says why it is wrapped.
+- **Audio for a pad that isn't a DualSense:** the guide keeps to what has been tried, and adds a clause that another controller with a sound card of its own may work and hasn't been tried.
+- **The two stale comments and the core crate's README:** one last commit, with every gate run.
+
+**The plans:**
+
+| Plan | Answer |
+|---|---|
+| `tui.md` | Kept: the terminal interface isn't settled or much used yet. Only its State is brought up to date. Its For review list waits for another day, its unbuilt items stay in it, and nothing of it is added to the architecture, where it would go stale. |
+| `face-buttons.md` | Kept until its hardware table is played; nothing has been played since 2026-12-09. Its vetoes and open questions stay in it, for another day. |
+| `review.md` | Retired, its closing list rehomed as below. |
+| `steam-controller.md` | Kept, waiting on a real pad. Its State is brought up to date. The architecture's contradictions are fixed and the identity gets its row in the Virtual pads table, but no section is written until a pad has confirmed the design. |
+| `gui.md` | Retired, with no new architecture section: every decision in it was found to have a durable home already (the architecture's tray, control plane and live-view sections, `docs/gui/`, `docs/kde/`, `diagnostics.md`, `i18n.md`, and the module docs). Its For review choices are accepted as built. |
+| `pad-audio.md` | Kept: the microphone's step is unmerged. Its State is brought up to date, and says the spike branch is kept until the kernel-rumble patch is sent and the microphone's way round the kernel is decided. |
+| `evdev-upstream.md` | Kept. Read on GitHub on 2026-12-19: all seven pull requests are open and unanswered by the maintainer; another contributor commented on #183 on 2026-12-11, preferring it to their own #172. |
+
+**The review plan's "Left for the maintainer", each answered:**
+
+- **Accepted as built,** and dropped: the graph's caps (64 nodes, 32 virtual pads); the hiding service's caps; sixteen readings at once in the daemon; an unreadable `default.toml` left alone and written over by a client's save; a profile file over 64 KiB left out with a warning; a second launch against a window that doesn't answer ending with an error; the row of a setup whose profile is gone; where focus first lands on Settings with no tray; a pad's writer threads at ordinary priority; the DualSense descriptor's check being stricter than the kernel's; the wait of up to 30 s on a hung maker's effect upload, which is the kernel's own limit; a changed socket unit left to the next boot; a third re-bind on a NixOS switch.
+- **Filed as concerns:** the input thread's resync after dropped events waiting on a node another program's request holds; the few milliseconds in which the node of a pad plugged in while hidden is open; the tray saying held and running again for a re-bind the daemon itself asked.
+- **To check:** whether the hiding service's cap of connections is one short for a pad hidden again while its old connection is still being read (area 8).
+
+**The review plan's other lines:** nothing under "Not verified anywhere" has been tried since, so each is filed, split by what it needs. "Not reviewed by anyone but its author" is dropped: what merged since went through pull requests. The line for TisVlay (its `preremove.sh` takes only a count of 1 for an rpm upgrade, still true on 2026-12-19) becomes a concern in TisVlay's own tree, left uncommitted there for the maintainer.
+
+**The GUI plan's looks:** the LIVE group with a DualSense in hand, a help bubble and the one-column layout on a TV have been seen. Still owed: the pseudo-language pictures, and a real Steam Controller in the LIVE group.
 
 ## 1. User guide (`docs/book/`, `README.md`)
 
@@ -35,14 +56,14 @@ Users read these, so they go first.
 
 Stale:
 
-- [ ] **`guide/cli.md` § Which command does what the tray does** and **`reference/how-it-works.md` § Hiding:** neither `status` nor `setups` shows the hiding mechanism (`cli/src/status.rs`, `setups.rs`; the `Setup` payload has no such field). Per question 1.
+- [ ] **`guide/cli.md` § Which command does what the tray does** and **`reference/how-it-works.md` § Hiding:** neither `status` nor `setups` shows the hiding mechanism (`cli/src/status.rs`, `setups.rs`; the `Setup` payload has no such field). The guide says the tray shows it; the Command Line table's row goes.
 - [ ] **SC `getting-started/installation.md` § What gets installed:** the boot setting also loads `hid-steam` (`packaging/modules-load/ctrlassist.conf`).
 - [ ] **SC `experimental/flatpak.md` § Adding the rule and the modules by hand:** the `modprobe` line lacks `hid-steam`, the trigger lacks hidraw, and "two things a package sets up" lacks the Steam Controller's raw-node grant. Follow `postinstall.sh`.
 - [ ] **SC `reference/security-supply-chain.md` § What runs with privilege:** the raw-node grant also covers a Steam Controller on its cable (`72-ctrlassist-hide.rules`), so "no other kind of device" is wrong. *(check whether the service opens it unhidden)*
 - [ ] **SC `reference/faq.md` § Which controllers are supported?:** a Steam Controller's extras are carried too; name it or link its page. *(check)*
 - [ ] **`guide/gui-tray.md` § The menu:** a profile's menu also has Gyro, Speaker, Microphone, and Outputs for a demux (`tray/src/menu.rs`). **§ Profiles:** the AUDIO card is missing, and PROFILE in PRESET's place for a full-form profile (`profiles_pane.slint`).
 - [ ] **`guide/profiles.md` § Audio:** "for a DualSense on a USB cable" contradicts the Audio page (Bluetooth) and the field's help. Cut to a clause and a link to Audio.
-- [ ] **`guide/audio.md` intro:** per question 6.
+- [ ] **`guide/audio.md` intro:** it keeps to the DualSense, and adds a clause that another controller with a sound card of its own may work and has not been tried. The window's help for Speaker says "and any other pad with a sound card of its own", and the daemon goes by the USB device, not the model.
 - [ ] **`guide/profiles.md` § The default profile** and Quick Start's "the first entry": the window lists running profiles first (`gui-app/src/profiles.rs`), so `default` is first only in the tray. *(check)*
 - [ ] **`guide/configuration.md` § The full form:** "every key the form has in use" is untrue of the example (no `switch`, `gyro`, `[switch.<name>]`, `[audio.<name>]`, `hide`, `managed`); and the `switch` bullet lacks the table form.
 - [ ] **`operations/troubleshooting.md`:** two places say to stop and start the profile once the hiding service is back; the daemon hides grabbed pads by itself when the service appears (`daemon/src/hiding.rs`). *(check the socket watch end to end before dropping the step)*
@@ -75,12 +96,10 @@ Stale:
 - [ ] **SC § Hiding** ("A Steam Controller pad is never hidden"), **§ The hiding service's protocol** (the keyboard-or-pointer refusal, with no exception) and **§ A Steam Controller's kernel driver** (last bullet): the service hides one on its cable (`hider/src/pad.rs`, `is_steam_controller`), as two other sections of the file already say.
 - [ ] **SC § The rule and its markers / § The hiding service's protocol:** the raw-node grant reads as PlayStation-only in three places; and the Terms row "raw node" leaves out the DualShock 4.
 - [ ] **SC § Motion and the touchpad:** "Only a virtual DualSense carries them" is contradicted two paragraphs on. **§ Virtual pads:** the identity table has no Steam Controller row.
-- [ ] **SC A section for the Steam Controller identity,** as there is for the PlayStation one, from steam-controller.md's § The identity's stages, § The trial with Steam and § Decided on review (the serials Steam accepts, the firmware time, the quiet pad). Also the rationale from `ideas/virtual-steam-controller.md`. Per question 2.
 - [ ] **§ Control plane, the key table:** the daemon row lacks `hider_version`, `audio`, `config`; the pad row `closed`, `identify`, `bus`; the setup row `stale` and the audio routes (`protocol/src/payload.rs`).
 - [ ] **§ What the daemon stores:** "with a schema version" contradicts § Profiles and the code (`DEFAULT_TOML`).
 - [ ] **§ Profiles:** named switches and the `[switch.<name>]` and `[audio.<name>]` tables are never named.
-- [ ] **§ Crates:** the rows for the daemon (the tray and the window link it too), the window's UI crate (the tray owns a gettext domain of its own), the test crate (bench, SDL probe), the SDK (a pad's mirror) and the device crate (`steam/`). Per question 4.
-- [ ] **§ Processes:** the terminal interface is a client and a verb of the binary; add it to the row, the sentence and the chart. *(check: it may be meant as part of the CLI)*
+- [ ] **§ Crates:** the rows for the daemon (the tray and the window link it too), the window's UI crate (the tray owns a gettext domain of its own), the test crate (bench, SDL probe), the SDK (a pad's mirror) and the device crate (`steam/`).
 - [ ] **§ The core model:** the list of what building a graph rejects lacks a demux's 16 outputs and the audio-node checks. *(check)*
 - [ ] **§ Control plane:** the window has no `--config-dir`; with no directory it refuses outright. *(check)*
 
@@ -121,7 +140,7 @@ Terms:
 
 ## 5. `.claude/CLAUDE.md` and facts repeated across the developer docs
 
-Per question 4. The homes:
+The homes:
 
 | Fact | Home |
 |---|---|
@@ -137,7 +156,6 @@ Per question 4. The homes:
 
 - [ ] Each copy outside its home becomes a clause and a link, in CLAUDE.md, build.md § Gates (the Flatpak paragraph), packaging/README.md § Licenses, slint.md and CONTRIBUTING.md.
 - [ ] **CLAUDE.md § Current structure:** `udev/` also gives the seat user a Steam Controller's raw node; docgen also writes the release version; the tree leaves out `.config/`, `.cargo/` and `.github/`. *(check)*
-- [ ] **CLAUDE.md § Working rules:** the wrapping rule names slint.md's exception. Per question 5.
 - [ ] **CLAUDE.md § References:** "The GUI plan holds the settings window's decisions" stays true while that plan stays.
 
 ## 6. Concerns and ideas
@@ -147,15 +165,15 @@ Of 46 concerns, 40 stand; of 45 ideas, 41 stand.
 Retire:
 
 - [ ] **`concerns/cli-closed-pipe-untested.md`:** covered by `status_as_json_without_a_socket_ends_quietly_when_its_reader_has_gone` (#109). Delete, with its index line.
-- [ ] **`ideas/gui.md`:** shipped in 0.5.0. Delete, with its index line.
-- [ ] **SC `ideas/virtual-steam-controller.md`:** shipped (`426dbba`). Its rationale moves to the architecture (area 2); its two leftover ideas ("Either player's touch", "Typing and pointing from the virtual pad") get a file each.
+- [ ] **`ideas/gui.md`:** shipped in 0.5.0. Delete with the GUI plan (area 7), and its index line.
 
 Rewrite:
 
+- [ ] **SC `ideas/virtual-steam-controller.md`:** shipped (`426dbba`). Kept under its name, cut down to the two ideas not built ("Either player's touch", "Typing and pointing from the virtual pad"), with its index line reworded.
 - [ ] **SC `ideas/steam-controller-extras-to-games.md`:** what remains is reaching the extras through the other identities.
 - [ ] **`ideas/relative-controls.md`:** gyro and touchpad shipped; retitle and re-index as a mouse and a keyboard.
 - [ ] **`concerns/identity-unverified-input.md`:** the face buttons were played on 2026-12-09 (`3cb6a15`); the Mitigation points at retired plans' steps; LEDs through a uhid pad are no longer untested. *(check)*
-- [ ] **`concerns/hardware-checks-owed.md`:** identify now buzzes, blinks and plays a tone, and was seen and heard on a DualSense; an Xbox pad is what is left. It also says no other concern or plan tracks owed checks, which is untrue until the plans' rows move in (area 7). *(check)*
+- [ ] **`concerns/hardware-checks-owed.md`:** identify now buzzes, blinks and plays a tone, and was seen and heard on a DualSense; an Xbox pad is what is left. It says no other concern tracks owed checks; it should say the plans in flight hold their own. *(check)*
 - [ ] **SC `concerns/steam-raw-node-grant.md` § Closes when:** the decision it waits on was made and built (`6bbd7bab88`); say what closing waits on now.
 - [ ] **`concerns/rewrite-decisions-unreviewed.md` § Pads:** "`identify` buzzes the first" is "identifies the first".
 - [ ] **`concerns/slint-unstable-winit-030.md`:** two hard-wrapped paragraphs; and its Risk argues about `slint = "1.17"`, two minors behind the pin.
@@ -164,27 +182,42 @@ Rewrite:
 
 ## 7. Plans
 
-States that lag `origin/main`:
+States brought up to `origin/main`, the plans staying:
 
-- [ ] **`gui.md` § State:** step 14 merged as #103 (2026-12-11). All steps are merged; the looks owed on a screen hold it open. Drop the Branch line.
-- [ ] **`steam-controller.md` § State:** #63 and #64 merged. Built; held open by the sitting with a real pad.
-- [ ] **`pad-audio.md` § State:** the Bluetooth steps merged as #126 (2026-12-17); the microphone's step is on `feat/pad-microphone-bluetooth`. The spike branch per question 3.
-- [ ] **`plans/README.md` § Active plans:** the three lines follow their States.
+- [ ] **`tui.md` § State:** merged as #77 (2026-12-10), so CI has run it; kept while the interface settles.
+- [ ] **`face-buttons.md` § State:** it retires once the hardware table is played.
+- [ ] **`steam-controller.md` § State:** #63 and #64 merged. Built; held open by the sitting with a real pad, which gains the look at a real Steam Controller in the window's LIVE group, from the GUI plan.
+- [ ] **`pad-audio.md` § State:** the Bluetooth steps merged as #126 (2026-12-17); the microphone's step is on `feat/pad-microphone-bluetooth`. The spike branch is kept until the kernel-rumble patch is sent and the microphone's way round the kernel is decided; the stale commit id goes.
+- [ ] **`evdev-upstream.md` § State:** the comment on #183, and the date it was last read.
+- [ ] **`plans/README.md` § Active plans:** each line follows its State.
 
-Retire, per question 2 and the convention in `plans/README.md`:
+Retire `gui.md`:
 
-- [ ] **`tui.md`:** merged as #77. What is left (the maintainer's use with real pads) goes to `hardware-checks-owed.md`.
-- [ ] **`face-buttons.md`:** its findings are in the architecture already. Owed rows go to `hardware-checks-owed.md`, For review to `rewrite-decisions-unreviewed.md`, the open question (an Xbox pad on Bluetooth under `hid-microsoft`) to a concern.
-- [ ] **`review.md`:** "Left for the maintainer by the fix batches" moves into `rewrite-decisions-unreviewed.md`; its "Not verified anywhere" items are filed as concerns where they aren't already.
-- [ ] After each: inbound references re-pointed, and the index line removed.
-- [ ] **`ideas/`:** a new idea for the settings window's architecture section, which the GUI plan's retirement waits on.
+- [ ] **Its leftovers, checked first.** Each is checked against today's code and against the ideas and concerns there already are, and the list of what is still true and unfiled is shown to the maintainer before anything is written: no Reset all for a profile's fields; a field's own sentence shown nowhere (`ideas/choice-descriptions.md` may cover it); the two things the guide says of the window that the window doesn't do; the two labels with no room in a longer language; no command that prints a pad's state (the watch idea may cover it); the window following a pad while minimized.
+- [ ] **The pseudo-language look** goes to `concerns/hardware-checks-owed.md`.
+- [ ] **`.claude/CLAUDE.md` § References:** "The GUI plan holds the settings window's decisions" points to `docs/gui/` and the architecture's sections instead.
+- [ ] Delete the plan and `ideas/gui.md`, with their index lines.
 
-## 8. Gaps in the code, filed as concerns
+Retire `review.md`:
+
+- [ ] **Three concerns** from its "Left for the maintainer": the resync's wait on another program's request; the gap before a pad plugged in while hidden is hidden; the tray's words for the daemon's own re-bind. Each read in the code first, so the concern describes what is there today.
+- [ ] **"Not verified anywhere", split by what it needs,** after checking which concerns cover a part already. What wants a pad in hand goes to `concerns/hardware-checks-owed.md`: a pad on a wireless receiver, the receiver's pad switched off between the request and udev running it, a USB pad that comes back on another port while hidden. What wants another system goes to a new concern: systemd before 262, SELinux, the removal script and the Arch upgrade script on a built package, `just verify-release` against a signed release, a notification's body on a server that reads markup.
+- [ ] **Inbound references re-pointed** (`grep -rn 'docs/plans/review'`), the plan deleted, its index line removed.
+- [ ] **For TisVlay:** a concern in its tree (`~/ws/lgtv/orlgtv/docs/concerns/`) for `preremove.sh`'s count, left uncommitted for the maintainer.
+
+## 8. Gaps in the code
+
+Filed, not fixed:
 
 - [ ] **Wire fields kept optional for an older daemon:** `Daemon::config` (`protocol/src/payload.rs`, "Empty from a daemon that doesn't say") and `Updated.start` (`protocol/src/rpc.rs`, "0 from a daemon too old to say"), against the rule of no compatibility with what came before. One concern for both.
-- [ ] **The hiding mechanism from a terminal:** per question 1, an idea.
-- [ ] **The hiding service's connection cap:** the daemon's own list of its connections (architecture § The control side) counts one more kind than the cap's arithmetic (`hider/src/connections.rs`) allows for. Unverified: read `daemon/src/hiding.rs` first, and file a concern only if it holds.
-- [ ] **The stale comments and the core's README:** per question 7.
+- [ ] **The hiding mechanism from a terminal:** an idea, for `status` or `setups` to say what the tray's status line says.
+- [ ] **The hiding service's connection cap:** the daemon's own list of its connections (architecture § The control side) counts one more kind than the cap's arithmetic (`hider/src/connections.rs`) allows for. Read `daemon/src/hiding.rs` first, and file a concern only if it holds.
+
+Fixed, in one last commit with every gate run (Steam closed first, the tests making fake pads):
+
+- [ ] **`Identity::DualSense`'s doc comment** (`protocol/src/profile.rs`) says the identity is "made from one that has been connected"; its descriptor ships.
+- [ ] **SC `packaging/systemd/ctrlassist-hider.service`'s comment** leaves out the Steam Controller's raw node.
+- [ ] **`crates/ctrlassist-core/README.md`'s module list** lacks `ids`; the README is a doctest.
 
 ## Not checked
 
@@ -199,8 +232,11 @@ Left alone unless the maintainer asks:
 
 ## State
 
-Plan written and committed on `docs/touchup2`, 2026-12-19. Nothing is fixed yet. Next action: the maintainer's review of this plan and answers to its questions.
+Plan written on `docs/touchup2` on 2026-12-19, and revised the same day with the maintainer's answers, plan by plan. Nothing is fixed yet. Next action: the maintainer's word to begin, then the areas in order, one commit each.
 
 ## Deviations
 
-None yet.
+- **Fewer plans retire than first proposed.** The first draft had face-buttons, review and tui retire and steam-controller and gui stay. The maintainer keeps tui and face-buttons, the one not settled and the other not played, and retires gui, whose decisions were then found to be in durable docs already.
+- **No architecture section for the Steam Controller identity,** which the first draft proposed: only the contradictions are fixed and the table's row added, the design waiting on a real pad.
+- **Three small fixes outside the docs are made here,** in a commit of their own, where the first draft filed every gap in the code as a concern.
+- **The terminal interface isn't added to the architecture's Processes,** as the sweep proposed: the maintainer adds nothing of it there until it has settled.

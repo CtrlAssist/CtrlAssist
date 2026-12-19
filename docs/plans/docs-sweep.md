@@ -133,16 +133,22 @@ Done, each checked against the code first. Decided on the way:
 
 ## 3. Developer docs (`docs/build.md`, `testing.md`, `diagnostics.md`, `docs/gui/`, `docs/kde/`, `.claude/slint.md`)
 
-- [ ] **`build.md` § Lint policy:** "Every gate recipe" sets `CARGO_BUILD_WARNINGS=deny`; only `clippy`, `doc` and `test-ci` do. Say so, in the doc and in the justfile's comment (a comment only; no recipe changes).
-- [ ] **`build.md` § Dependencies:** zenoh doesn't bring "every exception"; most license exceptions are Slint's.
-- [ ] **`build.md` § CI table:** the `ci` row's Lint step runs more hooks than "formatting and docs"; the `flatpak` row's triggers lack `cargo-about.nix`. *(check)*
-- [ ] **`testing.md` § Fake pads:** no rows for `FakeDualSense` and `FakeBluetoothDualSense`; and the second Steam Controller paragraph repeats the first on `lizard_mode`, the `steam_pad` reader and the three-second interval.
-- [ ] **SC `testing.md` § Virtual machine checks, `hider` row:** "only for a pad of the PlayStation driver".
-- [ ] **`testing.md`:** the `gui` row omits a subtest; § Hardware checks names two of four `bench*` recipes; § The tray's translations says two tests of three. *(check)*
-- [ ] **`diagnostics.md` § Where each field comes from:** `daemon.audio` has no row.
-- [ ] **`docs/gui/contextual-help.md` § Where the "i"s are:** the AUDIO card's is missing, and PROFILE as PRESET's other title.
-- [ ] **`docs/kde/gui-application-activation.md`:** source pointers are paths on the maintainer's machine; name the upstream repository and a commit. *(check)*
-- [ ] **`.claude/slint.md`:** two links to Slint's `master` with line anchors, where the rest pin a commit. *(check)*
+- [x] **`build.md` § Lint policy:** "Every gate recipe" sets `CARGO_BUILD_WARNINGS=deny`; only `clippy`, `doc` and `test-ci` do. Say so, in the doc and in the justfile's comment (a comment only; no recipe changes).
+- [x] **`build.md` § Dependencies:** zenoh doesn't bring "every exception"; most license exceptions are Slint's.
+- [x] **`build.md` § CI table:** the `ci` row's Lint step runs more hooks than "formatting and docs"; the `flatpak` row's triggers lack `cargo-about.nix`. *(check)*
+- [x] **`testing.md` § Fake pads:** no rows for `FakeDualSense` and `FakeBluetoothDualSense`; and the second Steam Controller paragraph repeats the first on `lizard_mode`, the `steam_pad` reader and the three-second interval.
+- [x] **SC `testing.md` § Virtual machine checks, `hider` row:** "only for a pad of the PlayStation driver".
+- [x] **`testing.md`:** the `gui` row omits a subtest; § Hardware checks names two of four `bench*` recipes; § The tray's translations says two tests of three. *(check)*
+- [x] **`diagnostics.md` § Where each field comes from:** `daemon.audio` has no row.
+- [x] **`docs/gui/contextual-help.md` § Where the "i"s are:** the AUDIO card's is missing, and PROFILE as PRESET's other title.
+- [x] **`docs/kde/gui-application-activation.md`:** source pointers are paths on the maintainer's machine; name the upstream repository and a commit. *(check)*
+- [x] **`.claude/slint.md`:** two links to Slint's `master` with line anchors, where the rest pin a commit. *(check)*
+
+Done, each checked against the code first. Decided on the way:
+
+- **The warnings policy is fixed in words only:** build.md and the justfile's comment name the three recipes that deny, and that clippy runs rustc's lints over every target; no recipe changes.
+- **`.claude/slint.md` is left whole,** its links to Slint's `master` among it: it is kept as TisVlay's is, to be diffed against it, and the maintainer leaves it alone.
+- **`contextual-help.md` names AUDIO** and not PROFILE: a card's "i" is empty for a profile written by hand.
 
 ## 4. Packaging and `.github/`
 

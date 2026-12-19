@@ -20,7 +20,8 @@ check_flags := "--profile test --workspace --all-targets --all-features"
 # The gates deny warnings through cargo's `build.warnings` rather than
 # `-- -D warnings`: it covers clippy, test and rustdoc builds alike, fails
 # replayed (cached) warnings too, and toggling it doesn't invalidate the
-# build cache. It is set per gate recipe, never in `.cargo/config.toml`,
+# build cache. It is set in the recipes that lint (clippy, doc, test-ci),
+# clippy running rustc's lints too, and never in `.cargo/config.toml`,
 # which the Nix package build reads with nixpkgs' compiler. Local `cargo
 # build` and `cargo run` stay warn-only.
 deny_warnings := "CARGO_BUILD_WARNINGS=deny"

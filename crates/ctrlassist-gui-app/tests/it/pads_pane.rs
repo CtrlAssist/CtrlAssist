@@ -14,6 +14,7 @@ use crate::support::{find_by_accessible_id, press, settle};
 
 fn pad(id: &str, name: &str, connected: bool, setup: Option<&str>) -> Pad {
     Pad {
+        battery: None,
         id: id.to_string(),
         name: name.to_string(),
         vendor: 0x054c,

@@ -207,6 +207,7 @@ mod tests {
     #[test]
     fn a_free_steam_controller_without_rumble_says_when_it_has_it() {
         let pad = |vendor, product, rumble| ctrlassist::Pad {
+            battery: None,
             id: "address:FX12345678".to_string(),
             name: "Pad".to_string(),
             vendor,
@@ -231,6 +232,7 @@ mod tests {
     #[test]
     fn a_connected_pad_this_user_may_not_open_says_so() {
         let pad = |connected, closed| ctrlassist::Pad {
+            battery: None,
             id: "address:FX12345678".to_string(),
             name: "Pad".to_string(),
             vendor: 0x054c,

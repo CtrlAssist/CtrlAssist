@@ -1937,6 +1937,7 @@ mod tests {
 
     fn pad(id: &str, name: &str) -> Pad {
         Pad {
+            battery: None,
             id: id.to_string(),
             name: name.to_string(),
             vendor: 0x054c,

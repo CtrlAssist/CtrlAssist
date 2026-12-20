@@ -22,6 +22,7 @@ const FULL: &str = include_str!("../../../ctrlassist-protocol/tests/it/fixtures/
 
 fn pad(id: &str, name: &str, connected: bool) -> Pad {
     Pad {
+        battery: None,
         id: id.to_string(),
         name: name.to_string(),
         vendor: 0x054c,

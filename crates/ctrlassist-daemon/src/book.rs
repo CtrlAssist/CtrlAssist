@@ -151,6 +151,8 @@ struct Row {
     /// How many showings of it again are under way: it is published as
     /// hidden until each is done.
     showing: u32,
+    /// What the kernel last said of its battery, while it is connected.
+    battery: Option<payload::Battery>,
 }
 
 impl Row {
@@ -165,6 +167,7 @@ impl Row {
             setup: None,
             hidden: false,
             showing: 0,
+            battery: None,
         }
     }
 
@@ -491,6 +494,29 @@ impl Book {
         let news = row.known.rumble != Some(rumble);
         row.known.rumble = Some(rumble);
         news.then(|| id.clone())
+    }
+
+    /// Notes what the kernel says of the battery of each pad connected at
+    /// or under `under` in sysfs: on an event node there, or away from an
+    /// anchor there, as a pad a setup holds by its raw node is. Each pad
+    /// whose published battery that changes, to publish.
+    pub(crate) fn set_battery(
+        &mut self,
+        under: &Path,
+        battery: Option<payload::Battery>,
+    ) -> Vec<String> {
+        let mut changed = Vec::new();
+        for (id, row) in &mut self.rows {
+            let there = row.nodes.iter().any(|held| held.syspath.starts_with(under))
+                || row.away.iter().any(|away| {
+                    away.anchor.path.starts_with(under) || under.starts_with(&away.anchor.path)
+                });
+            if there && row.battery != battery {
+                row.battery = battery;
+                changed.push(id.clone());
+            }
+        }
+        changed
     }
 
     /// Notes whether the node at `syspath` is closed to the daemon's user,
@@ -826,6 +852,8 @@ impl Book {
             // The reactor's to say, which knows what a setup makes of it.
             identify: row.known.rumble != Some(false),
             bus: row.connected().then_some(row.bus),
+            // One that left may come back at another level.
+            battery: row.battery.filter(|_| row.connected()),
         })
     }
 }
@@ -1926,5 +1954,33 @@ mod tests {
         assert!(!book.pad(&id).unwrap().hidden);
         book.showing("address:nothing");
         book.shown("address:nothing");
+    }
+
+    #[test]
+    fn a_pads_battery_is_published_while_it_is_connected() {
+        let mut book = Book::default();
+        let id = format!("address:{ADDRESS}");
+        let node = "/dev/input/event5";
+        book.arrived(&dualsense(node));
+        assert_eq!(book.pad(&id).unwrap().battery, None);
+        let low = Some(payload::Battery {
+            percent: 15,
+            state: payload::BatteryState::Discharging,
+        });
+        // Said of the device the pad's node is under, as udev says it, or
+        // of the node itself, as it is read when the pad arrives.
+        let device = syspath(node).parent().unwrap().to_path_buf();
+        assert_eq!(book.set_battery(&device, low), std::slice::from_ref(&id));
+        assert_eq!(book.pad(&id).unwrap().battery, low);
+        assert_eq!(book.set_battery(&syspath(node), low), [] as [String; 0]);
+        // Another device's battery is no news of this pad.
+        assert_eq!(
+            book.set_battery(Path::new("/sys/devices/other"), None),
+            [] as [String; 0]
+        );
+        assert_eq!(book.pad(&id).unwrap().battery, low);
+        // Gone, it has none to show; back, it is read afresh.
+        book.left(&syspath(node));
+        assert_eq!(book.pad(&id).unwrap().battery, None);
     }
 }

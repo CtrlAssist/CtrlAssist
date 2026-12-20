@@ -18,10 +18,35 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel, sync_channel};
 use std::thread::JoinHandle;
 
-use ctrlassist_device::{Anchor, Change, Found, Monitor, Pad};
+use ctrlassist_device::{Anchor, BatteryState, Change, Found, Monitor, Pad};
+use ctrlassist_protocol::payload;
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::warn;
+
+/// A battery as the device crate read it, as the wire says one; nothing
+/// for a state this release doesn't know.
+pub(crate) fn on_the_wire(battery: ctrlassist_device::Battery) -> Option<payload::Battery> {
+    let state = match battery.state {
+        BatteryState::Discharging => payload::BatteryState::Discharging,
+        BatteryState::Charging => payload::BatteryState::Charging,
+        BatteryState::Full => payload::BatteryState::Full,
+        BatteryState::NotCharging => payload::BatteryState::NotCharging,
+        _ => return None,
+    };
+    Some(payload::Battery {
+        percent: battery.percent,
+        state,
+    })
+}
+
+/// What the kernel says now of the battery of the pad `found`.
+fn battery_seen(found: &Found) -> Seen {
+    Seen::Battery {
+        under: found.syspath.clone(),
+        battery: ctrlassist_device::battery_of(&found.syspath).and_then(on_the_wire),
+    }
+}
 
 /// What the watch saw.
 #[derive(Debug)]
@@ -47,6 +72,13 @@ pub(crate) enum Seen {
     Rebinding {
         anchor: PathBuf,
         present: Vec<PathBuf>,
+    },
+    /// What the kernel says of the battery of every pad whose event node
+    /// is at or under `under` in sysfs: read as a pad arrived, or as udev
+    /// said the battery of the device there changed.
+    Battery {
+        under: PathBuf,
+        battery: Option<payload::Battery>,
     },
     /// Whether the pad on the event node `node`, at `syspath` in sysfs,
     /// can rumble, learned by opening it once it arrived.
@@ -233,8 +265,16 @@ impl Watch {
                     monitor.read(|change| match change {
                         Change::Arrived(found) => {
                             let opened = vec![to_open(&found)];
+                            let battery = battery_seen(&found);
                             let _ = seen.send(Seen::Arrived(found));
+                            let _ = seen.send(battery);
                             learn(opened);
+                        }
+                        Change::Battery { device, battery } => {
+                            let _ = seen.send(Seen::Battery {
+                                under: device,
+                                battery: battery.and_then(on_the_wire),
+                            });
                         }
                         Change::RawNodeChanged(found) => {
                             let opened = vec![to_open(&found)];
@@ -259,7 +299,11 @@ impl Watch {
                     if overran && let Some((connected, anchors)) = looked_again() {
                         overran = false;
                         let opened = connected.iter().map(to_open).collect();
+                        let batteries: Vec<Seen> = connected.iter().map(battery_seen).collect();
                         let _ = seen.send(Seen::Overran { connected, anchors });
+                        for battery in batteries {
+                            let _ = seen.send(battery);
+                        }
                         learn(opened);
                     }
                 }
@@ -279,7 +323,13 @@ impl Watch {
                 })
             })
             .collect();
-        let now = now.into_iter().map(Seen::Arrived).chain(learned).collect();
+        let batteries: Vec<Seen> = now.iter().map(battery_seen).collect();
+        let now = now
+            .into_iter()
+            .map(Seen::Arrived)
+            .chain(learned)
+            .chain(batteries)
+            .collect();
         Ok((
             Self {
                 wake,

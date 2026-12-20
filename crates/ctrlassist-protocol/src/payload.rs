@@ -131,6 +131,36 @@ pub struct Pad {
     /// USB, 5 Bluetooth. Absent while it isn't connected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bus: Option<u16>,
+    /// Its battery, as the kernel's driver last said it: nothing for a
+    /// pad that has none, that isn't connected, or whose driver hasn't
+    /// read it yet.
+    pub battery: Option<Battery>,
+}
+
+/// A pad's battery.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Battery {
+    /// How full it is, 0 to 100. A driver may say it coarsely: a
+    /// DualSense's goes in tens.
+    pub percent: u8,
+    /// What it is doing.
+    pub state: BatteryState,
+}
+
+/// What a pad's battery is doing.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum BatteryState {
+    /// The pad runs on it.
+    Discharging,
+    /// It is being charged.
+    Charging,
+    /// It is full, and the pad is on a charger.
+    Full,
+    /// The pad is on a charger that isn't charging it: too hot or too
+    /// cold, or the charger gives too little.
+    NotCharging,
 }
 
 impl Pad {
@@ -619,8 +649,12 @@ mod tests {
         let older = r#"{"id":"address:aa","name":"Pad","vendor":1356,"product":3302,"connected":true,"hidden":false,"identify":true}"#;
         let pad: Pad = serde_json::from_str(older).unwrap();
         assert!(!pad.closed);
-        // An open pad says nothing of it, as before.
-        assert_eq!(serde_json::to_string(&pad).unwrap(), older);
+        // An open pad says nothing of it, as before; its battery is said
+        // always, a pad with none saying so.
+        assert_eq!(
+            serde_json::to_string(&pad).unwrap(),
+            older.replace('}', r#","battery":null}"#)
+        );
         let closed = Pad {
             closed: true,
             ..pad
@@ -628,6 +662,26 @@ mod tests {
         let text = serde_json::to_string(&closed).unwrap();
         assert!(text.contains(r#""closed":true"#), "{text}");
         assert_eq!(serde_json::from_str::<Pad>(&text).unwrap(), closed);
+    }
+
+    #[test]
+    fn a_pads_battery_is_said_as_a_level_and_a_state() {
+        let pad: Pad = serde_json::from_str(
+            r#"{"id":"address:aa","name":"Pad","vendor":1356,"product":3302,"connected":true,"hidden":false,"identify":true,"battery":{"percent":15,"state":"not-charging"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            pad.battery,
+            Some(Battery {
+                percent: 15,
+                state: BatteryState::NotCharging
+            })
+        );
+        let text = serde_json::to_string(&pad).unwrap();
+        assert!(
+            text.contains(r#""battery":{"percent":15,"state":"not-charging"}"#),
+            "{text}"
+        );
     }
 
     #[test]

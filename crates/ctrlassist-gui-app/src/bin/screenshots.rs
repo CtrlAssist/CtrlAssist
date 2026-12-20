@@ -183,6 +183,7 @@ fn pad(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str>)
     // A pad in no setup here is one that is away.
     let connected = setup.is_some();
     Pad {
+        battery: None,
         id: id.to_string(),
         name: name.to_string(),
         vendor,

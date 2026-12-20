@@ -41,6 +41,7 @@ fn pad(id: &str, name: &str, setup: Option<&str>) -> Pad {
 
 fn model(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str>) -> Pad {
     Pad {
+        battery: None,
         id: id.to_string(),
         name: name.to_string(),
         vendor,

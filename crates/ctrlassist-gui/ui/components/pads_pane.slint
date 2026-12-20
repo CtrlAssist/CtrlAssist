@@ -494,15 +494,26 @@ component PadDetailHeader inherits Rectangle {
             }
             HorizontalLayout {
                 spacing: Design.gap-meta;
-                Text {
-                    text: root.pad.model;
+                // Its battery as its row in the list has it, or a pad's
+                // icon where it has none, and then the level in words.
+                // Its model is in INFO, under.
+                if root.pad.status-icon.width > 0: Image {
+                    y: (parent.height - self.height) / 2;
+                    width: Design.size-status-icon;
+                    height: Design.size-status-icon;
+                    source: Theme.dark-mode ? root.pad.status-icon : root.pad.status-icon-light;
+                    colorize: !root.pad.connected ? Theme.text-faint
+                        : !root.pad.status-icon-plain ? transparent
+                        : root.pad.status-tone == "danger" ? Theme.danger
+                        : root.pad.status-tone == "warn" ? Theme.warn
+                        : Theme.text;
+                }
+                if root.pad.battery != "": Text {
+                    text: root.pad.battery;
                     color: Theme.text-dim;
                     font-size: Design.font-helper;
-                    font-family: Theme.mono-font;
-                    // The monospace font's line isn't the height of the
-                    // one beside it: each is set by its middle, so the
-                    // letters of the three sit level.
                     vertical-alignment: center;
+                    accessible-id: root.id-prefix + "pads-battery";
                 }
                 Text {
                     text: "·";
@@ -705,23 +716,6 @@ component PadDetail inherits Rectangle {
                                 color: Theme.text;
                                 font-size: Design.font-body;
                                 accessible-id: root.id-prefix + "pads-visibility";
-                            }
-                        }
-                    }
-                    if root.pad.battery != "": FormRow {
-                        id-prefix: root.id-prefix + "pads-";
-                        label: @tr("Battery");
-                        key: "battery";
-                        help: root.pad.is-virtual ? @tr("What this virtual controller tells games and the desktop of its battery: the lowest of the controllers behind it. It says charging only when every one of them is charging or full.")
-                            : @tr("This controller's battery, as its driver last said it. A controller on a cable with no battery, and one whose driver says nothing of it, has none shown.");
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            Text {
-                                text: root.pad.battery;
-                                color: Theme.text;
-                                font-size: Design.font-body;
-                                accessible-id: root.id-prefix + "pads-battery";
                             }
                         }
                     }

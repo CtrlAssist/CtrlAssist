@@ -497,8 +497,8 @@ fn a_pad_s_profiles_open_from_its_detail() {
     assert!(find_by_accessible_id(&app, "pads-no-profiles").is_some());
 }
 
-/// A pad's battery is said in words in a row of its detail, and its
-/// row in the list knows how low it is; a pad with none has no such row.
+/// A pad's battery is said in words under its name in its detail, and
+/// its row in the list knows how low it is; a pad with none has no words.
 #[test]
 fn a_pad_s_battery_is_shown_in_its_detail() {
     let mut some = some_pads();

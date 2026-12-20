@@ -587,10 +587,20 @@ fn changed(device: &udev::Device, kind: udev::EventType, change: &mut impl FnMut
     let subsystem = device.subsystem().and_then(|found| found.to_str());
     match kind {
         udev::EventType::Add | udev::EventType::Change if subsystem == Some("power_supply") => {
-            if let Some(above) = device.parent() {
+            // By the battery's own place, `<device>/power_supply/<name>`,
+            // and not by asking udev for its parent: asked of a battery
+            // whose device has gone since, udev answers with whatever is
+            // left above it, which for a pad made through uhid is what
+            // every such pad is under.
+            let supply = device.syspath();
+            let above = supply
+                .parent()
+                .filter(|held| held.file_name().is_some_and(|name| name == "power_supply"))
+                .and_then(Path::parent);
+            if let Some(above) = above {
                 change(Change::Battery {
-                    device: above.syspath().to_path_buf(),
-                    battery: crate::battery::read(device.syspath()),
+                    device: above.to_path_buf(),
+                    battery: crate::battery::read(supply),
                 });
             }
         }

@@ -2752,6 +2752,31 @@ impl Reactor {
                 self.publish_pad_logged(&id).await;
             }
         }
+        self.say_battery(name);
+    }
+
+    /// Has the virtual pads of the setup `name` say the lowest of its
+    /// pads' batteries, as they are published now: as it starts or takes
+    /// a change, and as the battery of one of its pads moves. A setup
+    /// that isn't running has no virtual pad to tell, and the input
+    /// thread passes over a setup it doesn't run.
+    pub(crate) fn say_battery(&mut self, name: &str) {
+        let Some(entry) = self.setups.entries.get(name) else {
+            return;
+        };
+        let batteries = entry
+            .slots
+            .iter()
+            .filter_map(|slot| slot.pad.as_deref())
+            .filter_map(|id| self.book.pad(id)?.battery);
+        let battery = crate::hotplug::lowest(batteries).and_then(crate::hotplug::off_the_wire);
+        let command = Command::Battery {
+            setup: entry.id,
+            battery,
+        };
+        if let Err(error) = send(&self.input, command) {
+            tracing::debug!(setup = name, %error, "a setup's battery wasn't said to its virtual pads");
+        }
     }
 
     async fn took(&mut self, setup: SetupId, old: Box<NewGraph>) {
@@ -3990,6 +4015,9 @@ impl Reactor {
                 let battery = battery.and_then(crate::hotplug::on_the_wire);
                 if self.book.set_battery_of(&id, battery) {
                     self.publish_pad_logged(&id).await;
+                    if let Some(name) = self.setups.name_of(setup) {
+                        self.say_battery(&name);
+                    }
                 }
             }
             Report::GraphRefused { setup, graph } => {

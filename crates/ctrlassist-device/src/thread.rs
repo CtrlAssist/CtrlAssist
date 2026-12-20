@@ -1176,6 +1176,14 @@ pub enum Command {
         /// The node.
         node: NodeId,
     },
+    /// Have a running setup's virtual pads say this of their battery: the
+    /// lowest of the pads behind them, or nothing where none has one.
+    Battery {
+        /// The setup.
+        setup: SetupId,
+        /// What to say.
+        battery: Option<crate::Battery>,
+    },
     /// Move a toggle or unicast node to one input or output by number.
     Select {
         /// The setup.
@@ -1347,6 +1355,7 @@ fn owed_by(command: &Command) -> usize {
         | Command::BuzzSink { .. }
         | Command::Switch { .. }
         | Command::Select { .. }
+        | Command::Battery { .. }
         | Command::SwitchAudio { .. }
         | Command::SelectAudio { .. }
         | Command::Look(_) => 0,
@@ -2021,6 +2030,18 @@ impl State {
                     self.guarded(slot, now, |setup, _| {
                         setup.graph.switch(node, &mut |_| {});
                         setup.write();
+                        None
+                    });
+                }
+            }
+            Command::Battery { setup, battery } => {
+                if let Some(slot) = self.slot_of(setup) {
+                    self.guarded(slot, now, |setup, _| {
+                        for sink in &mut setup.sinks {
+                            // One that refuses it refuses its next state
+                            // too, which is what fails the setup.
+                            let _ = sink.set_battery(battery);
+                        }
                         None
                     });
                 }

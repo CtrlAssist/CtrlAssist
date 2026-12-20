@@ -1093,6 +1093,54 @@ fn a_dualsense_let_go_is_left_as_its_driver_keeps_it() {
     assert_eq!(last[45..48], [0, 0, 128]);
 }
 
+/// A virtual Steam Controller says the battery it is given in a battery
+/// report, which the kernel's driver reads as a real pad's: its power
+/// supply says the level and the state. Skipped where the kernel has no
+/// driver for the pad or Steam is running.
+#[test]
+fn a_virtual_steam_controller_says_its_battery_to_the_kernel_s_driver() {
+    const TEST: &str = "a_virtual_steam_controller_says_its_battery_to_the_kernel_s_driver";
+    if !ctrlassist_test::can_make_steam_pads(TEST) {
+        return;
+    }
+    let serial = "FAVIRTBATT001";
+    let mut sink =
+        VirtualPad::steam_controller(serial, ctrlassist_device::STEAM_CONTROLLER_FIRMWARE).unwrap();
+    let supply = Path::new("/sys/class/power_supply").join(format!("steam-{serial}"));
+    let says = |name: &str| {
+        std::fs::read_to_string(supply.join(name))
+            .map(|said| said.trim().to_string())
+            .unwrap_or_default()
+    };
+    for (percent, state, status) in [
+        (
+            77,
+            ctrlassist_device::BatteryState::Discharging,
+            "Discharging",
+        ),
+        (42, ctrlassist_device::BatteryState::Charging, "Charging"),
+        (100, ctrlassist_device::BatteryState::Full, "Full"),
+    ] {
+        sink.set_battery(Some(ctrlassist_device::Battery { percent, state }))
+            .unwrap();
+        let read = (0..500).any(|_| {
+            if says("capacity") == percent.to_string() && says("status") == status {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            false
+        });
+        assert!(
+            read,
+            "wanted {percent} {status}; the driver says {:?} {:?}",
+            says("capacity"),
+            says("status")
+        );
+    }
+    // None is nothing said: the driver keeps what it last read.
+    sink.set_battery(None).unwrap();
+}
+
 /// A virtual Steam Controller is bound by the kernel's own driver for
 /// the pad as a real one is: its node is the raw node of the client
 /// device the driver makes, what is written is read there as the pad's

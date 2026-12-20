@@ -2,7 +2,7 @@
 
 ## State
 
-Written 2026-12-19, on `feat/pad-battery`. A day of trials is under What was found. A virtual DualSense on Bluetooth is out of this plan, for [an idea](../ideas/virtual-dualsense-on-bluetooth.md): what Steam shows for one was left unsettled after a day, and the maintainer dropped Steam from this plan. Steps two to four are built: a pad's battery is read from the kernel and published, a pad a setup reads by its raw node says when its battery moved, a held Steam Controller its own level, and each of a setup's pads is read again as it starts or takes a change. Next action: the fifth step, a setup's level in a virtual DualSense's report. The maintainer's machine runs the patched `hid-playstation` until its next boot.
+Written 2026-12-19, on `feat/pad-battery`. A day of trials is under What was found. A virtual DualSense on Bluetooth is out of this plan, for [an idea](../ideas/virtual-dualsense-on-bluetooth.md): what Steam shows for one was left unsettled after a day, and the maintainer dropped Steam from this plan. Steps two to six are built: a pad's battery is read from the kernel and published, a pad a setup reads by its raw node says when its battery moved, a held Steam Controller its own level, each of a setup's pads is read again as it starts or takes a change, and a setup's virtual DualSense or Steam Controller says the lowest of them. Next action: the seventh step, the clients. The maintainer's machine runs the patched `hid-playstation` until its next boot.
 
 ## Goal
 

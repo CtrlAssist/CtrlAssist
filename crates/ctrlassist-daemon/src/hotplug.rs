@@ -40,6 +40,50 @@ pub(crate) fn on_the_wire(battery: ctrlassist_device::Battery) -> Option<payload
     })
 }
 
+/// A battery as the wire says one, as the device crate has one; nothing
+/// for a state this release doesn't know.
+pub(crate) fn off_the_wire(battery: payload::Battery) -> Option<ctrlassist_device::Battery> {
+    let state = match battery.state {
+        payload::BatteryState::Discharging => BatteryState::Discharging,
+        payload::BatteryState::Charging => BatteryState::Charging,
+        payload::BatteryState::Full => BatteryState::Full,
+        payload::BatteryState::NotCharging => BatteryState::NotCharging,
+        _ => return None,
+    };
+    Some(ctrlassist_device::Battery {
+        percent: battery.percent,
+        state,
+    })
+}
+
+/// The battery a virtual pad says for pads with `batteries`: the lowest
+/// of them, the pad nearest empty being the one that will drop out
+/// first; charging only when every one is charging or full, and full
+/// only when all are. Nothing for none, a pad with no battery not
+/// counting.
+pub(crate) fn lowest(
+    batteries: impl IntoIterator<Item = payload::Battery>,
+) -> Option<payload::Battery> {
+    use payload::BatteryState::{Charging, Discharging, Full, NotCharging};
+    let batteries: Vec<payload::Battery> = batteries.into_iter().collect();
+    let percent = batteries.iter().map(|battery| battery.percent).min()?;
+    let all = |wanted: &[payload::BatteryState]| {
+        batteries
+            .iter()
+            .all(|battery| wanted.contains(&battery.state))
+    };
+    let state = if all(&[Full]) {
+        Full
+    } else if all(&[Charging, Full]) {
+        Charging
+    } else if all(&[Charging, Full, NotCharging]) {
+        NotCharging
+    } else {
+        Discharging
+    };
+    Some(payload::Battery { percent, state })
+}
+
 /// What the kernel says now of the battery of the pad `found`.
 fn battery_seen(found: &Found) -> Seen {
     Seen::Battery {
@@ -345,6 +389,53 @@ impl Drop for Watch {
         let _ = rustix::io::write(&self.wake, &1u64.to_ne_bytes());
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use payload::BatteryState::{Charging, Discharging, Full, NotCharging};
+
+    use super::*;
+
+    fn battery(percent: u8, state: payload::BatteryState) -> payload::Battery {
+        payload::Battery { percent, state }
+    }
+
+    /// A virtual pad says the lowest of its pads' levels; charging only
+    /// when every one is charging or full, and full only when all are.
+    #[test]
+    fn a_virtual_pad_says_the_lowest_of_its_pads_batteries() {
+        assert_eq!(lowest([]), None);
+        assert_eq!(
+            lowest([battery(80, Charging), battery(30, Discharging)]),
+            Some(battery(30, Discharging))
+        );
+        assert_eq!(
+            lowest([battery(20, Charging), battery(90, Discharging)]),
+            Some(battery(20, Discharging))
+        );
+        assert_eq!(
+            lowest([battery(100, Full), battery(45, Charging)]),
+            Some(battery(45, Charging))
+        );
+        assert_eq!(
+            lowest([battery(100, Full), battery(100, Full)]),
+            Some(battery(100, Full))
+        );
+        assert_eq!(
+            lowest([battery(70, NotCharging), battery(100, Full)]),
+            Some(battery(70, NotCharging))
+        );
+        assert_eq!(lowest([battery(55, Charging)]), Some(battery(55, Charging)));
+    }
+
+    #[test]
+    fn a_battery_goes_to_the_wire_and_back_whole() {
+        for state in [Discharging, Charging, Full, NotCharging] {
+            let said = battery(37, state);
+            assert_eq!(off_the_wire(said).and_then(on_the_wire), Some(said));
         }
     }
 }

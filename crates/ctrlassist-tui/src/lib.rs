@@ -358,7 +358,7 @@ pub async fn run(socket: &Path) -> Result<()> {
     tokio::spawn(async move {
         absent.presence_known().await;
         if !absent.is_available() {
-            ctrlassist_daemon::bus::ask(&at).await;
+            ctrlassist_daemon::bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, &at).await;
         }
     });
     // This puts the terminal back as it was on a panic as well.

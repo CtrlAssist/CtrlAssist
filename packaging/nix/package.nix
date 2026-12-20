@@ -161,6 +161,10 @@ rustPlatform.buildRustPackage {
     install -Dm0644 packaging/systemd/io.github.ctrlassist.CtrlAssist.Daemon.service -t $out/share/dbus-1/services/
     substituteInPlace $out/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.Daemon.service \
       --replace-fail 'Exec=/usr/bin/ctrlassist ' "Exec=$out/bin/ctrlassist "
+    # And the tray, for a window that finds none.
+    install -Dm0644 packaging/systemd/io.github.ctrlassist.CtrlAssist.Tray.service -t $out/share/dbus-1/services/
+    substituteInPlace $out/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.Tray.service \
+      --replace-fail 'Exec=/usr/bin/ctrlassist ' "Exec=$out/bin/ctrlassist "
 
     # What a software center shows of the window.
     install -Dm0644 packaging/freedesktop/io.github.ctrlassist.CtrlAssist.metainfo.xml -t $out/share/metainfo/

@@ -48,7 +48,7 @@ Each is a commit or a few, with how it is checked.
 
 ## State
 
-Written 2026-12-20. The daemon takes its name, and every channel installs its bus service file: in a virtual machine the bus started the stopped unit and the command answered at once. The window, the tray and the terminal interface ask the bus for a daemon once as they start, and the command for a verb that acts: in the virtual machine `reload` brought a stopped unit up and `status` and `pads` left it down. The Flatpak's copy of the service file is written and not yet built or run. Next: the tray's name.
+Written 2026-12-20. The daemon takes its name, and every channel installs its bus service file: in a virtual machine the bus started the stopped unit and the command answered at once. The window, the tray and the terminal interface ask the bus for a daemon once as they start, and the command for a verb that acts: in the virtual machine `reload` brought a stopped unit up and `status` and `pads` left it down. The Flatpak's copy of the service file is written and not yet built or run. The tray takes its name and has its service file in every channel, and the window asks the bus for it once as it opens: in the window's virtual machine check, opening the window where no tray ran brought the tray's unit up. Next: what the Background portal does on Plasma, observed and written down for review.
 
 ## Deviations
 
@@ -58,3 +58,6 @@ Written 2026-12-20. The daemon takes its name, and every channel installs its bu
 - **A client asks only where nothing serves the socket, and only for the user's own socket.** A daemon can run without the name, as one started where no bus was; asking then would have the bus start a second beside it, which the socket refuses, and a package's unit would restart that for as long as it failed.
 - **The terminal interface asks too,** as the window does, once as it starts; its crate now depends on the daemon's, where the asking is, as the window's and the tray's already did for the logging.
 - **What the window, the tray and the terminal interface do with no daemon has no test of its own:** each is a few lines that wait for the client's answer and call the one function, which is tested. The command's is in the daemon's VM check. Opening the window with the unit stopped is for the bundle's run and a package's.
+- **The tray takes its name once it is up, and only on the user's own socket,** by the code the daemon takes its own with. A second tray finds the name held, says so, and runs without it, as two trays run today.
+- **The window asks for the tray after it has asked for the daemon,** in one task: the tray's answer of "none" can come from there being no daemon, and a tray that was up and waiting for one holds its name, so the bus starts no second.
+- **The NixOS module's `tray = false` still means only that no tray starts with the session:** the window starts one all the same, as it does for a package's user who disabled the unit. Its description is to say so with the docs.

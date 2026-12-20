@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=io.github.ctrlassist.CtrlAssist.Tray
+Exec=/usr/bin/ctrlassist service tray
+SystemdService=ctrlassist-tray.service

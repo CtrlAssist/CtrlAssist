@@ -96,7 +96,7 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     tokio::spawn(async move {
         absent.presence_known().await;
         if !absent.is_available() {
-            ctrlassist_daemon::bus::ask(&at).await;
+            ctrlassist_daemon::bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, &at).await;
         }
     });
     let (actions, clicked) = mpsc::unbounded_channel();
@@ -147,6 +147,10 @@ pub async fn run(options: TrayOptions) -> Result<()> {
         }
     };
     info!(socket = %options.socket.display(), "the tray is up");
+    // The name the bus starts a tray by, for a window that finds none.
+    // The icon isn't under it: the panel was told the connection's own.
+    let name =
+        ctrlassist_daemon::bus::take(ctrlassist_protocol::TRAY_BUS_NAME, &options.socket).await;
     let quit = Arc::new(Notify::new());
     tokio::spawn(follow(
         daemon.clone(),
@@ -167,5 +171,9 @@ pub async fn run(options: TrayOptions) -> Result<()> {
         () = quit.notified() => {}
     }
     info!("the tray is stopping");
+    // So that a window opened from here on is started a tray of its own.
+    if let Some(name) = name {
+        name.release().await;
+    }
     Ok(())
 }

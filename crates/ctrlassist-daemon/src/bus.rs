@@ -1,129 +1,130 @@
-//! The daemon's name on the session bus, by which the bus starts a
-//! daemon for a client that finds none.
+//! The names the daemon and the tray hold on the session bus, by which
+//! the bus starts either for a client that finds none.
 //!
-//! The daemon serves nothing on the bus: the name alone says that the
-//! user's own socket is listening. It is taken after the socket listens
-//! and given up before the daemon stops, so whoever asked the bus for a
-//! daemon may connect as soon as the bus answers.
+//! Neither serves anything under its name: the name alone says that the
+//! service is up on the user's own socket. The daemon takes its name
+//! after its socket listens and gives it up before it stops, so whoever
+//! asked the bus for a daemon may connect as soon as the bus answers.
 
 use std::path::Path;
 
-use ctrlassist_protocol::DAEMON_BUS_NAME;
 use tracing::{info, warn};
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
 
-/// The daemon's name, held by the connection inside.
-#[must_use = "dropping it gives up the daemon's name on the session bus"]
-pub(crate) struct BusName(zbus::Connection);
+/// A service's name, held by the connection inside.
+#[derive(Debug)]
+#[must_use = "dropping it gives up the service's name on the session bus"]
+pub struct BusName {
+    connection: zbus::Connection,
+    name: &'static str,
+}
 
 impl BusName {
     /// Gives the name up, so that a client asking the bus from here on
-    /// is started a daemon of its own and not pointed at this one.
-    pub(crate) async fn release(self) {
-        if let Err(error) = self.0.release_name(DAEMON_BUS_NAME).await {
-            warn!(%error, "the daemon's bus name wasn't given up; it goes with the connection");
+    /// is started a service of its own and not pointed at this one.
+    pub async fn release(self) {
+        if let Err(error) = self.connection.release_name(self.name).await {
+            warn!(%error, name = self.name, "the bus name wasn't given up; it goes with the connection");
         }
     }
 }
 
-/// Takes the daemon's name on the session bus, if `socket` is the
-/// user's own: a daemon told to listen elsewhere, as a test's is, isn't
-/// the one a client asking the bus would then connect to.
-///
-/// A daemon runs without the name: where there is no session bus, as
-/// for one started by lingering, or where another holds the name, this
-/// says so in the log and returns `None`.
-pub(crate) async fn take(socket: &Path) -> Option<BusName> {
-    if ctrlassist_protocol::bootstrap::default_socket_path()
+/// Whether `socket` is the user's own, the one the bus starts a service
+/// on: one told to use another, as a test's is, isn't the one a client
+/// asking the bus would then find.
+fn is_users_own(socket: &Path) -> bool {
+    ctrlassist_protocol::bootstrap::default_socket_path()
         .ok()
         .as_deref()
-        != Some(socket)
-    {
+        == Some(socket)
+}
+
+/// Takes `name` on the session bus for a service on `socket`, if that
+/// is the user's own.
+///
+/// A service runs without its name: where there is no session bus, as
+/// for a daemon started by lingering, or where another holds the name,
+/// this says so in the log and returns `None`.
+pub async fn take(name: &'static str, socket: &Path) -> Option<BusName> {
+    if !is_users_own(socket) {
         return None;
     }
     match zbus::Connection::session().await {
-        Ok(connection) => take_on(connection).await,
+        Ok(connection) => take_on(connection, name).await,
         Err(error) => {
-            info!(%error, "no session bus; the bus can't start this daemon for a client");
+            info!(%error, name, "no session bus; the bus can't start this service for a client");
             None
         }
     }
 }
 
 /// [`take`] on a connection already made.
-async fn take_on(connection: zbus::Connection) -> Option<BusName> {
+async fn take_on(connection: zbus::Connection, name: &'static str) -> Option<BusName> {
     match connection
-        .request_name_with_flags(DAEMON_BUS_NAME, RequestNameFlags::DoNotQueue.into())
+        .request_name_with_flags(name, RequestNameFlags::DoNotQueue.into())
         .await
     {
         Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => {
-            info!(name = DAEMON_BUS_NAME, "the daemon's bus name is taken");
-            Some(BusName(connection))
+            info!(name, "the bus name is taken");
+            Some(BusName { connection, name })
         }
         Ok(RequestNameReply::InQueue | RequestNameReply::Exists) | Err(zbus::Error::NameTaken) => {
-            warn!(
-                name = DAEMON_BUS_NAME,
-                "another daemon holds the bus name; this one runs without it"
-            );
+            warn!(name, "another holds the bus name; this one runs without it");
             None
         }
         Err(error) => {
-            warn!(%error, "the daemon's bus name can't be taken; it runs without it");
+            warn!(%error, name, "the bus name can't be taken; this one runs without it");
             None
         }
     }
 }
 
-/// Asks the session bus to start the daemon, for a client that found
-/// none on `socket`, and returns whether a daemon holds the name once
-/// the bus has answered: it takes the name after its socket listens, so
-/// `true` means the socket can be connected to now.
+/// Asks the session bus to start the service that holds `name`, for a
+/// client that found none on `socket`, and returns whether one holds the
+/// name once the bus has answered. The daemon takes its name after its
+/// socket listens, so `true` for it means the socket can be connected
+/// to now.
 ///
-/// Only for the user's own socket, where alone the daemon takes its
-/// name: the bus starts the daemon there and nowhere else. Call it only
-/// where nothing serves the socket, since a daemon that runs without
-/// the name would have a
-/// second started beside it, and refused. Where the bus can't start one,
-/// as with no session bus, or no service file where CtrlAssist was only
+/// Only for the user's own socket, where alone a service takes its
+/// name: the bus starts it there and nowhere else. Call it only where
+/// the service isn't there, since one that runs without its name would
+/// have a second started beside it. Where the bus can't start one, as
+/// with no session bus, or no service file where CtrlAssist was only
 /// built, this says so in the log and returns `false`.
-pub async fn ask(socket: &Path) -> bool {
-    if ctrlassist_protocol::bootstrap::default_socket_path()
-        .ok()
-        .as_deref()
-        != Some(socket)
-    {
+pub async fn ask(name: &'static str, socket: &Path) -> bool {
+    if !is_users_own(socket) {
         return false;
     }
     match zbus::Connection::session().await {
-        Ok(connection) => ask_on(&connection).await,
+        Ok(connection) => ask_on(&connection, name).await,
         Err(error) => {
-            info!(%error, "no daemon is running, and there is no session bus to ask for one");
+            info!(%error, name, "a service isn't running, and there is no session bus to ask for it");
             false
         }
     }
 }
 
 /// [`ask`] on a connection already made.
-async fn ask_on(connection: &zbus::Connection) -> bool {
-    let name = zbus::names::WellKnownName::from_static_str_unchecked(DAEMON_BUS_NAME);
+async fn ask_on(connection: &zbus::Connection, name: &'static str) -> bool {
+    let service = zbus::names::WellKnownName::from_static_str_unchecked(name);
     let bus = match zbus::fdo::DBusProxy::new(connection).await {
         Ok(bus) => bus,
         Err(error) => {
-            info!(%error, "no daemon is running, and the session bus can't be asked for one");
+            info!(%error, name, "a service isn't running, and the session bus can't be asked for it");
             return false;
         }
     };
-    let started = bus.start_service_by_name(name.clone(), 0).await;
+    let started = bus.start_service_by_name(service.clone(), 0).await;
     // Asked apart from the start: a bus with no service file for the
-    // name refuses to start it even where a daemon holds it.
-    let held = bus.name_has_owner(name.into()).await.unwrap_or(false);
+    // name refuses to start it even where a service holds it.
+    let held = bus.name_has_owner(service.into()).await.unwrap_or(false);
     match started {
         Ok(_) => info!(
-            held,
-            "no daemon was running; the session bus was asked for one"
+            name,
+            held, "a service wasn't running; the session bus was asked for it"
         ),
         Err(error) => {
-            info!(%error, held, "no daemon was running, and the session bus started none");
+            info!(%error, name, held, "a service wasn't running, and the session bus started none");
         }
     }
     held
@@ -132,6 +133,8 @@ async fn ask_on(connection: &zbus::Connection) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NAME: &str = ctrlassist_protocol::DAEMON_BUS_NAME;
 
     /// A private `dbus-daemon`, killed when dropped.
     struct PrivateBus {
@@ -183,11 +186,11 @@ mod tests {
         let Some(bus) = private_bus() else {
             return;
         };
-        let first = take_on(connect(&bus).await).await.unwrap();
-        assert!(take_on(connect(&bus).await).await.is_none());
-        let kept = first.0.clone();
+        let first = take_on(connect(&bus).await, NAME).await.unwrap();
+        assert!(take_on(connect(&bus).await, NAME).await.is_none());
+        let kept = first.connection.clone();
         first.release().await;
-        assert!(take_on(connect(&bus).await).await.is_some());
+        assert!(take_on(connect(&bus).await, NAME).await.is_some());
         drop(kept);
     }
 
@@ -199,21 +202,21 @@ mod tests {
             return;
         };
         let client = connect(&bus).await;
-        assert!(!ask_on(&client).await);
-        let _daemon = take_on(connect(&bus).await).await.unwrap();
-        assert!(ask_on(&client).await);
+        assert!(!ask_on(&client, NAME).await);
+        let _daemon = take_on(connect(&bus).await, NAME).await.unwrap();
+        assert!(ask_on(&client, NAME).await);
     }
 
     /// A client of a socket that isn't the user's own asks no bus.
     #[tokio::test]
     async fn a_client_of_another_socket_asks_no_bus() {
-        assert!(!ask(Path::new("/nowhere/zenoh.sock")).await);
+        assert!(!ask(NAME, Path::new("/nowhere/zenoh.sock")).await);
     }
 
     /// A daemon on a socket that isn't the user's own takes no name,
     /// and reaches for no bus.
     #[tokio::test]
     async fn a_daemon_on_another_socket_takes_no_name() {
-        assert!(take(Path::new("/nowhere/zenoh.sock")).await.is_none());
+        assert!(take(NAME, Path::new("/nowhere/zenoh.sock")).await.is_none());
     }
 }

@@ -33,7 +33,13 @@ async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, StateWatche
     let session = match open().await {
         Ok(session) => session,
         // The bus answers once the daemon's socket listens.
-        Err(_) if start && ctrlassist_daemon::bus::ask(socket).await => open().await?,
+        Err(_)
+            if start
+                && ctrlassist_daemon::bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, socket)
+                    .await =>
+        {
+            open().await?
+        }
         Err(none) => return Err(none),
     };
     let client = DaemonClient::with_session(session)

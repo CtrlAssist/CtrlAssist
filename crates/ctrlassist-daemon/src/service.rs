@@ -117,7 +117,7 @@ async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> 
     let mut daemon = Daemon::start(paths, input, reports).await?;
     // After the socket listens: the bus answers whoever asked it for a
     // daemon when the name is taken, and they connect then.
-    let name = crate::bus::take(&paths.socket).await;
+    let name = crate::bus::take(ctrlassist_protocol::DAEMON_BUS_NAME, &paths.socket).await;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let ended = tokio::select! {

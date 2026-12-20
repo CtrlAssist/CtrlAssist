@@ -113,6 +113,9 @@ modules:
       # the bus runs the command itself.
       - install -Dm0644 -t ${FLATPAK_DEST}/share/dbus-1/services packaging/systemd/io.github.ctrlassist.CtrlAssist.Daemon.service
       - sed -i -e 's|^Exec=/usr/bin/|Exec=/app/bin/|' -e '/^SystemdService=/d' ${FLATPAK_DEST}/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.Daemon.service
+      # And the tray, for a window that finds none.
+      - install -Dm0644 -t ${FLATPAK_DEST}/share/dbus-1/services packaging/systemd/io.github.ctrlassist.CtrlAssist.Tray.service
+      - sed -i -e 's|^Exec=/usr/bin/|Exec=/app/bin/|' -e '/^SystemdService=/d' ${FLATPAK_DEST}/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.Tray.service
       - install -Dm0644 -t ${FLATPAK_DEST}/share/doc/ctrlassist packaging/licensing/NOTICE packaging/licensing/THIRD-PARTY-LICENSES.html
       - install -Dm0644 -t ${FLATPAK_DEST}/share/licenses/io.github.ctrlassist.CtrlAssist LICENSE
       # The icon's notice beside the project's own, and its license as

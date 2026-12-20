@@ -431,6 +431,7 @@ pub(crate) mod tests {
                 },
             ],
             sinks: vec![SetupSink {
+                battery: None,
                 name: "virtual".to_string(),
                 identity: "xbox".to_string(),
                 node: Some("/dev/input/event27".to_string()),

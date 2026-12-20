@@ -2076,6 +2076,7 @@ impl Reactor {
                 .sinks
                 .iter()
                 .map(|sink| payload::SetupSink {
+                    battery: None,
                     name: sink.name.clone(),
                     identity: sink.identity.as_str().to_string(),
                     node: None,
@@ -2752,7 +2753,7 @@ impl Reactor {
                 self.publish_pad_logged(&id).await;
             }
         }
-        self.say_battery(name);
+        self.say_battery(name).await;
     }
 
     /// Has the virtual pads of the setup `name` say the lowest of its
@@ -2760,8 +2761,8 @@ impl Reactor {
     /// a change, and as the battery of one of its pads moves. A setup
     /// that isn't running has no virtual pad to tell, and the input
     /// thread passes over a setup it doesn't run.
-    pub(crate) fn say_battery(&mut self, name: &str) {
-        let Some(entry) = self.setups.entries.get(name) else {
+    pub(crate) async fn say_battery(&mut self, name: &str) {
+        let Some(entry) = self.setups.entries.get_mut(name) else {
             return;
         };
         let batteries = entry
@@ -2769,13 +2770,25 @@ impl Reactor {
             .iter()
             .filter_map(|slot| slot.pad.as_deref())
             .filter_map(|id| self.book.pad(id)?.battery);
-        let battery = crate::hotplug::lowest(batteries).and_then(crate::hotplug::off_the_wire);
+        let lowest = crate::hotplug::lowest(batteries);
         let command = Command::Battery {
             setup: entry.id,
-            battery,
+            battery: lowest.and_then(crate::hotplug::off_the_wire),
         };
+        // Published as each virtual pad says it: one made through uinput
+        // has no battery to say anything of.
+        let mut news = false;
+        for sink in &mut entry.sinks {
+            let says = matches!(sink.identity.as_str(), "dualsense" | "steam-controller");
+            let battery = lowest.filter(|_| says);
+            news |= sink.battery != battery;
+            sink.battery = battery;
+        }
         if let Err(error) = send(&self.input, command) {
             tracing::debug!(setup = name, %error, "a setup's battery wasn't said to its virtual pads");
+        }
+        if news {
+            self.publish_setup(name).await;
         }
     }
 
@@ -4016,7 +4029,7 @@ impl Reactor {
                 if self.book.set_battery_of(&id, battery) {
                     self.publish_pad_logged(&id).await;
                     if let Some(name) = self.setups.name_of(setup) {
-                        self.say_battery(&name);
+                        self.say_battery(&name).await;
                     }
                 }
             }
@@ -4160,6 +4173,7 @@ mod tests {
             reason: None,
             slots,
             sinks: vec![payload::SetupSink {
+                battery: None,
                 name: "virtual".to_string(),
                 identity: "generic".to_string(),
                 node: Some("/dev/input/event99".to_string()),
@@ -5953,6 +5967,7 @@ mod tests {
         // one that isn't there is said to be that, whatever was asked.
         let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
         entry.sinks = vec![payload::SetupSink {
+            battery: None,
             name: "pad".to_string(),
             identity: "dualsense".to_string(),
             node: Some("/dev/input/event99".to_string()),

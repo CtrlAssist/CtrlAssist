@@ -1949,7 +1949,15 @@ async fn a_virtual_dualsense_says_the_lowest_battery_behind_it() {
         place(low.event_node()).and_then(|at| battery_of(&at)),
         place(high.event_node()).and_then(|at| battery_of(&at)),
     );
-    // Published too, each pad's own.
+    // Published too: what the virtual pad says, and each pad's own.
+    let said = in_phase(&client, "couch", Phase::Running).await.sinks[0].battery;
+    assert_eq!(
+        said,
+        Some(ctrlassist::Battery {
+            percent: 35,
+            state: ctrlassist::BatteryState::Discharging,
+        })
+    );
     let listed = client.list_pads().unwrap();
     let battery = |address: &str| {
         listed

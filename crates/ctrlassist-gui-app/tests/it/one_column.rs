@@ -105,6 +105,7 @@ fn snapshot() -> Snapshot {
             reason: None,
             sources: vec![source("primary", DUALSENSE), source("assist", STEAM)],
             sinks: vec![SetupSink {
+                battery: None,
                 name: "game".to_string(),
                 identity: "dualsense".to_string(),
                 node: Some("/dev/input/event27".to_string()),

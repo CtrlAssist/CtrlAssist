@@ -508,6 +508,7 @@ fn a_pad_forgotten_hands_the_selection_on_within_its_own_list() {
     let pads = app.global::<Pads>();
     let mut running = quick();
     running.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "xbox".to_string(),
         node: Some("/dev/input/event31".to_string()),
@@ -542,6 +543,7 @@ fn virtual_pads_follow_the_real_ones() {
 
     let mut running = quick();
     running.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "xbox".to_string(),
         node: Some("/dev/input/event31".to_string()),
@@ -682,6 +684,7 @@ fn virtual_pads_follow_the_real_ones() {
     // One that presents itself as nobody else's is CtrlAssist's own.
     let mut generic = quick();
     generic.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "generic".to_string(),
         node: None,
@@ -700,6 +703,7 @@ fn virtual_pads_follow_the_real_ones() {
     // by that name where the daemon names no identity.
     let mut steam = quick();
     steam.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "steam-controller".to_string(),
         node: None,
@@ -837,6 +841,7 @@ fn keys_into_a_detail_land_somewhere_when_identify_cannot_buzz() {
     let mut running = quick();
     // A virtual pad not made yet.
     running.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "generic".to_string(),
         node: None,

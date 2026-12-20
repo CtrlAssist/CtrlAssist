@@ -200,6 +200,7 @@ mod tests {
             no_card,
         };
         let sink = SetupSink {
+            battery: None,
             name: "virtual".to_string(),
             identity: "xbox".to_string(),
             node: None,

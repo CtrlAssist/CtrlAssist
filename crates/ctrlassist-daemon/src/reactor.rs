@@ -717,7 +717,7 @@ impl Reactor {
                 for id in self.book.set_battery(&under, battery) {
                     self.publish_pad_logged(&id).await;
                     if let Some(setup) = self.book.pad(&id).and_then(|pad| pad.setup) {
-                        self.say_battery(&setup);
+                        self.say_battery(&setup).await;
                     }
                 }
             }

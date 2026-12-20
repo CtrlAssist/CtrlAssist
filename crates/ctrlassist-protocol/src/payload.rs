@@ -147,6 +147,29 @@ pub struct Battery {
     pub state: BatteryState,
 }
 
+impl Battery {
+    /// The level a battery icon shows it by, a ten from 0 to 100, as KDE
+    /// Plasma picks one (`BatteryIcon.qml` in plasma-workspace): the
+    /// nearest ten, a half going up, but for 5 and under, which is the
+    /// empty one. A DualSense says its level as a ten and five more, so
+    /// its 15 is shown as 20 and its 95 as full.
+    #[must_use]
+    pub fn icon_level(&self) -> u8 {
+        match self.percent {
+            0..=5 => 0,
+            95.. => 100,
+            percent => (percent.saturating_add(5) / 10).saturating_mul(10),
+        }
+    }
+
+    /// Whether its icon carries the mark of a charger: charging, or full
+    /// on one.
+    #[must_use]
+    pub fn icon_charging(&self) -> bool {
+        matches!(self.state, BatteryState::Charging | BatteryState::Full)
+    }
+}
+
 /// What a pad's battery is doing.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -390,6 +413,11 @@ pub struct SetupSink {
     /// The pads whose actuators a game's sound for them drives now, the
     /// same way: the ones a rumble of it would reach.
     pub haptics: Vec<String>,
+    /// The battery it says it has, to a game and to the desktop: the
+    /// lowest of the batteries of the setup's pads. Nothing for a virtual
+    /// pad of an identity that has no battery to say anything of, or
+    /// where no pad of the setup has one.
+    pub battery: Option<Battery>,
 }
 
 /// What a virtual pad can present itself as. Its key is
@@ -662,6 +690,40 @@ mod tests {
         let text = serde_json::to_string(&closed).unwrap();
         assert!(text.contains(r#""closed":true"#), "{text}");
         assert_eq!(serde_json::from_str::<Pad>(&text).unwrap(), closed);
+    }
+
+    /// The icon's level is Plasma's: each of its thresholds, read from
+    /// its applet.
+    #[test]
+    fn a_battery_s_icon_level_is_the_nearest_ten_as_plasma_picks_it() {
+        let level = |percent| {
+            Battery {
+                percent,
+                state: BatteryState::Discharging,
+            }
+            .icon_level()
+        };
+        for (percent, shown) in [
+            (0, 0),
+            (5, 0),
+            (6, 10),
+            (14, 10),
+            (15, 20),
+            (24, 20),
+            (25, 30),
+            (55, 60),
+            (84, 80),
+            (85, 90),
+            (94, 90),
+            (95, 100),
+            (100, 100),
+            (255, 100),
+        ] {
+            assert_eq!(level(percent), shown, "{percent}");
+        }
+        let marked = |state| Battery { percent: 50, state }.icon_charging();
+        assert!(marked(BatteryState::Charging) && marked(BatteryState::Full));
+        assert!(!marked(BatteryState::Discharging) && !marked(BatteryState::NotCharging));
     }
 
     #[test]

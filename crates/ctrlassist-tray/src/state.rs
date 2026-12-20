@@ -807,6 +807,7 @@ pub(crate) mod tests {
                 },
             ],
             sinks: vec![SetupSink {
+                battery: None,
                 name: "virtual".to_string(),
                 identity: "generic".to_string(),
                 node: Some("/dev/input/event31".to_string()),

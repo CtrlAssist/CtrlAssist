@@ -240,6 +240,7 @@ fn running(
         reason: None,
         sources,
         sinks: vec![SetupSink {
+            battery: None,
             name: "game".to_string(),
             identity: identity.to_string(),
             node: Some(node.to_string()),

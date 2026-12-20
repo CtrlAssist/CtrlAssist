@@ -94,6 +94,7 @@ fn couch() -> Setup {
         no_card: false,
     };
     let sink = |name: &str, identity: &str, node: u8| SetupSink {
+        battery: None,
         name: name.to_string(),
         identity: identity.to_string(),
         node: Some(format!("/dev/input/event{node}")),

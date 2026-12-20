@@ -126,7 +126,10 @@ async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> 
         () = daemon.ended() => true,
     };
     // Before anything is torn down: a client that asks the bus from here
-    // on is started a daemon of its own.
+    // on is pointed at no daemon that is going. Where the bus starts a
+    // unit, the new daemon follows this one's end; where it runs the
+    // command, as in a Flatpak, one started before this has let go of the
+    // socket is refused there, and the client says there is no daemon.
     if let crate::bus::Taken::Ours(name) = name {
         name.release().await;
     }

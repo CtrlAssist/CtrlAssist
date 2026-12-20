@@ -22,7 +22,7 @@ pub(crate) async fn connect(socket: &Path) -> Result<(DaemonClient, StateWatcher
 /// daemon where none is listening. A verb that only reads doesn't: it
 /// says there is none, so that asking whether a daemon is up never
 /// brings one up.
-async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, StateWatcher)> {
+pub(crate) async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, StateWatcher)> {
     // A session that doesn't keep dialing: a command that runs once says
     // at once when nothing is listening.
     let open = || async {

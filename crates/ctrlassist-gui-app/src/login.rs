@@ -59,12 +59,46 @@ pub(crate) fn wire(app: &AppWindow, prefs: &Rc<Cell<Prefs>>, writer: &Rc<PrefsWr
     }
     let start = prefs.get().start_at_login;
     global.set_start(start);
-    // As the window opens: an entry removed elsewhere is put back while
-    // the switch is on, and one left behind is removed while it is off.
+    // One task asks, one request at a time and the latest setting last:
+    // two requests out together could reach the desktop in either order,
+    // and leave it with the one the switch no longer shows. The first is
+    // the window's own, as it opens: an entry removed elsewhere is put
+    // back while the switch is on, and one left behind is removed while
+    // it is off. Only what the person set is said in a toast.
+    let (wanted, mut wants) = tokio::sync::watch::channel(start);
+    let weak = app.as_weak();
     tokio::spawn(async move {
-        match ask(start).await {
-            Ok(set) => info!(start, set, "the desktop was asked for the start at login"),
-            Err(error) => warn!(%error, start, "the desktop wasn't asked for the start at login"),
+        let mut by_the_person = false;
+        loop {
+            let start = *wants.borrow_and_update();
+            let said = match ask(start).await {
+                Ok(set) if set == start => {
+                    info!(start, "the desktop took the start at login");
+                    None
+                }
+                Ok(set) => {
+                    warn!(
+                        start,
+                        set, "the desktop answered the start at login otherwise"
+                    );
+                    Some(gettext("Your desktop didn't take that"))
+                }
+                Err(error) => {
+                    warn!(%error, start, "the desktop didn't take the start at login");
+                    Some(
+                        gettext("Your desktop didn't take that: {0}")
+                            .replace("{0}", &error.to_string()),
+                    )
+                }
+            };
+            if let Some(said) = said.filter(|_| by_the_person) {
+                show_toast(weak.clone(), &said);
+            }
+            // The switch lives as long as the window.
+            if wants.changed().await.is_err() {
+                break;
+            }
+            by_the_person = true;
         }
     });
     let (weak, prefs, writer) = (app.as_weak(), Rc::clone(prefs), Rc::clone(writer));
@@ -76,29 +110,9 @@ pub(crate) fn wire(app: &AppWindow, prefs: &Rc<Cell<Prefs>>, writer: &Rc<PrefsWr
         if let Some(app) = weak.upgrade() {
             app.global::<Login>().set_start(start);
         }
-        let weak = weak.clone();
-        tokio::spawn(async move {
-            match ask(start).await {
-                Ok(set) if set == start => {
-                    info!(start, "the desktop took the start at login");
-                }
-                Ok(set) => {
-                    warn!(
-                        start,
-                        set, "the desktop answered the start at login otherwise"
-                    );
-                    show_toast(weak, &gettext("Your desktop didn't take that"));
-                }
-                Err(error) => {
-                    warn!(%error, start, "the desktop didn't take the start at login");
-                    show_toast(
-                        weak,
-                        &gettext("Your desktop didn't take that: {0}")
-                            .replace("{0}", &error.to_string()),
-                    );
-                }
-            }
-        });
+        // Only a closed channel refuses, and the task runs as long as
+        // the runtime.
+        let _ = wanted.send(start);
     });
 }
 

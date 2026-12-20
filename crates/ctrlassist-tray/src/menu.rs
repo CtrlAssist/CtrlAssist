@@ -982,7 +982,9 @@ fn pad_entries(view: &View) -> Vec<Entry> {
 /// is run from a terminal and wants a way to end it there. An installed
 /// tray is a user service, started with the session and stopped through
 /// the service manager; quit from its menu it would stay gone, and its
-/// notifications with it, until the next login. As TisVlay's tray.
+/// notifications with it, until the next login or until the settings
+/// window is next opened, which asks the session bus for a tray. As
+/// TisVlay's tray.
 const QUIT: bool = cfg!(debug_assertions);
 
 /// The whole menu for what the daemon publishes now.

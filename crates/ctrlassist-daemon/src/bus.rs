@@ -33,10 +33,13 @@ impl BusName {
 /// on: one told to use another, as a test's is, isn't the one a client
 /// asking the bus would then find.
 fn is_users_own(socket: &Path) -> bool {
-    ctrlassist_protocol::bootstrap::default_socket_path()
-        .ok()
-        .as_deref()
-        == Some(socket)
+    let own = ctrlassist_protocol::bootstrap::default_socket_path().ok();
+    is_the_same(own.as_deref(), socket)
+}
+
+/// Whether `socket` is `own`, the user's own where they have one.
+fn is_the_same(own: Option<&Path>, socket: &Path) -> bool {
+    own == Some(socket)
 }
 
 /// What came of [taking](take) a name.
@@ -170,15 +173,22 @@ mod tests {
     }
 
     /// A bus of the test's own; none where `dbus-daemon` isn't on PATH,
-    /// which the dev shell doesn't carry.
-    fn private_bus() -> Option<PrivateBus> {
-        use std::io::BufRead as _;
-        let mut child = std::process::Command::new("dbus-daemon")
+    /// which the dev shell doesn't carry, and `test` then says it was
+    /// skipped and why.
+    fn private_bus(test: &str) -> Option<PrivateBus> {
+        use std::io::{BufRead as _, Write as _};
+        let spawned = std::process::Command::new("dbus-daemon")
             .args(["--session", "--nofork", "--print-address=1"])
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
-            .spawn()
-            .ok()?;
+            .spawn();
+        let Ok(mut child) = spawned else {
+            let _ = writeln!(
+                std::io::stderr(),
+                "SKIPPED {test}: dbus-daemon isn't on PATH, for a bus of the test's own"
+            );
+            return None;
+        };
         let mut address = String::new();
         let stdout = child.stdout.take()?;
         std::io::BufReader::new(stdout)
@@ -203,7 +213,7 @@ mod tests {
     /// takes it.
     #[tokio::test]
     async fn the_name_is_one_daemon_s_until_it_gives_it_up() {
-        let Some(bus) = private_bus() else {
+        let Some(bus) = private_bus("the_name_is_one_daemon_s_until_it_gives_it_up") else {
             return;
         };
         let Taken::Ours(first) = take_on(connect(&bus).await, NAME).await else {
@@ -226,7 +236,7 @@ mod tests {
     /// once, and a bus with no service file for it starts none.
     #[tokio::test]
     async fn the_bus_answers_for_a_daemon_that_holds_the_name_and_starts_none_it_has_no_file_for() {
-        let Some(bus) = private_bus() else {
+        let Some(bus) = private_bus("the_bus_answers_for_a_daemon_that_holds_the_name") else {
             return;
         };
         let client = connect(&bus).await;
@@ -235,7 +245,19 @@ mod tests {
         assert!(ask_on(&client, NAME).await);
     }
 
-    /// A client of a socket that isn't the user's own asks no bus.
+    /// Only the socket in the user's own runtime directory is theirs: no
+    /// other, and none for a user with no such directory.
+    #[test]
+    fn only_the_socket_in_the_users_runtime_directory_is_their_own() {
+        let own = Path::new("/run/user/1000/ctrlassist/zenoh.sock");
+        assert!(is_the_same(Some(own), own));
+        assert!(!is_the_same(Some(own), Path::new("/nowhere/zenoh.sock")));
+        assert!(!is_the_same(None, own));
+    }
+
+    /// A client of a socket that isn't the user's own asks no bus. On
+    /// a machine with no session bus this passes without the rule too:
+    /// the test above holds the rule itself.
     #[tokio::test]
     async fn a_client_of_another_socket_asks_no_bus() {
         assert!(!ask(NAME, Path::new("/nowhere/zenoh.sock")).await);

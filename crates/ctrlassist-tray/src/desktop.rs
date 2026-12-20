@@ -93,10 +93,6 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     // session, and ends here, a second icon being no use to anyone. The
     // icon isn't under the name: the panel is told the connection's own.
     let name = bus::take(ctrlassist_protocol::TRAY_BUS_NAME, &options.socket).await;
-    if matches!(name, Taken::Held) {
-        info!("a tray is running already; this one ends");
-        return Ok(());
-    }
     let daemon = DaemonClient::connect(&options.socket)
         .await
         .map_err(|error| anyhow!("connecting to {}: {error}", options.socket.display()))?;
@@ -104,12 +100,21 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     // the tray starts: the session keeps dialing and finds it. One that
     // goes later is waited for, as before.
     let (absent, at) = (daemon.clone(), options.socket.clone());
-    tokio::spawn(async move {
+    let asked = async move {
         absent.presence_known().await;
         if !absent.is_available() {
             bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, &at).await;
         }
-    });
+    };
+    if matches!(name, Taken::Held) {
+        // Not before the daemon is asked for: the tray that is running
+        // asked as it started and waits for one that went since, so a
+        // login would otherwise leave that tray with no daemon.
+        asked.await;
+        info!("a tray is running already; this one ends");
+        return Ok(());
+    }
+    tokio::spawn(asked);
     let (actions, clicked) = mpsc::unbounded_channel();
     let notifier = show_toasts(
         notify::load_settings(&options.config).unwrap_or_else(|error| {

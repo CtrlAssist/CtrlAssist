@@ -12,7 +12,7 @@ How the controllers are combined: some modes make two controllers into one, a **
 
 On the GUI's Profiles page and in the tray's menu, the two controllers of a mux mode are the **Primary** and the **Assist**, and the one controller of a demux or a relay mode is the **Pad**. **Outputs** is how many virtual controllers a demux mode makes.
 
-A mode of one controller passes its sticks on as they are. A mode of two treats a stick resting within a tenth of its travel as untouched, so that a worn stick doesn't take over from the other player.
+A mode of one controller passes its sticks and triggers on as they are. A mode of two treats a stick or trigger resting within a tenth of its travel as untouched, so that a worn stick doesn't take over from the other player.
 
 The button that gives a game the assist's motion sensors is chosen under [Gyro](#gyro). A custom profile, one written by hand to describe an arrangement the fields can't, is in the [full form](./configuration.md#the-full-form). [Recipes](./recipes.md) has arrangements ready to use: a controller in each hand, two players who swap, one helper for two players.
 

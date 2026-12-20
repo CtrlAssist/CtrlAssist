@@ -86,9 +86,9 @@ flowchart LR
 {{#include recipes/disguise.toml}}
 ```
 
-This is the Disguise mode. Every button reaches the game, the Mode button among them, and the sticks are passed on as they are. `rumble = "none"` keeps the controller still; leave it out to feel the game.
+This is the Disguise mode. No button is taken as a switch, so every button the virtual controller has reaches the game, the Mode button among them, and the sticks and triggers are passed on as they are. `rumble = "none"` keeps the controller still; leave it out to feel the game.
 
-The same mode is how one player gets the rest of what a virtual controller brings. With `identity = "dualsense"` and `speaker = "all"`, a DualSense over Bluetooth plays a game's sound and haptics, which off its cable it can only through a profile: see [Audio](./audio.md#over-bluetooth).
+The same mode is how one player gets the rest of what a virtual controller brings. With `identity = "dualsense"` and `speaker = "all"`, and `rumble` left out, a DualSense over Bluetooth plays a game's sound and haptics, which off its cable it can only through a profile: see [Audio](./audio.md#over-bluetooth). Its haptics [follow Rumble](./audio.md#haptics-follow-rumble), so `rumble = "none"` leaves it the sound alone.
 
 ## Two players who swap
 

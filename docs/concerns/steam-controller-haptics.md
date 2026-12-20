@@ -26,4 +26,4 @@ A reader of a virtual Steam Controller, Steam or a game through SDL, sends it ha
 
 **Mitigation.** A profile whose Rumble is Off passes nothing.
 
-**Closes when** a pad behind a virtual Steam Controller has been felt and heard with Steam driving it: Steam's own haptics test of the virtual pad, for a click on each trackpad on the side Steam names; a game or Steam setting that plays sound through the controller, for whether it is whole; the same with two pads and Rumble at Both; and `strace -f -e trace=write -p <daemon>` meanwhile, for whether `0x89` is ever written and what follows it.
+**Closes when** a pad behind a virtual Steam Controller has been felt and heard with Steam driving it: Steam's own haptics test of the virtual pad, for a click on each trackpad on the side Steam names; a game or Steam setting that plays sound through the controller, for whether it is whole; the same with two pads and Rumble On; and `strace -f -e trace=write -p <daemon>` meanwhile, for whether `0x89` is ever written and what follows it.

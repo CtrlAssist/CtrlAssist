@@ -47,6 +47,12 @@ Even in games that natively support multiple controllers, simultaneous input fro
 
 A virtual controller is an ordinary controller to the system, which is what Steam, SDL and games under Proton read. Steam and SDL recognize each [identity](../guide/profiles.md#identity), and rumble reaches the real controllers. What more a DualSense carries is [below](#do-the-gyro-and-the-touchpad-carry-over).
 
+### Does the virtual controller have a battery level?
+
+A virtual **DualSense** or **Steam Controller** tells games and the desktop the lowest battery of the controllers behind it, so a low-battery warning is about the controller that will run out first ([the Pads page](../guide/gui-tray.md#pads) shows it). The **Generic** and **Xbox** identities have none to tell of.
+
+Steam shows a battery only for a controller it takes for wireless, and a virtual DualSense says it is on a cable, as a real one on a cable does. So Steam's own list shows no battery for it, though a game is given the level.
+
 ### Why does my game see two controllers, or a press twice?
 
 It sees a real controller beside the virtual one. A running profile keeps its real controllers from games, but a game or a launcher that was already running may have held on to one: start the profile first, then the game, or restart the game or launcher. [Troubleshooting](../operations/troubleshooting.md#the-game-sees-the-real-controllers-as-well-as-the-virtual-one) has the rest, the hiding service among it.

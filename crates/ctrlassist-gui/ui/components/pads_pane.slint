@@ -493,7 +493,9 @@ component PadDetailHeader inherits Rectangle {
                 hover-self: true;
             }
             HorizontalLayout {
-                spacing: Design.gap-meta;
+                // Close set: an icon, its words, a dot and the pad's
+                // connection share the line with the chips beside it.
+                spacing: Design.gap-tight;
                 // Its battery as its row in the list has it, or a pad's
                 // icon where it has none, and then the level in words.
                 // Its model is in INFO, under.

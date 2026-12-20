@@ -27,6 +27,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`profile-new.md`](profile-new.md) — a preset profile from command-line flags.
 - [`choice-descriptions.md`](choice-descriptions.md) — a choice's own sentence, where it is chosen.
 - [`restart-warning.md`](restart-warning.md) — saying that a game may need restarting after its virtual pad is replaced.
+- [`low-battery-notification.md`](low-battery-notification.md) — a word from the tray when a pad in a running profile gets low, which the desktop says already.
 - [`relative-controls.md`](relative-controls.md) — a mouse and a keyboard, the controls of movement that aren't carried.
 - [`gyro-bias-at-rest.md`](gyro-bias-at-rest.md) — measuring each pad's gyroscope bias while it lies still, in place of the bias the pad stores.
 - [`show-who-has-the-motion.md`](show-who-has-the-motion.md) — the tray and the window saying whose motion sensors the game has, as they say who has control.

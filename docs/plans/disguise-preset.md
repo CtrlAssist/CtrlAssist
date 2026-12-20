@@ -8,7 +8,7 @@ A person with one pad and nobody helping can't use most of what CtrlAssist does 
 
 ## State
 
-Being built. Done: the words and the deadzone, the preset, the form and the clients, the test of the whole. Next: the docs. The tests that make pads are left to CI, by the maintainer's choice, so nothing here is a verdict until a pull request's full run.
+Being built. Done: every step but the last. Next: a pull request, whose full run is the first time the tests that make pads run, and then retiring this plan. The tests that make pads are left to CI, by the maintainer's choice, so nothing here is a verdict until a pull request's full run.
 
 ## What is there today
 
@@ -63,6 +63,8 @@ None of this can be shown on fakes alone:
 
 - **The form and the clients are one commit.** The labels are the form's and every client's tests say them, so neither passes its gates without the other.
 - **A form leaves out a choice its preset doesn't offer.** A profile changed from two pads to a disguise in the window still holds `rumble = "assist"` in the form's values, which the daemon would refuse; `to_toml` writes nothing for it, so the field stands at its default. Not foreseen in the plan.
-- **A disguise has a tile of its own in the window,** Breeze's `actor`, the two masks, or failing that `view-private`. A profile of one pad and one virtual pad had no shape, and would have shown the glyph of one written by hand.
+- **A disguise has a tile of its own in the window,** Breeze's `view-private`, a hat and glasses, or failing that `actor`, which Breeze draws as a plain figure and not as the masks its name suggests. A profile of one pad and one virtual pad had no shape, and would have shown the glyph of one written by hand.
 - **The test of the whole is two tests, and narrower than planned.** One runs a disguise from a pad kept unchosen to a press and a stick moved a twelfth of its travel read on a virtual pad of another identity; the other has the virtual pad's buzz felt by the pad behind it. Not written: the pad hidden, which is any setup's and has its tests; the audio joined, which is the full form's audio table, shown equal by the protocol's tests, and needs a sound server; and rumble off felt as off, which a fake can only show by nothing arriving, and the core's scenario shows by where feedback goes. No VM check was added: none is per preset. Neither test has been run: they make pads, and wait for CI.
+- **A unicast of one output does keep the Mode button from the game:** run in the routing core, and filed as [a concern](../concerns/unicast-of-one-output.md), not fixed here.
+- **The recipe is one pad as another kind of pad, with rumble off,** and not a DualSense's sound over Bluetooth, which the page says in a sentence: a recipe is run by the tests, and those have no sound server.
 - **The served labels are not gettext messages,** so there was nothing to extract: they are the daemon's text, as [i18n.md](../i18n.md) says.

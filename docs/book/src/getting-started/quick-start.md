@@ -25,7 +25,7 @@ To stop, press **Stop**. The real controllers come back.
 
 Two more choices on the same page:
 
-- **Rumble** picks who feels the game's rumble: both, the primary only, the assist only, or neither.
+- **Rumble** picks who feels the game's rumble: **On** for both, the primary only, the assist only, or **Off**.
 - **Managed** has CtrlAssist start this arrangement itself whenever both controllers are plugged in, from then on. Unmanaged, you start it.
 
 Your choices are the profile: they are kept as you make them. [Profiles](../guide/profiles.md) says what every choice means, and [GUI & Tray](../guide/gui-tray.md) walks through the rest of the GUI.

@@ -21,6 +21,7 @@ const TAG_TEAM: &str = include_str!("../../../../docs/book/src/guide/recipes/tag
 const BOTH_PLAYERS: &str =
     include_str!("../../../../docs/book/src/guide/recipes/both-players.toml");
 const IN_TURN: &str = include_str!("../../../../docs/book/src/guide/recipes/in-turn.toml");
+const DISGUISE: &str = include_str!("../../../../docs/book/src/guide/recipes/disguise.toml");
 
 /// The made-up pads the recipes name, in the order each recipe has them.
 const FIRST: &str = "0a:1b:2c:3d:4e:14";
@@ -514,6 +515,37 @@ async fn one_helper_is_with_one_of_two_players_at_a_time() {
         &[0, 1],
         &[(1, gamepad::SOUTH)],
     )
+    .await;
+    daemon.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_pad_is_read_as_another_kind_with_its_mode_button() {
+    const TEST: &str = "one_pad_is_read_as_another_kind_with_its_mode_button";
+    if !can_make_pads(TEST) {
+        return;
+    }
+    let mut pad = FakePad::new("Recipe Disguise", VENDOR, 0x9601).unwrap();
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    let profile = recipe(DISGUISE, &[(FIRST, 0x9601)]);
+    let setup = started(&client, "disguise", &profile).await;
+    assert_eq!(setup.sinks.len(), 1);
+    assert_eq!(setup.sinks[0].identity, "xbox");
+    let mut games = games(&setup).await;
+    // Every button is the game's, the one a switch would take among them.
+    pad.south(true).unwrap();
+    pad.frame(&[(KEY, BTN_MODE, 1)]).unwrap();
+    read_as(&mut games, "the press and the Mode button", |games| {
+        has(&games[0], gamepad::SOUTH) && has(&games[0], gamepad::MODE)
+    })
+    .await;
+    pad.south(false).unwrap();
+    pad.frame(&[(KEY, BTN_MODE, 0)]).unwrap();
+    read_as(&mut games, "both let go", |games| {
+        !has(&games[0], gamepad::SOUTH) && !has(&games[0], gamepad::MODE)
+    })
     .await;
     daemon.stop().await;
 }

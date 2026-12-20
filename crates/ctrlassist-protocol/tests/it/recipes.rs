@@ -2,8 +2,8 @@
 //! the graph its recipe says it is.
 
 use ctrlassist_core::{
-    DemuxConfig, DemuxMode, Graph, Input, Layout, Mode, MuxConfig, NamedSwitch, NodeId, NodeSpec,
-    Rule, SourceId, gamepad,
+    DemuxConfig, DemuxMode, Graph, Input, Layout, Mode, MuxConfig, MuxFeedback, NamedSwitch,
+    NodeId, NodeSpec, Rule, SourceId, gamepad,
 };
 use ctrlassist_protocol::profile::{Identity, PadRef, Plan, Profile};
 
@@ -14,6 +14,7 @@ const TAG_TEAM: &str = include_str!("../../../../docs/book/src/guide/recipes/tag
 const BOTH_PLAYERS: &str =
     include_str!("../../../../docs/book/src/guide/recipes/both-players.toml");
 const IN_TURN: &str = include_str!("../../../../docs/book/src/guide/recipes/in-turn.toml");
+const DISGUISE: &str = include_str!("../../../../docs/book/src/guide/recipes/disguise.toml");
 
 /// A recipe's plan, which the core must take for a graph.
 fn plan(text: &str) -> Plan {
@@ -148,6 +149,24 @@ fn a_helper_for_two_is_a_unicast_into_each_player_s_mux() {
                 config: DemuxConfig::new(DemuxMode::Unicast, 2),
             },
         ]
+    );
+}
+
+#[test]
+fn one_pad_as_another_is_a_mux_of_it_that_feeds_nothing_back() {
+    let plan = plan(DISGUISE);
+    assert_eq!(names(&plan), (vec!["pad"], vec!["mux"], vec!["virtual"]));
+    assert_eq!(plan.sinks[0].identity, Identity::Xbox);
+    assert_eq!(plan.graph.sources[0].deadzone, 0.0);
+    let mut config = MuxConfig::new(Mode::Priority, &Layout::gamepad());
+    config.feedback = MuxFeedback::None;
+    assert_eq!((config.switch, config.gyro), (None, None));
+    assert_eq!(
+        plan.graph.nodes,
+        [NodeSpec::Mux {
+            inputs: vec![Input::Source(SourceId(0))],
+            config,
+        }]
     );
 }
 

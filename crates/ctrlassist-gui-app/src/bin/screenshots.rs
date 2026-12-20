@@ -297,7 +297,8 @@ fn running(
 
 /// What every screenshot shows of the daemon, so that they agree with
 /// each other: two pads playing as one in `couch`, two more taking turns
-/// in `handoff`, one remembered, and `desk` kept and not running.
+/// in `handoff`, one remembered, and `desk` and `solo` kept and not
+/// running.
 /// Nobody's real pad, address or name.
 fn made_up() -> Snapshot {
     let release = env!("CARGO_PKG_VERSION").to_string();
@@ -368,6 +369,10 @@ fn made_up() -> Snapshot {
             profile(
                 "desk",
                 format!("mode = \"unicast\"\npad = \"{EIGHTBITDO}\"\n"),
+            ),
+            profile(
+                "solo",
+                format!("mode = \"disguise\"\npad = \"{EIGHTBITDO}\"\nidentity = \"xbox\"\n"),
             ),
             profile(
                 "handoff",

@@ -120,7 +120,13 @@ Split one controller into multiple virtual gamepads.
 
 Relay one controller to another virtual gamepad.
 
-- 🥸 **Disguise**
+- 🥸 **Disguise**: Present controller as another kind
+  - All inputs forwarded to the one virtual gamepad
+    - Every button included, none taken as a switch
+    - Sticks passed as they are, without a deadzone
+  - Ideal for one player who wants the features alone
+    - E.g. Xbox prompts for a PlayStation controller
+    - Or DualSense haptics and speaker over Bluetooth
 
 <!-- ANCHOR_END: modes -->
 

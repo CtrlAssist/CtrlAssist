@@ -11,14 +11,36 @@ use ctrlassist::{DaemonClient, Error, IdentifyBy, StateEvent, StateWatcher, Stat
 use ctrlassist_cli::By;
 pub(crate) use ctrlassist_cli::printable;
 
-/// Connects to the daemon on `socket`, waits until the client has taken
-/// it up, and checks it can be talked to.
+/// Connects to the daemon on `socket` for a verb that acts, waits until
+/// the client has taken it up, and checks it can be talked to. Where no
+/// daemon is listening, the session bus is asked to start one.
 pub(crate) async fn connect(socket: &Path) -> Result<(DaemonClient, StateWatcher)> {
+    follow(socket, true).await
+}
+
+/// As [`connect`]; `start` is whether to ask the session bus for a
+/// daemon where none is listening. A verb that only reads doesn't: it
+/// says there is none, so that asking whether a daemon is up never
+/// brings one up.
+pub(crate) async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, StateWatcher)> {
     // A session that doesn't keep dialing: a command that runs once says
     // at once when nothing is listening.
-    let config = ctrlassist_protocol::bootstrap::client_config(socket)?;
-    let Ok(session) = zenoh::open(config).await else {
-        bail!("no daemon is running on {}", socket.display());
+    let open = || async {
+        zenoh::open(ctrlassist_protocol::bootstrap::client_config(socket)?)
+            .await
+            .map_err(|_| anyhow::anyhow!("no daemon is running on {}", socket.display()))
+    };
+    let session = match open().await {
+        Ok(session) => session,
+        // The bus answers once the daemon's socket listens.
+        Err(_)
+            if start
+                && ctrlassist_daemon::bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, socket)
+                    .await =>
+        {
+            open().await?
+        }
+        Err(none) => return Err(none),
     };
     let client = DaemonClient::with_session(session)
         .await
@@ -53,10 +75,11 @@ pub(crate) async fn connect(socket: &Path) -> Result<(DaemonClient, StateWatcher
     Ok((client, watcher))
 }
 
-/// As [`connect`], then waits until the daemon's published state has
-/// arrived, so that what is read next is all of it.
+/// As [`connect`] for a verb that only reads, which starts no daemon,
+/// then waits until the daemon's published state has arrived, so that
+/// what is read next is all of it.
 pub(crate) async fn hydrated(socket: &Path) -> Result<DaemonClient> {
-    let (client, mut watcher) = connect(socket).await?;
+    let (client, mut watcher) = follow(socket, false).await?;
     while !client.is_hydrated() {
         match watcher.next().await {
             Some(StateEvent::DaemonDisappeared) | None => {

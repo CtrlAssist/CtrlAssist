@@ -78,7 +78,7 @@ jobs:
           # metadata, the flake its tools come from, the toolchain, which
           # is the cargo that writes the license bundle, and the workflows
           # that build it for a release.
-          flatpak='^(justfile$|packaging/(flatpak|freedesktop|licensing)/|packaging/systemd/io\.github\.ctrlassist\.CtrlAssist\.service$|packaging/nix/cargo-about\.nix$|flake\.(nix|lock)$|Cargo\.lock$|Cargo\.toml$|crates/ctrlassist-(cli|gui-app)/Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(build-packages|release)\.yml$)'
+          flatpak='^(justfile$|packaging/(flatpak|freedesktop|licensing)/|packaging/systemd/io\.github\.ctrlassist\.CtrlAssist(\.Daemon|\.Tray)?\.service$|packaging/nix/cargo-about\.nix$|flake\.(nix|lock)$|Cargo\.lock$|Cargo\.toml$|crates/ctrlassist-(cli|gui-app)/Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(build-packages|release)\.yml$)'
           bundled=false; grep -qE "$flatpak" <<< "$files" && bundled=true
           printf 'flatpak=%s\n' "$bundled" >> "$GITHUB_OUTPUT"
 

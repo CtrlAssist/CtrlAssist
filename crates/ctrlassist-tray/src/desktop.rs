@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
 use ctrlassist::{DaemonClient, StateWatcherConfig};
+use ctrlassist_daemon::bus::{self, Taken};
 use ksni::TrayMethods;
 use notify_rust::Notification;
 use tokio::sync::{Notify, mpsc};
@@ -86,9 +87,35 @@ pub struct TrayOptions {
 /// Fails if the session on the daemon's socket can't be set up. A
 /// daemon that isn't running is not a failure: the tray waits for it.
 pub async fn run(options: TrayOptions) -> Result<()> {
+    // The name the bus starts a tray by, for a window that finds none,
+    // taken before anything else: a tray that finds it held is a second
+    // one, as the one a login starts beside one that outlived the last
+    // session, and ends here, a second icon being no use to anyone. The
+    // icon isn't under the name: the panel is told the connection's own.
+    let name = bus::take(ctrlassist_protocol::TRAY_BUS_NAME, &options.socket).await;
     let daemon = DaemonClient::connect(&options.socket)
         .await
         .map_err(|error| anyhow!("connecting to {}: {error}", options.socket.display()))?;
+    // With no daemon there, the session bus is asked for one, once, as
+    // the tray starts: the session keeps dialing and finds it. One that
+    // goes later is waited for, as before.
+    let (absent, at) = (daemon.clone(), options.socket.clone());
+    let asked = async move {
+        let absent = async {
+            absent.presence_known().await;
+            !absent.is_available()
+        };
+        bus::ask_where_absent(ctrlassist_protocol::DAEMON_BUS_NAME, &at, absent).await;
+    };
+    if matches!(name, Taken::Held) {
+        // Not before the daemon is asked for: the tray that is running
+        // asked as it started and waits for one that went since, so a
+        // login would otherwise leave that tray with no daemon.
+        asked.await;
+        info!("a tray is running already; this one ends");
+        return Ok(());
+    }
+    tokio::spawn(asked);
     let (actions, clicked) = mpsc::unbounded_channel();
     let notifier = show_toasts(
         notify::load_settings(&options.config).unwrap_or_else(|error| {
@@ -157,5 +184,9 @@ pub async fn run(options: TrayOptions) -> Result<()> {
         () = quit.notified() => {}
     }
     info!("the tray is stopping");
+    // So that a window opened from here on is started a tray of its own.
+    if let Taken::Ours(name) = name {
+        name.release().await;
+    }
     Ok(())
 }

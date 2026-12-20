@@ -34,6 +34,17 @@ finish-args:
   # What udev knows of each pad, which is how one already connected is
   # told from a keyboard, and where its daemon is looked for.
   - --filesystem=/run/udev:ro
+  # A hiding service the host has some other way, as from a package's
+  # units: its socket, so a profile's pads are hidden and not only
+  # grabbed. Where the host has none the directory isn't there and
+  # nothing is shared. The service admits the daemon as it would one
+  # outside a sandbox: seen with a service run from the build tree.
+  - --filesystem=/run/ctrlassist
+  # logind's record of its seats, which the daemon watches to hear a seat
+  # change hands: a pad closed to its user as it connected opens then,
+  # with no event of the pad's to say so. Without it the daemon says at
+  # each start that it can't watch: seen from a bundle.
+  - --filesystem=/run/systemd/seats:ro
   # The settings window, which draws through Wayland alone.
   - --socket=wayland
   # The setups' audio: each virtual pad's sink and source are made in the
@@ -42,6 +53,11 @@ finish-args:
   # it can play, record and relink anything. The plugin the daemon's
   # client loads is the runtime's.
   - --filesystem=xdg-run/pipewire-0
+  # The tone a pad is told apart by, and what a game plays into a
+  # virtual pad's sink, go through PipeWire's PulseAudio server, a
+  # second socket of the same session's sound. Without it a DualSense
+  # on USB and a virtual pad buzz and don't beep: seen from a bundle.
+  - --socket=pulseaudio
   # The tray's icon is registered with the panel's watcher.
   - --talk-name=org.kde.StatusNotifierWatcher
   # The tray's notifications.
@@ -108,6 +124,22 @@ modules:
       # Settings and a second launch. It names the packages' path.
       - install -Dm0644 -t ${FLATPAK_DEST}/share/dbus-1/services packaging/systemd/io.github.ctrlassist.CtrlAssist.service
       - sed -i 's|^Exec=/usr/bin/|Exec=/app/bin/|' ${FLATPAK_DEST}/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service
+      # And the daemon from this one, for a client that finds none. The
+      # packages' names their unit, which a Flatpak has none of, so here
+      # the bus runs the command itself.
+      - install -Dm0644 -t ${FLATPAK_DEST}/share/dbus-1/services packaging/systemd/io.github.ctrlassist.CtrlAssist.Daemon.service
+      - sed -i -e 's|^Exec=/usr/bin/|Exec=/app/bin/|' -e '/^SystemdService=/d' ${FLATPAK_DEST}/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.Daemon.service
+      # And the tray, for a window that finds none.
+      - install -Dm0644 -t ${FLATPAK_DEST}/share/dbus-1/services packaging/systemd/io.github.ctrlassist.CtrlAssist.Tray.service
+      - sed -i -e 's|^Exec=/usr/bin/|Exec=/app/bin/|' -e '/^SystemdService=/d' ${FLATPAK_DEST}/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.Tray.service
+      # A rewrite that matched nothing would leave a file the bus can't
+      # start from, and sed says nothing of it: each is looked at.
+      - |
+        for service in io.github.ctrlassist.CtrlAssist io.github.ctrlassist.CtrlAssist.Daemon io.github.ctrlassist.CtrlAssist.Tray; do
+          file=${FLATPAK_DEST}/share/dbus-1/services/$service.service
+          grep -q '^Exec=/app/bin/' "$file" || exit 1
+          if grep -q '^SystemdService' "$file"; then exit 1; fi
+        done
       - install -Dm0644 -t ${FLATPAK_DEST}/share/doc/ctrlassist packaging/licensing/NOTICE packaging/licensing/THIRD-PARTY-LICENSES.html
       - install -Dm0644 -t ${FLATPAK_DEST}/share/licenses/io.github.ctrlassist.CtrlAssist LICENSE
       # The icon's notice beside the project's own, and its license as

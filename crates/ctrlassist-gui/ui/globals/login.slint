@@ -1,0 +1,12 @@
+// The tray started at login, where the window is what sees to it: in a
+// Flatpak, which has no unit to do it. Rust says whether the switch is
+// `offered`, keeps the setting, and asks the desktop for what it says
+// each time it changes and each time the window opens.
+export global Login {
+    /// Whether the Settings pane shows the switch at all.
+    in property <bool> offered;
+    /// The setting as it is kept.
+    in property <bool> start;
+    /// The user set the switch in Settings.
+    callback start-changed(bool);
+}

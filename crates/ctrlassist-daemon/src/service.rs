@@ -115,6 +115,9 @@ pub unsafe fn main(args: Args) -> Result<()> {
 async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> {
     crate::logging::init("ctrlassist-daemon", &[])?;
     let mut daemon = Daemon::start(paths, input, reports).await?;
+    // After the socket listens: the bus answers whoever asked it for a
+    // daemon when the name is taken, and they connect then.
+    let name = crate::bus::take(ctrlassist_protocol::DAEMON_BUS_NAME, &paths.socket).await;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let ended = tokio::select! {
@@ -122,6 +125,14 @@ async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> 
         _ = terminate.recv() => { info!("asked to stop"); false }
         () = daemon.ended() => true,
     };
+    // Before anything is torn down: a client that asks the bus from here
+    // on is pointed at no daemon that is going. Where the bus starts a
+    // unit, the new daemon follows this one's end; where it runs the
+    // command, as in a Flatpak, one started before this has let go of the
+    // socket is refused there, and the client says there is no daemon.
+    if let crate::bus::Taken::Ours(name) = name {
+        name.release().await;
+    }
     daemon.stop().await;
     // Exiting with an error has the service manager start it afresh.
     if ended {

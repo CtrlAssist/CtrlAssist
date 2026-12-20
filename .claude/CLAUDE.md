@@ -53,8 +53,8 @@ docs/
 packaging/                    # README.md says what a package installs, and how to release
   nix/                        # the Nix package, the NixOS module, the VM checks
                               # (test-*.nix) and the pinned tools; its README lists them
-  systemd/                    # the units, the session bus service file that starts
-                              # the window, and the real-time drop-in
+  systemd/                    # the units, the session bus service files that start
+                              # the window, the daemon and the tray, and the real-time drop-in
   freedesktop/                # the settings window's desktop entry and its metainfo
   flatpak/                    # the Flatpak's manifest: experimental, and AI-written, so
                               # never for Flathub

@@ -2,7 +2,7 @@
 
 Everything the tray does, the `ctrlassist` command does too, which suits scripts and remote sessions.
 
-Every command is a short request to the daemon, except `service daemon` and `service tray`, which *are* the daemon and the tray, and `tui`, which stays open. With no daemon running a command says so at once and exits with status 1. A command run outside your login session, as from `sudo` or a cron job, needs to be told where the daemon is: see [Troubleshooting](../operations/troubleshooting.md#xdg_runtime_dir-isnt-set-to-an-absolute-path).
+Every command is a short request to the daemon, except `service daemon` and `service tray`, which *are* the daemon and the tray, and `tui`, which stays open. With no daemon running, a command that only reads (`status`, `pads`, `identities`, `setups`, and `profile list`, `show` and `validate`) says so at once and exits with status 1, so a script can ask whether the daemon is up without bringing it up; a command that acts, and `tui`, has the daemon started first. A command run outside your login session, as from `sudo` or a cron job, needs to be told where the daemon is: see [Troubleshooting](../operations/troubleshooting.md#xdg_runtime_dir-isnt-set-to-an-absolute-path).
 
 ## The terminal interface
 

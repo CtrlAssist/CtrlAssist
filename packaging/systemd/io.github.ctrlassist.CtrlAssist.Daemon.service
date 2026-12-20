@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=io.github.ctrlassist.CtrlAssist.Daemon
+Exec=/usr/bin/ctrlassist service daemon
+SystemdService=ctrlassist-daemon.service

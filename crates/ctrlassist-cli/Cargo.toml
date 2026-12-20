@@ -40,6 +40,11 @@ contents = [
     # The daemon and the tray, each user's own services.
     { src = "packaging/systemd/ctrlassist-daemon.service", dst = "/usr/lib/systemd/user/ctrlassist-daemon.service" },
     { src = "packaging/systemd/ctrlassist-tray.service", dst = "/usr/lib/systemd/user/ctrlassist-tray.service" },
+    # The session bus's way of starting the daemon's unit, for a client
+    # that finds no daemon.
+    { src = "packaging/systemd/io.github.ctrlassist.CtrlAssist.Daemon.service", dst = "/usr/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.Daemon.service" },
+    # And the tray's unit, for a window that finds no tray.
+    { src = "packaging/systemd/io.github.ctrlassist.CtrlAssist.Tray.service", dst = "/usr/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.Tray.service" },
     # Raises the real-time limit of users' service managers to what the
     # daemon's input thread asks for; the file says how to turn it off.
     { src = "packaging/systemd/user@.service.d-ctrlassist.conf", dst = "/usr/lib/systemd/system/user@.service.d/10-ctrlassist.conf" },

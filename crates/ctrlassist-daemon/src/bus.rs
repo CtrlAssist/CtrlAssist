@@ -39,27 +39,42 @@ fn is_users_own(socket: &Path) -> bool {
         == Some(socket)
 }
 
+/// What came of [taking](take) a name.
+#[derive(Debug)]
+pub enum Taken {
+    /// The name is this service's.
+    Ours(BusName),
+    /// Another holds it: the same service is already up on the user's
+    /// own socket, or says it is.
+    Held,
+    /// It wasn't asked for, the socket not being the user's own, or
+    /// there is no session bus to ask.
+    Unasked,
+}
+
 /// Takes `name` on the session bus for a service on `socket`, if that
 /// is the user's own.
 ///
-/// A service runs without its name: where there is no session bus, as
-/// for a daemon started by lingering, or where another holds the name,
-/// this says so in the log and returns `None`.
-pub async fn take(name: &'static str, socket: &Path) -> Option<BusName> {
+/// A service can run without its name: where there is no session bus,
+/// as for a daemon started by lingering, this says so in the log. Where
+/// another holds the name, what to do is the caller's: a daemon runs
+/// on, its socket having let it, and a tray ends, a second icon being
+/// no use to anyone.
+pub async fn take(name: &'static str, socket: &Path) -> Taken {
     if !is_users_own(socket) {
-        return None;
+        return Taken::Unasked;
     }
     match zbus::Connection::session().await {
         Ok(connection) => take_on(connection, name).await,
         Err(error) => {
             info!(%error, name, "no session bus; the bus can't start this service for a client");
-            None
+            Taken::Unasked
         }
     }
 }
 
 /// [`take`] on a connection already made.
-async fn take_on(connection: zbus::Connection, name: &'static str) -> Option<BusName> {
+async fn take_on(connection: zbus::Connection, name: &'static str) -> Taken {
     // Nothing is served under the name, and the bus's own answers to a
     // call are all a caller gets: said to zbus by having the object
     // server made, without which it warns of calls a name taken first
@@ -71,15 +86,15 @@ async fn take_on(connection: zbus::Connection, name: &'static str) -> Option<Bus
     {
         Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => {
             info!(name, "the bus name is taken");
-            Some(BusName { connection, name })
+            Taken::Ours(BusName { connection, name })
         }
         Ok(RequestNameReply::InQueue | RequestNameReply::Exists) | Err(zbus::Error::NameTaken) => {
-            warn!(name, "another holds the bus name; this one runs without it");
-            None
+            info!(name, "another holds the bus name");
+            Taken::Held
         }
         Err(error) => {
             warn!(%error, name, "the bus name can't be taken; this one runs without it");
-            None
+            Taken::Unasked
         }
     }
 }
@@ -191,11 +206,19 @@ mod tests {
         let Some(bus) = private_bus() else {
             return;
         };
-        let first = take_on(connect(&bus).await, NAME).await.unwrap();
-        assert!(take_on(connect(&bus).await, NAME).await.is_none());
+        let Taken::Ours(first) = take_on(connect(&bus).await, NAME).await else {
+            panic!("the name is free on a bus of the test's own");
+        };
+        assert!(matches!(
+            take_on(connect(&bus).await, NAME).await,
+            Taken::Held
+        ));
         let kept = first.connection.clone();
         first.release().await;
-        assert!(take_on(connect(&bus).await, NAME).await.is_some());
+        assert!(matches!(
+            take_on(connect(&bus).await, NAME).await,
+            Taken::Ours(_)
+        ));
         drop(kept);
     }
 
@@ -208,7 +231,7 @@ mod tests {
         };
         let client = connect(&bus).await;
         assert!(!ask_on(&client, NAME).await);
-        let _daemon = take_on(connect(&bus).await, NAME).await.unwrap();
+        let _daemon = take_on(connect(&bus).await, NAME).await;
         assert!(ask_on(&client, NAME).await);
     }
 
@@ -222,6 +245,9 @@ mod tests {
     /// and reaches for no bus.
     #[tokio::test]
     async fn a_daemon_on_another_socket_takes_no_name() {
-        assert!(take(NAME, Path::new("/nowhere/zenoh.sock")).await.is_none());
+        assert!(matches!(
+            take(NAME, Path::new("/nowhere/zenoh.sock")).await,
+            Taken::Unasked
+        ));
     }
 }

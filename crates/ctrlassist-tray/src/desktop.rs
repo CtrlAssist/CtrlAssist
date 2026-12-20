@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
 use ctrlassist::{DaemonClient, StateWatcherConfig};
+use ctrlassist_daemon::bus::{self, Taken};
 use ksni::TrayMethods;
 use notify_rust::Notification;
 use tokio::sync::{Notify, mpsc};
@@ -86,6 +87,16 @@ pub struct TrayOptions {
 /// Fails if the session on the daemon's socket can't be set up. A
 /// daemon that isn't running is not a failure: the tray waits for it.
 pub async fn run(options: TrayOptions) -> Result<()> {
+    // The name the bus starts a tray by, for a window that finds none,
+    // taken before anything else: a tray that finds it held is a second
+    // one, as the one a login starts beside one that outlived the last
+    // session, and ends here, a second icon being no use to anyone. The
+    // icon isn't under the name: the panel is told the connection's own.
+    let name = bus::take(ctrlassist_protocol::TRAY_BUS_NAME, &options.socket).await;
+    if matches!(name, Taken::Held) {
+        info!("a tray is running already; this one ends");
+        return Ok(());
+    }
     let daemon = DaemonClient::connect(&options.socket)
         .await
         .map_err(|error| anyhow!("connecting to {}: {error}", options.socket.display()))?;
@@ -96,7 +107,7 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     tokio::spawn(async move {
         absent.presence_known().await;
         if !absent.is_available() {
-            ctrlassist_daemon::bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, &at).await;
+            bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, &at).await;
         }
     });
     let (actions, clicked) = mpsc::unbounded_channel();
@@ -147,10 +158,6 @@ pub async fn run(options: TrayOptions) -> Result<()> {
         }
     };
     info!(socket = %options.socket.display(), "the tray is up");
-    // The name the bus starts a tray by, for a window that finds none.
-    // The icon isn't under it: the panel was told the connection's own.
-    let name =
-        ctrlassist_daemon::bus::take(ctrlassist_protocol::TRAY_BUS_NAME, &options.socket).await;
     let quit = Arc::new(Notify::new());
     tokio::spawn(follow(
         daemon.clone(),
@@ -172,7 +179,7 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     }
     info!("the tray is stopping");
     // So that a window opened from here on is started a tray of its own.
-    if let Some(name) = name {
+    if let Taken::Ours(name) = name {
         name.release().await;
     }
     Ok(())

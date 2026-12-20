@@ -127,7 +127,7 @@ async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> 
     };
     // Before anything is torn down: a client that asks the bus from here
     // on is started a daemon of its own.
-    if let Some(name) = name {
+    if let crate::bus::Taken::Ours(name) = name {
         name.release().await;
     }
     daemon.stop().await;

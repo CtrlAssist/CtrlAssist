@@ -95,6 +95,11 @@ export component Focusable inherits Rectangle {
     out property <bool> hovered: touch.has-hover;
     out property <bool> pressed: touch.pressed;
     out property <bool> focused: fs.has-focus;
+    /// Whether the control has focus, kept while the window itself is
+    /// in the background: going inactive takes focus from the control
+    /// and coming back gives it back (`window-activation`), with no
+    /// other control having had it.
+    out property <bool> holds-focus;
 
     forward-focus: fs;
     accessible-role: button;
@@ -139,8 +144,14 @@ export component Focusable inherits Rectangle {
         // shell's row walks read the column and row as soon as a
         // synthesized Tab lands here.
         focus-gained(reason) => {
+            root.holds-focus = true;
             if (Nav.focus-seq != root.anchor) {
                 root.take-anchor();
+            }
+        }
+        focus-lost(reason) => {
+            if (reason != FocusReason.window-activation) {
+                root.holds-focus = false;
             }
         }
         changed has-focus => {
@@ -2018,6 +2029,13 @@ export component ConfirmDialog inherits Rectangle {
         root.opener-anchor = -1;
         root.opener-id = "";
     }
+    /// Close onto `column` and not the opener: for a confirm that takes
+    /// the opener away with what it was about, whose place another's
+    /// control with the opener's id would take.
+    public function close-onto(column: int) {
+        root.forget-opener();
+        root.opener-column = column;
+    }
     function cycle(forward: bool) {
         if (cancel-button.focused && forward && root.confirm-enabled) {
             confirm-button.focus();
@@ -2062,6 +2080,11 @@ export component ConfirmDialog inherits Rectangle {
                 } else if (root.confirm-enabled) {
                     confirm-button.focus();
                 }
+                return accept;
+            }
+            // Taken so it doesn't ask to remove the selection of the
+            // pane behind the dialog.
+            if (event.text == Key.Delete) {
                 return accept;
             }
             reject
@@ -2223,6 +2246,11 @@ export component NameInputDialog inherits Rectangle {
                 }
                 return accept;
             }
+            // Taken so it doesn't ask to remove the selection of the
+            // pane behind the dialog; the field takes its own first.
+            if (event.text == Key.Delete) {
+                return accept;
+            }
             reject
         }
 
@@ -2363,11 +2391,12 @@ export component PadTile inherits Rectangle {
 
 // A profile's tile: its arrangement's shape, in the desktop theme's own
 // glyphs. Two lines joining into one for a preset that merges two pads,
-// one line splitting into two for a preset that shares one pad out, and
-// lines of text for a profile that is neither, written by hand. A theme
-// without a glyph leaves the tile bare.
+// one line splitting into two for a preset that shares one pad out, a
+// hat and glasses for a preset that disguises one pad as one virtual pad,
+// and lines of text for a profile that is none of them, written by hand.
+// A theme without a glyph leaves the tile bare.
 export component ProfileTile inherits Rectangle {
-    // "merge", "split", or anything else for neither.
+    // "merge", "split", "relay", or anything else for none of them.
     in property <string> shape;
     in property <length> tile-size: Design.size-tile-sm;
 
@@ -2381,6 +2410,7 @@ export component ProfileTile inherits Rectangle {
     Image {
         source: root.shape == "merge" ? Icons.join
             : root.shape == "split" ? Icons.split
+            : root.shape == "relay" ? Icons.relay
             : Icons.written;
         width: root.tile-size * 0.7;
         height: root.tile-size * 0.7;

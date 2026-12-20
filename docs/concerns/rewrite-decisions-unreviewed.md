@@ -6,7 +6,7 @@ The rewrite was built through several points where it was to stop for the mainta
 
 - **The controller database** is a snapshot of SDL_GameControllerDB's Linux entries, compiled in under its zlib license, with a file of the user's laid over it ([Pads](../architecture.md#pads)). Set aside: fetching it at run time, and shipping none. A line's SDL hints (`crc`, `hint`, `sdk`, `type`, `face`) are ignored.
 - **A pad's key** on the wire is a hash of the id the pad is known by, which a client can work out for itself (`crates/ctrlassist-protocol/src/keys.rs`). The other way was an id minted for each pad and stored, which would survive a pad changing what it reports.
-- **Two pads that report nothing to tell them apart** share one entry, connected while either is, and `identify` buzzes the first.
+- **Two pads that report nothing to tell them apart** share one entry, connected while either is, and `identify` identifies the first.
 - **A pad a setup uses can't be forgotten,** connected or not, and a second setup that wants it is refused with `pad-in-use`.
 - **The generic identity's numbers** are the sample ones 0.4.0's virtual pad had ([Virtual pads](../architecture.md#virtual-pads)), which are the `evdev` crate's and not the project's. Numbers of its own were left as a question for a release, and 0.5.0 went out with these.
 - **Sony's report descriptor ships** in the repository and the binaries, as the maintainer chose ([The PlayStation identity](../architecture.md#the-playstation-identity)), and `NOTICE` says so beside the trademark line. Whether the project may distribute it was left as the maintainer's judgment and none is recorded.

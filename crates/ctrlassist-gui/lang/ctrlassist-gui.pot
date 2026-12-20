@@ -160,9 +160,37 @@ msgstr ""
 msgid "diagnostic info"
 msgstr ""
 
-#: crates/ctrlassist-gui-app/src/pads.rs
+#: crates/ctrlassist-gui-app/src/battery.rs
 #, rust-format
-msgid "In {0}"
+msgid "{0}%, charging"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/battery.rs
+#, rust-format
+msgid "{0}%, full"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/battery.rs
+#, rust-format
+msgid "{0}%, not charging"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/battery.rs
+#, rust-format
+msgid "{0}%"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/login.rs
+msgid "Start the CtrlAssist tray when you log in"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/login.rs
+msgid "Your desktop didn't take that"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/login.rs
+#, rust-format
+msgid "Your desktop didn't take that: {0}"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/pads.rs
@@ -989,6 +1017,11 @@ msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfileDetailHeader"
+msgid "It isn't kept yet"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfileDetailHeader"
 msgid "The default profile keeps its name"
 msgstr ""
 
@@ -1074,11 +1107,6 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfileDetail"
 msgid "Discard change"
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
-msgctxt "ProfileDetail"
-msgid "Discard"
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
@@ -1269,6 +1297,21 @@ msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfilesPane"
+msgid "Discard profile"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "'{}' isn't kept yet. Discard what was chosen for it?"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
+msgid "Discard"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
+msgctxt "ProfilesPane"
 msgid "Unfinished profile"
 msgstr ""
 
@@ -1426,6 +1469,32 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/settings_pane.slint
 msgctxt "SettingsPane"
 msgid "Send a test notification"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "AT LOGIN"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid ""
+"Whether CtrlAssist is running when you log in, without this window being "
+"opened first. Your desktop lists it among its autostart entries, where it "
+"can be removed too; it is put back the next time this window opens while the "
+"switch is on."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid "Start at login"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/settings_pane.slint
+msgctxt "SettingsPane"
+msgid ""
+"The tray starts when you log in, and starts the daemon. Off, both start when "
+"this window is opened."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/settings_pane.slint

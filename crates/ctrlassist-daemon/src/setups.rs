@@ -2236,6 +2236,7 @@ impl Reactor {
                 .sinks
                 .iter()
                 .map(|sink| payload::SetupSink {
+                    battery: None,
                     name: sink.name.clone(),
                     identity: sink.identity.as_str().to_string(),
                     node: None,
@@ -2378,6 +2379,7 @@ impl Reactor {
                 }
                 self.fill(&name).await;
                 self.publish_setup(&name).await;
+                self.read_batteries(&name).await;
                 asker.ok(start).await;
                 // A pad may have connected while it started, and one it
                 // has may have been in the middle of connecting: each is
@@ -2880,6 +2882,80 @@ impl Reactor {
     /// the change made it. The pads the new graph had no place for come
     /// back in `old`; they are dropped, and the update is answered, and
     /// then they are shown again, which nothing waits on.
+    /// Reads again what the kernel says of the battery of each pad the
+    /// setup `name` has, as it starts or takes a change: a moment that
+    /// happens anyway, for a pad whose driver says nothing when its
+    /// battery moves, as the PlayStation driver doesn't before Linux 7.5.
+    /// A pad the setup holds by its raw node has no node here, and says
+    /// its own. One small file of sysfs for each, kept in memory.
+    async fn read_batteries(&mut self, name: &str) {
+        let pads: Vec<String> = self
+            .setups
+            .entries
+            .get(name)
+            .map(|entry| {
+                entry
+                    .slots
+                    .iter()
+                    .filter_map(|slot| slot.pad.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        for id in pads {
+            if self.book.says_its_own_battery(&id) {
+                continue;
+            }
+            let Some(battery) = self
+                .book
+                .placed_node(&id)
+                .map(|(_, syspath)| ctrlassist_device::battery_of(syspath))
+            else {
+                continue;
+            };
+            let battery = battery.and_then(crate::hotplug::on_the_wire);
+            if self.book.set_battery_of(&id, battery) {
+                self.publish_pad_logged(&id).await;
+            }
+        }
+        self.say_battery(name).await;
+    }
+
+    /// Has the virtual pads of the setup `name` say the lowest of its
+    /// pads' batteries, as they are published now: as it starts or takes
+    /// a change, and as the battery of one of its pads moves. A setup
+    /// that isn't running has no virtual pad to tell, and the input
+    /// thread passes over a setup it doesn't run.
+    pub(crate) async fn say_battery(&mut self, name: &str) {
+        let Some(entry) = self.setups.entries.get_mut(name) else {
+            return;
+        };
+        let batteries = entry
+            .slots
+            .iter()
+            .filter_map(|slot| slot.pad.as_deref())
+            .filter_map(|id| self.book.pad(id)?.battery);
+        let lowest = crate::hotplug::lowest(batteries);
+        let command = Command::Battery {
+            setup: entry.id,
+            battery: lowest.and_then(crate::hotplug::off_the_wire),
+        };
+        // Published as each virtual pad says it: one made through uinput
+        // has no battery to say anything of.
+        let mut news = false;
+        for sink in &mut entry.sinks {
+            let says = matches!(sink.identity.as_str(), "dualsense" | "steam-controller");
+            let battery = lowest.filter(|_| says);
+            news |= sink.battery != battery;
+            sink.battery = battery;
+        }
+        if let Err(error) = send(&self.input, command) {
+            tracing::debug!(setup = name, %error, "a setup's battery wasn't said to its virtual pads");
+        }
+        if news {
+            self.publish_setup(name).await;
+        }
+    }
+
     async fn took(&mut self, setup: SetupId, old: Box<NewGraph>) {
         let taking = self.setups.name_of(setup).and_then(|name| {
             let entry = self.setups.entries.get_mut(&name)?;
@@ -2978,6 +3054,7 @@ impl Reactor {
             self.publish_pad_logged(&pad).await;
         }
         self.publish_setup(&name).await;
+        self.read_batteries(&name).await;
         // Steam is told of the pads the change brought only grabbed, and
         // no longer of those it gave up, before the update is answered.
         let relisting = self.relisting(&name);
@@ -4197,6 +4274,36 @@ impl Reactor {
                     tap => tracing::debug!(setup = name, ?tap, "feedback"),
                 }
             }
+            Report::Battery { setup, pad, said } => {
+                let id = self
+                    .setups
+                    .name_of(setup)
+                    .and_then(|name| self.setups.entries.get(&name))
+                    .and_then(|entry| entry.slots.get(pad.0))
+                    .and_then(|slot| slot.pad.clone());
+                let Some(id) = id else {
+                    return;
+                };
+                let battery = match said {
+                    // Its driver is bound still and has read the report
+                    // that said so: one small file of sysfs, kept in
+                    // memory, which asks nothing of the pad.
+                    ctrlassist_device::BatterySaid::Changed => self
+                        .book
+                        .placed_node(&id)
+                        .and_then(|(_, syspath)| ctrlassist_device::battery_of(syspath)),
+                    ctrlassist_device::BatterySaid::Level(level) => level,
+                    // A way of saying it this release doesn't know.
+                    _ => return,
+                };
+                let battery = battery.and_then(crate::hotplug::on_the_wire);
+                if self.book.set_battery_of(&id, battery) {
+                    self.publish_pad_logged(&id).await;
+                    if let Some(name) = self.setups.name_of(setup) {
+                        self.say_battery(&name).await;
+                    }
+                }
+            }
             Report::GraphRefused { setup, graph } => {
                 // Only a setup the input thread no longer runs refuses
                 // one, and its own report says what became of it.
@@ -4337,6 +4444,7 @@ mod tests {
             reason: None,
             slots,
             sinks: vec![payload::SetupSink {
+                battery: None,
                 name: "virtual".to_string(),
                 identity: "generic".to_string(),
                 node: Some("/dev/input/event99".to_string()),
@@ -4508,6 +4616,93 @@ mod tests {
         rig.reactor.bring_back("couch", 5);
         rig.reactor.bring_back("nothing", 0);
         assert!(!rig.reactor.setups.entries["couch"].slots[0].returning);
+    }
+
+    /// A Steam Controller a setup holds says its own battery, the kernel
+    /// having none of it meanwhile: what the input thread reports of a
+    /// setup's pad is published as that pad's.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_pad_s_own_battery_is_published_as_its() {
+        let mut rig = rig().await;
+        rig.reactor
+            .saw(Seen::Arrived(connecting(PRIMARY, "/dev/input/event5")))
+            .await;
+        follow(&mut rig.reactor, 7, Phase::Running);
+        // The setup's first pad is the one connected.
+        let id = PRIMARY.to_string();
+        rig.reactor.setups.entries.get_mut("couch").unwrap().slots[0].pad = Some(id.clone());
+        let said = |percent| {
+            ctrlassist_device::BatterySaid::Level(Some(ctrlassist_device::Battery {
+                percent,
+                state: ctrlassist_device::BatteryState::Charging,
+            }))
+        };
+        let report = |setup, pad, said| Report::Battery {
+            setup: SetupId(setup),
+            pad: SourceId(pad),
+            said,
+        };
+        rig.reactor.reported(report(7, 0, said(40))).await;
+        let charging = Some(payload::Battery {
+            percent: 40,
+            state: payload::BatteryState::Charging,
+        });
+        assert_eq!(rig.reactor.book.pad(&id).unwrap().battery, charging);
+        // Of a setup that has gone, or a pad it hasn't: nothing.
+        rig.reactor.reported(report(99, 0, said(5))).await;
+        rig.reactor.reported(report(7, 9, said(5))).await;
+        assert_eq!(rig.reactor.book.pad(&id).unwrap().battery, charging);
+        // A state the report doesn't name is no battery to show.
+        rig.reactor
+            .reported(report(7, 0, ctrlassist_device::BatterySaid::Level(None)))
+            .await;
+        assert_eq!(rig.reactor.book.pad(&id).unwrap().battery, None);
+    }
+    /// A battery udev says changed, of a pad a running setup has, is
+    /// published as the pad's and as what the setup's virtual pad says.
+    /// As a setup starts, a pad it reads by its raw node isn't read from
+    /// the kernel, which has no battery of it; any other is. A setup that
+    /// isn't there has no virtual pad to tell.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_battery_udev_says_changed_is_what_the_setup_s_virtual_pad_says() {
+        let mut rig = rig().await;
+        let node = "/dev/input/event5";
+        rig.reactor
+            .saw(Seen::Arrived(connecting(PRIMARY, node)))
+            .await;
+        follow(&mut rig.reactor, 7, Phase::Running);
+        let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
+        entry.slots[0].pad = Some(PRIMARY.to_string());
+        entry.sinks[0].identity = "dualsense".to_string();
+        rig.reactor.book.claim(PRIMARY, "couch");
+
+        let low = Some(payload::Battery {
+            percent: 15,
+            state: payload::BatteryState::Discharging,
+        });
+        rig.reactor
+            .saw(Seen::Battery {
+                under: place(PRIMARY, node),
+                battery: low,
+            })
+            .await;
+        assert_eq!(rig.reactor.book.pad(PRIMARY).unwrap().battery, low);
+        let said = |reactor: &Reactor| reactor.setups.setup("couch").unwrap().sinks[0].battery;
+        assert_eq!(said(&rig.reactor), low);
+
+        // Held by its raw node, the pad says its own: nothing is read.
+        rig.reactor.book.holding(&place(PRIMARY, node));
+        rig.reactor.read_batteries("couch").await;
+        assert_eq!(rig.reactor.book.pad(PRIMARY).unwrap().battery, low);
+        // Let go, it is read from the kernel, which has none of a pad
+        // that is made up: published, and said by the virtual pad.
+        rig.reactor.book.not_holding(&place(PRIMARY, node));
+        rig.reactor.read_batteries("couch").await;
+        assert_eq!(rig.reactor.book.pad(PRIMARY).unwrap().battery, None);
+        assert_eq!(said(&rig.reactor), None);
+
+        rig.reactor.say_battery("nothing").await;
+        rig.reactor.read_batteries("nothing").await;
     }
 
     /// Two players, a toggle between them, and audio: the game's sound to
@@ -6270,6 +6465,7 @@ mod tests {
         // one that isn't there is said to be that, whatever was asked.
         let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
         entry.sinks = vec![payload::SetupSink {
+            battery: None,
             name: "pad".to_string(),
             identity: "dualsense".to_string(),
             node: Some("/dev/input/event99".to_string()),

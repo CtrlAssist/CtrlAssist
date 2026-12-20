@@ -8,10 +8,10 @@ A reader of a virtual Steam Controller, Steam or a game through SDL, sends it ha
 
 **What Steam was seen to send,** on 2026-11-28, to a virtual Steam Controller with nothing behind it, held for seven minutes while the maintainer used Steam's controller settings; read from what the kernel handed the virtual pad, which is Steam's writes and the kernel driver's own together:
 
-- **Its ping of the controller is one built-in effect,** `0x85` with `05 0c`, each time it was asked, three times.
+- **Its ping of the pad is one built-in effect,** `0x85` with `05 0c`, each time it was asked, three times.
 - **A haptics slider sends the haptic command,** `0x82`: ten of them over four seconds, six for one side and then four for the other, the byte after stepping between `f5`, `f6` and `f7`. That it was a slider is as the maintainer recalls it afterward, not noted as it was moved; which slider isn't known.
 - **Pulses,** `0x81`, 32 in all, 16 for each side with nothing else set, in bursts as the pad was made and as settings were applied. The kernel's driver sends these itself, so they may be all its own.
-- **No tone, no sweep, no sound, and no `0x89`.** Nothing done in the settings sent `0x83`, `0x84` or `0x86` to `0x89`. A game was not tried, nor any setting that plays sound through the controller.
+- **No tone, no sweep, no sound, and no `0x89`.** Nothing done in the settings sent `0x83`, `0x84` or `0x86` to `0x89`. A game was not tried, nor any setting that plays sound through the pad.
 
 **What only the pad can say:**
 
@@ -24,6 +24,6 @@ A reader of a virtual Steam Controller, Steam or a game through SDL, sends it ha
 
 **Risk.** Low for the first five, which are short effects a pad either plays or doesn't. Medium for sound: broken-up sound from a pad's actuators is unpleasant, and a pad sent a stream at the wrong pace may do something else again. Unknown for `0x89`.
 
-**Mitigation.** A profile whose Rumble is Neither passes nothing.
+**Mitigation.** A profile whose Rumble is Off passes nothing.
 
-**Closes when** a pad behind a virtual Steam Controller has been felt and heard with Steam driving it: Steam's own haptics test of the virtual pad, for a click on each trackpad on the side Steam names; a game or Steam setting that plays sound through the controller, for whether it is whole; the same with two pads and Rumble at Both; and `strace -f -e trace=write -p <daemon>` meanwhile, for whether `0x89` is ever written and what follows it.
+**Closes when** a pad behind a virtual Steam Controller has been felt and heard with Steam driving it: Steam's own haptics test of the virtual pad, for a click on each trackpad on the side Steam names; a game or Steam setting that plays sound through the controller, for whether it is whole; the same with two pads and Rumble On; and `strace -f -e trace=write -p <daemon>` meanwhile, for whether `0x89` is ever written and what follows it.

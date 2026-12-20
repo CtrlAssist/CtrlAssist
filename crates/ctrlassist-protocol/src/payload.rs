@@ -57,7 +57,8 @@ pub enum Hiding {
     /// read its event or joystick node hear nothing, but one that reads
     /// it some other way, as Steam reads a PlayStation pad or a Steam
     /// Controller, still sees it. A Steam Controller in a setup is held
-    /// so whichever this is: the hiding service doesn't take it.
+    /// by its raw node whichever this is, and the hiding service takes it
+    /// only on its cable.
     Grab,
     /// The daemon has just started and is still finding out whether the
     /// hiding service is there, which it does without holding up its
@@ -130,6 +131,75 @@ pub struct Pad {
     /// USB, 5 Bluetooth. Absent while it isn't connected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bus: Option<u16>,
+    /// Its battery, as the kernel's driver last said it: nothing for a
+    /// pad that has none, that isn't connected, or whose driver hasn't
+    /// read it yet.
+    pub battery: Option<Battery>,
+}
+
+/// A pad's battery.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Battery {
+    /// How full it is, 0 to 100. A driver may say it coarsely: a
+    /// DualSense's goes in tens.
+    pub percent: u8,
+    /// What it is doing.
+    pub state: BatteryState,
+}
+
+impl Battery {
+    /// The level a battery icon shows it by, a ten from 0 to 100, as KDE
+    /// Plasma picks one (`BatteryIcon.qml` in plasma-workspace): the
+    /// nearest ten, a half going up, but for 5 and under, which is the
+    /// empty one. A DualSense says its level as a ten and five more, so
+    /// its 15 is shown as 20 and its 95 as full.
+    #[must_use]
+    pub fn icon_level(&self) -> u8 {
+        match self.percent {
+            0..=5 => 0,
+            95.. => 100,
+            percent => (percent.saturating_add(5) / 10).saturating_mul(10),
+        }
+    }
+
+    /// Whether its icon carries the mark of a charger: charging, or full
+    /// on one.
+    #[must_use]
+    pub fn icon_charging(&self) -> bool {
+        matches!(self.state, BatteryState::Charging | BatteryState::Full)
+    }
+}
+
+/// A battery in words, as the command and the terminal interface say
+/// one: its level, and what it is doing where it is on a charger; "65%",
+/// "25%, charging", "100%, full", "60%, not charging". The window says
+/// the same in whatever language it is in.
+impl std::fmt::Display for Battery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}%", self.percent)?;
+        match self.state {
+            BatteryState::Charging => f.write_str(", charging"),
+            BatteryState::Full => f.write_str(", full"),
+            BatteryState::NotCharging => f.write_str(", not charging"),
+            BatteryState::Discharging => Ok(()),
+        }
+    }
+}
+
+/// What a pad's battery is doing.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum BatteryState {
+    /// The pad runs on it.
+    Discharging,
+    /// It is being charged.
+    Charging,
+    /// It is full, and the pad is on a charger.
+    Full,
+    /// The pad is on a charger that isn't charging it: too hot or too
+    /// cold, or the charger gives too little.
+    NotCharging,
 }
 
 impl Pad {
@@ -359,6 +429,11 @@ pub struct SetupSink {
     /// The pads whose actuators a game's sound for them drives now, the
     /// same way: the ones a rumble of it would reach.
     pub haptics: Vec<String>,
+    /// The battery it says it has, to a game and to the desktop: the
+    /// lowest of the batteries of the setup's pads. Nothing for a virtual
+    /// pad of an identity that has no battery to say anything of, or
+    /// where no pad of the setup has one.
+    pub battery: Option<Battery>,
 }
 
 /// What a virtual pad can present itself as. Its key is
@@ -618,8 +693,12 @@ mod tests {
         let older = r#"{"id":"address:aa","name":"Pad","vendor":1356,"product":3302,"connected":true,"hidden":false,"identify":true}"#;
         let pad: Pad = serde_json::from_str(older).unwrap();
         assert!(!pad.closed);
-        // An open pad says nothing of it, as before.
-        assert_eq!(serde_json::to_string(&pad).unwrap(), older);
+        // An open pad says nothing of it, as before; its battery is said
+        // always, a pad with none saying so.
+        assert_eq!(
+            serde_json::to_string(&pad).unwrap(),
+            older.replace('}', r#","battery":null}"#)
+        );
         let closed = Pad {
             closed: true,
             ..pad
@@ -627,6 +706,65 @@ mod tests {
         let text = serde_json::to_string(&closed).unwrap();
         assert!(text.contains(r#""closed":true"#), "{text}");
         assert_eq!(serde_json::from_str::<Pad>(&text).unwrap(), closed);
+    }
+
+    /// The icon's level is Plasma's: each of its thresholds, read from
+    /// its applet.
+    #[test]
+    fn a_battery_s_icon_level_is_the_nearest_ten_as_plasma_picks_it() {
+        let level = |percent| {
+            Battery {
+                percent,
+                state: BatteryState::Discharging,
+            }
+            .icon_level()
+        };
+        for (percent, shown) in [
+            (0, 0),
+            (5, 0),
+            (6, 10),
+            (14, 10),
+            (15, 20),
+            (24, 20),
+            (25, 30),
+            (55, 60),
+            (84, 80),
+            (85, 90),
+            (94, 90),
+            (95, 100),
+            (100, 100),
+            (255, 100),
+        ] {
+            assert_eq!(level(percent), shown, "{percent}");
+        }
+        let said = |percent, state| Battery { percent, state }.to_string();
+        assert_eq!(said(65, BatteryState::Discharging), "65%");
+        assert_eq!(said(25, BatteryState::Charging), "25%, charging");
+        assert_eq!(said(100, BatteryState::Full), "100%, full");
+        assert_eq!(said(60, BatteryState::NotCharging), "60%, not charging");
+        let marked = |state| Battery { percent: 50, state }.icon_charging();
+        assert!(marked(BatteryState::Charging) && marked(BatteryState::Full));
+        assert!(!marked(BatteryState::Discharging) && !marked(BatteryState::NotCharging));
+    }
+
+    #[test]
+    fn a_pads_battery_is_said_as_a_level_and_a_state() {
+        let pad: Pad = serde_json::from_str(
+            r#"{"id":"address:aa","name":"Pad","vendor":1356,"product":3302,"connected":true,"hidden":false,"identify":true,"battery":{"percent":15,"state":"not-charging"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            pad.battery,
+            Some(Battery {
+                percent: 15,
+                state: BatteryState::NotCharging
+            })
+        );
+        let text = serde_json::to_string(&pad).unwrap();
+        assert!(
+            text.contains(r#""battery":{"percent":15,"state":"not-charging"}"#),
+            "{text}"
+        );
     }
 
     #[test]

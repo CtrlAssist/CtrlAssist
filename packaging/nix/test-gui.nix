@@ -23,6 +23,10 @@ pkgs.testers.runNixOSTest {
 
   nodes.machine = {
     imports = [ module ];
+    # The bus Fedora and Arch run, where the daemon's check runs
+    # NixOS's default, dbus-daemon: the window, the tray and the daemon
+    # are each started by name on one or the other.
+    services.dbus.implementation = "broker";
     services.ctrlassist = {
       enable = true;
       inherit package;
@@ -102,6 +106,9 @@ pkgs.testers.runNixOSTest {
 
     with subtest("the session bus starts the window when it is asked for"):
         assert windows() == 0
+        # No tray yet: its unit hangs off graphical-session.target, which
+        # this machine's bare compositor doesn't reach.
+        alice("systemctl --user is-active ctrlassist-tray.service", fails=True)
         # What the tray's Settings and a launcher send.
         alice(
             f"busctl --user call {NAME} {PATH} org.freedesktop.Application Activate 'a{{sv}}' 0"
@@ -112,6 +119,10 @@ pkgs.testers.runNixOSTest {
         version = alice(f"busctl --user get-property {NAME} {PATH} {NAME}1 Version")
         assert version.startswith('s "'), version
         assert windows() == 1
+
+    with subtest("the window, opened where no tray runs, has the bus start the tray's unit"):
+        machine.wait_until_succeeds("su -l alice -c '" + ENV + " systemctl --user is-active ctrlassist-tray.service'")
+        machine.wait_until_succeeds("journalctl _SYSTEMD_USER_UNIT=ctrlassist-tray.service -o cat | grep -q 'the bus name is taken'")
 
     with subtest("a second launch hands over to the window that is open, and ends"):
         alice("timeout 20 ctrlassist-gui")

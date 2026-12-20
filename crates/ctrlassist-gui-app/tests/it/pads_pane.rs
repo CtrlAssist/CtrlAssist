@@ -7,13 +7,14 @@ use std::rc::Rc;
 use ctrlassist::{Pad, Phase, Profile, Setup, SetupSource};
 use ctrlassist_gui::pads::{rows, show};
 use ctrlassist_gui::{AppWindow, Nav, Pads, keys, nav};
-use slint::platform::Key;
+use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, Model as _};
 
 use crate::support::{find_by_accessible_id, press, settle};
 
 fn pad(id: &str, name: &str, connected: bool, setup: Option<&str>) -> Pad {
     Pad {
+        battery: None,
         id: id.to_string(),
         name: name.to_string(),
         vendor: 0x054c,
@@ -123,7 +124,7 @@ fn rows_put_connected_pads_first_and_say_what_each_is() {
     // What it is doing, its maker's tile, and whether games see it.
     assert_eq!(
         (dualsense.word.as_str(), dualsense.tone.as_str()),
-        ("In quick", "success")
+        ("quick", "success")
     );
     assert_eq!(dualsense.maker, "sony");
     assert_eq!(dualsense.visibility, "Hidden");
@@ -216,7 +217,7 @@ pub(crate) fn app() -> AppWindow {
 }
 
 #[test]
-fn the_selection_stays_on_its_pad_as_rows_move_and_goes_with_it() {
+fn the_selection_stays_on_its_pad_as_rows_move_and_moves_on_to_its_neighbor_when_it_goes() {
     let app = app();
     let pads = app.global::<Pads>();
     assert_eq!(pads.get_connected_count(), 3);
@@ -232,9 +233,18 @@ fn the_selection_stays_on_its_pad_as_rows_move_and_goes_with_it() {
         pads.get_rows().row_data(1).unwrap().name,
         "Wireless Controller"
     );
-    // It is forgotten: nothing is selected.
+    // It is forgotten: the row that took its place is selected, the Xbox
+    // pad, last of all.
     fewer.remove(1);
     show(&app, rows(&fewer, &[], &[], &[]));
+    assert_eq!(pads.get_selected_index(), 1);
+    assert_eq!(pads.get_rows().row_data(1).unwrap().name, "Xbox pad");
+    // The last row goes: the one before it, now the last.
+    fewer.retain(|pad| pad.name != "Xbox pad");
+    show(&app, rows(&fewer, &[], &[], &[]));
+    assert_eq!(pads.get_selected_index(), 0);
+    // None left: nothing is selected.
+    show(&app, rows(&[], &[], &[], &[]));
     assert_eq!(pads.get_selected_index(), -1);
 }
 
@@ -284,6 +294,187 @@ fn identify_needs_the_pad_there_and_forget_needs_it_gone_and_asks_first() {
     );
 }
 
+/// Delete asks to forget the selected pad, as the detail's Forget does,
+/// with focus on its row or in its detail, and only where Forget could:
+/// for a connected pad it does nothing.
+#[test]
+fn delete_asks_to_forget_the_selected_pad_where_forget_could() {
+    const CONNECTED: &str = "pads-row-address-0a-1b-2c-3d-4e-14";
+    const DUALSENSE: &str = CONNECTED;
+    const WIRELESS: &str = "pads-row-address-1a-2b-3c-4d-5e-da";
+    const REMEMBERED: &str = "pads-row-serial-045e-02dd-7EED821FFB17";
+    let app = app();
+    let pads = app.global::<Pads>();
+    let nav = app.global::<Nav>();
+    let forgotten: Rc<RefCell<Vec<String>>> = Rc::default();
+    let seen = forgotten.clone();
+    pads.on_forget(move |id| seen.borrow_mut().push(id.to_string()));
+    // From the sidebar, Right lands on the selected row.
+    let focus_row = |index: i32| {
+        pads.set_selected_index(index);
+        app.invoke_focus_active_sidebar_item();
+        press(&app, Key::RightArrow);
+    };
+
+    focus_row(1);
+    assert_eq!(nav.get_focus_id(), CONNECTED);
+    press(&app, Key::Delete);
+    assert_eq!(
+        nav.get_focus_id(),
+        CONNECTED,
+        "no dialog for a connected pad"
+    );
+
+    // A remembered pad: the dialog, on Cancel, closing onto the row.
+    focus_row(3);
+    assert_eq!(nav.get_focus_id(), REMEMBERED);
+    press(&app, Key::Delete);
+    assert_eq!(nav.get_focus_id(), "dialog-cancel");
+    press(&app, Key::Escape);
+    assert_eq!(nav.get_focus_id(), REMEMBERED);
+    assert!(
+        forgotten.borrow().is_empty(),
+        "nothing forgotten unconfirmed"
+    );
+    press(&app, Key::Delete);
+    crate::support::activate_shown(&app, "dialog-confirm");
+    assert_eq!(*forgotten.borrow(), ["serial:045e:02dd:7EED821FFB17"]);
+
+    // Picked with the mouse, which sends focus into the detail.
+    find_by_accessible_id(&app, REMEMBERED)
+        .expect("the remembered pad's row")
+        .mock_single_click(slint::platform::PointerEventButton::Left);
+    settle();
+    assert_ne!(nav.get_focus_id(), REMEMBERED, "focus is in the detail");
+    press(&app, Key::Delete);
+    assert_eq!(nav.get_focus_id(), "dialog-cancel");
+    press(&app, Key::Escape);
+    assert_eq!(nav.get_focus_id(), "pads-forget");
+
+    // The daemon drops the Xbox pad, the last row, while focus is in its
+    // detail: the row before it is selected, and has focus, which Up
+    // moves on from. Focus lost with the detail would be found again by
+    // that Up instead.
+    let mut fewer = some_pads();
+    fewer.retain(|pad| pad.name != "Xbox pad");
+    show(&app, rows(&fewer, &[quick()], &profiles(), &[]));
+    settle();
+    crate::support::refocus();
+    assert_eq!(pads.get_selected_index(), 2);
+    assert_eq!(nav.get_focus_id(), WIRELESS);
+    press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), DUALSENSE);
+
+    // Then the DualSense, amid the rows, while its row has focus: the
+    // row that took its place.
+    fewer.retain(|pad| pad.name != "DualSense");
+    show(&app, rows(&fewer, &[quick()], &profiles(), &[]));
+    settle();
+    crate::support::refocus();
+    assert_eq!(pads.get_selected_index(), 1);
+    assert_eq!(nav.get_focus_id(), WIRELESS);
+    press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), "pads-row-model-1209-0001");
+}
+
+/// The row made again for the pad whose row had focus takes it back,
+/// but not from a stop that took focus after the row was made: a click
+/// that made the rows on its way in, the pads having changed since the
+/// last frame was drawn, keeps the pad it picked.
+#[test]
+fn a_click_that_makes_the_rows_again_keeps_the_pad_it_picked() {
+    const DUALSENSE: &str = "pads-row-address-0a-1b-2c-3d-4e-14";
+    let app = app();
+    let pads = app.global::<Pads>();
+    let nav = app.global::<Nav>();
+    pads.set_selected_index(1);
+    app.invoke_focus_active_sidebar_item();
+    press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), DUALSENSE);
+    // The Xbox pad is forgotten from elsewhere: other rows, which the
+    // click on the Wireless Controller's row makes.
+    let mut fewer = some_pads();
+    fewer.retain(|pad| pad.name != "Xbox pad");
+    show(&app, rows(&fewer, &[quick()], &profiles(), &[]));
+    // A tap, as a touchpad sends it: pressed and released at once, with
+    // no time between for the timers.
+    let at = crate::support::middle(
+        &find_by_accessible_id(&app, "pads-row-address-1a-2b-3c-4d-5e-da")
+            .expect("the Wireless Controller's row"),
+    );
+    let button = slint::platform::PointerEventButton::Left;
+    let window = app.window();
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: at,
+        button,
+    });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: at,
+        button,
+    });
+    crate::support::refocus();
+    assert_eq!(pads.get_selected_index(), 2);
+    assert_ne!(nav.get_focus_id(), DUALSENSE);
+}
+
+/// Rows made again while the window is in the background (a pad plugged
+/// in, a profile started from the tray) give focus back to the pad whose
+/// row had it: the window's going inactive takes focus from the row
+/// without another stop taking it.
+#[test]
+fn rows_made_again_in_the_background_keep_focus_on_their_pad() {
+    const WIRELESS: &str = "pads-row-address-1a-2b-3c-4d-5e-da";
+    let app = app();
+    let pads = app.global::<Pads>();
+    let nav = app.global::<Nav>();
+    pads.set_selected_index(2);
+    app.invoke_focus_active_sidebar_item();
+    press(&app, Key::RightArrow);
+    assert_eq!(nav.get_focus_id(), WIRELESS);
+    let window = app.window();
+    window.dispatch_event(WindowEvent::WindowActiveChanged(false));
+    settle();
+    let mut fewer = some_pads();
+    fewer.retain(|pad| pad.name != "Xbox pad");
+    show(&app, rows(&fewer, &[quick()], &profiles(), &[]));
+    crate::support::refocus();
+    window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    settle();
+    // Up moves on from it, to the DualSense, at once.
+    press(&app, Key::UpArrow);
+    assert_eq!(nav.get_focus_id(), "pads-row-address-0a-1b-2c-3d-4e-14");
+}
+
+/// The Forget dialog takes Delete while it is open, also once focus was
+/// moved out from under it: the pad it asks about going from elsewhere
+/// sends focus to the list behind it, and Delete there doesn't turn the
+/// dialog to the pad focus is on.
+#[test]
+fn an_open_dialog_keeps_delete_from_the_pane_behind_it() {
+    let app = app();
+    let pads = app.global::<Pads>();
+    let nav = app.global::<Nav>();
+    let forgotten: Rc<RefCell<Vec<String>>> = Rc::default();
+    let seen = forgotten.clone();
+    pads.on_forget(move |id| seen.borrow_mut().push(id.to_string()));
+    // Another remembered pad, after the Xbox pad.
+    let mut more = some_pads();
+    more.push(pad("serial:045e:02dd:5EB4A", "Zebra pad", false, None));
+    show(&app, rows(&more, &[quick()], &profiles(), &[]));
+    pads.set_selected_index(3);
+    app.invoke_focus_active_sidebar_item();
+    press(&app, Key::RightArrow);
+    press(&app, Key::Delete);
+    assert_eq!(nav.get_focus_id(), "dialog-cancel");
+    more.retain(|pad| pad.name != "Xbox pad");
+    show(&app, rows(&more, &[quick()], &profiles(), &[]));
+    settle();
+    crate::support::refocus();
+    press(&app, Key::Delete);
+    crate::support::activate_shown(&app, "dialog-confirm");
+    assert_eq!(*forgotten.borrow(), ["serial:045e:02dd:7EED821FFB17"]);
+}
+
 /// A pad's detail lists the profiles that name it, and a row opens its
 /// profile; the pads that are only remembered sit under their own
 /// caption.
@@ -306,6 +497,78 @@ fn a_pad_s_profiles_open_from_its_detail() {
     assert!(find_by_accessible_id(&app, "pads-no-profiles").is_some());
 }
 
+/// A pad's battery is said in words under its name in its detail, and
+/// its row in the list knows how low it is; a pad with none has no words.
+#[test]
+fn a_pad_s_battery_is_shown_in_its_detail() {
+    let mut some = some_pads();
+    // The DualSense, low and on its charger.
+    some[2].battery = Some(ctrlassist::Battery {
+        percent: 15,
+        state: ctrlassist::BatteryState::Charging,
+    });
+    let made = rows(&some, &[quick()], &profiles(), &[]);
+    let dualsense = made.iter().find(|row| row.name == "DualSense").unwrap();
+    assert_eq!(dualsense.battery, "15%, charging");
+    // Shown by the 20 icon, as KDE Plasma would, the step above empty.
+    assert_eq!(dualsense.status_tone, "warn");
+    let other = made
+        .iter()
+        .find(|row| row.name == "Wireless Controller")
+        .unwrap();
+    assert_eq!(
+        (other.battery.as_str(), other.status_tone.as_str()),
+        ("", "")
+    );
+
+    let app = app();
+    let pads = app.global::<Pads>();
+    show(&app, made);
+    pads.set_selected_index(1);
+    settle();
+    assert_eq!(pads.get_rows().row_data(1).unwrap().name, "DualSense");
+    assert!(find_by_accessible_id(&app, "pads-battery").is_some());
+    pads.set_selected_index(2);
+    settle();
+    assert!(find_by_accessible_id(&app, "pads-battery").is_none());
+}
+
+/// A remembered pad forgotten last of the real pads selects the real pad
+/// before it, not the virtual pad below it in a list of its own, which
+/// Delete can't forget.
+#[test]
+fn a_pad_forgotten_hands_the_selection_on_within_its_own_list() {
+    use ctrlassist::SetupSink;
+
+    let app = app();
+    let pads = app.global::<Pads>();
+    let mut running = quick();
+    running.sinks = vec![SetupSink {
+        battery: None,
+        name: "virtual".to_string(),
+        identity: "xbox".to_string(),
+        node: Some("/dev/input/event31".to_string()),
+        speakers: Vec::new(),
+        microphones: Vec::new(),
+        haptics: Vec::new(),
+    }];
+    show(
+        &app,
+        rows(&some_pads(), &[running.clone()], &profiles(), &[]),
+    );
+    assert_eq!(pads.get_real_count(), 4);
+    pads.set_selected_index(3);
+    assert_eq!(pads.get_rows().row_data(3).unwrap().name, "Xbox pad");
+    let mut fewer = some_pads();
+    fewer.retain(|pad| pad.name != "Xbox pad");
+    show(&app, rows(&fewer, &[running], &profiles(), &[]));
+    assert_eq!(pads.get_selected_index(), 2);
+    assert_eq!(
+        pads.get_rows().row_data(2).unwrap().name,
+        "Wireless Controller"
+    );
+}
+
 /// The virtual pads the running profiles make follow the real pads,
 /// under a caption of their own: each is its profile's, shows what it
 /// presents itself as, and opens that profile; it can't be buzzed or
@@ -316,6 +579,7 @@ fn virtual_pads_follow_the_real_ones() {
 
     let mut running = quick();
     running.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "xbox".to_string(),
         node: Some("/dev/input/event31".to_string()),
@@ -341,7 +605,7 @@ fn virtual_pads_follow_the_real_ones() {
     assert_eq!(pad.maker, "microsoft");
     assert_eq!(
         (pad.word.as_str(), pad.tone.as_str(), pad.tag.as_str()),
-        ("In quick", "success", "event31")
+        ("quick", "success", "event31")
     );
     assert_eq!(
         (pad.identity.as_str(), pad.model.as_str(), pad.node.as_str()),
@@ -456,6 +720,7 @@ fn virtual_pads_follow_the_real_ones() {
     // One that presents itself as nobody else's is CtrlAssist's own.
     let mut generic = quick();
     generic.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "generic".to_string(),
         node: None,
@@ -474,6 +739,7 @@ fn virtual_pads_follow_the_real_ones() {
     // by that name where the daemon names no identity.
     let mut steam = quick();
     steam.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "steam-controller".to_string(),
         node: None,
@@ -611,6 +877,7 @@ fn keys_into_a_detail_land_somewhere_when_identify_cannot_buzz() {
     let mut running = quick();
     // A virtual pad not made yet.
     running.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "generic".to_string(),
         node: None,

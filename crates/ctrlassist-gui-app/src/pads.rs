@@ -135,7 +135,15 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
                 drawing: known.map_or(PadDrawing::Gamepad, |known| {
                     drawing_of(known.vendor, known.product)
                 }),
-                word: SharedString::from(gettext("In {0}").replace("{0}", &setup.name)),
+                status_icon: crate::battery::icons(sink.battery).0[0].clone(),
+                status_icon_light: crate::battery::icons(sink.battery).0[1].clone(),
+                status_icon_plain: crate::battery::icons(sink.battery).1,
+                status_tone: SharedString::from(crate::battery::tone(sink.battery)),
+                battery: SharedString::from(
+                    sink.battery.map(crate::battery::words).unwrap_or_default(),
+                ),
+                // The profile that made it, by its name alone.
+                word: SharedString::from(setup.name.as_str()),
                 tone: SharedString::from(if node.is_some() { "success" } else { "neutral" }),
                 // What tells it from another of its kind: its node.
                 tag: SharedString::from(node.clone().unwrap_or_default()),
@@ -214,7 +222,8 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                 .collect();
             let (word, tone) = match (&pad.setup, pad.connected) {
                 (_, false) => (gettext("Remembered"), "neutral"),
-                (Some(setup), true) => (gettext("In {0}").replace("{0}", setup), "success"),
+                // The profile that has it, by its name alone.
+                (Some(setup), true) => (setup.clone(), "success"),
                 // Translators: the state of a pad that is connected and that this user may not open, as another user's is
                 (None, true) if pad.closed => (gettext("No access"), "neutral"),
                 (None, true) => (gettext("Free"), "info"),
@@ -244,6 +253,13 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                 id: SharedString::from(pad.id.as_str()),
                 key: SharedString::from(key_of(&pad.id)),
                 name: SharedString::from(pad.name.as_str()),
+                status_icon: crate::battery::icons(pad.battery).0[0].clone(),
+                status_icon_light: crate::battery::icons(pad.battery).0[1].clone(),
+                status_icon_plain: crate::battery::icons(pad.battery).1,
+                status_tone: SharedString::from(crate::battery::tone(pad.battery)),
+                battery: SharedString::from(
+                    pad.battery.map(crate::battery::words).unwrap_or_default(),
+                ),
                 tag: SharedString::from(tag_of(&pad.id)),
                 model: SharedString::from(format!("{:04x}:{:04x}", pad.vendor, pad.product)),
                 connection: SharedString::from(match pad.bus {
@@ -273,8 +289,9 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
 
 /// Puts the rows on the window, keeping the selection on the pad it was
 /// on: rows move as pads come and go, and the pad selected should stay
-/// selected wherever its row lands. One that is gone leaves nothing
-/// selected.
+/// selected wherever its row lands. For one that is gone (forgotten, a
+/// setup stopped) the row that took its place in its list (the real
+/// pads' or the virtual ones') is selected: see `models::selection_index`.
 pub fn show(app: &AppWindow, mut rows: Vec<PadRow>) {
     let pads = app.global::<Pads>();
     let current = pads.get_rows();
@@ -287,15 +304,21 @@ pub fn show(app: &AppWindow, mut rows: Vec<PadRow>) {
                 });
         }
     }
+    let was = pads.get_selected_index();
     let selected = pads
         .get_rows()
-        .row_data(usize::try_from(pads.get_selected_index()).unwrap_or(usize::MAX))
-        .map(|row| row.id);
-    let index = selected
-        .and_then(|id| rows.iter().position(|row| row.id == id))
-        .and_then(|at| i32::try_from(at).ok())
-        .unwrap_or(-1);
+        .row_data(usize::try_from(was).unwrap_or(usize::MAX))
+        .map(|row| (row.id, row.key));
+    let found = selected
+        .as_ref()
+        .and_then(|(id, _)| rows.iter().position(|row| row.id == id));
     let real = rows.iter().filter(|row| !row.is_virtual).count();
+    // The real pads and the virtual ones are two lists.
+    let split = crate::models::Split {
+        was: usize::try_from(pads.get_real_count()).unwrap_or(0),
+        now: real,
+    };
+    let index = crate::models::selection_index(was, found, split, rows.len());
     let connected = rows
         .iter()
         .filter(|row| !row.is_virtual && row.connected)
@@ -305,6 +328,11 @@ pub fn show(app: &AppWindow, mut rows: Vec<PadRow>) {
     // In place where the pads are the same ones: see `models`.
     pads.set_rows(crate::models::sync(&current, rows, |a, b| a.id == b.id));
     pads.set_selected_index(index);
+    if let Some((_, key)) = selected.filter(|_| found.is_none()) {
+        // The row's `accessible-id`, as `PadListRow` has it.
+        let row = format!("pads-row-{key}");
+        crate::nav::selection_went(app, crate::Pane::Pads, &row);
+    }
 }
 
 /// The id of the pad selected, empty for none.

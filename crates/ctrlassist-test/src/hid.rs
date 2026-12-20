@@ -165,6 +165,7 @@ pub fn synthetic_dualsense(newer: bool) -> ctrlassist_device::DualSenseData {
 pub struct FakeDualSense {
     outputs: std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
     states: Option<std::sync::mpsc::Sender<ctrlassist_core::PadState>>,
+    batteries: std::sync::mpsc::Sender<Option<ctrlassist_device::Battery>>,
     serving: Option<std::thread::JoinHandle<()>>,
     node: std::path::PathBuf,
 }
@@ -192,6 +193,7 @@ impl FakeDualSense {
         let mut pad = ctrlassist_device::VirtualPad::dualsense(&data, address)?;
         let node = pad.event_node().to_path_buf();
         let (states, wanted) = std::sync::mpsc::channel();
+        let (batteries, said) = std::sync::mpsc::channel();
         let outputs = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let noted = std::sync::Arc::clone(&outputs);
         let serving = std::thread::Builder::new()
@@ -214,6 +216,13 @@ impl FakeDualSense {
                             .expect("nothing panics while the log is held")
                             .push(report.to_vec());
                     }
+                    // Said in a report sent now, what it holds unchanged:
+                    // a real pad reports all the time, and this one only
+                    // as it is told to.
+                    while let Ok(battery) = said.try_recv() {
+                        let _ = pad.set_battery(battery);
+                        let _ = pad.beat(u64::MAX);
+                    }
                     loop {
                         match wanted.try_recv() {
                             Ok(state) => {
@@ -229,6 +238,7 @@ impl FakeDualSense {
         Ok(Self {
             outputs,
             states: Some(states),
+            batteries,
             serving: Some(serving),
             node,
         })
@@ -253,6 +263,13 @@ impl FakeDualSense {
             .lock()
             .expect("nothing panics while the log is held")
             .clone()
+    }
+
+    /// Has the pad say `battery` of itself from its next report on, which
+    /// its driver reads as a real pad's; a full one for none, as it says
+    /// until told.
+    pub fn set_battery(&self, battery: Option<ctrlassist_device::Battery>) {
+        let _ = self.batteries.send(battery);
     }
 
     /// Presses or releases the south button.

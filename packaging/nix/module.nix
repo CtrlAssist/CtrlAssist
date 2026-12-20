@@ -60,7 +60,8 @@ in
       default = true;
       description = ''
         Whether to start the system tray with each user's graphical
-        session.
+        session. With it off the settings window still starts a tray
+        when it is opened and finds none.
       '';
     };
 
@@ -210,8 +211,10 @@ in
         "${cfg.package}/bin/ctrlassist service daemon ${lib.escapeShellArgs cfg.extraArgs}"
       ];
     };
-    systemd.user.services.ctrlassist-tray = lib.mkIf cfg.tray {
-      wantedBy = [ "graphical-session.target" ];
+    # Logged the same whether the session starts it or, with `tray` off,
+    # the settings window has the session bus start it.
+    systemd.user.services.ctrlassist-tray = {
+      wantedBy = lib.mkIf cfg.tray [ "graphical-session.target" ];
       environment = logging;
     };
 

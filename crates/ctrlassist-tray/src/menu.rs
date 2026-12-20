@@ -83,6 +83,94 @@ pub mod icon {
     /// heavier glyph of another shape in symbolic form, where there is
     /// one at all.
     pub const PAD: Icon = &["applications-games", "input-gaming", "input-gamepad"];
+    /// A pad's battery, where the pad's own icon would stand: by the
+    /// ten KDE Plasma shows its level by, with the mark of a charger
+    /// where it is on one. Breeze's name first; then Adwaita's and Yaru's
+    /// for the same ten, whose full battery on a charger has a name of
+    /// its own; then any battery. The tray's host draws it, in the
+    /// colors the theme gives it.
+    #[must_use]
+    pub fn battery(battery: ctrlassist::Battery) -> Icon {
+        const PLAIN: [Icon; 11] = [
+            &["battery-000", "battery-level-0", "battery"],
+            &["battery-010", "battery-level-10", "battery"],
+            &["battery-020", "battery-level-20", "battery"],
+            &["battery-030", "battery-level-30", "battery"],
+            &["battery-040", "battery-level-40", "battery"],
+            &["battery-050", "battery-level-50", "battery"],
+            &["battery-060", "battery-level-60", "battery"],
+            &["battery-070", "battery-level-70", "battery"],
+            &["battery-080", "battery-level-80", "battery"],
+            &["battery-090", "battery-level-90", "battery"],
+            &["battery-100", "battery-level-100", "battery"],
+        ];
+        const CHARGING: [Icon; 11] = [
+            &[
+                "battery-000-charging",
+                "battery-level-0-charging",
+                "battery",
+            ],
+            &[
+                "battery-010-charging",
+                "battery-level-10-charging",
+                "battery",
+            ],
+            &[
+                "battery-020-charging",
+                "battery-level-20-charging",
+                "battery",
+            ],
+            &[
+                "battery-030-charging",
+                "battery-level-30-charging",
+                "battery",
+            ],
+            &[
+                "battery-040-charging",
+                "battery-level-40-charging",
+                "battery",
+            ],
+            &[
+                "battery-050-charging",
+                "battery-level-50-charging",
+                "battery",
+            ],
+            &[
+                "battery-060-charging",
+                "battery-level-60-charging",
+                "battery",
+            ],
+            &[
+                "battery-070-charging",
+                "battery-level-70-charging",
+                "battery",
+            ],
+            &[
+                "battery-080-charging",
+                "battery-level-80-charging",
+                "battery",
+            ],
+            &[
+                "battery-090-charging",
+                "battery-level-90-charging",
+                "battery",
+            ],
+            &[
+                "battery-100-charging",
+                "battery-level-100-charged",
+                "battery",
+            ],
+        ];
+        let steps = if battery.icon_charging() {
+            &CHARGING
+        } else {
+            &PLAIN
+        };
+        steps
+            .get(usize::from(battery.icon_level() / 10))
+            .copied()
+            .unwrap_or(PAD)
+    }
     /// Start, and a profile that runs.
     pub const START: Icon = &["media-playback-start"];
     /// Stop, and a profile that doesn't run.
@@ -194,7 +282,7 @@ fn sub(icon: Icon, label: impl Into<String>, entries: Vec<Entry>) -> Entry {
 /// A name with what it stands at after it, as a row or a line of the
 /// tooltip says the two.
 pub(crate) fn pair(name: &str, value: &str) -> String {
-    // Translators: a name and what it stands at, as in "Rumble: Both" or "Primary: DualSense"
+    // Translators: a name and what it stands at, as in "Rumble: On" or "Primary: DualSense"
     gettext("{0}: {1}")
         .replace("{0}", name)
         .replace("{1}", value)
@@ -574,8 +662,19 @@ fn choice_entry(
     let stands_at = values
         .get(&field.key)
         .map_or(field.default.as_str(), String::as_str);
-    let selected = choices.iter().position(|choice| choice.value == stands_at);
-    let label = selected.map_or(stands_at, |at| choices[at].label.as_str());
+    // Said by its label even where this preset doesn't offer it, as a
+    // profile written by hand may have it: the window and the terminal
+    // say it so too.
+    let label = choices
+        .iter()
+        .find(|choice| choice.value == stands_at)
+        .map_or(stands_at, |choice| choice.label.as_str());
+    // A choice of other presets alone isn't this profile's to make.
+    let preset = values.get(PRESET).map(String::as_str).unwrap_or_default();
+    let choices: Vec<&form::Choice> = choices
+        .iter()
+        .filter(|choice| choice.offered_in(preset))
+        .collect();
     // Choices that share a caption are a group under it, each by what
     // the caption leaves to say; the rest are a group by their labels.
     let mut entries = Vec::new();
@@ -844,7 +943,8 @@ fn pad_entries(view: &View) -> Vec<Entry> {
                     Command::Forget(pad.id.clone()),
                 ));
             }
-            sub(icon::PAD, label, entries)
+            // Its battery where it has one, in the place of a pad's icon.
+            sub(pad.battery.map_or(icon::PAD, icon::battery), label, entries)
         })
         .collect();
     // The virtual pads that exist follow the real ones, as in the
@@ -856,7 +956,8 @@ fn pad_entries(view: &View) -> Vec<Entry> {
         .filter_map(|(setup, sink)| {
             let node = sink.node.as_deref()?;
             Some(sub(
-                icon::PAD,
+                // What it says of its battery to games.
+                sink.battery.map_or(icon::PAD, icon::battery),
                 gettext("{0} (in {1})")
                     .replace("{0}", &virtual_name(view, &sink.identity))
                     .replace("{1}", &setup.name),
@@ -881,7 +982,9 @@ fn pad_entries(view: &View) -> Vec<Entry> {
 /// is run from a terminal and wants a way to end it there. An installed
 /// tray is a user service, started with the session and stopped through
 /// the service manager; quit from its menu it would stay gone, and its
-/// notifications with it, until the next login. As TisVlay's tray.
+/// notifications with it, until the next login or until the settings
+/// window is next opened, which asks the session bus for a tray. As
+/// TisVlay's tray.
 const QUIT: bool = cfg!(debug_assertions);
 
 /// The whole menu for what the daemon publishes now.
@@ -1150,11 +1253,12 @@ default ✓ (Not set up) >
     ( ) Toggle
     ( ) Unicast
     ( ) Multicast
-  Rumble: Both pads >
-    (o) Both pads
+    ( ) Disguise
+  Rumble: On >
+    (o) On
     ( ) Primary only
     ( ) Assist only
-    ( ) Neither
+    ( ) Off
   Gyro: Primary only >
     (o) Primary only
     - Assist holds
@@ -1186,15 +1290,15 @@ default ✓ (Not set up) >
     (o) Hidden
     ( ) Grabbed
     ( ) Visible
-  Speaker: Neither >
-    (o) Neither
-    ( ) Both pads
+  Speaker: Off >
+    (o) Off
+    ( ) On
     ( ) Primary only
     ( ) Assist only
     ( ) Active pad
-  Microphone: Neither >
-    (o) Neither
-    ( ) Both pads
+  Microphone: Off >
+    (o) Off
+    ( ) On
     ( ) Primary only
     ( ) Assist only
     ( ) Active pad
@@ -1205,6 +1309,52 @@ default ✓ (Not set up) >
         assert_eq!(of(&menu, "default ✓"), expected, "\n{menu}");
         assert!(menu.starts_with("default ✓ (Not set up) >\n"), "{menu}");
         assert!(!menu.contains("Quick start"), "{menu}");
+    }
+
+    /// A disguise has one pad, so its menu offers what one pad can be
+    /// asked: on or off, and none of the choices between two pads.
+    #[test]
+    fn a_disguise_s_menu_offers_on_and_off() {
+        let mut view = view(None, Hiding::Service);
+        view.profiles.push(Profile {
+            toml: "mode = \"disguise\"\nrumble = \"none\"\nspeaker = \"all\"\n".to_string(),
+            unset: vec!["pad".to_string()],
+            ..profile("default", None)
+        });
+        let menu = outline(&menu(&view));
+        let menu = of(&menu, "default ✓");
+        for lines in [
+            "  Mode: Disguise >\n",
+            "  Rumble: Off >\n    ( ) On\n    (o) Off\n",
+            "  Speaker: On >\n    ( ) Off\n    (o) On\n",
+            "  Microphone: Off >\n    (o) Off\n    ( ) On\n  Managed",
+            "  Pad: ",
+        ] {
+            assert!(menu.contains(lines), "{lines:?} in\n{menu}");
+        }
+        for absent in ["Primary", "Assist", "Active pad", "Outputs", "Gyro"] {
+            assert!(!menu.contains(absent), "{absent:?} in\n{menu}");
+        }
+
+        // One written by hand that stands at a choice between two pads is
+        // wrong, as the daemon says. Its row still says the choice by its
+        // label, as the window does, with none of what is offered marked.
+        view.profiles.push(Profile {
+            toml: "mode = \"disguise\"\npad = \"0a:1b:2c:3d:4e:14\"\nrumble = \"assist\"\nspeaker = \"active\"\n"
+                .to_string(),
+            ..profile(
+                "solo",
+                Some("a disguise has one pad, so this is `all` or `none`"),
+            )
+        });
+        let menu = outline(&super::menu(&view));
+        let menu = of(&menu, "solo (Wrong)");
+        for lines in [
+            "  Rumble: Assist only >\n    ( ) On\n    ( ) Off\n",
+            "  Speaker: Active pad >\n    ( ) Off\n    ( ) On\n",
+        ] {
+            assert!(menu.contains(lines), "{lines:?} in\n{menu}");
+        }
     }
 
     /// A field's line says the whole choice; in its menu, choices that
@@ -1391,6 +1541,72 @@ default ✓ (Not set up) >
         assert_eq!(
             choices[1].command,
             Command::set("default", "primary", "address:8bitdo")
+        );
+    }
+
+    /// Under Pads a pad's row has its battery's icon where a pad's own
+    /// would stand, by the level Plasma shows and with a charger's mark;
+    /// a pad with no battery keeps a pad's; and a virtual pad has the
+    /// icon of what it says to games.
+    #[test]
+    fn a_pad_s_row_has_its_battery_s_icon_where_it_has_one() {
+        use ctrlassist::{Battery, BatteryState};
+        let mut view = view(Some(Phase::Running), Hiding::Service);
+        let name = view.pads[0].name.clone();
+        view.pads[0].battery = Some(Battery {
+            percent: 15,
+            state: BatteryState::Charging,
+        });
+        view.setups[0].sinks[0].battery = Some(Battery {
+            percent: 95,
+            state: BatteryState::Discharging,
+        });
+        let entries = whole(&view, false);
+        let pads = entries
+            .iter()
+            .find_map(|entry| match entry {
+                Entry::Sub { label, entries, .. } if label.starts_with("Pads") => Some(entries),
+                _ => None,
+            })
+            .unwrap();
+        let icons: Vec<(&str, Icon)> = pads
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Sub { icon, label, .. } => Some((label.as_str(), *icon)),
+                _ => None,
+            })
+            .collect();
+        let charging: Icon = &[
+            "battery-020-charging",
+            "battery-level-20-charging",
+            "battery",
+        ];
+        let full: Icon = &["battery-100", "battery-level-100", "battery"];
+        for (label, icon) in &icons {
+            let wanted = if label.starts_with(&name) {
+                charging
+            } else if label.starts_with("Generic") {
+                full
+            } else {
+                icon::PAD
+            };
+            assert_eq!(*icon, wanted, "{label}");
+        }
+        assert!(icons.iter().any(|(_, icon)| *icon == charging));
+        assert!(icons.iter().any(|(_, icon)| *icon == full));
+
+        // Each end of the levels, and a full battery on its charger.
+        let of = |percent, state| icon::battery(Battery { percent, state })[0];
+        assert_eq!(of(5, BatteryState::Discharging), "battery-000");
+        assert_eq!(of(100, BatteryState::Discharging), "battery-100");
+        assert_eq!(of(100, BatteryState::Full), "battery-100-charging");
+        assert_eq!(of(60, BatteryState::NotCharging), "battery-060");
+        assert_eq!(
+            icon::battery(Battery {
+                percent: 100,
+                state: BatteryState::Full
+            })[1],
+            "battery-level-100-charged"
         );
     }
 

@@ -44,6 +44,7 @@ fn narrowest(couch: bool) -> f32 {
 
 fn pad(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str>) -> Pad {
     Pad {
+        battery: None,
         id: id.to_string(),
         name: name.to_string(),
         vendor,
@@ -104,6 +105,7 @@ fn snapshot() -> Snapshot {
             reason: None,
             sources: vec![source("primary", DUALSENSE), source("assist", STEAM)],
             sinks: vec![SetupSink {
+                battery: None,
                 name: "game".to_string(),
                 identity: "dualsense".to_string(),
                 node: Some("/dev/input/event27".to_string()),

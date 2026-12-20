@@ -4,7 +4,7 @@
 
 - **Status:** built, steps 1 to 4; the whole gate passed on 2026-12-09. Checked by tests, against fake pads and the kernel's PlayStation driver; played once by the maintainer on 2026-12-09: an Xbox pad on USB and a DualSense in one setup with the generic identity, where the Xbox pad's X and Y now match the DualSense's square and triangle on the virtual pad.
 - **Next action:** the rest of the check on hardware (the single-pad runs, the Xbox and DualSense identities, and an Xbox pad on Bluetooth), then the vetoes under [For review](#for-review), then retiring the plan.
-- **Owed on hardware:** the rows of [On hardware](#on-hardware) not yet played, by the maintainer, before the plan retires.
+- **Owed on hardware:** the rows of [On hardware](#on-hardware) not yet played, by the maintainer, before the plan retires. None has been played since 2026-12-09, as of 2026-12-19; the plan is kept until they are, with its vetoes and open questions in it.
 
 ## Goal
 

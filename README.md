@@ -29,22 +29,24 @@
 - 🔊 Shared sound across real controllers
   - Audio sinks and microphone sources mixed and routed
   - DualSense haptics & headset as another pipewire device
-- 🧭 Motion and touchpad pass-through
-  - Gyro and touchpad of a DualSense or DualShock 4
-  - The assist can take the aim while holding a button
+- 🧭 Motion and touch pass-through
+  - Gyro and touch for DualSense and Steam Controllers
+  - Aim assist for primary by switching gyros to lock on target
+- 🪫 Battery levels pass through
+  - Desktop clients display charge levels even when hiding
+  - A virtual controller reports the lowest backing input
 - 🔌 Disconnects are held, not broken
   - The other player carries on with the same virtual controller
   - A returning controller takes its place again
 - 🖱️ Graphical user interfaces
-  - A GUI for controllers, profiles and settings
-  - A system tray for quick start, stop and hand-over
-  - A terminal interface, `ctrlassist tui`, for SSH and sessions with no desktop
+  - Desktop GUI to manage controllers, profiles and settings
+  - System tray menu for quick actions and status indicators
 - 🛋️ Couch mode for the big screen
   - Drive the GUI from a TV remote or a gamepad, no mouse needed
   - Scaled-up 10-foot layout, automatic under Plasma Bigscreen
 - ⌨️ Scriptable for custom automation
-  - A `ctrlassist` command for everything, with shell completions
-  - Profiles as short files, for arrangements of your own
+  - A `ctrlassist` CLI for everything, with shell completions
+  - Profile configs for bespoke multiplexing beyond mode presets
 - ⚡ Low latency and minimal overhead
   - One thread carries all input, real-time where the system allows
   - Tens of microseconds from a real controller to the virtual one
@@ -57,7 +59,7 @@ GUI and system tray follow your desktop's theme and accent color.
 |:---:|:---:|
 | ![Pads page showing a DualSense that the running couch profile has hidden](docs/screenshots/pads_pane.png) | ![Pads page in the light theme, on the assist's controller](docs/screenshots/pads_pane_light.png) |
 | **Profiles** — who plays which part | **Virtual controller** — what games see |
-| ![Profiles page on a running profile, with its Stop button and its two controllers](docs/screenshots/profiles_pane.png) | ![Pads page on the virtual DualSense a running profile makes](docs/screenshots/pads_pane_virtual.png) |
+| ![Profiles page on a running profile, with its Stop button and its two controllers](docs/screenshots/profiles_pane.png) | ![Pads page on the virtual Steam Controller a running profile makes](docs/screenshots/pads_pane_virtual.png) |
 | **Settings** — notifications and couch mode | **About** — component status and versions |
 | ![Settings page with a switch for each kind of notification](docs/screenshots/settings_pane.png) | ![About page listing the daemon, the hiding service, the tray, GUI and CLI](docs/screenshots/about_pane.png) |
 | **Tray menu** — start, stop and change a profile | **Tray tip** — what runs, at a glance |
@@ -101,7 +103,7 @@ Combine Primary and Assist controllers into one virtual gamepad.
 
 Split one controller into multiple virtual gamepads.
 
-- 🔂 **Unicast**: Route controller to Active gamepad
+- 📞 **Unicast**: Route controller to Active gamepad
   - All inputs forwarded to currently active virtual gamepad
     - Cycle Active gamepad via Mode button on the controller
     - Force feedback synchronized with Active gamepad
@@ -113,6 +115,19 @@ Split one controller into multiple virtual gamepads.
     - Force feedback synchronized with all virtual gamepads
   - Ideal for replicating input across multiple devices
     - E.g. For more advanced input multiplexing pipelines
+
+### 🔂 relay
+
+Relay one controller to another virtual gamepad.
+
+- 🥸 **Disguise**: Present controller as another kind
+  - All inputs forwarded to the one virtual gamepad
+    - Every button included, none taken as a switch
+    - Sticks passed as they are, without a deadzone
+  - Ideal for one player who wants the features alone
+    - E.g. Xbox prompts for a PlayStation controller
+    - Or DualSense haptics and speaker over Bluetooth
+
 <!-- ANCHOR_END: modes -->
 
 The modes combine: one controller in each hand, two players who swap places, one helper for two players. The [user guide](https://ctrlassist.readthedocs.io/) has each as a ready profile under Recipes.
@@ -172,7 +187,7 @@ Rendered docs available at [ctrlassist.readthedocs.io](https://ctrlassist.readth
 - 🎛️ Setting things up? See [GUI & Tray](docs/book/src/guide/gui-tray.md) and [Profiles](docs/book/src/guide/profiles.md).
 - 🩺 Something wrong? See [Troubleshooting](docs/book/src/operations/troubleshooting.md) and the [FAQ](docs/book/src/reference/faq.md).
 - ⌨️ Scripting? See the [Command Line](docs/book/src/guide/cli.md) and [Configuration Files](docs/book/src/guide/configuration.md).
-- 🏗️ Curious how it works? See [How It Works](docs/book/src/reference/how-it-works.md), and the design in [docs/architecture.md](docs/architecture.md).
+- 🏗️ Curious how it works? See [How It Works](docs/book/src/reference/how-it-works.md), and design in [Architecture](docs/architecture.md).
 - 🤝 Want to help? See the [Contributing Guide](.github/CONTRIBUTING.md).
 
 ## 📚 Background
@@ -185,8 +200,8 @@ Rendered docs available at [ctrlassist.readthedocs.io](https://ctrlassist.readth
 
 Full third-party notice included with releases. Notable third-parties include:
 
-- [Slint](https://slint.dev) – Declarative GUI toolkit powering `ctrlassist-gui`'s responsive interface
-- [Zenoh](https://www.zenoh.io) – Zero-overhead pub/sub unifying socket IPC across the `ctrlassist` stack
+- [Slint](https://slint.dev) – Declarative GUI toolkit powering for responsive interfaces
+- [Zenoh](https://www.zenoh.io) – Zero-overhead pub/sub unifying socket IPC across the stack
 - [ksni](https://github.com/iovxw/ksni) – StatusNotifierItem library behind the system tray
 - [evdev](https://github.com/cmr/evdev) – Reading real controllers and making virtual ones
 - [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) – Community controller layout database

@@ -3,9 +3,9 @@
 ## State
 
 - **Status:** researched, decided and spiked on 2026-12-13, the [research](#research) gathered and the [steps](#steps) rewritten from what was found. Two spikes ran as far as measuring and the maintainer's ears went: [the engine on USB](#found-2026-12-13) and [a DualSense on Bluetooth](#found-2026-12-13-1), with [the two crates](#found-later-that-day-the-two-crates), [the jack](#found-later-that-day-the-jack) and [the mute light](#found-later-that-day-the-mute-light). The maintainer lifted their hold on the build on 2026-12-13, and the nine steps of the USB half were built on the branch `feat/pad-audio` and merged on 2026-12-17 as [#124](https://github.com/CtrlAssist/CtrlAssist/pull/124): the core's audio nodes, the profile schema, the route from the input thread into the daemon's published state, and the audio thread, each checked by its tests. A pad on USB plays, is felt and is heard through its virtual pad. [The shape](#the-shape-proposed) carries their choices and is otherwise a proposal.
-- **Next action:** the Bluetooth steps, on the branch `feat/pad-audio-bluetooth` and in a pull request of their own: steps 10 to 12 and 14 are built, and [felt and heard in a game](#found-on-2026-12-17-a-game-over-bluetooth). The maintainer's review of that pull request is next. Step 13, the microphone, is a pull request of its own, and [its ways round the kernel](#read-on-2026-12-17-ways-round-the-kernels-reading-of-the-microphone) wait for the maintainer's choice: a filter in the kernel [works on a pad](#found-on-2026-12-17-the-microphone-with-its-frames-kept-from-the-driver), and asks a privilege of the hiding service. [Haptics beside lights and rumble](#found-on-2026-12-17-haptics-beside-a-games-lights-and-rumble) were tried for it. The USB half was heard and felt [in a game, with the pad hidden](#found-on-2026-12-16-a-game-with-the-pad-hidden); a click between two pads that both have a card is still to be listened for. A patch for [the kernel driver's rumble](../concerns/kernel-rumble-silences-audio-haptics.md) is filed with its concern, tried with a real pad and for the maintainer to send.
+- **Next action:** the microphone. The Bluetooth steps 10 to 12 and 14 are built, [felt and heard in a game](#found-on-2026-12-17-a-game-over-bluetooth), and merged on 2026-12-17 as [#126](https://github.com/CtrlAssist/CtrlAssist/pull/126). Step 13, the microphone, is on the branch `feat/pad-microphone-bluetooth` for a pull request of its own, and [its ways round the kernel](#read-on-2026-12-17-ways-round-the-kernels-reading-of-the-microphone) wait for the maintainer's choice: a filter in the kernel [works on a pad](#found-on-2026-12-17-the-microphone-with-its-frames-kept-from-the-driver), and asks a privilege of the hiding service. [Haptics beside lights and rumble](#found-on-2026-12-17-haptics-beside-a-games-lights-and-rumble) were tried for it. The USB half was heard and felt [in a game, with the pad hidden](#found-on-2026-12-16-a-game-with-the-pad-hidden); a click between two pads that both have a card is still to be listened for. A patch for [the kernel driver's rumble](../concerns/kernel-rumble-silences-audio-haptics.md) is filed with its concern, tried with a real pad and for the maintainer to send.
 - **Owed on hardware:** what [To find out](#to-find-out) lists, each before the step that needs it; a second DualSense for a hand-off between two; and the two things played and not judged, a link's click and a pop at a silence.
-- **The spikes' programs** are kept on the branch `spike/pad-audio`, at `8a40cf3`, as they were run: never for main, and deleted once the Bluetooth steps are built.
+- **The spikes' programs** are kept on the branch `spike/pad-audio`, as they were run: never for main. The branch is kept until the patch for [the kernel driver's rumble](../concerns/kernel-rumble-silences-audio-haptics.md) is sent, whose tables its programs made, and the microphone's way round the kernel is decided, whose spikes are its newest commits.
 
 ## Goal
 
@@ -247,13 +247,13 @@ A pad that is gone is joined to nothing. A button an audio node reads is taken f
 
 **A mix has no gains.** Each microphone is in it at the level its pad gives, which the desktop's sound settings change.
 
-**In a preset of two pads,** two keys, each `none`, `both`, `primary`, `assist` or `active`:
+**In a preset of two pads,** two keys, each `none`, `all`, `primary`, `assist` or `active`:
 
 ```toml
 mode = "toggle"
 primary = "0a:1b:2c:3d:4e:14"
 assist  = "a4:5e:60:c1:22:07"
-speaker = "both"
+speaker = "all"
 microphone = "active"
 ```
 
@@ -709,3 +709,4 @@ Each becomes a file under `docs/ideas/` when the plan retires, unless built by t
 - **A Bluetooth pad's speaker has both sides of a sound together,** where on USB it plays the right channel alone, the kernel's routing: over Bluetooth the daemon makes what is sent, and a side left out would be lost for nothing.
 - **The `pulseaudio` crate is used for its protocol and not its client,** whose thread and futures the daemon has no use for: one thread that reads a socket does, and it stops as the socket is shut.
 - **A request PipeWire refuses is no lost connection.** The audio thread took every error said of the core for the connection's end, as TisVlay's client does, where reconnecting costs it nothing. Here it took every virtual pad's sink from its game: PipeWire answered a link taken away an instant after a pad's going had taken it with "unknown resource", at two of the maintainer's five unpluggings on 2026-12-15. The server's answers are told from the client's own by the sign of their error number.
+- **`both` became `all`,** for a preset's `speaker` and `microphone` as for its `rumble`, with the `disguise` preset, whose one pad takes `all` or `none` ([Profiles](../architecture.md#profiles)): corrected in place under [The shape proposed](#the-shape-proposed). What was found before then says `both`, as it was run.

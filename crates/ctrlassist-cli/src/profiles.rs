@@ -7,7 +7,7 @@ use std::path::Path;
 use anyhow::{Context, Result, anyhow, bail};
 use ctrlassist_cli::Profile;
 
-use crate::pads::{connect, hydrated, printable, table};
+use crate::pads::{connect, follow, hydrated, printable, table};
 
 fn read(file: &Path) -> Result<String> {
     std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))
@@ -45,7 +45,8 @@ pub(crate) async fn run(socket: &Path, command: Profile) -> Result<()> {
         }
         Profile::Validate { file } => {
             let toml = read(&file)?;
-            let (client, _watcher) = connect(socket).await?;
+            // It changes nothing, so it starts no daemon to ask.
+            let (client, _watcher) = follow(socket, false).await?;
             if let Some(problem) = client.validate_profile(&toml).await? {
                 bail!("{}: {}", file.display(), printable(&problem.to_string()));
             }

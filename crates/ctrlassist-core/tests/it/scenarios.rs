@@ -79,6 +79,85 @@ fn priority_passes_the_primary_through_while_the_assist_rests() {
     assert_eq!(graph.sink(SinkId(0)).get(LEFT_X), 0.8);
 }
 
+/// One pad into a mux of that one input into one virtual pad, with no
+/// deadzone: the disguise preset.
+fn disguise(feedback: MuxFeedback) -> Graph {
+    let mut config = MuxConfig::new(Mode::Priority, &Layout::gamepad());
+    config.feedback = feedback;
+    Graph::build(GraphSpec {
+        audio: Vec::new(),
+        switches: Vec::new(),
+        sources: vec![SourceSpec {
+            deadzone: 0.0,
+            layout: Layout::gamepad(),
+        }],
+        nodes: vec![NodeSpec::Mux {
+            inputs: vec![Input::Source(PRIMARY)],
+            config,
+        }],
+        sinks: vec![Input::Node(NodeId(0), 0)],
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_mux_of_one_pad_with_no_deadzone_passes_the_pad_whole() {
+    let mut graph = disguise(MuxFeedback::Active);
+    assert_eq!(graph.selected(NodeId(0)), None, "it selects nothing");
+    // Every button, the one a node's switch would take among them, a
+    // stick barely moved, the triggers, the motion and both touchpads.
+    let mut held = pad()
+        .with(LEFT_X, 0.03)
+        .with(LEFT_Y, -0.02)
+        .with(RIGHT_X, -1.0)
+        .with(RIGHT_Y, 0.5)
+        .with(LEFT_TRIGGER, 0.04)
+        .with(RIGHT_TRIGGER, 1.0)
+        .with_motion(turning(30.0, 7))
+        .with_touchpad(finger(0.2, 0.3))
+        .with_second_touchpad(finger(0.7, 0.1));
+    for button in [
+        SOUTH,
+        EAST,
+        NORTH,
+        WEST,
+        LEFT_BUMPER,
+        RIGHT_BUMPER,
+        SELECT,
+        START,
+        MODE,
+        LEFT_THUMB,
+        RIGHT_THUMB,
+        DPAD_UP,
+        DPAD_LEFT,
+        PADDLE_1,
+        PADDLE_4,
+        TOUCHPAD,
+        SECOND_TOUCHPAD,
+        LEFT_STICK_TOUCH,
+        RIGHT_GRIP_TOUCH,
+    ] {
+        held = held.with(button, 1.0);
+    }
+    step(&mut graph, PRIMARY, held);
+    assert_eq!(*graph.sink(SinkId(0)), held);
+    // And let go, whole again.
+    step(&mut graph, PRIMARY, pad());
+    assert_eq!(*graph.sink(SinkId(0)), pad());
+}
+
+#[test]
+fn a_mux_of_one_pad_sends_feedback_to_it_or_to_nobody() {
+    assert_eq!(
+        disguise(MuxFeedback::Active).feedback_targets(SinkId(0)),
+        SourceSet::from(PRIMARY)
+    );
+    assert_eq!(
+        disguise(MuxFeedback::None).feedback_targets(SinkId(0)),
+        SourceSet::EMPTY
+    );
+}
+
 #[test]
 fn priority_gives_a_stick_to_the_assist_as_a_whole() {
     let mut graph = mux(Mode::Priority);

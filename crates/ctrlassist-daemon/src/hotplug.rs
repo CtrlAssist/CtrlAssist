@@ -18,10 +18,79 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel, sync_channel};
 use std::thread::JoinHandle;
 
-use ctrlassist_device::{Anchor, Change, Found, Monitor, Pad};
+use ctrlassist_device::{Anchor, BatteryState, Change, Found, Monitor, Pad};
+use ctrlassist_protocol::payload;
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::warn;
+
+/// A battery as the device crate read it, as the wire says one; nothing
+/// for a state this release doesn't know.
+pub(crate) fn on_the_wire(battery: ctrlassist_device::Battery) -> Option<payload::Battery> {
+    let state = match battery.state {
+        BatteryState::Discharging => payload::BatteryState::Discharging,
+        BatteryState::Charging => payload::BatteryState::Charging,
+        BatteryState::Full => payload::BatteryState::Full,
+        BatteryState::NotCharging => payload::BatteryState::NotCharging,
+        _ => return None,
+    };
+    Some(payload::Battery {
+        percent: battery.percent,
+        state,
+    })
+}
+
+/// A battery as the wire says one, as the device crate has one; nothing
+/// for a state this release doesn't know.
+pub(crate) fn off_the_wire(battery: payload::Battery) -> Option<ctrlassist_device::Battery> {
+    let state = match battery.state {
+        payload::BatteryState::Discharging => BatteryState::Discharging,
+        payload::BatteryState::Charging => BatteryState::Charging,
+        payload::BatteryState::Full => BatteryState::Full,
+        payload::BatteryState::NotCharging => BatteryState::NotCharging,
+        _ => return None,
+    };
+    Some(ctrlassist_device::Battery {
+        percent: battery.percent,
+        state,
+    })
+}
+
+/// The battery a virtual pad says for pads with `batteries`: the lowest
+/// of them, the pad nearest empty being the one that will drop out
+/// first; charging only when every one is charging or full, and full
+/// only when all are. Nothing for none, a pad with no battery not
+/// counting.
+pub(crate) fn lowest(
+    batteries: impl IntoIterator<Item = payload::Battery>,
+) -> Option<payload::Battery> {
+    use payload::BatteryState::{Charging, Discharging, Full, NotCharging};
+    let batteries: Vec<payload::Battery> = batteries.into_iter().collect();
+    let percent = batteries.iter().map(|battery| battery.percent).min()?;
+    let all = |wanted: &[payload::BatteryState]| {
+        batteries
+            .iter()
+            .all(|battery| wanted.contains(&battery.state))
+    };
+    let state = if all(&[Full]) {
+        Full
+    } else if all(&[Charging, Full]) {
+        Charging
+    } else if all(&[Charging, Full, NotCharging]) {
+        NotCharging
+    } else {
+        Discharging
+    };
+    Some(payload::Battery { percent, state })
+}
+
+/// What the kernel says now of the battery of the pad `found`.
+fn battery_seen(found: &Found) -> Seen {
+    Seen::Battery {
+        under: found.syspath.clone(),
+        battery: ctrlassist_device::battery_of(&found.syspath).and_then(on_the_wire),
+    }
+}
 
 /// What the watch saw.
 #[derive(Debug)]
@@ -47,6 +116,13 @@ pub(crate) enum Seen {
     Rebinding {
         anchor: PathBuf,
         present: Vec<PathBuf>,
+    },
+    /// What the kernel says of the battery of every pad whose event node
+    /// is at or under `under` in sysfs: read as a pad arrived, or as udev
+    /// said the battery of the device there changed.
+    Battery {
+        under: PathBuf,
+        battery: Option<payload::Battery>,
     },
     /// Whether the pad on the event node `node`, at `syspath` in sysfs,
     /// can rumble, learned by opening it once it arrived.
@@ -233,8 +309,16 @@ impl Watch {
                     monitor.read(|change| match change {
                         Change::Arrived(found) => {
                             let opened = vec![to_open(&found)];
+                            let battery = battery_seen(&found);
                             let _ = seen.send(Seen::Arrived(found));
+                            let _ = seen.send(battery);
                             learn(opened);
+                        }
+                        Change::Battery { device, battery } => {
+                            let _ = seen.send(Seen::Battery {
+                                under: device,
+                                battery: battery.and_then(on_the_wire),
+                            });
                         }
                         Change::RawNodeChanged(found) => {
                             let opened = vec![to_open(&found)];
@@ -259,7 +343,11 @@ impl Watch {
                     if overran && let Some((connected, anchors)) = looked_again() {
                         overran = false;
                         let opened = connected.iter().map(to_open).collect();
+                        let batteries: Vec<Seen> = connected.iter().map(battery_seen).collect();
                         let _ = seen.send(Seen::Overran { connected, anchors });
+                        for battery in batteries {
+                            let _ = seen.send(battery);
+                        }
                         learn(opened);
                     }
                 }
@@ -279,7 +367,13 @@ impl Watch {
                 })
             })
             .collect();
-        let now = now.into_iter().map(Seen::Arrived).chain(learned).collect();
+        let batteries: Vec<Seen> = now.iter().map(battery_seen).collect();
+        let now = now
+            .into_iter()
+            .map(Seen::Arrived)
+            .chain(learned)
+            .chain(batteries)
+            .collect();
         Ok((
             Self {
                 wake,
@@ -295,6 +389,53 @@ impl Drop for Watch {
         let _ = rustix::io::write(&self.wake, &1u64.to_ne_bytes());
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use payload::BatteryState::{Charging, Discharging, Full, NotCharging};
+
+    use super::*;
+
+    fn battery(percent: u8, state: payload::BatteryState) -> payload::Battery {
+        payload::Battery { percent, state }
+    }
+
+    /// A virtual pad says the lowest of its pads' levels; charging only
+    /// when every one is charging or full, and full only when all are.
+    #[test]
+    fn a_virtual_pad_says_the_lowest_of_its_pads_batteries() {
+        assert_eq!(lowest([]), None);
+        assert_eq!(
+            lowest([battery(80, Charging), battery(30, Discharging)]),
+            Some(battery(30, Discharging))
+        );
+        assert_eq!(
+            lowest([battery(20, Charging), battery(90, Discharging)]),
+            Some(battery(20, Discharging))
+        );
+        assert_eq!(
+            lowest([battery(100, Full), battery(45, Charging)]),
+            Some(battery(45, Charging))
+        );
+        assert_eq!(
+            lowest([battery(100, Full), battery(100, Full)]),
+            Some(battery(100, Full))
+        );
+        assert_eq!(
+            lowest([battery(70, NotCharging), battery(100, Full)]),
+            Some(battery(70, NotCharging))
+        );
+        assert_eq!(lowest([battery(55, Charging)]), Some(battery(55, Charging)));
+    }
+
+    #[test]
+    fn a_battery_goes_to_the_wire_and_back_whole() {
+        for state in [Discharging, Charging, Full, NotCharging] {
+            let said = battery(37, state);
+            assert_eq!(off_the_wire(said).and_then(on_the_wire), Some(said));
         }
     }
 }

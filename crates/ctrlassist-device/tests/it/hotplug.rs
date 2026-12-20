@@ -313,3 +313,47 @@ fn a_steam_controller_is_found_with_its_raw_node() {
         std::os::fd::AsFd::as_fd(&anew)
     ));
 }
+
+/// A pad's battery is what the kernel's driver says of it: a fake
+/// DualSense's, which the PlayStation driver reads from the pad's
+/// report, is the full one the fake reports; its coming is heard from
+/// udev, of the device the pad's node is under; and a pad made through
+/// uinput, which no driver gives a battery, has none.
+#[test]
+fn a_pads_battery_is_its_drivers_and_a_uinput_pad_has_none() {
+    const TEST: &str = "a_pads_battery_is_its_drivers_and_a_uinput_pad_has_none";
+    if !can_make_pads(TEST) || !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let mut monitor = Monitor::new().unwrap();
+    let real = ctrlassist_test::FakeDualSense::new(0x3d).unwrap();
+    let place = |node: &std::path::Path| {
+        connected()
+            .unwrap()
+            .into_iter()
+            .find(|found| found.node == node)
+            .unwrap()
+            .syspath
+    };
+    let syspath = place(real.event_node());
+    let heard = wait_for(&mut monitor, |change| match change {
+        Change::Battery { device, .. } if syspath.starts_with(device) => Some(device.clone()),
+        _ => None,
+    });
+    assert!(syspath.starts_with(&heard));
+    // The fake reports before it is handed over, so its driver has read
+    // it by now.
+    assert_eq!(
+        ctrlassist_device::battery_of(&syspath),
+        Some(ctrlassist_device::Battery {
+            percent: 100,
+            state: ctrlassist_device::BatteryState::Full,
+        })
+    );
+
+    let plain = FakePad::new("Hotplug Test No Battery", 0x1209, 0x5eee).unwrap();
+    assert_eq!(
+        ctrlassist_device::battery_of(&place(plain.event_node())),
+        None
+    );
+}

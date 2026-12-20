@@ -21,6 +21,7 @@ import { Toast, ToastView } from "globals/toast.slint";
 import { Help, HelpOverlay, HelpTrigger } from "globals/help.slint";
 import { Nav } from "globals/nav.slint";
 import { Couch } from "globals/couch.slint";
+import { Login } from "globals/login.slint";
 import { Health, ServiceHealth } from "globals/health.slint";
 import { Select, SelectOverlay } from "globals/select.slint";
 import { AboutPane, AboutComponentRow } from "components/about_pane.slint";
@@ -34,7 +35,7 @@ import { Tray, TrayNotificationSettings } from "globals/tray.slint";
 import { Profiles, ProfileRow, ProfileFieldRow, ProfileUseRow, ProfileOutputRow } from "globals/profiles.slint";
 import { Setups, SetupRow, SetupNodeRow } from "globals/setups.slint";
 
-export { Live, LiveState, PadDrawing, Select, AboutComponentRow, Profiles, ProfileRow, ProfileFieldRow, ProfileUseRow, ProfileOutputRow, Pads, PadRow, PadProfileRow, Setups, SetupRow, SetupNodeRow, Theme, Daemon, Clipboard, Errors, Icons, Toast, Help, ServiceHealth, Nav, Couch, Tray, TrayNotificationSettings }
+export { Live, LiveState, PadDrawing, Select, AboutComponentRow, Profiles, ProfileRow, ProfileFieldRow, ProfileUseRow, ProfileOutputRow, Pads, PadRow, PadProfileRow, Setups, SetupRow, SetupNodeRow, Theme, Daemon, Clipboard, Errors, Icons, Toast, Help, ServiceHealth, Nav, Couch, Login, Tray, TrayNotificationSettings }
 
 export enum Pane {
     pads,
@@ -638,7 +639,12 @@ export component AppWindow inherits Window {
         // Shift+Tab cycle the panes, as console menus do with the
         // shoulder buttons; a dialog, which cycles its own controls,
         // takes them first, and a Tab Rust synthesized for an arrow is
-        // left to Slint's traversal.
+        // left to Slint's traversal. Delete in a pane's list or detail
+        // asks to remove the pane's selection, wherever focus is in the
+        // pane, since a click on a row sends it into the detail; an
+        // editing field and a dialog take Delete first. Not while this
+        // scope itself has focus (a click on empty background), where
+        // the column the last stop reported is no longer focus's.
         key-pressed(event) => {
             if (root.nav-enabled && event.modifiers.alt && event.text == Key.LeftArrow) {
                 root.nav-back();
@@ -659,6 +665,11 @@ export component AppWindow inherits Window {
             }
             if (event.text == Key.Escape && !event.modifiers.alt && !event.modifiers.control) {
                 return root.escape() ? accept : reject;
+            }
+            if (event.text == Key.Delete && Nav.column != 0 && !self.has-focus
+                && !event.modifiers.alt && !event.modifiers.control && !event.modifiers.shift) {
+                Nav.request-remove();
+                return accept;
             }
             return reject;
         }
@@ -769,11 +780,20 @@ export component AppWindow inherits Window {
                                             status-again.running = true;
                                         }
                                     }
+                                    // Kept while the window is in the
+                                    // background, where rows made again
+                                    // have to find it when it comes back.
+                                    changed holds-focus => {
+                                        if (self.holds-focus) {
+                                            root.status-held = setup.name;
+                                        } else if (root.status-held == setup.name) {
+                                            root.status-held = "";
+                                        }
+                                    }
                                     changed focused => {
                                         if (self.focused) {
                                             root.status-focused = index;
                                             root.status-stop = index;
-                                            root.status-held = setup.name;
                                             if (index * status.row-height < -status.content-y) {
                                                 status.content-y = -index * status.row-height;
                                             } else if ((index + 1) * status.row-height > status.height - status.content-y) {
@@ -781,7 +801,6 @@ export component AppWindow inherits Window {
                                             }
                                         } else if (root.status-focused == index) {
                                             root.status-focused = -1;
-                                            root.status-held = "";
                                         }
                                     }
                                     activated => {

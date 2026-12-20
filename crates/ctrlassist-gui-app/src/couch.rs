@@ -94,10 +94,42 @@ impl CouchPrefs {
     }
 }
 
+/// What the window keeps for itself: `gui.toml`, but for its version.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Prefs {
+    pub(crate) couch: CouchPrefs,
+    /// Whether the tray is to start at login, where the window is what
+    /// sees to that: in a Flatpak, which has no unit to do it. Kept here
+    /// because the desktop can't be asked whether it will.
+    pub(crate) start_at_login: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            couch: CouchPrefs::default(),
+            // On until turned off, as a package's units are enabled for
+            // every user.
+            start_at_login: true,
+        }
+    }
+}
+
+impl From<CouchPrefs> for Prefs {
+    fn from(couch: CouchPrefs) -> Self {
+        Self {
+            couch,
+            ..Self::default()
+        }
+    }
+}
+
 /// `gui.toml`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct GuiConfig {
     version: u32,
+    /// See [`Prefs::start_at_login`].
+    start_at_login: bool,
     #[serde(default)]
     couch: CouchPrefs,
 }
@@ -132,12 +164,15 @@ fn set_aside(path: &Path) -> io::Result<PathBuf> {
 /// The preference on disk, or the default when the file is missing. An
 /// unreadable file is reported and read as the default, since the GUI
 /// must still open, and set aside: the next save would overwrite it.
-pub(crate) fn load(path: &Path) -> CouchPrefs {
+pub(crate) fn load(path: &Path) -> Prefs {
     if matches!(path.try_exists(), Ok(false)) {
-        return CouchPrefs::default();
+        return Prefs::default();
     }
     match read(path) {
-        Ok(config) => config.couch,
+        Ok(config) => Prefs {
+            couch: config.couch,
+            start_at_login: config.start_at_login,
+        },
         Err(e) => {
             match set_aside(path) {
                 Ok(aside) => warn!(
@@ -153,16 +188,17 @@ pub(crate) fn load(path: &Path) -> CouchPrefs {
                     "couch preference file unreadable, and couldn't be set aside"
                 ),
             }
-            CouchPrefs::default()
+            Prefs::default()
         }
     }
 }
 
 /// Write the preference durably.
-pub(crate) fn save(path: &Path, prefs: CouchPrefs) -> io::Result<()> {
+pub(crate) fn save(path: &Path, prefs: Prefs) -> io::Result<()> {
     let config = GuiConfig {
         version: SCHEMA_VERSION,
-        couch: prefs,
+        couch: prefs.couch,
+        start_at_login: prefs.start_at_login,
     };
     let text = toml::to_string(&config).map_err(io::Error::other)?;
     ctrlassist_daemon::durable::write(path, &text)
@@ -176,7 +212,7 @@ pub(crate) fn save(path: &Path, prefs: CouchPrefs) -> io::Result<()> {
 /// waits for exactly the changes made and never for a write that
 /// failed.
 pub(crate) struct PrefsWriter {
-    changes: tokio::sync::watch::Sender<(u64, CouchPrefs)>,
+    changes: tokio::sync::watch::Sender<(u64, Prefs)>,
     /// The sequence number of the last change sent.
     sent: Cell<u64>,
     /// The sequence number of the last change the task attempted.
@@ -186,7 +222,7 @@ pub(crate) struct PrefsWriter {
 impl PrefsWriter {
     /// Start the writer for `path` on the current runtime. `initial` is
     /// what the file holds now; nothing is written until a change.
-    pub(crate) fn spawn(path: PathBuf, initial: CouchPrefs) -> Self {
+    pub(crate) fn spawn(path: PathBuf, initial: Prefs) -> Self {
         let (changes, mut changes_rx) = tokio::sync::watch::channel((0, initial));
         let (settled_tx, settled) = tokio::sync::watch::channel(0);
         tokio::spawn(async move {
@@ -213,7 +249,7 @@ impl PrefsWriter {
 
     /// Queue a change. One queued over a change not yet written
     /// replaces it.
-    pub(crate) fn send(&self, prefs: CouchPrefs) {
+    pub(crate) fn send(&self, prefs: Prefs) {
         let seq = self.sent.get() + 1;
         self.sent.set(seq);
         // Only a closed channel refuses, and the task runs as long as
@@ -359,23 +395,48 @@ mod tests {
     fn the_preference_round_trips_and_a_missing_file_is_the_default() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nested").join("gui.toml");
-        assert_eq!(load(&path), CouchPrefs::default());
+        assert_eq!(load(&path), Prefs::default());
         let prefs = CouchPrefs {
             mode: CouchMode::On,
             scale: 1.8,
         };
-        save(&path, prefs).unwrap();
-        assert_eq!(load(&path), prefs);
+        save(&path, prefs.into()).unwrap();
+        assert_eq!(load(&path), prefs.into());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("mode = \"on\""), "{text}");
     }
 
+    /// The start at login is kept beside couch mode, on unless turned
+    /// off, and a file from before it had the key is one that can't be
+    /// read: it is set aside and the defaults are used.
+    #[test]
+    fn the_start_at_login_is_kept_and_a_file_without_it_is_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gui.toml");
+        assert!(load(&path).start_at_login);
+        let off = Prefs {
+            start_at_login: false,
+            ..Prefs::default()
+        };
+        save(&path, off).unwrap();
+        assert_eq!(load(&path), off);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("start_at_login = false"), "{text}");
+
+        std::fs::write(
+            &path,
+            "version = 1\n\n[couch]\nmode = \"on\"\nscale = 1.8\n",
+        )
+        .unwrap();
+        assert_eq!(load(&path), Prefs::default());
+        assert!(dir.path().join("gui.toml.edited").exists());
+    }
     #[test]
     fn an_unreadable_file_reads_as_the_default_and_is_set_aside() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gui.toml");
         std::fs::write(&path, "version = = 1\n").unwrap();
-        assert_eq!(load(&path), CouchPrefs::default());
+        assert_eq!(load(&path), Prefs::default());
         assert!(
             !path.exists(),
             "the unreadable file is out of the next save's way"
@@ -407,25 +468,25 @@ mod tests {
     async fn the_writer_lands_the_last_change_and_the_flush_waits_for_it() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nested").join("gui.toml");
-        let writer = PrefsWriter::spawn(path.clone(), CouchPrefs::default());
+        let writer = PrefsWriter::spawn(path.clone(), Prefs::default());
         assert!(
             writer.flush(Duration::from_secs(5)).await,
             "nothing sent, nothing to wait for"
         );
         assert!(!path.exists(), "the initial value isn't written back");
         for percent in [150, 160, 170] {
-            writer.send(CouchPrefs {
+            writer.send(Prefs::from(CouchPrefs {
                 mode: CouchMode::On,
                 scale: percent as f32 / 100.0,
-            });
+            }));
         }
         assert!(writer.flush(Duration::from_secs(5)).await);
         assert_eq!(
             load(&path),
-            CouchPrefs {
+            Prefs::from(CouchPrefs {
                 mode: CouchMode::On,
                 scale: 1.7,
-            }
+            })
         );
     }
 
@@ -434,11 +495,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let not_a_dir = dir.path().join("file");
         std::fs::write(&not_a_dir, "").unwrap();
-        let writer = PrefsWriter::spawn(not_a_dir.join("gui.toml"), CouchPrefs::default());
-        writer.send(CouchPrefs {
+        let writer = PrefsWriter::spawn(not_a_dir.join("gui.toml"), Prefs::default());
+        writer.send(Prefs::from(CouchPrefs {
             mode: CouchMode::Off,
             scale: 1.2,
-        });
+        }));
         assert!(
             writer.flush(Duration::from_secs(5)).await,
             "an attempted write settles, written or not"

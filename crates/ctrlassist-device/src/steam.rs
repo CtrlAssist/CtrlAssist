@@ -763,6 +763,24 @@ pub(crate) enum Charge {
     Other(u8),
 }
 
+impl Battery {
+    /// The report as a pad's battery is said everywhere else: its level,
+    /// 100 at most, and what it is doing; nothing for a state the kernel
+    /// reads as unknown too.
+    pub(crate) fn level(&self) -> Option<crate::Battery> {
+        let state = match self.charge {
+            Charge::Discharging => crate::BatteryState::Discharging,
+            Charge::Charging => crate::BatteryState::Charging,
+            Charge::Full => crate::BatteryState::Full,
+            Charge::Other(_) => return None,
+        };
+        Some(crate::Battery {
+            percent: self.percent.min(100),
+            state,
+        })
+    }
+}
+
 /// What a battery report says (`struct steam_ibex_battery_status`,
 /// `hid-steam.c:356-365`, read at 2499-2528; SDL's
 /// `TritonBatteryStatus_t`). Each value is the report's, unchanged.
@@ -1027,6 +1045,8 @@ pub(crate) struct Reader {
     reading: Reading,
     /// Whether the input thread has listened to the node yet.
     begun: bool,
+    /// The pad's last battery report, read.
+    battery: Option<Battery>,
 }
 
 impl std::fmt::Debug for Reader {
@@ -1060,6 +1080,7 @@ impl Reader {
             buffer: [0; BUFFER],
             reading: Reading::NEW,
             begun: false,
+            battery: None,
         }
     }
 
@@ -1099,7 +1120,8 @@ impl Reader {
                 Ok(length) => match parse(self.buffer.get(..length).unwrap_or_default()) {
                     Some(Input::State(sample)) => step(self.reading.take(&sample)),
                     Some(Input::Wireless(Wireless::Disconnected)) => return Err(PadError::Gone),
-                    Some(Input::Battery(_) | Input::Wireless(_)) | None => {}
+                    Some(Input::Battery(battery)) => self.battery = Some(battery),
+                    Some(Input::Wireless(_)) | None => {}
                 },
                 // A signal can't cut short a read that never waits; were
                 // one to, the node stays ready and is read again.
@@ -1107,6 +1129,14 @@ impl Reader {
                 Err(_) => return Err(PadError::Gone),
             }
         }
+    }
+}
+
+impl Reader {
+    /// What the pad's last battery report says, read; none before its
+    /// first.
+    pub(crate) fn battery(&self) -> Option<Option<crate::Battery>> {
+        self.battery.as_ref().map(Battery::level)
     }
 }
 
@@ -1826,6 +1856,26 @@ mod tests {
             other[0] = id;
             assert_eq!(parse(&other), None, "{id:#x}");
         }
+    }
+
+    /// A battery report is a pad's battery as every other pad's is said:
+    /// its level, and what it is doing where the report names that.
+    #[test]
+    fn a_battery_report_is_a_level_and_a_state() {
+        let said = |state: u8, percent: u8| {
+            let report = [0x43, state, percent, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            match parse(&report) {
+                Some(Input::Battery(battery)) => battery.level(),
+                other => panic!("{other:?}"),
+            }
+        };
+        let level = |percent, state| Some(crate::Battery { percent, state });
+        assert_eq!(said(1, 87), level(87, crate::BatteryState::Discharging));
+        assert_eq!(said(2, 12), level(12, crate::BatteryState::Charging));
+        assert_eq!(said(4, 100), level(100, crate::BatteryState::Full));
+        assert_eq!(said(4, 250), level(100, crate::BatteryState::Full));
+        assert_eq!(said(0, 50), None);
+        assert_eq!(said(3, 50), None);
     }
 
     #[test]

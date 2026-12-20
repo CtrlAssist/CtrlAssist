@@ -7,6 +7,7 @@
 
 pub mod about;
 mod accent;
+mod battery;
 mod couch;
 mod dbus;
 pub mod diagnostic;
@@ -16,6 +17,7 @@ mod icon_theme;
 mod icons;
 pub mod keys;
 pub mod live;
+mod login;
 mod models;
 pub mod nav;
 pub mod pads;
@@ -144,7 +146,8 @@ pub fn run() -> Result<()> {
 
     // Couch mode: the GUI's own preference file, read before the window
     // exists since it decides how the window opens.
-    let couch_prefs = couch::load(&gui_config_path);
+    let kept = couch::load(&gui_config_path);
+    let couch_prefs = kept.couch;
     let couch_override = std::env::var(couch::ENV_OVERRIDE).ok();
     let session_signals = couch::SessionSignals::from_env();
     let couch_active = couch::active(
@@ -210,6 +213,11 @@ pub fn run() -> Result<()> {
     if let Some(tray) = &tray {
         tray.look_up(&socket);
     }
+    rt.spawn(state::ask_for_services(
+        daemon.clone(),
+        tray.clone(),
+        socket,
+    ));
     state::wire_reload(&app, &daemon, tray.as_ref());
     settings::wire(&app, tray.as_ref());
     about::wire(&app, &daemon);
@@ -249,10 +257,15 @@ pub fn run() -> Result<()> {
         couch_prefs.sanitized(couch.get_scale_min_percent(), couch.get_scale_max_percent())
     };
     debug!(scale = couch_prefs.scale, "couch scale");
-    let prefs = std::rc::Rc::new(std::cell::Cell::new(couch_prefs));
+    let kept = couch::Prefs {
+        couch: couch_prefs,
+        ..kept
+    };
+    let prefs = std::rc::Rc::new(std::cell::Cell::new(kept));
     // One writer, so a held arrow's run of scale changes lands in order
     // and the exit below can wait for the last one.
-    let writer = std::rc::Rc::new(couch::PrefsWriter::spawn(gui_config_path, couch_prefs));
+    let writer = std::rc::Rc::new(couch::PrefsWriter::spawn(gui_config_path, kept));
+    login::wire(&app, &prefs, &writer);
     {
         let couch = app.global::<Couch>();
         couch.set_active(couch_active);
@@ -270,7 +283,7 @@ pub fn run() -> Result<()> {
                 return;
             };
             let mut current = prefs_for_mode.get();
-            current.mode = mode;
+            current.couch.mode = mode;
             prefs_for_mode.set(current);
             writer_for_mode.send(current);
             if let Some(app) = app_weak.upgrade() {
@@ -281,7 +294,7 @@ pub fn run() -> Result<()> {
                 apply_scale(
                     &app,
                     compositor_scale_now(&app, &scale_for_mode),
-                    active.then_some(current.scale),
+                    active.then_some(current.couch.scale),
                 );
             }
         });
@@ -291,7 +304,7 @@ pub fn run() -> Result<()> {
         let writer_for_pref = writer.clone();
         couch.on_scale_changed(move |percent| {
             let mut current = prefs.get();
-            current.scale = percent as f32 / 100.0;
+            current.couch.scale = percent as f32 / 100.0;
             prefs.set(current);
             writer_for_pref.send(current);
             if let Some(app) = app_weak.upgrade() {
@@ -300,7 +313,7 @@ pub fn run() -> Result<()> {
                 apply_scale(
                     &app,
                     compositor_scale_now(&app, &scale_for_pref),
-                    couch.get_active().then_some(current.scale),
+                    couch.get_active().then_some(current.couch.scale),
                 );
             }
         });

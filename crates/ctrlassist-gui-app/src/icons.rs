@@ -77,6 +77,7 @@ pub(crate) fn load(app: &AppWindow) {
     // them leaves the tile bare.
     icons.set_join(load_symbolic_icon(&["kr_combine"]));
     icons.set_split(load_symbolic_icon(&["split"]));
+    icons.set_relay(load_symbolic_icon(&["view-private", "actor"]));
     icons.set_written(load_symbolic_icon(&["view-list-text"]));
     app.global::<Clipboard>()
         .set_copy_icon(load_symbolic_icon(&["edit-copy"]));

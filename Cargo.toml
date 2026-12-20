@@ -114,8 +114,9 @@ freedesktop-icons = "0.4"
 # tokio as the tray's crates are, and the user's browser for a link.
 # TisVlay's pins.
 webbrowser = "1"
-# The desktop's accent color, through the settings portal. On zbus 5, as the rest.
-ashpd = { version = "0.13", default-features = false, features = ["tokio", "settings"] }
+# The desktop's accent color, through the settings portal, and the Flatpak's start at
+# login, through the background one. On zbus 5, as the rest.
+ashpd = { version = "0.13", default-features = false, features = ["tokio", "settings", "background"] }
 futures-util = "0.3"
 # Varlink, for what a game-streaming host and the daemon say of a stream's pads.
 zlink = { version = "0.10", default-features = false, features = ["tokio", "service", "tracing"] }

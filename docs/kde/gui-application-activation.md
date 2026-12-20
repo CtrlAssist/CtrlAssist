@@ -29,8 +29,8 @@ Live testing in TisVlay (Plasma 6 Wayland, May 2026) confirmed it: claim-first �
 
 **Source-of-truth pointers** for re-verification when zbus or KIO move:
 
-- KIO launcher: `~/ws/lgtv/libs/kio/src/gui/dbusactivationrunner.cpp::startProcess`. Object-path derivation, interface name, the three methods called (`Activate` / `Open` / `ActivateAction`), and the `activation-token` packing from the spawn-process env all live here.
-- zbus warning emitter: `~/ws/lgtv/libs/zbus/zbus/src/connection/mod.rs:633`. The warning condition checks `is_bus() && object_server.get().is_none()` — we suppress it by touching the object server (via `at(...)`) before `request_name_with_flags`.
+- KIO launcher: `src/gui/dbusactivationrunner.cpp::startProcess` in KDE's kio. Object-path derivation, interface name, the three methods called (`Activate` / `Open` / `ActivateAction`), and the `activation-token` packing from the spawn-process env all live here.
+- zbus warning emitter: `zbus/src/connection/mod.rs` in zbus, where it requests a name. The warning condition checks `is_bus() && object_server.get().is_none()` — we suppress it by touching the object server (via `at(...)`) before `request_name_with_flags`.
 - zbus's atomic builder alternative (`Builder::session().name().serve_at().build()`) was rejected because it forces `DoNotQueue` and errors on conflict, killing our graceful-proxy-on-Exists path.
 
 ## KIO's `activation-token` behavior

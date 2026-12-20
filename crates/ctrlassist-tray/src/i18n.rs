@@ -246,6 +246,7 @@ pub(crate) mod tests {
             .collect();
         setup.sinks = (0..sinks)
             .map(|_| SetupSink {
+                battery: None,
                 name: "virtual".to_string(),
                 identity: "generic".to_string(),
                 node: Some("/dev/input/event31".to_string()),

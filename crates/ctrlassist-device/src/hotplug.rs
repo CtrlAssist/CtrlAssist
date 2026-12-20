@@ -78,6 +78,17 @@ pub enum Change {
         /// The event nodes under it as the request is heard.
         present: Vec<PathBuf>,
     },
+    /// What the kernel says of a battery has changed, or a battery has
+    /// come: the one of the device at `device` in sysfs, which a pad's
+    /// event node is under, now says `battery`. A driver says so as its
+    /// pad's level or state moves; the PlayStation driver only from
+    /// Linux 7.5, before which nothing tells of a DualSense's.
+    Battery {
+        /// The device the battery is of.
+        device: PathBuf,
+        /// What it says now: see [`battery_of`](crate::battery_of).
+        battery: Option<crate::Battery>,
+    },
     /// Changes were lost, the monitor not read in time: what is connected
     /// is to be looked at again, with [`connected`] and [`anchors`]. Said
     /// once the queue has been read to its end. The kernel keeps what was
@@ -486,8 +497,8 @@ impl Monitor {
     /// Starts watching. Changes from now on are kept until read, so
     /// calling this before [`connected`] misses nothing between the two.
     /// Beside input nodes it hears the devices a pad can be anchored to,
-    /// and raw nodes, the last of which a Steam Controller needs to be a
-    /// pad; each filtered by udev before it is sent.
+    /// raw nodes, the last of which a Steam Controller needs to be a pad,
+    /// and batteries; each filtered by udev before it is sent.
     ///
     /// Its socket's buffer is as large as an unprivileged process can
     /// have: udev's library asks 128 MiB, which the kernel caps at
@@ -508,6 +519,7 @@ impl Monitor {
             .match_subsystem("input")?
             .match_subsystem("hid")?
             .match_subsystem("hidraw")?
+            .match_subsystem("power_supply")?
             .match_subsystem_devtype("usb", "usb_interface")?
             .listen()?;
         Ok(Self { socket })
@@ -572,7 +584,28 @@ pub(crate) fn drain<T>(
 /// Passes on what an event of `kind` on `device` says of pads, if
 /// anything.
 fn changed(device: &udev::Device, kind: udev::EventType, change: &mut impl FnMut(Change)) {
+    let subsystem = device.subsystem().and_then(|found| found.to_str());
     match kind {
+        udev::EventType::Add | udev::EventType::Change if subsystem == Some("power_supply") => {
+            // By the battery's own place, `<device>/power_supply/<name>`,
+            // and not by asking udev for its parent: asked of a battery
+            // whose device has gone since, udev answers with whatever is
+            // left above it, which for a pad made through uhid is what
+            // every such pad is under.
+            let supply = device.syspath();
+            let above = supply
+                .parent()
+                .filter(|held| held.file_name().is_some_and(|name| name == "power_supply"))
+                .and_then(Path::parent);
+            if let Some(above) = above {
+                change(Change::Battery {
+                    device: above.to_path_buf(),
+                    battery: crate::battery::read(supply),
+                });
+            }
+        }
+        // A battery goes with its pad, whose own going says so.
+        _ if subsystem == Some("power_supply") => {}
         udev::EventType::Remove if anchor::can_be(device) => {
             change(Change::Unplugged(device.syspath().to_path_buf()));
         }

@@ -24,9 +24,9 @@ use ctrlassist_protocol::endpoint::{Unary, daemon, pad, profile, setup, tray};
 pub use ctrlassist_protocol::error::ErrorCode;
 pub use ctrlassist_protocol::form;
 pub use ctrlassist_protocol::payload::{
-    Audio, Daemon as DaemonState, Hiding, Identity, Mirror, MirrorButton, MirrorContact,
-    MirrorMotion, MirrorTouch, Pad, Phase, Problem, Profile, Setup, SetupNode, SetupSink,
-    SetupSource,
+    Audio, Battery, BatteryState, Daemon as DaemonState, Hiding, Identity, Mirror, MirrorButton,
+    MirrorContact, MirrorMotion, MirrorTouch, Pad, Phase, Problem, Profile, Setup, SetupNode,
+    SetupSink, SetupSource,
 };
 use ctrlassist_protocol::rpc;
 pub use ctrlassist_protocol::rpc::{

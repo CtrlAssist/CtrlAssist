@@ -108,6 +108,9 @@ pub struct VirtualPad {
     pub identity: String,
     /// Its event node.
     pub node: String,
+    /// The battery it says it has, to games: the lowest of the pads
+    /// behind it, for an identity that has one.
+    pub battery: Option<ctrlassist::Battery>,
 }
 
 /// One line of the Pads page's list.
@@ -325,6 +328,7 @@ impl View {
                     sink: sink.name.clone(),
                     identity: sink.identity.clone(),
                     node: node.clone(),
+                    battery: sink.battery,
                 }));
             }
         }
@@ -385,6 +389,7 @@ pub(crate) mod tests {
 
     pub(crate) fn pad(id: &str, name: &str, connected: bool, setup: Option<&str>) -> Pad {
         Pad {
+            battery: None,
             id: id.to_string(),
             name: name.to_string(),
             vendor: 0x054c,
@@ -430,6 +435,7 @@ pub(crate) mod tests {
                 },
             ],
             sinks: vec![SetupSink {
+                battery: None,
                 name: "virtual".to_string(),
                 identity: "xbox".to_string(),
                 node: Some("/dev/input/event27".to_string()),

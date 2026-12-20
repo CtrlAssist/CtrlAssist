@@ -6,17 +6,19 @@ It works with a **DualSense**, on a USB cable or over Bluetooth. [Over Bluetooth
 
 ## Turning it on
 
-On the GUI's **Profiles** page, in a mode of two controllers, the **Audio** card has two choices; the tray's menu and the terminal interface have the same two.
+On the GUI's **Profiles** page, in a mode of two controllers or in Disguise, the **AUDIO** card has two choices; the tray's menu and the terminal interface have the same two.
 
 - **Speaker**: whose speaker or headphones the game's sound is heard on.
 - **Microphone**: whose microphone the game hears.
 
 | Choice | Who |
 |---|---|
-| **Neither**, the default | Nobody. With both at Neither, CtrlAssist makes no sound device. |
-| **Both pads** | Both controllers, at once. Two microphones are mixed. |
+| **Off**, the default | Nobody. With both at Off, CtrlAssist makes no sound device. |
+| **On** | Every controller of the profile, at once. Two microphones are mixed. |
 | **Primary only**, **Assist only** | That one. |
 | **Active pad** | Whoever has control in Toggle, so the sound is handed over with the controls. In the other modes, both. |
+
+Disguise, with its one controller, has **Off** and **On**.
 
 A change is taken up as the profile runs, and the game notices nothing. A custom profile can do more, such as a microphone that is heard only while its player holds a button: see [Audio in the full form](./configuration.md#audio).
 
@@ -50,9 +52,5 @@ Linux gives a DualSense on Bluetooth no sound card, so CtrlAssist sends it its s
 - **The controller has to be hidden.** Only the [hiding service](./profiles.md#visibility) can open the way the sound goes in. One that is only grabbed is said to have no sound card, and is silent.
 - **Its microphone isn't heard.** Linux takes the microphone's sound there for button presses, so CtrlAssist leaves it off. Use the cable, or another microphone.
 - **Sound has to come through a profile.** The controller isn't in your system's list of devices; CtrlAssist's own device is.
-
-## What has been tried
-
-A DualSense on USB and over Bluetooth, on NixOS with KDE Plasma: the speaker, headphones, both microphones on USB, the hand-over between them as a headset is plugged in, and Cyberpunk 2077 under Proton with its sound, haptics and adaptive triggers. Two DualSenses at once, a DualSense Edge, and other games have not been. If yours does something else, please [say so](https://github.com/CtrlAssist/CtrlAssist/issues).
 
 No sound? See [Troubleshooting](../operations/troubleshooting.md#no-sound-from-the-controller).

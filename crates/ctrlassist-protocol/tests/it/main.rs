@@ -9,7 +9,7 @@ mod wire;
 
 use ctrlassist_core::{
     DemuxConfig, DemuxMode, Graph, GraphSpec, Input, Kind, Layout, Mode, MuxConfig, MuxFeedback,
-    NamedSwitch, NodeId, NodeSpec, Rule, SourceId, SourceSpec, Switch, gamepad,
+    NamedSwitch, NodeId, NodeSpec, PadState, Rule, SinkId, SourceId, SourceSpec, Switch, gamepad,
 };
 use ctrlassist_protocol::profile::{
     Hide, Identity, PadRef, Plan, Profile, ProfileError, button_names,
@@ -151,6 +151,15 @@ fn every_preset_plans_to_a_graph_that_builds() {
         .unwrap();
         let names: Vec<&str> = plan.sinks.iter().map(|sink| sink.name.as_str()).collect();
         assert_eq!(names, ["virtual-0", "virtual-1", "virtual-2"], "{preset}");
+        // One pad outranks nobody, so no deadzone keeps a small movement
+        // from the games.
+        assert!(
+            plan.graph
+                .sources
+                .iter()
+                .all(|source| source.deadzone == 0.0),
+            "{preset}"
+        );
         assert_eq!(
             plan.graph.sinks,
             [
@@ -161,6 +170,12 @@ fn every_preset_plans_to_a_graph_that_builds() {
         );
         Graph::build(plan.graph).unwrap();
     }
+    // One pad as one virtual pad, of the identity asked.
+    let disguise =
+        plan("mode = \"disguise\"\npad = \"model:045e:0b12\"\nidentity = \"xbox\"\n").unwrap();
+    assert_eq!(disguise.sinks[0].identity, Identity::Xbox);
+    assert_eq!(disguise.graph.sinks, [Input::Node(NodeId(0), 0)]);
+    Graph::build(disguise.graph).unwrap();
     // Two virtual pads unless told otherwise.
     assert_eq!(
         plan("mode = \"unicast\"\npad = \"model:045e:0b12\"\n")
@@ -168,6 +183,40 @@ fn every_preset_plans_to_a_graph_that_builds() {
             .sinks
             .len(),
         2
+    );
+}
+
+/// A preset of one pad passes a stick and a trigger barely moved, which
+/// the deadzone a source has unless a profile says would keep from the
+/// games, as it does for a preset of two pads.
+#[test]
+fn a_preset_of_one_pad_passes_what_rests_inside_a_source_s_usual_deadzone() {
+    let barely = PadState::NEUTRAL
+        .with(gamepad::LEFT_X, 0.05)
+        .with(gamepad::RIGHT_TRIGGER, 0.05);
+    let read = |text: &str, source: SourceId| {
+        let mut graph = Graph::build(plan(text).unwrap().graph).unwrap();
+        graph.update(source, barely, &mut |_| {});
+        let game = graph.sink(SinkId(0));
+        (game.get(gamepad::LEFT_X), game.get(gamepad::RIGHT_TRIGGER))
+    };
+    for preset in ["unicast", "multicast", "disguise"] {
+        assert_eq!(
+            read(
+                &format!("mode = \"{preset}\"\npad = \"model:045e:0b12\"\n"),
+                SourceId(0)
+            ),
+            (0.05, 0.05),
+            "{preset}"
+        );
+    }
+    // The primary, the second source by its name.
+    assert_eq!(
+        read(
+            "mode = \"priority\"\nprimary = \"model:045e:0b12\"\nassist = \"model:054c:0ce6\"\n",
+            SourceId(1)
+        ),
+        (0.0, 0.0)
     );
 }
 
@@ -832,6 +881,11 @@ fn the_two_forms_do_not_mix_and_each_preset_has_its_own_keys() {
         "priority, average and toggle",
     );
     said(
+        "mode = \"priority\"\nprimary = \"model:0001:0001\"\nassist = \"model:0002:0002\"\npad = \"model:0003:0003\"\n",
+        "pad",
+        "unicast, multicast and disguise",
+    );
+    said(
         "mode = \"priority\"\nprimary = \"model:0001:0001\"\nassist = \"model:0001:0001\"\noutputs = 2\n",
         "outputs",
         "unicast and multicast",
@@ -966,8 +1020,8 @@ fn a_profile_says_how_its_pads_are_hidden() {
     assert!(plan(&preset("hide = \"somewhat\"\n")).is_err());
 }
 
-/// A preset of two pads may say who feels rumble, and means what the
-/// full form means by a mux's `feedback`.
+/// A preset of two pads may say who feels rumble, as a disguise may of
+/// its one, and means what the full form means by a mux's `feedback`.
 #[test]
 fn a_preset_s_rumble_is_the_mux_s_feedback() {
     let preset = |rumble: &str| {
@@ -982,7 +1036,7 @@ fn a_preset_s_rumble_is_the_mux_s_feedback() {
     };
     for (rumble, feedback) in [
         ("", ""),
-        ("rumble = \"both\"\n", ""),
+        ("rumble = \"all\"\n", ""),
         ("rumble = \"primary\"\n", "feedback = [\"primary\"]\n"),
         ("rumble = \"assist\"\n", "feedback = [\"assist\"]\n"),
         ("rumble = \"none\"\n", "feedback = \"none\"\n"),
@@ -999,15 +1053,15 @@ fn a_preset_s_rumble_is_the_mux_s_feedback() {
         plan(&preset("rumble = \"assist\"\n")).unwrap().graph
     );
 
-    // It belongs to those presets alone.
+    // It belongs to those presets and a disguise alone.
     let (at, problem) =
         refusal("mode = \"unicast\"\npad = \"model:0001:0001\"\nrumble = \"primary\"\n");
     assert_eq!(at, "rumble");
     assert!(
-        problem.contains("priority, average and toggle"),
+        problem.contains("priority, average, toggle and disguise"),
         "{problem}"
     );
-    let (at, problem) = refusal("rumble = \"both\"\n[sink.o]\ninput = \"a\"\n");
+    let (at, problem) = refusal("rumble = \"all\"\n[sink.o]\ninput = \"a\"\n");
     assert_eq!(at, "rumble");
     assert!(problem.contains("belongs to a preset"), "{problem}");
     let (_, problem) = refusal(&preset("rumble = \"everyone\"\n"));
@@ -1015,6 +1069,98 @@ fn a_preset_s_rumble_is_the_mux_s_feedback() {
         problem.contains("rumble") || problem.contains("everyone"),
         "{problem}"
     );
+}
+
+#[test]
+fn a_disguise_is_one_pad_a_mux_of_it_and_a_virtual_pad() {
+    let disguise = |rest: &str| format!("mode = \"disguise\"\npad = \"model:0001:0001\"\n{rest}");
+    let full = |node: &str, rest: &str| {
+        format!(
+            "[source.pad]\npad = \"model:0001:0001\"\ndeadzone = 0\n[node.mux]\nmux = \"priority\"\ninputs = [\"pad\"]\n{node}[sink.virtual]\ninput = \"mux\"\nidentity = \"dualsense\"\n{rest}"
+        )
+    };
+    // What any profile may say of itself, which the expansion carries.
+    let kept = "managed = true\nhide = \"grab\"\n";
+    let same = |preset: &str, node: &str, rest: &str| {
+        let preset = plan(&disguise(&format!(
+            "identity = \"dualsense\"\n{kept}{preset}"
+        )))
+        .unwrap();
+        let full = plan(&format!("{kept}{}", full(node, rest))).unwrap();
+        // The whole plan: the graph, each name, the pad and the identity.
+        assert_eq!(preset, full);
+        assert_eq!(
+            (preset.sinks[0].identity, preset.managed, preset.hide),
+            (Identity::DualSense, true, Hide::Grab)
+        );
+        Graph::build(preset.graph).unwrap();
+    };
+    same("", "", "");
+    same("rumble = \"all\"\n", "", "");
+    same("rumble = \"none\"\n", "feedback = \"none\"\n", "");
+    same(
+        "speaker = \"all\"\nmicrophone = \"all\"\n",
+        "",
+        "[audio.speaker]\nspeaker = \"virtual\"\npads = [\"pad\"]\n[audio.microphone]\nmicrophone = \"virtual\"\npads = [\"pad\"]\n",
+    );
+    same("speaker = \"none\"\n", "", "");
+
+    // Its one pad has no deadzone: nobody is outranked, and a small
+    // movement is the game's to judge. Nor a switch, which would keep a
+    // button from the game.
+    let plan_of = plan(&disguise("")).unwrap();
+    assert_eq!(plan_of.graph.sources, [source(0.0)]);
+    let NodeSpec::Mux { config, inputs } = &plan_of.graph.nodes[0] else {
+        panic!("{:?}", plan_of.graph.nodes);
+    };
+    assert_eq!(inputs, &[Input::Source(SourceId(0))]);
+    assert_eq!((config.switch, config.gyro), (None, None));
+
+    let said = |text: &str, want_at: &str, want: &str| {
+        let (at, problem) = refusal(text);
+        assert_eq!(at, want_at, "{problem}");
+        assert!(problem.contains(want), "{at}: {problem}");
+    };
+    said("mode = \"disguise\"\n", "mode", "needs `pad`");
+    for key in ["primary", "assist"] {
+        said(
+            &disguise(&format!("{key} = \"model:0002:0002\"\n")),
+            key,
+            "priority, average and toggle",
+        );
+    }
+    said(
+        &disguise("outputs = 1\n"),
+        "outputs",
+        "unicast and multicast",
+    );
+    said(
+        &disguise("assist-gyro = \"south\"\n"),
+        "assist-gyro",
+        "priority and average",
+    );
+    // One pad is all of them or none.
+    for (key, words) in [
+        ("rumble", &["primary", "assist"][..]),
+        ("speaker", &["primary", "assist", "active"][..]),
+        ("microphone", &["primary", "assist", "active"][..]),
+    ] {
+        for word in words {
+            said(
+                &disguise(&format!("{key} = \"{word}\"\n")),
+                key,
+                "`all` or `none`",
+            );
+        }
+    }
+
+    // Lacking only its pad, it is kept with that still to choose.
+    assert_eq!(Profile::unchosen("mode = \"disguise\"\n"), ["pad"]);
+    assert_eq!(
+        Profile::unchosen("mode = \"disguise\"\nrumble = \"none\"\n"),
+        ["pad"]
+    );
+    assert!(Profile::unchosen("mode = \"disguise\"\noutputs = 2\n").is_empty());
 }
 
 mod form {
@@ -1034,13 +1180,172 @@ mod form {
         }
     }
 
+    /// Whether `preset` offers `value` of the field.
+    fn offers(field: &form::Field, preset: &str, value: &str) -> bool {
+        let Kind::Choice { choices } = &field.kind else {
+            return true;
+        };
+        choices
+            .iter()
+            .any(|choice| choice.value == value && choice.offered_in(preset))
+    }
+
+    /// One pad feels a game or doesn't, and is heard or isn't: a disguise
+    /// is offered those two of each field's choices, by the labels the
+    /// presets of two pads read them by too.
+    #[test]
+    fn a_disguise_is_offered_on_and_off() {
+        let fields = form::fields();
+        for key in ["rumble", "speaker", "microphone"] {
+            let field = fields.iter().find(|field| field.key == key).unwrap();
+            assert!(field.applies_to("disguise"), "{key}");
+            assert!(!field.applies_to("unicast"), "{key}");
+            let Kind::Choice { choices } = &field.kind else {
+                panic!("{field:?}");
+            };
+            let offered = |preset: &str| -> Vec<(&str, &str)> {
+                choices
+                    .iter()
+                    .filter(|choice| choice.offered_in(preset))
+                    .map(|choice| (choice.value.as_str(), choice.label.as_str()))
+                    .collect()
+            };
+            let mut one = offered("disguise");
+            one.sort_unstable();
+            assert_eq!(one, [("all", "On"), ("none", "Off")], "{key}");
+            let two = offered("priority");
+            assert_eq!(two.len(), choices.len(), "{key}");
+            assert!(two.contains(&("primary", "Primary only")), "{key}");
+        }
+        for (key, belongs) in [("pad", true), ("outputs", false), ("assist-gyro", false)] {
+            let field = fields.iter().find(|field| field.key == key).unwrap();
+            assert_eq!(field.applies_to("disguise"), belongs, "{key}");
+        }
+
+        let mut values = Values::new();
+        for (key, value) in [
+            ("mode", "disguise"),
+            ("pad", "model:054c:0ce6"),
+            ("identity", "dualsense"),
+            ("rumble", "none"),
+            ("speaker", "all"),
+            ("microphone", "none"),
+        ] {
+            values.insert(key.to_string(), value.to_string());
+        }
+        let toml = form::to_toml(&fields, &values);
+        assert_eq!(
+            toml,
+            "mode = \"disguise\"\npad = \"model:054c:0ce6\"\nidentity = \"dualsense\"\nrumble = \"none\"\nspeaker = \"all\"\n"
+        );
+        Profile::check(&toml).unwrap();
+        let read = form::from_toml(&fields, &toml).unwrap();
+        assert_eq!(read["rumble"], "none");
+        assert_eq!(read["speaker"], "all");
+        assert_eq!(read["microphone"], "none");
+        assert_eq!(read.get("outputs"), None);
+    }
+
+    /// A choice kept from a preset of two pads isn't written for one
+    /// that doesn't offer it, so changing the mode leaves a profile the
+    /// daemon keeps, the field at its default.
+    #[test]
+    fn a_choice_the_preset_does_not_offer_is_left_out() {
+        let fields = form::fields();
+        let mut values = Values::new();
+        for (key, value) in [
+            ("mode", "disguise"),
+            ("pad", "model:054c:0ce6"),
+            ("rumble", "assist"),
+            ("speaker", "active"),
+            ("microphone", "primary"),
+        ] {
+            values.insert(key.to_string(), value.to_string());
+        }
+        let toml = form::to_toml(&fields, &values);
+        assert_eq!(toml, "mode = \"disguise\"\npad = \"model:054c:0ce6\"\n");
+        Profile::check(&toml).unwrap();
+        let read = form::from_toml(&fields, &toml).unwrap();
+        assert_eq!(
+            (read["rumble"].as_str(), read["speaker"].as_str()),
+            ("all", "none")
+        );
+        // The same values are a preset of two pads' own.
+        values.insert("mode".to_string(), "toggle".to_string());
+        values.insert("primary".to_string(), "model:0001:0001".to_string());
+        values.insert("assist".to_string(), "model:0002:0002".to_string());
+        let toml = form::to_toml(&fields, &values);
+        assert!(toml.contains("rumble = \"assist\"\n"), "{toml}");
+        assert!(toml.contains("speaker = \"active\"\n"), "{toml}");
+        Profile::check(&toml).unwrap();
+    }
+
+    /// A field says which of its values a preset offers: not a choice of
+    /// other presets alone. A word that is none of its choices is no
+    /// such choice, nor is any value of a field that isn't of choices,
+    /// so a form writes it for the daemon's check to refuse.
+    #[test]
+    fn a_field_says_which_of_its_values_a_preset_offers() {
+        let fields = form::fields();
+        let field = |key: &str| fields.iter().find(|field| field.key == key).unwrap();
+        for (key, preset, value, offered) in [
+            ("rumble", "toggle", "assist", true),
+            ("rumble", "disguise", "assist", false),
+            ("rumble", "disguise", "all", true),
+            ("rumble", "disguise", "none", true),
+            ("speaker", "priority", "active", true),
+            ("speaker", "disguise", "active", false),
+            ("rumble", "disguise", "everyone", true),
+            ("pad", "disguise", "model:0001:0001", true),
+            ("outputs", "unicast", "9", true),
+            ("managed", "disguise", "perhaps", true),
+        ] {
+            assert_eq!(
+                field(key).offers(preset, value),
+                offered,
+                "{key} = {value} in {preset}"
+            );
+        }
+        let mut values = Values::new();
+        for (key, value) in [
+            ("mode", "disguise"),
+            ("pad", "model:054c:0ce6"),
+            ("rumble", "everyone"),
+        ] {
+            values.insert(key.to_string(), value.to_string());
+        }
+        let toml = form::to_toml(&fields, &values);
+        assert!(toml.contains("rumble = \"everyone\"\n"), "{toml}");
+        assert!(Profile::check(&toml).is_err());
+    }
+
+    /// What a profile leaves out stands at its field's default, so a
+    /// default is a choice that every preset its field belongs to offers.
+    #[test]
+    fn a_default_is_offered_wherever_its_field_belongs() {
+        let fields = form::fields();
+        let presets = samples(&fields[0]);
+        let mut checked = 0;
+        for field in fields.iter().filter(|field| !field.default.is_empty()) {
+            for preset in presets.iter().filter(|preset| field.applies_to(preset)) {
+                assert!(
+                    offers(field, preset, &field.default) && field.offers(preset, &field.default),
+                    "{}: {preset}",
+                    field.key
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 20, "only {checked} checked");
+    }
+
     /// Every preset, with every other field at each of its values in
     /// turn, writes a profile the daemon would keep, and reads back.
     #[test]
     fn what_a_form_writes_is_a_profile_and_reads_back_as_written() {
         let fields = form::fields();
         let presets = samples(&fields[0]);
-        assert_eq!(presets.len(), 5);
+        assert_eq!(presets.len(), 6);
         let mut made = 0;
         for preset in &presets {
             // A filled form, every field at its first value.
@@ -1051,6 +1356,10 @@ mod form {
             base.insert(form::PRESET.to_string(), preset.clone());
             for field in fields.iter().skip(1) {
                 for value in samples(field) {
+                    // What the preset doesn't offer has a test of its own.
+                    if !offers(field, preset, &value) {
+                        continue;
+                    }
                     let mut values = base.clone();
                     values.insert(field.key.clone(), value);
                     let toml = form::to_toml(&fields, &values);
@@ -1082,7 +1391,7 @@ mod form {
             ("primary", "0a:1b:2c:3d:4e:14"),
             ("assist", "model:054c:09cc"),
             ("identity", "generic"),
-            ("rumble", "both"),
+            ("rumble", "all"),
             ("managed", "false"),
             // Not this preset's, and so not written.
             ("outputs", "4"),
@@ -1096,7 +1405,7 @@ mod form {
         );
         let read = form::from_toml(&fields, &toml).unwrap();
         assert_eq!(read["identity"], "generic");
-        assert_eq!(read["rumble"], "both");
+        assert_eq!(read["rumble"], "all");
         assert_eq!(read["managed"], "false");
         assert_eq!(read.get("outputs"), None);
     }

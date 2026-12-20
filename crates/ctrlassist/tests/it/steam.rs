@@ -253,6 +253,57 @@ async fn a_steam_controller_plays_through_a_setup_and_never_leaves() {
     daemon.stop().await;
 }
 
+/// A Steam Controller a setup holds has its battery published as the pad
+/// itself says it, its driver having taken the battery away with the
+/// gamepad: the report reaches the daemon through the input thread.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_steam_controller_s_own_battery_is_published() {
+    const TEST: &str = "a_held_steam_controller_s_own_battery_is_published";
+    let Some(fake) = fake(TEST) else {
+        return;
+    };
+    let id = id_of(&fake);
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    client
+        .put_profile("couch", &format!("mode = \"unicast\"\npad = \"{id}\"\n"))
+        .await
+        .unwrap();
+    client.start_setup("couch").await.unwrap();
+    in_phase(&client, "couch", Phase::Running).await;
+    let held = Some(ctrlassist::Battery {
+        percent: 42,
+        state: ctrlassist::BatteryState::Charging,
+    });
+    // Said again until it is taken, as a pad says it every so often: a
+    // report from before the input thread first listened is read away.
+    eventually(
+        "the held pad's own battery was never published",
+        async || {
+            fake.send_battery(&ctrlassist_test::SteamBattery {
+                charge: ctrlassist_test::ChargeState::Charging,
+                level: 42,
+                battery_millivolts: 3900,
+                system_millivolts: 3300,
+                input_millivolts: 5000,
+                battery_milliamps: 300,
+                input_milliamps: 500,
+                temperature: 28,
+            })
+            .unwrap();
+            client
+                .list_pads()
+                .unwrap()
+                .iter()
+                .any(|pad| pad.id == id && pad.battery == held)
+        },
+    )
+    .await;
+    client.stop_setup("couch").await.unwrap();
+    daemon.stop().await;
+}
+
 /// A profile that starts by itself, once its Steam Controller is there,
 /// and is stopped by hand, stays stopped as the pad's node comes back:
 /// that is no pad plugged in.

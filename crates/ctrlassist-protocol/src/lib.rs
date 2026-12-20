@@ -31,6 +31,17 @@ pub const APP_ID: &str = "io.github.ctrlassist.CtrlAssist";
 /// as an object path.
 pub const APP_OBJECT_PATH: &str = "/io/github/ctrlassist/CtrlAssist";
 
+/// The daemon's name on the session bus, under the app ID as a sandbox
+/// requires. The daemon that serves the user's own socket holds it from
+/// when that socket listens, so the bus can start a daemon for a client
+/// that finds none, and its answer is when to connect.
+pub const DAEMON_BUS_NAME: &str = "io.github.ctrlassist.CtrlAssist.Daemon";
+
+/// The tray's name on the session bus, by which the bus starts a tray
+/// for a window that finds none. The tray's icon isn't registered
+/// under it: a panel is told the connection's own name.
+pub const TRAY_BUS_NAME: &str = "io.github.ctrlassist.CtrlAssist.Tray";
+
 /// Whether a peer at release `theirs` speaks the protocol of one at
 /// `ours`: the same `major.minor`. Releases change the protocol only in a
 /// minor bump, so patch releases stay compatible. A pre-release (say

@@ -2,9 +2,8 @@
 
 ## State
 
-- **Status:** drafted with the maintainer on 2026-11-25, who then stepped away for the night with the coordinator left to build through the stops. The research is in, and the design it left to decide is under For review. Building.
-- **Next action:** a real pad, which the maintainer expects, for everything under `docs/concerns/steam-controller-*.md` and a game played through the identity: the sitting is laid out under [With a pad](#with-a-pad). Steam takes the virtual pad ([The trial with Steam](#the-trial-with-steam)); all five of the identity's stages are built. Left besides: step 7 (the Puck and Bluetooth beyond what works already, and a controller Steam holds, now [an idea](../ideas/steam-controller-held-by-steam.md)). Pull request #64 is open onto `main`, stacked on the guide's, #63. The plan stays until a pad has been tried, the maintainer's choice.
-- **Branch:** `feat/steam-controller`, from `docs/user-guide` at `383c798`, so the new user guide is there for the agents to read. Pushed on 2026-11-26 at the maintainer's word, with no pull request, and pushed freely since, by the same. When the guide's pull request (#63) has merged, this branch's own goes to `main`.
+- **Status:** drafted with the maintainer on 2026-11-25, who then stepped away for the night with the coordinator left to build through the stops. The research is in, and the design it left to decide is under For review. Built and merged: the guide's pull request, #63, on 2026-11-26, and this plan's, #64, on 2026-12-10.
+- **Next action:** a real pad, which the maintainer expects, for everything under `docs/concerns/steam-controller-*.md` and a game played through the identity: the sitting is laid out under [With a pad](#with-a-pad). The same sitting owes one look the settings window's plan left: the Pads page's LIVE group with the pad in hand, its trackpads, back buttons and touches drawn as they are held. Steam takes the virtual pad ([The trial with Steam](#the-trial-with-steam)); all five of the identity's stages are built. Left besides: step 7 (the Puck and Bluetooth beyond what works already, and a controller Steam holds, now [an idea](../ideas/steam-controller-held-by-steam.md)). The plan stays until a pad has been tried, the maintainer's choice, and the identity's design stays in it until then: the architecture has the identity's row and no section of its own yet.
 
 ## Goal
 
@@ -325,7 +324,7 @@ One sitting with a real pad, in the order that changes cables least. Each line i
 13. `strace -f -e trace=ioctl -p <daemon>` as the profile starts: any `HIDIOCSFEATURE` that fails with `EPIPE` or is slow to return ([lizard mode](../concerns/steam-controller-lizard-mode.md)).
 14. With Steam running: one pad in its settings or two, and motion behind a virtual DualSense still moving ([hiding](../concerns/steam-controller-hiding.md), [lizard mode](../concerns/steam-controller-lizard-mode.md)). What is seen here is what the maintainer decides a Puck and Bluetooth get from.
 
-A second pad, if there is one, adds two in two slots of the Puck, two over Bluetooth at once, and Rumble at Both.
+A second pad, if there is one, adds two in two slots of the Puck, two over Bluetooth at once, and Rumble On.
 
 ## Readiness, after main's (2026-12-07)
 

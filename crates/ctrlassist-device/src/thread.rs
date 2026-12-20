@@ -415,6 +415,9 @@ pub struct Setup {
     views: Arc<Views>,
     /// What passed through its feedback in the handling under way.
     taps: [Option<Tap>; TAPS],
+    /// What each pad last said of its battery, as last reported, by
+    /// source number.
+    battery: [Option<crate::battery::Mark>; MAX_SOURCES],
     failed: bool,
 }
 
@@ -448,6 +451,7 @@ impl Setup {
             fresh,
             views,
             taps: [None; TAPS],
+            battery: [None; MAX_SOURCES],
             failed: false,
         }
     }
@@ -496,6 +500,26 @@ impl Setup {
             *known = now;
             now.map(|now| (NodeId(index), now))
         })
+    }
+
+    /// A pad whose raw node says something else of its battery than was
+    /// last reported, and what it says now; that then counts as
+    /// reported. A pad that has gone is forgotten, so that one come in
+    /// its place is reported afresh.
+    fn battery_changed(&mut self) -> Option<(SourceId, crate::BatterySaid)> {
+        let Self { pads, battery, .. } = self;
+        battery
+            .iter_mut()
+            .zip(pads.iter())
+            .enumerate()
+            .find_map(|(index, (known, pad))| {
+                let now = pad.as_ref().and_then(|pad| pad.battery_mark());
+                if now == *known {
+                    return None;
+                }
+                *known = now;
+                now.map(|now| (SourceId(index), now.said()))
+            })
     }
 
     /// A virtual pad whose audio isn't joined to the pads last reported,
@@ -752,6 +776,8 @@ impl Setup {
         }
         std::mem::swap(&mut self.pads, &mut new.pads);
         std::mem::swap(&mut self.wanted, &mut new.wanted);
+        // The pads are numbered afresh: each is reported again.
+        self.battery = [None; MAX_SOURCES];
         std::mem::swap(&mut self.buzz, &mut new.buzz);
         // Every pad is told its level again, whichever source it is now,
         // and sent what the games last sent beyond rumble.
@@ -1150,6 +1176,14 @@ pub enum Command {
         /// The node.
         node: NodeId,
     },
+    /// Have a running setup's virtual pads say this of their battery: the
+    /// lowest of the pads behind them, or nothing where none has one.
+    Battery {
+        /// The setup.
+        setup: SetupId,
+        /// What to say.
+        battery: Option<crate::Battery>,
+    },
     /// Move a toggle or unicast node to one input or output by number.
     Select {
         /// The setup.
@@ -1240,6 +1274,17 @@ pub enum Report {
         /// The pads it is joined to now.
         route: AudioRoute,
     },
+    /// A pad of a running setup, read by its raw node, says something
+    /// else of its battery than was last reported, or says it for the
+    /// first time.
+    Battery {
+        /// The setup.
+        setup: SetupId,
+        /// Which of its pads.
+        pad: SourceId,
+        /// What it said.
+        said: crate::BatterySaid,
+    },
     /// A running setup took a new graph. The one it replaced is handed
     /// back to be dropped, with the pads the new one has no place for.
     /// Its nodes and pads are numbered by the new graph from here on,
@@ -1284,7 +1329,10 @@ impl Report {
     fn hands_back(&self) -> bool {
         !matches!(
             self,
-            Self::Selected { .. } | Self::Joined { .. } | Self::Tapped { .. }
+            Self::Selected { .. }
+                | Self::Joined { .. }
+                | Self::Tapped { .. }
+                | Self::Battery { .. }
         )
     }
 }
@@ -1307,6 +1355,7 @@ fn owed_by(command: &Command) -> usize {
         | Command::BuzzSink { .. }
         | Command::Switch { .. }
         | Command::Select { .. }
+        | Command::Battery { .. }
         | Command::SwitchAudio { .. }
         | Command::SelectAudio { .. }
         | Command::Look(_) => 0,
@@ -1847,6 +1896,13 @@ impl State {
                             route,
                         })
                     })
+                    .or_else(|| {
+                        setup.battery_changed().map(|(pad, said)| Report::Battery {
+                            setup: id,
+                            pad,
+                            said,
+                        })
+                    })
             }));
             match changed {
                 Ok(Some(report)) => {
@@ -1974,6 +2030,18 @@ impl State {
                     self.guarded(slot, now, |setup, _| {
                         setup.graph.switch(node, &mut |_| {});
                         setup.write();
+                        None
+                    });
+                }
+            }
+            Command::Battery { setup, battery } => {
+                if let Some(slot) = self.slot_of(setup) {
+                    self.guarded(slot, now, |setup, _| {
+                        for sink in &mut setup.sinks {
+                            // One that refuses it refuses its next state
+                            // too, which is what fails the setup.
+                            let _ = sink.set_battery(battery);
+                        }
                         None
                     });
                 }

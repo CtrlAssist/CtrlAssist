@@ -5,7 +5,9 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 
 ## Clients
 
-- [`gui.md`](gui.md) — a settings window.
+- [`status-says-how-pads-are-hidden.md`](status-says-how-pads-are-hidden.md) — `ctrlassist status` saying how pads are hidden and whether real-time scheduling was granted, as the tray's menu does.
+- [`profile-reset-all.md`](profile-reset-all.md) — one reset for every field of a profile in the settings window.
+- [`live-view-only-while-seen.md`](live-view-only-while-seen.md) — the window following a pad's state only while it is seen, not minimized or covered.
 - [`cli-watch.md`](cli-watch.md) — a verb that stays running and prints each change.
 - [`graph-editor.md`](graph-editor.md) — editing a graph visually.
 - [`switch-chords.md`](switch-chords.md) — a button chord as the switch.
@@ -25,14 +27,15 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`profile-new.md`](profile-new.md) — a preset profile from command-line flags.
 - [`choice-descriptions.md`](choice-descriptions.md) — a choice's own sentence, where it is chosen.
 - [`restart-warning.md`](restart-warning.md) — saying that a game may need restarting after its virtual pad is replaced.
-- [`relative-controls.md`](relative-controls.md) — gyro, touchpad, mouse and keyboard.
-- [`virtual-pad-battery.md`](virtual-pad-battery.md) — a virtual pad that says its inputs' charge, the lowest of them, in place of a full battery on a cable.
+- [`low-battery-notification.md`](low-battery-notification.md) — a word from the tray when a pad in a running profile gets low, which the desktop says already.
+- [`relative-controls.md`](relative-controls.md) — a mouse and a keyboard, the controls of movement that aren't carried.
 - [`gyro-bias-at-rest.md`](gyro-bias-at-rest.md) — measuring each pad's gyroscope bias while it lies still, in place of the bias the pad stores.
 - [`show-who-has-the-motion.md`](show-who-has-the-motion.md) — the tray and the window saying whose motion sensors the game has, as they say who has control.
 - [`touchpad-movement-blended.md`](touchpad-movement-blended.md) — in average, one finger that moves by the mean of both pads' fingers' movement.
 - [`larger-pad-state.md`](larger-pad-state.md) — more than 64 buttons or 16 axes.
-- [`steam-controller-extras-to-games.md`](steam-controller-extras-to-games.md) — a Steam Controller's left trackpad, back buttons and capacitive touch reaching a game.
+- [`steam-controller-extras-to-games.md`](steam-controller-extras-to-games.md) — a Steam Controller's left trackpad and back buttons reaching a game that doesn't read one, through another identity.
 - [`steam-controller-held-by-steam.md`](steam-controller-held-by-steam.md) — finding a Steam Controller that Steam already holds, by its HID device.
+- [`demux-identity-per-output.md`](demux-identity-per-output.md) — an identity for each virtual pad of a unicast or multicast preset, as the full form gives each sink.
 - [`divide-controls.md`](divide-controls.md) — one pad's controls shared out among several virtual pads, as a flight stick's as two.
 - [`help-each-other.md`](help-each-other.md) — two players who each step over to assist the other, and something that shows who is where.
 
@@ -42,8 +45,8 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`inputplumber.md`](inputplumber.md) — cooperating with InputPlumber.
 - [`flatpak.md`](flatpak.md) — what the experimental Flatpak leaves out, and why it is on the releases only.
 - [`flatpak-run-in-ci.md`](flatpak-run-in-ci.md) — the Flatpak's bundle installed and run in CI, where it is only built, and the wait that needs finding first.
-- [`flatpak-start-at-login.md`](flatpak-start-at-login.md) — the Flatpak's daemon and tray started at login: user units the guide gives, the Background portal, or D-Bus activation.
-- [`flatpak-host-hiding-service.md`](flatpak-host-hiding-service.md) — the Flatpak's daemon shown a hiding service installed on the host.
+- [`flatpak-start-at-login.md`](flatpak-start-at-login.md) — the Flatpak's daemon restarted when it fails, and started in a session with no desktop: user units the guide gives.
+- [`flatpak-host-hiding-service.md`](flatpak-host-hiding-service.md) — the hiding service alone on a host that can't take a package, for the Flatpak to use as it uses one already there.
 - [`virtual-pad-permissions.md`](virtual-pad-permissions.md) — access to virtual pads for other users or sandboxes.
 - [`appstream-metainfo-and-icon.md`](appstream-metainfo-and-icon.md) — a release list for the metainfo a software center reads, and an icon of CtrlAssist's own, where the Flatpak has Breeze's pad and the packages the theme's.
 - [`runtime-crate.md`](runtime-crate.md) — a crate for the paths, durable write and logging the tray and the window take from the daemon crate.
@@ -52,7 +55,8 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`hider-reload-on-upgrade.md`](hider-reload-on-upgrade.md) — a reload that has the hiding service exit once its last connection closes, so an upgrade shows no hidden pad.
 - [`steam-blacklist-consent.md`](steam-blacklist-consent.md) — a way to keep CtrlAssist out of Steam's config.
 - [`more-identities.md`](more-identities.md) — more virtual pad identities.
-- [`virtual-steam-controller.md`](virtual-steam-controller.md) — a virtual Steam Controller identity: what other projects have shown, what Steam does with one, what it would take.
+- [`virtual-steam-controller.md`](virtual-steam-controller.md) — what the virtual Steam Controller leaves undone: a touch taken from either player, and typing and pointing with no Steam running.
+- [`virtual-dualsense-on-bluetooth.md`](virtual-dualsense-on-bluetooth.md) — a virtual DualSense that says it is on Bluetooth, for Steam's battery icon: tried for a day, the icon stays full whatever the level, and games may give a pad on Bluetooth less.
 - [`custom-modes.md`](custom-modes.md) — documenting custom modes.
 - [`translation-followups.md`](translation-followups.md) — what the first translation still needs, the window's installed catalogs among it, and what of the tray's is unchecked on a desktop and in CI.
 

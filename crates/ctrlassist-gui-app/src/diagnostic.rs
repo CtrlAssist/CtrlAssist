@@ -400,6 +400,7 @@ mod tests {
         .expect("a setup as the daemon publishes one");
         let inputs = Inputs {
             pads: vec![Pad {
+                battery: None,
                 id: ID.into(),
                 name: "Xbox Wireless Controller".into(),
                 vendor: 0x045e,

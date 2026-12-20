@@ -649,14 +649,19 @@ impl App {
                     identify: None,
                 });
             }
-            Kind::Choice { choices } => choices
-                .iter()
-                .map(|choice| Choice {
-                    value: choice.value.clone(),
-                    label: choice.label.clone(),
-                    note: choice.description.clone(),
-                })
-                .collect(),
+            Kind::Choice { choices } => {
+                let preset = values.get(form::PRESET).cloned().unwrap_or_default();
+                choices
+                    .iter()
+                    // A choice of other presets alone isn't this profile's.
+                    .filter(|choice| choice.offered_in(&preset))
+                    .map(|choice| Choice {
+                        value: choice.value.clone(),
+                        label: choice.label.clone(),
+                        note: choice.description.clone(),
+                    })
+                    .collect()
+            }
             Kind::Number { min, max } => (*min..=*max)
                 .map(|number| Choice {
                     value: number.to_string(),
@@ -1134,6 +1139,63 @@ mod tests {
             row: row_of(view, profile, key),
             ..App::default()
         }
+    }
+
+    /// A disguise has one pad, so a field between two pads offers it on
+    /// and off alone, and its form has no field that is two pads' own.
+    #[test]
+    fn a_disguise_s_pick_offers_on_and_off() {
+        let mut view = view(None);
+        view.profiles.push(crate::view::tests::profile(
+            "solo",
+            "mode = \"disguise\"\npad = \"0a:1b:2c:3d:4e:14\"\n",
+        ));
+        let rows = profile_rows(&view, view.profile("solo").unwrap());
+        for key in ["outputs", "assist-gyro", "primary", "assist"] {
+            assert!(!rows.contains(&Row::Field(key.to_string())), "{key}");
+        }
+        for (key, offered) in [
+            ("rumble", ["On", "Off"]),
+            ("speaker", ["Off", "On"]),
+            ("microphone", ["Off", "On"]),
+        ] {
+            let mut app = at_field(&view, "solo", key);
+            typed(&mut app, &view, &[Enter]);
+            let Some(Modal::Pick {
+                choices, cursor, ..
+            }) = &app.modal
+            else {
+                panic!("no pick opened for {key}");
+            };
+            let labels: Vec<&str> = choices.iter().map(|choice| choice.label.as_str()).collect();
+            assert_eq!(labels, offered, "{key}");
+            assert_eq!(*cursor, 0, "{key}");
+        }
+        let mut app = at_field(&view, "solo", "rumble");
+        assert_eq!(
+            typed(&mut app, &view, &[Enter, Down, Enter]),
+            [Request::Put {
+                name: "solo".to_string(),
+                toml: "mode = \"disguise\"\npad = \"0a:1b:2c:3d:4e:14\"\nrumble = \"none\"\n"
+                    .to_string(),
+                identify: None,
+            }]
+        );
+
+        // A pick opens on what the profile stands at, counted among what
+        // is offered: Off is the second of a disguise's two, and the
+        // fourth of the field's choices.
+        view.profiles.push(crate::view::tests::profile(
+            "quiet",
+            "mode = \"disguise\"\npad = \"0a:1b:2c:3d:4e:14\"\nrumble = \"none\"\n",
+        ));
+        let mut app = at_field(&view, "quiet", "rumble");
+        typed(&mut app, &view, &[Enter]);
+        assert!(
+            matches!(&app.modal, Some(Modal::Pick { cursor: 1, .. })),
+            "{:?}",
+            app.modal
+        );
     }
 
     #[test]

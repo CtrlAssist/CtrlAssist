@@ -4,20 +4,22 @@ The [Flatpak](../../packaging/README.md#flatpak) was tried once, on 2026-12-09, 
 
 On 2026-12-16, not installed but run in its sandbox by `flatpak-builder --run`, with the manifest's permissions: the daemon found the runtime's PipeWire plugin, made a virtual pad's sink and source in the host's PipeWire, and saw the host's sound cards and where each is in sysfs.
 
+On 2026-12-20, from bundles installed on the same machine, by the maintainer, on Plasma 6: the launcher's entry opened the window, which had the session bus start the daemon and the tray; a profile of two DualSense pads, one on USB and one on Bluetooth, ran as a virtual DualSense, its controls passed through; with the pads only grabbed, motion, the touchpad and the virtual pad's lights were missing, as written, and a grabbed pad on Bluetooth didn't beep; a tone couldn't be played at all until the manifest asked for PipeWire's PulseAudio socket; shown the host's hiding service, the daemon was admitted and hid the pads, and every pad and the virtual pad then buzzed, blinked and beeped, as did both pads free, with no profile running (a free one on USB was reported once, earlier that day, to buzz without blinking, with nothing in the journal, and it wasn't seen again: [a concern](free-pad-raw-node-by-another-rule.md) has what a free pad's lights rest on); the window's **Start at login** wrote and removed the desktop's autostart entry, and at a login the tray and the daemon came up with the window closed, one icon on the panel, the daemon watching logind's seats. What each showed is in [the architecture](../architecture.md#in-a-flatpak).
+
 Not seen, from the bundle:
 
-- **A real pad's audio,** heard, felt or spoken into, and a DualSense's sound card turned up from inside.
-- **The window opening, and the tray's icon on a panel.** The window loads OpenGL, EGL, Wayland and xkbcommon at run time, which no linker lists, so a build that passes says nothing of it. The tray's composed icons reach the panel through the one directory shared with the host, which was seen shared and never seen drawn from.
+- **A real pad's audio,** but for its tone: a game's sound heard, haptics felt, a microphone spoken into. A DualSense's sound card was turned up from inside, by the log.
+- **The tray's composed icons, looked at.** They reach the panel through the one directory shared with the host; the tray was seen registered with a Plasma panel, and nobody wrote down what the panel drew. The window opens, which a build that passes says nothing of: it loads OpenGL, EGL, Wayland and xkbcommon at run time, which no linker lists, so it is opened again at each release.
 - **The app's icon** as a launcher or a software center draws it, and the desktop entry in a launcher at all.
-- **A profile on real pads,** a grabbed pad beside a running Steam, and Steam's blacklist written from inside the sandbox, for a distribution's Steam or for Steam's own Flatpak.
-- **A virtual Xbox pad or DualSense made from it.** The identities were offered; only the generic one was made.
+- **A grabbed pad beside a running Steam,** and Steam's blacklist written from inside the sandbox, for a distribution's Steam or for Steam's own Flatpak.
+- **A virtual Xbox pad made from it.** The generic one and a DualSense were.
 - **The icon theme's name** read through the `kdeglobals` permission.
 - **The permissions taken away in Flatseal.** `flatpak run --unshare=network` and `flatpak override` were tried for the network share alone.
-- **Any host but one.** One release of udev against one runtime's libudev; one desktop; Flatpak from nixpkgs.
+- **Any host but one.** One release of udev against one runtime's libudev; one desktop, so one Background portal and one tray host; Flatpak from nixpkgs. A user who doesn't linger, whose bus-started daemon and tray end with the session.
 
 Not seen anywhere, and what the Flatpak is for:
 
-- **A Steam Deck, in Desktop Mode and in Gaming Mode, and Bazzite.** Whether `/dev/uinput` and `/dev/uhid` open there and by whose rule; whether Steam sees the virtual pad, which the one report against 0.4.0's Flatpak said it didn't on a Deck (legacy issue #13, its cause never found); what Steam shows for a grabbed Xbox pad and a grabbed DualSense, and when the blacklist takes effect where Steam runs for the whole session; what the daemon sees with InputPlumber on, and off; whether udev's events reach a Flatpak there as they did here; whether anything a user can write starts the daemon in Gaming Mode; whether files under `/etc` outlast a SteamOS update.
+- **A Steam Deck, in Desktop Mode and in Gaming Mode, and Bazzite.** Whether `/dev/uinput` and `/dev/uhid` open there and by whose rule; whether Steam sees the virtual pad, which the one report against 0.4.0's Flatpak said it didn't on a Deck (legacy issue #13, its cause never found); what Steam shows for a grabbed Xbox pad and a grabbed DualSense, and when the blacklist takes effect where Steam runs for the whole session; what the daemon sees with InputPlumber on, and off; whether udev's events reach a Flatpak there as they did here; whether the autostart entry the window asks for, or anything a user can write, starts the daemon in Gaming Mode; whether files under `/etc` outlast a SteamOS update.
 
 Not shown by any check:
 
@@ -27,7 +29,7 @@ Not shown by any check:
 Chosen without the maintainer, by the recommendation made as it was built, and not reviewed since. Each is as the code stands; what was set aside follows it.
 
 - **udev by two permissions and one listener.** Set aside: a second way of watching in a sandbox, as inotify on `/dev/input`.
-- **The window by the app ID, and the tray with no well-known bus name, in every channel.** Set aside: each only in the Flatpak, by a build switch or where `/.flatpak-info` is. GNOME's AppIndicator extension was never seen with the tray registered under its connection's own name; a Plasma 6 panel was.
+- **The window by the app ID, and the tray's icon registered under its connection's own name, in every channel.** Set aside: each only in the Flatpak, by a build switch or where `/.flatpak-info` is. GNOME's AppIndicator extension was never seen with the tray registered so; a Plasma 6 panel was. The tray's name for the bus to start it by is under the app ID, and reviewed.
 - **The window as the app's command.** Set aside: the command, with the desktop entry starting the tray, as 0.4.0 had.
 - **One directory shared for the tray's icons.** Set aside: the icons sent as pixels over the bus, which needs no permission; or the whole runtime directory, which would let a command outside the sandbox reach the Flatpak's daemon.
 - **The host's udev rule as text in the guide.** Set aside: a script run once through `flatpak-spawn --host`.

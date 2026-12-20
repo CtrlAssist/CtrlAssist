@@ -45,7 +45,13 @@ Even in games that natively support multiple controllers, simultaneous input fro
 
 ### Does it work with Steam and with Proton?
 
-A virtual controller is an ordinary controller to the system, which is what Steam, SDL and games under Proton read. Each [identity](../guide/profiles.md#identity) has been recognized by Steam and by SDL, with rumble reaching the real controllers. What more a DualSense carries is [below](#do-the-gyro-and-the-touchpad-carry-over).
+A virtual controller is an ordinary controller to the system, which is what Steam, SDL and games under Proton read. Steam and SDL recognize each [identity](../guide/profiles.md#identity), and rumble reaches the real controllers. What more a DualSense carries is [below](#do-the-gyro-and-the-touchpad-carry-over).
+
+### Does the virtual controller have a battery level?
+
+A virtual **DualSense** or **Steam Controller** tells games and the desktop the lowest battery of the controllers behind it, so a low-battery warning is about the controller that will run out first ([the Pads page](../guide/gui-tray.md#pads) shows it). The **Generic** and **Xbox** identities have none to tell of.
+
+Steam shows a battery only for a controller it takes for wireless, and a virtual DualSense says it is on a cable, as a real one on a cable does. So Steam's own list shows no battery for it, though a game is given the level.
 
 ### Why does my game see two controllers, or a press twice?
 
@@ -55,13 +61,13 @@ It sees a real controller beside the virtual one. A running profile keeps its re
 
 ### Which controllers are supported?
 
-CtrlAssist supports most standard gamepads, such as those with a conventional Xbox or PlayStation layout, including those with strong and weak force feedback (rumble) capabilities. Xbox and PlayStation controllers are read through their own drivers, and others through the community controller database that SDL also uses; a [Steam Controller](../guide/steam-controller.md) is read too, though not yet tried on a real one. [Requirements](./requirements.md) has what has been tried, and [How It Works](./how-it-works.md#controller-layouts) how to add a layout.
+CtrlAssist supports most standard gamepads, such as those with a conventional Xbox or PlayStation layout, including those with strong and weak force feedback (rumble) capabilities. Xbox and PlayStation controllers are read through their own drivers, and others through the community controller database that SDL also uses; a [Steam Controller](../guide/steam-controller.md) is read too. [Requirements](./requirements.md) has what has been tried, and [How It Works](./how-it-works.md#controller-layouts) how to add a layout.
 
-Specialized controller features are supported for a DualSense and a DualShock 4, [as below](#do-the-gyro-and-the-touchpad-carry-over); other controllers' own extras are not yet. If you have device driver expertise and would like to contribute support for additional controller features, please consider opening a pull request!
+Specialized controller features are supported for a DualSense and a DualShock 4, [as below](#do-the-gyro-and-the-touchpad-carry-over), and a Steam Controller's [through an identity of its own](../guide/steam-controller.md#as-an-identity); other controllers' own extras aren't. If you have device driver expertise and would like to contribute support for additional controller features, please consider opening a pull request!
 
 ### Are mice or keyboards supported?
 
-Not directly, as CtrlAssist is focused on gamepad input multiplexing; wheels and flight sticks aren't combined either. However, it may be possible to combine CtrlAssist with more advanced utilities such as [InputPlumber](https://github.com/ShadowBlip/InputPlumber) to route keyboard and mouse events to virtual gamepads and into CtrlAssist, or vice versa taking virtual gamepads from CtrlAssist to keyboard and mouse events. The two shouldn't manage the same controller, and the pairing hasn't been tried.
+Not directly, as CtrlAssist is focused on gamepad input multiplexing; wheels and flight sticks aren't combined either. However, it may be possible to combine CtrlAssist with more advanced utilities such as [InputPlumber](https://github.com/ShadowBlip/InputPlumber) to route keyboard and mouse events to virtual gamepads and into CtrlAssist, or vice versa taking virtual gamepads from CtrlAssist to keyboard and mouse events. The two shouldn't manage the same controller.
 
 Note that mouse and keyboard inputs are typically handled differently from gamepad inputs, as they are core interfaces for operating systems and display managers. Merging events from multiple mice and keyboards is often managed by the OS already, negating the need for simpler multiplexing software.
 

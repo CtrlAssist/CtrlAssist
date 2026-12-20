@@ -231,6 +231,22 @@ pkgs.testers.runNixOSTest {
         # The scheduling class of the daemon's thread named `input`: FF is first-in-first-out.
         machine.succeed("ps -eLo cls,comm | grep -E '^ *FF +input$'")
 
+    with subtest("the session bus starts the daemon's unit for whoever asks by its name, and answers once the daemon can be reached"):
+        machine.succeed(as_alice("systemctl --user stop ctrlassist-daemon.service"))
+        machine.fail(as_alice("ctrlassist status"))
+        machine.succeed(as_alice("busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus StartServiceByName su io.github.ctrlassist.CtrlAssist.Daemon 0"))
+        # At once, with no wait: the name is taken after the socket listens.
+        machine.succeed(as_alice("ctrlassist status"))
+        machine.succeed(as_alice("systemctl --user is-active ctrlassist-daemon.service"))
+
+    with subtest("a verb that acts has the bus start a stopped daemon, and one that only reads says there is none"):
+        machine.succeed(as_alice("systemctl --user stop ctrlassist-daemon.service"))
+        machine.fail(as_alice("ctrlassist status"))
+        machine.fail(as_alice("ctrlassist pads"))
+        machine.fail(as_alice("systemctl --user is-active ctrlassist-daemon.service"))
+        machine.succeed(as_alice("ctrlassist reload"))
+        machine.succeed(as_alice("systemctl --user is-active ctrlassist-daemon.service"))
+
     with subtest("the tray runs without a tray host, for its notifications"):
         # Its unit hangs off graphical-session.target, which a desktop
         # reaches and this machine's bare compositor doesn't, so it is
@@ -240,8 +256,13 @@ pkgs.testers.runNixOSTest {
         machine.succeed(as_alice("systemctl --user is-active ctrlassist-tray.service"))
 
     with subtest("the daemon finds the hiding service and the pads"):
-        # It looks for the service off the way to being up.
-        retry(lambda _last: "the hiding service is there" in daemon_journal())
+        # It looks for the service off the way to being up. Asked of the
+        # daemon that runs now, by its process: the subtests above each
+        # started one anew, and an earlier one's line would answer too.
+        def of_this_daemon():
+            pid = machine.succeed(as_alice("systemctl --user show ctrlassist-daemon.service -p MainPID --value")).strip()
+            return machine.succeed(f"journalctl --sync && journalctl _PID={pid} -o cat")
+        retry(lambda _last: "the hiding service is there" in of_this_daemon())
         journal = daemon_journal()
         assert "the hiding service isn't there" not in journal, journal
         pads = known()

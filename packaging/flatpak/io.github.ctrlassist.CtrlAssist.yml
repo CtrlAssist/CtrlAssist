@@ -40,6 +40,11 @@ finish-args:
   # nothing is shared. The service admits the daemon as it would one
   # outside a sandbox: seen with a service run from the build tree.
   - --filesystem=/run/ctrlassist
+  # logind's record of its seats, which the daemon watches to hear a seat
+  # change hands: a pad closed to its user as it connected opens then,
+  # with no event of the pad's to say so. Without it the daemon says at
+  # each start that it can't watch: seen from a bundle.
+  - --filesystem=/run/systemd/seats:ro
   # The settings window, which draws through Wayland alone.
   - --socket=wayland
   # The setups' audio: each virtual pad's sink and source are made in the

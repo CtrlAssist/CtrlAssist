@@ -1933,7 +1933,7 @@ async fn a_virtual_dualsense_says_the_lowest_battery_behind_it() {
         if battery_of(&virtual_pad) == Some(discharging) {
             break;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert_eq!(
         battery_of(&virtual_pad),

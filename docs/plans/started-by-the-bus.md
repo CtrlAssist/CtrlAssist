@@ -7,13 +7,13 @@ Opening the settings window brings up the daemon and the tray where neither is r
 ## What it does
 
 - **The session bus starts the daemon and the tray, by name,** as it already starts the window. Each takes a name under the app ID, `io.github.ctrlassist.CtrlAssist.Daemon` and `io.github.ctrlassist.CtrlAssist.Tray`, and each has a bus service file. A package's file names the user unit (`SystemdService=`), so there the bus starts the unit, with its restart and its journal; the Flatpak's names the command, and the bus runs it as a transient service, as it was seen to run the window.
-- **A client that finds no daemon asks the bus for one,** silently: the window, the tray and the command. The daemon takes its name only once its socket listens, so the bus's answer is the moment to connect, and nothing polls or waits on a clock.
+- **A client that finds no daemon asks the bus for one,** silently: the window, the tray, and the command for a verb that acts. A verb that only reads, such as `status`, says there is no daemon and starts none. The daemon takes its name only once its socket listens, so the bus's answer is the moment to connect, and nothing polls or waits on a clock.
 - **The window asks for the tray once, as it opens,** where the daemon says there is none.
 - **In the Flatpak the window's Settings has "Start at login",** which asks the Background portal to start the tray at login; the tray then finds no daemon and asks the bus for it.
 
 ## Decisions
 
-Asked of the maintainer on 2026-12-20, each with what was set aside.
+Asked of the maintainer on 2026-12-20, in three rounds, each with what was set aside.
 
 - **The daemon is started without asking.** Set aside: a button in the window's empty state, which is one more click on every first launch. So a daemon stopped on purpose comes back when a client opens; `systemctl --user mask ctrlassist-daemon.service` is how a package's user keeps it down, and the guide says so.
 - **In every channel, not the Flatpak alone.** One rule everywhere, as [the architecture](../architecture.md#in-a-flatpak) prefers to a branch only a sandbox takes. Set aside: a service file only the manifest installs, which would leave the daemon taking a name for nobody in a package, or branching on the sandbox.
@@ -21,14 +21,16 @@ Asked of the maintainer on 2026-12-20, each with what was set aside.
 - **"Quit tray" lasts until a window next opens,** the daemon's rule. Nothing is remembered, so nothing goes stale. Set aside: a marker for the session, and a "Show the tray" setting. It follows that a client asks once, as it starts, and not each time it sees the tray gone: quitting the tray with the window open would otherwise bring it straight back.
 - **"Start at login" is shown only where no unit does it,** which today is the Flatpak. A package's user units are enabled for every user; a second control over the same thing would disagree with `systemctl`. Where the window is in a sandbox is read as the daemon reads it, from `/.flatpak-info`.
 - **The Flatpak is for desktop sessions, tried on the development machine.** A Steam Deck's Gaming Mode stays open in [the concern](../concerns/flatpak-untried.md), with no tray and no autostart entries to go by.
+- **Only a verb that acts starts the daemon:** `start`, `update`, `select`, `tui` and the like. `status`, `pads`, `setups` and `identities` say there is none, so a script can ask whether the daemon is up without bringing it up. Set aside: every verb, and the command never.
+- **No restart for the Flatpak.** A transient service the bus starts isn't restarted when it fails; the next client to open asks again. Set aside: the tray asking again as it sees the daemon go, which would start a daemon that dies at its start in a loop; and a verb that prints the user units. A supervisor of the project's own would need a delay between tries, which is a new timeout. The guide's user units remain the answer for someone who wants a restart.
+- **The tray is started where no StatusNotifier host is, too.** It already runs without one, for its notifications and the window's switches, and registers its icon if a host appears. Set aside: asking the bus for a watcher first.
+- **One pull request,** held until the portal's finding and the bundle's run are in. Set aside: activation first and the start at login after.
 
 Chosen as this was written, for the maintainer to keep or change:
 
 - **Bus activation over the Flatpak portal's `Spawn`,** which needs no name but has nothing to hold a second daemon off, no unit, and no documented word on how long what it starts outlives its caller.
 - **The tray's new name is for activation alone.** Its icon stays registered under the connection's own name, which is what [the architecture](../architecture.md#in-a-flatpak) records and a Plasma 6 panel was seen to draw. That record's reason, that a sandbox may own only names under its app's, is why this name is under the app ID. The architecture's line that the tray owns no well-known name is rewritten.
-- **The tray is started where no StatusNotifier host is, too.** It already runs without one, for its notifications and the window's switches, and registers its icon if a host appears.
 - **The daemon and the tray run without a session bus,** as now: a daemon started by lingering or over SSH has none. Not reaching the bus is logged once and is no error.
-- **No restart for the Flatpak.** A transient service the bus starts isn't restarted when it fails; the next client to open asks again. A supervisor of the project's own would need a delay between tries, which is a new timeout. The guide's user units remain the answer for someone who wants a restart.
 - **`zbus` directly, not a portal crate,** for the one portal call: the workspace has `zbus` already.
 
 ## Steps
@@ -37,7 +39,7 @@ Each is a commit or a few, with how it is checked.
 
 1. **The daemon takes its name,** after its socket listens, and gives it up as it stops; with no bus it runs as before. A second daemon finds the name taken: what it does today on finding the socket taken is read first, and the two are made one refusal. Checked by tests on a bus of their own, as the window's are.
 2. **The daemon's bus service file,** in `packaging/systemd/`, installed by the packages, the Nix package and the manifest, which drops the `SystemdService=` line and rewrites the path as it does for the window's. Checked by `just package-test` and a VM check: the unit stopped, `ctrlassist status` run, the unit active again and the command answered.
-3. **A client asks the bus where it finds no socket,** in one place the window, the tray and the command share, and logs that it did: the window says nothing today of finding no daemon. Whether `ctrlassist status` should start a daemon, or only say there is none, is asked of the maintainer here. Checked by tests with a stand-in owner of the name, and by the VM check above.
+3. **A client asks the bus where it finds no socket,** in one place the window, the tray and the command share, and logs that it did: the window says nothing today of finding no daemon. The command asks only for a verb that acts. Checked by tests with a stand-in owner of the name, and by the VM check above.
 4. **The tray takes its name and has its service file;** the window asks for it once as it opens. Checked as the daemon's is, and in the VM check: the tray's unit stopped, the window opened, the unit active.
 5. **What the Background portal does on Plasma, observed and written down** before anything is built on it: whether it asks the person, what file it writes and with what command, what it answers a second request, how the switch can know its own state when the autostart file is outside the sandbox, and whether an instance with no window is reported or killed. A finding, so the work stops here for the maintainer's review.
 6. **"Start at login" in the Flatpak's window,** as the finding allows. `just i18n-extract`, both templates committed.

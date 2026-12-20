@@ -83,6 +83,94 @@ pub mod icon {
     /// heavier glyph of another shape in symbolic form, where there is
     /// one at all.
     pub const PAD: Icon = &["applications-games", "input-gaming", "input-gamepad"];
+    /// A pad's battery, where the pad's own icon would stand: by the
+    /// ten KDE Plasma shows its level by, with the mark of a charger
+    /// where it is on one. Breeze's name first; then Adwaita's and Yaru's
+    /// for the same ten, whose full battery on a charger has a name of
+    /// its own; then any battery. The tray's host draws it, in the
+    /// colors the theme gives it.
+    #[must_use]
+    pub fn battery(battery: ctrlassist::Battery) -> Icon {
+        const PLAIN: [Icon; 11] = [
+            &["battery-000", "battery-level-0", "battery"],
+            &["battery-010", "battery-level-10", "battery"],
+            &["battery-020", "battery-level-20", "battery"],
+            &["battery-030", "battery-level-30", "battery"],
+            &["battery-040", "battery-level-40", "battery"],
+            &["battery-050", "battery-level-50", "battery"],
+            &["battery-060", "battery-level-60", "battery"],
+            &["battery-070", "battery-level-70", "battery"],
+            &["battery-080", "battery-level-80", "battery"],
+            &["battery-090", "battery-level-90", "battery"],
+            &["battery-100", "battery-level-100", "battery"],
+        ];
+        const CHARGING: [Icon; 11] = [
+            &[
+                "battery-000-charging",
+                "battery-level-0-charging",
+                "battery",
+            ],
+            &[
+                "battery-010-charging",
+                "battery-level-10-charging",
+                "battery",
+            ],
+            &[
+                "battery-020-charging",
+                "battery-level-20-charging",
+                "battery",
+            ],
+            &[
+                "battery-030-charging",
+                "battery-level-30-charging",
+                "battery",
+            ],
+            &[
+                "battery-040-charging",
+                "battery-level-40-charging",
+                "battery",
+            ],
+            &[
+                "battery-050-charging",
+                "battery-level-50-charging",
+                "battery",
+            ],
+            &[
+                "battery-060-charging",
+                "battery-level-60-charging",
+                "battery",
+            ],
+            &[
+                "battery-070-charging",
+                "battery-level-70-charging",
+                "battery",
+            ],
+            &[
+                "battery-080-charging",
+                "battery-level-80-charging",
+                "battery",
+            ],
+            &[
+                "battery-090-charging",
+                "battery-level-90-charging",
+                "battery",
+            ],
+            &[
+                "battery-100-charging",
+                "battery-level-100-charged",
+                "battery",
+            ],
+        ];
+        let steps = if battery.icon_charging() {
+            &CHARGING
+        } else {
+            &PLAIN
+        };
+        steps
+            .get(usize::from(battery.icon_level() / 10))
+            .copied()
+            .unwrap_or(PAD)
+    }
     /// Start, and a profile that runs.
     pub const START: Icon = &["media-playback-start"];
     /// Stop, and a profile that doesn't run.
@@ -844,7 +932,8 @@ fn pad_entries(view: &View) -> Vec<Entry> {
                     Command::Forget(pad.id.clone()),
                 ));
             }
-            sub(icon::PAD, label, entries)
+            // Its battery where it has one, in the place of a pad's icon.
+            sub(pad.battery.map_or(icon::PAD, icon::battery), label, entries)
         })
         .collect();
     // The virtual pads that exist follow the real ones, as in the
@@ -856,7 +945,8 @@ fn pad_entries(view: &View) -> Vec<Entry> {
         .filter_map(|(setup, sink)| {
             let node = sink.node.as_deref()?;
             Some(sub(
-                icon::PAD,
+                // What it says of its battery to games.
+                sink.battery.map_or(icon::PAD, icon::battery),
                 gettext("{0} (in {1})")
                     .replace("{0}", &virtual_name(view, &sink.identity))
                     .replace("{1}", &setup.name),
@@ -1391,6 +1481,72 @@ default ✓ (Not set up) >
         assert_eq!(
             choices[1].command,
             Command::set("default", "primary", "address:8bitdo")
+        );
+    }
+
+    /// Under Pads a pad's row has its battery's icon where a pad's own
+    /// would stand, by the level Plasma shows and with a charger's mark;
+    /// a pad with no battery keeps a pad's; and a virtual pad has the
+    /// icon of what it says to games.
+    #[test]
+    fn a_pad_s_row_has_its_battery_s_icon_where_it_has_one() {
+        use ctrlassist::{Battery, BatteryState};
+        let mut view = view(Some(Phase::Running), Hiding::Service);
+        let name = view.pads[0].name.clone();
+        view.pads[0].battery = Some(Battery {
+            percent: 15,
+            state: BatteryState::Charging,
+        });
+        view.setups[0].sinks[0].battery = Some(Battery {
+            percent: 95,
+            state: BatteryState::Discharging,
+        });
+        let entries = whole(&view, false);
+        let pads = entries
+            .iter()
+            .find_map(|entry| match entry {
+                Entry::Sub { label, entries, .. } if label.starts_with("Pads") => Some(entries),
+                _ => None,
+            })
+            .unwrap();
+        let icons: Vec<(&str, Icon)> = pads
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Sub { icon, label, .. } => Some((label.as_str(), *icon)),
+                _ => None,
+            })
+            .collect();
+        let charging: Icon = &[
+            "battery-020-charging",
+            "battery-level-20-charging",
+            "battery",
+        ];
+        let full: Icon = &["battery-100", "battery-level-100", "battery"];
+        for (label, icon) in &icons {
+            let wanted = if label.starts_with(&name) {
+                charging
+            } else if label.starts_with("Generic") {
+                full
+            } else {
+                icon::PAD
+            };
+            assert_eq!(*icon, wanted, "{label}");
+        }
+        assert!(icons.iter().any(|(_, icon)| *icon == charging));
+        assert!(icons.iter().any(|(_, icon)| *icon == full));
+
+        // Each end of the levels, and a full battery on its charger.
+        let of = |percent, state| icon::battery(Battery { percent, state })[0];
+        assert_eq!(of(5, BatteryState::Discharging), "battery-000");
+        assert_eq!(of(100, BatteryState::Discharging), "battery-100");
+        assert_eq!(of(100, BatteryState::Full), "battery-100-charging");
+        assert_eq!(of(60, BatteryState::NotCharging), "battery-060");
+        assert_eq!(
+            icon::battery(Battery {
+                percent: 100,
+                state: BatteryState::Full
+            })[1],
+            "battery-level-100-charged"
         );
     }
 

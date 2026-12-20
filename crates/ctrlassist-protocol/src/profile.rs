@@ -295,16 +295,19 @@ pub enum Preset {
     Unicast,
     /// One pad as several, all at once.
     Multicast,
+    /// One pad as one virtual pad, which says it is what the profile asks.
+    Disguise,
 }
 
 impl Preset {
     /// Every preset, in the order they are listed to a person.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Priority,
         Self::Average,
         Self::Toggle,
         Self::Unicast,
         Self::Multicast,
+        Self::Disguise,
     ];
 
     /// The preset's name, as a profile writes it.
@@ -316,6 +319,7 @@ impl Preset {
             Self::Toggle => "toggle",
             Self::Unicast => "unicast",
             Self::Multicast => "multicast",
+            Self::Disguise => "disguise",
         }
     }
 }
@@ -1506,16 +1510,15 @@ impl Profile {
             Preset::Toggle => Ok(MuxMode::Toggle),
             Preset::Unicast => Err(Fanout::Unicast),
             Preset::Multicast => Err(Fanout::Multicast),
+            Preset::Disguise => return self.disguised(identity),
         };
         match mode {
             Ok(mode) => {
-                for (key, present) in [
-                    ("pad", self.pad.is_some()),
-                    ("outputs", self.outputs.is_some()),
-                ] {
-                    if present {
-                        return error(key, "this key belongs to the unicast and multicast presets");
-                    }
+                if self.pad.is_some() {
+                    return error("pad", OF_ONE_PAD);
+                }
+                if self.outputs.is_some() {
+                    return error("outputs", OF_A_DEMUX);
                 }
                 let (Some(primary), Some(assist)) = (self.primary.take(), self.assist.take())
                 else {
@@ -1587,6 +1590,12 @@ impl Profile {
                 for (key, present) in [
                     ("primary", self.primary.is_some()),
                     ("assist", self.assist.is_some()),
+                ] {
+                    if present {
+                        return error(key, OF_TWO_PADS);
+                    }
+                }
+                for (key, present) in [
                     ("rumble", self.rumble.is_some()),
                     ("speaker", self.speaker.is_some()),
                     ("microphone", self.microphone.is_some()),
@@ -1594,15 +1603,12 @@ impl Profile {
                     if present {
                         return error(
                             key,
-                            "this key belongs to the priority, average and toggle presets",
+                            "this key belongs to the priority, average, toggle and disguise presets",
                         );
                     }
                 }
                 if self.assist_gyro.is_some() {
-                    return error(
-                        "assist-gyro",
-                        "this key belongs to the priority and average presets",
-                    );
+                    return error("assist-gyro", OF_MOTION_TAKEN);
                 }
                 let Some(pad) = self.pad.take() else {
                     return error("mode", "this preset needs `pad`");
@@ -1637,7 +1643,89 @@ impl Profile {
         self.identity = None;
         Ok(self)
     }
+
+    /// The disguise preset as the full form: one pad, a mux of that one
+    /// input, there for the feedback to be switched off on, and one
+    /// virtual pad.
+    fn disguised(mut self, identity: Identity) -> Result<Self, ProfileError> {
+        const ONE: &str = "a disguise has one pad, so this is `all` or `none`";
+        for (key, present) in [
+            ("primary", self.primary.is_some()),
+            ("assist", self.assist.is_some()),
+        ] {
+            if present {
+                return error(key, OF_TWO_PADS);
+            }
+        }
+        if self.outputs.is_some() {
+            return error("outputs", OF_A_DEMUX);
+        }
+        if self.assist_gyro.is_some() {
+            return error("assist-gyro", OF_MOTION_TAKEN);
+        }
+        let Some(pad) = self.pad.take() else {
+            return error("mode", "this preset needs `pad`");
+        };
+        let feedback = match self.rumble.take().unwrap_or_default() {
+            // A mux's own default: whoever reaches the output.
+            Rumble::All => None,
+            Rumble::None => Some(Feedback::Named(FeedbackName::None)),
+            Rumble::Primary | Rumble::Assist => return error("rumble", ONE),
+        };
+        // With nobody to outrank, a deadzone would only keep small
+        // movements from the game.
+        self.source.insert(
+            "pad".to_string(),
+            Source {
+                pad,
+                deadzone: Some(0.0),
+            },
+        );
+        // A priority of one input selects nothing and takes no button.
+        let node = Node {
+            mux: Some(MuxMode::Priority),
+            inputs: vec!["pad".to_string()],
+            feedback,
+            ..Node::default()
+        };
+        self.node.insert("mux".to_string(), node);
+        self.sink.insert(
+            "virtual".to_string(),
+            Sink {
+                input: "mux".to_string(),
+                identity,
+            },
+        );
+        for (key, choice) in [
+            ("speaker", self.speaker.take()),
+            ("microphone", self.microphone.take()),
+        ] {
+            match choice.unwrap_or_default() {
+                Audio::None => continue,
+                Audio::All => {}
+                Audio::Primary | Audio::Assist | Audio::Active => return error(key, ONE),
+            }
+            let end = Some("virtual".to_string());
+            let table = AudioTable {
+                speaker: end.clone().filter(|_| key == "speaker"),
+                microphone: end.filter(|_| key == "microphone"),
+                pads: vec!["pad".to_string()],
+                mode: Some(AudioModeName::All),
+                ..AudioTable::default()
+            };
+            self.audio.insert(key.to_string(), table);
+        }
+        self.preset = None;
+        self.identity = None;
+        Ok(self)
+    }
 }
+
+/// Where a key that isn't a preset's belongs, as its refusal says.
+const OF_TWO_PADS: &str = "this key belongs to the priority, average and toggle presets";
+const OF_ONE_PAD: &str = "this key belongs to the unicast, multicast and disguise presets";
+const OF_A_DEMUX: &str = "this key belongs to the unicast and multicast presets";
+const OF_MOTION_TAKEN: &str = "this key belongs to the priority and average presets";
 
 type Resolve<'a> = &'a dyn Fn(&str, &str) -> Result<Input, ProfileError>;
 

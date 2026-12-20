@@ -841,6 +841,11 @@ fn the_two_forms_do_not_mix_and_each_preset_has_its_own_keys() {
         "priority, average and toggle",
     );
     said(
+        "mode = \"priority\"\nprimary = \"model:0001:0001\"\nassist = \"model:0002:0002\"\npad = \"model:0003:0003\"\n",
+        "pad",
+        "unicast, multicast and disguise",
+    );
+    said(
         "mode = \"priority\"\nprimary = \"model:0001:0001\"\nassist = \"model:0001:0001\"\noutputs = 2\n",
         "outputs",
         "unicast and multicast",
@@ -1013,7 +1018,7 @@ fn a_preset_s_rumble_is_the_mux_s_feedback() {
         refusal("mode = \"unicast\"\npad = \"model:0001:0001\"\nrumble = \"primary\"\n");
     assert_eq!(at, "rumble");
     assert!(
-        problem.contains("priority, average and toggle"),
+        problem.contains("priority, average, toggle and disguise"),
         "{problem}"
     );
     let (at, problem) = refusal("rumble = \"all\"\n[sink.o]\ninput = \"a\"\n");
@@ -1024,6 +1029,91 @@ fn a_preset_s_rumble_is_the_mux_s_feedback() {
         problem.contains("rumble") || problem.contains("everyone"),
         "{problem}"
     );
+}
+
+#[test]
+fn a_disguise_is_one_pad_a_mux_of_it_and_a_virtual_pad() {
+    let disguise = |rest: &str| format!("mode = \"disguise\"\npad = \"model:0001:0001\"\n{rest}");
+    let full = |node: &str, rest: &str| {
+        format!(
+            "[source.pad]\npad = \"model:0001:0001\"\ndeadzone = 0\n[node.mux]\nmux = \"priority\"\ninputs = [\"pad\"]\n{node}[sink.virtual]\ninput = \"mux\"\nidentity = \"dualsense\"\n{rest}"
+        )
+    };
+    let same = |preset: &str, node: &str, rest: &str| {
+        let preset = plan(&disguise(&format!("identity = \"dualsense\"\n{preset}"))).unwrap();
+        let full = plan(&full(node, rest)).unwrap();
+        assert_eq!(preset.graph, full.graph);
+        assert_eq!(preset.audio, full.audio);
+        assert_eq!(preset.nodes, full.nodes);
+        assert_eq!(preset.sinks[0].identity, Identity::DualSense);
+        Graph::build(preset.graph).unwrap();
+    };
+    same("", "", "");
+    same("rumble = \"all\"\n", "", "");
+    same("rumble = \"none\"\n", "feedback = \"none\"\n", "");
+    same(
+        "speaker = \"all\"\nmicrophone = \"all\"\n",
+        "",
+        "[audio.speaker]\nspeaker = \"virtual\"\npads = [\"pad\"]\n[audio.microphone]\nmicrophone = \"virtual\"\npads = [\"pad\"]\n",
+    );
+    same("speaker = \"none\"\n", "", "");
+
+    // Its one pad has no deadzone: nobody is outranked, and a small
+    // movement is the game's to judge. Nor a switch, which would keep a
+    // button from the game.
+    let plan_of = plan(&disguise("")).unwrap();
+    assert_eq!(plan_of.graph.sources, [source(0.0)]);
+    let NodeSpec::Mux { config, inputs } = &plan_of.graph.nodes[0] else {
+        panic!("{:?}", plan_of.graph.nodes);
+    };
+    assert_eq!(inputs, &[Input::Source(SourceId(0))]);
+    assert_eq!((config.switch, config.gyro), (None, None));
+
+    let said = |text: &str, want_at: &str, want: &str| {
+        let (at, problem) = refusal(text);
+        assert_eq!(at, want_at, "{problem}");
+        assert!(problem.contains(want), "{at}: {problem}");
+    };
+    said("mode = \"disguise\"\n", "mode", "needs `pad`");
+    for key in ["primary", "assist"] {
+        said(
+            &disguise(&format!("{key} = \"model:0002:0002\"\n")),
+            key,
+            "priority, average and toggle",
+        );
+    }
+    said(
+        &disguise("outputs = 1\n"),
+        "outputs",
+        "unicast and multicast",
+    );
+    said(
+        &disguise("assist-gyro = \"south\"\n"),
+        "assist-gyro",
+        "priority and average",
+    );
+    // One pad is all of them or none.
+    for (key, words) in [
+        ("rumble", &["primary", "assist"][..]),
+        ("speaker", &["primary", "assist", "active"][..]),
+        ("microphone", &["primary", "assist", "active"][..]),
+    ] {
+        for word in words {
+            said(
+                &disguise(&format!("{key} = \"{word}\"\n")),
+                key,
+                "`all` or `none`",
+            );
+        }
+    }
+
+    // Lacking only its pad, it is kept with that still to choose.
+    assert_eq!(Profile::unchosen("mode = \"disguise\"\n"), ["pad"]);
+    assert_eq!(
+        Profile::unchosen("mode = \"disguise\"\nrumble = \"none\"\n"),
+        ["pad"]
+    );
+    assert!(Profile::unchosen("mode = \"disguise\"\noutputs = 2\n").is_empty());
 }
 
 mod form {

@@ -131,7 +131,9 @@ const TWO_PADS: [&str; 3] = ["priority", "average", "toggle"];
 /// Those of two pads where the motion sensors are the primary's unless
 /// the assist takes them.
 const MOTION_TAKEN: [&str; 2] = ["priority", "average"];
-const ONE_PAD: [&str; 2] = ["unicast", "multicast"];
+/// Those of one pad, and of them the ones that share it out.
+const ONE_PAD: [&str; 3] = ["unicast", "multicast", "disguise"];
+const SHARED_OUT: [&str; 2] = ["unicast", "multicast"];
 
 fn names(presets: &[&str]) -> Vec<String> {
     presets.iter().map(|name| (*name).to_string()).collect()
@@ -271,7 +273,7 @@ fn described() -> Vec<Field> {
             label: "Outputs".to_string(),
             help: "How many virtual pads to make.".to_string(),
             kind: Kind::Number { min: 1, max: 8 },
-            presets: names(&ONE_PAD),
+            presets: names(&SHARED_OUT),
             default: "2".to_string(),
             group: String::new(),
         },

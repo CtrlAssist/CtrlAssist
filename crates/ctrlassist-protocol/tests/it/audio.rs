@@ -379,7 +379,7 @@ fn audio_belongs_to_the_presets_of_two_pads_or_to_the_full_form() {
         said(
             &format!("mode = \"unicast\"\npad = \"model:0001:0001\"\n{key} = \"all\"\n"),
             key,
-            "priority, average and toggle",
+            "priority, average, toggle and disguise",
         );
         // A preset's key, in a profile that names no preset: the full
         // form says the same with an `[audio.*]` table.

@@ -215,6 +215,141 @@ async fn a_profile_runs_from_a_press_on_a_pad_to_the_virtual_pad() {
     daemon.stop().await;
 }
 
+/// A disguise is one pad read as one virtual pad of the identity asked:
+/// a press and a stick barely moved reach the game, the stick having no
+/// deadzone with nobody to outrank, and nothing of it selects.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity() {
+    const TEST: &str = "a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity";
+    if !can_make_pads(TEST) {
+        return;
+    }
+    let mut pad = FakePad::new("Disguise Pad", VENDOR, 0x9b01).unwrap();
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    // Kept from the first pick, with its pad still to choose.
+    client
+        .put_profile("solo", "mode = \"disguise\"\nidentity = \"xbox\"\n")
+        .await
+        .unwrap();
+    eventually("the profile never said its pad is to choose", async || {
+        client
+            .list_profiles()
+            .unwrap()
+            .iter()
+            .any(|profile| profile.name == "solo" && profile.unset == ["pad"])
+    })
+    .await;
+    client
+        .put_profile(
+            "solo",
+            "mode = \"disguise\"\npad = \"model:1209:9b01\"\nidentity = \"xbox\"\n",
+        )
+        .await
+        .unwrap();
+
+    client.start_setup("solo").await.unwrap();
+    let setup = in_phase(&client, "solo", Phase::Running).await;
+    assert_eq!(setup.reason, None);
+    let sources: Vec<(&str, Option<&str>, bool)> = setup
+        .sources
+        .iter()
+        .map(|source| (source.name.as_str(), source.pad.as_deref(), source.present))
+        .collect();
+    assert_eq!(
+        sources,
+        [("pad", Some("model:1209:9b01:Disguise Pad"), true)]
+    );
+    let sinks: Vec<(&str, &str)> = setup
+        .sinks
+        .iter()
+        .map(|sink| (sink.name.as_str(), sink.identity.as_str()))
+        .collect();
+    assert_eq!(sinks, [("virtual", "xbox")]);
+    // Nothing selects: there is nobody to hand over to.
+    assert!(setup.nodes.is_empty(), "{:?}", setup.nodes);
+
+    let mut game = game(&setup).await;
+    pad.south(true).unwrap();
+    south_is(&mut game, true).await;
+    pad.south(false).unwrap();
+    south_is(&mut game, false).await;
+    // A twelfth of the stick's travel, which a deadzone of a tenth would
+    // have kept from the game.
+    pad.left_x(2700).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        game.read(|_| {}).unwrap();
+        let x = game.state().get(gamepad::LEFT_X);
+        if x > 0.04 {
+            assert!(x < 0.1, "{x}");
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the stick's small movement never reached the game: {x}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    // Still nothing: a mux that selected would have said so by now.
+    let refused = client.select("solo", "mux", None).await.unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("no node of the setup solo selects"),
+        "{refused}"
+    );
+
+    client.stop_setup("solo").await.unwrap();
+    eventually("the setup stayed listed", async || {
+        client.setup("solo").unwrap().is_none()
+    })
+    .await;
+    daemon.stop().await;
+}
+
+/// What a game asks of a disguise's virtual pad is felt by the pad
+/// behind it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disguise_s_virtual_pad_buzzes_the_pad_behind_it() {
+    const TEST: &str = "a_disguise_s_virtual_pad_buzzes_the_pad_behind_it";
+    if !can_make_pads(TEST) {
+        return;
+    }
+    let fake = ctrlassist_test::RumblePad::new("Disguise Rumble Pad", VENDOR, 0x9b02).unwrap();
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    client
+        .put_profile("solo", "mode = \"disguise\"\npad = \"model:1209:9b02\"\n")
+        .await
+        .unwrap();
+    client.start_setup("solo").await.unwrap();
+    let setup = in_phase(&client, "solo", Phase::Running).await;
+    // The pad's effect is uploaded as the pad is opened, so the daemon's
+    // look at it before taking it ends in a stop: from the buzz on.
+    let felt = || -> Vec<_> {
+        fake.motors()
+            .into_iter()
+            .skip_while(|motors| *motors == (0, 0))
+            .collect()
+    };
+    let virtual_pad = ctrlassist_protocol::rpc::virtual_pad("solo", &setup.sinks[0].name);
+    client
+        .identify_pad(&virtual_pad, Duration::from_millis(200))
+        .await
+        .unwrap();
+    eventually("the virtual pad's buzz never reached the pad", async || {
+        felt().len() >= 2
+    })
+    .await;
+    let felt = felt();
+    assert_eq!(felt.last(), Some(&(0, 0)), "{felt:?}");
+    daemon.stop().await;
+}
+
 /// Empties `watcher` of the events it holds, so that the next it gives
 /// was announced after this.
 fn emptied(watcher: &mut StateWatcher) {

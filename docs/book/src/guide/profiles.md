@@ -6,11 +6,13 @@ Each profile is also a short file, which you can write by hand, and which can de
 
 ## Mode
 
-How the controllers are combined: some modes make two controllers into one, a **Primary**, the main player's, and an **Assist**, the helper's, and the others go the other way and make one controller, the **Pad**, into several virtual ones.
+How the controllers are combined: some modes make two controllers into one, a **Primary**, the main player's, and an **Assist**, the helper's; others go the other way and make one controller, the **Pad**, into several virtual ones; and one makes one controller into one virtual one, for a player with nobody helping who wants what a virtual controller brings.
 
 {{#include ../../../../README.md:modes}}
 
-On the GUI's Profiles page and in the tray's menu, the two controllers of a mux mode are the **Primary** and the **Assist**, and the one controller of a demux mode is the **Pad**. **Outputs** is how many virtual controllers a demux mode makes.
+On the GUI's Profiles page and in the tray's menu, the two controllers of a mux mode are the **Primary** and the **Assist**, and the one controller of a demux or a relay mode is the **Pad**. **Outputs** is how many virtual controllers a demux mode makes.
+
+A mode of one controller passes its sticks and triggers on as they are. A mode of two treats a stick or trigger resting within a tenth of its travel as untouched, so that a worn stick doesn't take over from the other player.
 
 The button that gives a game the assist's motion sensors is chosen under [Gyro](#gyro). A custom profile, one written by hand to describe an arrangement the fields can't, is in the [full form](./configuration.md#the-full-form). [Recipes](./recipes.md) has arrangements ready to use: a controller in each hand, two players who swap, one helper for two players.
 
@@ -43,7 +45,7 @@ When the controller behind it is a real DualSense, on a USB cable or over Blueto
 
 ## Rumble
 
-Who feels what a game sends back, in the modes of two controllers: **Both pads**, the default, **Primary only**, **Assist only** or **Neither**. It covers rumble, and a DualSense's haptics, trigger effects and lights. In Toggle, **Both pads** means whichever of them has control. A helper who only steps in now and then may not want the rumble; a player who can't feel it may want the helper to.
+Who feels what a game sends back, in the modes of two controllers and in Disguise: **On**, the default, **Primary only**, **Assist only** or **Off**. With two controllers **On** is both of them, and in Toggle whichever of them has control; Disguise, with its one controller, has **On** and **Off**. It covers rumble, and a DualSense's haptics, trigger effects and lights. A helper who only steps in now and then may not want the rumble; a player who can't feel it may want the helper to.
 
 A controller that no longer gets any of it, as the one a Toggle was handed over from, has its triggers let go, and its light keeps the last color.
 

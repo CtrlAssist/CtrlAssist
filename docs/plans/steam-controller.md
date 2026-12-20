@@ -324,7 +324,7 @@ One sitting with a real pad, in the order that changes cables least. Each line i
 13. `strace -f -e trace=ioctl -p <daemon>` as the profile starts: any `HIDIOCSFEATURE` that fails with `EPIPE` or is slow to return ([lizard mode](../concerns/steam-controller-lizard-mode.md)).
 14. With Steam running: one pad in its settings or two, and motion behind a virtual DualSense still moving ([hiding](../concerns/steam-controller-hiding.md), [lizard mode](../concerns/steam-controller-lizard-mode.md)). What is seen here is what the maintainer decides a Puck and Bluetooth get from.
 
-A second pad, if there is one, adds two in two slots of the Puck, two over Bluetooth at once, and Rumble at Both.
+A second pad, if there is one, adds two in two slots of the Puck, two over Bluetooth at once, and Rumble On.
 
 ## Readiness, after main's (2026-12-07)
 

@@ -247,13 +247,13 @@ A pad that is gone is joined to nothing. A button an audio node reads is taken f
 
 **A mix has no gains.** Each microphone is in it at the level its pad gives, which the desktop's sound settings change.
 
-**In a preset of two pads,** two keys, each `none`, `both`, `primary`, `assist` or `active`:
+**In a preset of two pads,** two keys, each `none`, `all`, `primary`, `assist` or `active`:
 
 ```toml
 mode = "toggle"
 primary = "0a:1b:2c:3d:4e:14"
 assist  = "a4:5e:60:c1:22:07"
-speaker = "both"
+speaker = "all"
 microphone = "active"
 ```
 
@@ -709,3 +709,4 @@ Each becomes a file under `docs/ideas/` when the plan retires, unless built by t
 - **A Bluetooth pad's speaker has both sides of a sound together,** where on USB it plays the right channel alone, the kernel's routing: over Bluetooth the daemon makes what is sent, and a side left out would be lost for nothing.
 - **The `pulseaudio` crate is used for its protocol and not its client,** whose thread and futures the daemon has no use for: one thread that reads a socket does, and it stops as the socket is shut.
 - **A request PipeWire refuses is no lost connection.** The audio thread took every error said of the core for the connection's end, as TisVlay's client does, where reconnecting costs it nothing. Here it took every virtual pad's sink from its game: PipeWire answered a link taken away an instant after a pad's going had taken it with "unknown resource", at two of the maintainer's five unpluggings on 2026-12-15. The server's answers are told from the client's own by the sign of their error number.
+- **`both` became `all`,** for a preset's `speaker` and `microphone` as for its `rumble`, with the `disguise` preset, whose one pad takes `all` or `none` ([Profiles](../architecture.md#profiles)): corrected in place under [The shape proposed](#the-shape-proposed). What was found before then says `both`, as it was run.

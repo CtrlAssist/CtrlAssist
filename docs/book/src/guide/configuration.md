@@ -29,7 +29,7 @@ primary = "0a:1b:2c:3d:4e:14"
 assist = "model:054c:09cc"
 identity = "xbox"       # optional
 rumble = "primary"      # optional
-speaker = "both"        # optional
+speaker = "all"         # optional
 microphone = "primary"  # optional
 assist-gyro = "left-bumper"  # optional
 hide = "grab"           # optional
@@ -43,12 +43,15 @@ managed = true       # optional
 | `toggle` | `primary`, `assist` | Two controllers as one, one at a time. The Mode button hands over. |
 | `unicast` | `pad`, `outputs` | One controller as several virtual ones, one at a time. |
 | `multicast` | `pad`, `outputs` | One controller as several virtual ones, all at once. |
+| `disguise` | `pad` | One controller as one virtual one, which says it is whatever `identity` is. |
 
 `outputs` is how many virtual controllers to make; 2 if left out. What each mode does is on [Profiles](./profiles.md#mode).
 
-`rumble` is who feels what a game rumbles, for the three presets of two controllers: `both` (the default), `primary`, `assist` or `none`. See [Rumble](./profiles.md#rumble).
+`rumble` is who feels what a game rumbles, for the three presets of two controllers and for `disguise`: `all` (the default), `primary`, `assist` or `none`. See [Rumble](./profiles.md#rumble).
 
-`speaker` and `microphone` are whose speaker plays a game's sound and whose microphone it hears, for the same three presets: `none` (the default), `both`, `primary`, `assist` or `active`. See [Audio](./audio.md).
+`speaker` and `microphone` are whose speaker plays a game's sound and whose microphone it hears, for the same four presets: `none` (the default), `all`, `primary`, `assist` or `active`. See [Audio](./audio.md).
+
+A `disguise` has one controller, so each of the three is `all` or `none` there.
 
 `assist-gyro` is the assist's button that gives a game the assist's motion sensors while it is held, for the `priority` and `average` presets: a [button's name](#button-names), a thumb or hand resting on a [Steam Controller](./steam-controller.md#what-carries-over) (`left-stick-touch`, `right-stick-touch`, `left-grip-touch`, `right-grip-touch`), or `none`, the default. See [Gyro](./profiles.md#gyro).
 
@@ -126,7 +129,7 @@ input = "second"
 identity = "xbox"
 ```
 
-- A **source** is a controller. `deadzone` treats a stick resting inside it as untouched: a number from 0 to less than 1, the whole of a stick's travel, and 0.1 if it isn't written.
+- A **source** is a controller. `deadzone` treats a stick or a trigger resting inside it as untouched: a number from 0 to less than 1, the whole of its travel, and 0.1 if it isn't written. A preset of one controller (`unicast`, `multicast`, `disguise`) gives its source 0: with nobody to take over from, a deadzone would only keep small movements from the game.
 - A **node** combines. A `mux` takes several `inputs` to one output, by `priority`, `average` or `toggle`. A `demux` takes one `input` to several `outputs`, `unicast` or `multicast`; its outputs are called `name.0`, `name.1` and so on.
 - A **sink** is a virtual controller, following a source or a node.
 - `engage` and `release` are how far a stick or trigger must move for a mux to count an input as touching it, and how far back before it lets go.

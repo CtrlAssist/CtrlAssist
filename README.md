@@ -103,7 +103,7 @@ Combine Primary and Assist controllers into one virtual gamepad.
 
 Split one controller into multiple virtual gamepads.
 
-- 🔂 **Unicast**: Route controller to Active gamepad
+- 📞 **Unicast**: Route controller to Active gamepad
   - All inputs forwarded to currently active virtual gamepad
     - Cycle Active gamepad via Mode button on the controller
     - Force feedback synchronized with Active gamepad
@@ -115,6 +115,19 @@ Split one controller into multiple virtual gamepads.
     - Force feedback synchronized with all virtual gamepads
   - Ideal for replicating input across multiple devices
     - E.g. For more advanced input multiplexing pipelines
+
+### 🔂 relay
+
+Relay one controller to another virtual gamepad.
+
+- 🥸 **Disguise**: Present controller as another kind
+  - All inputs forwarded to the one virtual gamepad
+    - Every button included, none taken as a switch
+    - Sticks passed as they are, without a deadzone
+  - Ideal for one player who wants the features alone
+    - E.g. Xbox prompts for a PlayStation controller
+    - Or DualSense haptics and speaker over Bluetooth
+
 <!-- ANCHOR_END: modes -->
 
 The modes combine: one controller in each hand, two players who swap places, one helper for two players. The [user guide](https://ctrlassist.readthedocs.io/) has each as a ready profile under Recipes.

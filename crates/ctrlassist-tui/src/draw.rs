@@ -787,7 +787,7 @@ pub(crate) mod tests {
         let mut view = view(Some(Phase::Running));
         let app = App::default();
         let said = |view: &View| screen(view, &app, 100, 30);
-        assert_shows(&said(&view), "Speaker      Neither");
+        assert_shows(&said(&view), "Speaker      Off");
         assert!(!shows(&said(&view), "audio"));
         view.setups[0].sinks[0].speakers = vec!["primary".to_string()];
         view.daemon.as_mut().unwrap().audio = Audio::Off {

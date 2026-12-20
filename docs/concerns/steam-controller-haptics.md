@@ -24,6 +24,6 @@ A reader of a virtual Steam Controller, Steam or a game through SDL, sends it ha
 
 **Risk.** Low for the first five, which are short effects a pad either plays or doesn't. Medium for sound: broken-up sound from a pad's actuators is unpleasant, and a pad sent a stream at the wrong pace may do something else again. Unknown for `0x89`.
 
-**Mitigation.** A profile whose Rumble is Neither passes nothing.
+**Mitigation.** A profile whose Rumble is Off passes nothing.
 
-**Closes when** a pad behind a virtual Steam Controller has been felt and heard with Steam driving it: Steam's own haptics test of the virtual pad, for a click on each trackpad on the side Steam names; a game or Steam setting that plays sound through the controller, for whether it is whole; the same with two pads and Rumble at Both; and `strace -f -e trace=write -p <daemon>` meanwhile, for whether `0x89` is ever written and what follows it.
+**Closes when** a pad behind a virtual Steam Controller has been felt and heard with Steam driving it: Steam's own haptics test of the virtual pad, for a click on each trackpad on the side Steam names; a game or Steam setting that plays sound through the controller, for whether it is whole; the same with two pads and Rumble On; and `strace -f -e trace=write -p <daemon>` meanwhile, for whether `0x89` is ever written and what follows it.

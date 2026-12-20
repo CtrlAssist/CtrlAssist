@@ -6,17 +6,19 @@ It works with a **DualSense**, on a USB cable or over Bluetooth. [Over Bluetooth
 
 ## Turning it on
 
-On the GUI's **Profiles** page, in a mode of two controllers, the **AUDIO** card has two choices; the tray's menu and the terminal interface have the same two.
+On the GUI's **Profiles** page, in a mode of two controllers or in Disguise, the **AUDIO** card has two choices; the tray's menu and the terminal interface have the same two.
 
 - **Speaker**: whose speaker or headphones the game's sound is heard on.
 - **Microphone**: whose microphone the game hears.
 
 | Choice | Who |
 |---|---|
-| **Neither**, the default | Nobody. With both at Neither, CtrlAssist makes no sound device. |
-| **Both pads** | Both controllers, at once. Two microphones are mixed. |
+| **Off**, the default | Nobody. With both at Off, CtrlAssist makes no sound device. |
+| **On** | Every controller of the profile, at once. Two microphones are mixed. |
 | **Primary only**, **Assist only** | That one. |
 | **Active pad** | Whoever has control in Toggle, so the sound is handed over with the controls. In the other modes, both. |
+
+Disguise, with its one controller, has **Off** and **On**.
 
 A change is taken up as the profile runs, and the game notices nothing. A custom profile can do more, such as a microphone that is heard only while its player holds a button: see [Audio in the full form](./configuration.md#audio).
 

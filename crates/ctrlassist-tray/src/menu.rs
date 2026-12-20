@@ -282,7 +282,7 @@ fn sub(icon: Icon, label: impl Into<String>, entries: Vec<Entry>) -> Entry {
 /// A name with what it stands at after it, as a row or a line of the
 /// tooltip says the two.
 pub(crate) fn pair(name: &str, value: &str) -> String {
-    // Translators: a name and what it stands at, as in "Rumble: Both" or "Primary: DualSense"
+    // Translators: a name and what it stands at, as in "Rumble: On" or "Primary: DualSense"
     gettext("{0}: {1}")
         .replace("{0}", name)
         .replace("{1}", value)
@@ -662,8 +662,19 @@ fn choice_entry(
     let stands_at = values
         .get(&field.key)
         .map_or(field.default.as_str(), String::as_str);
-    let selected = choices.iter().position(|choice| choice.value == stands_at);
-    let label = selected.map_or(stands_at, |at| choices[at].label.as_str());
+    // Said by its label even where this preset doesn't offer it, as a
+    // profile written by hand may have it: the window and the terminal
+    // say it so too.
+    let label = choices
+        .iter()
+        .find(|choice| choice.value == stands_at)
+        .map_or(stands_at, |choice| choice.label.as_str());
+    // A choice of other presets alone isn't this profile's to make.
+    let preset = values.get(PRESET).map(String::as_str).unwrap_or_default();
+    let choices: Vec<&form::Choice> = choices
+        .iter()
+        .filter(|choice| choice.offered_in(preset))
+        .collect();
     // Choices that share a caption are a group under it, each by what
     // the caption leaves to say; the rest are a group by their labels.
     let mut entries = Vec::new();
@@ -1240,11 +1251,12 @@ default ✓ (Not set up) >
     ( ) Toggle
     ( ) Unicast
     ( ) Multicast
-  Rumble: Both pads >
-    (o) Both pads
+    ( ) Disguise
+  Rumble: On >
+    (o) On
     ( ) Primary only
     ( ) Assist only
-    ( ) Neither
+    ( ) Off
   Gyro: Primary only >
     (o) Primary only
     - Assist holds
@@ -1276,15 +1288,15 @@ default ✓ (Not set up) >
     (o) Hidden
     ( ) Grabbed
     ( ) Visible
-  Speaker: Neither >
-    (o) Neither
-    ( ) Both pads
+  Speaker: Off >
+    (o) Off
+    ( ) On
     ( ) Primary only
     ( ) Assist only
     ( ) Active pad
-  Microphone: Neither >
-    (o) Neither
-    ( ) Both pads
+  Microphone: Off >
+    (o) Off
+    ( ) On
     ( ) Primary only
     ( ) Assist only
     ( ) Active pad
@@ -1295,6 +1307,52 @@ default ✓ (Not set up) >
         assert_eq!(of(&menu, "default ✓"), expected, "\n{menu}");
         assert!(menu.starts_with("default ✓ (Not set up) >\n"), "{menu}");
         assert!(!menu.contains("Quick start"), "{menu}");
+    }
+
+    /// A disguise has one pad, so its menu offers what one pad can be
+    /// asked: on or off, and none of the choices between two pads.
+    #[test]
+    fn a_disguise_s_menu_offers_on_and_off() {
+        let mut view = view(None, Hiding::Service);
+        view.profiles.push(Profile {
+            toml: "mode = \"disguise\"\nrumble = \"none\"\nspeaker = \"all\"\n".to_string(),
+            unset: vec!["pad".to_string()],
+            ..profile("default", None)
+        });
+        let menu = outline(&menu(&view));
+        let menu = of(&menu, "default ✓");
+        for lines in [
+            "  Mode: Disguise >\n",
+            "  Rumble: Off >\n    ( ) On\n    (o) Off\n",
+            "  Speaker: On >\n    ( ) Off\n    (o) On\n",
+            "  Microphone: Off >\n    (o) Off\n    ( ) On\n  Managed",
+            "  Pad: ",
+        ] {
+            assert!(menu.contains(lines), "{lines:?} in\n{menu}");
+        }
+        for absent in ["Primary", "Assist", "Active pad", "Outputs", "Gyro"] {
+            assert!(!menu.contains(absent), "{absent:?} in\n{menu}");
+        }
+
+        // One written by hand that stands at a choice between two pads is
+        // wrong, as the daemon says. Its row still says the choice by its
+        // label, as the window does, with none of what is offered marked.
+        view.profiles.push(Profile {
+            toml: "mode = \"disguise\"\npad = \"0a:1b:2c:3d:4e:14\"\nrumble = \"assist\"\nspeaker = \"active\"\n"
+                .to_string(),
+            ..profile(
+                "solo",
+                Some("a disguise has one pad, so this is `all` or `none`"),
+            )
+        });
+        let menu = outline(&super::menu(&view));
+        let menu = of(&menu, "solo (Wrong)");
+        for lines in [
+            "  Rumble: Assist only >\n    ( ) On\n    ( ) Off\n",
+            "  Speaker: Active pad >\n    ( ) Off\n    ( ) On\n",
+        ] {
+            assert!(menu.contains(lines), "{lines:?} in\n{menu}");
+        }
     }
 
     /// A field's line says the whole choice; in its menu, choices that

@@ -35,6 +35,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`larger-pad-state.md`](larger-pad-state.md) — more than 64 buttons or 16 axes.
 - [`steam-controller-extras-to-games.md`](steam-controller-extras-to-games.md) — a Steam Controller's left trackpad and back buttons reaching a game that doesn't read one, through another identity.
 - [`steam-controller-held-by-steam.md`](steam-controller-held-by-steam.md) — finding a Steam Controller that Steam already holds, by its HID device.
+- [`demux-identity-per-output.md`](demux-identity-per-output.md) — an identity for each virtual pad of a unicast or multicast preset, as the full form gives each sink.
 - [`divide-controls.md`](divide-controls.md) — one pad's controls shared out among several virtual pads, as a flight stick's as two.
 - [`help-each-other.md`](help-each-other.md) — two players who each step over to assist the other, and something that shows who is where.
 

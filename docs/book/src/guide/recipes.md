@@ -1,6 +1,6 @@
 # Recipes
 
-Arrangements beyond one player and one helper. Each is a profile, shown here whole. The first three are what the [modes](./profiles.md#mode) do as they come, so they can be made on the GUI's **Profiles** page as well; the last two need a profile written by hand.
+Arrangements beyond one player and one helper. Each is a profile, shown here whole. The first four are what the [modes](./profiles.md#mode) do as they come, so they can be made on the GUI's **Profiles** page as well; the last two need a profile written by hand.
 
 To use one, save it as a file, put your own controllers where it names made-up ones (`ctrlassist pads` prints what each of yours is called, and [Configuration Files](./configuration.md#naming-a-controller) has the ways to write that), and give it to CtrlAssist:
 
@@ -71,6 +71,24 @@ Or one at a time, for a game played in turns:
 ```
 
 In turn, the controller's Mode button (the Xbox, PS or Home button) hands it to the next player, and the game doesn't see that button. `ctrlassist select in-turn demux` does the same from a terminal.
+
+## One controller as another
+
+One player, nobody helping, and a game that should take the controller for another kind: a PlayStation controller where a game shows only Xbox prompts, or a controller the game doesn't know at all.
+
+```mermaid
+flowchart LR
+    P[Controller] --> D[Disguise]
+    D --> V[Virtual controller]
+```
+
+```toml
+{{#include recipes/disguise.toml}}
+```
+
+This is the Disguise mode. No button is taken as a switch, so every button the virtual controller has reaches the game, the Mode button among them, and the sticks and triggers are passed on as they are. `rumble = "none"` keeps the controller still; leave it out to feel the game.
+
+The same mode is how one player gets the rest of what a virtual controller brings. With `identity = "dualsense"` and `speaker = "all"`, and `rumble` left out, a DualSense over Bluetooth plays a game's sound and haptics, which off its cable it can only through a profile: see [Audio](./audio.md#over-bluetooth). Its haptics [follow Rumble](./audio.md#haptics-follow-rumble), so `rumble = "none"` leaves it the sound alone.
 
 ## Two players who swap
 

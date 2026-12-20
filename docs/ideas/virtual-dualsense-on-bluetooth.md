@@ -12,7 +12,7 @@ A virtual DualSense presents itself as on a USB cable ([the PlayStation identity
 - **An icon goes back to full whenever another pad comes or goes, and is slow to come right:** a real pad's mostly wasn't seen to until it next connected, the kernel reading 55 throughout, and once, left alone with the fake gone, it went to half by itself some minutes later, about when its level, charging, stepped from 55 to 65. So Steam may take minutes over a level, or wait for one to move, and no look at the fake but the long one allowed for the first.
 - **Nor what the fake is asked.** A capture of a real pad's Bluetooth traffic as it connected had the host ask it for the feature reports the fake was asked for, 9, 32 and 5, and send it the same kinds of output report. The real pad's two short reports before its first `0x31` come before Steam can have opened it. BlueZ publishes no battery for the pad.
 - **Not looked into:** the pad's address and where it says it is plugged in, which on a real pad name the Bluetooth adapter; whether Steam asks BlueZ about the pad it opens; and SDL's own reading of the fake, which by its source (`SDL_hidapi_ps5.c`) would have the level.
-- **The kernel's driver with [the patch](../plans/pad-battery.md) that has it announce a battery's change** made no difference to Steam.
+- **The kernel's driver with [the patch](../architecture.md#battery) that has it announce a battery's change** made no difference to Steam.
 
 **What games make of a DualSense on Bluetooth,** by a read-only research agent's report of the same day; its sources were not read again here.
 

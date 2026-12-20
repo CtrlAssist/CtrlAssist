@@ -203,7 +203,7 @@ fn described() -> Vec<Field> {
                 .map(|audio| {
                     let (label, description) = match audio {
                         Audio::None => ("Neither", none),
-                        Audio::Both => ("Both pads", ""),
+                        Audio::All => ("Both pads", ""),
                         Audio::Primary => ("Primary only", ""),
                         Audio::Assist => ("Assist only", ""),
                         Audio::Active => (
@@ -313,7 +313,7 @@ fn described() -> Vec<Field> {
             help: "Who feels what a game sends back: rumble, a DualSense's haptics and trigger effects, and its lights. With both pads, a toggle sends it to the one that has control.".to_string(),
             kind: Kind::Choice {
                 choices: vec![
-                    choice(Rumble::Both.as_str(), "Both pads", ""),
+                    choice(Rumble::All.as_str(), "Both pads", ""),
                     choice(Rumble::Primary.as_str(), "Primary only", ""),
                     choice(Rumble::Assist.as_str(), "Assist only", ""),
                     choice(Rumble::None.as_str(), "Neither", ""),

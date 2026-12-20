@@ -128,8 +128,8 @@ pub enum Audio {
     /// doesn't say has none.
     #[default]
     None,
-    /// Both pads.
-    Both,
+    /// Every pad of the profile.
+    All,
     /// The primary alone.
     Primary,
     /// The assist alone.
@@ -143,7 +143,7 @@ impl Audio {
     /// Every choice, in the order a menu lists them.
     pub const ALL: [Self; 5] = [
         Self::None,
-        Self::Both,
+        Self::All,
         Self::Primary,
         Self::Assist,
         Self::Active,
@@ -154,7 +154,7 @@ impl Audio {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::None => "none",
-            Self::Both => "both",
+            Self::All => "all",
             Self::Primary => "primary",
             Self::Assist => "assist",
             Self::Active => "active",
@@ -215,9 +215,9 @@ pub enum AudioModeName {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Rumble {
-    /// Both pads: whoever reaches the virtual pad.
+    /// Every pad: whoever reaches the virtual pad.
     #[default]
-    Both,
+    All,
     /// The primary alone.
     Primary,
     /// The assist alone.
@@ -228,13 +228,13 @@ pub enum Rumble {
 
 impl Rumble {
     /// Every choice, in the order a menu lists them.
-    pub const ALL: [Self; 4] = [Self::Both, Self::Primary, Self::Assist, Self::None];
+    pub const ALL: [Self; 4] = [Self::All, Self::Primary, Self::Assist, Self::None];
 
     /// The choice as a profile writes it.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Both => "both",
+            Self::All => "all",
             Self::Primary => "primary",
             Self::Assist => "assist",
             Self::None => "none",
@@ -1525,7 +1525,7 @@ impl Profile {
                 self.source.insert("assist".to_string(), source(assist));
                 let feedback = match self.rumble.take().unwrap_or_default() {
                     // A mux's own default: whoever reaches the output.
-                    Rumble::Both => None,
+                    Rumble::All => None,
                     Rumble::Primary => Some(Feedback::Inputs(vec!["primary".to_string()])),
                     Rumble::Assist => Some(Feedback::Inputs(vec!["assist".to_string()])),
                     Rumble::None => Some(Feedback::Named(FeedbackName::None)),
@@ -1567,7 +1567,7 @@ impl Profile {
                     let both = vec!["primary".to_string(), "assist".to_string()];
                     let (pads, mode) = match choice.unwrap_or_default() {
                         Audio::None => continue,
-                        Audio::Both => (both, AudioModeName::All),
+                        Audio::All => (both, AudioModeName::All),
                         Audio::Primary => (vec!["primary".to_string()], AudioModeName::All),
                         Audio::Assist => (vec!["assist".to_string()], AudioModeName::All),
                         Audio::Active => (both, AudioModeName::Active),
@@ -1611,7 +1611,15 @@ impl Profile {
                 if !(1..=8).contains(&outputs) {
                     return error("outputs", "between 1 and 8 virtual pads");
                 }
-                self.source.insert("pad".to_string(), source(pad));
+                // With nobody to outrank, a deadzone would only keep small
+                // movements from the games.
+                self.source.insert(
+                    "pad".to_string(),
+                    Source {
+                        pad,
+                        deadzone: Some(0.0),
+                    },
+                );
                 let node = Node {
                     demux: Some(mode),
                     input: Some("pad".to_string()),

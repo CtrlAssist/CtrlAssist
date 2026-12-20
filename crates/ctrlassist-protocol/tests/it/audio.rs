@@ -47,7 +47,7 @@ fn a_preset_that_says_nothing_of_audio_has_none() {
 fn a_preset_s_two_keys_are_an_audio_node_each() {
     let both = [PRIMARY, ASSIST];
     let cases = [
-        ("both", &both[..], AudioMode::All),
+        ("all", &both[..], AudioMode::All),
         ("primary", &[PRIMARY][..], AudioMode::All),
         ("assist", &[ASSIST][..], AudioMode::All),
         ("active", &both[..], AudioMode::Active),
@@ -72,7 +72,7 @@ fn a_preset_s_two_keys_are_an_audio_node_each() {
     // Both keys, each its own node, in the order of their names.
     let two = plan(&preset(
         "priority",
-        "speaker = \"both\"\nmicrophone = \"active\"\n",
+        "speaker = \"all\"\nmicrophone = \"active\"\n",
     ))
     .unwrap();
     assert_eq!(two.audio, ["microphone", "speaker"]);
@@ -377,14 +377,14 @@ fn audio_belongs_to_the_presets_of_two_pads_or_to_the_full_form() {
     };
     for key in ["speaker", "microphone"] {
         said(
-            &format!("mode = \"unicast\"\npad = \"model:0001:0001\"\n{key} = \"both\"\n"),
+            &format!("mode = \"unicast\"\npad = \"model:0001:0001\"\n{key} = \"all\"\n"),
             key,
             "priority, average and toggle",
         );
         // A preset's key, in a profile that names no preset: the full
         // form says the same with an `[audio.*]` table.
         said(
-            &format!("{key} = \"both\"\n{}", full("")),
+            &format!("{key} = \"all\"\n{}", full("")),
             key,
             "belongs to a preset",
         );

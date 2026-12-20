@@ -29,7 +29,7 @@ primary = "0a:1b:2c:3d:4e:14"
 assist = "model:054c:09cc"
 identity = "xbox"       # optional
 rumble = "primary"      # optional
-speaker = "both"        # optional
+speaker = "all"         # optional
 microphone = "primary"  # optional
 assist-gyro = "left-bumper"  # optional
 hide = "grab"           # optional
@@ -46,9 +46,9 @@ managed = true       # optional
 
 `outputs` is how many virtual controllers to make; 2 if left out. What each mode does is on [Profiles](./profiles.md#mode).
 
-`rumble` is who feels what a game rumbles, for the three presets of two controllers: `both` (the default), `primary`, `assist` or `none`. See [Rumble](./profiles.md#rumble).
+`rumble` is who feels what a game rumbles, for the three presets of two controllers: `all` (the default), `primary`, `assist` or `none`. See [Rumble](./profiles.md#rumble).
 
-`speaker` and `microphone` are whose speaker plays a game's sound and whose microphone it hears, for the same three presets: `none` (the default), `both`, `primary`, `assist` or `active`. See [Audio](./audio.md).
+`speaker` and `microphone` are whose speaker plays a game's sound and whose microphone it hears, for the same three presets: `none` (the default), `all`, `primary`, `assist` or `active`. See [Audio](./audio.md).
 
 `assist-gyro` is the assist's button that gives a game the assist's motion sensors while it is held, for the `priority` and `average` presets: a [button's name](#button-names), a thumb or hand resting on a [Steam Controller](./steam-controller.md#what-carries-over) (`left-stick-touch`, `right-stick-touch`, `left-grip-touch`, `right-grip-touch`), or `none`, the default. See [Gyro](./profiles.md#gyro).
 

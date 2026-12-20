@@ -151,6 +151,15 @@ fn every_preset_plans_to_a_graph_that_builds() {
         .unwrap();
         let names: Vec<&str> = plan.sinks.iter().map(|sink| sink.name.as_str()).collect();
         assert_eq!(names, ["virtual-0", "virtual-1", "virtual-2"], "{preset}");
+        // One pad outranks nobody, so no deadzone keeps a small movement
+        // from the games.
+        assert!(
+            plan.graph
+                .sources
+                .iter()
+                .all(|source| source.deadzone == 0.0),
+            "{preset}"
+        );
         assert_eq!(
             plan.graph.sinks,
             [
@@ -982,7 +991,7 @@ fn a_preset_s_rumble_is_the_mux_s_feedback() {
     };
     for (rumble, feedback) in [
         ("", ""),
-        ("rumble = \"both\"\n", ""),
+        ("rumble = \"all\"\n", ""),
         ("rumble = \"primary\"\n", "feedback = [\"primary\"]\n"),
         ("rumble = \"assist\"\n", "feedback = [\"assist\"]\n"),
         ("rumble = \"none\"\n", "feedback = \"none\"\n"),
@@ -1007,7 +1016,7 @@ fn a_preset_s_rumble_is_the_mux_s_feedback() {
         problem.contains("priority, average and toggle"),
         "{problem}"
     );
-    let (at, problem) = refusal("rumble = \"both\"\n[sink.o]\ninput = \"a\"\n");
+    let (at, problem) = refusal("rumble = \"all\"\n[sink.o]\ninput = \"a\"\n");
     assert_eq!(at, "rumble");
     assert!(problem.contains("belongs to a preset"), "{problem}");
     let (_, problem) = refusal(&preset("rumble = \"everyone\"\n"));
@@ -1082,7 +1091,7 @@ mod form {
             ("primary", "0a:1b:2c:3d:4e:14"),
             ("assist", "model:054c:09cc"),
             ("identity", "generic"),
-            ("rumble", "both"),
+            ("rumble", "all"),
             ("managed", "false"),
             // Not this preset's, and so not written.
             ("outputs", "4"),
@@ -1096,7 +1105,7 @@ mod form {
         );
         let read = form::from_toml(&fields, &toml).unwrap();
         assert_eq!(read["identity"], "generic");
-        assert_eq!(read["rumble"], "both");
+        assert_eq!(read["rumble"], "all");
         assert_eq!(read["managed"], "false");
         assert_eq!(read.get("outputs"), None);
     }

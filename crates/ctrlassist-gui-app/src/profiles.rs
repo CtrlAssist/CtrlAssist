@@ -2645,9 +2645,9 @@ mod tests {
                 .unwrap_or_default()
         };
         let held = || HELD.with_borrow(|held| held.contains_key("den"));
-        assert_eq!(rumble(), "both");
+        assert_eq!(rumble(), "all");
         profiles.invoke_set_field("den".into(), "rumble".into(), "assist".into());
-        profiles.invoke_set_field("den".into(), "rumble".into(), "both".into());
+        profiles.invoke_set_field("den".into(), "rumble".into(), "all".into());
         let ops = sent(&mut asked);
         assert_eq!(ops.len(), 2, "{ops:?}");
         // The first is carried by the second, which is still to come.

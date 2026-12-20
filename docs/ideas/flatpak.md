@@ -5,6 +5,7 @@ The [Flatpak](../../packaging/README.md#flatpak) is an experimental bundle on Gi
 - **Run in CI,** and not only built: [`flatpak-run-in-ci.md`](flatpak-run-in-ci.md).
 - **A restart, and a start where there is no desktop:** [`flatpak-start-at-login.md`](flatpak-start-at-login.md).
 - **A hiding service put on a host that can't take a package:** [`flatpak-host-hiding-service.md`](flatpak-host-hiding-service.md). One the host already has is used.
+- **The hiding service's directory shared read-only,** `/run/ctrlassist:ro`, which is what Flatseal would then show. A socket on a read-only mount should still take a connection; nobody has tried it from a bundle. The maintainer's pick for after the change that shared it.
 - **The DualSense identity offered only where it can be made.** The daemon tells the window an identity can be made wherever its device node opens. A virtual DualSense also needs the kernel's PlayStation driver loaded, which a package's `modules-load.d` file sees to and a Flatpak's host may not have, so the window can offer one that the start then refuses, with the reason. Offering it only where the driver is loaded would be a rule for every channel, not a branch for the sandbox.
 - **An arm64 bundle.** The release builds x86_64 alone, which is what a Steam Deck is. A second leg on the arm64 runner is the same job again.
 - **A release list in the metainfo,** which a software center shows: [`appstream-metainfo-and-icon.md`](appstream-metainfo-and-icon.md).

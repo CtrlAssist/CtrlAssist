@@ -289,11 +289,23 @@ fn a_pad_s_detail_says_how_to_have_it_shown_until_it_is() {
     select(&app, PRIMARY);
     assert!(shown(&app, "pads-live-waiting"));
     assert!(!shown(&app, "pads-live-hint") && !shown(&app, "pads-live-pad"));
+    // The drawing has its room already, so that what is under it stays
+    // where it is as the pad's first state comes.
+    let below = |app: &AppWindow| {
+        let group = find_all_by_accessible_id(app, "pads-help-profiles");
+        group.first().map(|help| help.absolute_position().y)
+    };
+    let waiting = below(&app).expect("the profiles group is under the drawing");
 
     draw(&app, PRIMARY, &plain());
     settle();
     assert!(shown(&app, "pads-live-pad"));
     assert!(!shown(&app, "pads-live-waiting"));
+    assert_eq!(
+        below(&app),
+        Some(waiting),
+        "nothing moved as the state came"
+    );
 
     // Another pad's detail starts from nothing again: the state drawn
     // was the first pad's.

@@ -745,17 +745,31 @@ component PadDetail inherits Rectangle {
                         wrap: word-wrap;
                         accessible-id: root.id-prefix + "pads-live-hint";
                     }
-                    if root.live && !root.live-shown: Text {
-                        text: @tr("Waiting for this pad's state.");
-                        color: Theme.text-dim;
-                        font-size: Design.font-helper;
-                        wrap: word-wrap;
-                        accessible-id: root.id-prefix + "pads-live-waiting";
-                    }
-                    if root.live-shown: LivePad {
-                        state: Live.state;
-                        drawing: root.pad.drawing;
-                        id-prefix: root.id-prefix;
+                    // The drawing keeps its room while the pad's first
+                    // state is on its way, unseen, with the word for
+                    // that over it: a moment each time another pad is
+                    // picked, in which the page below would otherwise
+                    // jump up a drawing's height and back.
+                    if root.live: Rectangle {
+                        VerticalLayout {
+                            LivePad {
+                                state: Live.state;
+                                drawing: root.pad.drawing;
+                                id-prefix: root.id-prefix;
+                                opacity: root.live-shown ? 1 : 0;
+                            }
+                        }
+
+                        if !root.live-shown: Text {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            text: @tr("Waiting for this pad's state.");
+                            color: Theme.text-dim;
+                            font-size: Design.font-helper;
+                            wrap: word-wrap;
+                            accessible-id: root.id-prefix + "pads-live-waiting";
+                        }
                     }
                 }
 

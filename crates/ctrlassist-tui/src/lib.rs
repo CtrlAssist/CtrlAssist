@@ -352,6 +352,15 @@ pub async fn run(socket: &Path) -> Result<()> {
         );
     }
     let daemon = DaemonClient::connect(socket).await?;
+    // With no daemon there, the session bus is asked for one, once; the
+    // session keeps dialing and finds it.
+    let (absent, at) = (daemon.clone(), socket.to_path_buf());
+    tokio::spawn(async move {
+        absent.presence_known().await;
+        if !absent.is_available() {
+            ctrlassist_daemon::bus::ask(&at).await;
+        }
+    });
     // This puts the terminal back as it was on a panic as well.
     let mut terminal = ratatui::try_init()?;
     let outcome = follow(&mut terminal, daemon, EventStream::new()).await;

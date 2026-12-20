@@ -201,6 +201,15 @@ pub fn run() -> Result<()> {
     let daemon = rt
         .block_on(ctrlassist::DaemonClient::connect(&socket))
         .context("couldn't open a session for the daemon's socket")?;
+    // With no daemon there, the session bus is asked for one, once, as
+    // the window opens: the session keeps dialing and finds it.
+    let (absent, at) = (daemon.clone(), socket.clone());
+    rt.spawn(async move {
+        absent.presence_known().await;
+        if !absent.is_available() {
+            ctrlassist_daemon::bus::ask(&at).await;
+        }
+    });
     // The tray, on the same session: it serves through the daemon. With
     // no client for it the window still works, and shows no tray.
     let tray = rt

@@ -89,6 +89,16 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     let daemon = DaemonClient::connect(&options.socket)
         .await
         .map_err(|error| anyhow!("connecting to {}: {error}", options.socket.display()))?;
+    // With no daemon there, the session bus is asked for one, once, as
+    // the tray starts: the session keeps dialing and finds it. One that
+    // goes later is waited for, as before.
+    let (absent, at) = (daemon.clone(), options.socket.clone());
+    tokio::spawn(async move {
+        absent.presence_known().await;
+        if !absent.is_available() {
+            ctrlassist_daemon::bus::ask(&at).await;
+        }
+    });
     let (actions, clicked) = mpsc::unbounded_channel();
     let notifier = show_toasts(
         notify::load_settings(&options.config).unwrap_or_else(|error| {

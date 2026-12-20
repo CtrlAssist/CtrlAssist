@@ -48,9 +48,13 @@ Each is a commit or a few, with how it is checked.
 
 ## State
 
-Written 2026-12-20. The daemon takes its name, and every channel installs its bus service file: in a virtual machine the bus started the stopped unit and the command answered at once. Nothing asks the bus for it yet. The Flatpak's copy of the file is written and not yet built or run. Next: the clients ask.
+Written 2026-12-20. The daemon takes its name, and every channel installs its bus service file: in a virtual machine the bus started the stopped unit and the command answered at once. The window, the tray and the terminal interface ask the bus for a daemon once as they start, and the command for a verb that acts: in the virtual machine `reload` brought a stopped unit up and `status` and `pads` left it down. The Flatpak's copy of the service file is written and not yet built or run. Next: the tray's name.
 
 ## Deviations
 
 - **The name is taken only by a daemon on the user's own socket,** which the plan didn't say. A daemon told to listen elsewhere, as every test's is, isn't the one a client asking the bus would then connect to, and would otherwise take the name on the session bus of whoever runs the tests.
 - **No refusal was added for a second daemon.** One on the same socket is already refused as it opens the socket, before it reaches for the name. Where the name is held all the same, as by a package's daemon beside the Flatpak's, which have a socket each, the second says so in its log and runs without it: refusing there would make the two fail differently from how they already collide over the pads.
+- **After asking, a client reads who holds the name, and doesn't go by the bus's answer to the start.** The reference bus refuses to start a name it has no service file for even where a daemon holds it, seen in a test on a bus of its own.
+- **A client asks only where nothing serves the socket, and only for the user's own socket.** A daemon can run without the name, as one started where no bus was; asking then would have the bus start a second beside it, which the socket refuses, and a package's unit would restart that for as long as it failed.
+- **The terminal interface asks too,** as the window does, once as it starts; its crate now depends on the daemon's, where the asking is, as the window's and the tray's already did for the logging.
+- **What the window, the tray and the terminal interface do with no daemon has no test of its own:** each is a few lines that wait for the client's answer and call the one function, which is tested. The command's is in the daemon's VM check. Opening the window with the unit stopped is for the bundle's run and a package's.

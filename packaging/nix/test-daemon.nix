@@ -239,6 +239,14 @@ pkgs.testers.runNixOSTest {
         machine.succeed(as_alice("ctrlassist status"))
         machine.succeed(as_alice("systemctl --user is-active ctrlassist-daemon.service"))
 
+    with subtest("a verb that acts has the bus start a stopped daemon, and one that only reads says there is none"):
+        machine.succeed(as_alice("systemctl --user stop ctrlassist-daemon.service"))
+        machine.fail(as_alice("ctrlassist status"))
+        machine.fail(as_alice("ctrlassist pads"))
+        machine.fail(as_alice("systemctl --user is-active ctrlassist-daemon.service"))
+        machine.succeed(as_alice("ctrlassist reload"))
+        machine.succeed(as_alice("systemctl --user is-active ctrlassist-daemon.service"))
+
     with subtest("the tray runs without a tray host, for its notifications"):
         # Its unit hangs off graphical-session.target, which a desktop
         # reaches and this machine's bare compositor doesn't, so it is

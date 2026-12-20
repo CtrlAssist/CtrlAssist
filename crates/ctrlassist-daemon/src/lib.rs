@@ -7,7 +7,7 @@
 mod audio;
 mod blacklist;
 mod book;
-mod bus;
+pub mod bus;
 mod copied;
 pub mod durable;
 mod hider_socket;

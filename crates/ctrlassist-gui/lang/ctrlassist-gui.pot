@@ -181,11 +181,6 @@ msgid "{0}%"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/pads.rs
-#, rust-format
-msgid "In {0}"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/pads.rs
 msgid "Virtual"
 msgstr ""
 

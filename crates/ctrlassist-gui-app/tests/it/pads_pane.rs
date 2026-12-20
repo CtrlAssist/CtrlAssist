@@ -124,7 +124,7 @@ fn rows_put_connected_pads_first_and_say_what_each_is() {
     // What it is doing, its maker's tile, and whether games see it.
     assert_eq!(
         (dualsense.word.as_str(), dualsense.tone.as_str()),
-        ("In quick", "success")
+        ("quick", "success")
     );
     assert_eq!(dualsense.maker, "sony");
     assert_eq!(dualsense.visibility, "Hidden");
@@ -605,7 +605,7 @@ fn virtual_pads_follow_the_real_ones() {
     assert_eq!(pad.maker, "microsoft");
     assert_eq!(
         (pad.word.as_str(), pad.tone.as_str(), pad.tag.as_str()),
-        ("In quick", "success", "event31")
+        ("quick", "success", "event31")
     );
     assert_eq!(
         (pad.identity.as_str(), pad.model.as_str(), pad.node.as_str()),

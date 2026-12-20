@@ -142,7 +142,8 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
                 battery: SharedString::from(
                     sink.battery.map(crate::battery::words).unwrap_or_default(),
                 ),
-                word: SharedString::from(gettext("In {0}").replace("{0}", &setup.name)),
+                // The profile that made it, by its name alone.
+                word: SharedString::from(setup.name.as_str()),
                 tone: SharedString::from(if node.is_some() { "success" } else { "neutral" }),
                 // What tells it from another of its kind: its node.
                 tag: SharedString::from(node.clone().unwrap_or_default()),
@@ -221,7 +222,8 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                 .collect();
             let (word, tone) = match (&pad.setup, pad.connected) {
                 (_, false) => (gettext("Remembered"), "neutral"),
-                (Some(setup), true) => (gettext("In {0}").replace("{0}", setup), "success"),
+                // The profile that has it, by its name alone.
+                (Some(setup), true) => (setup.clone(), "success"),
                 // Translators: the state of a pad that is connected and that this user may not open, as another user's is
                 (None, true) if pad.closed => (gettext("No access"), "neutral"),
                 (None, true) => (gettext("Free"), "info"),

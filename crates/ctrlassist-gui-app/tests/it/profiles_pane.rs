@@ -346,7 +346,7 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
             elsewhere.status_word.as_str(),
             elsewhere.status_tone.as_str()
         ),
-        ("In quick", "warn")
+        ("quick", "warn")
     );
     assert_eq!(
         field(row(&taken, "quick"), "primary").status_word,

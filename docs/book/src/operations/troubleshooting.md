@@ -26,7 +26,7 @@ systemctl --user enable --now ctrlassist-daemon
 
 Right after installing, log out and back in once.
 
-To keep the daemon or the tray stopped while the GUI is in use, mask it: `systemctl --user mask --now ctrlassist-daemon`, and `unmask` to have it back. Stopped or disabled alone, it is started again the next time the GUI opens.
+To keep it stopped, see [what gets installed](../getting-started/installation.md#what-gets-installed).
 
 ## "XDG_RUNTIME_DIR isn't set to an absolute path"
 

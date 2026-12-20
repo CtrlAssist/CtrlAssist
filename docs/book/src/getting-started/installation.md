@@ -151,7 +151,7 @@ Later switches pick the cache up from `nix.settings` alone.
 |--------|--------------|
 | `hiding` | The hiding service (on by default). Without it, controllers are grabbed instead; see [How It Works](../reference/how-it-works.md#hiding). |
 | `realtime` | Lets users' services ask for real-time scheduling up to priority 10 (on by default), which keeps input latency steady on a busy machine. |
-| `tray` | The tray, started with the graphical session (on by default). |
+| `tray` | The tray, started with the graphical session (on by default). Off, the GUI still starts one when it is opened. |
 | `package` | The CtrlAssist package to use; set it for the [prebuilt binaries](#prebuilt-binaries-optional). |
 | `logLevel`, `extraArgs` | The daemon's and the tray's log level, and extra `ctrlassist service daemon` arguments for anything the module doesn't expose. |
 
@@ -187,8 +187,8 @@ It should say the daemon is alive and which release it runs. Then `ctrlassist pa
 <summary id="what-gets-installed">What gets installed</summary>
 
 - `ctrlassist`, the command, daemon and tray, and `ctrlassist-hider`, the hiding service.
-- `ctrlassist-gui`, the GUI, with its entry in your desktop's application launcher (**CtrlAssist**) and a session bus file through which the tray's **Settings**, or a second launch, brings the open window to the front.
-- The daemon and the tray as services of your user, enabled for every user and started at login. To opt out: `systemctl --user mask ctrlassist-daemon ctrlassist-tray`.
+- `ctrlassist-gui`, the GUI, with its entry in your desktop's application launcher (**CtrlAssist**) and a session bus file through which the tray's **Settings**, or a second launch, brings the open window to the front. Two more, through which opening the GUI starts the daemon and the tray where they aren't running.
+- The daemon and the tray as services of your user, enabled for every user and started at login. To opt out: `systemctl --user mask ctrlassist-daemon ctrlassist-tray`, and `unmask` to have them back. Stopped or disabled alone, either is started again the next time the GUI opens.
 - The hiding service as a system service, started the first time it is needed, with a system user of its own, `ctrlassist-hider`, which it runs as, and a udev rule giving that user what it hides controllers with.
 - A udev rule giving the person at the machine access to `/dev/uinput` and `/dev/uhid`, which virtual controllers are made through, and to the raw interface of a [Steam Controller](../guide/steam-controller.md), which CtrlAssist reads it through, and a setting that loads those and the system's PlayStation and Steam Controller drivers at boot.
 - A setting that lets users' services ask for real-time scheduling up to priority 10.

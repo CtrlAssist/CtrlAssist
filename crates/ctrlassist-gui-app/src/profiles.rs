@@ -201,7 +201,8 @@ fn connection(pad: Option<&Pad>, profile: &str) -> (String, &'static str) {
         None => (gettext("Not known"), "neutral"),
         Some(pad) if !pad.connected => (gettext("Disconnected"), "neutral"),
         Some(pad) => match pad.setup.as_deref() {
-            Some(other) if other != profile => (gettext("In {0}").replace("{0}", other), "warn"),
+            // The profile that has it, by its name alone.
+            Some(other) if other != profile => (other.to_string(), "warn"),
             _ => (gettext("Connected"), "success"),
         },
     }
@@ -1937,6 +1938,7 @@ mod tests {
 
     fn pad(id: &str, name: &str) -> Pad {
         Pad {
+            battery: None,
             id: id.to_string(),
             name: name.to_string(),
             vendor: 0x054c,

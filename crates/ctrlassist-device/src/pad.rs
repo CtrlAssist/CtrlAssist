@@ -250,6 +250,17 @@ impl std::fmt::Debug for Pad {
 }
 
 impl Pad {
+    /// What the pad's raw node last said of its battery, for a pad read
+    /// by one: a PlayStation pad's byte for it, or a Steam Controller's
+    /// report. Nothing for a pad read by its event node alone, whose
+    /// driver says its battery's changes itself or not at all.
+    pub(crate) fn battery_mark(&self) -> Option<crate::battery::Mark> {
+        match self.raw.as_ref()? {
+            Raw::Beside(reader) => reader.battery().map(crate::battery::Mark::Byte),
+            Raw::Whole(reader) => reader.battery().map(crate::battery::Mark::Level),
+        }
+    }
+
     /// Takes over a descriptor open on a pad's event node, and reads what
     /// the pad holds now. The mapping is the kernel's gamepad layout,
     /// with the two upper face buttons as the pad's driver reports them,

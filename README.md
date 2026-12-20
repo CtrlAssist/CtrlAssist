@@ -29,9 +29,12 @@
 - 🔊 Shared sound across real controllers
   - Audio sinks and microphone sources mixed and routed
   - DualSense haptics & headset as another pipewire device
-- 🧭 Motion and touchpad pass-through
-  - Gyro and touchpad of a DualSense or DualShock 4
-  - The assist can take the aim while holding a button
+- 🧭 Motion and touch pass-through
+  - Gyro and touch for DualSense and Steam Controllers
+  - Aim assist for primary by switching gyros to lock on target
+- 🪫 Battery levels pass through
+  - Desktop clients display charge levels even when hiding
+  - A virtual controller reports the lowest backing input
 - 🔌 Disconnects are held, not broken
   - The other player carries on with the same virtual controller
   - A returning controller takes its place again

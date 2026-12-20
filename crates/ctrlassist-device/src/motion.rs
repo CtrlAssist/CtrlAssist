@@ -60,6 +60,10 @@ const BLUETOOTH_SIZE: usize = 78;
 /// leave the byte at 0.
 const MICROPHONE: u8 = 2;
 
+/// Where a DualSense's report holds its battery, by the USB report's
+/// places.
+const BATTERY: usize = 53;
+
 /// Where a DualSense on Bluetooth says what its jack holds, and the bit of
 /// it for headphones.
 const BLUETOOTH_JACK: usize = 55;
@@ -81,6 +85,7 @@ const DS4_BUTTONS2: usize = 7;
 const DS4_SENSOR_TIME: usize = 10;
 const DS4_GYRO: usize = 13;
 const DS4_ACCEL: usize = 19;
+const DS4_BATTERY: usize = 30;
 const DS4_TOUCHES: usize = 33;
 const DS4_TOUCH: usize = 34;
 const DS4_TOUCH_SIZE: usize = 9;
@@ -142,6 +147,27 @@ impl Make {
             }
         }
         (earlier, count)
+    }
+
+    /// The byte of an input report that holds the pad's battery, its
+    /// level and its state: the first of the kernel's `status` bytes
+    /// (`struct dualsense_input_report` and `struct
+    /// dualshock4_input_report_common` in `drivers/hid/hid-playstation.c`).
+    fn battery(self, report: &[u8]) -> Option<u8> {
+        match self {
+            Self::DualSense => {
+                let body = match (report.first(), report.len()) {
+                    (Some(&INPUT_REPORT), INPUT_SIZE) => report,
+                    (Some(&BLUETOOTH_REPORT), BLUETOOTH_SIZE) => report.get(1..)?,
+                    _ => return None,
+                };
+                body.get(BATTERY).copied()
+            }
+            Self::DualShock4 { .. } => {
+                let (body, _) = dualshock4_body(report)?;
+                body.get(DS4_BATTERY).copied()
+            }
+        }
     }
 
     /// The pad's calibration report's number and size.
@@ -596,6 +622,8 @@ pub(crate) struct Reader {
     /// Whether a DualSense on Bluetooth last said headphones are plugged
     /// into it, for the thread that has its sound.
     headphones: Arc<AtomicBool>,
+    /// The byte of the pad's last input report that holds its battery.
+    battery: Option<u8>,
 }
 
 impl std::fmt::Debug for Reader {
@@ -640,7 +668,14 @@ impl Reader {
             carry: 0,
             readings: 0,
             headphones: Arc::default(),
+            battery: None,
         }
+    }
+
+    /// The byte of the pad's last input report that holds its battery,
+    /// level and state together; none before its first.
+    pub(crate) fn battery(&self) -> Option<u8> {
+        self.battery
     }
 
     /// Where it is kept whether headphones are plugged into the pad, for a
@@ -669,6 +704,7 @@ impl Reader {
                     let report = self.buffer.get(..length).unwrap_or_default();
                     let (earlier, count) = self.make.earlier(report);
                     if let Some(sample) = self.make.parse(report, self.contacts) {
+                        self.battery = self.make.battery(report).or(self.battery);
                         if let (Make::DualSense, Some(&BLUETOOTH_REPORT), Some(jack)) =
                             (self.make, report.first(), report.get(BLUETOOTH_JACK))
                         {
@@ -1054,6 +1090,43 @@ mod tests {
         assert!(after(1, 0x03));
         assert!(after(2, 0), "a frame of sound says nothing of it");
         assert!(!after(1, 0));
+    }
+
+    /// Each pad's report holds its battery in one byte, level and state
+    /// together, which the reader keeps as it reads: a DualSense's over
+    /// USB and, a byte on, over Bluetooth, where a frame of its
+    /// microphone's says nothing of it; a DualShock 4's in its own place,
+    /// two bytes on over Bluetooth.
+    #[test]
+    fn the_battery_byte_is_kept_from_each_report() {
+        let (pad, node) = std::os::unix::net::UnixDatagram::pair().unwrap();
+        node.set_nonblocking(true).unwrap();
+        let mut reader = Reader::with(node.into(), Make::DualSense, Calibration::NOMINAL);
+        assert_eq!(reader.battery(), None);
+        let mut report = usb([0; 3], [0; 3], 7, [LIFTED; 2], false);
+        report[BATTERY] = 0x15;
+        pad.send(&report).unwrap();
+        reader.read(|_| {}).unwrap();
+        assert_eq!(reader.battery(), Some(0x15));
+        let mut report = bluetooth(&usb([0; 3], [0; 3], 8, [LIFTED; 2], false));
+        (report[1], report[BATTERY + 1]) = (1, 0x02);
+        pad.send(&report).unwrap();
+        reader.read(|_| {}).unwrap();
+        assert_eq!(reader.battery(), Some(0x02));
+        (report[1], report[BATTERY + 1]) = (MICROPHONE, 0x7f);
+        pad.send(&report).unwrap();
+        reader.read(|_| {}).unwrap();
+        assert_eq!(reader.battery(), Some(0x02));
+
+        let dualshock4 = Make::DualShock4 { bluetooth: false };
+        let mut report = [0u8; INPUT_SIZE];
+        (report[0], report[DS4_BATTERY]) = (INPUT_REPORT, 0x1b);
+        assert_eq!(dualshock4.battery(&report), Some(0x1b));
+        let mut report = [0u8; BLUETOOTH_SIZE];
+        (report[0], report[DS4_BATTERY + 2]) = (DS4_BLUETOOTH_REPORT, 0x05);
+        assert_eq!(dualshock4.battery(&report), Some(0x05));
+        assert_eq!(dualshock4.battery(&[INPUT_REPORT, 0]), None);
+        assert_eq!(Make::DualSense.battery(&[BLUETOOTH_REPORT, 0]), None);
     }
 
     /// A DualShock 4's USB input report with these counts, sensor time

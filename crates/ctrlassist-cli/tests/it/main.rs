@@ -263,12 +263,13 @@ async fn pads_lists_a_connected_pad_and_forget_drops_it_once_it_has_left() {
     let mut lines = said.lines();
     let heading = lines.next().unwrap();
     assert!(
-        heading.starts_with("ID") && heading.ends_with("RUMBLE"),
+        heading.starts_with("ID") && heading.ends_with("BATTERY"),
         "{said}"
     );
     let row = lines.find(|line| line.contains("1209:7b01")).unwrap();
     assert!(row.starts_with("model:1209:7b01:CLI ?[31mPad  "), "{row}");
-    // Its last two columns, however wide another pad's words make them.
+    // Its last two cells, however wide another pad's words make them: one
+    // made through uinput has no battery, and its last column is empty.
     let cells: Vec<&str> = row.split_whitespace().collect();
     assert_eq!(cells[cells.len() - 2..], ["yes", "no"], "{row}");
     assert!(!said.contains('\u{1b}'), "{said:?}");

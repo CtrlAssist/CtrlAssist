@@ -66,7 +66,25 @@ component PadListRow inherits ListRow {
                 spacing: Design.gap-tight;
                 alignment: start;
 
-                Rectangle {
+                // Its battery, or a pad where it has none, in the color
+                // the dot had: there or not. A theme with neither icon
+                // leaves the dot.
+                if root.pad.status-icon.width > 0: Image {
+                    y: (parent.height - self.height) / 2;
+                    width: Design.size-status-icon;
+                    height: Design.size-status-icon;
+                    source: Theme.dark-mode ? root.pad.status-icon : root.pad.status-icon-light;
+                    // One that isn't connected is gray, whole. A connected
+                    // one keeps the colors its parts were given as it was
+                    // loaded; where the theme's icon has no parts to
+                    // color, it is tinted whole, by how low it is.
+                    colorize: !root.pad.connected ? Theme.text-faint
+                        : !root.pad.status-icon-plain ? transparent
+                        : root.pad.status-tone == "danger" ? Theme.danger
+                        : root.pad.status-tone == "warn" ? Theme.warn
+                        : Theme.text;
+                }
+                if root.pad.status-icon.width == 0: Rectangle {
                     y: (parent.height - self.height) / 2;
                     width: Design.size-status-dot;
                     height: Design.size-status-dot;
@@ -89,6 +107,7 @@ component PadListRow inherits ListRow {
                     font-family: Theme.mono-font;
                     vertical-alignment: center;
                 }
+
             }
         }
     }
@@ -474,16 +493,29 @@ component PadDetailHeader inherits Rectangle {
                 hover-self: true;
             }
             HorizontalLayout {
-                spacing: Design.gap-meta;
-                Text {
-                    text: root.pad.model;
+                // Close set: an icon, its words, a dot and the pad's
+                // connection share the line with the chips beside it.
+                spacing: Design.gap-tight;
+                // Its battery as its row in the list has it, or a pad's
+                // icon where it has none, and then the level in words.
+                // Its model is in INFO, under.
+                if root.pad.status-icon.width > 0: Image {
+                    y: (parent.height - self.height) / 2;
+                    width: Design.size-status-icon;
+                    height: Design.size-status-icon;
+                    source: Theme.dark-mode ? root.pad.status-icon : root.pad.status-icon-light;
+                    colorize: !root.pad.connected ? Theme.text-faint
+                        : !root.pad.status-icon-plain ? transparent
+                        : root.pad.status-tone == "danger" ? Theme.danger
+                        : root.pad.status-tone == "warn" ? Theme.warn
+                        : Theme.text;
+                }
+                if root.pad.battery != "": Text {
+                    text: root.pad.battery;
                     color: Theme.text-dim;
                     font-size: Design.font-helper;
-                    font-family: Theme.mono-font;
-                    // The monospace font's line isn't the height of the
-                    // one beside it: each is set by its middle, so the
-                    // letters of the three sit level.
                     vertical-alignment: center;
+                    accessible-id: root.id-prefix + "pads-battery";
                 }
                 Text {
                     text: "·";
@@ -709,17 +741,31 @@ component PadDetail inherits Rectangle {
                         wrap: word-wrap;
                         accessible-id: root.id-prefix + "pads-live-hint";
                     }
-                    if root.live && !root.live-shown: Text {
-                        text: @tr("Waiting for this pad's state.");
-                        color: Theme.text-dim;
-                        font-size: Design.font-helper;
-                        wrap: word-wrap;
-                        accessible-id: root.id-prefix + "pads-live-waiting";
-                    }
-                    if root.live-shown: LivePad {
-                        state: Live.state;
-                        drawing: root.pad.drawing;
-                        id-prefix: root.id-prefix;
+                    // The drawing keeps its room while the pad's first
+                    // state is on its way, unseen, with the word for
+                    // that over it: a moment each time another pad is
+                    // picked, in which the page below would otherwise
+                    // jump up a drawing's height and back.
+                    if root.live: Rectangle {
+                        VerticalLayout {
+                            LivePad {
+                                state: Live.state;
+                                drawing: root.pad.drawing;
+                                id-prefix: root.id-prefix;
+                                opacity: root.live-shown ? 1 : 0;
+                            }
+                        }
+
+                        if !root.live-shown: Text {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            text: @tr("Waiting for this pad's state.");
+                            color: Theme.text-dim;
+                            font-size: Design.font-helper;
+                            wrap: word-wrap;
+                            accessible-id: root.id-prefix + "pads-live-waiting";
+                        }
                     }
                 }
 

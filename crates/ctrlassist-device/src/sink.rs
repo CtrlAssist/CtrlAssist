@@ -606,6 +606,25 @@ impl VirtualPad {
         }
     }
 
+    /// Has the pad say `battery` of itself, or what it says with nothing
+    /// to go by for none: a virtual DualSense in every report from its
+    /// next, a virtual Steam Controller by a battery report sent now. A
+    /// pad made through uinput has no battery to say anything of.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the kernel refuses a virtual Steam Controller's report.
+    pub fn set_battery(&mut self, battery: Option<crate::Battery>) -> io::Result<()> {
+        match &mut self.kind {
+            Kind::Uinput(_) => Ok(()),
+            Kind::DualSense(pad) => {
+                pad.set_battery(battery);
+                Ok(())
+            }
+            Kind::Steam(pad) => pad.set_battery(battery),
+        }
+    }
+
     /// The oldest haptic report a reader wrote a virtual Steam Controller
     /// that nothing has taken yet: one for each call, until none is left.
     /// No other kind of virtual pad has any.

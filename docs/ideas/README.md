@@ -27,6 +27,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`profile-new.md`](profile-new.md) — a preset profile from command-line flags.
 - [`choice-descriptions.md`](choice-descriptions.md) — a choice's own sentence, where it is chosen.
 - [`restart-warning.md`](restart-warning.md) — saying that a game may need restarting after its virtual pad is replaced.
+- [`low-battery-notification.md`](low-battery-notification.md) — a word from the tray when a pad in a running profile gets low, which the desktop says already.
 - [`relative-controls.md`](relative-controls.md) — a mouse and a keyboard, the controls of movement that aren't carried.
 - [`gyro-bias-at-rest.md`](gyro-bias-at-rest.md) — measuring each pad's gyroscope bias while it lies still, in place of the bias the pad stores.
 - [`show-who-has-the-motion.md`](show-who-has-the-motion.md) — the tray and the window saying whose motion sensors the game has, as they say who has control.
@@ -54,6 +55,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`steam-blacklist-consent.md`](steam-blacklist-consent.md) — a way to keep CtrlAssist out of Steam's config.
 - [`more-identities.md`](more-identities.md) — more virtual pad identities.
 - [`virtual-steam-controller.md`](virtual-steam-controller.md) — what the virtual Steam Controller leaves undone: a touch taken from either player, and typing and pointing with no Steam running.
+- [`virtual-dualsense-on-bluetooth.md`](virtual-dualsense-on-bluetooth.md) — a virtual DualSense that says it is on Bluetooth, for Steam's battery icon: tried for a day, the icon stays full whatever the level, and games may give a pad on Bluetooth less.
 - [`custom-modes.md`](custom-modes.md) — documenting custom modes.
 - [`translation-followups.md`](translation-followups.md) — what the first translation still needs, the window's installed catalogs among it, and what of the tray's is unchecked on a desktop and in CI.
 

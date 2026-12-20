@@ -160,9 +160,24 @@ msgstr ""
 msgid "diagnostic info"
 msgstr ""
 
-#: crates/ctrlassist-gui-app/src/pads.rs
+#: crates/ctrlassist-gui-app/src/battery.rs
 #, rust-format
-msgid "In {0}"
+msgid "{0}%, charging"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/battery.rs
+#, rust-format
+msgid "{0}%, full"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/battery.rs
+#, rust-format
+msgid "{0}%, not charging"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/battery.rs
+#, rust-format
+msgid "{0}%"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/pads.rs

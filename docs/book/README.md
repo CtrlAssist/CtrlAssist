@@ -31,6 +31,7 @@ The rules below were each learned by getting it wrong first. The reasons are her
 |---|---|
 | The window's pages, driving it by keys or a gamepad, couch mode | GUI & Tray |
 | The tray's menu, its notifications and their switches | GUI & Tray |
+| A controller's battery: where it shows, its colors, and what a virtual controller says of its own | GUI & Tray, the Pads page; the FAQ answers whether a virtual controller has one |
 | What each choice of a profile means: modes, inputs, identities, rumble, gyro, visibility, managed, the default profile, changing a running one | Profiles |
 | The Steam Controller: what carries over and what is dropped, when it is hidden and when only grabbed, Steam beside it, lizard mode, identifying and naming it, its back buttons' places | Steam Controller |
 | What a profile's audio choices do, the sound device it makes, headphones, haptics | Audio |

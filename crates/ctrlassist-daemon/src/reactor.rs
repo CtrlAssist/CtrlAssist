@@ -713,6 +713,14 @@ impl Reactor {
             // logind has given the seat's pads to whoever is in front of
             // it now, with no word from udev of any of them.
             Seen::SeatChanged => self.look_at_closed().await,
+            Seen::Battery { under, battery } => {
+                for id in self.book.set_battery(&under, battery) {
+                    self.publish_pad_logged(&id).await;
+                    if let Some(setup) = self.book.pad(&id).and_then(|pad| pad.setup) {
+                        self.say_battery(&setup).await;
+                    }
+                }
+            }
             Seen::Rumble {
                 node,
                 syspath,

@@ -304,6 +304,33 @@ fn contact(contact: Contact, number: u8) -> [u8; 4] {
     ]
 }
 
+/// Where the input report says the pad's battery: the level in its low
+/// half, in tens, and what it is doing in its high half, as the kernel's
+/// driver (`dualsense_parse_report` in `drivers/hid/hid-playstation.c`)
+/// and SDL (`SDL_hidapi_ps5.c`) read it alike.
+const BATTERY: usize = 53;
+/// A full battery, which is what a pad on a cable with nothing to say of
+/// the pads behind it says.
+const FULL_BATTERY: u8 = 0x2a;
+
+/// The byte a DualSense's report says `battery` by, or a full one for
+/// none. Both readers take a level as its ten and five more, so a level
+/// is said by its ten: 87 is read back as 85. A battery that isn't
+/// charging on its charger has no level in the pad's own terms, which
+/// have only why: the readers make it empty.
+fn battery_byte(battery: Option<crate::Battery>) -> u8 {
+    let Some(battery) = battery else {
+        return FULL_BATTERY;
+    };
+    let level = (battery.percent / 10).min(10);
+    match battery.state {
+        crate::BatteryState::Discharging => level,
+        crate::BatteryState::Charging => 0x10 | level,
+        crate::BatteryState::Full => FULL_BATTERY,
+        crate::BatteryState::NotCharging => 0xb0,
+    }
+}
+
 /// The input report a DualSense sends over USB for `state`, its touches
 /// numbered `touches`, with its battery full and its sensor time left
 /// at 0 for the clock to set.
@@ -374,7 +401,7 @@ fn input_report(state: &PadState, sequence: u8, touches: Touches) -> [u8; INPUT_
     }
     // Charged and full, on a USB cable: a real pad on one says so, and a
     // program may go by it for what the pad can be sent.
-    report[53] = 0x2a;
+    report[BATTERY] = FULL_BATTERY;
     report[54] = 0x08;
     report
 }
@@ -514,6 +541,8 @@ struct Reports {
     sequence: u8,
     touches: Touches,
     clock: Clock,
+    /// The byte each report says of the pad's battery.
+    battery: u8,
 }
 
 impl Reports {
@@ -522,6 +551,7 @@ impl Reports {
         sequence: 0,
         touches: Touches::FIRST,
         clock: Clock::START,
+        battery: FULL_BATTERY,
     };
 
     /// The report that makes the pad hold `state`, sent at `now_us`,
@@ -561,6 +591,7 @@ impl Reports {
         let sequence = self.sequence.wrapping_add(1);
         let clock = self.clock.next(now_us, fresh);
         let mut report = input_report(&self.held, sequence, self.touches);
+        report[BATTERY] = self.battery;
         report[SENSOR_TIME..SENSOR_TIME + 4].copy_from_slice(&clock.ticks.to_le_bytes());
         let sent = Self {
             sequence,
@@ -1662,6 +1693,13 @@ impl Emulator {
     /// the time, changed or not, and a program that opens one and hears
     /// nothing in its first moments takes it for a pad that can't be
     /// sent rumble.
+    /// Has every report from the next on say `battery` of the pad, or a
+    /// full one for none. Nothing is sent for it: the pad reports all the
+    /// time, and its next report carries it.
+    pub(crate) fn set_battery(&mut self, battery: Option<crate::Battery>) {
+        self.reports.battery = battery_byte(battery);
+    }
+
     pub(crate) fn beat(&mut self, now_ms: u64) -> io::Result<u64> {
         let due = self.reported_ms.saturating_add(BEAT_MS);
         if now_ms < due {
@@ -2862,5 +2900,51 @@ mod tests {
             marked[0] = OUTPUT_REPORT;
             settings.take(&marked);
         }
+    }
+
+    /// A battery is said in the report's one byte for it as the kernel's
+    /// driver and SDL read it back: a level by its ten, with what it is
+    /// doing; a full one, and none at all, as the full battery a pad says
+    /// with nothing to go by.
+    #[test]
+    fn a_battery_is_said_as_the_pad_s_own_byte() {
+        use crate::BatteryState::{Charging, Discharging, Full, NotCharging};
+        let byte = |percent, state| battery_byte(Some(crate::Battery { percent, state }));
+        assert_eq!(battery_byte(None), 0x2a);
+        assert_eq!(byte(15, Discharging), 0x01);
+        assert_eq!(byte(5, Discharging), 0x00);
+        assert_eq!(byte(87, Discharging), 0x08);
+        assert_eq!(byte(100, Discharging), 0x0a);
+        assert_eq!(byte(250, Discharging), 0x0a);
+        assert_eq!(byte(42, Charging), 0x14);
+        assert_eq!(byte(100, Full), 0x2a);
+        assert_eq!(byte(60, NotCharging), 0xb0);
+        // Each is read back as the kernel reads it: the level's ten and
+        // five more, 100 at most.
+        for percent in 0..=100u8 {
+            let level = byte(percent, Discharging) & 0x0f;
+            let read = (level * 10 + 5).min(100);
+            assert!(read.abs_diff(percent) <= 5, "{percent} read back as {read}");
+        }
+    }
+
+    /// Every report says the battery the pad was last given, from the
+    /// next one on, and a full one until it is given any.
+    #[test]
+    fn each_report_says_the_battery_last_given() {
+        let reports = Reports::START;
+        let (report, sent) = reports.again(1_000);
+        assert_eq!(report[BATTERY], 0x2a);
+        let low = Reports {
+            battery: battery_byte(Some(crate::Battery {
+                percent: 15,
+                state: crate::BatteryState::Discharging,
+            })),
+            ..sent
+        };
+        let (report, sent) = low.again(2_000);
+        assert_eq!(report[BATTERY], 0x01);
+        let (report, _) = sent.write(&PadState::NEUTRAL.with(gamepad::SOUTH, 1.0), 3_000);
+        assert_eq!(report.unwrap()[BATTERY], 0x01);
     }
 }

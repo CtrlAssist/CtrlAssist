@@ -22,6 +22,7 @@ const FULL: &str = include_str!("../../../ctrlassist-protocol/tests/it/fixtures/
 
 fn pad(id: &str, name: &str, connected: bool) -> Pad {
     Pad {
+        battery: None,
         id: id.to_string(),
         name: name.to_string(),
         vendor: 0x054c,
@@ -88,6 +89,7 @@ fn known() -> Known {
                 },
             ],
             sinks: vec![SetupSink {
+                battery: None,
                 name: "virtual".to_string(),
                 identity: "generic".to_string(),
                 node: Some("/dev/input/event31".to_string()),
@@ -344,7 +346,7 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
             elsewhere.status_word.as_str(),
             elsewhere.status_tone.as_str()
         ),
-        ("In quick", "warn")
+        ("quick", "warn")
     );
     assert_eq!(
         field(row(&taken, "quick"), "primary").status_word,

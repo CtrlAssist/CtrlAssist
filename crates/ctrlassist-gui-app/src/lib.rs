@@ -7,6 +7,7 @@
 
 pub mod about;
 mod accent;
+mod battery;
 mod couch;
 mod dbus;
 pub mod diagnostic;

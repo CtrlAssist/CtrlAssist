@@ -27,6 +27,7 @@ fn setup(name: &str, phase: Phase) -> Setup {
             },
         ],
         sinks: vec![SetupSink {
+            battery: None,
             name: "virtual".to_string(),
             identity: "dualsense".to_string(),
             node: Some("/dev/input/event261".to_string()),

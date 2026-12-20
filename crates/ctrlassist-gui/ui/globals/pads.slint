@@ -25,6 +25,20 @@ export struct PadRow {
     key: string,
     // The pad's own name.
     name: string,
+    // What stands where a dot stood beside how it is: its battery's icon
+    // from the desktop's theme, or a pad's where it has no battery;
+    // empty where the theme has neither.
+    status-icon: image,
+    // The same for the window's light theme.
+    status-icon-light: image,
+    // The icon is of a theme that names no colors by role, and is to be
+    // tinted whole.
+    status-icon-plain: bool,
+    // How low its battery is, for such an icon's tint: "danger" when
+    // all but empty, "warn" at the step above, or empty.
+    status-tone: string,
+    // Its battery in words, "65%" or "25%, charging"; empty for none.
+    battery: string,
     // A few characters of what tells this pad from another of its
     // model; empty when nothing does.
     tag: string,

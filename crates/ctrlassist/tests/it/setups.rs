@@ -1866,3 +1866,109 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     assert!(south(&second.newest().unwrap()));
     drop(daemon);
 }
+
+/// A virtual DualSense says the lowest of the batteries behind it: two
+/// fake DualSenses, each saying its own to its driver, and the kernel's
+/// reading of the virtual pad's, which is what a game is given.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_virtual_dualsense_says_the_lowest_battery_behind_it() {
+    use ctrlassist_device::{Battery, BatteryState, battery_of, connected};
+    const TEST: &str = "a_virtual_dualsense_says_the_lowest_battery_behind_it";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let low = ctrlassist_test::FakeDualSense::new(0x3e).unwrap();
+    let high = ctrlassist_test::FakeDualSense::new(0x3f).unwrap();
+    let place = |node: &Path| {
+        connected()
+            .unwrap()
+            .into_iter()
+            .find(|found| found.node == node)
+            .map(|found| found.syspath)
+    };
+    // Each as its driver reads it, before the setup looks.
+    let says = |pad: &ctrlassist_test::FakeDualSense, battery: Battery| {
+        pad.set_battery(Some(battery));
+        let syspath = place(pad.event_node()).expect("the fake is connected");
+        async move {
+            eventually("the fake's driver never read its battery", async || {
+                battery_of(&syspath) == Some(battery)
+            })
+            .await;
+        }
+    };
+    let discharging = Battery {
+        percent: 35,
+        state: BatteryState::Discharging,
+    };
+    says(&low, discharging).await;
+    says(
+        &high,
+        Battery {
+            percent: 85,
+            state: BatteryState::Charging,
+        },
+    )
+    .await;
+
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    client
+        .put_profile(
+            "couch",
+            "mode = \"priority\"\nprimary = \"02:ca:7e:00:51:3e\"\nassist = \"02:ca:7e:00:51:3f\"\n\
+             identity = \"dualsense\"\nhide = \"none\"\n",
+        )
+        .await
+        .unwrap();
+    client.start_setup("couch").await.unwrap();
+    let setup = in_phase(&client, "couch", Phase::Running).await;
+    let node = setup.sinks[0]
+        .node
+        .clone()
+        .expect("the virtual pad has a node");
+    let virtual_pad = place(Path::new(&node)).expect("the virtual pad is connected");
+    for _ in 0..100 {
+        if battery_of(&virtual_pad) == Some(discharging) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(
+        battery_of(&virtual_pad),
+        Some(discharging),
+        "the virtual pad never said the lower battery; the pads: {:?}; the fakes: {:?} {:?}",
+        client
+            .list_pads()
+            .unwrap()
+            .iter()
+            .filter(|pad| pad.connected)
+            .map(|pad| (pad.id.clone(), pad.setup.clone(), pad.battery))
+            .collect::<Vec<_>>(),
+        place(low.event_node()).and_then(|at| battery_of(&at)),
+        place(high.event_node()).and_then(|at| battery_of(&at)),
+    );
+    // Published too: what the virtual pad says, and each pad's own.
+    let said = in_phase(&client, "couch", Phase::Running).await.sinks[0].battery;
+    assert_eq!(
+        said,
+        Some(ctrlassist::Battery {
+            percent: 35,
+            state: ctrlassist::BatteryState::Discharging,
+        })
+    );
+    let listed = client.list_pads().unwrap();
+    let battery = |address: &str| {
+        listed
+            .iter()
+            .find(|pad| pad.id == format!("address:{address}"))
+            .and_then(|pad| pad.battery)
+            .map(|battery| battery.percent)
+    };
+    assert_eq!(battery("02:ca:7e:00:51:3e"), Some(35));
+    assert_eq!(battery("02:ca:7e:00:51:3f"), Some(85));
+
+    client.stop_setup("couch").await.unwrap();
+    daemon.stop().await;
+}

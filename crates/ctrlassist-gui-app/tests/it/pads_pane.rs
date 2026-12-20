@@ -14,6 +14,7 @@ use crate::support::{find_by_accessible_id, press, settle};
 
 fn pad(id: &str, name: &str, connected: bool, setup: Option<&str>) -> Pad {
     Pad {
+        battery: None,
         id: id.to_string(),
         name: name.to_string(),
         vendor: 0x054c,
@@ -123,7 +124,7 @@ fn rows_put_connected_pads_first_and_say_what_each_is() {
     // What it is doing, its maker's tile, and whether games see it.
     assert_eq!(
         (dualsense.word.as_str(), dualsense.tone.as_str()),
-        ("In quick", "success")
+        ("quick", "success")
     );
     assert_eq!(dualsense.maker, "sony");
     assert_eq!(dualsense.visibility, "Hidden");
@@ -496,6 +497,42 @@ fn a_pad_s_profiles_open_from_its_detail() {
     assert!(find_by_accessible_id(&app, "pads-no-profiles").is_some());
 }
 
+/// A pad's battery is said in words under its name in its detail, and
+/// its row in the list knows how low it is; a pad with none has no words.
+#[test]
+fn a_pad_s_battery_is_shown_in_its_detail() {
+    let mut some = some_pads();
+    // The DualSense, low and on its charger.
+    some[2].battery = Some(ctrlassist::Battery {
+        percent: 15,
+        state: ctrlassist::BatteryState::Charging,
+    });
+    let made = rows(&some, &[quick()], &profiles(), &[]);
+    let dualsense = made.iter().find(|row| row.name == "DualSense").unwrap();
+    assert_eq!(dualsense.battery, "15%, charging");
+    // Shown by the 20 icon, as KDE Plasma would, the step above empty.
+    assert_eq!(dualsense.status_tone, "warn");
+    let other = made
+        .iter()
+        .find(|row| row.name == "Wireless Controller")
+        .unwrap();
+    assert_eq!(
+        (other.battery.as_str(), other.status_tone.as_str()),
+        ("", "")
+    );
+
+    let app = app();
+    let pads = app.global::<Pads>();
+    show(&app, made);
+    pads.set_selected_index(1);
+    settle();
+    assert_eq!(pads.get_rows().row_data(1).unwrap().name, "DualSense");
+    assert!(find_by_accessible_id(&app, "pads-battery").is_some());
+    pads.set_selected_index(2);
+    settle();
+    assert!(find_by_accessible_id(&app, "pads-battery").is_none());
+}
+
 /// A remembered pad forgotten last of the real pads selects the real pad
 /// before it, not the virtual pad below it in a list of its own, which
 /// Delete can't forget.
@@ -507,6 +544,7 @@ fn a_pad_forgotten_hands_the_selection_on_within_its_own_list() {
     let pads = app.global::<Pads>();
     let mut running = quick();
     running.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "xbox".to_string(),
         node: Some("/dev/input/event31".to_string()),
@@ -541,6 +579,7 @@ fn virtual_pads_follow_the_real_ones() {
 
     let mut running = quick();
     running.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "xbox".to_string(),
         node: Some("/dev/input/event31".to_string()),
@@ -566,7 +605,7 @@ fn virtual_pads_follow_the_real_ones() {
     assert_eq!(pad.maker, "microsoft");
     assert_eq!(
         (pad.word.as_str(), pad.tone.as_str(), pad.tag.as_str()),
-        ("In quick", "success", "event31")
+        ("quick", "success", "event31")
     );
     assert_eq!(
         (pad.identity.as_str(), pad.model.as_str(), pad.node.as_str()),
@@ -681,6 +720,7 @@ fn virtual_pads_follow_the_real_ones() {
     // One that presents itself as nobody else's is CtrlAssist's own.
     let mut generic = quick();
     generic.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "generic".to_string(),
         node: None,
@@ -699,6 +739,7 @@ fn virtual_pads_follow_the_real_ones() {
     // by that name where the daemon names no identity.
     let mut steam = quick();
     steam.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "steam-controller".to_string(),
         node: None,
@@ -836,6 +877,7 @@ fn keys_into_a_detail_land_somewhere_when_identify_cannot_buzz() {
     let mut running = quick();
     // A virtual pad not made yet.
     running.sinks = vec![SetupSink {
+        battery: None,
         name: "virtual".to_string(),
         identity: "generic".to_string(),
         node: None,

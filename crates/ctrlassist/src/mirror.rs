@@ -180,6 +180,7 @@ mod tests {
 
     fn pad(id: &str, connected: bool) -> payload::Pad {
         payload::Pad {
+            battery: None,
             id: id.to_string(),
             name: "Pad".to_string(),
             vendor: 1,

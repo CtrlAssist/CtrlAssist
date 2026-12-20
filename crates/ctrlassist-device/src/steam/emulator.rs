@@ -73,6 +73,30 @@ const GET_STRING_ATTRIBUTE: u8 = 0xae;
 /// The length of the field a serial is answered in, as the kernel's
 /// driver asks for it (`steam_get_serial`, `hid-steam.c:617-650`).
 const SERIAL_FIELD: u8 = 0x15;
+/// The battery report that says `battery`, in the layout the driver and
+/// SDL read (`super::Battery`).
+fn battery_report(battery: crate::Battery) -> [u8; BATTERY_SIZE] {
+    let state = match battery.state {
+        crate::BatteryState::Discharging => 1,
+        crate::BatteryState::Charging => 2,
+        crate::BatteryState::Full => 4,
+        crate::BatteryState::NotCharging => 3,
+    };
+    let percent = battery.percent.min(100);
+    // Between an empty cell's 3.3 V and a full one's 4.2.
+    let millivolts = 3300u16.saturating_add(u16::from(percent).saturating_mul(9));
+    let mut report = [0u8; BATTERY_SIZE];
+    let mut set = |at: usize, value: &[u8]| {
+        if let Some(place) = report.get_mut(at..at.saturating_add(value.len())) {
+            place.copy_from_slice(value);
+        }
+    };
+    set(0, &[BATTERY, state, percent]);
+    set(3, &millivolts.to_le_bytes());
+    set(13, &25_000u16.to_le_bytes());
+    report
+}
+
 /// The most a serial is: the battery the driver names `steam-<serial>`
 /// has a thermal zone, whose name is at most 19 characters.
 pub(crate) const SERIAL_MOST: usize = 13;
@@ -115,8 +139,12 @@ const EIO: u16 = 5;
 /// The state report's and a feature report's sizes as uhid takes them.
 const STATE_LENGTH: u16 = 54;
 const FEATURE_LENGTH: u16 = 64;
-const _: () =
-    assert!(STATE_LENGTH as usize == STATE_SIZE && FEATURE_LENGTH as usize == FEATURE_SIZE);
+const BATTERY_LENGTH: u16 = 15;
+const _: () = assert!(
+    STATE_LENGTH as usize == STATE_SIZE
+        && FEATURE_LENGTH as usize == FEATURE_SIZE
+        && BATTERY_LENGTH as usize == BATTERY_SIZE
+);
 
 /// A short item of a report descriptor with one byte of data.
 const fn item(prefix: u8, data: u8) -> [u8; 2] {
@@ -488,6 +516,28 @@ impl Emulator {
         let (kind, size) = head.split_at_mut(4);
         kind.copy_from_slice(&UHID_INPUT2.to_ne_bytes());
         size.copy_from_slice(&STATE_LENGTH.to_ne_bytes());
+        body.copy_from_slice(&report);
+        self.uhid.write_all(&event)
+    }
+
+    /// Sends a battery report that says `battery`: its level and what it
+    /// is doing, with a voltage to match the level and room temperature,
+    /// the pads behind it saying neither. Nothing for none: the driver
+    /// then says its state is unknown, as of a pad that has sent no such
+    /// report. A battery on a charger that isn't charging it is said by a
+    /// state the driver and SDL read as unknown, the pad's own terms
+    /// having no other.
+    pub(crate) fn set_battery(&mut self, battery: Option<crate::Battery>) -> io::Result<()> {
+        let Some(battery) = battery else {
+            return Ok(());
+        };
+        let report = battery_report(battery);
+        // UHID_INPUT2: type u32, size u16, then the report.
+        let mut event = [0u8; 6 + BATTERY_SIZE];
+        let (head, body) = event.split_at_mut(6);
+        let (kind, size) = head.split_at_mut(4);
+        kind.copy_from_slice(&UHID_INPUT2.to_ne_bytes());
+        size.copy_from_slice(&BATTERY_LENGTH.to_ne_bytes());
         body.copy_from_slice(&report);
         self.uhid.write_all(&event)
     }
@@ -1084,5 +1134,38 @@ mod tests {
         let long = create2(&"p".repeat(100), "", &descriptor);
         assert_eq!(long[4 + 128..4 + 128 + 63], [b'p'; 63]);
         assert_eq!(long[4 + 128 + 63], 0);
+    }
+
+    /// The battery report a virtual pad sends is read back, by the reader
+    /// a real pad's is read by, as the battery it was given.
+    #[test]
+    fn a_battery_report_is_read_back_as_the_battery_given() {
+        use crate::BatteryState::{Charging, Discharging, Full, NotCharging};
+        for (percent, state) in [
+            (77, Discharging),
+            (42, Charging),
+            (100, Full),
+            (0, Discharging),
+        ] {
+            let given = crate::Battery { percent, state };
+            let report = battery_report(given);
+            assert_eq!(report.len(), BATTERY_SIZE);
+            match crate::steam::parse(&report) {
+                Some(crate::steam::Input::Battery(read)) => {
+                    assert_eq!(read.level(), Some(given), "{report:02x?}");
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        // On a charger that isn't charging it: no state the pad has, so
+        // one both readers take for unknown.
+        let report = battery_report(crate::Battery {
+            percent: 60,
+            state: NotCharging,
+        });
+        match crate::steam::parse(&report) {
+            Some(crate::steam::Input::Battery(read)) => assert_eq!(read.level(), None),
+            other => panic!("{other:?}"),
+        }
     }
 }

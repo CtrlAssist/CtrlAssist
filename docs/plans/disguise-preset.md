@@ -8,7 +8,7 @@ A person with one pad and nobody helping can't use most of what CtrlAssist does 
 
 ## State
 
-Plan written; nothing built. Waiting on the maintainer's review, and on the decision marked open below.
+Plan written and its decisions made; nothing built. Waiting on the maintainer's word to build.
 
 ## What is there today
 
@@ -24,31 +24,32 @@ Plan written; nothing built. Waiting on the maintainer's review, and on the deci
 - **It is a preset of its own, not `unicast` with one output.** Widening the demux presets to carry audio means deciding whose sound a pad plays when several virtual pads have some, there being no mixer; with one of each there is nothing to decide. And a demux's switch has no meaning here.
 - **It expands to a source `pad`, a mux `mux` of that one input, and a sink `virtual`.** The mux is there so that rumble has a node to be switched off on, as it is in the two-pad presets; it is `priority`, which with one input selects nothing, takes no button from the pad and passes its motion and touchpad whole. The sink is named as the two-pad presets name theirs, so a client that knows `virtual` knows this one.
 - **Its keys:** `pad`, `identity`, `hide`, `managed`, `rumble`, `speaker`, `microphone`. `outputs`, `primary`, `assist` and `assist-gyro` are refused, each with which presets it belongs to.
-- **No stick deadzone, no second relay mode.** Neither was asked for; the full form has the deadzone.
+- **No deadzone setting in the form, and no second relay mode.** Neither was asked for; the full form has the deadzone.
 
-### Open: how `rumble`, `speaker` and `microphone` are written for one pad
-
-The two-pad presets write them as a choice among pads: `rumble = "assist"`, `speaker = "both"`. With one pad the choice is on or off. Two ways:
-
-1. **As on and off (recommended):** `rumble = false`, `speaker = true`, `microphone = true`; left out, rumble is on and the audio off, as in the two-pad presets. The profile reads as what it means, and the form shows a switch, the kind `managed` already is. The cost: one key then has two fields, a choice for two pads and a switch for one, so a client finds a field by its key and the preset together. That is needed anyway for `pad`, whose help is a demux's.
-2. **As the two-pad words:** `rumble = "none"`, `speaker = "both"`. One field per key stays true, with its choices and labels cut down per preset. The cost: `"both"` of one pad, and a choice's label and default that depend on the preset, which a field has no way to say today either.
+- **Its source has no deadzone, and neither has a demux preset's.** A source's deadzone, 0.1 unless a profile says otherwise, zeroes a stick's axes while they rest inside it, so that a worn stick's rest noise isn't activity to a mux. With one pad and nobody to outrank it only keeps small movements from the game, which the pad read directly would show. So `disguise`, `unicast` and `multicast` expand with `deadzone = 0`. A kept demux profile then passes what it swallowed before.
+- **`rumble`, `speaker` and `microphone` are one type each, for every preset,** in words that fit any number of pads: `all`, `none`, and for two pads `primary`, `assist` and, for the audio, `active`. `both` becomes `all`, which is what the full form already calls it on an audio node, as it calls no feedback `none`. A disguise takes `all` and `none` and is refused the rest. Not `true` and `false` for one pad: one key would then have two types and two fields of a form.
+- **A choice says which presets offer it,** as a field does, so the one field serves two pads and one. It is a plain, required part of what the daemon serves.
+- **The labels are On and Off everywhere:** "On", "Primary only", "Assist only", "Off", and for the audio "Active pad"; a disguise shows the first and last. No label depends on the preset.
+- **`pad`'s help is worded once,** for a demux and a disguise.
+- **No compatibility with profiles kept before this.** The schema stays at 1, which the daemon already declares (`SCHEMA`) and a file carries only once it isn't the current one; it is there to bump when a later release has profiles to keep faith with. A kept profile that says `both` is refused like any other word that isn't one of the key's, listed with what is wrong and left as it is. No alias, no rewrite, no hint of its own.
 
 ## Steps
 
 Each is a commit, with the gates run before it.
 
-1. **The preset in the protocol.** `Preset::Disguise`, its expansion, and the refusals' wording. Verified by the protocol's tests: the expansion equals the full-form profile written by hand, each refused key says where it belongs, and a profile that lacks only `pad` is kept with `pad` unset. A core scenario shows a one-input mux passes buttons, sticks, triggers, touchpad and motion unchanged, the Mode button among them, and that feedback reaches the pad or doesn't by the setting.
-2. **The form.** The mode's choice with its description; `pad`, and the three settings, worded for one pad; `Field` lookups by key and preset wherever the decision above needs them. Verified by the form's tests: a round trip through `to_toml` and `from_toml` for each setting, and that a two-pad profile's form is what it was.
-3. **The clients.** The window's Profiles pane, the tray's profile menu, the terminal's form, and what each says of a running setup with one source named `pad`. `just i18n-extract`, both templates committed. Verified by each client's tests against a daemon, and by a look at the window through its MCP server.
-4. **The whole.** A test that starts `disguise` on a fake pad: the virtual pad is there with the identity asked, the fake is hidden, a game's rumble reaches it or doesn't, and a fake DualSense's audio is joined. A VM check where the others have one for a preset.
-5. **The docs.** The README's modes, with relay as a third heading and the stanza for Disguise; the book's configuration page and a recipe; the architecture's Profiles and Terms; the generated pages (`just docs-gen`); the screenshots if the mode's choice shows in one. `just docs-links`.
-6. **Retire the plan** when the pull request is ready: decisions to the architecture, what wasn't tried to concerns.
+1. **The words and the deadzone.** `both` renamed `all` for the three keys, in the protocol, every client, the tests, the recipes and the book; the demux presets' sources at deadzone 0. Verified by the tests that already cover each, and one that a demux preset passes a stick inside the old deadzone.
+2. **The preset in the protocol.** `Preset::Disguise`, its expansion with deadzone 0, and the refusals' wording. Verified by the protocol's tests: the expansion equals the full-form profile written by hand, each refused key says where it belongs, and a profile that lacks only `pad` is kept with `pad` unset. A core scenario shows a one-input mux passes buttons, sticks, triggers, touchpad and motion unchanged, the Mode button among them, and that feedback reaches the pad or doesn't by the setting.
+3. **The form.** The mode's choice with its description; a choice's presets; the labels; `pad`'s help. Verified by the form's tests: a round trip through `to_toml` and `from_toml` for each setting, and that a two-pad profile's form is what it was.
+4. **The clients.** The window's Profiles pane, the tray's profile menu, the terminal's form, and what each says of a running setup with one source named `pad`. `just i18n-extract`, both templates committed. Verified by each client's tests against a daemon, and by a look at the window through its MCP server.
+5. **The whole.** A test that starts `disguise` on a fake pad: the virtual pad is there with the identity asked, the fake is hidden, a game's rumble reaches it or doesn't, and a fake DualSense's audio is joined. A VM check where the others have one for a preset.
+6. **The docs.** The README's modes, where the maintainer's draft has the heading, renamed relay, and the stanza for Disguise; the book's configuration page and a recipe; the architecture's Profiles and Terms; the generated pages (`just docs-gen`); the screenshots if the mode's choice shows in one. `just docs-links`.
+7. **Retire the plan** when the pull request is ready: decisions to the architecture, what wasn't tried to concerns.
 
 ## Not in this plan
 
-- **An identity for each output of a demux preset.** The full form has it; the preset form has one Identity and a number of outputs, and would need a field that grows with that number in three clients. Proposed as an idea, filed with this work.
+- **An identity for each output of a demux preset.** The full form has it; the preset form has one Identity and a number of outputs, and would need a field that grows with that number in three clients. Filed as an idea with this work.
 - **`unicast` with one output and its Mode button.** To be run once, and filed as a concern or fixed as a small fix of its own, whichever it turns out to be.
-- **Rumble and audio settings for the demux presets.**
+- **Rumble and audio settings for the demux presets.** The words now fit them; nothing else is done.
 
 ## Hardware checks owed
 

@@ -156,6 +156,12 @@ rustPlatform.buildRustPackage {
     substituteInPlace $out/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service \
       --replace-fail 'Exec=/usr/bin/ctrlassist-gui' "Exec=$out/bin/ctrlassist-gui"
 
+    # How the session bus starts the daemon, for a client that finds
+    # none: by its unit, which the file names.
+    install -Dm0644 packaging/systemd/io.github.ctrlassist.CtrlAssist.Daemon.service -t $out/share/dbus-1/services/
+    substituteInPlace $out/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.Daemon.service \
+      --replace-fail 'Exec=/usr/bin/ctrlassist ' "Exec=$out/bin/ctrlassist "
+
     # What a software center shows of the window.
     install -Dm0644 packaging/freedesktop/io.github.ctrlassist.CtrlAssist.metainfo.xml -t $out/share/metainfo/
 

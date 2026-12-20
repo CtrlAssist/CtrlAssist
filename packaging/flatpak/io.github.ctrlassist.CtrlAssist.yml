@@ -108,6 +108,11 @@ modules:
       # Settings and a second launch. It names the packages' path.
       - install -Dm0644 -t ${FLATPAK_DEST}/share/dbus-1/services packaging/systemd/io.github.ctrlassist.CtrlAssist.service
       - sed -i 's|^Exec=/usr/bin/|Exec=/app/bin/|' ${FLATPAK_DEST}/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service
+      # And the daemon from this one, for a client that finds none. The
+      # packages' names their unit, which a Flatpak has none of, so here
+      # the bus runs the command itself.
+      - install -Dm0644 -t ${FLATPAK_DEST}/share/dbus-1/services packaging/systemd/io.github.ctrlassist.CtrlAssist.Daemon.service
+      - sed -i -e 's|^Exec=/usr/bin/|Exec=/app/bin/|' -e '/^SystemdService=/d' ${FLATPAK_DEST}/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.Daemon.service
       - install -Dm0644 -t ${FLATPAK_DEST}/share/doc/ctrlassist packaging/licensing/NOTICE packaging/licensing/THIRD-PARTY-LICENSES.html
       - install -Dm0644 -t ${FLATPAK_DEST}/share/licenses/io.github.ctrlassist.CtrlAssist LICENSE
       # The icon's notice beside the project's own, and its license as

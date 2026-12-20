@@ -231,6 +231,14 @@ pkgs.testers.runNixOSTest {
         # The scheduling class of the daemon's thread named `input`: FF is first-in-first-out.
         machine.succeed("ps -eLo cls,comm | grep -E '^ *FF +input$'")
 
+    with subtest("the session bus starts the daemon's unit for whoever asks by its name, and answers once the daemon can be reached"):
+        machine.succeed(as_alice("systemctl --user stop ctrlassist-daemon.service"))
+        machine.fail(as_alice("ctrlassist status"))
+        machine.succeed(as_alice("busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus StartServiceByName su io.github.ctrlassist.CtrlAssist.Daemon 0"))
+        # At once, with no wait: the name is taken after the socket listens.
+        machine.succeed(as_alice("ctrlassist status"))
+        machine.succeed(as_alice("systemctl --user is-active ctrlassist-daemon.service"))
+
     with subtest("the tray runs without a tray host, for its notifications"):
         # Its unit hangs off graphical-session.target, which a desktop
         # reaches and this machine's bare compositor doesn't, so it is

@@ -48,7 +48,7 @@ Each is a commit or a few, with how it is checked.
 
 ## State
 
-Written 2026-12-20. The daemon takes its name; nothing asks the bus for it yet, and no service file is installed. Next: the daemon's bus service file in every channel.
+Written 2026-12-20. The daemon takes its name, and every channel installs its bus service file: in a virtual machine the bus started the stopped unit and the command answered at once. Nothing asks the bus for it yet. The Flatpak's copy of the file is written and not yet built or run. Next: the clients ask.
 
 ## Deviations
 

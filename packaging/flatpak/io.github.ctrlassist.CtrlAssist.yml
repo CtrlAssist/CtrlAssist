@@ -34,6 +34,12 @@ finish-args:
   # What udev knows of each pad, which is how one already connected is
   # told from a keyboard, and where its daemon is looked for.
   - --filesystem=/run/udev:ro
+  # A hiding service the host has some other way, as from a package's
+  # units: its socket, so a profile's pads are hidden and not only
+  # grabbed. Where the host has none the directory isn't there and
+  # nothing is shared. The service admits the daemon as it would one
+  # outside a sandbox: seen with a service run from the build tree.
+  - --filesystem=/run/ctrlassist
   # The settings window, which draws through Wayland alone.
   - --socket=wayland
   # The setups' audio: each virtual pad's sink and source are made in the

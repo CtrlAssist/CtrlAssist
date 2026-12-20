@@ -1,9 +1,12 @@
 # The Flatpak beside a hiding service on the host
 
-A Flatpak can't install the hiding service, so its daemon grabs pads and uses Steam's blacklist. A hiding service installed on the host some other way would serve it as it serves a package's daemon, if the sandbox were shown the service's socket: `--filesystem=/run/ctrlassist` in the manifest. The daemon already looks for the service each time a setup starts. The mount is made as an instance starts, so a service installed later would be found only by a daemon started after.
+A Flatpak can't install the hiding service. Its manifest shares `/run/ctrlassist`, where a service the host has some other way listens, so the Flatpak's daemon hides pads through it as a package's does. Tried on 2026-12-20 on the development machine, with the service run from the build tree and its directory shared by an override: the daemon found the service as its socket was made, was admitted, and a profile's two DualSense pads were hidden. The service's installed path, which the manifest names, hasn't been tried from a bundle.
 
-What would put the service on a host that can't take a package: on Bazzite, layering the rpm, which is the whole of CtrlAssist and leaves the Flatpak no reason; on SteamOS, units and rules under `/etc` with the binary under `/var` or the home directory, as other tools for the Deck do, which nobody here has tried and which may not outlast an update.
+What is left:
 
-**Why deferred.** There is no such install to find: the permission would name a path nothing makes. And how the service decides that its caller is the person at the seat was never looked at for a caller inside a sandbox.
+- **A way to put the service on a host that can't take a package.** On Bazzite, layering the rpm is the whole of CtrlAssist and leaves the Flatpak no reason; on SteamOS, units and rules under `/etc` with the binary under `/var` or the home directory, as other tools for the Deck do, which nobody here has tried and which may not outlast an update.
+- **A service installed after the daemon started.** The mount is made as an instance starts, so where the directory wasn't there then, the service is found only by a daemon started after.
+
+**Why deferred.** There is no such install to find on the systems the Flatpak is for.
 
 **Would bring it in.** A way of installing the hiding service alone on SteamOS, with someone to try it.

@@ -42,6 +42,11 @@ finish-args:
   # it can play, record and relink anything. The plugin the daemon's
   # client loads is the runtime's.
   - --filesystem=xdg-run/pipewire-0
+  # The tone a pad is told apart by, and what a game plays into a
+  # virtual pad's sink, go through PipeWire's PulseAudio server, a
+  # second socket of the same session's sound. Without it a DualSense
+  # on USB and a virtual pad buzz and don't beep: seen from a bundle.
+  - --socket=pulseaudio
   # The tray's icon is registered with the panel's watcher.
   - --talk-name=org.kde.StatusNotifierWatcher
   # The tray's notifications.

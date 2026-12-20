@@ -60,6 +60,11 @@ pub async fn take(name: &'static str, socket: &Path) -> Option<BusName> {
 
 /// [`take`] on a connection already made.
 async fn take_on(connection: zbus::Connection, name: &'static str) -> Option<BusName> {
+    // Nothing is served under the name, and the bus's own answers to a
+    // call are all a caller gets: said to zbus by having the object
+    // server made, without which it warns of calls a name taken first
+    // could lose.
+    let _ = connection.object_server();
     match connection
         .request_name_with_flags(name, RequestNameFlags::DoNotQueue.into())
         .await

@@ -135,6 +135,13 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
                 drawing: known.map_or(PadDrawing::Gamepad, |known| {
                     drawing_of(known.vendor, known.product)
                 }),
+                status_icon: crate::battery::icons(sink.battery).0[0].clone(),
+                status_icon_light: crate::battery::icons(sink.battery).0[1].clone(),
+                status_icon_plain: crate::battery::icons(sink.battery).1,
+                status_tone: SharedString::from(crate::battery::tone(sink.battery)),
+                battery: SharedString::from(
+                    sink.battery.map(crate::battery::words).unwrap_or_default(),
+                ),
                 word: SharedString::from(gettext("In {0}").replace("{0}", &setup.name)),
                 tone: SharedString::from(if node.is_some() { "success" } else { "neutral" }),
                 // What tells it from another of its kind: its node.
@@ -244,6 +251,13 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                 id: SharedString::from(pad.id.as_str()),
                 key: SharedString::from(key_of(&pad.id)),
                 name: SharedString::from(pad.name.as_str()),
+                status_icon: crate::battery::icons(pad.battery).0[0].clone(),
+                status_icon_light: crate::battery::icons(pad.battery).0[1].clone(),
+                status_icon_plain: crate::battery::icons(pad.battery).1,
+                status_tone: SharedString::from(crate::battery::tone(pad.battery)),
+                battery: SharedString::from(
+                    pad.battery.map(crate::battery::words).unwrap_or_default(),
+                ),
                 tag: SharedString::from(tag_of(&pad.id)),
                 model: SharedString::from(format!("{:04x}:{:04x}", pad.vendor, pad.product)),
                 connection: SharedString::from(match pad.bus {

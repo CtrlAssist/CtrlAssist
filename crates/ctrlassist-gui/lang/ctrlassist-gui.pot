@@ -160,6 +160,26 @@ msgstr ""
 msgid "diagnostic info"
 msgstr ""
 
+#: crates/ctrlassist-gui-app/src/battery.rs
+#, rust-format
+msgid "{0}%, charging"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/battery.rs
+#, rust-format
+msgid "{0}%, full"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/battery.rs
+#, rust-format
+msgid "{0}%, not charging"
+msgstr ""
+
+#: crates/ctrlassist-gui-app/src/battery.rs
+#, rust-format
+msgid "{0}%"
+msgstr ""
+
 #: crates/ctrlassist-gui-app/src/pads.rs
 #, rust-format
 msgid "In {0}"
@@ -784,6 +804,27 @@ msgid ""
 "Grabbed, which a program that reads controllers another way still sees, or "
 "Visible. The profile that is running with it decides, by its Visibility "
 "choice."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid "Battery"
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid ""
+"What this virtual controller tells games and the desktop of its battery: the "
+"lowest of the controllers behind it. It says charging only when every one of "
+"them is charging or full."
+msgstr ""
+
+#: crates/ctrlassist-gui/ui/components/pads_pane.slint
+msgctxt "PadDetail"
+msgid ""
+"This controller's battery, as its driver last said it. A controller on a "
+"cable with no battery, and one whose driver says nothing of it, has none "
+"shown."
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/pads_pane.slint

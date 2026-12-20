@@ -182,8 +182,19 @@ const STEAM_NAME: &str = "Steam Controller";
 fn pad(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str>) -> Pad {
     // A pad in no setup here is one that is away.
     let connected = setup.is_some();
+    // Made up, a state each: on its battery, charging, full on its
+    // charger, and none at all for the rest.
+    let battery = |percent, state| Some(ctrlassist::Battery { percent, state });
+    let battery = match (connected, id) {
+        (false, _) => None,
+        (_, DUALSENSE) => battery(65, ctrlassist::BatteryState::Discharging),
+        (_, SWITCH) => battery(5, ctrlassist::BatteryState::Discharging),
+        (_, XBOX) => battery(25, ctrlassist::BatteryState::Charging),
+        (_, DUALSHOCK) => battery(100, ctrlassist::BatteryState::Full),
+        _ => None,
+    };
     Pad {
-        battery: None,
+        battery,
         id: id.to_string(),
         name: name.to_string(),
         vendor,
@@ -240,7 +251,13 @@ fn running(
         reason: None,
         sources,
         sinks: vec![SetupSink {
-            battery: None,
+            // What a virtual pad that has a battery would say.
+            battery: matches!(identity, "dualsense" | "steam-controller").then_some(
+                ctrlassist::Battery {
+                    percent: 15,
+                    state: ctrlassist::BatteryState::Discharging,
+                },
+            ),
             name: "game".to_string(),
             identity: identity.to_string(),
             node: Some(node.to_string()),

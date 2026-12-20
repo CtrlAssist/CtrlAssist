@@ -66,7 +66,25 @@ component PadListRow inherits ListRow {
                 spacing: Design.gap-tight;
                 alignment: start;
 
-                Rectangle {
+                // Its battery, or a pad where it has none, in the color
+                // the dot had: there or not. A theme with neither icon
+                // leaves the dot.
+                if root.pad.status-icon.width > 0: Image {
+                    y: (parent.height - self.height) / 2;
+                    width: Design.size-status-icon;
+                    height: Design.size-status-icon;
+                    source: Theme.dark-mode ? root.pad.status-icon : root.pad.status-icon-light;
+                    // One that isn't connected is gray, whole. A connected
+                    // one keeps the colors its parts were given as it was
+                    // loaded; where the theme's icon has no parts to
+                    // color, it is tinted whole, by how low it is.
+                    colorize: !root.pad.connected ? Theme.text-faint
+                        : !root.pad.status-icon-plain ? transparent
+                        : root.pad.status-tone == "danger" ? Theme.danger
+                        : root.pad.status-tone == "warn" ? Theme.warn
+                        : Theme.text;
+                }
+                if root.pad.status-icon.width == 0: Rectangle {
                     y: (parent.height - self.height) / 2;
                     width: Design.size-status-dot;
                     height: Design.size-status-dot;
@@ -89,6 +107,7 @@ component PadListRow inherits ListRow {
                     font-family: Theme.mono-font;
                     vertical-alignment: center;
                 }
+
             }
         }
     }
@@ -686,6 +705,23 @@ component PadDetail inherits Rectangle {
                                 color: Theme.text;
                                 font-size: Design.font-body;
                                 accessible-id: root.id-prefix + "pads-visibility";
+                            }
+                        }
+                    }
+                    if root.pad.battery != "": FormRow {
+                        id-prefix: root.id-prefix + "pads-";
+                        label: @tr("Battery");
+                        key: "battery";
+                        help: root.pad.is-virtual ? @tr("What this virtual controller tells games and the desktop of its battery: the lowest of the controllers behind it. It says charging only when every one of them is charging or full.")
+                            : @tr("This controller's battery, as its driver last said it. A controller on a cable with no battery, and one whose driver says nothing of it, has none shown.");
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text {
+                                text: root.pad.battery;
+                                color: Theme.text;
+                                font-size: Design.font-body;
+                                accessible-id: root.id-prefix + "pads-battery";
                             }
                         }
                     }

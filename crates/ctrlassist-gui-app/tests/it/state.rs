@@ -3,7 +3,9 @@
 
 use ctrlassist::{DaemonClient, Hiding, Problem, Profile, Reloaded, TrayClient};
 use ctrlassist_daemon::{Daemon, Paths};
-use ctrlassist_gui::state::{Presence, Snapshot, health, reload_banner, reload_summary, watch};
+use ctrlassist_gui::state::{
+    Presence, Snapshot, ask_for_services, health, reload_banner, reload_summary, watch,
+};
 use ctrlassist_gui::{AppWindow, Errors, Pane, ServiceHealth, Tray};
 use ctrlassist_protocol::VERSION;
 use slint::ComponentHandle;
@@ -404,4 +406,25 @@ async fn a_window_opened_with_no_daemon_shows_it_away_once_the_lookups_have_answ
     .await
     .expect("the window never showed the daemon and the tray as away");
     assert_eq!(last, Snapshot::default());
+}
+
+/// Opened on a socket that isn't the user's own, with no daemon and no
+/// tray there, the window asks no bus for either: the bus starts them on
+/// the user's own socket and nowhere else. With no client for a tray it
+/// asks for the daemon alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn on_a_socket_not_the_users_own_the_window_asks_no_bus_for_a_daemon_or_a_tray() {
+    let dir = tempfile::Builder::new()
+        .prefix("ca")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let socket = dir.path().join("zenoh.sock");
+    let daemon = DaemonClient::connect(&socket).await.unwrap();
+    let tray = TrayClient::beside(&daemon).await.unwrap();
+    tray.look_up(&socket);
+    assert_eq!(
+        ask_for_services(daemon.clone(), Some(tray), socket.clone()).await,
+        (false, false)
+    );
+    assert_eq!(ask_for_services(daemon, None, socket).await, (false, false));
 }

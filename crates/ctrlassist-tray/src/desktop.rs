@@ -101,10 +101,11 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     // goes later is waited for, as before.
     let (absent, at) = (daemon.clone(), options.socket.clone());
     let asked = async move {
-        absent.presence_known().await;
-        if !absent.is_available() {
-            bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, &at).await;
-        }
+        let absent = async {
+            absent.presence_known().await;
+            !absent.is_available()
+        };
+        bus::ask_where_absent(ctrlassist_protocol::DAEMON_BUS_NAME, &at, absent).await;
     };
     if matches!(name, Taken::Held) {
         // Not before the daemon is asked for: the tray that is running

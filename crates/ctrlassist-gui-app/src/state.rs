@@ -431,3 +431,33 @@ pub(crate) fn wire_reload(app: &AppWindow, daemon: &DaemonClient, tray: Option<&
         });
     });
 }
+
+/// With no daemon on `socket`, asks the session bus for one, and then
+/// for a tray where there is none: each once, as the window opens, so a
+/// tray that goes while the window is open stays gone until the next.
+/// The session keeps dialing and finds both. A tray that was up and
+/// waiting for a daemon holds its name, and the bus starts no second.
+/// Returns whether a daemon, and a tray, then holds its name.
+pub async fn ask_for_services(
+    daemon: DaemonClient,
+    tray: Option<TrayClient>,
+    socket: std::path::PathBuf,
+) -> (bool, bool) {
+    use ctrlassist_daemon::bus;
+    let no_daemon = async {
+        daemon.presence_known().await;
+        !daemon.is_available()
+    };
+    let daemon_held =
+        bus::ask_where_absent(ctrlassist_protocol::DAEMON_BUS_NAME, &socket, no_daemon).await;
+    let Some(tray) = tray else {
+        return (daemon_held, false);
+    };
+    let no_tray = async {
+        tray.presence_known().await;
+        !tray.is_available()
+    };
+    let tray_held =
+        bus::ask_where_absent(ctrlassist_protocol::TRAY_BUS_NAME, &socket, no_tray).await;
+    (daemon_held, tray_held)
+}

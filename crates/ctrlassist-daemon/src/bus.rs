@@ -127,6 +127,23 @@ pub async fn ask(name: &'static str, socket: &Path) -> bool {
     }
 }
 
+/// [Asks](ask) for the service that holds `name` once `absent` has
+/// answered that it isn't there, and not otherwise: what a client does
+/// once, as it starts, with its own way of learning whether the service
+/// is there. Returns whether one holds the name after asking, and
+/// `false` where nothing was asked.
+pub async fn ask_where_absent(
+    name: &'static str,
+    socket: &Path,
+    absent: impl Future<Output = bool>,
+) -> bool {
+    if absent.await {
+        ask(name, socket).await
+    } else {
+        false
+    }
+}
+
 /// [`ask`] on a connection already made.
 async fn ask_on(connection: &zbus::Connection, name: &'static str) -> bool {
     let service = zbus::names::WellKnownName::from_static_str_unchecked(name);
@@ -243,6 +260,86 @@ mod tests {
         assert!(!ask_on(&client, NAME).await);
         let _daemon = take_on(connect(&bus).await, NAME).await;
         assert!(ask_on(&client, NAME).await);
+    }
+
+    const CHILD: &str = "CTRLASSIST_BUS_CHILD";
+
+    /// On the user's own socket and their session bus, a service takes
+    /// its name and a client asking for it is told so; before that, and
+    /// for a service that is there, nothing is started. The socket and
+    /// the bus are read from the environment, so this runs in a child
+    /// process, as a second run of this test, with a runtime directory
+    /// and a bus of the test's own for its user's.
+    #[tokio::test]
+    async fn on_the_users_own_socket_a_name_is_taken_and_asked_for_on_their_bus() {
+        const TEST: &str =
+            "bus::tests::on_the_users_own_socket_a_name_is_taken_and_asked_for_on_their_bus";
+        if std::env::var_os(CHILD).is_some() {
+            let own = ctrlassist_protocol::bootstrap::default_socket_path().unwrap();
+            // No service file on this bus, and nothing holding the name.
+            assert!(!ask(NAME, &own).await);
+            assert!(!ask_where_absent(NAME, &own, std::future::ready(true)).await);
+            let Taken::Ours(held) = take(NAME, &own).await else {
+                panic!("the name is free on a bus of the test's own");
+            };
+            assert!(ask(NAME, &own).await);
+            assert!(ask_where_absent(NAME, &own, std::future::ready(true)).await);
+            // A service that is there isn't asked for, whoever holds what.
+            assert!(!ask_where_absent(NAME, &own, std::future::ready(false)).await);
+            // Another socket's client isn't told of this one's service.
+            assert!(!ask(NAME, Path::new("/nowhere/zenoh.sock")).await);
+            held.release().await;
+            assert!(!ask(NAME, &own).await);
+            return;
+        }
+        let Some(bus) = private_bus(TEST) else {
+            return;
+        };
+        let runtime = tempfile::tempdir().unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TEST])
+            .env(CHILD, "1")
+            .env("XDG_RUNTIME_DIR", runtime.path())
+            .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && said.contains("1 passed"),
+            "the child's run of this test: {said}{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+    }
+
+    /// With no session bus to reach, a service on the user's own socket
+    /// runs without its name and a client is told there is none: in a
+    /// child process again, whose bus address leads nowhere.
+    #[tokio::test]
+    async fn with_no_session_bus_nothing_is_taken_or_started() {
+        const TEST: &str = "bus::tests::with_no_session_bus_nothing_is_taken_or_started";
+        if std::env::var_os(CHILD).is_some() {
+            let own = ctrlassist_protocol::bootstrap::default_socket_path().unwrap();
+            assert!(matches!(take(NAME, &own).await, Taken::Unasked));
+            assert!(!ask(NAME, &own).await);
+            return;
+        }
+        let runtime = tempfile::tempdir().unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TEST])
+            .env(CHILD, "1")
+            .env("XDG_RUNTIME_DIR", runtime.path())
+            .env(
+                "DBUS_SESSION_BUS_ADDRESS",
+                format!("unix:path={}", runtime.path().join("no-bus").display()),
+            )
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && said.contains("1 passed"),
+            "the child's run of this test: {said}{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
     }
 
     /// Only the socket in the user's own runtime directory is theirs: no

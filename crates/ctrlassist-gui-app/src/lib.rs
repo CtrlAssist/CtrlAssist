@@ -213,25 +213,11 @@ pub fn run() -> Result<()> {
     if let Some(tray) = &tray {
         tray.look_up(&socket);
     }
-    // With no daemon there, the session bus is asked for one, and then
-    // for a tray where there is none: each once, as the window opens, so
-    // a tray quit while the window is open stays quit. The session keeps
-    // dialing and finds both. A tray that was up and waiting for a
-    // daemon holds its name, and the bus starts no second.
-    let (absent, no_tray, at) = (daemon.clone(), tray.clone(), socket);
-    rt.spawn(async move {
-        use ctrlassist_daemon::bus;
-        absent.presence_known().await;
-        if !absent.is_available() {
-            bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, &at).await;
-        }
-        if let Some(tray) = no_tray {
-            tray.presence_known().await;
-            if !tray.is_available() {
-                bus::ask(ctrlassist_protocol::TRAY_BUS_NAME, &at).await;
-            }
-        }
-    });
+    rt.spawn(state::ask_for_services(
+        daemon.clone(),
+        tray.clone(),
+        socket,
+    ));
     state::wire_reload(&app, &daemon, tray.as_ref());
     settings::wire(&app, tray.as_ref());
     about::wire(&app, &daemon);

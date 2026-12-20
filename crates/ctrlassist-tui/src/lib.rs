@@ -13,7 +13,7 @@ mod lanes;
 pub mod view;
 
 use std::io::IsTerminal;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -21,6 +21,7 @@ use crossterm::event::{Event, EventStream, KeyEventKind};
 use ctrlassist::form::Field;
 use ctrlassist::picks::Picks;
 use ctrlassist::{DaemonClient, StateWatcher, StateWatcherConfig};
+use ctrlassist_daemon::bus;
 use futures_util::{Stream, StreamExt};
 use ratatui::Terminal;
 use ratatui::backend::Backend;
@@ -337,6 +338,17 @@ where
     }
 }
 
+/// With no daemon on `socket`, asks the session bus for one, once, as
+/// the interface starts: the session keeps dialing and finds it. Returns
+/// whether a daemon then holds its name.
+async fn ask_for_daemon(daemon: DaemonClient, socket: PathBuf) -> bool {
+    let absent = async {
+        daemon.presence_known().await;
+        !daemon.is_available()
+    };
+    bus::ask_where_absent(ctrlassist_protocol::DAEMON_BUS_NAME, &socket, absent).await
+}
+
 /// Runs the interface on the terminal until the person leaves it.
 ///
 /// # Errors
@@ -352,15 +364,7 @@ pub async fn run(socket: &Path) -> Result<()> {
         );
     }
     let daemon = DaemonClient::connect(socket).await?;
-    // With no daemon there, the session bus is asked for one, once; the
-    // session keeps dialing and finds it.
-    let (absent, at) = (daemon.clone(), socket.to_path_buf());
-    tokio::spawn(async move {
-        absent.presence_known().await;
-        if !absent.is_available() {
-            ctrlassist_daemon::bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, &at).await;
-        }
-    });
+    tokio::spawn(ask_for_daemon(daemon.clone(), socket.to_path_buf()));
     // This puts the terminal back as it was on a panic as well.
     let mut terminal = ratatui::try_init()?;
     let outcome = follow(&mut terminal, daemon, EventStream::new()).await;
@@ -379,6 +383,20 @@ mod tests {
 
     use super::*;
     use crate::app::{Focus, Row};
+
+    /// Started on a socket that isn't the user's own, with no daemon
+    /// there, the interface asks no bus for one: the bus starts a daemon
+    /// on the user's own socket and nowhere else.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn with_no_daemon_on_a_socket_not_the_users_own_no_bus_is_asked() {
+        let dir = tempfile::Builder::new()
+            .prefix("ctrlassist-tui-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let socket = dir.path().join("zenoh.sock");
+        let daemon = DaemonClient::connect(&socket).await.unwrap();
+        assert!(!ask_for_daemon(daemon, socket).await);
+    }
 
     /// A daemon that keeps `couch`: it takes each change once it is
     /// let, keeps it or refuses it, and never answers a start until it

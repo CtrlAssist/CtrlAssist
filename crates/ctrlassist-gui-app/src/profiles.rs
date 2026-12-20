@@ -113,6 +113,7 @@ fn strings(items: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
 /// One field of the form, holding `value`.
 fn field_row(
     field: &Field,
+    preset: &str,
     value: &str,
     pads: &[Pad],
     profile: &str,
@@ -130,8 +131,10 @@ fn field_row(
     match &field.kind {
         Kind::Choice { choices } => {
             row.kind = SharedString::from("choice");
-            row.options = strings(choices.iter().map(|choice| choice.label.clone()));
-            row.option_values = strings(choices.iter().map(|choice| choice.value.clone()));
+            // A choice of other presets alone isn't this profile's to make.
+            let offered = || choices.iter().filter(|choice| choice.offered_in(preset));
+            row.options = strings(offered().map(|choice| choice.label.clone()));
+            row.option_values = strings(offered().map(|choice| choice.value.clone()));
             if let Some(chosen) = choices.iter().find(|choice| choice.value == value) {
                 row.value_label = SharedString::from(chosen.label.as_str());
             }
@@ -448,7 +451,7 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                         .map(|field| {
                             let value = values.get(&field.key).map_or("", String::as_str);
                             let meant = meant_fields.get(&field.key).copied();
-                            field_row(field, value, &known.pads, name, meant)
+                            field_row(field, &preset, value, &known.pads, name, meant)
                         })
                         .collect()
                 })
@@ -485,6 +488,7 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                 _ => match preset.as_str() {
                     "priority" | "average" | "toggle" => "merge",
                     "unicast" | "multicast" => "split",
+                    "disguise" => "relay",
                     _ => "",
                 },
             };

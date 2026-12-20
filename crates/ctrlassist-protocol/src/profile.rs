@@ -119,8 +119,8 @@ pub struct NamedSwitchTable {
     pub button: Option<String>,
 }
 
-/// Which of a preset's two pads a virtual pad's sound reaches, or whose
-/// microphones it hears.
+/// Which of a preset's pads a virtual pad's sound reaches, or whose
+/// microphones it hears. A preset of one pad takes `all` or `none`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Audio {
@@ -211,7 +211,8 @@ pub enum AudioModeName {
     Held,
 }
 
-/// Who feels what a game rumbles, in a preset of two pads.
+/// Who feels what a game rumbles, in a preset of two pads or of one as
+/// one virtual pad, which takes `all` or `none`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Rumble {

@@ -8,7 +8,7 @@ A person with one pad and nobody helping can't use most of what CtrlAssist does 
 
 ## State
 
-Plan written and its decisions made; nothing built. Waiting on the maintainer's word to build.
+Being built. Done: the words and the deadzone, the preset, the form and the clients. Next: the test of the whole, then the docs. The tests that make pads are left to CI, by the maintainer's choice, so nothing here is a verdict until a pull request's full run.
 
 ## What is there today
 
@@ -61,4 +61,7 @@ None of this can be shown on fakes alone:
 
 ## Deviations
 
-None yet.
+- **The form and the clients are one commit.** The labels are the form's and every client's tests say them, so neither passes its gates without the other.
+- **A form leaves out a choice its preset doesn't offer.** A profile changed from two pads to a disguise in the window still holds `rumble = "assist"` in the form's values, which the daemon would refuse; `to_toml` writes nothing for it, so the field stands at its default. Not foreseen in the plan.
+- **A disguise has a tile of its own in the window,** Breeze's `actor`, the two masks, or failing that `view-private`. A profile of one pad and one virtual pad had no shape, and would have shown the glyph of one written by hand.
+- **The served labels are not gettext messages,** so there was nothing to extract: they are the daemon's text, as [i18n.md](../i18n.md) says.

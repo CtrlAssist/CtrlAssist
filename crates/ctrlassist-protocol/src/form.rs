@@ -32,6 +32,17 @@ pub struct Choice {
     /// "Right bumper". Empty where there is no caption.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub brief: String,
+    /// The presets that offer it, of the ones its field belongs to, as a
+    /// profile writes them; empty for a choice of every one of them.
+    pub presets: Vec<String>,
+}
+
+impl Choice {
+    /// Whether `preset` offers the choice.
+    #[must_use]
+    pub fn offered_in(&self, preset: &str) -> bool {
+        self.presets.is_empty() || self.presets.iter().any(|name| name == preset)
+    }
 }
 
 /// What a field holds, and so what a form shows for it.
@@ -123,6 +134,15 @@ fn choice(value: &str, label: &str, description: &str) -> Choice {
         description: description.to_string(),
         caption: String::new(),
         brief: String::new(),
+        presets: Vec::new(),
+    }
+}
+
+/// A choice of the presets of two pads alone.
+fn of_two(value: &str, label: &str, description: &str) -> Choice {
+    Choice {
+        presets: names(&TWO_PADS),
+        ..choice(value, label, description)
     }
 }
 
@@ -132,12 +152,18 @@ const TWO_PADS: [&str; 3] = ["priority", "average", "toggle"];
 /// the assist takes them.
 const MOTION_TAKEN: [&str; 2] = ["priority", "average"];
 /// Those of one pad, and of them the ones that share it out.
+/// Those where a pad feels and hears a game: of two pads, or of one as
+/// one virtual pad.
+const FED_BACK: [&str; 4] = ["priority", "average", "toggle", "disguise"];
 const ONE_PAD: [&str; 3] = ["unicast", "multicast", "disguise"];
 const SHARED_OUT: [&str; 2] = ["unicast", "multicast"];
 
 fn names(presets: &[&str]) -> Vec<String> {
     presets.iter().map(|name| (*name).to_string()).collect()
 }
+
+/// What On means, for one pad or two.
+const EVERY_PAD: &str = "Every pad of the profile.";
 
 /// A button's name as a person reads it: `left-bumper` as `Left bumper`.
 fn button_label(name: &str) -> String {
@@ -203,21 +229,22 @@ fn described() -> Vec<Field> {
             choices: Audio::ALL
                 .into_iter()
                 .map(|audio| {
-                    let (label, description) = match audio {
-                        Audio::None => ("Neither", none),
-                        Audio::All => ("Both pads", ""),
-                        Audio::Primary => ("Primary only", ""),
-                        Audio::Assist => ("Assist only", ""),
-                        Audio::Active => (
+                    let value = audio.as_str();
+                    match audio {
+                        Audio::None => choice(value, "Off", none),
+                        Audio::All => choice(value, "On", EVERY_PAD),
+                        Audio::Primary => of_two(value, "Primary only", ""),
+                        Audio::Assist => of_two(value, "Assist only", ""),
+                        Audio::Active => of_two(
+                            value,
                             "Active pad",
                             "Whoever has control: the pad a toggle is handed to, and both pads in any other mode.",
                         ),
-                    };
-                    choice(audio.as_str(), label, description)
+                    }
                 })
                 .collect(),
         },
-        presets: names(&TWO_PADS),
+        presets: names(&FED_BACK),
         default: Audio::default().as_str().to_string(),
         group: String::new(),
     }
@@ -254,6 +281,11 @@ fn described() -> Vec<Field> {
                         "Multicast",
                         "One pad as several virtual pads, all at once.",
                     ),
+                    choice(
+                        Preset::Disguise.as_str(),
+                        "Disguise",
+                        "One pad as one virtual pad, which says it is whatever the identity is.",
+                    ),
                 ],
             },
             presets: Vec::new(),
@@ -267,7 +299,12 @@ fn described() -> Vec<Field> {
             "The helper's pad, which outranks the primary.",
             &TWO_PADS,
         ),
-        pad("pad", "Pad", "The pad that is shared out.", &ONE_PAD),
+        pad(
+            "pad",
+            "Pad",
+            "The pad the virtual pads are made from.",
+            &ONE_PAD,
+        ),
         Field {
             key: "outputs".to_string(),
             label: "Outputs".to_string(),
@@ -312,16 +349,16 @@ fn described() -> Vec<Field> {
         Field {
             key: "rumble".to_string(),
             label: "Rumble".to_string(),
-            help: "Who feels what a game sends back: rumble, a DualSense's haptics and trigger effects, and its lights. With both pads, a toggle sends it to the one that has control.".to_string(),
+            help: "Who feels what a game sends back: rumble, a DualSense's haptics and trigger effects, and its lights. On, a toggle sends it to the pad that has control.".to_string(),
             kind: Kind::Choice {
                 choices: vec![
-                    choice(Rumble::All.as_str(), "Both pads", ""),
-                    choice(Rumble::Primary.as_str(), "Primary only", ""),
-                    choice(Rumble::Assist.as_str(), "Assist only", ""),
-                    choice(Rumble::None.as_str(), "Neither", ""),
+                    choice(Rumble::All.as_str(), "On", EVERY_PAD),
+                    of_two(Rumble::Primary.as_str(), "Primary only", ""),
+                    of_two(Rumble::Assist.as_str(), "Assist only", ""),
+                    choice(Rumble::None.as_str(), "Off", "Nobody feels it."),
                 ],
             },
-            presets: names(&TWO_PADS),
+            presets: names(&FED_BACK),
             default: Rumble::default().as_str().to_string(),
             group: String::new(),
         },
@@ -406,7 +443,8 @@ fn described() -> Vec<Field> {
 pub type Values = BTreeMap<String, String>;
 
 /// The profile a form's values make, as TOML. A field that doesn't
-/// belong to the chosen preset is left out, as is one at its default,
+/// belong to the chosen preset is left out, as is a choice the preset
+/// doesn't offer, one at its default,
 /// and one with no value: what is missing that a preset needs is for
 /// the daemon's check to say.
 #[must_use]
@@ -418,6 +456,15 @@ pub fn to_toml(fields: &[Field], values: &Values) -> String {
             continue;
         };
         if !field.applies_to(preset) || (field.key != PRESET && *value == field.default) {
+            continue;
+        }
+        // Nor a choice the preset doesn't offer, as one kept from another
+        // preset is: it stands at its default.
+        if let Kind::Choice { choices } = &field.kind
+            && choices
+                .iter()
+                .any(|choice| choice.value == *value && !choice.offered_in(preset))
+        {
             continue;
         }
         // A number and the two words stand bare; anything else, under any

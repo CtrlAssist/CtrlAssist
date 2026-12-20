@@ -1133,13 +1133,113 @@ mod form {
         }
     }
 
+    /// Whether `preset` offers `value` of the field.
+    fn offers(field: &form::Field, preset: &str, value: &str) -> bool {
+        let Kind::Choice { choices } = &field.kind else {
+            return true;
+        };
+        choices
+            .iter()
+            .any(|choice| choice.value == value && choice.offered_in(preset))
+    }
+
+    /// One pad feels a game or doesn't, and is heard or isn't: a disguise
+    /// is offered those two of each field's choices, by the labels the
+    /// presets of two pads read them by too.
+    #[test]
+    fn a_disguise_is_offered_on_and_off() {
+        let fields = form::fields();
+        for key in ["rumble", "speaker", "microphone"] {
+            let field = fields.iter().find(|field| field.key == key).unwrap();
+            assert!(field.applies_to("disguise"), "{key}");
+            assert!(!field.applies_to("unicast"), "{key}");
+            let Kind::Choice { choices } = &field.kind else {
+                panic!("{field:?}");
+            };
+            let offered = |preset: &str| -> Vec<(&str, &str)> {
+                choices
+                    .iter()
+                    .filter(|choice| choice.offered_in(preset))
+                    .map(|choice| (choice.value.as_str(), choice.label.as_str()))
+                    .collect()
+            };
+            let mut one = offered("disguise");
+            one.sort_unstable();
+            assert_eq!(one, [("all", "On"), ("none", "Off")], "{key}");
+            let two = offered("priority");
+            assert_eq!(two.len(), choices.len(), "{key}");
+            assert!(two.contains(&("primary", "Primary only")), "{key}");
+        }
+        for (key, belongs) in [("pad", true), ("outputs", false), ("assist-gyro", false)] {
+            let field = fields.iter().find(|field| field.key == key).unwrap();
+            assert_eq!(field.applies_to("disguise"), belongs, "{key}");
+        }
+
+        let mut values = Values::new();
+        for (key, value) in [
+            ("mode", "disguise"),
+            ("pad", "model:054c:0ce6"),
+            ("identity", "dualsense"),
+            ("rumble", "none"),
+            ("speaker", "all"),
+            ("microphone", "none"),
+        ] {
+            values.insert(key.to_string(), value.to_string());
+        }
+        let toml = form::to_toml(&fields, &values);
+        assert_eq!(
+            toml,
+            "mode = \"disguise\"\npad = \"model:054c:0ce6\"\nidentity = \"dualsense\"\nrumble = \"none\"\nspeaker = \"all\"\n"
+        );
+        Profile::check(&toml).unwrap();
+        let read = form::from_toml(&fields, &toml).unwrap();
+        assert_eq!(read["rumble"], "none");
+        assert_eq!(read["speaker"], "all");
+        assert_eq!(read["microphone"], "none");
+        assert_eq!(read.get("outputs"), None);
+    }
+
+    /// A choice kept from a preset of two pads isn't written for one
+    /// that doesn't offer it, so changing the mode leaves a profile the
+    /// daemon keeps, the field at its default.
+    #[test]
+    fn a_choice_the_preset_does_not_offer_is_left_out() {
+        let fields = form::fields();
+        let mut values = Values::new();
+        for (key, value) in [
+            ("mode", "disguise"),
+            ("pad", "model:054c:0ce6"),
+            ("rumble", "assist"),
+            ("speaker", "active"),
+            ("microphone", "primary"),
+        ] {
+            values.insert(key.to_string(), value.to_string());
+        }
+        let toml = form::to_toml(&fields, &values);
+        assert_eq!(toml, "mode = \"disguise\"\npad = \"model:054c:0ce6\"\n");
+        Profile::check(&toml).unwrap();
+        let read = form::from_toml(&fields, &toml).unwrap();
+        assert_eq!(
+            (read["rumble"].as_str(), read["speaker"].as_str()),
+            ("all", "none")
+        );
+        // The same values are a preset of two pads' own.
+        values.insert("mode".to_string(), "toggle".to_string());
+        values.insert("primary".to_string(), "model:0001:0001".to_string());
+        values.insert("assist".to_string(), "model:0002:0002".to_string());
+        let toml = form::to_toml(&fields, &values);
+        assert!(toml.contains("rumble = \"assist\"\n"), "{toml}");
+        assert!(toml.contains("speaker = \"active\"\n"), "{toml}");
+        Profile::check(&toml).unwrap();
+    }
+
     /// Every preset, with every other field at each of its values in
     /// turn, writes a profile the daemon would keep, and reads back.
     #[test]
     fn what_a_form_writes_is_a_profile_and_reads_back_as_written() {
         let fields = form::fields();
         let presets = samples(&fields[0]);
-        assert_eq!(presets.len(), 5);
+        assert_eq!(presets.len(), 6);
         let mut made = 0;
         for preset in &presets {
             // A filled form, every field at its first value.
@@ -1150,6 +1250,10 @@ mod form {
             base.insert(form::PRESET.to_string(), preset.clone());
             for field in fields.iter().skip(1) {
                 for value in samples(field) {
+                    // What the preset doesn't offer has a test of its own.
+                    if !offers(field, preset, &value) {
+                        continue;
+                    }
                     let mut values = base.clone();
                     values.insert(field.key.clone(), value);
                     let toml = form::to_toml(&fields, &values);

@@ -151,6 +151,55 @@ fn field(row: &ProfileRow, key: &str) -> ProfileFieldRow {
         .expect("the form has the field")
 }
 
+/// A disguise has one pad: its form has the pad, the identity and what
+/// one pad can be asked, on or off, with an audio card of its own.
+#[test]
+fn a_disguise_s_form_offers_on_and_off() {
+    let mut known = known();
+    known.profiles.push(profile(
+        "solo",
+        "mode = \"disguise\"\npad = \"address:0a:1b:2c:3d:4e:14\"\nspeaker = \"all\"\n",
+    ));
+    let rows = profiles::rows(&known, &BTreeMap::new());
+    let solo = row(&rows, "solo");
+    assert_eq!(
+        keys(solo),
+        [
+            "hide",
+            "identity",
+            "microphone",
+            "mode",
+            "pad",
+            "rumble",
+            "speaker"
+        ]
+    );
+    let options = |key: &str| -> Vec<(String, String)> {
+        let field = field(solo, key);
+        field
+            .option_values
+            .iter()
+            .zip(field.options.iter())
+            .map(|(value, label)| (value.to_string(), label.to_string()))
+            .collect()
+    };
+    let pair = |value: &str, label: &str| (value.to_string(), label.to_string());
+    assert_eq!(options("rumble"), [pair("all", "On"), pair("none", "Off")]);
+    for key in ["speaker", "microphone"] {
+        assert_eq!(
+            options(key),
+            [pair("none", "Off"), pair("all", "On")],
+            "{key}"
+        );
+    }
+    assert_eq!(field(solo, "speaker").value_label, "On");
+    assert_eq!(field(solo, "mode").value_label, "Disguise");
+    assert_eq!(solo.shape, "relay");
+    assert_eq!(solo.audio_fields.row_count(), 2);
+    // A preset of two pads is still offered every choice.
+    assert_eq!(field(row(&rows, "couch"), "rumble").options.row_count(), 4);
+}
+
 /// A preset of two controllers has an audio card, and one of one
 /// controller has none. A running profile says what keeps its audio from
 /// being heard, and nothing of a profile that has none.
@@ -168,7 +217,7 @@ fn a_profile_s_audio_is_a_card_and_what_is_wrong_with_it_a_note() {
             .map(|field| format!("{}: {}", field.label, field.value_label))
             .collect()
     };
-    assert_eq!(audio("couch"), ["Speaker: Neither", "Microphone: Neither"]);
+    assert_eq!(audio("couch"), ["Speaker: Off", "Microphone: Off"]);
     assert!(audio("solo").is_empty() && audio("attic").is_empty());
 
     let note = |known: &Known| {
@@ -278,7 +327,7 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
         (preset.kind.as_str(), preset.value_label.as_str()),
         ("choice", "Priority")
     );
-    assert_eq!(preset.options.row_count(), 5);
+    assert_eq!(preset.options.row_count(), 6);
     // A pad named by its bare address is the pad of that address; the
     // dropdown lists connected pads first, absent ones marked.
     let primary = field(couch, "primary");
@@ -314,7 +363,7 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
     assert_eq!(primary.value_label, "4e:14 (not known)");
     assert_eq!(primary.status_word, "Not known");
     // What the profile leaves out stands at its default.
-    assert_eq!(field(couch, "rumble").value_label, "Both pads");
+    assert_eq!(field(couch, "rumble").value_label, "On");
     // Whether it is managed is the row's own, not a field of the form.
     assert!(!couch.managed);
 

@@ -46,9 +46,24 @@ Each is a commit or a few, with how it is checked.
 7. **The bundle installed and gone through on the development machine:** the icon clicked with nothing running, the daemon and the tray up, a profile started, the tray quit and brought back by the window, the switch set and a login. What was seen goes into the architecture and the concern.
 8. **The docs, and the plan retired:** the architecture's Flatpak section and its line on the tray's name; the guide's Flatpak page, which loses "Starting it" as a chore and keeps what the Flatpak lacks; troubleshooting, for `mask`; `packaging/README.md`; [the idea](../ideas/flatpak-start-at-login.md), cut to what remains, a restart and Gaming Mode.
 
+## What the Background portal does on Plasma
+
+Asked on 2026-12-20 from inside the installed bundle's sandbox, with `gdbus` and the session bus watched from outside: NixOS, Plasma 6 on Wayland, xdg-desktop-portal-kde 6.8.4. `RequestBackground` with `autostart` true and the command line `ctrlassist service tray`.
+
+- **It was granted at once,** `background` and `autostart` both true, and the portal's permission store then held `background: yes` for the app. Whether Plasma showed the person anything wasn't seen from where it was asked: for the maintainer to say.
+- **It wrote `~/.config/autostart/io.github.ctrlassist.CtrlAssist.desktop`,** with `Exec=flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist service tray`: the command line as given, the three words whole. One file for the app, named by its ID, so one command and no second entry.
+- **Asked again the same, it answered the same** and left the file as it was.
+- **Asked with `autostart` false, it removed the file** and answered `autostart` false, `background` still true.
+- **There is nothing to ask the state of.** A request sets what it asks for, so the only way to learn whether the entry is there is to write or remove it. The file is outside the sandbox, and the person can remove it in System Settings.
+- **Nothing was said of, or done to, the instances with no window,** the daemon and the tray, in the time they ran, before the permission was there or after.
+
+Not seen: a login, so whether Plasma runs the entry, and as what unit; any other desktop.
+
+**What this allows.** The switch keeps its own setting, in the window's preferences, and the window asks the portal for what the setting says each time it is changed and each time the window opens: the setting is then what is true, and an entry removed elsewhere comes back at the next open while the switch is on. The one command is the tray, which asks the bus for the daemon. For the maintainer to keep or change before it is built.
+
 ## State
 
-Written 2026-12-20. The daemon takes its name, and every channel installs its bus service file: in a virtual machine the bus started the stopped unit and the command answered at once. The window, the tray and the terminal interface ask the bus for a daemon once as they start, and the command for a verb that acts: in the virtual machine `reload` brought a stopped unit up and `status` and `pads` left it down. The Flatpak's copy of the service file is written and not yet built or run. The tray takes its name and has its service file in every channel, and the window asks the bus for it once as it opens: in the window's virtual machine check, opening the window where no tray ran brought the tray's unit up. The bundle was run by the maintainer: the icon brought both up. A later bundle, with the PulseAudio socket and the hiding service's directory, played every tone and hid the pads through the host's service. Next: what the Background portal does on Plasma, observed and written down for review.
+Written 2026-12-20. The daemon takes its name, and every channel installs its bus service file: in a virtual machine the bus started the stopped unit and the command answered at once. The window, the tray and the terminal interface ask the bus for a daemon once as they start, and the command for a verb that acts: in the virtual machine `reload` brought a stopped unit up and `status` and `pads` left it down. The Flatpak's copy of the service file is written and not yet built or run. The tray takes its name and has its service file in every channel, and the window asks the bus for it once as it opens: in the window's virtual machine check, opening the window where no tray ran brought the tray's unit up. The bundle was run by the maintainer: the icon brought both up. A later bundle, with the PulseAudio socket and the hiding service's directory, played every tone and hid the pads through the host's service. The Background portal was asked on Plasma and what it did is written above. Next: the maintainer's review of that finding, then "Start at login".
 
 ## Deviations
 

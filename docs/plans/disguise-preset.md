@@ -8,7 +8,7 @@ A person with one pad and nobody helping can't use most of what CtrlAssist does 
 
 ## State
 
-Being built. Done: every step but the last. Next: a pull request, whose full run is the first time the tests that make pads run, and then retiring this plan. The tests that make pads are left to CI, by the maintainer's choice, so nothing here is a verdict until a pull request's full run.
+Being built. Done: every step but the last. A pull request is open and ready, whose full run is the first time the tests that make pads run. Next: retiring this plan. The tests that make pads are left to CI, by the maintainer's choice, so nothing here is a verdict until a pull request's full run.
 
 ## What is there today
 
@@ -55,7 +55,7 @@ Each is a commit, with the gates run before it.
 
 None of this can be shown on fakes alone:
 
-- A DualSense over Bluetooth disguised as a DualSense: a game's haptics, trigger effects and speaker reach it.
+- A DualSense over Bluetooth disguised as a DualSense: a game's haptics, trigger effects and speaker reach it. Driven by the maintainer on 2026-12-20, on the dev stack with the hiding service: buttons and sticks, rumble or haptics, and the speaker all worked. Trigger effects weren't named.
 - A pad disguised as another family (a DualSense as Xbox, an Xbox pad as DualSense) played in a game.
 - Rumble off, felt to be off.
 

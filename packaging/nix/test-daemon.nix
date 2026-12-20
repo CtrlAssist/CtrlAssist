@@ -256,8 +256,13 @@ pkgs.testers.runNixOSTest {
         machine.succeed(as_alice("systemctl --user is-active ctrlassist-tray.service"))
 
     with subtest("the daemon finds the hiding service and the pads"):
-        # It looks for the service off the way to being up.
-        retry(lambda _last: "the hiding service is there" in daemon_journal())
+        # It looks for the service off the way to being up. Asked of the
+        # daemon that runs now, by its process: the subtests above each
+        # started one anew, and an earlier one's line would answer too.
+        def of_this_daemon():
+            pid = machine.succeed(as_alice("systemctl --user show ctrlassist-daemon.service -p MainPID --value")).strip()
+            return machine.succeed(f"journalctl --sync && journalctl _PID={pid} -o cat")
+        retry(lambda _last: "the hiding service is there" in of_this_daemon())
         journal = daemon_journal()
         assert "the hiding service isn't there" not in journal, journal
         pads = known()

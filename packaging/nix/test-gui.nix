@@ -23,6 +23,10 @@ pkgs.testers.runNixOSTest {
 
   nodes.machine = {
     imports = [ module ];
+    # The bus Fedora and Arch run, where the daemon's check runs
+    # NixOS's default, dbus-daemon: the window, the tray and the daemon
+    # are each started by name on one or the other.
+    services.dbus.implementation = "broker";
     services.ctrlassist = {
       enable = true;
       inherit package;

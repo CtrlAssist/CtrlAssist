@@ -108,6 +108,9 @@ pub struct VirtualPad {
     pub identity: String,
     /// Its event node.
     pub node: String,
+    /// The battery it says it has, to games: the lowest of the pads
+    /// behind it, for an identity that has one.
+    pub battery: Option<ctrlassist::Battery>,
 }
 
 /// One line of the Pads page's list.
@@ -325,6 +328,7 @@ impl View {
                     sink: sink.name.clone(),
                     identity: sink.identity.clone(),
                     node: node.clone(),
+                    battery: sink.battery,
                 }));
             }
         }

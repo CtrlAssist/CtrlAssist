@@ -173,7 +173,10 @@ pub(crate) async fn setups(socket: &Path, json: bool) -> Result<()> {
                 String::new(),
                 String::new(),
                 format!("virtual pad {}", sink.name),
-                format!("{} at {node}", sink.identity),
+                match sink.battery {
+                    Some(battery) => format!("{} at {node}, battery {battery}", sink.identity),
+                    None => format!("{} at {node}", sink.identity),
+                },
             ]);
             for (part, pads) in audio_parts(setup, sink, audio.as_ref()) {
                 rows.push([String::new(), String::new(), part, pads]);

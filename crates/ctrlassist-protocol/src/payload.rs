@@ -170,6 +170,22 @@ impl Battery {
     }
 }
 
+/// A battery in words, as the command and the terminal interface say
+/// one: its level, and what it is doing where it is on a charger; "65%",
+/// "25%, charging", "100%, full", "60%, not charging". The window says
+/// the same in whatever language it is in.
+impl std::fmt::Display for Battery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}%", self.percent)?;
+        match self.state {
+            BatteryState::Charging => f.write_str(", charging"),
+            BatteryState::Full => f.write_str(", full"),
+            BatteryState::NotCharging => f.write_str(", not charging"),
+            BatteryState::Discharging => Ok(()),
+        }
+    }
+}
+
 /// What a pad's battery is doing.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -721,6 +737,11 @@ mod tests {
         ] {
             assert_eq!(level(percent), shown, "{percent}");
         }
+        let said = |percent, state| Battery { percent, state }.to_string();
+        assert_eq!(said(65, BatteryState::Discharging), "65%");
+        assert_eq!(said(25, BatteryState::Charging), "25%, charging");
+        assert_eq!(said(100, BatteryState::Full), "100%, full");
+        assert_eq!(said(60, BatteryState::NotCharging), "60%, not charging");
         let marked = |state| Battery { percent: 50, state }.icon_charging();
         assert!(marked(BatteryState::Charging) && marked(BatteryState::Full));
         assert!(!marked(BatteryState::Discharging) && !marked(BatteryState::NotCharging));

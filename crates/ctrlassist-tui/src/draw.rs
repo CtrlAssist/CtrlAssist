@@ -317,7 +317,7 @@ fn draw_pads(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App
 
 fn known_pad<'a>(shown: &mut Detail<'a>, view: &'a View, pad: &'a Pad) {
     let state = match (&pad.setup, pad.connected) {
-        (Some(setup), _) => format!("▶ In {setup}"),
+        (Some(setup), _) => format!("▶ {setup}"),
         (None, true) if pad.closed => "● Connected, no access".to_string(),
         (None, true) => "● Connected, free".to_string(),
         (None, false) => "○ Disconnected, remembered".to_string(),
@@ -342,6 +342,9 @@ fn known_pad<'a>(shown: &mut Detail<'a>, view: &'a View, pad: &'a Pad) {
         Some(true) => shown.fact("Rumble", "yes"),
         Some(false) => shown.fact("Rumble", "no"),
         None => {}
+    }
+    if let Some(battery) = pad.battery {
+        shown.fact("Battery", battery.to_string());
     }
     shown.fact("Pad ID", pad.id.clone());
     if !tag_of(&pad.id).is_empty() {
@@ -368,6 +371,10 @@ fn virtual_pad(shown: &mut Detail<'_>, pad: &VirtualPad) {
     shown.fact("Profile", pad.setup.clone());
     shown.fact("Identity", pad.identity.clone());
     shown.fact("Node", pad.node.clone());
+    // What it says of its battery to games: the lowest behind it.
+    if let Some(battery) = pad.battery {
+        shown.fact("Battery", battery.to_string());
+    }
     shown.fact("Pad ID", pad.id.clone());
 }
 
@@ -850,7 +857,7 @@ pub(crate) mod tests {
         assert_shows(&first, "│  ▶ Xbox Wireless Controller ·:3039");
         assert_shows(&first, "│  ○ 8BitDo Pro 2 ·02:03");
         assert_shows(&first, "│  ◆ couch / virtual");
-        assert_shows(&first, "▶ In couch");
+        assert_shows(&first, "▶ couch");
         assert_shows(&first, "Visibility   Hidden from games");
         assert_shows(&first, "Model        054c:0ce6");
         assert_shows(&first, "Connection   USB");
@@ -881,6 +888,26 @@ pub(crate) mod tests {
         let made = screen(&view, &app, 100, 30);
         assert_shows(&made, "◆ Virtual");
         assert_shows(&made, "Node         /dev/input/event27");
+        // Neither says anything of a battery it hasn't.
+        assert!(!shows(&first, "Battery") && !shows(&made, "Battery"));
+
+        // A pad's battery, and the one its virtual pad says to games.
+        let mut charged = view;
+        let low = ctrlassist::Battery {
+            percent: 25,
+            state: ctrlassist::BatteryState::Charging,
+        };
+        for pad in &mut charged.pads {
+            if pad.id.ends_with("4e:14") {
+                pad.battery = Some(low);
+            }
+        }
+        charged.setups[0].sinks[0].battery = Some(low);
+        let said = screen(&charged, &app, 100, 30);
+        assert_shows(&said, "Battery      25%, charging");
+        app.pad = None;
+        let own = screen(&charged, &app, 110, 30);
+        assert_shows(&own, "Battery      25%, charging");
     }
 
     #[test]

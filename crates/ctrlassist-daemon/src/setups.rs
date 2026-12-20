@@ -4386,6 +4386,52 @@ mod tests {
             .await;
         assert_eq!(rig.reactor.book.pad(&id).unwrap().battery, None);
     }
+    /// A battery udev says changed, of a pad a running setup has, is
+    /// published as the pad's and as what the setup's virtual pad says.
+    /// As a setup starts, a pad it reads by its raw node isn't read from
+    /// the kernel, which has no battery of it; any other is. A setup that
+    /// isn't there has no virtual pad to tell.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_battery_udev_says_changed_is_what_the_setup_s_virtual_pad_says() {
+        let mut rig = rig().await;
+        let node = "/dev/input/event5";
+        rig.reactor
+            .saw(Seen::Arrived(connecting(PRIMARY, node)))
+            .await;
+        follow(&mut rig.reactor, 7, Phase::Running);
+        let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
+        entry.slots[0].pad = Some(PRIMARY.to_string());
+        entry.sinks[0].identity = "dualsense".to_string();
+        rig.reactor.book.claim(PRIMARY, "couch");
+
+        let low = Some(payload::Battery {
+            percent: 15,
+            state: payload::BatteryState::Discharging,
+        });
+        rig.reactor
+            .saw(Seen::Battery {
+                under: place(PRIMARY, node),
+                battery: low,
+            })
+            .await;
+        assert_eq!(rig.reactor.book.pad(PRIMARY).unwrap().battery, low);
+        let said = |reactor: &Reactor| reactor.setups.setup("couch").unwrap().sinks[0].battery;
+        assert_eq!(said(&rig.reactor), low);
+
+        // Held by its raw node, the pad says its own: nothing is read.
+        rig.reactor.book.holding(&place(PRIMARY, node));
+        rig.reactor.read_batteries("couch").await;
+        assert_eq!(rig.reactor.book.pad(PRIMARY).unwrap().battery, low);
+        // Let go, it is read from the kernel, which has none of a pad
+        // that is made up: published, and said by the virtual pad.
+        rig.reactor.book.not_holding(&place(PRIMARY, node));
+        rig.reactor.read_batteries("couch").await;
+        assert_eq!(rig.reactor.book.pad(PRIMARY).unwrap().battery, None);
+        assert_eq!(said(&rig.reactor), None);
+
+        rig.reactor.say_battery("nothing").await;
+        rig.reactor.read_batteries("nothing").await;
+    }
 
     /// Two players, a toggle between them, and audio: the game's sound to
     /// both, and the microphone of whichever is selected.

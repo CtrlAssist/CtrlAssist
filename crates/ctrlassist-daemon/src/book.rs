@@ -1286,6 +1286,15 @@ mod tests {
             let away = book.pad(&id).unwrap();
             assert!(away.connected && away.bus.is_some());
             assert_eq!(book.node(&id), None, "not there to be used meanwhile");
+            // Away for the re-bind, it is still the pad a battery on its
+            // anchor is of.
+            let low = Some(payload::Battery {
+                percent: 15,
+                state: payload::BatteryState::Discharging,
+            });
+            assert_eq!(book.set_battery(&hid.path, low), std::slice::from_ref(&id));
+            assert_eq!(book.pad(&id).unwrap().battery, low);
+            assert_eq!(book.set_battery(&hid.path, None), std::slice::from_ref(&id));
             assert_eq!(book.arrived(&on(&node, &hid)).len(), 1);
             assert!(book.was_restored(&id), "back");
             assert!(!book.was_restored(&id), "asked once");

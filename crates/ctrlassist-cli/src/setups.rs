@@ -80,6 +80,17 @@ pub(crate) async fn select(
     Ok(())
 }
 
+/// A virtual pad as its row says it: what it presents itself as, its
+/// node once it is made, and the battery it says it has where it says
+/// one.
+fn made_as(sink: &SetupSink) -> String {
+    let node = sink.node.as_deref().unwrap_or("(not made)");
+    match sink.battery {
+        Some(battery) => format!("{} at {node}, battery {battery}", sink.identity),
+        None => format!("{} at {node}", sink.identity),
+    }
+}
+
 /// Where the audio of one of `setup`'s virtual pads goes, as the parts
 /// listed under it: none for what reaches no pad now. A pad with no sound
 /// card is said to have none, and everything to be silent while there is
@@ -168,15 +179,11 @@ pub(crate) async fn setups(socket: &Path, json: bool) -> Result<()> {
             ]);
         }
         for sink in &setup.sinks {
-            let node = sink.node.as_deref().unwrap_or("(not made)");
             rows.push([
                 String::new(),
                 String::new(),
                 format!("virtual pad {}", sink.name),
-                match sink.battery {
-                    Some(battery) => format!("{} at {node}, battery {battery}", sink.identity),
-                    None => format!("{} at {node}", sink.identity),
-                },
+                made_as(sink),
             ]);
             for (part, pads) in audio_parts(setup, sink, audio.as_ref()) {
                 rows.push([String::new(), String::new(), part, pads]);
@@ -192,6 +199,32 @@ mod tests {
     use ctrlassist::{Phase, SetupSource};
 
     use super::*;
+
+    #[test]
+    fn a_virtual_pad_is_said_by_what_it_is_where_it_is_and_its_battery() {
+        let sink = |node: Option<&str>, battery| SetupSink {
+            battery,
+            name: "virtual".to_string(),
+            identity: "dualsense".to_string(),
+            node: node.map(str::to_string),
+            speakers: Vec::new(),
+            microphones: Vec::new(),
+            haptics: Vec::new(),
+        };
+        assert_eq!(made_as(&sink(None, None)), "dualsense at (not made)");
+        assert_eq!(
+            made_as(&sink(Some("/dev/input/event27"), None)),
+            "dualsense at /dev/input/event27"
+        );
+        let low = ctrlassist::Battery {
+            percent: 25,
+            state: ctrlassist::BatteryState::Charging,
+        };
+        assert_eq!(
+            made_as(&sink(Some("/dev/input/event27"), Some(low))),
+            "dualsense at /dev/input/event27, battery 25%, charging"
+        );
+    }
 
     #[test]
     fn a_virtual_pad_s_audio_is_said_by_where_it_reaches() {

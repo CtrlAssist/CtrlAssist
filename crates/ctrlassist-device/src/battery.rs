@@ -197,6 +197,19 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// A PlayStation pad's byte says only that its battery moved; a
+    /// Steam Controller's report says the battery itself.
+    #[test]
+    fn what_a_raw_reader_kept_is_said_as_a_cue_or_as_a_level() {
+        assert_eq!(Mark::Byte(0x15).said(), BatterySaid::Changed);
+        let level = Some(Battery {
+            percent: 42,
+            state: BatteryState::Charging,
+        });
+        assert_eq!(Mark::Level(level).said(), BatterySaid::Level(level));
+        assert_eq!(Mark::Level(None).said(), BatterySaid::Level(None));
+    }
+
     #[test]
     fn each_state_the_kernel_says_is_read() {
         let state = |status| parse(Some("40"), Some(status)).map(|battery| battery.state);

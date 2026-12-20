@@ -55,7 +55,7 @@ pub struct Profile {
     /// A mux preset's second pad, which outranks the first.
     #[serde(default)]
     pub assist: Option<String>,
-    /// A demux preset's pad.
+    /// A demux preset's pad, or a disguise's.
     #[serde(default)]
     pub pad: Option<String>,
     /// How many virtual pads a demux preset makes.
@@ -64,7 +64,7 @@ pub struct Profile {
     /// What a preset's virtual pads present themselves as.
     #[serde(default)]
     pub identity: Option<Identity>,
-    /// Who feels what a game rumbles, for a mux preset.
+    /// Who feels what a game rumbles, for a mux preset or a disguise.
     #[serde(default)]
     pub rumble: Option<Rumble>,
     /// The assist's button that hands their motion sensors to the
@@ -73,12 +73,13 @@ pub struct Profile {
     /// too.
     #[serde(default)]
     pub assist_gyro: Option<String>,
-    /// Which pads' speakers a mux preset's virtual pad sounds from; none
-    /// if it isn't written, and the virtual pad then has no sound.
+    /// Which pads' speakers the virtual pad of a mux preset or a disguise
+    /// sounds from; none if it isn't written, and the virtual pad then
+    /// has no sound.
     #[serde(default)]
     pub speaker: Option<Audio>,
-    /// Whose microphones a mux preset's virtual pad hears; none if it
-    /// isn't written.
+    /// Whose microphones the virtual pad of a mux preset or a disguise
+    /// hears; none if it isn't written.
     #[serde(default)]
     pub microphone: Option<Audio>,
     /// How the setup's pads are kept from games.
@@ -120,12 +121,12 @@ pub struct NamedSwitchTable {
 }
 
 /// Which of a preset's pads a virtual pad's sound reaches, or whose
-/// microphones it hears. A preset of one pad takes `all` or `none`.
+/// microphones it hears. A disguise, of one pad, takes `all` or `none`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Audio {
-    /// Neither: the virtual pad has no such end, as a preset that
-    /// doesn't say has none.
+    /// No pad: the virtual pad has no such end, as a preset that doesn't
+    /// say has none.
     #[default]
     None,
     /// Every pad of the profile.
@@ -223,7 +224,7 @@ pub enum Rumble {
     Primary,
     /// The assist alone.
     Assist,
-    /// Neither: what a game rumbles is felt by nobody.
+    /// No pad: what a game rumbles is felt by nobody.
     None,
 }
 

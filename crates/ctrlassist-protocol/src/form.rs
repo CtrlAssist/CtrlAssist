@@ -122,6 +122,22 @@ impl Field {
     pub fn applies_to(&self, preset: &str) -> bool {
         self.presets.is_empty() || self.presets.iter().any(|name| name == preset)
     }
+
+    /// Whether `preset` offers `value` for the field. A word that is none
+    /// of its choices counts as offered, as does any value of a field
+    /// that isn't of choices: what is wrong with those is for the
+    /// daemon's check to say.
+    #[must_use]
+    pub fn offers(&self, preset: &str, value: &str) -> bool {
+        let Kind::Choice { choices } = &self.kind else {
+            return true;
+        };
+        let mut named = choices
+            .iter()
+            .filter(|choice| choice.value == value)
+            .peekable();
+        named.peek().is_none() || named.any(|choice| choice.offered_in(preset))
+    }
 }
 
 /// The key of the field that picks the preset.
@@ -151,10 +167,10 @@ const TWO_PADS: [&str; 3] = ["priority", "average", "toggle"];
 /// Those of two pads where the motion sensors are the primary's unless
 /// the assist takes them.
 const MOTION_TAKEN: [&str; 2] = ["priority", "average"];
-/// Those of one pad, and of them the ones that share it out.
 /// Those where a pad feels and hears a game: of two pads, or of one as
 /// one virtual pad.
 const FED_BACK: [&str; 4] = ["priority", "average", "toggle", "disguise"];
+/// Those of one pad, and of them the ones that share it out.
 const ONE_PAD: [&str; 3] = ["unicast", "multicast", "disguise"];
 const SHARED_OUT: [&str; 2] = ["unicast", "multicast"];
 
@@ -162,7 +178,8 @@ fn names(presets: &[&str]) -> Vec<String> {
     presets.iter().map(|name| (*name).to_string()).collect()
 }
 
-/// What On means, for one pad or two.
+/// What On means for a virtual pad's sound, for one pad or two. Not for
+/// its rumble, which a toggle sends to the pad that has control alone.
 const EVERY_PAD: &str = "Every pad of the profile.";
 
 /// A button's name as a person reads it: `left-bumper` as `Left bumper`.
@@ -352,7 +369,11 @@ fn described() -> Vec<Field> {
             help: "Who feels what a game sends back: rumble, a DualSense's haptics and trigger effects, and its lights. On, a toggle sends it to the pad that has control.".to_string(),
             kind: Kind::Choice {
                 choices: vec![
-                    choice(Rumble::All.as_str(), "On", EVERY_PAD),
+                    choice(
+                        Rumble::All.as_str(),
+                        "On",
+                        "Every pad of the profile, or the pad that has control in a toggle.",
+                    ),
                     of_two(Rumble::Primary.as_str(), "Primary only", ""),
                     of_two(Rumble::Assist.as_str(), "Assist only", ""),
                     choice(Rumble::None.as_str(), "Off", "Nobody feels it."),
@@ -443,10 +464,10 @@ fn described() -> Vec<Field> {
 pub type Values = BTreeMap<String, String>;
 
 /// The profile a form's values make, as TOML. A field that doesn't
-/// belong to the chosen preset is left out, as is a choice the preset
-/// doesn't offer, one at its default,
-/// and one with no value: what is missing that a preset needs is for
-/// the daemon's check to say.
+/// belong to the chosen preset is left out, as is one at its default,
+/// one with no value, and one that holds a choice the preset doesn't
+/// offer, which so stands at its default: what is missing that a preset
+/// needs is for the daemon's check to say.
 #[must_use]
 pub fn to_toml(fields: &[Field], values: &Values) -> String {
     let preset = values.get(PRESET).map(String::as_str).unwrap_or_default();
@@ -460,11 +481,7 @@ pub fn to_toml(fields: &[Field], values: &Values) -> String {
         }
         // Nor a choice the preset doesn't offer, as one kept from another
         // preset is: it stands at its default.
-        if let Kind::Choice { choices } = &field.kind
-            && choices
-                .iter()
-                .any(|choice| choice.value == *value && !choice.offered_in(preset))
-        {
+        if !field.offers(preset, value) {
             continue;
         }
         // A number and the two words stand bare; anything else, under any

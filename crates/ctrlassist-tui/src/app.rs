@@ -1181,6 +1181,21 @@ mod tests {
                 identify: None,
             }]
         );
+
+        // A pick opens on what the profile stands at, counted among what
+        // is offered: Off is the second of a disguise's two, and the
+        // fourth of the field's choices.
+        view.profiles.push(crate::view::tests::profile(
+            "quiet",
+            "mode = \"disguise\"\npad = \"0a:1b:2c:3d:4e:14\"\nrumble = \"none\"\n",
+        ));
+        let mut app = at_field(&view, "quiet", "rumble");
+        typed(&mut app, &view, &[Enter]);
+        assert!(
+            matches!(&app.modal, Some(Modal::Pick { cursor: 1, .. })),
+            "{:?}",
+            app.modal
+        );
     }
 
     #[test]

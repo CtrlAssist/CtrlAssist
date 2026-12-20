@@ -56,7 +56,7 @@ msgstr ""
 msgid "Couldn't change {0}"
 msgstr ""
 
-#. Translators: a name and what it stands at, as in "Rumble: Both" or "Primary: DualSense"
+#. Translators: a name and what it stands at, as in "Rumble: On" or "Primary: DualSense"
 #: crates/ctrlassist-tray/src/menu.rs
 #, rust-format
 msgid "{0}: {1}"

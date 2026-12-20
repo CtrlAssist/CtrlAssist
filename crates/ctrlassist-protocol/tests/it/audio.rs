@@ -364,7 +364,7 @@ fn a_button_an_audio_node_takes_is_not_also_a_node_s_own() {
 }
 
 #[test]
-fn audio_belongs_to_the_presets_of_two_pads_or_to_the_full_form() {
+fn audio_belongs_to_the_presets_of_one_virtual_pad_or_to_the_full_form() {
     let said = |text: &str, want_at: &str, want: &str| {
         let (at, problem) = refusal(text);
         let at = if at.starts_with("line ") {

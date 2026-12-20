@@ -200,9 +200,41 @@ fn a_disguise_s_form_offers_on_and_off() {
     assert_eq!(field(row(&rows, "couch"), "rumble").options.row_count(), 4);
 }
 
-/// A preset of two controllers has an audio card, and one of one
-/// controller has none. A running profile says what keeps its audio from
-/// being heard, and nothing of a profile that has none.
+/// A kept profile lacks its pads or is wrong as the daemon says, and not
+/// as a form reads it. A form leaves out a choice its preset doesn't
+/// offer and a key that is another preset's, so each of these, which the
+/// daemon finds wrong for just that, would read as lacking only its pad.
+#[test]
+fn a_kept_profile_wrong_for_what_a_form_leaves_out_is_not_said_to_lack_its_pads() {
+    use ctrlassist_protocol::profile::Profile as Written;
+    let mut known = known();
+    for (name, toml) in [
+        ("solo", "mode = \"disguise\"\nrumble = \"primary\"\n"),
+        ("desk", "mode = \"unicast\"\nrumble = \"none\"\n"),
+    ] {
+        // As a daemon lists it: wrong, with none of its pads to choose.
+        let refused = Written::check(toml).unwrap_err();
+        assert!(Written::unchosen(toml).is_empty(), "{name}");
+        known.profiles.push(Profile {
+            problem: Some(Problem::from(refused)),
+            ..profile(name, toml)
+        });
+    }
+    let rows = profiles::rows(&known, &BTreeMap::new());
+    for name in ["solo", "desk"] {
+        let wrong = row(&rows, name);
+        assert_eq!(
+            (wrong.word.as_str(), wrong.note.as_str()),
+            ("Wrong", "The daemon can't run it as it is written."),
+            "{name}"
+        );
+        assert!(!wrong.can_start, "{name}");
+    }
+}
+
+/// A preset of two pads has an audio card, as a disguise has, and one
+/// that shares a pad out has none. A running profile says what keeps its
+/// audio from being heard, and nothing of a profile that has none.
 #[test]
 fn a_profile_s_audio_is_a_card_and_what_is_wrong_with_it_a_note() {
     let mut known = known();
@@ -1943,6 +1975,14 @@ fn a_running_profile_that_is_deleted_keeps_a_row_to_stop_it() {
         (made.name.as_str(), made.pad.as_str()),
         ("Virtual", "virtual:quick/virtual")
     );
+    // A disguise gone the same way: with no profile left to name its
+    // preset, one pad as one virtual pad still has that tile, and not
+    // the one of a profile written by hand.
+    let mut alone = known_now.clone();
+    alone.setups[0].sources.truncate(1);
+    alone.setups[0].nodes.clear();
+    let rows = profiles::rows(&alone, &BTreeMap::new());
+    assert_eq!(row(&rows, "quick").shape, "relay");
 
     let app = app();
     let stopped: Rc<RefCell<Vec<String>>> = Rc::default();

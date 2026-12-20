@@ -458,11 +458,14 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                 .unwrap_or_default();
             let plan =
                 kept.and_then(|kept| ctrlassist_protocol::profile::Profile::check(&kept.toml).ok());
-            // Its pads still to choose: as picked here, or as kept.
-            let unset = match &values {
-                Some(values) => !ctrlassist_protocol::profile::Profile::unchosen(&form::to_toml(
+            // Its pads still to choose: as picked here, or as the daemon
+            // says of what is kept. Not as a form reads what is kept: a
+            // form leaves out what the preset doesn't take, so a profile
+            // wrong for that alone would read as lacking only its pads.
+            let unset = match held {
+                Some(held) => !ctrlassist_protocol::profile::Profile::unchosen(&form::to_toml(
                     &known.fields,
-                    values,
+                    held,
                 ))
                 .is_empty(),
                 None => kept.is_some_and(|kept| !kept.unset.is_empty()),
@@ -485,6 +488,9 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
             let shape = match counts {
                 Some((sources, _)) if sources > 1 => "merge",
                 Some((_, sinks)) if sinks > 1 => "split",
+                // One pad as one virtual pad, of a setup whose profile is
+                // gone and so names no preset: as a disguise runs.
+                Some((1, 1)) if gone => "relay",
                 _ => match preset.as_str() {
                     "priority" | "average" | "toggle" => "merge",
                     "unicast" | "multicast" => "split",
@@ -714,15 +720,21 @@ fn render(app: &AppWindow) {
     }
 }
 
-/// Whether the profile `name`, as `known` has it kept, says `values`.
+/// Whether the profile `name`, as `known` has it kept, says `values`:
+/// whether a form would write the same profile for both. What a form
+/// doesn't write is no difference between them, as a choice the preset
+/// doesn't offer isn't written: the daemon keeps what was put, so no kept
+/// profile ever says such a choice, and values holding one would be held
+/// for good.
 fn kept_says(known: &Known, name: &str, values: &Values) -> bool {
     known
         .profiles
         .iter()
         .find(|profile| profile.name == name)
         .and_then(|kept| form::from_toml(&known.fields, &kept.toml))
-        .as_ref()
-        == Some(values)
+        .is_some_and(|kept| {
+            form::to_toml(&known.fields, &kept) == form::to_toml(&known.fields, values)
+        })
 }
 
 /// Takes in what the daemon says now. A change the window held that the
@@ -1455,12 +1467,13 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
     let change = KNOWN.with_borrow(|known| {
         if key == form::PRESET {
             // Another preset: its own fields at their defaults, and
-            // none of the last one's that it doesn't have.
-            values.retain(|key, _| {
-                known
-                    .fields
-                    .iter()
-                    .any(|field| field.key == *key && field.applies_to(value))
+            // none of the last one's that it doesn't have, nor a choice
+            // of the last one's that it doesn't offer, which goes back
+            // to its default as the profile written for it has it.
+            values.retain(|key, held| {
+                known.fields.iter().any(|field| {
+                    field.key == *key && field.applies_to(value) && field.offers(value, held)
+                })
             });
             for field in &known.fields {
                 if field.applies_to(value) && !field.default.is_empty() {
@@ -2669,6 +2682,98 @@ mod tests {
         }
         show(&app, known);
         assert_eq!(rumble(), "primary");
+        forget_held();
+    }
+
+    /// A mode changed to one that doesn't offer a choice the profile
+    /// stood at puts that choice back at its default, as the profile
+    /// written for the mode has it: the window then holds what the
+    /// daemon keeps, and holds it no longer. A profile written by hand
+    /// that stands at such a choice, which the form shows and doesn't
+    /// write, is held no longer either once a change to it is kept.
+    #[test]
+    fn a_choice_the_mode_does_not_offer_is_not_held_for_good() {
+        const PAD: &str = "address:0a:1b:2c:3d:4e:14";
+        let (app, mut asked) = window();
+        let profiles = app.global::<Profiles>();
+        let field = |key: &str| {
+            profiles
+                .get_rows()
+                .iter()
+                .find(|row| row.name == "den")
+                .and_then(|row| {
+                    row.preset_fields
+                        .iter()
+                        .chain(row.audio_fields.iter())
+                        .find(|field| field.key == key)
+                })
+                .map(|field| (field.value.to_string(), field.value_label.to_string()))
+                .unwrap_or_default()
+        };
+        let said = |value: &str, label: &str| (value.to_string(), label.to_string());
+        let held = || HELD.with_borrow(|held| held.contains_key("den"));
+        // What the daemon says once it keeps `toml` as `den`.
+        let keeps = |toml: &str, unset: &[&str]| {
+            let mut known = KNOWN.with_borrow(Clone::clone);
+            for kept in &mut known.profiles {
+                if kept.name == "den" {
+                    kept.toml = toml.to_string();
+                    kept.unset = unset.iter().map(|key| (*key).to_string()).collect();
+                }
+            }
+            show(&app, known);
+        };
+        // The one put the last pick asked for.
+        let mut put = || {
+            let mut ops = sent(&mut asked);
+            assert_eq!(ops.len(), 1, "{ops:?}");
+            match ops.remove(0) {
+                Op::Put(change) => change,
+                other => unreachable!("a field set is a put, not {other:?}"),
+            }
+        };
+        keeps(
+            &format!("{DEN}rumble = \"assist\"\nspeaker = \"active\"\n"),
+            &[],
+        );
+        assert_eq!(field("rumble"), said("assist", "Assist only"));
+        assert_eq!(field("speaker"), said("active", "Active pad"));
+
+        // Neither is a disguise's to choose: each is back at its default
+        // as the mode changes, and nothing is written of it.
+        profiles.invoke_set_field("den".into(), "mode".into(), "disguise".into());
+        assert_eq!(field("rumble"), said("all", "On"));
+        assert_eq!(field("speaker"), said("none", "Off"));
+        let change = put();
+        assert_eq!(change.toml, "mode = \"disguise\"\n");
+        keeps(&change.toml, &["pad"]);
+        finished(&app, &Op::Put(change), Ok(()));
+        assert!(!held());
+        assert_eq!(word(&app, "den"), "Not set up");
+
+        profiles.invoke_set_field("den".into(), "pad".into(), PAD.into());
+        let change = put();
+        let kept = format!("mode = \"disguise\"\npad = \"{PAD}\"\n");
+        assert_eq!(change.toml, kept);
+        keeps(&kept, &[]);
+        finished(&app, &Op::Put(change), Ok(()));
+        assert!(!held());
+        // So a change made elsewhere is shown: from the tray's menu, say.
+        keeps(&format!("{kept}rumble = \"none\"\n"), &[]);
+        assert_eq!(field("rumble"), said("none", "Off"));
+
+        // Written by hand to stand at a choice between two pads, which
+        // the daemon lists as wrong: the form says it and can't write it.
+        keeps(&format!("{kept}speaker = \"active\"\n"), &[]);
+        assert_eq!(field("speaker"), said("active", "Active pad"));
+        profiles.invoke_set_field("den".into(), "identity".into(), "xbox".into());
+        let change = put();
+        let kept = format!("{kept}identity = \"xbox\"\n");
+        assert_eq!(change.toml, kept);
+        keeps(&kept, &[]);
+        finished(&app, &Op::Put(change), Ok(()));
+        assert!(!held());
+        assert_eq!(field("speaker"), said("none", "Off"));
         forget_held();
     }
 

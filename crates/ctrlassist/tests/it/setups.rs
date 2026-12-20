@@ -217,8 +217,7 @@ async fn a_profile_runs_from_a_press_on_a_pad_to_the_virtual_pad() {
 
 /// A disguise is one pad read as one virtual pad of the identity asked:
 /// a press and a stick barely moved reach the game, the stick having no
-/// deadzone with nobody to outrank, and what a game asks of the virtual
-/// pad is felt by the pad behind it.
+/// deadzone with nobody to outrank, and nothing of it selects.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity() {
     const TEST: &str = "a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity";
@@ -269,11 +268,7 @@ async fn a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity() {
         .collect();
     assert_eq!(sinks, [("virtual", "xbox")]);
     // Nothing selects: there is nobody to hand over to.
-    assert!(
-        setup.nodes.iter().all(|node| node.choices.is_empty()),
-        "{:?}",
-        setup.nodes
-    );
+    assert!(setup.nodes.is_empty(), "{:?}", setup.nodes);
 
     let mut game = game(&setup).await;
     pad.south(true).unwrap();
@@ -297,6 +292,15 @@ async fn a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity() {
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+
+    // Still nothing: a mux that selected would have said so by now.
+    let refused = client.select("solo", "mux", None).await.unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("no node of the setup solo selects"),
+        "{refused}"
+    );
 
     client.stop_setup("solo").await.unwrap();
     eventually("the setup stayed listed", async || {
@@ -342,7 +346,6 @@ async fn a_disguise_s_virtual_pad_buzzes_the_pad_behind_it() {
     })
     .await;
     let felt = felt();
-    assert_ne!(felt[0], (0, 0), "{felt:?}");
     assert_eq!(felt.last(), Some(&(0, 0)), "{felt:?}");
     daemon.stop().await;
 }

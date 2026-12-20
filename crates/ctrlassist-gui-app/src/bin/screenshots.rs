@@ -179,22 +179,50 @@ const SWITCH: &str = "address:4a:5b:6c:7d:8e:3c";
 /// one.
 const STEAM_NAME: &str = "Steam Controller";
 
+/// A pad's made-up battery, a state each: on its battery, all but empty,
+/// charging, full on its charger, and none at all for the rest.
+fn battery_of(id: &str) -> Option<ctrlassist::Battery> {
+    use ctrlassist::BatteryState::{Charging, Discharging, Full};
+    let (percent, state) = match id {
+        DUALSENSE => (65, Discharging),
+        SWITCH => (5, Discharging),
+        XBOX => (25, Charging),
+        DUALSHOCK => (100, Full),
+        _ => return None,
+    };
+    Some(ctrlassist::Battery { percent, state })
+}
+
+/// What a virtual pad behind `sources` says of its battery, as the
+/// daemon works it out: the lowest of theirs, charging only when every
+/// one is charging or full, and full only when all are.
+fn lowest(sources: &[SetupSource]) -> Option<ctrlassist::Battery> {
+    use ctrlassist::BatteryState::{Charging, Discharging, Full};
+    let batteries: Vec<ctrlassist::Battery> = sources
+        .iter()
+        .filter_map(|source| battery_of(source.pad.as_deref()?))
+        .collect();
+    let percent = batteries.iter().map(|battery| battery.percent).min()?;
+    let all = |wanted: &[ctrlassist::BatteryState]| {
+        batteries
+            .iter()
+            .all(|battery| wanted.contains(&battery.state))
+    };
+    let state = if all(&[Full]) {
+        Full
+    } else if all(&[Charging, Full]) {
+        Charging
+    } else {
+        Discharging
+    };
+    Some(ctrlassist::Battery { percent, state })
+}
+
 fn pad(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str>) -> Pad {
     // A pad in no setup here is one that is away.
     let connected = setup.is_some();
-    // Made up, a state each: on its battery, charging, full on its
-    // charger, and none at all for the rest.
-    let battery = |percent, state| Some(ctrlassist::Battery { percent, state });
-    let battery = match (connected, id) {
-        (false, _) => None,
-        (_, DUALSENSE) => battery(65, ctrlassist::BatteryState::Discharging),
-        (_, SWITCH) => battery(5, ctrlassist::BatteryState::Discharging),
-        (_, XBOX) => battery(25, ctrlassist::BatteryState::Charging),
-        (_, DUALSHOCK) => battery(100, ctrlassist::BatteryState::Full),
-        _ => None,
-    };
     Pad {
-        battery,
+        battery: battery_of(id).filter(|_| connected),
         id: id.to_string(),
         name: name.to_string(),
         vendor,
@@ -244,6 +272,9 @@ fn running(
     (identity, node): (&str, &str),
     nodes: Vec<SetupNode>,
 ) -> Setup {
+    // What a virtual pad that has a battery says: the lowest of the pads
+    // behind it.
+    let battery = lowest(&sources).filter(|_| matches!(identity, "dualsense" | "steam-controller"));
     Setup {
         name: name.to_string(),
         start: 1,
@@ -251,13 +282,7 @@ fn running(
         reason: None,
         sources,
         sinks: vec![SetupSink {
-            // What a virtual pad that has a battery would say.
-            battery: matches!(identity, "dualsense" | "steam-controller").then_some(
-                ctrlassist::Battery {
-                    percent: 15,
-                    state: ctrlassist::BatteryState::Discharging,
-                },
-            ),
+            battery,
             name: "game".to_string(),
             identity: identity.to_string(),
             node: Some(node.to_string()),

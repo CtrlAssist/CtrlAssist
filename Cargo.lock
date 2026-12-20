@@ -1259,6 +1259,7 @@ dependencies = [
  "tracing-journald",
  "tracing-log",
  "tracing-subscriber",
+ "zbus",
  "zenoh",
  "zenoh-ext",
 ]

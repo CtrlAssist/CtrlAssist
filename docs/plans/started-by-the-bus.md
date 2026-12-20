@@ -48,8 +48,9 @@ Each is a commit or a few, with how it is checked.
 
 ## State
 
-Written 2026-12-20, nothing built. Next: the maintainer's review of this plan, then step 1.
+Written 2026-12-20. The daemon takes its name; nothing asks the bus for it yet, and no service file is installed. Next: the daemon's bus service file in every channel.
 
 ## Deviations
 
-None yet.
+- **The name is taken only by a daemon on the user's own socket,** which the plan didn't say. A daemon told to listen elsewhere, as every test's is, isn't the one a client asking the bus would then connect to, and would otherwise take the name on the session bus of whoever runs the tests.
+- **No refusal was added for a second daemon.** One on the same socket is already refused as it opens the socket, before it reaches for the name. Where the name is held all the same, as by a package's daemon beside the Flatpak's, which have a socket each, the second says so in its log and runs without it: refusing there would make the two fail differently from how they already collide over the pads.

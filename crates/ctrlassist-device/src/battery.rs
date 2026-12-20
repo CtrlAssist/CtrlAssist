@@ -35,6 +35,39 @@ pub enum BatteryState {
     NotCharging,
 }
 
+/// What a pad a setup reads by its raw node has said of its battery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BatterySaid {
+    /// A PlayStation pad's report says something else of its battery
+    /// than its last did. Its driver stays bound and has read the same
+    /// report, so the kernel's reading is the one to read again: this
+    /// only says when, for a kernel whose driver doesn't.
+    Changed,
+    /// A Steam Controller's own battery report, the kernel having no
+    /// battery of the pad's while its raw node is held; nothing where the
+    /// report's state is one this doesn't know.
+    Level(Option<Battery>),
+}
+
+/// What a raw reader last read of its pad's battery, to tell a change by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mark {
+    /// The byte of a PlayStation pad's report that holds it.
+    Byte(u8),
+    /// A Steam Controller's report, read.
+    Level(Option<Battery>),
+}
+
+impl Mark {
+    pub(crate) fn said(self) -> BatterySaid {
+        match self {
+            Self::Byte(_) => BatterySaid::Changed,
+            Self::Level(level) => BatterySaid::Level(level),
+        }
+    }
+}
+
 /// How far above a pad's event node its device is looked for: the input
 /// device, the directory that holds it, and the device both hang from,
 /// with one more for a driver that puts its inputs a level down.

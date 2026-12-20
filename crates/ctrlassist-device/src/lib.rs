@@ -41,7 +41,7 @@ mod view;
 
 pub use anchor::Anchor;
 pub use announce::{Announcements, Bound, NotAnnounced, build_announced, udev_runs};
-pub use battery::{Battery, BatteryState, battery_of};
+pub use battery::{Battery, BatterySaid, BatteryState, battery_of};
 pub use database::Database;
 pub use dualsense::DualSenseData;
 pub use dualsense::is_model as handles_playstation_raw_node;

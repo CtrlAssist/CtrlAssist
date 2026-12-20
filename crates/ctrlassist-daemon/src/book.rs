@@ -497,9 +497,12 @@ impl Book {
     }
 
     /// Notes what the kernel says of the battery of each pad connected at
-    /// or under `under` in sysfs: on an event node there, or away from an
-    /// anchor there, as a pad a setup holds by its raw node is. Each pad
-    /// whose published battery that changes, to publish.
+    /// or under `under` in sysfs: on an event node there, or away for a
+    /// re-bind from an anchor there. Not a pad away for its raw node
+    /// held, which says its own battery, its driver having none of it;
+    /// and a Steam Controller's anchor is above its device, where every
+    /// pad made through uhid is. Each pad whose published battery that
+    /// changes, to publish.
     pub(crate) fn set_battery(
         &mut self,
         under: &Path,
@@ -507,9 +510,17 @@ impl Book {
     ) -> Vec<String> {
         let mut changed = Vec::new();
         for (id, row) in &mut self.rows {
-            let there = row.nodes.iter().any(|held| held.syspath.starts_with(under))
+            // A node whose pad a setup reads by its raw node is going,
+            // its battery with it, and udev says a last change of that
+            // battery as it goes: no news of a pad that says its own.
+            let there = row
+                .nodes
+                .iter()
+                .any(|held| !held.raw && held.syspath.starts_with(under))
                 || row.away.iter().any(|away| {
-                    away.anchor.path.starts_with(under) || under.starts_with(&away.anchor.path)
+                    !away.raw
+                        && (away.anchor.path.starts_with(under)
+                            || under.starts_with(&away.anchor.path))
                 });
             if there && row.battery != battery {
                 row.battery = battery;
@@ -517,6 +528,26 @@ impl Book {
             }
         }
         changed
+    }
+
+    /// Whether a setup reads the pad `id` by its raw node, or is about
+    /// to: its driver has no battery of it then, and the pad says its own.
+    pub(crate) fn says_its_own_battery(&self, id: &str) -> bool {
+        self.rows.get(id).is_some_and(|row| {
+            row.nodes.iter().any(|held| held.raw) || row.away.iter().any(|away| away.raw)
+        })
+    }
+
+    /// Notes the battery of the pad `id`, as the pad itself said it to
+    /// the setup that reads it; whether that changes what is published.
+    pub(crate) fn set_battery_of(&mut self, id: &str, battery: Option<payload::Battery>) -> bool {
+        match self.rows.get_mut(id) {
+            Some(row) if row.battery != battery => {
+                row.battery = battery;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Notes whether the node at `syspath` is closed to the daemon's user,

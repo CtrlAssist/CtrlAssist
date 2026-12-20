@@ -17,7 +17,7 @@ journalctl -u ctrlassist-hider -e
 
 ## "no daemon is running"
 
-The daemon is a service of your user, started at login.
+The daemon is a service of your user, started at login. A command that only reads, such as `status` or `pads`, says this and leaves it stopped; opening the GUI, or a command that acts, such as `start`, starts it.
 
 ```sh
 systemctl --user status ctrlassist-daemon
@@ -25,6 +25,8 @@ systemctl --user enable --now ctrlassist-daemon
 ```
 
 Right after installing, log out and back in once.
+
+To keep the daemon or the tray stopped while the GUI is in use, mask it: `systemctl --user mask --now ctrlassist-daemon`, and `unmask` to have it back. Stopped or disabled alone, it is started again the next time the GUI opens.
 
 ## "XDG_RUNTIME_DIR isn't set to an absolute path"
 

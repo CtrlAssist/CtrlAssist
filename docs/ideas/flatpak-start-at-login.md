@@ -1,13 +1,13 @@
-# The Flatpak started at login
+# The Flatpak restarted, and started where there is no desktop
 
-Nothing starts the Flatpak's daemon or tray: a Flatpak exports desktop entries, icons, bus service files and metainfo, and no systemd unit, so the packages' user units, their restart on failure and the real-time drop-in have no counterpart. The guide has both started by hand.
+The Flatpak's daemon and tray are [started by the session bus](../architecture.md#started-by-the-session-bus) for a client that finds none, and at login by an autostart entry the window's **Start at login** switch asks the desktop's Background portal for. A Flatpak exports no systemd unit, so two things a package's user units give have no counterpart:
 
-The ways that were read, none tried:
+- **A restart when the daemon fails.** The bus runs it as a transient service, which nothing restarts; the next client to open starts it again. A supervisor of the project's own would need a delay between tries, which is a new timeout.
+- **A start in a session with no desktop,** such as a Steam Deck's Gaming Mode, which probably runs no autostart entry.
 
-- **Two user units the guide gives, for the user to save.** Each runs `flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist service …`, so the units, the restart and `journalctl -u` come back, and nothing is asked of the sandbox. The answer preferred when this was looked at. It asks the user to write files, and whether a user unit starts in a Steam Deck's Gaming Mode isn't known.
-- **The Background portal,** whose `RequestBackground` writes an autostart entry for one command. The portal writes the command unquoted, so a shell line that starts two things doesn't survive: it would take a verb that runs the daemon and the tray together. The portal also watches for instances with no window, and tells the user of them or, where the user said no, kills them: the daemon and the tray are such instances. A desktop's autostart entries are probably not run in Gaming Mode.
-- **D-Bus activation** of the daemon by a service file under the app ID, which a Flatpak may export: the window or the tray would start it by name. Nothing then starts the tray.
-- **A unit the app writes itself,** which needs `--filesystem=~/.config/systemd`, a permission a reviewer of any store would ask about.
+The way that was read for both, not tried: **two user units the guide gives, for the user to save.** Each runs `flatpak run --command=ctrlassist io.github.ctrlassist.CtrlAssist service …`, so the units, the restart and `journalctl -u` come back, and nothing is asked of the sandbox. It asks the user to write files; whether a user unit starts in Gaming Mode isn't known; and beside the switch it would start a second tray, which ends on finding the first, so the guide would have the switch turned off.
+
+Set aside: a unit the app writes itself, which needs `--filesystem=~/.config/systemd`, a permission a reviewer of any store would ask about; and the Flatpak portal's `Spawn`, which has nothing to hold a second daemon off.
 
 **Why deferred.** Which of them works where the Flatpak is for, a Deck in Gaming Mode, can only be seen there, and nobody with one has tried it.
 

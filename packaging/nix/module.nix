@@ -60,7 +60,8 @@ in
       default = true;
       description = ''
         Whether to start the system tray with each user's graphical
-        session.
+        session. With it off the settings window still starts a tray
+        when it is opened and finds none.
       '';
     };
 

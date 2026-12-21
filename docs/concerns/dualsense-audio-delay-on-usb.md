@@ -9,8 +9,8 @@
 | PipeWire | Two quanta round: 43 ms at 1024, 3 ms at 64 | Measured: a motherboard card's line output cabled to its line input reads two quanta and 3.7 ms at each of three quanta |
 | The card's headroom in PipeWire | A period each way, which is half the quantum the card was opened at: 21 ms round at 1024, 2 ms at 64 | Read in PipeWire's `alsa-pcm.c`; the runs agree |
 | The kernel's USB driver | 12 to 18 ms, queued to the pad beyond what PipeWire counts | Read in `sound/usb`; not measured apart |
-| The pad's headphones | 40 to 46 ms | Measured: the pad's jack cabled to the motherboard's line input |
-| The pad's microphone | Some 110 ms | What is left of the whole |
+| The pad, from its USB endpoint to its own table of routes | 40 to 48 ms | Measured twice: the pad's jack cabled to the motherboard's line input, and the pad made by a factory command to capture what is played to it |
+| The pad's microphone, with a headset | 110 to 124 ms | Measured: the whole loop less the loop by what is played; and one recording with the click in both channels, 123.9 ms apart at each quantum |
 
 **What it isn't.** Not the pad's echo or noise cancelling, its choice of microphone, its capture mode or beam-forming: [each was switched](../plans/intercom.md#found-on-2026-12-21-no-bit-of-the-pads-audio-controls-moves-the-delay-and-none-is-a-sidetone) by the pad's output report and the loop read 171 to 172 ms at a quantum of 64 with every one. Not the measurement: the same click round an ordinary card reads as PipeWire's part and nothing more.
 

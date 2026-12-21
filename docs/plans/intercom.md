@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the sixth finding](#found-on-2026-12-21-the-path-selector-is-a-table-of-the-pads-routes-and-one-of-them-shows-where-the-delay-isnt): the factory's path selector is a table of the pad's routes, a path sent changed what the pad captures until it was reconnected, and one run in that state had the loop at some 29 ms where it is 172 by the microphone and the headphones. The first five findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own. Then, as the maintainer chooses: the table mapped properly, a path and a click at a time; or the delay over Bluetooth.
+- **Next action:** the maintainer's review of [the seventh finding](#found-on-2026-12-21-the-copy-measured-on-purpose-45-ms-before-the-pads-table-110-to-124-after-it), which measures the copy on purpose and takes back the 29 ms of the sixth: the pad's USB side is 42 to 48 ms, all of the headphones' delay, and its microphone's 110 to 124 ms lie after its table. **The pad wants reconnecting first:** its left capture channel is still the copy. The first six findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own. Then, as the maintainer chooses: the microphone's own number in the table, which needs values over 8 allowed, and with it whether the headphones can be given the microphone as their source; or the delay over Bluetooth.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -433,6 +433,45 @@ So a nothing in a place leaves that place as it was, and the table is set a plac
 - **Nothing here is for a setup to send.** These are the factory's commands, on one pad, of one firmware.
 
 **To do it again, properly:** a path, then its click, then the reading, one at a time and each from a pad just reconnected or from a table put back place by place once the first values are known; the tester's source read for any command that reads the table.
+
+### Found on 2026-12-21: the copy measured on purpose: 45 ms before the pad's table, 110 to 124 after it
+
+The same pad on USB, reconnected and so with its table as it starts, the headset's microphone against its earcup. `factory/which.sh` sends one path and says what the pad's left capture channel then holds of a click; `delay/measure.sh` as before.
+
+**The ninth place is the source of the left capture channel.** Sent alone, with the other nineteen at nothing:
+
+| Its value | The left capture channel then held |
+|---|---|
+| 1 | Something quiet that isn't the click: a peak of 6, and not exact nothing |
+| 2, 3, 5, 7, 8 | Exact nothing |
+| 4, 6 | The click as it was played, a peak of 24 700 to 25 000 of the 24 000 sent, and exact nothing around it |
+
+The right capture channel kept the headset's microphone throughout. So the places are where sound goes and the values where it comes from, 4 and 6 being what is played on USB, which are [the tester's two for the headphones](#read-on-2026-12-21-the-factory-test-commands-audio-path-selector-byte-by-byte) as well; and the tenth place is likely the right capture channel's. The microphone's own number wasn't found: it is none of 1 to 8.
+
+**The loop by the copy, with the ninth place at 4:**
+
+| Quantum | The gap | Two quanta and two periods | Over |
+|---|---|---|---|
+| 1024 | 125.1 ms | 64.0 ms | 61.1 ms |
+| 256 | 78.8 ms | 16.0 ms | 62.8 ms |
+| 64 | 62.7 ms | 4.7 ms | 58.0 ms |
+
+**So [the 29 ms read from one run](#found-on-2026-12-21-the-path-selector-is-a-table-of-the-pads-routes-and-one-of-them-shows-where-the-delay-isnt) was wrong,** a ringing loop misread, and what it was taken to show with it. From the pad's USB endpoint in, to its table, and out by its endpoint again is 58 to 63 ms over PipeWire's part, 12 to 18 of them the kernel's queue: 42 to 48 ms that are the pad's. That is what [the cable had](#found-on-2026-12-21-the-delay-checked-corrected-and-split) for the pad's headphones, 40 to 46. So the headphones' delay is all before the table, in the pad's taking of its USB audio, as the two projects said of their half, and the headphones' own stage after the table adds nothing that shows.
+
+**The microphone's delay is after the table, and was read on one recording:** with the left channel the copy and the right the microphone, the same click is in both, and it is in the microphone's 123.9 ms after it is in the copy's, at each of the three quanta, to a tenth of a millisecond. That is the click from the table out to the jack, through the headset and the air between its earcup and its microphone, and back in through the pad's microphone to the table. Nothing of PipeWire, the kernel or USB is in it, both channels coming in the same packets.
+
+**By the loops it is 110 ms,** the whole loop less the copy's at each quantum (109.6, 109.1 and 109.6). Why one recording says 14 ms more than the loops isn't known; the same 15 ms stood between [the first runs and the later ones](#found-on-2026-12-21-the-delay-checked-corrected-and-split). The headset has an amplifier of its own, a Bose's, whose part in either isn't known, and no other headset was tried.
+
+**Where the delay is, then:**
+
+| Part | Delay | By |
+|---|---|---|
+| PipeWire | Two quanta and the cards' two periods | The control, and the source |
+| The kernel's USB queue | 12 to 18 ms | The source only |
+| The pad, from USB to its table and back | 42 to 48 ms | The copy's loop; the cable agrees |
+| The pad's jack, the headset, and the pad's microphone back to its table | 110 to 124 ms | The loops' difference; one recording's two channels |
+
+**The pad was left with its left capture channel on the copy.** Putting the microphone back by command would mean values over 8 in the ninth place, which the maintainer allowed none of, so it wants its cable unplugged and plugged in again.
 
 ## Steps
 

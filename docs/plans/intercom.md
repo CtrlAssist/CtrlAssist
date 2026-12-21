@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the seventh finding](#found-on-2026-12-21-the-copy-measured-on-purpose-45-ms-before-the-pads-table-110-to-124-after-it), which measures the copy on purpose and takes back the 29 ms of the sixth: the pad's USB side is 42 to 48 ms, all of the headphones' delay, and its microphone's 110 to 124 ms lie after its table. **The pad wants reconnecting first:** its left capture channel is still the copy. The first six findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own. Then, as the maintainer chooses: the microphone's own number in the table, which needs values over 8 allowed, and with it whether the headphones can be given the microphone as their source; or the delay over Bluetooth.
+- **Next action:** the maintainer's review of [the eighth finding](#found-on-2026-12-21-a-microphone-72-ms-sooner-in-the-pads-table-and-a-sidetone-in-the-pad-at-52-ms): the pad's table has its microphone 72 ms sooner than the one it gives a host, and with that as a source of its headphones the pad plays its microphone into them itself, 52 ms round. By the factory's commands, so a finding and not a feature. The first seven findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own. Then the delay over Bluetooth, as the maintainer chose.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -472,6 +472,36 @@ The right capture channel kept the headset's microphone throughout. So the place
 | The pad's jack, the headset, and the pad's microphone back to its table | 110 to 124 ms | The loops' difference; one recording's two channels |
 
 **The pad was left with its left capture channel on the copy.** Putting the microphone back by command would mean values over 8 in the ninth place, which the maintainer allowed none of, so it wants its cable unplugged and plugged in again.
+
+### Found on 2026-12-21: a microphone 72 ms sooner in the pad's table, and a sidetone in the pad at 52 ms
+
+The same pad on USB, reconnected, the headset's microphone against its earcup. The maintainer allowed values to 255 in the ninth place, until the first that brought the microphone back, and that value then as the source of the headphones.
+
+**The value `0x20` in the ninth place is the headset's microphone, and not the one the pad starts with.** Values 9 to 31 gave exact nothing. At `0x20` the left capture channel heard the click again, at nearly twice the level of the right, which was still as the pad starts: peaks of 3300 against 1870. And sooner: in two recordings the click was in the left channel 72.0 ms before it was in the right, both times to a tenth of a millisecond. So the pad has its microphone at two places, one 72 ms and some processing after the other, and gives a host the later.
+
+**That is most of [the microphone's delay](#found-on-2026-12-21-the-copy-measured-on-purpose-45-ms-before-the-pads-table-110-to-124-after-it),** and none of [the pad's audio controls](#found-on-2026-12-21-no-bit-of-the-pads-audio-controls-moves-the-delay-and-none-is-a-sidetone) touches it. Which value the pad starts with wasn't looked for, the search ending at its first find as allowed.
+
+**With `0x20` in one of the two places the tester sets for the headphones, the click is heard twice, 52 ms apart:**
+
+| The fifth and seventh places | The click | Again |
+|---|---|---|
+| `04` and `06`, the tester's for the headphones | Once, at 2022 | |
+| `20` and `06` | Once at 1457 | At +52.5 ms, a tenth as loud |
+| `04` and `20` | Once at 2041 | At +52.2 ms |
+| `20` and `20` | Once, at 3365, as if nothing had been asked | |
+
+No node of PipeWire's was in the way: nothing but `pw-play` and `pw-record`. So the second hearing is the pad's own, its microphone to its headphones, round by the headset and the air between earcup and microphone in 52 ms: **a sidetone in the pad.** And 52 is what was expected of it: the 124 ms from the table out to the jack and back by the later microphone, less the 72 between the two.
+
+**The two places look to be two things mixed into the headphones** and not its left and right: with one of them the microphone, the click was still heard, lower, and the microphone with it. Both as the microphone was taken as nothing asked, the click at its full level and heard once. What else the table mixes, and whether the microphone can be added with both of what is played kept, wasn't tried: the places between and after were not among what the maintainer allowed.
+
+**What it is worth, as found:**
+
+- **52 ms is three times better than the least PipeWire can do,** 172, and still past where one's own voice [sounds hollow](#what-delay-does-to-a-voice). How much of the 52 is the headset's own amplifier isn't known.
+- **It costs one of the two things played,** as tried.
+- **It is a factory's command,** undocumented, on one pad of one firmware, and it is undone only by a reconnect or by the values put back. Not for a setup to send as it stands. What it shows is that the pad can do it, which is what a request to Sony, or to the kernel's driver's maintainers, would need to say.
+- **For the intercom,** capture from the sooner microphone would take 72 ms off a voice's way to the other player, by the same command and with the same caution.
+
+**The pad was left** with its headphones as the tester leaves them, `04` and `06`, and its left capture channel on `0x20`, the sooner microphone, the right as it starts. A reconnect puts the left back.
 
 ## Steps
 

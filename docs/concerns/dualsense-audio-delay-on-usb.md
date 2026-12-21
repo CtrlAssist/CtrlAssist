@@ -20,6 +20,8 @@
 
 **What CtrlAssist does.** Nothing yet. What a host could do is some 60 ms of the 235: a quantum of 64 or so asked for on the daemon's own nodes before the pad's card wakes, which takes two quanta off and has the card opened with a short period. Everything in the pad's graph then runs at that quantum.
 
+**What a factory command showed.** The pad has its microphone at two places in its own table of routes, and gives a host the later, 72 ms after the other; and with the sooner as a source of its headphones it plays its microphone into them itself, 52 ms round ([the plan](../plans/intercom.md#found-on-2026-12-21-a-microphone-72-ms-sooner-in-the-pads-table-and-a-sidetone-in-the-pad-at-52-ms)). So most of the microphone's delay is something the pad does to it, and can be gone round, though by nothing a setup should send.
+
 **What isn't known.** Whether another DualSense, another firmware or a DualSense Edge is the same. How the pad's microphone alone measures, with a sound of known time put into it. What the delay is over Bluetooth, where the daemon sends the pad's sound itself and others measured the pad's playback at a third. Whether the factory's test commands reach anything that shortens it. Whether Sony knows of it.
 
 **Closes when.** The pad's part is shown to be shorter by some setting or connection a setup can use, or is accepted as the pad's and the guide says what to expect of sound through one.

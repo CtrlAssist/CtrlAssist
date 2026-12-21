@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the fifth finding](#found-on-2026-12-21-no-bit-of-the-pads-audio-controls-moves-the-delay-and-none-is-a-sidetone): no bit of the pad's two audio controls changes its delay, and none is a sidetone. The first four findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day. Left of what the maintainer allowed on this pad: the factory test commands' audio path selector, whose bytes are to be read from the tester that uses it before any is written. Then the delay over Bluetooth, where others measured the pad's playback at a third of what it is on USB.
+- **Next action:** the maintainer's look at [the factory's audio path selector, byte by byte](#read-on-2026-12-21-the-factorys-audio-path-selector-byte-by-byte), read from a public tester's source and not yet sent to a pad. The first five findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own. Then the delay over Bluetooth, where others measured the pad's playback at a third of what it is on USB.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -386,6 +386,27 @@ The same pad on USB, its raw node the seat user's to write by the hiding service
 **The fourth value of the microphone's choice is the built-in microphone,** by this: the same quiet as the value that asks for it.
 
 The pad was left as the kernel's driver had it, `00` and `02`.
+
+### Read on 2026-12-21: the factory's audio path selector, byte by byte
+
+Nothing was written to a pad. Read from the source of [a public tester for the pad](https://github.com/daidr/dualsense-tester), `src/utils/dualsense/ds.util.ts` and `ds.type.ts` on its `main` branch that day, for the maintainer to see before any of it is sent. Its facts are taken and none of its code.
+
+**A test command is a feature report `0x80`,** 64 bytes on USB with its number, by the pad's own report descriptor (`85 80 09 28 95 3f`): the number, a device, an action, the action's bytes, and nothing after. Over Bluetooth it ends in a checksum; on USB it has none. The answer, where there is one, is read as feature report `0x81`. The tester's device 6 is the audio.
+
+**Its tone, which is all it does with the audio:**
+
+| What | The report's first bytes, the rest nothing |
+|---|---|
+| The path to the headphones | `80 06 04`, then 20 bytes: `00 00 00 00 04 00 06 00` and twelve of nothing |
+| The path to the speaker | `80 06 04`, then 20 bytes: `00 00 08 00` and sixteen of nothing |
+| The tone on | `80 06 02 01 01 00` |
+| The tone off | `80 06 02 00 01 00` |
+
+The tester sends a path and then the tone on, and to stop sends the tone off alone, with no path. It reads no answer to either.
+
+**What the twenty bytes mean isn't said anywhere read.** Two are known to be a path to the headphones, by their places and values (4 at the fifth, 6 at the seventh), and one to the speaker (8 at the third); which is a source and which a sink, and what a microphone's number would be, is a guess. The tester names the action by a number it shares with others, and its own list has `SET_PATH_SELECTOR` at 4, `SET_NOISE_CANCELLER_TYPE` at 6, `SET_MIC_GAIN` at 7, and the codec's register write and read at 128 and 129.
+
+**What may be sent, as the maintainer allowed on 2026-12-21:** the four reports above, to see that the tone plays and that a reconnect ends it; only then other values of the twenty bytes, with the tone off and a voice at the microphone. Never the register write, nor any action that stores.
 
 ## Steps
 

@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the seventh finding](#found-on-2026-12-21-the-factorys-path-selector-is-a-table-of-the-pads-routes-and-one-of-them-shows-where-the-delay-isnt): the factory's path selector is a table of the pad's routes, a path sent changed what the pad captures until it was reconnected, and one run in that state had the loop at some 29 ms where it is 172 by the microphone and the headphones. The first five findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own. Then, as the maintainer chooses: the table mapped properly, a path and a click at a time; or the delay over Bluetooth.
+- **Next action:** the maintainer's review of [the sixth finding](#found-on-2026-12-21-the-path-selector-is-a-table-of-the-pads-routes-and-one-of-them-shows-where-the-delay-isnt): the factory's path selector is a table of the pad's routes, a path sent changed what the pad captures until it was reconnected, and one run in that state had the loop at some 29 ms where it is 172 by the microphone and the headphones. The first five findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own. Then, as the maintainer chooses: the table mapped properly, a path and a click at a time; or the delay over Bluetooth.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -408,7 +408,7 @@ The tester sends a path and then the tone on, and to stop sends the tone off alo
 
 **What may be sent, as the maintainer allowed on 2026-12-21:** the four reports above, to see that the tone plays and that a reconnect ends it; only then other values of the twenty bytes, with the tone off and a voice at the microphone. Never the register write, nor any action that stores.
 
-### Found on 2026-12-21: the factory's path selector is a table of the pad's routes, and one of them shows where the delay isn't
+### Found on 2026-12-21: the path selector is a table of the pad's routes, and one of them shows where the delay isn't
 
 The same pad on USB, the headset's microphone against its earcup and off the maintainer's head. Programs under `spikes/intercom/factory/`: `factory.py` sends one test command and lets through only the audio's path selector and its tone; `guess.py` sends a path a second, half a second before a click; the pad's microphone is recorded throughout.
 

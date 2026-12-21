@@ -2,32 +2,7 @@
 
 ## Background
 
-### Who is CtrlAssist for?
-
-CtrlAssist is designed for anyone who wants to combine multiple controllers into one, enabling collaborative play, real-time assistance, or better gamepad ergonomics. Ideal for accessibility and partial asynchronous input, i.e. offloading camera angle management, movements requiring speed and precision, or on standby backup during difficult combat encounters. CtrlAssist is especially useful for:
-
-- Players with disabilities or motor skill challenges
-- Beginners still developing muscle memory for controller gameplay
-- Experienced gamers helping newcomers through challenging games
-- Families with young children or older relatives who want to play together
-- Anyone interested in collaborative co-op for single or multiplayer games
-
-### Why not pass around a single controller?
-
-While playing "hot potato" with a gamepad may be sufficient for some scenarios, like turn-based games, divvying up level progression, menu navigation, the approach falls short for many reasons:
-
-- Broken immersion
-  - Context switching in real life pulls players out of the story
-- Added friction
-  - Awkward handoffs and delays interfere with real-time gameplay
-- Reduced agency
-  - Waiting for returned control can kill spontaneity and focus
-- Deprived learning
-  - No haptic feedback hinders recognizing cues like attack telegraphs
-- Marginal assistance
-  - Inhibited intervention may only compound unnecessary frustration
-
-Accessibility features such as controller assist address these issues by enabling simultaneous/partial input from multiple controllers, resulting in more fluid and engaging gameplay.
+{{#include ../../../../README.md:background}}
 
 ### Why was CtrlAssist developed?
 

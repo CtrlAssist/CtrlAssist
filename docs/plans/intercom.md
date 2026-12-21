@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the fourth finding](#found-on-2026-12-21-the-delay-checked-corrected-and-split), which corrects the third and splits the delay: an ordinary card's loop is two quanta and 3.7 ms, the pad's headphones are 40 to 46 ms of their own, and its microphone some 90 to 100 by subtraction. The first two findings were accepted on 2026-12-21. Then why the headset's microphone went quiet after its jack was replugged, which stopped the pad's whole loop being measured again. The maintainer's direction that day: look for the cause of the delay upstream, since a game's sound has the same halves. Whether sidetone is built, and whether an intercom at that delay is worth building for one room, are the maintainer's to decide from what is heard with two pads.
+- **Next action:** the maintainer's review of [the fourth finding](#found-on-2026-12-21-the-delay-checked-corrected-and-split), which corrects the third and splits the delay: an ordinary card's loop is two quanta and 3.7 ms, the pad's headphones are 40 to 46 ms of their own, and its microphone some 110, the whole loop 235 ms at the default quantum. The first two findings were accepted on 2026-12-21. The maintainer's direction that day: look for the cause of the delay upstream, since a game's sound has the same halves. Whether sidetone is built, and whether an intercom at that delay is worth building for one room, are the maintainer's to decide from what is heard with two pads.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -328,9 +328,20 @@ Of those 56 to 59 ms the kernel's queue is 12 to 18, which leaves 40 to 46 ms th
 
 **Others measured the same half.** Two projects, by the pad's own accelerometer answering sound on its actuators over USB: 92 to 96 ms from the write on Linux and 88 to 96 on Windows ([ds5-native](https://github.com/iamkaf/ds5-native/blob/main/docs/limitations.md)), 59 to 60 with a period of 3 ms ([another](https://github.com/benhigham/ace-dualsense-feedback/blob/prototype/haptics/prototypes/haptics/FINDINGS.md)), and 30 ms over Bluetooth. Both took most of it for the pad buffering its own USB audio. The second saw, three times and never at will, a state 25 to 30 ms faster for a whole run, so the pad's buffer may settle differently from one start of a stream to the next. Nobody was found to have measured the microphone.
 
-**So the pad's microphone would be some 90 to 100 ms,** the larger half: 135 to 141 less 40 to 46. By subtraction only, and from runs made before the script opened the cards afresh.
+**The pad's whole loop, measured again the clean way,** the headset's microphone held against its earcup and each card opened at the quantum asked for:
 
-**It could not be measured again.** With the headset back in the pad's jack and on the maintainer's head, and then with its microphone held to an earcup, the pad's capture gave next to nothing: peaks of 60 to 150 with a click the maintainer heard clearly, and a mean of 4 through five seconds asked to be spoken into, where the first runs had the click at 10 000 with nothing held against anything. The pad said a microphone was in its jack, its mute light was off, the card's capture volume stood where it had, at 31. Between the two the jack had been unplugged and plugged twice, and the headset, a Bose with an amplifier of its own, had that turned up. Which of those it was isn't known, and whether the first runs' click reached the microphone through the air or through the plug's shared ground isn't either. **This is to be found before anything else is measured with that microphone,** and is a pad's audio's matter as much as the intercom's: a headset's microphone that goes quiet after a replug.
+| Quantum | The gap | Two quanta and two periods | Over |
+|---|---|---|---|
+| 1024 | 234.7 ms | 64.0 ms | 170.7 ms |
+| 256 | 187.9 ms | 16.0 ms | 171.9 ms |
+| 64 | 172.3 ms | 4.7 ms | 167.6 ms |
+
+So the default quantum is 235 ms from the pad's microphone to its headphones, and that is what the maintainer heard as a clear echo. Each click was heard three times at the same gap.
+
+**The pad's microphone is the larger half, some 110 ms.** What is over, 168 to 172 ms, is the kernel's queue, the pad both ways, and the headset: less the 56 to 59 ms of the headphones' loop, which has the queue in it, 109 to 116 ms. The first runs, worked back the same way, have 154 ms over and so 95 to 98 for the microphone. The 15 ms between the two days' worth of runs may be the headset's own amplifier, which was turned up between them, or [the pad's buffer settling differently](#found-on-2026-12-21-the-delay-checked-corrected-and-split) from one start to the next; neither was tried apart.
+
+**The microphone hears the click only against the earcup.** Worn, with the headset's amplifier up, it heard nothing of it, and at a level of 1.3 against the earcup the loop rang. The first runs heard it worn, a third as loud as it was played, by what path isn't known: the plug's shared ground, or an earcup that leaked more with its amplifier down. Five seconds asked to be spoken into read as near silence, a mean of 4, and whether the maintainer was speaking then wasn't settled, so a headset's microphone going quiet after a replug is neither shown nor ruled out.
+
 
 **What the host can do about its own part, by the source:**
 
@@ -338,7 +349,7 @@ Of those 56 to 59 ms the kernel's queue is 12 to 18, which leaves 40 to 46 ms th
 - **The headroom follows the quantum only if the card is opened at it.** Asked for before the pad's nodes wake, a quantum of 128 makes the period 64 and takes another 19 ms off; asked for after, nothing.
 - **The kernel's 12 to 18 ms and the pad's own part are out of reach** of any setting found.
 
-At best, then, the host is some 20 ms of a loop of 155 to 160.
+At best, then, the host is some 20 ms of a loop of 170 to 190.
 
 **What PipeWire says of a card's delay is worked out and not measured:** a quantum and its headroom, with whatever the user has declared. The daemon can't read the rest from it.
 

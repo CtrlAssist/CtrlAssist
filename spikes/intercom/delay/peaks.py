@@ -1,4 +1,4 @@
-"""Throwaway: the arrivals of a click in a recording, as bursts above a tenth of the loudest.
+"""Throwaway: the arrivals of a click in a recording, as bursts above a fortieth of the loudest.
 
 Prints each burst's start in ms after the first, and its peak, for each channel."""
 import struct, sys, wave
@@ -11,7 +11,7 @@ for c in range(ch):
     if top < 200:
         print(f"channel {c}: quiet, peak {top}"); continue
     floor = sorted(x)[len(x) // 2]
-    gate, bursts, i = max(top / 10, floor * 8), [], 0
+    gate, bursts, i = max(top / 40, floor * 8), [], 0
     while i < len(x):
         if x[i] >= gate:
             j = i

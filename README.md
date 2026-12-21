@@ -199,8 +199,8 @@ CtrlAssist is designed for anyone who wants to combine multiple controllers into
 
 - 👨‍🦯👩‍🦼 Players with disabilities or motor skill challenges
 - 🐣🤹 Beginners still developing muscle memory for controller gameplay
-- 🧗‍♂️🧗 Experienced gamers helping newcomers through challenging route
-- 👧👴 Families with young or older relatives who'd like to participate
+- 🧗‍♂️🧗 Experienced gamers helping newcomers through challenging routes
+- 👧👴 Families with young or elder relatives who'd like to participate
 - 🕺💃 Anyone into collaborative co-op for single or multiplayer games
 
 ### Why not pass around a single controller?

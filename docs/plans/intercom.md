@@ -4,7 +4,7 @@
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
 - **Next action:** the maintainer's review of this plan, then [the spike](#spike-two-pads-on-usb) on two DualSenses on USB, each with something in its jack. The spike decides two things left open: whether sidetone is good enough to build, and whether the intercom may lower PipeWire's quantum.
-- **Open, for the maintainer:** [how a preset writes it](#how-a-preset-writes-it-undecided), among three shapes; and whether a DualSense can mix sidetone itself, which is to be researched before sidetone's design is fixed.
+- **Open, for the maintainer:** [how a preset writes it](#how-a-preset-writes-it-undecided), among three shapes.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Owed elsewhere:** [the project's kernel floor raised](#decided), a change of its own that this plan leans on and doesn't make.
 
@@ -89,7 +89,22 @@ Worked out from `alsa-pcm.c` and not measured: a microphone's sound reaches the 
 - **Another's voice, heard twice:** a copy that follows the first within 40 to 50 ms is heard as one sound with it (the precedence effect). So the intercom should pass at the default quantum, or near it.
 - **One's own voice:** colored from 5 to 10 ms, "hollow" at 30 to 40 ms, and at 200 ms it disrupts speech. So sidetone at the default quantum would likely sound wrong, and is the reason it waits on the spike.
 - **Why headsets do it in hardware:** an analog path has no delay. A DualSense has none that is known: no mixer unit in its USB descriptor, and no sidetone among the bits of its output report that anyone has named.
-- **Sony's "Sidetone Volume" is the console's setting,** "not available for all headsets", and Sony's own headsets keep sidetone in the headset. So where Sony does it the headset mixes, which is no sign that the pad can. Not every audio bit of the pad's report is named, though, and a path in the pad would have no delay, would serve a pad on Bluetooth, and would leave the quantum alone. Kernel work could show such a path and couldn't make one. **To be researched,** the maintainer's choice of 2026-12-21: the reverse-engineered reports and firmware notes for an unnamed audio bit or a loopback, and what a PS5 does for a headset in a pad's jack; sidetone there without a delay, over Bluetooth, would mean the pad mixes it.
+- **Sony's "Sidetone Volume" is the console's setting,** "not available for all headsets", and Sony's own headsets keep sidetone in the headset. So where Sony does it the headset mixes, which is no sign that the pad can; [whether it can](#whether-the-pad-can-mix-sidetone-itself) was looked into.
+
+### Whether the pad can mix sidetone itself
+
+Asked by the maintainer on 2026-12-21, Sony having a setting by that name, and researched that day from the web by an agent; nothing was written to a pad. A path in the pad would have no delay, would serve a pad on Bluetooth, and would leave the quantum alone. Kernel work could show such a path and couldn't make one.
+
+**Very likely nothing a host can switch on, and what the hardware could do isn't known.**
+
+- **No named bit is one.** The pad's audio settings as the community has them (DS5Dongle's and vDS's structures, the controllers wiki) are volumes, mutes, which microphone, echo and noise cancelling, the output path, what the two capture channels carry, the speaker's preamp and beam-forming. Apple's own DualSense driver has a field for each of those and none besides. A fork of DS5Dongle's that audited headsets says it outright: "Real sidetone has to happen in the controller; no public bit for it is known."
+- **A few bits have no name:** the high four of [the second audio control](pad-audio.md#the-reports-byte-by-byte), the fourth value of the microphone's choice and of the capture channels' choice, and the targets of a feature report `0x21` beyond the speaker and the microphone. Nobody has published trying them.
+- **The codec might have the path.** The pad's is a Realtek ALC5524, by iFixit's teardown, with no public datasheet; its relatives the kernel has drivers for (RT5682, RT5663) have a sidetone register. It runs firmware of its own behind the pad's processor, which would have to set such a path up.
+- **The factory's test commands have a path selector,** by which a tester plays a tone to the headphones or the speaker, and raw reads and writes of the codec's registers. No microphone is documented as a source there, and nobody has tried one. The tone outlasts the program and ends when the pad reconnects; the register commands are listed by one project under what "can break audio subsystem", and the commands that keep what they write can end a pad.
+- **Not found:** what a PS5 does for a plain headset in a pad's jack, and with what delay. That would settle it most cleanly: the setting offered there, and one's voice heard at once, would mean the pad mixes it.
+- **Nobody has asked for it upstream:** nothing in the kernel's lists, alsa-ucm-conf, PipeWire or SDL.
+
+So sidetone stays PipeWire's to carry, decided by the spike's measured delay, unless [the spike's safe tries](#spike-two-pads-on-usb) or a PS5 show a path.
 
 ### What others do
 
@@ -191,6 +206,8 @@ Two DualSenses on USB on the maintainer's machine. Throwaway programs on a branc
 7. **The jack on USB.** Which device and which switches say headphones and a microphone, on which kernel, and what a plain pair of earphones sets. Which capture channels carry a headset's microphone and which the built-in one.
 8. **The built-in microphone in an intercom.** With earphones that have no microphone: how much of the sticks and buttons does the other player hear?
 9. **Howl, once, on purpose.** One pad with nothing in its jack and no guard, to hear what the guard prevents and how fast it builds.
+10. **Does the pad mix sidetone, tried safely.** `lsusb -v` of both pads, for a mixer unit this firmware might have. Then, a headset in and nothing recording: is one's voice heard at all, at each of the microphone's choices? Then the unnamed bits of the ordinary output report, one at a time at a low headphone volume, the pad not replugged between, since the kernel's driver rewrites the audio control at each change of the jack. A voice heard at once is a path in the pad; silence throughout is the research confirmed. The factory's test commands are not tried without the maintainer's say for each, and those that write a codec's register or keep what they write not at all.
+11. **A PS5, if one is to hand.** A plain headset in a pad's jack: is Sidetone Volume offered, and is one's voice heard at once or late?
 
 ## Steps
 

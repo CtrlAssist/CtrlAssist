@@ -205,7 +205,7 @@ CtrlAssist is designed for anyone who wants to combine multiple controllers into
 
 ### Why not pass around a single controller?
 
-While playing "hot potato" with a gamepad may be sufficient for some scenarios, like turn-based games, divvying up level progression, or menu navigation, the approach falls short for many reasons:
+Playing "hot potato" with a gamepad may be sufficient for some scenarios, like turn-based games, divvying up levels, menu navigation, but falls short for many reasons:
 
 - Broken immersion
   - Context switching in real life pulls players out of the story

@@ -218,7 +218,7 @@ While playing "hot potato" with a gamepad may be sufficient for some scenarios, 
 - Marginal assistance
   - Inhibited intervention may only compound unnecessary frustration
 
-Accessibility features such as controller assist address these issues by enabling simultaneous partial input and feedback for multiple controllers, resulting in more fluid and engaging gameplay.
+Accessibility features such as controller assist address this by enabling simultaneous partial input/output for multiple controllers for more fluid and collaborative gameplay.
 
 <!-- ANCHOR_END: background -->
 

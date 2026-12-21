@@ -198,7 +198,7 @@ Every pad of the table hears every other. A pad in two intercoms is refused, the
 
 ## Spike: two pads on USB
 
-Two DualSenses on USB on the maintainer's machine. Throwaway programs on a branch of their own, never for main, as [the pad-audio spikes](pad-audio.md#state) are kept. Each finding is written here as it is made, and the maintainer reviews it before the next.
+Two DualSenses on USB on the maintainer's machine. Throwaway programs under `spikes/intercom/` on the plan's own branch, removed by a commit of their own before it merges ([a deviation](#deviations)). Each finding is written here as it is made, and the maintainer reviews it before the next.
 
 1. **A level set from the client.** `set_param` with `channelVolumes` on a null sink of the spike's own: is it heard, does `pw-dump` show it, and does a level moved quickly click or step?
 2. **A hidden node.** A class of its own: do its ports appear, does Plasma's sound settings leave it out, does WirePlumber leave it alone and never make it a default, does it go with the connection?
@@ -244,7 +244,7 @@ The headset going back in read as headphones first and its microphone a second l
 
 ### Found on 2026-12-21: a level set from the client, a hidden node, and sidetone at the default quantum
 
-The same pad on USB, a headset in its jack and on the maintainer's head, the installed daemon, tray and window stopped. `level-probe` on the branch `spike/intercom`: the pinned `pipewire-native` makes a mono null sink as the daemon makes its sinks, links the card's two capture ports to its input and its monitor to the card's front pair, and sets its `channelVolumes` from numbers typed, each cubed. The card's own volume was turned up to its most first, as the daemon does. Quantum 1024 at 48 kHz, the server's default.
+The same pad on USB, a headset in its jack and on the maintainer's head, the installed daemon, tray and window stopped. `level-probe` under `spikes/intercom/`: the pinned `pipewire-native` makes a mono null sink as the daemon makes its sinks, links the card's two capture ports to its input and its monitor to the card's front pair, and sets its `channelVolumes` from numbers typed, each cubed. The card's own volume was turned up to its most first, as the daemon does. Quantum 1024 at 48 kHz, the server's default.
 
 **The client sets a node's level, and it is heard.** `Node::set_param` with a `Props` object of `channelVolumes` returned no error, the node told its subscriber of new `Props` within a millisecond, and `pw-dump` showed the value sent: 0.125 for a level of 0.5, 0.008 for 0.2. The maintainer, counting aloud through ten seconds each at 1.0, 0.5, 0.2 and 0, heard "louder to quieter to nothing".
 
@@ -304,4 +304,4 @@ Each becomes a file under `docs/ideas/` when the plan retires, unless built by t
 
 ## Deviations
 
-None yet.
+- **The spike's programs are on the plan's branch,** `docs/intercom-plan`, under `spikes/intercom/`, and not on a branch of their own as the plan first had it and as a pad's audio kept its. The maintainer's choice of 2026-12-21: one line of history for a feature, its spikes in it, cleaned up by commits that follow. The branch `spike/intercom`, one commit old, was brought over and deleted. The programs are removed by a commit of their own before the branch merges, so git history keeps them and main never has them.

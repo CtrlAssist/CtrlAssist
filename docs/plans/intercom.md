@@ -4,8 +4,9 @@
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
 - **Next action:** the maintainer's review of this plan, then [the spike](#spike-two-pads-on-usb) on two DualSenses on USB, each with something in its jack. The spike decides two things left open: whether sidetone is good enough to build, and whether the intercom may lower PipeWire's quantum.
-- **Open, for the maintainer:** what the intercom does for a pad on USB on a kernel that doesn't report its jack ([proposed](#the-jack-guards-against-howl): off for that pad, and said so).
-- **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb).
+- **Open, for the maintainer:** [how a preset writes it](#how-a-preset-writes-it-undecided), among three shapes; and whether a DualSense can mix sidetone itself, which is to be researched before sidetone's design is fixed.
+- **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
+- **Owed elsewhere:** [the project's kernel floor raised](#decided), a change of its own that this plan leans on and doesn't make.
 
 ## Goal
 
@@ -31,7 +32,12 @@ Each was the maintainer's choice on 2026-12-21, among options put to them.
 - **Whether the intercom lowers PipeWire's quantum is the spike's to decide,** with delays and dropouts measured at three quanta.
 - **Voices play only into headphones, never a pad's speaker.** Any microphone is taken, the built-in one too, so a player with plain earphones and no microphone on them can still talk.
 - **The words are *intercom* and *sidetone*.** Both go into [the Terms table](../architecture.md#terms) with the step that first writes them in code. "Voice chat" and "party chat" suggest a network; the window's help can say of sidetone that it is hearing yourself.
-- **Presets of two pads and the full form have it.** A preset of one pad has nobody to talk to, and a preset of one pad to several virtual pads isn't given keys for it.
+- **Presets of two pads and the full form have it.** A preset of one pad to several virtual pads isn't given keys for it.
+- **A disguise may have sidetone alone,** the maintainer "thinking yes": one player in closed headphones, hearing themselves, with no intercom. Held with the rest of sidetone until the spike, and until it is known whether [the pad can mix it itself](#what-delay-does-to-a-voice).
+- **In an intercom of three pads or more, everyone hears everyone.** One intercom is one group, each pad hearing all the others at its own one level, and a pad is in one intercom at most.
+- **A level is a fraction from 0 to 1.5, cubed into a gain.** `1.0` is the level the microphone gives, and the number becomes a gain by its cube, as the desktop's own volume does, so `0.5` sounds about half as loud; `1.5` is some 10 dB over. The config's other numbers are bare fractions too, and GNOME's and KDE's raised volumes stop at the same 150%. The window shows a percentage.
+- **No quick switch.** The window's switch writes the profile and a running setup takes it live; a player's own mute is their pad's button. Nothing in the tray's menu and no button of a pad's.
+- **No older kernel is considered.** The maintainer chose to raise the project's floor over handling a kernel that doesn't report a USB pad's jack, and named Ubuntu 26.04's, Linux 7.0. That is a change of its own, with its own breaking commit, as TisVlay's raised glibc floor was; it settles the number. The intercom writes no branch and no message for an older kernel.
 
 ## Guardrails
 
@@ -82,7 +88,8 @@ Worked out from `alsa-pcm.c` and not measured: a microphone's sound reaches the 
 
 - **Another's voice, heard twice:** a copy that follows the first within 40 to 50 ms is heard as one sound with it (the precedence effect). So the intercom should pass at the default quantum, or near it.
 - **One's own voice:** colored from 5 to 10 ms, "hollow" at 30 to 40 ms, and at 200 ms it disrupts speech. So sidetone at the default quantum would likely sound wrong, and is the reason it waits on the spike.
-- **Why headsets do it in hardware:** an analog path has no delay. A DualSense has none: no mixer unit in its USB descriptor, and no sidetone among what its output report sets, as far as anyone has published.
+- **Why headsets do it in hardware:** an analog path has no delay. A DualSense has none that is known: no mixer unit in its USB descriptor, and no sidetone among the bits of its output report that anyone has named.
+- **Sony's "Sidetone Volume" is the console's setting,** "not available for all headsets", and Sony's own headsets keep sidetone in the headset. So where Sony does it the headset mixes, which is no sign that the pad can. Not every audio bit of the pad's report is named, though, and a path in the pad would have no delay, would serve a pad on Bluetooth, and would leave the quantum alone. Kernel work could show such a path and couldn't make one. **To be researched,** the maintainer's choice of 2026-12-21: the reverse-engineered reports and firmware notes for an unnamed audio bit or a loopback, and what a PS5 does for a headset in a pad's jack; sidetone there without a delay, over Bluetooth, would mean the pad mixes it.
 
 ### What others do
 
@@ -107,11 +114,23 @@ Not found: whether a PS5 gives sidetone to a headset in a DualSense's jack; any 
 
 **Which kernel is to be checked:** the research read the sound card's own jack controls as arriving in 6.17 and the architecture has the driver's device from 6.18.
 
-**Proposed for an older kernel, the maintainer not having chosen:** the intercom is off for a pad on USB whose jack the daemon can't read, the setup runs, and its state says why, as it says a pad has no sound card. That asks nothing new of anyone: the guide already asks Linux 6.18 of [a DualSense's audio on USB](../book/src/reference/requirements.md). The other way is to run without the guard there, and howl where a player has nothing plugged in.
+**An older kernel is not handled,** [the floor being raised](#decided) past it. The guide already asks Linux 6.18 of [a DualSense's audio on USB](../book/src/reference/requirements.md). Where the jack's device isn't there, nothing says headphones are in, so no voice plays: the guard's own answer, with no code for the case.
 
 ## The shape proposed
 
 A proposal throughout, but where [Decided](#decided) says otherwise. Its words are for the maintainer to change.
+
+### How a preset writes it, undecided
+
+The maintainer has not chosen, and said of flat keys that they look bad. A preset today is flat: each key a word or a value at the top (`rumble = "primary"`, `managed = true`), a key left out being off or its default, nothing with an `enabled`, and one key named for a role, `assist-gyro`. Tables are the full form's.
+
+| Shape | For | Against |
+|---|---|---|
+| Two tables of levels, `[intercom]` and `[sidetone]`, as below | Short; a level sits under what it is a level of | A preset's first tables; off is the table gone, and its levels with it; a top-level key written after a table falls inside it, by TOML's rule |
+| One table with a switch: `[intercom]`, `enabled = true`, and `primary = { level = 1.0, sidetone = 0.0 }` | Levels outlast the switch | The format's first `enabled`; the same rule of TOML's |
+| Flat keys: `intercom = "all"`, `primary-intercom = 0.8`, `assist-sidetone = 0.25`, and a disguise's `sidetone = 0.25` | As every other preset key; levels outlast the switch | Five keys; looks bad, the maintainer's word |
+
+The first is written out here, as the plan's baseline had it, until one is chosen.
 
 **In a preset of two pads,** one table:
 
@@ -131,7 +150,7 @@ primary = 0.0
 assist = 0.25
 ```
 
-The table being there is the intercom being on; a pad left out of it has the level its microphone gives, which is `1.0`. With no `[intercom]` there is none, and a `[sidetone]` alone is a profile of one player hearing themselves, which a disguise could have too.
+The table being there is the intercom being on; a pad left out of it has the level its microphone gives, which is `1.0`. With no `[intercom]` there is none. A disguise, of one pad, has `[sidetone]` alone.
 
 **In a full-form profile,** an `[intercom.<name>]` table that names sources, with the same two tables of levels under it:
 
@@ -149,7 +168,7 @@ helper = 0.25
 
 Every pad of the table hears every other. A pad in two intercoms is refused, there being one node of the others' voices for each player.
 
-**A level is a number from 0 to 1.5,** nothing to half again what the microphone gives, shown in the window as a percentage. How a slider's place becomes a volume, by a straight line or by the cube desktops use, is the spike's to hear.
+**A level is a fraction from 0 to 1.5, cubed into the gain** the node is set to, [as decided](#decided). That `wpctl` and `pactl` cube theirs is from memory and is the spike's to check against a node's `Props`.
 
 **The core validates it with the graph and no step moves it.** The pads it names exist, none twice, no more than a mix allows. Always open, its answer never changes by a button, so the input thread reports nothing for it; were [push to talk](#set-aside) added, it would become a node that steps, as an audio node is.
 
@@ -209,6 +228,8 @@ Each becomes a file under `docs/ideas/` when the plan retires, unless built by t
 - **Voices on a pad's speaker,** or a headset's microphone only, as keys of the full form.
 - **A quantum the profile asks for,** if the spike leaves it alone by default.
 - **An intercom in a preset of one pad to several virtual pads.**
+- **A pad in several intercoms,** a helper hearing two players who don't hear each other.
+- **A quick switch for a running setup's intercom,** in the tray or on a pad's button.
 
 ## Deviations
 

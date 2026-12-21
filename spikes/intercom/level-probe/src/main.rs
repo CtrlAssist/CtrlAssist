@@ -47,6 +47,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let rest: Vec<String> = args.collect();
     let quantum = rest.iter().find_map(|a| a.parse::<u32>().ok());
     let auto = rest.iter().any(|a| a == "auto");
+    // Which nodes the microphone and the headphones are: a part of each's name.
+    let from = std::env::var("PROBE_SOURCE").unwrap_or_else(|_| "DualSense".into());
+    let to = std::env::var("PROBE_SINK").unwrap_or_else(|_| "DualSense".into());
     pipewire_native::init();
     let t0 = Instant::now();
     let (tx, rx) = channel();
@@ -163,13 +166,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         d.subscribe_params(&[ParamType::EnumRoute])?;
                     }
                     held.push(object);
-                } else if ty == types::interface::NODE && pads {
+                } else if ty == types::interface::NODE && (get("node.name").contains(&from) || get("node.name").contains(&to)) {
                     match get("media.class").as_str() {
-                        "Audio/Sink" => sink = Some(id),
-                        "Audio/Source" => source = Some(id),
+                        "Audio/Sink" if get("node.name").contains(&to) => sink = Some(id),
+                        "Audio/Source" if get("node.name").contains(&from) => source = Some(id),
                         _ => {}
                     }
-                    eprintln!("[{:?}] the pad's {} is node {id}", t0.elapsed(), get("media.class"));
+                    eprintln!("[{:?}] {} {} is node {id}", t0.elapsed(), get("media.class"), get("node.name"));
                 } else if ty == types::interface::PORT {
                     let node: u32 = get("node.id").parse()?;
                     if Some(node) == ours {

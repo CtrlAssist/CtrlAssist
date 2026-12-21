@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the third finding](#found-on-2026-12-21-the-delay-is-the-pads-own-and-no-quantum-removes-it), which changes what the spike is for: a quarter of a second from a pad's microphone to a pad's headphones at the default quantum, 177 ms at the least, some 120 to 135 ms of it the pad's own. The first two findings were accepted on 2026-12-21. Then, as the maintainer chose: the unnamed bits of the pad's output report, and with them now the named ones for echo and noise cancelling, each measured by the same click. Whether sidetone is built, and whether an intercom at that delay is worth building for one room, are the maintainer's to decide from what is heard with two pads.
+- **Next action:** the maintainer's review of [the fourth finding](#found-on-2026-12-21-the-delay-checked-corrected-and-split), which corrects the third and splits the delay: an ordinary card's loop is two quanta and 3.7 ms, the pad's headphones are 40 to 46 ms of their own, and its microphone some 90 to 100 by subtraction. The first two findings were accepted on 2026-12-21. Then why the headset's microphone went quiet after its jack was replugged, which stopped the pad's whole loop being measured again. The maintainer's direction that day: look for the cause of the delay upstream, since a game's sound has the same halves. Whether sidetone is built, and whether an intercom at that delay is worth building for one room, are the maintainer's to decide from what is heard with two pads.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -279,7 +279,7 @@ The same pad on USB and the same headset, on the maintainer's head. Measured and
 | 64 | 178.1 ms |
 | 32, the server's least | 176.9 ms |
 
-**Three quanta of it are PipeWire's and some 175 ms are not.** From 1024 to 512 the gap fell 62 ms, three quanta of 512; from 512 to 256, 11 ms, two of 256; below that, by little. What is left at the least quantum is 177 ms.
+**Corrected by [the finding after this](#found-on-2026-12-21-the-delay-checked-corrected-and-split): the first row ran at 2048, and the pad's own part is 135 to 141 ms.** As first written: **three quanta of it are PipeWire's and some 175 ms are not.** From 1024 to 512 the gap fell 62 ms, three quanta of 512; from 512 to 256, 11 ms, two of 256; below that, by little. What is left at the least quantum is 177 ms.
 
 **With PipeWire out of the way it is still about 140 ms.** `alsa_loop.py` opens the card's own capture and playback, copies each period to the front pair as it is read and adds the click once: the gap was 140.7 ms with periods of 480 frames and 147.6 ms with 240, a few periods of which are the program's own. So some 120 to 135 ms are the card's and the pad's, on USB, before any program has the sound. PipeWire's own account of the card, a quantum and 512 frames each way, has none of it.
 
@@ -296,6 +296,51 @@ The same pad on USB and the same headset, on the maintainer's head. Measured and
 
 **Both capture channels carry the headset's microphone,** the same samples in each, to within a count or two.
 
+
+### Found on 2026-12-21: the delay checked, corrected and split
+
+The maintainer doubted a delay that large for audio on Linux, and two agents were set on it that day, one on the web and one on PipeWire's and the kernel's source and on the measurement itself. Then two loops by cable, on the maintainer's machine: the pad's jack to the motherboard card's line input, and that card's line output to its own line input.
+
+**[The finding before this](#found-on-2026-12-21-the-delay-is-the-pads-own-and-no-quantum-removes-it) had two things wrong,** found by the source's reader:
+
+- **Its row for the default quantum ran at 2048.** `pw-play` asks for 100 ms of its own, which the graph took, clamped to its most; the script read the quantum after `pw-play` had gone. At a true 1024 the loop would be some 209 to 225 ms, and that, not 257, is what the maintainer heard as a clear echo, no `pw-play` being in that run. The script now gives `pw-play` the quantum asked for.
+- **"Three quanta" was two, and the host's part more than it counted.** By the code (`alsa-pcm.c` in PipeWire 1.6.12, `sound/usb` in Linux 7.3.9): a sample waits a quantum and the capture's headroom going in, a quantum and the playback's headroom going out. For a card on USB the headroom is a period, half the quantum the card was opened at and never worked out again while it stays open, 512 frames in those runs whatever was asked after. And the kernel's USB driver keeps 12 to 18 ms handed to the pad beyond what PipeWire counts or can read. So the pad's own part of the 177 ms was 135 to 141 ms, not 175.
+
+**The method holds: an ordinary card's loop is two quanta and 3.7 ms.** The motherboard's line output cabled to its line input, through the same node:
+
+| Quantum | The gap | Two quanta | Over |
+|---|---|---|---|
+| 1024 | 46.4 ms | 42.7 ms | 3.7 ms |
+| 256 | 14.4 ms | 10.7 ms | 3.7 ms |
+| 64 | 6.4 ms | 2.7 ms | 3.7 ms |
+
+Each click went round five times or more at the same gap. The line output was silent until the card's auto-mute was turned off, headphones being in its front socket; it was turned back on after.
+
+**The pad's headphones are about 40 to 46 ms of it.** The pad's jack cabled to the motherboard's line input, the click played to the pad and heard by the line input, then round through the node. The script now waits for both cards to be suspended before each run, so each is opened at the quantum asked for and its period is that run's:
+
+| Quantum | The gap | The pad's period | The gap, less the control's and the period |
+|---|---|---|---|
+| 1024 | 113.2 ms | 512 frames | 56.1 ms |
+| 256 | 76.3 ms | 128 | 59.2 ms |
+| 64 | 63.8 ms | 48 | 56.4 ms |
+
+Of those 56 to 59 ms the kernel's queue is 12 to 18, which leaves 40 to 46 ms that are the pad's, from its USB endpoint to its jack.
+
+**Others measured the same half.** Two projects, by the pad's own accelerometer answering sound on its actuators over USB: 92 to 96 ms from the write on Linux and 88 to 96 on Windows ([ds5-native](https://github.com/iamkaf/ds5-native/blob/main/docs/limitations.md)), 59 to 60 with a period of 3 ms ([another](https://github.com/benhigham/ace-dualsense-feedback/blob/prototype/haptics/prototypes/haptics/FINDINGS.md)), and 30 ms over Bluetooth. Both took most of it for the pad buffering its own USB audio. The second saw, three times and never at will, a state 25 to 30 ms faster for a whole run, so the pad's buffer may settle differently from one start of a stream to the next. Nobody was found to have measured the microphone.
+
+**So the pad's microphone would be some 90 to 100 ms,** the larger half: 135 to 141 less 40 to 46. By subtraction only, and from runs made before the script opened the cards afresh.
+
+**It could not be measured again.** With the headset back in the pad's jack and on the maintainer's head, and then with its microphone held to an earcup, the pad's capture gave next to nothing: peaks of 60 to 150 with a click the maintainer heard clearly, and a mean of 4 through five seconds asked to be spoken into, where the first runs had the click at 10 000 with nothing held against anything. The pad said a microphone was in its jack, its mute light was off, the card's capture volume stood where it had, at 31. Between the two the jack had been unplugged and plugged twice, and the headset, a Bose with an amplifier of its own, had that turned up. Which of those it was isn't known, and whether the first runs' click reached the microphone through the air or through the plug's shared ground isn't either. **This is to be found before anything else is measured with that microphone,** and is a pad's audio's matter as much as the intercom's: a headset's microphone that goes quiet after a replug.
+
+**What the host can do about its own part, by the source:**
+
+- **A lower quantum, asked for on the daemon's own nodes,** takes two quanta each way off: 37 ms from 1024 to 128. Everything in the pad's graph follows.
+- **The headroom follows the quantum only if the card is opened at it.** Asked for before the pad's nodes wake, a quantum of 128 makes the period 64 and takes another 19 ms off; asked for after, nothing.
+- **The kernel's 12 to 18 ms and the pad's own part are out of reach** of any setting found.
+
+At best, then, the host is some 20 ms of a loop of 155 to 160.
+
+**What PipeWire says of a card's delay is worked out and not measured:** a quantum and its headroom, with whatever the user has declared. The daemon can't read the rest from it.
 
 ## Steps
 

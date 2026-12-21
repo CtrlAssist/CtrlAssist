@@ -21,5 +21,7 @@ for c in range(ch):
             i = j
         else:
             i += 1
+    if not bursts:
+        print(f"channel {c}: peak {top}, noise {floor}: nothing stands out"); continue
     t0 = bursts[0][0]
     print(f"channel {c}: peak {top}, noise {floor}: " + ", ".join(f"+{(s - t0) * 1000 / rate:.1f} ms ({p})" for s, p in bursts[:8]))

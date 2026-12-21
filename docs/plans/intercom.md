@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the ninth finding](#found-on-2026-12-21-the-pads-sidetone-again-from-a-pad-as-it-starts-and-no-place-found-that-adds-it-without-taking): the pad's sidetone is one command from a pad as it starts, no place was found that adds it beside both of what is played, and the tester's pair for the headphones is quieter than the pad's own. **The pad wants reconnecting first.** The first eight findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own, and the pad's own sidetone [an idea](../ideas/dualsense-sidetone-by-factory-command.md). Then the delay over Bluetooth, as the maintainer chose, with the branch of its microphone and this one in one tree, how to be settled with the maintainer first.
+- **Next action:** the maintainer's review of [the tenth finding](#found-on-2026-12-21-the-table-searched-five-places-of-twenty-its-sources-named-by-number-and-one-heard-again-after-126-ms): the search the maintainer asked for ran five places of twenty and stopped, as told to, where no value puts the fifth place back: 24 numbers are sources, and one of them in the headphones' place has the click heard again after 12.6 ms, which is a sidetone worth having if it is a microphone. **The pad wants reconnecting by hand** before the sixth place, and may before each place after. The first nine findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) and the pad's own sidetone [an idea](../ideas/dualsense-sidetone-by-factory-command.md). Bluetooth after the search, as the maintainer chose, with the branch of its microphone and this one in one tree, how to be settled first.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -518,6 +518,39 @@ The same pad on USB, reconnected before each run of tries, the headset's microph
 **So, as far as tried:** the pad's sidetone takes the place of one of two things mixed into its headphones, with the click that was there heard lower, and no place was found that adds the microphone beside both. Places nine to twenty with the microphone as their value, and the headphones' own starting values, are what is left to try.
 
 **The pad was left** with the sixth place and the ninth at `0x20` and the fifth and seventh at the tester's pair, and wants reconnecting.
+
+### Found on 2026-12-21: the table searched, five places of twenty: its sources named by number, and one heard again after 12.6 ms
+
+The maintainer asked for the search exhausted before Bluetooth: every place, every value. The same pad on USB, reconnected by hand, the headset's microphone against its earcup and the headset's own amplifier off. `factory/search.py` sweeps a place whole, `01` to `ff`, a click after each value, and at the place's end sets the lowest value that heard the pad as it was at rest; `factory/groups.py` gathers what was heard. The tries are in `spikes/intercom/factory/search-results.tsv`, 1275 of them, a line each.
+
+**First, what the headset's amplifier was:** off, the click is at the microphone two and a half times as loud, the loop round PipeWire at a quantum of 64 is 155.8 ms where it was 172.0, and [the pad's own sidetone](#found-on-2026-12-21-a-microphone-72-ms-sooner-in-the-pads-table-and-a-sidetone-in-the-pad-at-52-ms) is 36.6 ms where it was 52.3. So the amplifier was 16 ms of every loop measured with it on, which is [the 14 and 15 ms that didn't add up](#found-on-2026-12-21-the-copy-measured-on-purpose-45-ms-before-the-pads-table-110-to-124-after-it); the first runs of the day will have been made with it off.
+
+**And how the table is put back: only by hand.** A reset of the pad's USB port from software, which the maintainer gave the seat user leave to do by a rule for the day, left the left capture channel on the copy it had been set to. The pad's ordinary audio control, its capture mode or its output path changed and changed back, put some of it back and not all: the microphone on the left channel again but 4 ms or 17 ms from the right, where a pad as it starts has them together, and one value in the headphones' place not cleared at all. So the search uses neither.
+
+**The first, second and fourth places did nothing that a click and a microphone can hear,** at any of 255 values each.
+
+**The third place says which numbers are sources at all.** With any of 24 values there the pad was as at rest; with any of the other 231 the click wasn't heard. The 24, in hex: `02 04 06 08`, `20 22 24 26`, `40 42 44 46 48 4a`, `80 82 84 86 88 8a`, `90 92 94 96`. Even numbers in five runs, which reads as five kinds of source, a left and a right of each.
+
+**The fifth place, one of the headphones' two, heard each of those differently:**
+
+| Its value | The click | Again |
+|---|---|---|
+| `04`, `06`: what is played, by [the copy](#found-on-2026-12-21-the-copy-measured-on-purpose-45-ms-before-the-pads-table-110-to-124-after-it) | At 3600 | At +29.3 ms |
+| `40`, `42` | At 3600 | At +30.6 ms |
+| `20`, `22`: the sooner microphone | At 1800 | At +36.6 ms |
+| `80`, `82` | At 1800 | **At +12.6 ms** |
+| `84` | At 1800 | At +18.0 ms |
+| `94`, `96` | At 1800 | At +43.5 ms |
+| `24`, `26`, `90`, `92` | At 1800 | At +86 to +89 ms |
+| `02`, `08`, `44`, `46`, `86`, `88`, `8a` | At 2000 | Not again |
+| `48`, `4a` | At 1800 | Not again |
+| Any of the other 231 | Not heard | |
+
+A click heard again is either the pad's microphone played into its headphones, as `20` is known to be, or what is played reaching the headphones a second time by a longer way, as `04` must be, being what is played. Which of the others is which isn't known from this: the ninth place, the capture's, would say, a microphone's sound there being unlike a copy's, and it hasn't been swept past `20`.
+
+**If `80` is a microphone, it is a sidetone at 12.6 ms,** a third of `20`'s and within what [is heard as one's own voice](#what-delay-does-to-a-voice) and not as an echo. That is the thing to find out next.
+
+**No value in the fifth place is the pad at rest.** At rest the click is at 5300 and heard once; the most any value gave is 3600, and that with a repeat. So the place starts with something that isn't a value one can send, most likely nothing at all, a nothing being unsendable because it means "as it was". The search stopped there, as it was told to, and the pad wants reconnecting by hand before the sixth place. The same may be so of every place that does something, which would be a reconnecting for each.
 
 ## Steps
 

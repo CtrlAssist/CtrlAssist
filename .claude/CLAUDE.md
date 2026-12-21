@@ -38,6 +38,7 @@ docs/
   architecture.md             # the design, and what the platform was observed to do
   build.md                    # gates, toolchain, lint policy, CI, dependency review triggers
   testing.md                  # the test layers, the fake pads, the VM checks
+  platform-support.md         # the floors, and what is in the tree only for an older version
   i18n.md                     # the settings window's and the tray's translations
   diagnostics.md              # the bundle the window's About pane copies for a bug report
   conventions.md              # code conventions (imported below)

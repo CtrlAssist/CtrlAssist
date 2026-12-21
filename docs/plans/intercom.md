@@ -1,0 +1,215 @@
+# An intercom between players
+
+## State
+
+- **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
+- **Next action:** the maintainer's review of this plan, then [the spike](#spike-two-pads-on-usb) on two DualSenses on USB, each with something in its jack. The spike decides two things left open: whether sidetone is good enough to build, and whether the intercom may lower PipeWire's quantum.
+- **Open, for the maintainer:** what the intercom does for a pad on USB on a kernel that doesn't report its jack ([proposed](#the-jack-guards-against-howl): off for that pad, and said so).
+- **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb).
+
+## Goal
+
+Two players share one game, each with a pad in their hands and headphones in its jack, hearing the game through them. With closed headphones on, they can't hear each other across the room: the helper says "go left" and the player hears the game.
+
+After this, a profile can open an intercom between its pads: each player's microphone is heard in the other's headphones, over the game's sound, for as long as the setup runs. Each player sets how loud the other is in their own ears, by a slider in the window that a running setup takes at once. And, if a spike shows it sounds right, each can turn up a sidetone, their own voice in their own ears, which closed headphones otherwise muffle.
+
+For pads on USB first. A pad on Bluetooth is later steps, behind [its microphone](pad-audio.md#state).
+
+## Decided
+
+Each was the maintainer's choice on 2026-12-21, among options put to them.
+
+- **The intercom is pad to pad, by the pads' own jacks.** A player's headphones are the ones in their pad, as [a pad's sound follows its jack](pad-audio.md#decided). A headset of its own on USB or Bluetooth is [another kind of end](#set-aside), not this plan.
+- **It is designed for one room.** The players hear each other through the air too, a little, so a voice arrives twice; and one player's speaker can reach the other's microphone, which is [what the guard is for](#the-jack-guards-against-howl).
+- **USB first, then Bluetooth as later steps of this plan,** as a pad's audio was built.
+- **It is a key of its own, apart from `microphone`.** Who the game hears and who the players hear are two questions: a profile whose game hears only the primary still lets the two talk, and one microphone can feed both at once.
+- **Always open.** No button is held to talk. A DualSense's own mute button silences its player, with its light.
+- **Levels are kept in the profile and taken live.** The window's sliders write them, and a running setup takes the change without restarting, as it takes [any change that leaves its virtual pads alone](../architecture.md#control-plane).
+- **Each player's levels are their own.** A level belongs to the listener: how loud the others are in my ears. Only whether there is an intercom is the setup's. Every product looked at does it so, and it costs the same PipeWire nodes as one level for everyone ([found](#a-gain-is-a-node-the-daemon-already-makes)).
+- **The slider is a voice level, not a balance.** From silent, through the level the microphone gives, to a modest boost. The game's sound is left to the game's and the desktop's own volume. A balance between the two, as consoles have, would put a node on the game's path to each pad, where there is none; it is [set aside](#set-aside).
+- **Sidetone has a level of its own, off unless turned up, and is built only if the spike passes it.** The spike measures its delay on two pads and the maintainer listens; they decide then.
+- **Whether the intercom lowers PipeWire's quantum is the spike's to decide,** with delays and dropouts measured at three quanta.
+- **Voices play only into headphones, never a pad's speaker.** Any microphone is taken, the built-in one too, so a player with plain earphones and no microphone on them can still talk.
+- **The words are *intercom* and *sidetone*.** Both go into [the Terms table](../architecture.md#terms) with the step that first writes them in code. "Voice chat" and "party chat" suggest a network; the window's help can say of sidetone that it is hearing yourself.
+- **Presets of two pads and the full form have it.** A preset of one pad has nobody to talk to, and a preset of one pad to several virtual pads isn't given keys for it.
+
+## Guardrails
+
+- **Nothing of audio runs on the input thread,** as before.
+- **No sample passes through the daemon for a pad on USB.** The intercom is PipeWire's nodes and links, as a pad's audio is.
+- **No new timeouts.** So no noise gate and no ducking, each of which is a release time; and a jack's change is an event.
+- **Everything goes with the daemon's connection.** Nothing the intercom makes in PipeWire may outlive a daemon that died.
+- **Nothing a player hears changes while there is no intercom.** A profile without the key makes no node, asks no quantum and opens no jack.
+- **Stop for the maintainer's review each time a spike finding is written.**
+
+## What was found
+
+By two research agents on 2026-12-21, one reading PipeWire 1.6's source, the pinned `pipewire-native` and this machine's running server (PipeWire 1.6.12, WirePlumber 0.5.19), the other the web. Each claim says how it is known.
+
+### A gain is a node the daemon already makes
+
+**A link has no volume and neither has a port,** read in the client's source: a link has no methods and a port only lists its parameters. So a level needs a node on the path.
+
+**A null sink is one,** made by the call the audio thread makes its virtual pads' sinks with: an `adapter` over `support.null-audio-sink`. Microphones are linked to its input, where PipeWire sums them; its monitor is linked to a listener's card; and its `channelVolumes`, set through the node's `Props`, are applied to what the monitor gives, because the sinks are made with `monitor.channel-volumes` set. Read in `audioconvert.c`; the volume goes as high as ten times.
+
+**The pinned client can set it, and never has.** `Node::set_param` is there and a `Props` object with `channelVolumes` can be built, read in the fork at the pinned revision. Nothing in the crate or its tests calls it, so the first call is the spike's.
+
+**Two nodes for each player cover every level decided:** one that the other players' microphones are linked to, and one for the player's own. A level for each talker in each listener's ears would be a node for each pair, and is [set aside](#set-aside).
+
+**Such a node adds no delay.** It is processed in the same cycle as the cards; [the engine spike](pad-audio.md#found-2026-12-13) measured a virtual sink and a link arriving on the same sample.
+
+**It must be hidden, by its class.** PipeWire's PulseAudio server, and so the desktops' sound settings, list a node only where its `media.class` is exactly one of four, `Audio/Sink` among them, and WirePlumber chooses a default from the same lists; an adapter given no class takes `Audio/Sink`. So the intercom's nodes take a class of their own. Left visible, a desktop's slider would write the same volume the profile's level does. Read in source; whether WirePlumber then leaves such a node's ports as asked is the spike's.
+
+### What was ruled out
+
+| Way | Why not |
+|---|---|
+| The card's own mixer | One volume for all a card plays, the game's sound with it. The DualSense's USB descriptor has no mixer unit, so no path from its microphone to its headphones either. |
+| PulseAudio's loopback module, asked of PipeWire's PulseAudio server | The module outlives the client that loaded it: a daemon that died would leave players talking. |
+| `pw-loopback`, or a filter chain, as a child process | A process to keep, find the nodes of and clean up after, and a binary the Flatpak would have to bring. A filter chain's mixer is what a level for each talker would want. |
+| The daemon as a PipeWire filter | The client has no data plane: no client node, no shared memory, no real-time thread. That is thousands of lines in libpipewire, and a stall in the daemon would then stall the game's sound. |
+| The daemon mixing by the PulseAudio protocol | Tens of milliseconds of buffers each way. |
+
+### The delay is the graph's and the cards'
+
+Worked out from `alsa-pcm.c` and not measured: a microphone's sound reaches the other pad's headphones after two to three quanta and what the USB cards add themselves. At this machine's quantum of 1024 frames that is 45 to 65 ms; at 256, 12 to 16 ms; at 128, 6 to 9 ms.
+
+**A node can ask for a lower quantum,** by its `node.latency`, and the whole group it runs in follows while it is there: the game's stream too. The server here allows down to 32.
+
+**Two cards are two clocks already.** One card drives and the other follows through a resampler in its adapter, about half a millisecond; that is so today wherever one virtual pad's sound reaches two pads. The intercom adds no clock.
+
+### What delay does to a voice
+
+- **Another's voice, heard twice:** a copy that follows the first within 40 to 50 ms is heard as one sound with it (the precedence effect). So the intercom should pass at the default quantum, or near it.
+- **One's own voice:** colored from 5 to 10 ms, "hollow" at 30 to 40 ms, and at 200 ms it disrupts speech. So sidetone at the default quantum would likely sound wrong, and is the reason it waits on the spike.
+- **Why headsets do it in hardware:** an analog path has no delay. A DualSense has none: no mixer unit in its USB descriptor, and no sidetone among what its output report sets, as far as anyone has published.
+
+### What others do
+
+| | The feature | Its controls |
+|---|---|---|
+| PS5 | Party voice chat; "Sidetone Volume" | A balance between voice chat and other audio; a volume for each other player; sidetone a slider of its own, "not available for all headsets" |
+| Xbox | "Headset chat mixer"; "Mic monitoring" | A balance; mic monitoring a slider of its own |
+| SteelSeries, Astro | ChatMix; a balance dial | One game-to-chat balance |
+| Discord | Voice | A volume for each user, to 200%; ducking of other programs, which people ask how to turn off |
+| Aviation intercoms | Intercom | A volume for crew and one for passengers; an automatic squelch that "may clip syllables in a quiet area"; music lowered under speech |
+| Motorcycle intercoms | Intercom | Sidetone off by default; voice activation in five steps |
+
+Every one sets levels for the listener. None ties sidetone to the level of the others' voices. Sidetone defaults are off (Sena) or half (Logitech).
+
+Not found: whether a PS5 gives sidetone to a headset in a DualSense's jack; any accessibility guidance about a helper in the same room. Xbox's accessibility guidelines ask for a volume and a mute for voice chat apart from other sound, which a level of its own is.
+
+### The jack guards against howl
+
+**What howl is here:** a pad with nothing in its jack plays the other player's voice on its speaker, the other's microphone hears that across the room and sends it back, and round it goes. The same loop closes through a pad's built-in microphone, a few centimeters from its own speaker. With headphones on, it can't.
+
+**A pad says what is in its jack, as two things:** headphones, and a microphone. The kernel's driver gives both as switches on a "Headset Jack" input device for a pad on USB, since [Linux 6.18](../architecture.md#the-playstation-identity); for a pad on Bluetooth the daemon [reads the two bits itself](pad-audio.md#found-later-that-day-the-jack) already. So the guard is events, and waits on nothing. The daemon doesn't read a USB pad's jack today: the kernel follows it and the daemon never looks.
+
+**Which kernel is to be checked:** the research read the sound card's own jack controls as arriving in 6.17 and the architecture has the driver's device from 6.18.
+
+**Proposed for an older kernel, the maintainer not having chosen:** the intercom is off for a pad on USB whose jack the daemon can't read, the setup runs, and its state says why, as it says a pad has no sound card. That asks nothing new of anyone: the guide already asks Linux 6.18 of [a DualSense's audio on USB](../book/src/reference/requirements.md). The other way is to run without the guard there, and howl where a player has nothing plugged in.
+
+## The shape proposed
+
+A proposal throughout, but where [Decided](#decided) says otherwise. Its words are for the maintainer to change.
+
+**In a preset of two pads,** one table:
+
+```toml
+mode = "toggle"
+primary = "0a:1b:2c:3d:4e:14"
+assist  = "a4:5e:60:c1:22:07"
+speaker = "all"
+microphone = "primary"
+
+[intercom]
+primary = 1.0                      # how loud the assist is in the primary's ears
+assist = 1.0
+
+[sidetone]                         # each player's own voice in their own ears
+primary = 0.0
+assist = 0.25
+```
+
+The table being there is the intercom being on; a pad left out of it has the level its microphone gives, which is `1.0`. With no `[intercom]` there is none, and a `[sidetone]` alone is a profile of one player hearing themselves, which a disguise could have too.
+
+**In a full-form profile,** an `[intercom.<name>]` table that names sources, with the same two tables of levels under it:
+
+```toml
+[intercom.talk]
+pads = ["one", "helper"]
+
+[intercom.talk.level]
+one = 1.0
+helper = 0.8
+
+[intercom.talk.sidetone]
+helper = 0.25
+```
+
+Every pad of the table hears every other. A pad in two intercoms is refused, there being one node of the others' voices for each player.
+
+**A level is a number from 0 to 1.5,** nothing to half again what the microphone gives, shown in the window as a percentage. How a slider's place becomes a volume, by a straight line or by the cube desktops use, is the spike's to hear.
+
+**The core validates it with the graph and no step moves it.** The pads it names exist, none twice, no more than a mix allows. Always open, its answer never changes by a button, so the input thread reports nothing for it; were [push to talk](#set-aside) added, it would become a node that steps, as an audio node is.
+
+**The audio thread makes it,** in the loop it has. For each pad of an intercom that has a card and headphones in: a hidden node of the others' voices, with each other pad's capture linked in and its monitor linked to this pad's front pair, at this player's level; and, where their sidetone is above nothing, a hidden node of their own. A jack's change is one more event to the loop, and after it the links are worked out again as after any other. A level's change is one `Props` set on one node.
+
+**The setup's state says, for each pad of an intercom,** whether it hears the others and, if not, why: no sound card, nothing in its jack, a jack that can't be read. The window, the tray and `ctrlassist status` show it as they show a pad with no sound card.
+
+**The window gains a switch and sliders** on a profile of two pads: the intercom on or off, a level for each player, and, if built, a sidetone for each. The slider is TisVlay's, copied with what keeps a dragged value from being overwritten by the profile it is still writing. A drag writes the profile; how often, without a clock of its own, is a step's to settle.
+
+## Spike: two pads on USB
+
+Two DualSenses on USB on the maintainer's machine. Throwaway programs on a branch of their own, never for main, as [the pad-audio spikes](pad-audio.md#state) are kept. Each finding is written here as it is made, and the maintainer reviews it before the next.
+
+1. **A level set from the client.** `set_param` with `channelVolumes` on a null sink of the spike's own: is it heard, does `pw-dump` show it, and does a level moved quickly click or step?
+2. **A hidden node.** A class of its own: do its ports appear, does Plasma's sound settings leave it out, does WirePlumber leave it alone and never make it a default, does it go with the connection?
+3. **The delay, measured.** A tap on one pad's microphone recorded from both pads' sides, at quanta of 1024, 256 and 128: the delay at each, and dropouts where the following card resamples.
+4. **The intercom, listened to.** Two people, headphones in both pads, a game playing: is the other's voice clear at the default quantum, or doubled against the voice through the air?
+5. **Sidetone, listened to,** at each quantum of the third item. The maintainer decides from this whether it is built, and at what quantum.
+6. **A lowered quantum beside a game.** Does a game's sound stutter at the quantum sidetone needed, on this machine and on a slower one?
+7. **The jack on USB.** Which device and which switches say headphones and a microphone, on which kernel, and what a plain pair of earphones sets. Which capture channels carry a headset's microphone and which the built-in one.
+8. **The built-in microphone in an intercom.** With earphones that have no microphone: how much of the sticks and buttons does the other player hear?
+9. **Howl, once, on purpose.** One pad with nothing in its jack and no guard, to hear what the guard prevents and how fast it builds.
+
+## Steps
+
+A sketch until the spike has run; each is one commit or a few, verified as said. Rewritten from what the spike finds.
+
+### A pad on USB
+
+1. **The core's intercom,** validated with the graph. By unit tests, the refusals among them, and by the test that no profile can panic a step.
+2. **The profile's schema,** the preset's tables and the full form's, and the generated reference. By the store's tests and `just docs-gen`.
+3. **A USB pad's jack, read.** The device crate opens the jack's device for a pad of an intercom and reports its two switches as they change. By a fake pad, if uhid's DualSense is given a jack by the driver, as [a virtual one is](../architecture.md#the-playstation-identity); on a pad otherwise.
+4. **The audio thread's nodes and links,** with the guard. The links an intercom asks for are plain data with unit tests; a private PipeWire and WirePlumber, with virtual sinks in the pads' places, show them made, and made again after a restart.
+5. **Levels, set and changed.** A node's volume at its making and at a profile's change, taken live. By the private server, read back from the node.
+6. **The setup's state and `ctrlassist status`:** which pads hear the others, and why not.
+7. **The window, the tray and the terminal interface:** the switch, the sliders, the state shown. By the window's tests and `just i18n-extract`; looked at on a screen.
+8. **Sidetone,** if the spike passed it, through each of the steps above that it touches.
+9. **The guide, the architecture and the Terms table;** the plan's content moved to its homes.
+
+### A pad on Bluetooth
+
+After [the microphone over Bluetooth](pad-audio.md#state) is merged. Worked out and not tried:
+
+- **Hearing the others:** a pad there is fed by one sink at a time, there being no mixer. A hidden node for each such pad, with the virtual pad's monitor and the node of the others' voices both linked in, and the daemon recording that node in the virtual pad's place, would have PipeWire do the mix.
+- **Being heard:** the daemon plays the pad's decoded microphone into PipeWire, with the buffers that adds over Bluetooth's and the codec's own.
+- **Sidetone** through PipeWire and back would be far too late; it would be mixed into the pad's frame by its writer, which is a mixer in the daemon after all.
+
+## Set aside
+
+Each becomes a file under `docs/ideas/` when the plan retires, unless built by then.
+
+- **A balance between the game and the voices,** one slider as a console has. Would bring it back: players who ask for it, and a node on the game's path being wanted for something else.
+- **A level for each talker,** in a setup of three or more. A node for each pair, or a filter chain in a child process.
+- **Push to talk,** and the other modes an audio node has.
+- **Ducking the game under a voice, and a noise gate.** Each needs a release time that is neither the user's nor the game's.
+- **Ends that aren't a pad's,** a player's own headset among them; [a pad's audio set it aside](pad-audio.md#set-aside) too.
+- **Voices on a pad's speaker,** or a headset's microphone only, as keys of the full form.
+- **A quantum the profile asks for,** if the spike leaves it alone by default.
+- **An intercom in a preset of one pad to several virtual pads.**
+
+## Deviations
+
+None yet.

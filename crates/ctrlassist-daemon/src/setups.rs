@@ -3157,11 +3157,31 @@ impl Reactor {
         self.book.tells_by_its_node(id) && self.book.node(id).is_some_and(closed_to_us)
     }
 
+    /// A seat has changed hands, and with it what the daemon's user may
+    /// open and ask of the hiding service: each is asked again.
+    pub(crate) async fn seat_changed(&mut self) {
+        self.look_at_closed().await;
+        // uinput and uhid are the seat's too, and so what a virtual pad
+        // can be made as.
+        if let Err(error) = self.publish_identities().await {
+            warn!(%error, "publishing the identities failed");
+        }
+        // The hiding service is the seat's: what it refused this user,
+        // as a daemon started before its user was at the seat is, may be
+        // granted now.
+        self.hiding.seat_changed();
+        if self.hiding.mechanism() == payload::Hiding::Service {
+            self.hide_wanting();
+        } else {
+            self.look_for_the_hiding_service();
+        }
+    }
+
     /// Asks again of every connected pad whether it is closed to the
     /// daemon's user, as when a seat has changed hands. Each pad of which
     /// that is news is published, and a profile waiting for one now open
     /// may start.
-    pub(crate) async fn look_at_closed(&mut self) {
+    async fn look_at_closed(&mut self) {
         for (node, syspath) in self.book.nodes() {
             let closed = closed_to_us(&node);
             if let Some(id) = self.book.set_closed(&node, &syspath, closed) {
@@ -6346,6 +6366,76 @@ mod tests {
         finish(&mut rig.reactor).await;
         let slot = primary(&rig);
         assert!(!slot.returning && slot.present && slot.token.is_none());
+    }
+
+    /// A pad a running setup holds grabbed as the hiding service refused
+    /// a user not in front of a seat, as a daemon started before its user
+    /// was at the seat is refused, isn't asked again by other work, but
+    /// is sent to be hidden as a seat changes hands: the service, not
+    /// known there, is looked for, and once found the pad is asked once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pad_refused_as_its_user_was_away_is_sent_to_be_hidden_as_a_seat_changes_hands() {
+        let mut rig = rig().await;
+        let path = rig._dir.path().join("hider.sock");
+        rig.reactor.hiding = Arc::new(Hiding::new(&path));
+        rig.reactor.look_for_the_hiding_service();
+        finish(&mut rig.reactor).await;
+        rig.reactor
+            .book
+            .arrived(&connecting(PRIMARY, "/nowhere/event1"));
+        follow(&mut rig.reactor, 7, Phase::Running);
+        let away = || {
+            FakeHider::scripted(
+                &path,
+                Script {
+                    refuse: 1,
+                    ..Script::default()
+                },
+            )
+            .unwrap()
+        };
+        let refused = |rig: &Rig| {
+            let hiding = Arc::clone(&rig.reactor.hiding);
+            let errand = Arc::clone(&rig.reactor.setups.entries["couch"].errand);
+            tokio::task::spawn_blocking(move || {
+                let fd = File::open("/dev/null").unwrap();
+                hiding.hide(&errand, PRIMARY, fd.as_fd()).map(|_| ())
+            })
+        };
+        let hider = away();
+        assert_eq!(refused(&rig).await.unwrap(), Err(Unhidden::Refused));
+        rig.reactor.setups.entries.get_mut("couch").unwrap().slots[1].present = true;
+        assert!(
+            !rig.reactor.hiding.is_wanting(PRIMARY),
+            "refused, not wanting"
+        );
+        assert_eq!(rig.reactor.hiding.mechanism(), payload::Hiding::Grab);
+
+        rig.reactor.saw(Seen::SeatChanged).await;
+        let looked = rig.reactor.work.join_next().await.unwrap().unwrap();
+        assert!(matches!(looked, Done::Looked));
+        rig.reactor.done(looked).await;
+        assert_eq!(rig.reactor.hiding.mechanism(), payload::Hiding::Service);
+        assert!(primary(&rig).returning, "being hidden");
+        assert!(!rig.reactor.hiding.is_wanting(PRIMARY), "asked once");
+        // Nothing is at its node in this test, so it stays grabbed.
+        finish(&mut rig.reactor).await;
+        let slot = primary(&rig);
+        assert!(!slot.returning && slot.present && slot.token.is_none());
+
+        // Refused so again with the service known there, as a user who
+        // switched away is: sent to be hidden at once as the seat
+        // changes hands, with nothing to look for.
+        drop(hider);
+        let _hider = away();
+        assert_eq!(refused(&rig).await.unwrap(), Err(Unhidden::Refused));
+        assert_eq!(rig.reactor.hiding.mechanism(), payload::Hiding::Service);
+        rig.reactor.saw(Seen::SeatChanged).await;
+        assert!(primary(&rig).returning, "being hidden");
+        let rehidden = rig.reactor.work.join_next().await.unwrap().unwrap();
+        assert!(matches!(rehidden, Done::Rehidden { .. }), "not a look");
+        rig.reactor.done(rehidden).await;
+        finish(&mut rig.reactor).await;
     }
 
     /// A pad a running setup holds grabbed for want of the hiding service

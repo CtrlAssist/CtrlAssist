@@ -10,6 +10,11 @@
 //! which changes after the ACLs are set, and which systemd's login
 //! library watches without a D-Bus connection.
 //!
+//! uinput and uhid, through which virtual pads are made, are the seat's
+//! too, and logind may set their ACLs after it has written that record:
+//! a change of either node's mode or ACL, which inotify hears on `/dev`,
+//! is taken as a seat changing hands as well.
+//!
 //! The watch has a thread of its own, which sleeps until logind or the
 //! daemon has something for it.
 
@@ -20,10 +25,12 @@
 
 use std::ffi::{c_char, c_int};
 use std::io;
+use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::thread::JoinHandle;
 
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
+use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::warn;
 
@@ -95,6 +102,56 @@ impl Drop for Monitor {
     }
 }
 
+/// The folder of the nodes virtual pads are made through, and their names
+/// there: the seat gives its user both as it gives them its pads.
+const MAKERS: (&str, [&str; 2]) = ("/dev", ["uinput", "uhid"]);
+
+/// A watch on a change of the mode or ACL of some files in one folder. It
+/// is the folder that is watched, which anyone may read: a file can be
+/// watched only by one who may read it, as the daemon's user may not read
+/// uinput or uhid until the seat is theirs.
+#[derive(Debug)]
+struct Attributes {
+    watch: OwnedFd,
+    names: Vec<String>,
+}
+
+impl Attributes {
+    /// Watches the files `names` in the folder `dir`; none where the
+    /// folder can't be watched.
+    fn new(dir: &str, names: &[&str]) -> Option<Self> {
+        let watch = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).ok()?;
+        inotify::add_watch(&watch, dir, WatchFlags::ATTRIB | WatchFlags::ONLYDIR).ok()?;
+        Some(Self {
+            watch,
+            names: names.iter().map(|name| (*name).to_string()).collect(),
+        })
+    }
+
+    /// Takes what the watch read ready for: whether any of it was of one
+    /// of the files, or events were lost.
+    fn changed(&self) -> io::Result<bool> {
+        let mut changed = false;
+        let mut buffer = [MaybeUninit::uninit(); 4096];
+        let mut events = inotify::Reader::new(&self.watch, &mut buffer);
+        loop {
+            match events.next() {
+                Ok(event) => {
+                    let named = event.file_name().is_some_and(|name| {
+                        self.names
+                            .iter()
+                            .any(|ours| name.to_bytes() == ours.as_bytes())
+                    });
+                    changed |= named || event.events().contains(ReadFlags::QUEUE_OVERFLOW);
+                }
+                Err(rustix::io::Errno::INTR) => {}
+                Err(rustix::io::Errno::WOULDBLOCK) => return Ok(changed),
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+}
+
 /// The running watch on logind's seats.
 #[must_use = "dropping the watch stops it, and a seat changing hands is no longer heard"]
 #[derive(Debug)]
@@ -111,6 +168,7 @@ impl SeatWatch {
         monitor.fd()?;
         let wake = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
         let stop = wake.try_clone()?;
+        let mut makers = Attributes::new(MAKERS.0, &MAKERS.1);
         let thread = std::thread::Builder::new()
             .name("seats".into())
             .spawn(move || {
@@ -122,10 +180,13 @@ impl SeatWatch {
                         Ok(fd) => fd,
                         Err(error) => return gone(error),
                     };
-                    let mut fds = [
+                    let mut fds = vec![
                         PollFd::new(&fd, PollFlags::IN),
                         PollFd::new(&stop, PollFlags::IN),
                     ];
+                    if let Some(makers) = &makers {
+                        fds.push(PollFd::new(&makers.watch, PollFlags::IN));
+                    }
                     match poll(&mut fds, None) {
                         Ok(_) => {}
                         Err(rustix::io::Errno::INTR) => continue,
@@ -135,8 +196,24 @@ impl SeatWatch {
                     if !fds[1].revents().is_empty() {
                         return;
                     }
-                    if let Err(error) = monitor.flush() {
+                    let seat = !fds[0].revents().is_empty();
+                    let ready = fds.get(2).is_some_and(|fd| !fd.revents().is_empty());
+                    drop(fds);
+                    if seat && let Err(error) = monitor.flush() {
                         return gone(error);
+                    }
+                    let mut granted = false;
+                    if ready && let Some(watch) = &makers {
+                        match watch.changed() {
+                            Ok(changed) => granted = changed,
+                            Err(error) => {
+                                warn!(%error, "uinput and uhid can't be watched any more; their being given to this user is heard only as a seat changes hands");
+                                makers = None;
+                            }
+                        }
+                    }
+                    if !seat && !granted {
+                        continue;
                     }
                     if seen.send(Seen::SeatChanged).is_err() {
                         return;
@@ -164,6 +241,41 @@ mod tests {
     use tokio::sync::mpsc::unbounded_channel;
 
     use super::*;
+
+    /// Whether `watch` reads ready now.
+    fn ready(watch: &Attributes) -> bool {
+        let mut fds = [PollFd::new(&watch.watch, PollFlags::IN)];
+        poll(&mut fds, Some(&rustix::time::Timespec::default())).unwrap() > 0
+    }
+
+    /// A change of a watched file's mode is heard, though the file can't
+    /// be read, and once taken isn't heard again until the next; another
+    /// file of the folder is read past and isn't heard. A folder that
+    /// isn't there is no watch.
+    #[test]
+    fn a_file_s_mode_changing_is_heard_even_unread() {
+        use std::fs::{Permissions, set_permissions, write};
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (ours, other) = (dir.path().join("uinput"), dir.path().join("tty"));
+        write(&ours, b"").unwrap();
+        write(&other, b"").unwrap();
+        set_permissions(&ours, Permissions::from_mode(0o000)).unwrap();
+        let folder = dir.path().to_str().unwrap();
+        assert!(Attributes::new(&format!("{folder}/missing"), &["uinput"]).is_none());
+
+        let watch = Attributes::new(folder, &["uinput", "uhid"]).unwrap();
+        assert!(!ready(&watch));
+        set_permissions(&other, Permissions::from_mode(0o600)).unwrap();
+        assert!(ready(&watch));
+        assert!(!watch.changed().unwrap(), "another file's");
+        assert!(!ready(&watch));
+        set_permissions(&ours, Permissions::from_mode(0o600)).unwrap();
+        assert!(ready(&watch));
+        assert!(watch.changed().unwrap());
+        assert!(!ready(&watch));
+    }
 
     /// Where logind keeps its seats, the watch starts, says nothing of a
     /// seat that hasn't changed, and stops when dropped, its thread with

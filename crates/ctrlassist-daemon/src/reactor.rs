@@ -710,9 +710,9 @@ impl Reactor {
                     self.look_for_the_hiding_service();
                 }
             }
-            // logind has given the seat's pads to whoever is in front of
-            // it now, with no word from udev of any of them.
-            Seen::SeatChanged => self.look_at_closed().await,
+            // logind has given the seat's devices to whoever is in front
+            // of it now, with no word from udev of any of them.
+            Seen::SeatChanged => self.seat_changed().await,
             Seen::Battery { under, battery } => {
                 for id in self.book.set_battery(&under, battery) {
                     self.publish_pad_logged(&id).await;

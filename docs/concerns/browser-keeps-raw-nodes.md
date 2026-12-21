@@ -11,6 +11,12 @@ Chrome opens the raw nodes of pads it knows, and was seen to keep them open afte
 - **Which pads.** Sampled as the tests ran, Chrome opened fake DualSense pads on a cable and over Bluetooth, fake Steam Controllers on a cable and behind a Puck, and the daemon's own virtual Steam Controller, and kept most of each after they were gone: 11 of the 14 the sampling caught in one run. A virtual DualSense has the name and numbers of the fake one, so the two weren't told apart.
 - **Tests fail before the places run out.** With that Chrome polling, between two and seven Steam Controller tests failed in each run. That is as [testing.md](../testing.md) says of any program that opens a fake Steam Controller's raw node: the driver takes the pad's input devices away while it is open.
 
+**Seen again,** on 2026-12-20, Linux 7.3.9, on the maintainer's desktop:
+
+- **Chrome 159** (159.0.8154.107), open since the machine started that day through test runs and a Moonshine stream played to a browser, held 55 raw nodes whose pads were gone. With the machine's own 15 that left none: from then a fake DualSense was made with no raw node, the kernel's line for it naming none (`playstation …: : USB HID …` where a node's name, `hidrawN:`, stands), and 57 of the tests failed, each on a pad its driver had bound having no raw node. A run of all the tests earlier that evening had passed.
+- **Event nodes too.** The same process held 239 event nodes whose pads were gone (`/dev/input/eventN (deleted)`), beside one live event node and one joystick node. The input subsystem's places are far more than 64, so nothing failed for it; why Chrome keeps them wasn't read.
+- No other program of the maintainer's held a raw node of a pad that was gone; the system's own programs, which only root could look in, weren't looked at.
+
 **What wasn't.**
 
 - **One pad at a time.** A fake DualSense, a fake Steam Controller, a virtual Steam Controller and a uinput pad, each made alone by the fixture and held for up to seven seconds, six times each: Chrome opened none of their raw nodes and kept none. What differs between that and a test run, in which Chrome opened dozens, isn't known: how many pads there are at once, how quickly they come and go, or something a test does to its pad.
@@ -31,6 +37,7 @@ Chrome opens the raw nodes of pads it knows, and was seen to keep them open afte
 - **A person's own use over days,** with a browser's own windows and tabs, not a headless one with one page.
 - **Whether a page must ask for pads.** The trial's page did. Which of the maintainer's own tabs did, if any, wasn't looked at.
 - **Other browsers** built on Chromium, which likely do the same, and other programs that read pads through raw nodes.
+- **Why event nodes are kept,** and whether the same open on removal does it. Chrome reads pads through their event nodes too, for rumble; that path wasn't read.
 
 **Risk.** Low for a person playing. A place is lost only when a pad's raw node goes and another takes its number before Chrome has heard of the first, with a page open that asks for pads. A setup stopped and started again at once, fifteen times for each kind of virtual pad, lost none; started and stopped with a pause, twenty times, none. It isn't none: two setups changing together, or a pad that drops and returns as a setup starts, could be caught, each time one place until the browser is closed, and with none left the next virtual DualSense or Steam Controller has no raw node, which a game reading it that way sees as no pad, and a real pad plugged in has none either. High for whoever runs the tests on a desktop with a browser open on such a page: they fail, and for no reason a failure names.
 
@@ -50,7 +57,7 @@ For the maintainer to file at [issues.chromium.org](https://issues.chromium.org)
 
 > **Title:** Linux: a removed hidraw gamepad node is reopened by path and never closed, leaking a hidraw minor
 >
-> **Chrome version:** 158 (also seen in 157). **OS:** Linux 7.3, x86_64.
+> **Chrome version:** 158 (also seen in 157 and 159). **OS:** Linux 7.3, x86_64.
 >
 > **Summary.** On Linux, when a hidraw device is removed and another HID device is given the same hidraw minor before Chrome handles the removal, Chrome opens the new device's `/dev/hidrawN` and keeps the descriptor open after that device is removed too, until the browser exits. The kernel has 64 hidraw minors (`HIDRAW_MAX_DEVICES`) and frees one only when its last descriptor closes, so each leak takes one from the whole machine. With all 64 taken, a HID device plugged in gets no hidraw node at all, and nothing reports an error.
 >

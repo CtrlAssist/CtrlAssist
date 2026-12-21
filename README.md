@@ -197,25 +197,25 @@ Rendered docs available at [ctrlassist.readthedocs.io](https://ctrlassist.readth
 
 CtrlAssist is designed for anyone who wants to combine multiple controllers into one, enabling collaborative play, real-time assistance, or better gamepad ergonomics. Ideal for accessibility and partial asynchronous input, e.g. offloading camera angle management, movements requiring speed and precision, or on standby backup during difficult combat encounters. CtrlAssist is especially useful for:
 
-- Players with disabilities or motor skill challenges
-- Beginners still developing muscle memory for controller gameplay
-- Experienced gamers helping newcomers through challenging games
-- Families with young children or older relatives who want to play together
-- Anyone interested in collaborative co-op for single or multiplayer games
+- 👨‍🦯👩‍🦼 Players with disabilities or motor skill challenges
+- 🐣🤹 Beginners still developing muscle memory for controller gameplay
+- 🧗‍♂️🧗 Experienced gamers helping newcomers through challenging route
+- 👧👴 Families with young or older relatives who'd like to participate
+- 🕺💃 Anyone into collaborative co-op for single or multiplayer games
 
 ### Why not pass around a single controller?
 
 Playing "hot potato" with a gamepad may be sufficient for some scenarios, like turn-based games, divvying up levels, menu navigation, but falls short for many reasons:
 
-- Broken immersion
+- 🎭 Broken immersion
   - Context switching in real life pulls players out of the story
-- Added friction
+- ⌛ Added friction
   - Awkward handoffs and delays interfere with real-time gameplay
-- Reduced agency
+- 💤 Reduced agency
   - Waiting for returned control can kill spontaneity and focus
-- Deprived learning
-  - No haptic feedback hinders recognizing cues like attack telegraphs
-- Marginal assistance
+- 🎓 Deprived learning
+  - Absent haptic feedback hinders recognizing cues or boss telegraphs
+- 🛟 Marginal assistance
   - Inhibited intervention may only compound unnecessary frustration
 
 Accessibility features such as controller assist address this by enabling simultaneous partial input/output for multiple controllers for more fluid and collaborative gameplay.

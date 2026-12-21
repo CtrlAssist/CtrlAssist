@@ -833,6 +833,36 @@ pkgs.testers.runNixOSTest {
         assert not known()[PLAIN].get("closed"), known()[PLAIN]
         assert "a pad is open to this user" in since_stop(), since_stop()
 
+    with subtest("a daemon started before its user is in front of the seat makes virtual pads and hides its setup's pads once they are"):
+        REFUSED = "the hiding service is for the user in front of a seat, which this user isn't"
+
+        def available():
+            return {identity["id"]: identity["available"] for identity in json.loads(cli("identities", "--json"))}
+
+        # As a daemon the user's service manager starts as they log in,
+        # before logind has put their session in front: uinput and uhid
+        # aren't theirs yet, and the service refuses the daemon's look.
+        cli("stop", "couch")
+        wait_restored()
+        machine.succeed(as_alice("systemctl --user stop ctrlassist-daemon.service"))
+        front = machine.succeed("cat /sys/class/tty/tty0/active").strip()
+        other = "3" if front == "tty2" else "2"
+        refused = daemon_journal().count(REFUSED)
+        machine.succeed(f"chvt {other}")
+        machine.succeed(as_alice("systemctl --user start ctrlassist-daemon.service"))
+        daemon_is_up()
+        retry(lambda _last: daemon_journal().count(REFUSED) > refused)
+        assert not any(available().values()), available()
+        assert setup() is None, setup()
+        # In front, the identities are published again, and the profile,
+        # its pads open to her now, starts with them hidden by the service.
+        machine.succeed(f"chvt {front.removeprefix('tty')}")
+        retry(lambda _last: available()["generic"] and available()["dualsense"])
+        phase_is("running")
+        retry(lambda _last: known()[HID]["hidden"])
+        machine.succeed("udevadm settle")
+        assert not alice_can_open(HID, "event") and not alice_can_open(HID, "js")
+
     def socket_invocation():
         return machine.succeed("systemctl show -p InvocationID --value ctrlassist-hider.socket").strip()
 

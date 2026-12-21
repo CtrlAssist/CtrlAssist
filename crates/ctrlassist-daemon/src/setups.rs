@@ -3287,9 +3287,17 @@ impl Reactor {
         }
     }
 
-    /// Whether every pad `plan` names is connected and free, so that
-    /// started now it would run and not be held.
+    /// Whether every pad `plan` names is connected and free, and each of
+    /// its virtual pads can be made, so that started now it would run
+    /// and not be held or fail.
     fn ready(&self, plan: &Plan) -> bool {
+        if plan
+            .sinks
+            .iter()
+            .any(|sink| self.unmakeable.contains(&sink.identity))
+        {
+            return false;
+        }
         // Bound as a start binds them: each pad named exactly first.
         let named = named_exactly(plan);
         let mut taken: Vec<&str> = Vec::new();
@@ -3325,11 +3333,49 @@ impl Reactor {
                 .is_some_and(|node| closed_to_us(node, &self.book.handed()))
     }
 
+    /// A seat has changed hands, and with it what the daemon's user may
+    /// open and ask of the hiding service: each is asked again.
+    pub(crate) async fn seat_changed(&mut self) {
+        // uinput and uhid are the seat's too, and so what a virtual pad
+        // can be made as: asked first, so a profile isn't started below
+        // for virtual pads that can't be made yet, as logind may set
+        // their ACLs a moment after the pads'.
+        let unmakeable = self.unmakeable.clone();
+        if let Err(error) = self.publish_identities().await {
+            warn!(%error, "publishing the identities failed");
+        }
+        self.look_at_closed(true).await;
+        self.made_since(&unmakeable).await;
+        // The hiding service is the seat's: what it refused this user,
+        // as a daemon started before its user was at the seat is, may be
+        // granted now.
+        self.hiding.seat_changed();
+        if self.hiding.mechanism() == payload::Hiding::Service {
+            self.hide_wanting();
+        } else {
+            self.look_for_the_hiding_service();
+        }
+    }
+
+    /// Starts what the identities that were `unmakeable` and aren't now
+    /// let start: a profile that starts by itself waits for its virtual
+    /// pads to be makeable as it waits for its pads.
+    async fn made_since(&mut self, unmakeable: &[Identity]) {
+        let made: Vec<Identity> = unmakeable
+            .iter()
+            .copied()
+            .filter(|identity| !self.unmakeable.contains(identity))
+            .collect();
+        if !made.is_empty() {
+            self.start_what_can_make(&made).await;
+        }
+    }
+
     /// Asks again whether pads are closed to the daemon's user: of `every`
     /// connected pad, as when a seat has changed hands, or only of each
     /// that was closed when last asked, as when one may have been handed
-    /// over. Each pad of which that is news is published, and a profile
-    /// waiting for one now open may start.
+    /// over. Each pad of which that is news is published, and one now
+    /// open is [taken as connecting](Self::pad_opened).
     pub(crate) async fn look_at_closed(&mut self, every: bool) {
         let asked = if every {
             self.book.nodes()
@@ -3346,7 +3392,7 @@ impl Reactor {
                 }
                 self.publish_pad_logged(&id).await;
                 if !closed {
-                    self.start_what_can(Some(&id)).await;
+                    self.pad_opened(&id).await;
                 }
             }
         }
@@ -3400,6 +3446,16 @@ impl Reactor {
         );
     }
 
+    /// A pad that was closed to the daemon's user is open now: to them it
+    /// has just connected. A setup that runs waiting for it takes it, as
+    /// one connecting would be taken, and a profile waiting for it may
+    /// start. Nobody plugged it in, so a place that refused it before
+    /// isn't tried afresh.
+    pub(crate) async fn pad_opened(&mut self, id: &str) {
+        self.pad_arrived(id, false).await;
+        self.start_what_can(Some(id)).await;
+    }
+
     /// Starts each kept profile that asks to start by itself and now
     /// can: one with `managed`, nothing wrong with it, no setup of its
     /// name, and every pad it names connected and free. `because` is the
@@ -3407,6 +3463,27 @@ impl Reactor {
     /// that pad fits are looked at, so a setup the user stopped isn't
     /// started again by some other pad arriving.
     pub(crate) async fn start_what_can(&mut self, because: Option<&str>) {
+        self.start_prompted(|reactor, plan| {
+            because.is_none_or(|pad| {
+                plan.sources
+                    .iter()
+                    .any(|source| reactor.book.fits(pad, &source.pad))
+            })
+        })
+        .await;
+    }
+
+    /// The same, prompted by virtual pads of the identities `made`
+    /// becoming makeable: only profiles with a virtual pad of one are
+    /// looked at, which nothing could have started before.
+    async fn start_what_can_make(&mut self, made: &[Identity]) {
+        self.start_prompted(|_, plan| plan.sinks.iter().any(|sink| made.contains(&sink.identity)))
+            .await;
+    }
+
+    /// Starts each kept profile that asks to start by itself, can now,
+    /// and that `prompted` says was prompted to.
+    async fn start_prompted(&mut self, prompted: impl Fn(&Self, &Plan) -> bool) {
         let names: Vec<String> = self.profiles.names().map(str::to_string).collect();
         for name in names {
             if self.setups.entries.contains_key(&name) {
@@ -3419,12 +3496,7 @@ impl Reactor {
             else {
                 continue;
             };
-            let prompted = because.is_none_or(|pad| {
-                plan.sources
-                    .iter()
-                    .any(|source| self.book.fits(pad, &source.pad))
-            });
-            if plan.managed && prompted && self.ready(&plan) {
+            if plan.managed && prompted(self, &plan) && self.ready(&plan) {
                 info!(
                     profile = name,
                     "a profile starts by itself: its pads are connected"
@@ -3743,6 +3815,12 @@ impl Reactor {
                 let Some(node) = self.book.node(pad) else {
                     continue;
                 };
+                // Hiding it opens its node afresh, which a seat that
+                // changed hands to another user closes to the daemon's
+                // user: it stays to be asked, as a seat gives it back.
+                if closed_to_us(node, &self.book.handed()) {
+                    continue;
+                }
                 if !self.hiding.take_wanting(pad) {
                     continue;
                 }
@@ -5928,6 +6006,47 @@ mod tests {
         assert!(closed_to_us(&node, &handed) && open(&node, &handed).is_err());
     }
 
+    /// A running setup waiting for a pad by its model doesn't take one
+    /// that connects closed to this user, and takes it once it is open:
+    /// as udev reports its node changed, as a rule that gives it to the
+    /// user late has it, or as a seat changes hands. Nothing is closed to
+    /// root, who is shown nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_running_setup_takes_a_pad_it_waits_for_once_that_is_open() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("event9");
+        std::fs::write(&node, b"").unwrap();
+        let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
+        mode(0).unwrap();
+        if !closed_to_us(&node, &Handed::default()) {
+            return;
+        }
+        let node = node.to_str().unwrap();
+        let waiting = |rig: &Rig| rig.reactor.setups.entries["couch"].slots[0].pad.clone();
+        for seat in [false, true] {
+            mode(0).unwrap();
+            let mut rig = rig().await;
+            follow(&mut rig.reactor, 7, Phase::Running);
+            rig.reactor
+                .saw(Seen::Arrived(connecting(ASSIST, node)))
+                .await;
+            assert_eq!(waiting(&rig), None, "closed, seat {seat}");
+
+            mode(0o600).unwrap();
+            rig.reactor
+                .saw(if seat {
+                    Seen::SeatChanged
+                } else {
+                    Seen::Arrived(connecting(ASSIST, node))
+                })
+                .await;
+            assert_eq!(waiting(&rig).as_deref(), Some(ASSIST), "open, seat {seat}");
+            finish(&mut rig.reactor).await;
+        }
+    }
+
     /// Each pad a part names exactly is that part's: a part named by
     /// model takes the first of the model to have connected among the
     /// pads left, though it comes first by name. Two parts of one model
@@ -6621,6 +6740,28 @@ mod tests {
         finish(&mut rig.reactor).await;
     }
 
+    /// A profile that starts by itself, its pads connected, isn't started
+    /// while its virtual pad can't be made, as when logind sets uinput's
+    /// ACL a moment after the seat's record, and is started once it can
+    /// be. The start makes its virtual pad, so this needs uinput.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_profile_that_starts_by_itself_waits_for_its_virtual_pad_to_be_makeable() {
+        const TEST: &str =
+            "a_profile_that_starts_by_itself_waits_for_its_virtual_pad_to_be_makeable";
+        let mut rig = rig().await;
+        managed_with_both_pads(&mut rig);
+        rig.reactor.unmakeable = Identity::ALL.to_vec();
+        rig.reactor.start_what_can(None).await;
+        assert!(rig.reactor.setups.setup("couch").is_none(), "unmakeable");
+        if !ctrlassist_test::can_make_pads(TEST) {
+            return;
+        }
+        let unmakeable = std::mem::take(&mut rig.reactor.unmakeable);
+        rig.reactor.made_since(&unmakeable).await;
+        assert!(rig.reactor.setups.setup("couch").is_some(), "started");
+        finish(&mut rig.reactor).await;
+    }
+
     /// A pad whose node goes while its anchor stays, with no re-bind the
     /// hiding service asked, as a pad on a wireless receiver switched off
     /// does, has left, and is published so; switched on again it is a
@@ -6750,6 +6891,64 @@ mod tests {
         &rig.reactor.setups.entries["couch"].slots[1]
     }
 
+    /// A pad refused as its user was away, where the seat changes hands
+    /// to another user and closes it, isn't sent to be hidden, which
+    /// can't open it: it stays to be asked, and is sent as the seat gives
+    /// it back. Nothing is closed to root, who is shown nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pad_refused_as_its_user_left_is_sent_to_be_hidden_once_it_is_theirs_again() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("event1");
+        std::fs::write(&node, b"").unwrap();
+        let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
+        mode(0).unwrap();
+        if !closed_to_us(&node, &Handed::default()) {
+            return;
+        }
+        mode(0o600).unwrap();
+        let mut rig = rig().await;
+        let path = rig._dir.path().join("hider.sock");
+        rig.reactor.hiding = Arc::new(Hiding::new(&path));
+        rig.reactor.look_for_the_hiding_service();
+        finish(&mut rig.reactor).await;
+        rig.reactor
+            .book
+            .arrived(&connecting(PRIMARY, node.to_str().unwrap()));
+        follow(&mut rig.reactor, 7, Phase::Running);
+        let script = Script {
+            refuse: 1,
+            ..Script::default()
+        };
+        let _hider = FakeHider::scripted(&path, script).unwrap();
+        let hiding = Arc::clone(&rig.reactor.hiding);
+        let errand = Arc::clone(&rig.reactor.setups.entries["couch"].errand);
+        let refused = tokio::task::spawn_blocking(move || {
+            let fd = File::open("/dev/null").unwrap();
+            hiding.hide(&errand, PRIMARY, fd.as_fd()).map(|_| ())
+        });
+        assert_eq!(refused.await.unwrap(), Err(Unhidden::Refused));
+        rig.reactor.setups.entries.get_mut("couch").unwrap().slots[1].present = true;
+
+        // Gone to another user: the service is found, and the pad, closed
+        // now, is left to be asked.
+        mode(0).unwrap();
+        rig.reactor.saw(Seen::SeatChanged).await;
+        let looked = rig.reactor.work.join_next().await.unwrap().unwrap();
+        assert!(matches!(looked, Done::Looked));
+        rig.reactor.done(looked).await;
+        assert_eq!(rig.reactor.hiding.mechanism(), payload::Hiding::Service);
+        assert!(!primary(&rig).returning, "not while it is closed");
+        assert!(rig.reactor.hiding.is_wanting(PRIMARY), "still to be asked");
+
+        // Back: sent to be hidden.
+        mode(0o600).unwrap();
+        rig.reactor.saw(Seen::SeatChanged).await;
+        assert!(primary(&rig).returning, "being hidden");
+        finish(&mut rig.reactor).await;
+    }
+
     /// A pad a running setup holds grabbed for want of the hiding service
     /// is sent to be hidden once the service is found there, as its
     /// socket is made, and asked once; a setup whose profile asks only for
@@ -6798,6 +6997,76 @@ mod tests {
         finish(&mut rig.reactor).await;
         let slot = primary(&rig);
         assert!(!slot.returning && slot.present && slot.token.is_none());
+    }
+
+    /// A pad a running setup holds grabbed as the hiding service refused
+    /// a user not in front of a seat, as a daemon started before its user
+    /// was at the seat is refused, isn't asked again by other work, but
+    /// is sent to be hidden as a seat changes hands: the service, not
+    /// known there, is looked for, and once found the pad is asked once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pad_refused_as_its_user_was_away_is_sent_to_be_hidden_as_a_seat_changes_hands() {
+        let mut rig = rig().await;
+        let path = rig._dir.path().join("hider.sock");
+        rig.reactor.hiding = Arc::new(Hiding::new(&path));
+        rig.reactor.look_for_the_hiding_service();
+        finish(&mut rig.reactor).await;
+        rig.reactor
+            .book
+            .arrived(&connecting(PRIMARY, "/nowhere/event1"));
+        follow(&mut rig.reactor, 7, Phase::Running);
+        let away = || {
+            FakeHider::scripted(
+                &path,
+                Script {
+                    refuse: 1,
+                    ..Script::default()
+                },
+            )
+            .unwrap()
+        };
+        let refused = |rig: &Rig| {
+            let hiding = Arc::clone(&rig.reactor.hiding);
+            let errand = Arc::clone(&rig.reactor.setups.entries["couch"].errand);
+            tokio::task::spawn_blocking(move || {
+                let fd = File::open("/dev/null").unwrap();
+                hiding.hide(&errand, PRIMARY, fd.as_fd()).map(|_| ())
+            })
+        };
+        let hider = away();
+        assert_eq!(refused(&rig).await.unwrap(), Err(Unhidden::Refused));
+        rig.reactor.setups.entries.get_mut("couch").unwrap().slots[1].present = true;
+        assert!(
+            !rig.reactor.hiding.is_wanting(PRIMARY),
+            "refused, not wanting"
+        );
+        assert_eq!(rig.reactor.hiding.mechanism(), payload::Hiding::Grab);
+
+        rig.reactor.saw(Seen::SeatChanged).await;
+        let looked = rig.reactor.work.join_next().await.unwrap().unwrap();
+        assert!(matches!(looked, Done::Looked));
+        rig.reactor.done(looked).await;
+        assert_eq!(rig.reactor.hiding.mechanism(), payload::Hiding::Service);
+        assert!(primary(&rig).returning, "being hidden");
+        assert!(!rig.reactor.hiding.is_wanting(PRIMARY), "asked once");
+        // Nothing is at its node in this test, so it stays grabbed.
+        finish(&mut rig.reactor).await;
+        let slot = primary(&rig);
+        assert!(!slot.returning && slot.present && slot.token.is_none());
+
+        // Refused so again with the service known there, as a user who
+        // switched away is: sent to be hidden at once as the seat
+        // changes hands, with nothing to look for.
+        drop(hider);
+        let _hider = away();
+        assert_eq!(refused(&rig).await.unwrap(), Err(Unhidden::Refused));
+        assert_eq!(rig.reactor.hiding.mechanism(), payload::Hiding::Service);
+        rig.reactor.saw(Seen::SeatChanged).await;
+        assert!(primary(&rig).returning, "being hidden");
+        let rehidden = rig.reactor.work.join_next().await.unwrap().unwrap();
+        assert!(matches!(rehidden, Done::Rehidden { .. }), "not a look");
+        rig.reactor.done(rehidden).await;
+        finish(&mut rig.reactor).await;
     }
 
     /// A pad a running setup holds grabbed for want of the hiding service

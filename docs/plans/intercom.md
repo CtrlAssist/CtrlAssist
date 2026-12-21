@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the fourth finding](#found-on-2026-12-21-the-delay-checked-corrected-and-split), which corrects the third and splits the delay: an ordinary card's loop is two quanta and 3.7 ms, the pad's headphones are 40 to 46 ms of their own, and its microphone some 110, the whole loop 235 ms at the default quantum. The first two findings were accepted on 2026-12-21. The maintainer's direction that day: look for the cause of the delay upstream, since a game's sound has the same halves. Whether sidetone is built, and whether an intercom at that delay is worth building for one room, are the maintainer's to decide from what is heard with two pads.
+- **Next action:** the maintainer's review of [the fifth finding](#found-on-2026-12-21-no-bit-of-the-pads-audio-controls-moves-the-delay-and-none-is-a-sidetone): no bit of the pad's two audio controls changes its delay, and none is a sidetone. The first four findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day. Left of what the maintainer allowed on this pad: the factory test commands' audio path selector, whose bytes are to be read from the tester that uses it before any is written. Then the delay over Bluetooth, where others measured the pad's playback at a third of what it is on USB.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -352,6 +352,40 @@ So the default quantum is 235 ms from the pad's microphone to its headphones, an
 At best, then, the host is some 20 ms of a loop of 170 to 190.
 
 **What PipeWire says of a card's delay is worked out and not measured:** a quantum and its headroom, with whatever the user has declared. The daemon can't read the rest from it.
+
+### Found on 2026-12-21: no bit of the pad's audio controls moves the delay, and none is a sidetone
+
+The same pad on USB, its raw node the seat user's to write by the hiding service's rule, the headset's microphone held against its earcup. `bits/setbits.py` writes an output report that marks the two audio controls and nothing else; `bits/sweep.sh` writes a pair and then measures the loop at a quantum of 64 by the same click. The node's level was 0.7 throughout, so a path of the pad's own from its microphone to its headphones would have shown as an arrival of its own, sooner than the node's.
+
+| The audio control | The second | What it asks | The gap | Besides |
+|---|---|---|---|---|
+| `00` | `02` | As the kernel's driver leaves it, headphones in | 171.7 ms | |
+| `04` | `02` | Echo cancelling | 171.2 ms | |
+| `08` | `02` | Noise cancelling | none | The click wasn't heard at all: a peak of 9 |
+| `0c` | `02` | Both | none | A peak of 3 |
+| `02` | `02` | The headset's microphone only | 171.6 ms | |
+| `01` | `02` | The built-in microphone only | none | Quiet, the click not being at that microphone |
+| `03` | `02` | The microphone choice's fourth value | none | Quiet, as the built-in |
+| `40` | `02` | Capture as chat and chat | 171.6 ms | |
+| `80` | `02` | Capture as speech recognition twice | 172.2 ms | |
+| `c0` | `02` | The capture mode's fourth value | 171.7 ms | |
+| `00` | `0a` | Beam-forming | 171.6 ms | |
+| `00` | `12`, `22`, `42`, `82` | Each of the four unnamed bits | 172.4, 171.6, 171.8, 172.2 ms | |
+| `00` | `02` | As at first, again | 171.5 ms | |
+
+**The pad takes the report:** noise cancelling silenced a click the microphone had heard a moment before, and the microphone's choice moved it to the built-in one. So the other rows are settings taken and not settings ignored.
+
+**No setting moves the delay.** Eleven runs with a second arrival, 171.2 to 172.4 ms. The pad's 110 ms on its microphone is there with its echo and noise cancelling off, as the kernel's driver leaves them, and stays with either on.
+
+**No setting is a sidetone.** Every run that heard the click heard it twice, once played and once round the node, and never between. That is the named bits and the four unnamed ones of the second audio control, with the fourth values of the two choices: [what the research listed](#whether-the-pad-can-mix-sidetone-itself) as untried, but the targets of the feature report `0x21`.
+
+**The pad's delay was the same from one start of its stream to the next,** each run opening the card afresh: nothing of [the faster state](#found-on-2026-12-21-the-delay-checked-corrected-and-split) another project saw.
+
+**Noise cancelling is a gate, at least to a click,** and is off unless asked for. A setup that wanted it would have to say so in the pad's report, and the kernel's driver would undo it at the next change of the jack.
+
+**The fourth value of the microphone's choice is the built-in microphone,** by this: the same quiet as the value that asks for it.
+
+The pad was left as the kernel's driver had it, `00` and `02`.
 
 ## Steps
 

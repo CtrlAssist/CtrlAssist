@@ -107,6 +107,10 @@ pub(crate) struct Reactor {
     pub(crate) blacklist: Arc<crate::blacklist::Blacklist>,
     /// Whether the tests' fake pads are taken for pads to play with.
     pub(crate) test_pads: bool,
+    /// The identities no virtual pad could be made as when last looked,
+    /// uinput or uhid being closed to the daemon's user: a profile with a
+    /// virtual pad of one doesn't start by itself until it can be made.
+    pub(crate) unmakeable: Vec<Identity>,
     /// The daemon's own state, as last published.
     pub(crate) state: Option<payload::Daemon>,
     /// The pads that connected while another was being copied, to try
@@ -343,6 +347,7 @@ impl Reactor {
             copying: false,
             blacklist: Arc::new(crate::blacklist::Blacklist::none()),
             test_pads: false,
+            unmakeable: Vec::new(),
             state: None,
             candidates: Vec::new(),
             owed: BTreeMap::new(),
@@ -443,16 +448,21 @@ impl Reactor {
     pub(crate) async fn publish_identities(&mut self) -> zenoh::Result<()> {
         let writable = |node: &str| OpenOptions::new().write(true).open(node).is_ok();
         let uinput = writable("/dev/uinput");
+        let available = |identity| match identity {
+            Identity::DualSense => writable("/dev/uhid"),
+            Identity::SteamController => {
+                writable("/dev/uhid") && Path::new("/sys/bus/hid/drivers/hid-steam").exists()
+            }
+            Identity::Generic | Identity::Xbox => uinput,
+        };
+        self.unmakeable = Identity::ALL
+            .into_iter()
+            .filter(|identity| !available(*identity))
+            .collect();
         for identity in Identity::ALL {
             let device = device_identity(identity);
             let (vendor, product) = device.model();
-            let available = match identity {
-                Identity::DualSense => writable("/dev/uhid"),
-                Identity::SteamController => {
-                    writable("/dev/uhid") && Path::new("/sys/bus/hid/drivers/hid-steam").exists()
-                }
-                Identity::Generic | Identity::Xbox => uinput,
-            };
+            let available = !self.unmakeable.contains(&identity);
             let body = payload::Identity {
                 id: identity.as_str().to_string(),
                 name: device.name().to_string(),

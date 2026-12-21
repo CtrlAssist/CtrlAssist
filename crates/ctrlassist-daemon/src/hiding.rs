@@ -305,6 +305,9 @@ struct State {
     /// The pads whose last hide was refused as the daemon's user wasn't
     /// in front of a seat: asked again once a seat changes hands.
     away: BTreeSet<String>,
+    /// How many times a seat has changed hands: a refusal of a hide
+    /// asked before the last was made of a seat as it was then.
+    seats: u64,
     /// Whether the daemon is stopping: nothing more is asked.
     closed: bool,
 }
@@ -541,6 +544,7 @@ impl Hiding {
                     closing: Vec::new(),
                     wanting: BTreeSet::new(),
                     away: BTreeSet::new(),
+                    seats: 0,
                     closed: false,
                 }),
                 changed: Condvar::new(),
@@ -1075,6 +1079,7 @@ impl Hiding {
             return Err(Unhidden::Refused);
         }
         self.wait_for(errand, pad)?;
+        let seats = self.state().seats;
         // Nothing was asked of a service that isn't there or refused to
         // say its release.
         let hidden = self
@@ -1086,7 +1091,7 @@ impl Hiding {
             Err(unasked) => {
                 // Grabbed for want of the service, or as it refused.
                 let absent = matches!(unasked, Unasked::NotThere);
-                self.unhidden(pad, &unasked);
+                self.unhidden(pad, &unasked, seats);
                 return Err(if absent {
                     Unhidden::Not
                 } else {
@@ -1118,13 +1123,18 @@ impl Hiding {
     }
 
     /// Notes why `pad` wasn't hidden: for want of the service, as the
-    /// daemon's user wasn't in front of a seat, or neither.
-    fn unhidden(&self, pad: &str, unasked: &Unasked) {
+    /// daemon's user wasn't in front of a seat, or neither. `seats` is how
+    /// many times a seat had changed hands as the hide was asked.
+    fn unhidden(&self, pad: &str, unasked: &Unasked, seats: u64) {
         let mut state = self.state();
         state.wanting.remove(pad);
         state.away.remove(pad);
         match unasked {
             Unasked::NotThere => state.wanting.insert(pad.to_string()),
+            // Refused of a seat as it was before it changed hands, which
+            // that change's asking again came too early for: asked again
+            // as one grabbed for want of the service is.
+            Unasked::Away if state.seats != seats => state.wanting.insert(pad.to_string()),
             Unasked::Away => state.away.insert(pad.to_string()),
             Unasked::Ended | Unasked::Refused => false,
         };
@@ -1138,6 +1148,7 @@ impl Hiding {
     /// once each time and never in a loop.
     pub(crate) fn seat_changed(&self) {
         let mut state = self.state();
+        state.seats += 1;
         let away = std::mem::take(&mut state.away);
         state.wanting.extend(away);
     }
@@ -1396,6 +1407,25 @@ mod tests {
         );
         assert!(hiding.show("pad", Token(1)).is_none());
         assert!(hiding.reopen(&errand, Token(1)).is_none());
+    }
+
+    /// A hide refused as the daemon's user was away, asked before a seat
+    /// changed hands and answered after, is asked again as one grabbed for
+    /// want of the service is: that change's asking again came before the
+    /// refusal. One asked since the change waits for the next.
+    #[test]
+    fn a_hide_refused_across_a_seat_change_is_asked_again() {
+        let dir = a_dir();
+        let hiding = Hiding::new(&dir.path().join("hider.sock"));
+        let asked = hiding.state().seats;
+        hiding.seat_changed();
+        hiding.unhidden("across", &Unasked::Away, asked);
+        let since = hiding.state().seats;
+        hiding.unhidden("since", &Unasked::Away, since);
+        assert!(hiding.is_wanting("across"));
+        assert!(!hiding.is_wanting("since"));
+        hiding.seat_changed();
+        assert!(hiding.is_wanting("since"), "asked at the next");
     }
 
     /// A pad not hidden as the service isn't there is grabbed for want of

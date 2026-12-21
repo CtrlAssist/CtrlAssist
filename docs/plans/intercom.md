@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's look at [the factory's audio path selector, byte by byte](#read-on-2026-12-21-the-factorys-audio-path-selector-byte-by-byte), read from a public tester's source and not yet sent to a pad. The first five findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own. Then the delay over Bluetooth, where others measured the pad's playback at a third of what it is on USB.
+- **Next action:** the maintainer's look at [the factory test commands' audio path selector, byte by byte](#read-on-2026-12-21-the-factory-test-commands-audio-path-selector-byte-by-byte), read from a public tester's source and not yet sent to a pad. The first five findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own. Then the delay over Bluetooth, where others measured the pad's playback at a third of what it is on USB.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -387,7 +387,7 @@ The same pad on USB, its raw node the seat user's to write by the hiding service
 
 The pad was left as the kernel's driver had it, `00` and `02`.
 
-### Read on 2026-12-21: the factory's audio path selector, byte by byte
+### Read on 2026-12-21: the factory test commands' audio path selector, byte by byte
 
 Nothing was written to a pad. Read from the source of [a public tester for the pad](https://github.com/daidr/dualsense-tester), `src/utils/dualsense/ds.util.ts` and `ds.type.ts` on its `main` branch that day, for the maintainer to see before any of it is sent. Its facts are taken and none of its code.
 
@@ -404,7 +404,7 @@ Nothing was written to a pad. Read from the source of [a public tester for the p
 
 The tester sends a path and then the tone on, and to stop sends the tone off alone, with no path. It reads no answer to either.
 
-**What the twenty bytes mean isn't said anywhere read.** Two are known to be a path to the headphones, by their places and values (4 at the fifth, 6 at the seventh), and one to the speaker (8 at the third); which is a source and which a sink, and what a microphone's number would be, is a guess. The tester names the action by a number it shares with others, and its own list has `SET_PATH_SELECTOR` at 4, `SET_NOISE_CANCELLER_TYPE` at 6, `SET_MIC_GAIN` at 7, and the codec's register write and read at 128 and 129.
+**What the twenty bytes mean isn't said anywhere read.** Two are known to be a path to the headphones, by their places and values (4 at the fifth, 6 at the seventh), and one to the speaker (8 at the third); which is a source and which a sink, and what a microphone's number would be, is a guess. The tester names the action by a number it shares with others, and its own list has `SET_PATH_SELECTOR` at 4, the kind of its noise cancelling at 6, `SET_MIC_GAIN` at 7, and the codec's register write and read at 128 and 129.
 
 **What may be sent, as the maintainer allowed on 2026-12-21:** the four reports above, to see that the tone plays and that a reconnect ends it; only then other values of the twenty bytes, with the tone off and a voice at the microphone. Never the register write, nor any action that stores.
 

@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the second finding](#found-on-2026-12-21-a-level-set-from-the-client-a-hidden-node-and-sidetone-at-the-default-quantum), the plan having been approved as written on 2026-12-21 and [the spike](#spike-two-pads-on-usb) begun with what one pad can show; [the first](#found-on-2026-12-21-the-jack-of-a-pad-on-usb-and-no-mixer-unit) was accepted that day. Then, on the one pad still: sidetone listened to at quanta of 256 and 128, and the delay measured at each. The spike decides two things left open: whether sidetone is good enough to build, and whether the intercom may lower PipeWire's quantum.
+- **Next action:** the maintainer's review of [the third finding](#found-on-2026-12-21-the-delay-is-the-pads-own-and-no-quantum-removes-it), which changes what the spike is for: a quarter of a second from a pad's microphone to a pad's headphones at the default quantum, 177 ms at the least, some 120 to 135 ms of it the pad's own. The first two findings were accepted on 2026-12-21. Then, as the maintainer chose: the unnamed bits of the pad's output report, and with them now the named ones for echo and noise cancelling, each measured by the same click. Whether sidetone is built, and whether an intercom at that delay is worth building for one room, are the maintainer's to decide from what is heard with two pads.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -261,6 +261,40 @@ The same pad on USB, a headset in its jack and on the maintainer's head, the ins
 **The client is told of a card's routes.** Subscribed to the card's `EnumRoute`, the program was told of all six as it started. A change while subscribed wasn't made in this run.
 
 **Sidetone at the default quantum is "a clear echo",** the maintainer's words for their own voice at full level: late, as a distinct repeat, and not merely colored. That is what [the delay worked out](#the-delay-is-the-graphs-and-the-cards), 45 to 65 ms, would sound like. So sidetone isn't for the default quantum, and whether it is for any is the lower quanta's to show. For another's voice the same delay may pass, being heard as one sound with the voice through the air; that is two pads' to show.
+
+### Found on 2026-12-21: the delay is the pad's own, and no quantum removes it
+
+The same pad on USB and the same headset, on the maintainer's head. Measured and not listened to, the maintainer having asked for the measure first. The programs are under `spikes/intercom/delay/`.
+
+**How.** A click of a millisecond is played to the pad's front pair while the pad's microphone is recorded. The headset's microphone hears the click from its own headphones, a third as loud as it was played, with nothing held against anything; `level-probe`'s node then carries it from the microphone back to the headphones, and the microphone hears it again. The gap between the two is the whole way round, microphone to ear, which is what sidetone would be. With the node's level at nothing there is one arrival and no second, so the second is the node's.
+
+**Through PipeWire, at each quantum asked for** by the node's `node.latency`, which the graph took each time:
+
+| Quantum | The gap |
+|---|---|
+| 1024, the default | 257.5 ms |
+| 512 | 195.4 ms |
+| 256 | 184.3 ms |
+| 128 | 181.0 ms |
+| 64 | 178.1 ms |
+| 32, the server's least | 176.9 ms |
+
+**Three quanta of it are PipeWire's and some 175 ms are not.** From 1024 to 512 the gap fell 62 ms, three quanta of 512; from 512 to 256, 11 ms, two of 256; below that, by little. What is left at the least quantum is 177 ms.
+
+**With PipeWire out of the way it is still about 140 ms.** `alsa_loop.py` opens the card's own capture and playback, copies each period to the front pair as it is read and adds the click once: the gap was 140.7 ms with periods of 480 frames and 147.6 ms with 240, a few periods of which are the program's own. So some 120 to 135 ms are the card's and the pad's, on USB, before any program has the sound. PipeWire's own account of the card, a quantum and 512 frames each way, has none of it.
+
+**So [the delay worked out](#the-delay-is-the-graphs-and-the-cards) was wrong by the pad:** 45 to 65 ms at the default quantum was the graph's part alone. The maintainer's "clear echo" at the default was a quarter of a second.
+
+**What it means, for the maintainer to weigh:**
+
+- **Sidetone through PipeWire can't be made to sound right on this pad.** Its best is 177 ms, close to the 200 ms at which one's own delayed voice [most disrupts speech](#what-delay-does-to-a-voice), and no quantum is the remedy. Listening at 256 and 128 would be to hear 184 and 181 ms. Only a path in the pad would serve, which [the tries for one](#spike-two-pads-on-usb) are now the whole of sidetone's case.
+- **The quantum question is nearly moot.** Lowering it from the default buys 62 ms at 512 and little after, of 257.
+- **The intercom's own delay will be about the same,** one pad's microphone and another's headphones being the same two halves: a quarter of a second at the default quantum. That is five times what [is heard as one sound](#what-delay-does-to-a-voice) with a voice through the air, so in one room the other player would be heard twice wherever their headphones let the room in. How that sounds under closed headphones and a game is still two pads' and two people's to hear, and is now the spike's first question and not its fourth.
+- **A game's sound and a game's hearing have the same halves,** whichever is which, with or without CtrlAssist.
+
+**Not known:** how the pad's part divides between its microphone and its headphones, which a second microphone of known delay would show; whether it is the same for the built-in microphone and the speaker; whether the pad's echo and noise cancelling, which [its output report can switch](#whether-the-pad-can-mix-sidetone-itself), are part of it, which the tries of that report's bits can now measure and not only listen for; and whether another DualSense, or another firmware, is the same.
+
+**Both capture channels carry the headset's microphone,** the same samples in each, to within a count or two.
 
 
 ## Steps

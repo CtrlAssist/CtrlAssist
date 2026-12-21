@@ -144,7 +144,7 @@ impl Attributes {
                     });
                     changed |= named || event.events().contains(ReadFlags::QUEUE_OVERFLOW);
                 }
-                Err(rustix::io::Errno::INTR) => {}
+                // Never interrupted: the read doesn't block.
                 Err(rustix::io::Errno::WOULDBLOCK) => return Ok(changed),
                 Err(error) => return Err(error.into()),
             }
@@ -164,11 +164,17 @@ impl SeatWatch {
     /// Starts watching logind's seats, and says each change to `seen`.
     /// The watch is in place once this returns.
     pub(crate) fn start(seen: UnboundedSender<Seen>) -> io::Result<Self> {
+        Self::watching(seen, MAKERS.0, &MAKERS.1)
+    }
+
+    /// Starts watching logind's seats and the files `makers` of the
+    /// folder `dir` as uinput and uhid are watched.
+    fn watching(seen: UnboundedSender<Seen>, dir: &str, makers: &[&str]) -> io::Result<Self> {
         let monitor = Monitor::new()?;
         monitor.fd()?;
         let wake = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
         let stop = wake.try_clone()?;
-        let mut makers = Attributes::new(MAKERS.0, &MAKERS.1);
+        let mut makers = Attributes::new(dir, makers);
         let thread = std::thread::Builder::new()
             .name("seats".into())
             .spawn(move || {
@@ -212,10 +218,8 @@ impl SeatWatch {
                             }
                         }
                     }
-                    if !seat && !granted {
-                        continue;
-                    }
-                    if seen.send(Seen::SeatChanged).is_err() {
+                    // Not where only another of the folder's files changed.
+                    if (seat || granted) && seen.send(Seen::SeatChanged).is_err() {
                         return;
                     }
                 }
@@ -284,17 +288,42 @@ mod tests {
     #[test]
     fn the_watch_starts_and_stops_and_says_nothing_unprompted() {
         let (seen, mut heard) = unbounded_channel();
-        match SeatWatch::start(seen) {
-            Ok(watch) => {
-                assert!(heard.try_recv().is_err());
-                drop(watch);
-                // Its sender went with its thread.
-                assert!(heard.blocking_recv().is_none() || heard.is_closed());
-            }
-            Err(error) => assert!(
-                !std::path::Path::new("/run/systemd/seats").exists(),
-                "{error}"
-            ),
+        if let Some(watch) = started(SeatWatch::start(seen)) {
+            assert!(heard.try_recv().is_err());
+            drop(watch);
+            // Its sender went with its thread.
+            assert!(heard.blocking_recv().is_none() || heard.is_closed());
+        }
+    }
+
+    /// The watch a start gave, or none where there is no logind, as in a
+    /// build's sandbox, whose start then can only fail.
+    fn started(start: io::Result<SeatWatch>) -> Option<SeatWatch> {
+        let logind = std::path::Path::new("/run/systemd/seats").exists();
+        start.inspect_err(|error| assert!(!logind, "{error}")).ok()
+    }
+
+    /// The watch says a watched file's mode changing as a seat changing
+    /// hands, and reads past another file's. Where there is no logind
+    /// there is no watch, as above.
+    #[test]
+    fn a_maker_s_mode_changing_is_said_as_a_seat_changing_hands() {
+        use std::fs::{Permissions, set_permissions, write};
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (ours, other) = (dir.path().join("uinput"), dir.path().join("tty"));
+        write(&ours, b"").unwrap();
+        write(&other, b"").unwrap();
+        let (seen, mut heard) = unbounded_channel();
+        let folder = dir.path().to_str().unwrap();
+        if let Some(watch) = started(SeatWatch::watching(seen, folder, &["uinput"])) {
+            set_permissions(&other, Permissions::from_mode(0o600)).unwrap();
+            set_permissions(&ours, Permissions::from_mode(0o600)).unwrap();
+            assert!(matches!(heard.blocking_recv(), Some(Seen::SeatChanged)));
+            drop(watch);
+            // The other file's change, read no later than ours, said nothing.
+            assert!(heard.try_recv().is_err());
         }
     }
 }

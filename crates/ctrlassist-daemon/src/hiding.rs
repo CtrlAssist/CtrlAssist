@@ -855,14 +855,12 @@ impl Hiding {
         }
         let outcome = sent.and_then(|()| connection.client.hid());
         drop(turn);
-        if let Err(Error::Refused(refusal)) = outcome {
-            if refusal == Refusal::NotPermitted {
-                info!(
-                    pad,
-                    "the hiding service is for the user in front of a seat, which this user isn't"
-                );
-                return Err(Unasked::Away);
-            } else if refusal == Refusal::Absent {
+        // Refused as the user isn't in front of a seat, a hide is answered
+        // as any request is.
+        if let Err(Error::Refused(refusal)) = outcome
+            && refusal != Refusal::NotPermitted
+        {
+            if refusal == Refusal::Absent {
                 debug!(
                     pad,
                     "the hiding service has nothing to hide: the pad isn't connected"

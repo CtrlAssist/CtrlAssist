@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of this plan, then [the spike](#spike-two-pads-on-usb) on two DualSenses on USB, each with something in its jack. The spike decides two things left open: whether sidetone is good enough to build, and whether the intercom may lower PipeWire's quantum.
+- **Next action:** the maintainer's review of [the first finding](#found-on-2026-12-21-the-jack-of-a-pad-on-usb-and-no-mixer-unit), the plan having been approved as written on 2026-12-21 and [the spike](#spike-two-pads-on-usb) begun with what one pad can show. Then, with the installed daemon stopped: a level set from the client and a hidden node. The spike decides two things left open: whether sidetone is good enough to build, and whether the intercom may lower PipeWire's quantum.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -127,7 +127,7 @@ Not found: whether a PS5 gives sidetone to a headset in a DualSense's jack; any 
 
 **What howl is here:** a pad with nothing in its jack plays the other player's voice on its speaker, the other's microphone hears that across the room and sends it back, and round it goes. The same loop closes through a pad's built-in microphone, a few centimeters from its own speaker. With headphones on, it can't.
 
-**A pad says what is in its jack, as two things:** headphones, and a microphone. The kernel's driver gives both as switches on a "Headset Jack" input device for a pad on USB, since [Linux 6.18](../architecture.md#the-playstation-identity); for a pad on Bluetooth the daemon [reads the two bits itself](pad-audio.md#found-later-that-day-the-jack) already. So the guard is events, and waits on nothing. The daemon doesn't read a USB pad's jack today: the kernel follows it and the daemon never looks.
+**A pad says what is in its jack, as two things:** headphones, and a microphone. The kernel's driver gives both as switches on a "Headset Jack" input device for a pad on USB, since [Linux 6.18](../architecture.md#the-playstation-identity); for a pad on Bluetooth the daemon [reads the two bits itself](pad-audio.md#found-later-that-day-the-jack) already. So the guard is events, and waits on nothing. The daemon doesn't read a USB pad's jack today, and [can't open that device](#found-on-2026-12-21-the-jack-of-a-pad-on-usb-and-no-mixer-unit); the sound card and PipeWire say the same.
 
 **Which kernel is to be checked:** the research read the sound card's own jack controls as arriving in 6.17 and the architecture has the driver's device from 6.18.
 
@@ -212,6 +212,36 @@ Two DualSenses on USB on the maintainer's machine. Throwaway programs on a branc
 10. **Does the pad mix sidetone.** `lsusb -v` of both pads, for a mixer unit this firmware might have. Then, a headset in and nothing recording: is one's voice heard at all, at each of the microphone's choices? Then the unnamed bits of the ordinary output report, one at a time at a low headphone volume, the pad not replugged between, since the kernel's driver rewrites the audio control at each change of the jack. Then, on one pad, the factory test commands' audio path selector: first its two known values, the tone to the headphones and to the speaker, and that a reconnect ends it; only if it does, other values, at a low volume, with a voice into the headset. A voice heard at once is a path in the pad; silence throughout is the research confirmed. Never a write to a codec's register, nor a command that keeps what it writes. A path found by a factory command is a finding and not a feature: shipping one waits on someone who can say it is safe on every pad.
 11. **A PS5, if one is to hand.** A plain headset in a pad's jack: is Sidetone Volume offered, and is one's voice heard at once or late?
 
+### Found on 2026-12-21: the jack of a pad on USB, and no mixer unit
+
+On the maintainer's machine, Linux 7.3.9, PipeWire 1.6.12 and WirePlumber 0.5.19, one DualSense on USB, the installed daemon running with no setup. Nothing was written to the pad and no PipeWire node made: `lsusb`, `amixer`, `udevadm` and `pw-dump` read it, and a loop read two of them twice a second while the maintainer unplugged a headset, plugged in earphones with no microphone, unplugged them and plugged the headset back.
+
+**The jack is said in three places, and the daemon can read two.**
+
+| Where | What it says | The seat user |
+|---|---|---|
+| The pad's "Headset Jack" input device | Two switches, headphones and a microphone (`capabilities/sw` is `14`) | Can't open it: `root:input`, mode 0660, no ACL. udev tags it `power-switch` and marks it `ID_INPUT_SWITCH`, no joystick, so it is not given to the seat |
+| The sound card's controls | `Headphone Jack` and `Headset Mic Jack`, each a read-only boolean | Can: the card's control device has the seat user's ACL, and the daemon writes the card's volume there already |
+| PipeWire's device for the card | Its routes: `[Out] Headphones` and `[In] Headset`, each `available` yes or no | Can: over the connection the audio thread has |
+
+**Both readable ones followed every change,** together, within the loop's half second:
+
+| In the jack | `Headphone Jack` | `Headset Mic Jack` | `[Out] Headphones` | `[In] Headset` |
+|---|---|---|---|---|
+| A headset | on | on | yes | yes |
+| Nothing | off | off | no | no |
+| Earphones with no microphone | on | off | yes | no |
+
+The headset going back in read as headphones first and its microphone a second later, the plug passing its rings. The routes `[Out] Speaker` and `[In] Mic` stayed `unknown` throughout, so nothing says "the speaker is what plays"; the guard reads that headphones are in, which is what it asks.
+
+**So the guard needs no new device and no new access.** The audio thread already binds each pad's card as a PipeWire device, to find where it is in sysfs, and the client's device has `subscribe_params` (read in the pinned fork, not called for routes yet). A jack's change would be one more event on that connection, in the loop that works out the links. [The step that had the device crate open the jack's input device](#a-pad-on-usb) is rewritten for it. Still the spike's: that a subscription to the routes is told of a change, not only shown one when asked.
+
+**Which kernel is still not known.** The card's two controls and the driver's input device may not have arrived together, [6.17 or 6.18](#the-jack-guards-against-howl), and only 7.3 was read.
+
+**The pad has no mixer unit,** on this pad's firmware (`bcdDevice` 1.00) as in the published descriptor: a streaming terminal of four channels through one feature unit to a speaker terminal, and a headset terminal of two channels through one feature unit to a streaming terminal. So USB audio shows no sidetone path, as [the research had it](#whether-the-pad-can-mix-sidetone-itself).
+
+**Besides:** the card's `PCM Playback Volume` stood at 0 of 100, [as known](../concerns/dualsense-headphones-start-silent.md), and its `Headset Capture Volume` at 31 of 101, on a scale of 0 to 48 dB. WirePlumber had the card on its `Direct` profile, a sink of four channels and a source of two, both suspended.
+
 ## Steps
 
 A sketch until the spike has run; each is one commit or a few, verified as said. Rewritten from what the spike finds.
@@ -220,7 +250,7 @@ A sketch until the spike has run; each is one commit or a few, verified as said.
 
 1. **The core's intercom,** validated with the graph. By unit tests, the refusals among them, and by the test that no profile can panic a step.
 2. **The profile's schema,** the preset's tables and the full form's, and the generated reference. By the store's tests and `just docs-gen`.
-3. **A USB pad's jack, read.** The device crate opens the jack's device for a pad of an intercom and reports its two switches as they change. By a fake pad, if uhid's DualSense is given a jack by the driver, as [a virtual one is](../architecture.md#the-playstation-identity); on a pad otherwise.
+3. **A USB pad's jack, read from PipeWire.** The audio thread subscribes to the routes of each card it has bound and takes `[Out] Headphones` being available as headphones in, [as found](#found-on-2026-12-21-the-jack-of-a-pad-on-usb-and-no-mixer-unit). Nothing in the device crate. By the plain logic's tests, and on a pad: a private server's virtual sink has no jack.
 4. **The audio thread's nodes and links,** with the guard. The links an intercom asks for are plain data with unit tests; a private PipeWire and WirePlumber, with virtual sinks in the pads' places, show them made, and made again after a restart.
 5. **Levels, set and changed.** A node's volume at its making and at a profile's change, taken live. By the private server, read back from the node.
 6. **The setup's state and `ctrlassist status`:** which pads hear the others, and why not. The reason for a kernel that reports no jack is the one [platform-support.md](../platform-support.md) has a row for, brought up to date in that commit.

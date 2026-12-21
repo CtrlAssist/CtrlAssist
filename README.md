@@ -195,7 +195,7 @@ Rendered docs available at [ctrlassist.readthedocs.io](https://ctrlassist.readth
 <!-- ANCHOR: background -->
 ### Who is CtrlAssist for?
 
-CtrlAssist is designed for anyone who wants to combine multiple controllers into one, enabling collaborative play, real-time assistance, or better gamepad ergonomics. Ideal for accessibility and partial asynchronous input, e.g. offloading camera angle management, movements requiring speed and precision, or on standby backup during difficult combat encounters. CtrlAssist is especially useful for:
+CtrlAssist is designed for anyone who wants to combine multiple controllers into one, enabling collaborative play, real-time assistance, or better gamepad ergonomics. Ideal for accessibility and partial asynchronous input, e.g. offloading camera angle management, movements requiring speed and precision, or on standby backup during difficult combat encounters. CtrlAssist is especially for:
 
 - 👨‍🦯👩‍🦼 Players with disabilities or motor skill challenges
 - 🐣🤹 Beginners still developing muscle memory for controller gameplay

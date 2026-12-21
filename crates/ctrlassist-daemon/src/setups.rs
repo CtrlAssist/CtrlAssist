@@ -3179,8 +3179,8 @@ impl Reactor {
 
     /// Asks again of every connected pad whether it is closed to the
     /// daemon's user, as when a seat has changed hands. Each pad of which
-    /// that is news is published, and a profile waiting for one now open
-    /// may start.
+    /// that is news is published, and one now open is
+    /// [taken as connecting](Self::pad_opened).
     async fn look_at_closed(&mut self) {
         for (node, syspath) in self.book.nodes() {
             let closed = closed_to_us(&node);
@@ -3192,10 +3192,20 @@ impl Reactor {
                 }
                 self.publish_pad_logged(&id).await;
                 if !closed {
-                    self.start_what_can(Some(&id)).await;
+                    self.pad_opened(&id).await;
                 }
             }
         }
+    }
+
+    /// A pad that was closed to the daemon's user is open now: to them it
+    /// has just connected. A setup that runs waiting for it takes it, as
+    /// one connecting would be taken, and a profile waiting for it may
+    /// start. Nobody plugged it in, so a place that refused it before
+    /// isn't tried afresh.
+    pub(crate) async fn pad_opened(&mut self, id: &str) {
+        self.pad_arrived(id, false).await;
+        self.start_what_can(Some(id)).await;
     }
 
     /// Starts each kept profile that asks to start by itself and now
@@ -5634,6 +5644,47 @@ mod tests {
         mode(0o600).unwrap();
         rig.reactor.saw(Seen::SeatChanged).await;
         assert!(!rig.reactor.book.pad(PRIMARY).unwrap().closed);
+    }
+
+    /// A running setup waiting for a pad by its model doesn't take one
+    /// that connects closed to this user, and takes it once it is open:
+    /// as udev reports its node changed, as a rule that gives it to the
+    /// user late has it, or as a seat changes hands. Nothing is closed to
+    /// root, who is shown nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_running_setup_takes_a_pad_it_waits_for_once_that_is_open() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("event9");
+        std::fs::write(&node, b"").unwrap();
+        let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
+        mode(0).unwrap();
+        if !closed_to_us(&node) {
+            return;
+        }
+        let node = node.to_str().unwrap();
+        let waiting = |rig: &Rig| rig.reactor.setups.entries["couch"].slots[0].pad.clone();
+        for seat in [false, true] {
+            mode(0).unwrap();
+            let mut rig = rig().await;
+            follow(&mut rig.reactor, 7, Phase::Running);
+            rig.reactor
+                .saw(Seen::Arrived(connecting(ASSIST, node)))
+                .await;
+            assert_eq!(waiting(&rig), None, "closed, seat {seat}");
+
+            mode(0o600).unwrap();
+            rig.reactor
+                .saw(if seat {
+                    Seen::SeatChanged
+                } else {
+                    Seen::Arrived(connecting(ASSIST, node))
+                })
+                .await;
+            assert_eq!(waiting(&rig).as_deref(), Some(ASSIST), "open, seat {seat}");
+            finish(&mut rig.reactor).await;
+        }
     }
 
     /// Each pad a part names exactly is that part's: a part named by

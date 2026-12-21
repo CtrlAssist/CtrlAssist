@@ -763,7 +763,9 @@ impl Reactor {
             }
             if changed.is_empty() {
                 self.publish_pad_logged(&id).await;
-                self.start_what_can(Some(&id)).await;
+                if !closed {
+                    self.pad_opened(&id).await;
+                }
             }
         }
         // The last is the pad that connected, if one did. One back on the

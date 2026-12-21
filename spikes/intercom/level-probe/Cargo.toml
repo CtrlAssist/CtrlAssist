@@ -1,0 +1,8 @@
+[package]
+name = "level-probe"
+version = "0.0.0"
+edition = "2021"
+[dependencies]
+pipewire-native = { git = "https://github.com/CtrlAssist/pipewire-native-rs", rev = "9a04de5a03209131336826484f29144e9d38b827" }
+pipewire-native-spa = { git = "https://github.com/CtrlAssist/pipewire-native-rs", rev = "9a04de5a03209131336826484f29144e9d38b827" }
+[workspace]

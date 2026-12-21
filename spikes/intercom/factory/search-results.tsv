@@ -1279,3 +1279,55 @@
 4	0xfe	OTHER	left quiet 22 | right quiet 22 | right after left None
 4	0xff	OTHER	left quiet 23 | right quiet 23 | right after left None
 # STOPPED: no value of place 4 hears the pad at rest: it wants reconnecting before any more
+# 2026-12-21 17:51:43 places 5 to 19, 24 values from 02 to 96; at rest: left mic 5266 | right mic 5274 | right after left 0.0
+5	0x02	rest	left mic 5262 | right mic 5270 | right after left 0.0
+5	0x04	rest	left mic 5266 | right mic 5273 | right after left 0.0
+5	0x06	rest	left mic 5270 | right mic 5278 | right after left 0.0
+5	0x08	rest	left mic 5261 | right mic 5268 | right after left 0.0
+5	0x20	rest	left mic 5262 | right mic 5270 | right after left 0.0
+5	0x22	rest	left mic 5260 | right mic 5269 | right after left 0.0
+5	0x24	rest	left mic 5256 | right mic 5265 | right after left 0.0
+5	0x26	rest	left mic 5269 | right mic 5277 | right after left 0.0
+5	0x40	rest	left mic 5260 | right mic 5268 | right after left 0.0
+5	0x42	rest	left mic 5260 | right mic 5268 | right after left 0.0
+5	0x44	rest	left mic 5250 | right mic 5258 | right after left 0.0
+5	0x46	rest	left mic 5267 | right mic 5276 | right after left 0.0
+5	0x48	rest	left mic 5258 | right mic 5266 | right after left 0.0
+5	0x4a	rest	left mic 5259 | right mic 5267 | right after left 0.0
+5	0x80	rest	left mic 5248 | right mic 5256 | right after left 0.0
+5	0x82	rest	left mic 5244 | right mic 5253 | right after left 0.0
+5	0x84	rest	left mic 5252 | right mic 5259 | right after left 0.0
+5	0x86	rest	left mic 5255 | right mic 5263 | right after left 0.0
+5	0x88	rest	left mic 5264 | right mic 5273 | right after left 0.0
+5	0x8a	rest	left mic 5257 | right mic 5265 | right after left 0.0
+5	0x90	rest	left mic 5254 | right mic 5262 | right after left 0.0
+5	0x92	rest	left mic 5257 | right mic 5266 | right after left 0.0
+5	0x94	rest	left mic 5259 | right mic 5267 | right after left 0.0
+5	0x96	rest	left mic 5249 | right mic 5257 | right after left 0.0
+# place 5: at rest with 02 04 06 08 20 22 24 26 40 42 44 46 48 4a 80 82 84 86 88 8a 90 92 94 96; left at 02: left mic 5251 | right mic 5259 | right after left 0.0
+6	0x02	OTHER	left mic 3479 | right mic 3481 | right after left 0.0
+6	0x04	rest	left mic 5256 | right mic 5264 | right after left 0.0
+6	0x06	rest	left mic 5253 | right mic 5261 | right after left 0.0
+6	0x08	OTHER	left mic 3469 | right mic 3471 | right after left 0.0
+6	0x20	OTHER	left mic 3460 again [36.6] | right mic 3463 again [36.6] | right after left 0.0
+6	0x22	OTHER	left mic 3461 again [36.6] | right mic 3464 again [36.6] | right after left 0.0
+6	0x24	OTHER	left mic 3443 again [89.2] | right mic 3447 again [89.2] | right after left 0.0
+6	0x26	OTHER	left mic 3454 again [89.2] | right mic 3457 again [89.2] | right after left 0.0
+6	0x40	OTHER	left mic 3476 | right mic 3480 | right after left 0.0
+6	0x42	OTHER	left mic 3471 | right mic 3474 | right after left 0.0
+6	0x44	OTHER	left mic 3475 | right mic 3479 | right after left 0.0
+6	0x46	OTHER	left mic 3475 | right mic 3478 | right after left 0.0
+6	0x48	OTHER	left mic 3442 | right mic 3445 | right after left 0.0
+6	0x4a	OTHER	left mic 3446 again [10.1] | right mic 3449 again [10.1] | right after left 0.0
+6	0x80	OTHER	left mic 3440 again [16.8] | right mic 3445 again [16.8] | right after left 0.0
+6	0x82	OTHER	left mic 3445 again [16.8] | right mic 3448 again [16.8] | right after left 0.0
+6	0x84	OTHER	left mic 3460 again [22.2] | right mic 3463 again [22.2] | right after left 0.0
+6	0x86	OTHER	left mic 3470 | right mic 3473 | right after left 0.0
+6	0x88	OTHER	left mic 3483 | right mic 3487 | right after left 0.0
+6	0x8a	OTHER	left mic 3481 | right mic 3485 | right after left 0.0
+6	0x90	OTHER	left mic 3455 again [86.2] | right mic 3458 again [86.2] | right after left 0.0
+6	0x92	OTHER	left mic 3450 again [88.8] | right mic 3453 again [88.8] | right after left 0.0
+6	0x94	OTHER	left mic 3448 again [43.5] | right mic 3452 again [43.5] | right after left 0.0
+6	0x96	OTHER	left mic 3448 again [43.5] | right mic 3452 again [43.5] | right after left 0.0
+# place 6: at rest with 04 06; left at 04: left mic 3547 | right mic 3550 | right after left 0.0
+# STOPPED: place 6 left at 04 isn't at rest after all: it wants reconnecting

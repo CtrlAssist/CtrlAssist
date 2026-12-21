@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the tenth finding](#found-on-2026-12-21-the-table-searched-five-places-of-twenty-its-sources-named-by-number-and-one-heard-again-after-126-ms): the search the maintainer asked for ran five places of twenty and stopped, as told to, where no value puts the fifth place back: 24 numbers are sources, and one of them in the headphones' place has the click heard again after 12.6 ms, which is a sidetone worth having if it is a microphone. **The pad wants reconnecting by hand** before the sixth place, and may before each place after. The first nine findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) and the pad's own sidetone [an idea](../ideas/dualsense-sidetone-by-factory-command.md). Bluetooth after the search, as the maintainer chose, with the branch of its microphone and this one in one tree, how to be settled first.
+- **Next action:** the maintainer's review of [the eleventh finding](#found-on-2026-12-21-80-is-a-microphone-so-the-pad-has-a-sidetone-at-126-ms-and-the-table-keeps-more-than-a-value-a-place): `80` is a microphone, so the pad can play its microphone to its own headphones in 12.6 ms; and the table keeps more than a value a place, so the search can't be finished cleanly without a pad reconnected for each try. **The pad wants reconnecting by hand.** The first ten findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) and the pad's own sidetone [an idea](../ideas/dualsense-sidetone-by-factory-command.md). The maintainer's to choose: how much further the search goes and by what reconnecting; then Bluetooth, with the branch of its microphone and this one in one tree, how to be settled first.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -551,6 +551,31 @@ A click heard again is either the pad's microphone played into its headphones, a
 **If `80` is a microphone, it is a sidetone at 12.6 ms,** a third of `20`'s and within what [is heard as one's own voice](#what-delay-does-to-a-voice) and not as an echo. That is the thing to find out next.
 
 **No value in the fifth place is the pad at rest.** At rest the click is at 5300 and heard once; the most any value gave is 3600, and that with a repeat. So the place starts with something that isn't a value one can send, most likely nothing at all, a nothing being unsendable because it means "as it was". The search stopped there, as it was told to, and the pad wants reconnecting by hand before the sixth place. The same may be so of every place that does something, which would be a reconnecting for each.
+
+### Found on 2026-12-21: `80` is a microphone, so the pad has a sidetone at 12.6 ms; and the table keeps more than a value a place
+
+The same pad on USB, reconnected by hand before each run, the headset's microphone against its earcup and its amplifier off. The maintainer chose the 24 numbers [found to be sources](#found-on-2026-12-21-the-table-searched-five-places-of-twenty-its-sources-named-by-number-and-one-heard-again-after-126-ms) for the places left, and a reconnecting by hand wherever a place couldn't be put back.
+
+**`80` in the ninth place, the left capture channel's, is the headset's microphone:** a click there as a microphone hears one, not a copy's exact nothing around it, at 9350 where the right channel, as the pad starts, has it at 5310, and 69.4 ms before the right has it. So [the click heard again after 12.6 ms](#found-on-2026-12-21-the-table-searched-five-places-of-twenty-its-sources-named-by-number-and-one-heard-again-after-126-ms) with `80` as a source of the headphones is the pad playing its microphone into them: **a sidetone in the pad at 12.6 ms,** the air between a passive headset's earcup and its microphone included. Measured by a click and not yet heard by anyone.
+
+| The way from a pad's microphone to its own headphones | Delay |
+|---|---|
+| Through PipeWire, at the default quantum | some 220 ms |
+| Through PipeWire, at its least | 156 ms |
+| In the pad, by source `20` | 36.6 ms |
+| In the pad, by source `80` | 12.6 ms |
+
+**`20` and `80` are both some 70 ms sooner than the microphone the pad gives a host** (72.0 and 69.4), so that much of [the microphone's delay](#found-on-2026-12-21-the-copy-measured-on-purpose-45-ms-before-the-pads-table-110-to-124-after-it) is what the pad does to its microphone after those two and before its capture as it starts.
+
+**The sixth place did nothing heard,** with any of the 24.
+
+**The seventh place, the headphones' other, starts at `04` or `06`,** what is played: with either the pad was as at rest, the click at 5200 and once, and with any other of the 24 at 3400. As sources there the microphones are heard again much as in the fifth: `80` and `82` after 16.8 ms, `84` after 22.2, `20` and `22` after 36.6, `94` and `96` after 43.5, `24`, `26`, `90` and `92` after 86 to 89; and `4a` after 10.1, which the fifth place didn't have repeat at all.
+
+**But the table keeps more than one value a place.** `04` in the seventh place heard the click at 5200 when it followed `02` in the sweep, and at 3560 when it was sent after the sweep's last value, and at 3560 again each time after, `06` the same. So something sent in between stayed, in a place of its own or in how loud the pad plays, and a sweep within a place is not as clean as it was taken to be. The search stopped there, as told to.
+
+**What that means for the search:** to name each place and each number for certain, each try wants a pad just reconnected, which by hand is not to be asked 400 times. A port that can cut its own power would do it, if this machine has one and the pad takes that for an unplugging. Short of it, what is found is what a click and a microphone could tell of the first seven places: enough to say that the pad can play its microphone to its own headphones in 12.6 ms, and that some 70 ms of its microphone's delay is its own doing and can be gone round, and not enough to say how to leave a pad as it was found.
+
+**The pad wants reconnecting** before anything else is measured.
 
 ## Steps
 

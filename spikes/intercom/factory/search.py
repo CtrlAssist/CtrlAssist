@@ -20,6 +20,7 @@ node, source, sink, results, first, last = sys.argv[1], sys.argv[2], sys.argv[3]
 here = os.path.dirname(os.path.abspath(__file__))
 RATE = 48000
 TO = int(os.environ.get("TO", "255"))  # a lower last value, for a short trial
+VALUES = [int(v, 16) for v in os.environ["VALUES"].split()] if os.environ.get("VALUES") else list(range(1, TO + 1))  # or only these
 
 def feature(body):
     report = bytearray(64)
@@ -97,12 +98,12 @@ def stop(why):
     say(f"# STOPPED: {why}"); sys.exit(1)
 
 rest, again = measure(), measure()
-say(f"# {time.strftime('%F %T')} places {first} to {last}, values 01 to {TO:02x}; at rest: {text(rest)}")
+say(f"# {time.strftime('%F %T')} places {first} to {last}, {len(VALUES)} values from {VALUES[0]:02x} to {VALUES[-1]:02x}; at rest: {text(rest)}")
 if rest["left"]["kind"] != "mic" or rest["right"]["kind"] != "mic" or not at_rest(again, rest):
     stop(f"the pad isn't steadily its microphone at rest: {text(again)}")
 for place in range(first, last + 1):
     resting = []
-    for value in range(1, TO + 1):
+    for value in VALUES:
         path = bytes(value if at == place else 0 for at in range(20))
         try:
             feature(b"\x06\x04" + path)

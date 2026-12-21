@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the eighth finding](#found-on-2026-12-21-a-microphone-72-ms-sooner-in-the-pads-table-and-a-sidetone-in-the-pad-at-52-ms): the pad's table has its microphone 72 ms sooner than the one it gives a host, and with that as a source of its headphones the pad plays its microphone into them itself, 52 ms round. By the factory's commands, so a finding and not a feature. The first seven findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own. Then the delay over Bluetooth, as the maintainer chose.
+- **Next action:** the maintainer's review of [the ninth finding](#found-on-2026-12-21-the-pads-sidetone-again-from-a-pad-as-it-starts-and-no-place-found-that-adds-it-without-taking): the pad's sidetone is one command from a pad as it starts, no place was found that adds it beside both of what is played, and the tester's pair for the headphones is quieter than the pad's own. **The pad wants reconnecting first.** The first eight findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own, and the pad's own sidetone [an idea](../ideas/dualsense-sidetone-by-factory-command.md). Then the delay over Bluetooth, as the maintainer chose, with the branch of its microphone and this one in one tree, how to be settled with the maintainer first.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -502,6 +502,22 @@ No node of PipeWire's was in the way: nothing but `pw-play` and `pw-record`. So 
 - **For the intercom,** capture from the sooner microphone would take 72 ms off a voice's way to the other player, by the same command and with the same caution.
 
 **The pad was left** with its headphones as the tester leaves them, `04` and `06`, and its left capture channel on `0x20`, the sooner microphone, the right as it starts. A reconnect puts the left back.
+
+### Found on 2026-12-21: the pad's sidetone again, from a pad as it starts, and no place found that adds it without taking
+
+The same pad on USB, reconnected before each run of tries, the headset's microphone against its earcup. `factory/heard.sh` sends a path and then plays one click with no node of PipeWire's between, so a click heard again is the pad's own doing. Asked by the maintainer: whether the sidetone can be had with both of what is played kept.
+
+**From a pad as it starts, one command makes the sidetone.** `0x20` in the fifth place, the seventh at `06`, and nothing else sent: the click once at 980 and again 53.1 ms after. With the left capture channel then set to the sooner microphone too, the same again at 52.3 ms. So it needs nothing set first.
+
+**The sixth and eighth places don't add it.** `0x20` in the sixth, with the fifth and seventh at the tester's `04` and `06`: the click once, at its level, and never again; so too with the eighth. Tried first on a pad just reconnected and again with the sooner microphone already captured.
+
+**And they are kept, and get in the way.** After `0x20` had been in the sixth and eighth places, the fifth place's sidetone was gone, a nothing in a place leaving it as it was, and came back only with the pad reconnected. What those two places are wasn't found.
+
+**The tester's pair is not how the pad starts.** As it starts, the click is heard at 1830; with `04` and `06` sent it is heard at 1080, and stays there. So the pad's own values for the fifth and seventh places are others, louder by two thirds, and a setup that sent the tester's pair to undo a sidetone would leave the pad's headphones quieter than it found them. Their starting values weren't looked for.
+
+**So, as far as tried:** the pad's sidetone takes the place of one of two things mixed into its headphones, with the click that was there heard lower, and no place was found that adds the microphone beside both. Places nine to twenty with the microphone as their value, and the headphones' own starting values, are what is left to try.
+
+**The pad was left** with the sixth place and the ninth at `0x20` and the fifth and seventh at the tester's pair, and wants reconnecting.
 
 ## Steps
 

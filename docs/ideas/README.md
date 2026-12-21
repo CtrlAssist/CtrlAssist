@@ -64,3 +64,4 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 
 - [`rumble-routing-model.md`](rumble-routing-model.md) — the alternatives to level-based rumble routing and the prior art behind the choice, kept in case it is revisited.
 - [`steam-controller-haptics.md`](steam-controller-haptics.md) — a Haptics choice of its own beside Rumble, for a trackpad's clicks to go to whoever touches it.
+- [`dualsense-sidetone-by-factory-command.md`](dualsense-sidetone-by-factory-command.md) — a DualSense playing its own microphone into its own headphones, 52 ms round, by a factory test command found on one pad; off unless its owner asks, and what it would need first.

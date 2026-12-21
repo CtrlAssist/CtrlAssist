@@ -21,7 +21,9 @@ crates/
   ctrlassist-daemon/          # the control side, the setups' audio (audio/), and the
                               # logging every service shares
   ctrlassist-device/          # the kernel side: pads, virtual pads, the input thread,
-                              # a Steam Controller through its raw node (steam/)
+                              # a Steam Controller through its raw node (steam/), and
+                              # what is known of Moonshine, a game-streaming host
+                              # (moonshine.rs)
   ctrlassist-docgen/          # writes the user guide's generated pages
   ctrlassist-gui/             # the settings window's compiled Slint UI (ui/*.slint;
                               # lib name ctrlassist_gui_ui)

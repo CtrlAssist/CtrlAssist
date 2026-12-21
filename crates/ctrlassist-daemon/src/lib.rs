@@ -21,6 +21,7 @@ mod seat;
 pub mod service;
 mod setups;
 mod store;
+mod streams;
 
 use std::ffi::OsString;
 use std::fs::OpenOptions;
@@ -540,7 +541,9 @@ impl Daemon {
             }
         };
         let (stop, stopped) = oneshot::channel();
-        let reactor = tokio::spawn(reactor.run(rpcs, seen, reports, stopped));
+        // Where a game-streaming host asks about a stream's pads.
+        let streams = streams::listen(socket.with_file_name(ctrlassist_protocol::stream::SOCKET));
+        let reactor = tokio::spawn(reactor.run(rpcs, seen, streams, reports, stopped));
         info!(socket = %socket.display(), state = %state_dir.display(), version = VERSION, realtime, "the daemon is up");
         Ok(Self {
             blacklist,

@@ -221,6 +221,15 @@ msrv:
 vm name:
     nix build ".#checks.$(nix eval --raw --impure --expr builtins.currentSystem).{{ name }}" --print-build-logs
 
+# The checks of CtrlAssist with a Moonshine stream are a flake of their
+# own, packaging/nix/moonshine, built against a fork of Moonshine: run by
+# hand, and not by CI, until Moonshine has the changes.
+#
+# Run one of them, such as `just vm-moonshine handoff`
+[group('ci')]
+vm-moonshine name:
+    nix build "./packaging/nix/moonshine#checks.$(nix eval --raw --impure --expr builtins.currentSystem).{{ name }}" --print-build-logs
+
 # --- Dev -----------------------------------------------------------------
 #
 # Run the stack from the build tree. The socket is the installed daemon's

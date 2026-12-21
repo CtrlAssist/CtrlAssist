@@ -28,6 +28,7 @@ mod hotplug;
 mod layout;
 mod mailbox;
 mod mixer;
+pub mod moonshine;
 mod motion;
 mod output;
 mod pad;

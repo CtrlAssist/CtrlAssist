@@ -127,6 +127,8 @@ pub(crate) struct Reactor {
     /// What says a pad's raw node is about to be held, ahead of what udev
     /// says of that.
     pub(crate) holds: Holds,
+    /// The game-streaming host's streams asking about their pads.
+    pub(crate) streams: crate::streams::Streams,
     /// What keeps the setups' audio in PipeWire, where there can be any,
     /// and what it was last asked for.
     pub(crate) audio: Option<AudioThread>,
@@ -165,6 +167,44 @@ pub(crate) struct ToBuzz {
     pub(crate) toned: bool,
     /// Its turn at a tone played by its raw node.
     turn: Arc<crate::audio::Turn>,
+    /// What was handed over open: a stream's pad, closed to this user,
+    /// is told apart on what its stream handed over.
+    handed: crate::book::Handed,
+}
+
+/// Whether `descriptor` is open on the node at `syspath`, a place in
+/// sysfs: the device number there is the descriptor's.
+fn is_at(descriptor: &OwnedFd, syspath: &Path) -> bool {
+    let Ok(stat) = rustix::fs::fstat(descriptor) else {
+        return false;
+    };
+    let number = format!(
+        "{}:{}",
+        rustix::fs::major(stat.st_rdev),
+        rustix::fs::minor(stat.st_rdev)
+    );
+    std::fs::read_to_string(syspath.join("dev")).is_ok_and(|there| there.trim() == number)
+}
+
+/// A node at `place` in sysfs, opened by its path or, where that is
+/// closed to this user, as its stream handed it over. Any other failure
+/// is the pad's own, a node that is another pad's now among them.
+fn open_or_handed(to: &ToBuzz, node: &Path, place: &Path) -> std::io::Result<OwnedFd> {
+    let options = OpenOptions::new().read(true).write(true).clone();
+    match ctrlassist_device::open_node(node, place, &options) {
+        Ok(file) => Ok(OwnedFd::from(file)),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            let handed = to.handed.open(node).ok_or(error)?;
+            if !is_at(&handed, place) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "what was handed over for its node is another pad's",
+                ));
+            }
+            Ok(handed)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// A free pad's raw node, shared by what blinks it and what plays it a
@@ -205,19 +245,15 @@ struct Told {
 
 /// The pad's event node, open to buzz it by.
 fn event_node(to: &ToBuzz) -> std::io::Result<OwnedFd> {
-    let options = OpenOptions::new().read(true).write(true).clone();
-    let opened = ctrlassist_device::open_node(&to.node, &to.syspath, &options);
-    opened.map(OwnedFd::from)
+    open_or_handed(to, &to.node, &to.syspath)
 }
 
 /// The pad's raw node, open to blink it and to play to it by, where it
 /// has one that can be had: opened by its path, which the seat user may
-/// do only where a rule says so.
+/// do only where a rule says so, or as its stream handed it over.
 fn raw_node(to: &ToBuzz) -> Option<FreeNode> {
     let (place, node) = FreeNode::node_of(&to.syspath)?;
-    let options = OpenOptions::new().read(true).write(true).clone();
-    let opened = ctrlassist_device::open_node(&node, &place, &options);
-    FreeNode::from_fd(opened.ok()?.into()).ok()
+    FreeNode::from_fd(open_or_handed(to, &node, &place).ok()?).ok()
 }
 
 /// Begins telling a free pad apart, as far as it can be.
@@ -355,6 +391,7 @@ impl Reactor {
             looking: false,
             look_again: false,
             holds,
+            streams: crate::streams::Streams::default(),
             audio: None,
             sounds: Wanted::default(),
         }
@@ -764,7 +801,7 @@ impl Reactor {
         // Before anything is published of it or started for it, and again
         // at each change of a node already here, which is how a rule that
         // opens or closes it to this user is heard.
-        let closed = crate::setups::closed_to_us(&found.node);
+        let closed = crate::setups::closed_to_us(&found.node, &self.book.handed());
         if let Some(id) = self.book.set_closed(&found.node, &found.syspath, closed) {
             if closed {
                 info!(pad = id, "a pad is closed to this user");
@@ -1046,6 +1083,7 @@ impl Reactor {
             sound: free_sound,
             toned,
             turn: self.tones.of(id),
+            handed: self.book.handed(),
         }))
     }
 
@@ -1118,6 +1156,7 @@ impl Reactor {
         mut self,
         rpcs: Rpcs,
         mut seen: UnboundedReceiver<Seen>,
+        mut streams: UnboundedReceiver<crate::streams::Said>,
         mut reports: crate::Reports,
         mut stop: oneshot::Receiver<()>,
     ) {
@@ -1149,6 +1188,17 @@ impl Reactor {
                     Err(error) => error!(%error, "work done off the reactor was lost"),
                 },
                 Some(seen) = seen.recv() => self.saw(seen).await,
+                Some(said) = streams.recv() => {
+                    // A pad a stream has just asked about or handed over is one a
+                    // setup may be waiting to open.
+                    if let Some(pad) = self.streams.said(said, &self.book.handed()) {
+                        self.pad_arrived(&pad, true).await;
+                    }
+                    // One the book doesn't know is looked at, by what was handed.
+                    self.look_at_strangers();
+                    // A pad closed to this user is open to it once handed.
+                    self.look_at_closed(false).await;
+                }
                 // A finished buzz has nothing to say, unless it panicked.
                 Some(joined) = self.buzzes.join_next() => {
                     if let Err(error) = joined {
@@ -1156,6 +1206,9 @@ impl Reactor {
                     }
                 }
             }
+            // Whatever just happened, each stream is told what it
+            // hasn't been of its pads and of the virtual pads made for it.
+            self.tell_streams();
         }
         let Rpcs {
             daemon,
@@ -1212,6 +1265,7 @@ mod tests {
             sound: false,
             toned,
             turn: Arc::default(),
+            handed: crate::book::Handed::default(),
         };
         let refused = tell(&asked(false)).map(|_| ()).unwrap_err();
         assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);

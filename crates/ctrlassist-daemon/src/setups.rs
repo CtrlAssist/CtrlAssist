@@ -10,12 +10,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ctrlassist_core::{
     AudioId, AudioMode, Graph, Input, Level, NodeId, NodeSpec, SourceId, SourceSet,
 };
+use ctrlassist_device::moonshine::Stream;
 use ctrlassist_device::{
     Command, Database, DualSenseData, Found, InputThread, NewGraph, Pad, Place, Report, Rested,
     SendError, Setup, SetupId, SteamRawError, Views, VirtualPad, Writes, own_address,
@@ -31,7 +33,7 @@ use zenoh::query::Query;
 
 use crate::audio;
 use crate::blacklist::Blacklist;
-use crate::book::Book;
+use crate::book::{Book, Handed};
 use crate::device_identity;
 use crate::hiding::{Errand, Hidden, Hiding, Reading, Token, Unhidden};
 use crate::hotplug::Holds;
@@ -129,6 +131,9 @@ struct Entry {
     views: Option<Arc<Views>>,
     /// Its requests to the hiding service, ended as it stops or fails.
     errand: Arc<Errand>,
+    /// The Moonshine stream its virtual pads were made for, if one, once
+    /// they are made.
+    stream: Option<Stream>,
 }
 
 /// A change a running setup is taking: what it will be once the input
@@ -304,6 +309,9 @@ pub(crate) enum Updating {
     Client(Responder<setup::Update>),
     /// The daemon itself, for a profile a reload found changed.
     Reload,
+    /// The daemon itself, for a setup whose virtual pads were made for
+    /// no stream, or another's, before a pad of a stream's came to it.
+    Stream,
 }
 
 impl Updating {
@@ -317,6 +325,12 @@ impl Updating {
                     "a setup took up its reloaded profile"
                 );
             }
+            Self::Stream => {
+                info!(
+                    start = updated.start,
+                    "a setup started again, its virtual pads made for its pad's stream"
+                );
+            }
         }
     }
 
@@ -325,6 +339,9 @@ impl Updating {
             Self::Client(responder) => responder.err(refusal).await,
             Self::Reload => {
                 warn!(code = %refusal.code, reason = refusal.message, "a setup couldn't take up its reloaded profile");
+            }
+            Self::Stream => {
+                warn!(code = %refusal.code, reason = refusal.message, "a setup couldn't start again for its pad's stream");
             }
         }
     }
@@ -339,6 +356,12 @@ impl Updating {
                 info!(
                     setup,
                     "a setup was stopped as it restarted for its reloaded profile"
+                );
+            }
+            Self::Stream => {
+                info!(
+                    setup,
+                    "a setup was stopped as it started again for its pad's stream"
                 );
             }
         }
@@ -679,6 +702,8 @@ pub(crate) struct Made {
     /// The models the virtual pads present themselves as, by vendor and
     /// product.
     presents: Vec<(u16, u16)>,
+    /// The Moonshine stream its virtual pads were made for, if one.
+    stream: Option<Stream>,
 }
 
 /// Why a start made nothing.
@@ -798,6 +823,14 @@ pub(crate) struct Owing(u64);
 /// Work done off the reactor, come back to it.
 #[derive(Debug)]
 pub(crate) enum Done {
+    /// What a pad a stream asked about, and the book doesn't know, was
+    /// found to be.
+    Stranger {
+        stream: u64,
+        index: u8,
+        /// Nothing where it couldn't be told.
+        verdict: Option<crate::streams::Verdict>,
+    },
     /// A start's pads are open and its virtual pads made, or not.
     Started {
         name: String,
@@ -981,13 +1014,16 @@ fn drop_before(dropped: impl Send, mut shows: Vec<Show>) -> Vec<Show> {
 
 /// Opens a pad for writing too: rumble is written to the node it is
 /// read from.
-fn open(node: &Path) -> Result<OwnedFd, String> {
+fn open(node: &Path, handed: &Handed) -> Result<OwnedFd, String> {
     OpenOptions::new()
         .read(true)
         .write(true)
         .open(node)
         .or_else(|_| File::open(node))
         .map(OwnedFd::from)
+        // A node closed to this user that a stream handed over open is
+        // read from what was handed.
+        .or_else(|error| handed.open(node).ok_or(error))
         .map_err(|error| format!("opening {}: {error}", node.display()))
 }
 
@@ -995,18 +1031,61 @@ fn open(node: &Path) -> Result<OwnedFd, String> {
 /// refused it for who the user is. Asked of the node's mode and ACL, with
 /// nothing opened, so it waits on nothing; what else may refuse an open
 /// is found by opening.
-pub(crate) fn closed_to_us(node: &Path) -> bool {
+pub(crate) fn closed_to_us(node: &Path, handed: &Handed) -> bool {
     use rustix::fs::{Access, AtFlags, CWD, accessat};
     use rustix::io::Errno;
 
     matches!(
         accessat(CWD, node, Access::READ_OK, AtFlags::empty()),
         Err(Errno::ACCESS | Errno::PERM)
-    )
+    ) && !handed.has(node)
 }
 
 fn read(fd: OwnedFd, node: &Path, database: &Database) -> Result<Pad, String> {
     Pad::with_database(fd, database).map_err(|error| format!("reading {}: {error}", node.display()))
+}
+
+/// The device a node handed over is of, by its place in sysfs: the HID
+/// device of a raw node, and of an event node the device above its input
+/// device, which is the HID device of a pad that has one.
+fn device_of(node: &Path) -> Option<PathBuf> {
+    let name = node.file_name()?;
+    let class = if name.to_str()?.starts_with("hidraw") {
+        Path::new("/sys/class/hidraw").join(name).join("device")
+    } else {
+        Path::new("/sys/class/input")
+            .join(name)
+            .join("device/device")
+    };
+    std::fs::canonicalize(class).ok()
+}
+
+/// What the pad a stream handed `nodes` of is, among the pads `connected`
+/// now: the one whose event node is among them, or is under the device
+/// one of them is of, by the name the book has or will have it by; or
+/// none the book will have, where the daemon sets that pad aside, as its
+/// own virtual pads and, unless it takes them, its tests' pads. Nothing
+/// where no pad connected is it: udev may not have finished with it, or
+/// the daemon takes it for no pad, and which can't be told.
+fn stranger(
+    nodes: &[PathBuf],
+    connected: &[Found],
+    test_pads: bool,
+) -> Option<crate::streams::Verdict> {
+    use crate::streams::Verdict;
+
+    let devices: Vec<PathBuf> = nodes.iter().filter_map(|node| device_of(node)).collect();
+    let found = connected.iter().find(|found| {
+        nodes.contains(&found.node)
+            || devices
+                .iter()
+                .any(|device| found.syspath.starts_with(device))
+    })?;
+    if found.is_own_output() || (found.identifiers.is_test_pad() && !test_pads) {
+        Some(Verdict::Aside)
+    } else {
+        Some(Verdict::Known(found.identifiers.id().to_string()))
+    }
 }
 
 /// A pad to take: what it is known by, and the node it was last seen on.
@@ -1014,6 +1093,8 @@ fn read(fd: OwnedFd, node: &Path, database: &Database) -> Result<Pad, String> {
 pub(crate) struct Wanted {
     id: String,
     node: PathBuf,
+    /// What was handed over open, its node perhaps among it.
+    handed: Handed,
 }
 
 /// The hiding service, and the errand of the setup a piece of work asks
@@ -1063,7 +1144,7 @@ fn give_raw(pad: &mut Pad, token: Token, (hiding, errand): Asking<'_>) {
 /// taken for the pad wanted.
 fn opened(wanted: &Wanted, database: &Database) -> Result<(OwnedFd, Pad), String> {
     let node = wanted.node.as_path();
-    let fd = open(node)?;
+    let fd = open(node, &wanted.handed)?;
     let dup = fd.try_clone().map_err(|error| error.to_string())?;
     let opened = read(dup, node, database)?;
     let found = opened.identifiers().id().to_string();
@@ -1302,9 +1383,12 @@ fn take(
     let node = wanted.node.as_path();
     let (fd, opened) = opened(wanted, database).map_err(Untaken::Missing)?;
     let steam = opened.identifiers().is_steam_controller();
+    // A stream's own pad is kept from its games by the stream's host, and
+    // is no pad the service knows: it is asked of the desk's pads alone.
+    let of_a_stream = ctrlassist_device::moonshine::is_of_a_stream(opened.identifiers());
     // Holding the pad open is what shows the service it is ours to hide.
     let mut refused = false;
-    if hide == Hide::Full {
+    if hide == Hide::Full && !of_a_stream {
         match hiding.hide(errand, &wanted.id, fd.as_fd()) {
             Ok(Hidden { event, hold }) => {
                 drop(opened);
@@ -1361,7 +1445,40 @@ fn take(
         }
         warn!(node = %node.display(), %error, "a pad couldn't be grabbed; games will see it beside the virtual pad");
     }
+    // A Moonshine stream's pad is never hidden, so its raw node isn't the
+    // hiding service's to give: it is handed over with the pad's other
+    // nodes, or the user's to open. With it, the pad's motion, touchpad and
+    // what a game sends it are read and written as a hidden pad's are.
+    if Stream::of_pad(node).is_some()
+        && pad.could_take_output()
+        && let Some(raw) = stream_raw(node, &wanted.handed)
+        && let Err(error) = pad.set_raw(raw)
+    {
+        warn!(node = %node.display(), %error, "a stream's pad's raw node can't be read; its motion and touchpad stay at rest");
+    }
     Ok((pad, None))
+}
+
+/// The raw node of the stream pad at `event_node`, as it was handed over
+/// or failing that opened, found as the
+/// hiding service finds one: the one under the pad's HID device.
+fn stream_raw(event_node: &Path, handed: &Handed) -> Option<OwnedFd> {
+    let name = event_node.file_name()?;
+    let raws = Path::new("/sys/class/input")
+        .join(name)
+        .join("device/device/hidraw");
+    let raw = std::fs::read_dir(raws).ok()?.flatten().next()?.file_name();
+    let raw = Path::new("/dev").join(raw);
+    if let Some(handed) = handed.open(&raw) {
+        return Some(handed);
+    }
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags((rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::CLOEXEC).bits() as i32)
+        .open(raw)
+        .ok()
+        .map(OwnedFd::from)
 }
 
 /// Takes back a pad that returned. One the service still has hidden is
@@ -1462,19 +1579,22 @@ fn make_sink(
     identity: Identity,
     dualsense: &(PathBuf, DualSenseData),
     steam: &[PathBuf],
+    stream: Option<&Stream>,
 ) -> std::io::Result<VirtualPad> {
     let (home, data) = dualsense;
     match identity {
-        Identity::DualSense => VirtualPad::dualsense(data, address_of(home, setup, name)),
+        Identity::DualSense => {
+            VirtualPad::dualsense_for(data, address_of(home, setup, name), stream)
+        }
         Identity::SteamController => {
             // What the installed Steam has for the pad, read as the pad
             // is made, so that Steam has nothing to offer it.
             let firmware = crate::blacklist::steam_controller_firmware(steam)
                 .unwrap_or(ctrlassist_device::STEAM_CONTROLLER_FIRMWARE);
-            VirtualPad::steam_controller(&serial_of(home, setup, name), firmware)
+            VirtualPad::steam_controller_for(&serial_of(home, setup, name), firmware, stream)
         }
         identity @ (Identity::Generic | Identity::Xbox) => {
-            VirtualPad::create(device_identity(identity))
+            VirtualPad::create_for(device_identity(identity), stream)
         }
     }
 }
@@ -1495,8 +1615,16 @@ fn listing_key(setup: &str, id: SetupId) -> String {
 /// setup is of that model too, as `presents` says: Steam goes by the
 /// numbers. That is for a pad that was to be hidden and couldn't be: a
 /// profile that asks for less than hiding is left with what it asks.
+/// Nothing for a pad of a game-streaming host's stream, which the host
+/// keeps from the stream's games, and which is no pad of the desktop's
+/// Steam: the list is one file for every Steam the user runs, and its
+/// model there would hide the stream's other pads of that model from the
+/// stream's own Steam.
 fn listing(pad: &Pad, token: Option<Token>, hide: Hide, presents: &[(u16, u16)]) -> Option<String> {
     let ids = pad.identifiers();
+    if ctrlassist_device::moonshine::is_of_a_stream(ids) {
+        return None;
+    }
     let model = (ids.vendor, ids.product);
     let grabbed = hide == Hide::Full && token.is_none();
     (grabbed && !presents.contains(&model)).then(|| crate::blacklist::entry(model.0, model.1))
@@ -1513,6 +1641,16 @@ fn make(
     blacklist: &Blacklist,
 ) -> Result<Made, Unmade> {
     let hide = plan.hide;
+    // The pads the profile names outright: a stream's among them says
+    // which stream the virtual pads are for though it hasn't connected.
+    let named: Vec<String> = plan
+        .sources
+        .iter()
+        .filter_map(|source| match &source.pad {
+            PadRef::Exact(id) => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
     let graph = Graph::build(plan.graph).map_err(|error| Unmade::new(error.to_string()))?;
     let mut pads = Vec::new();
     let mut taken = Vec::new();
@@ -1560,6 +1698,16 @@ fn make(
         pads.push(pad);
     }
     let steam = blacklist.configs();
+    // A setup with a pad of a Moonshine stream makes its virtual pads for
+    // that stream.
+    let stream = nodes
+        .iter()
+        .flatten()
+        .find_map(|wanted| Stream::of_pad(&wanted.node))
+        .or_else(|| {
+            let user = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata("/proc/self").ok()?);
+            named.iter().find_map(|id| Stream::of_named(id, user))
+        });
     let mut sinks = Vec::new();
     for sink in &plan.sinks {
         // Nor does one stopped as it makes its virtual pads, each of which
@@ -1569,7 +1717,16 @@ fn make(
         }
         let made = caught(
             "making a virtual pad",
-            || make_sink(setup, &sink.name, sink.identity, dualsense, &steam),
+            || {
+                make_sink(
+                    setup,
+                    &sink.name,
+                    sink.identity,
+                    dualsense,
+                    &steam,
+                    stream.as_ref(),
+                )
+            },
             || Err(std::io::Error::other("making it panicked")),
         );
         match made {
@@ -1610,6 +1767,7 @@ fn make(
         pads: taken,
         listed,
         presents,
+        stream,
     })
 }
 
@@ -1781,9 +1939,10 @@ impl Reactor {
         self.copying = true;
         let node = found.node.clone();
         let hiding = Arc::clone(&self.hiding);
+        let handed = self.book.handed();
         self.work.spawn_blocking(move || {
             let copy = || {
-                let raw = open(&node)
+                let raw = open(&node, &handed)
                     .ok()
                     .and_then(|pad| hiding.raw(pad.as_fd()));
                 raw.and_then(|raw| {
@@ -2060,6 +2219,7 @@ impl Reactor {
                 Some(Wanted {
                     id: pad.to_string(),
                     node: self.book.node(pad)?.to_path_buf(),
+                    handed: self.book.handed(),
                 })
             })
             .collect();
@@ -2097,6 +2257,7 @@ impl Reactor {
             retiring: false,
             views: None,
             errand: Arc::clone(&errand),
+            stream: None,
         };
         if !entry.audio.is_empty() {
             self.setups.sounding += 1;
@@ -2154,6 +2315,7 @@ impl Reactor {
                 pads,
                 listed,
                 presents,
+                stream,
             } = made;
             let tokens = pads.iter().map(|(_, token)| *token).collect();
             if stopped {
@@ -2166,7 +2328,7 @@ impl Reactor {
             }
             let views = setup.views();
             match send(&self.input, Command::Start(entry.id, setup)) {
-                Ok(()) => Ok((nodes, pads, listed, presents, views)),
+                Ok(()) => Ok((nodes, pads, listed, presents, views, stream)),
                 Err(error) => {
                     let reason = format!("the input thread didn't take it: {error}");
                     let (command, rested) = match error {
@@ -2186,8 +2348,9 @@ impl Reactor {
             }
         });
         match sent {
-            Ok((nodes, pads, listed, presents, views)) => {
+            Ok((nodes, pads, listed, presents, views, stream)) => {
                 entry.views = Some(views);
+                entry.stream = stream;
                 let mut hidden = Vec::new();
                 let taken = pads.into_iter().zip(listed);
                 for (slot, ((present, token), listed)) in entry.slots.iter_mut().zip(taken) {
@@ -2485,6 +2648,7 @@ impl Reactor {
                         Some(Wanted {
                             id: pad.to_string(),
                             node: self.book.node(pad)?.to_path_buf(),
+                            handed: self.book.handed(),
                         })
                     })
                     .collect();
@@ -3162,7 +3326,11 @@ impl Reactor {
     /// what the book last heard, which a seat changing hands makes stale
     /// with no event to say so.
     fn closed_now(&self, id: &str) -> bool {
-        self.book.tells_by_its_node(id) && self.book.node(id).is_some_and(closed_to_us)
+        self.book.tells_by_its_node(id)
+            && self
+                .book
+                .node(id)
+                .is_some_and(|node| closed_to_us(node, &self.book.handed()))
     }
 
     /// A seat has changed hands, and with it what the daemon's user may
@@ -3176,7 +3344,7 @@ impl Reactor {
         if let Err(error) = self.publish_identities().await {
             warn!(%error, "publishing the identities failed");
         }
-        self.look_at_closed().await;
+        self.look_at_closed(true).await;
         self.made_since(&unmakeable).await;
         // The hiding service is the seat's: what it refused this user,
         // as a daemon started before its user was at the seat is, may be
@@ -3203,13 +3371,19 @@ impl Reactor {
         }
     }
 
-    /// Asks again of every connected pad whether it is closed to the
-    /// daemon's user, as when a seat has changed hands. Each pad of which
-    /// that is news is published, and one now open is
-    /// [taken as connecting](Self::pad_opened).
-    async fn look_at_closed(&mut self) {
-        for (node, syspath) in self.book.nodes() {
-            let closed = closed_to_us(&node);
+    /// Asks again whether pads are closed to the daemon's user: of `every`
+    /// connected pad, as when a seat has changed hands, or only of each
+    /// that was closed when last asked, as when one may have been handed
+    /// over. Each pad of which that is news is published, and one now
+    /// open is [taken as connecting](Self::pad_opened).
+    pub(crate) async fn look_at_closed(&mut self, every: bool) {
+        let asked = if every {
+            self.book.nodes()
+        } else {
+            self.book.closed_nodes()
+        };
+        for (node, syspath) in asked {
+            let closed = closed_to_us(&node, &self.book.handed());
             if let Some(id) = self.book.set_closed(&node, &syspath, closed) {
                 if closed {
                     info!(pad = id, "a pad is closed to this user");
@@ -3222,6 +3396,54 @@ impl Reactor {
                 }
             }
         }
+    }
+
+    /// Looks, off the reactor, at each pad a stream asked about that the
+    /// book doesn't know: by the nodes handed over for it, among the pads
+    /// connected now.
+    pub(crate) fn look_at_strangers(&mut self) {
+        let book = &self.book;
+        let test_pads = self.test_pads;
+        for (stream, index, nodes) in self.streams.strangers(|pad| book.node(pad).is_some()) {
+            self.work.spawn_blocking(move || {
+                let connected = ctrlassist_device::connected().unwrap_or_default();
+                Done::Stranger {
+                    stream,
+                    index,
+                    verdict: stranger(&nodes, &connected, test_pads),
+                }
+            });
+        }
+    }
+
+    /// Tells each stream which of its pads a setup has,
+    /// and names it the virtual pads of the setups that have them. A pad
+    /// the book hasn't heard of from udev yet is answered once it has, by
+    /// when a profile that starts by itself has taken it.
+    pub(crate) fn tell_streams(&mut self) {
+        let (book, entries) = (&self.book, &self.setups.entries);
+        self.streams.answer(
+            // Nothing is said of a pad the daemon can't read yet, its nodes
+            // still being handed over: a profile that starts by itself may
+            // take it the moment it can.
+            |pad| {
+                (!book.closed(pad))
+                    .then(|| book.node(pad).map(|_| book.user(pad).is_some()))
+                    .flatten()
+            },
+            |pads| {
+                entries
+                    .values()
+                    .filter(|entry| {
+                        entry
+                            .slots
+                            .iter()
+                            .any(|slot| slot.pad.as_deref().is_some_and(|pad| pads.contains(&pad)))
+                    })
+                    .flat_map(|entry| entry.sinks.iter().filter_map(|sink| sink.node.clone()))
+                    .collect()
+            },
+        );
     }
 
     /// A pad that was closed to the daemon's user is open now: to them it
@@ -3304,9 +3526,38 @@ impl Reactor {
         }
     }
 
+    /// Whether the pad a setup's source is waiting for is connected and
+    /// of a Moonshine stream that the setup's virtual pads weren't made
+    /// for, with its profile kept and right to start it again by: as when
+    /// the profile names the pad by its model alone, and the setup
+    /// started before the pad had ever connected.
+    fn made_apart_from(&self, name: &str, source: usize) -> bool {
+        let Some(entry) = self.setups.entries.get(name) else {
+            return false;
+        };
+        let waiting = entry
+            .slots
+            .get(source)
+            .filter(|slot| !slot.present && !slot.returning && slot.refused.is_none());
+        let stream = waiting
+            .and_then(|slot| slot.pad.as_deref())
+            .filter(|pad| self.book.user(pad).is_none_or(|user| user == name))
+            .and_then(|pad| self.book.node(pad))
+            .and_then(Stream::of_pad);
+        stream.is_some()
+            && entry.stream != stream
+            && self
+                .profiles
+                .profile(name)
+                .is_some_and(|profile| self.checked(&profile.toml).is_ok())
+    }
+
     /// Opens the pad a held setup's source is waiting for, if it is
-    /// connected, to hand it back to the input thread.
+    /// connected, to hand it back to the input thread. A pad of a stream the setup's virtual pads weren't made for isn't
+    /// handed back: the setup is stopped and started again, which makes
+    /// them for that stream, closed to the desktop as its pads are.
     fn bring_back(&mut self, name: &str, source: usize) {
+        let apart = self.made_apart_from(name, source);
         let Some(entry) = self.setups.entries.get_mut(name) else {
             return;
         };
@@ -3314,6 +3565,15 @@ impl Reactor {
         // each that is missing is brought back once it has.
         let waits = entry.stopping.is_some() || entry.taking.is_some();
         if !matches!(entry.phase, Phase::Running | Phase::Held) || waits {
+            return;
+        }
+        if apart && send(&self.input, Command::Stop(entry.id)).is_ok() {
+            info!(
+                setup = name,
+                "a setup's pad is a stream's, and its virtual pads were made for none: it starts again"
+            );
+            self.hiding.end(&entry.errand);
+            entry.stopping = Some(Waiting::Update(Updating::Stream));
             return;
         }
         let (setup, hide, errand) = (entry.id, entry.hide, Arc::clone(&entry.errand));
@@ -3337,6 +3597,7 @@ impl Reactor {
             Some(Wanted {
                 id: pad.to_string(),
                 node: self.book.node(pad)?.to_path_buf(),
+                handed: self.book.handed(),
             })
         });
         let Some(wanted) = wanted else {
@@ -3557,7 +3818,7 @@ impl Reactor {
                 // Hiding it opens its node afresh, which a seat that
                 // changed hands to another user closes to the daemon's
                 // user: it stays to be asked, as a seat gives it back.
-                if closed_to_us(node) {
+                if closed_to_us(node, &self.book.handed()) {
                     continue;
                 }
                 if !self.hiding.take_wanting(pad) {
@@ -3567,6 +3828,7 @@ impl Reactor {
                 let wanted = Wanted {
                     id: pad.to_string(),
                     node: node.to_path_buf(),
+                    handed: self.book.handed(),
                 };
                 wanting.push((name.clone(), entry.id, Arc::clone(&entry.errand), wanted));
             }
@@ -3734,6 +3996,15 @@ impl Reactor {
 
     async fn done_inner(&mut self, done: Done) {
         match done {
+            Done::Stranger {
+                stream,
+                index,
+                verdict,
+            } => {
+                if let Some(verdict) = verdict {
+                    self.streams.looked(stream, index, verdict);
+                }
+            }
             Done::Started {
                 name,
                 outcome,
@@ -4271,6 +4542,7 @@ mod tests {
             retiring: false,
             views: None,
             errand: Arc::default(),
+            stream: None,
         };
         reactor.setups.entries.insert("couch".to_string(), entry);
     }
@@ -4930,7 +5202,7 @@ mod tests {
             fake.event_node(),
             true
         ));
-        let pad = open(fake.event_node())
+        let pad = open(fake.event_node(), &Handed::default())
             .and_then(|fd| read(fd, fake.event_node(), &Database::parse("")))
             .unwrap();
         Some((fake, Box::new(pad)))
@@ -5595,6 +5867,7 @@ mod tests {
             pads: vec![(false, None); 2],
             listed: vec![None; 2],
             presents: Vec::new(),
+            stream: None,
         })
     }
 
@@ -5625,7 +5898,7 @@ mod tests {
         std::fs::write(&node, b"").unwrap();
         let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
         mode(0).unwrap();
-        if !closed_to_us(&node) {
+        if !closed_to_us(&node, &Handed::default()) {
             return;
         }
         let node = node.to_str().unwrap();
@@ -5661,8 +5934,9 @@ mod tests {
         let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
         mode(0).unwrap();
         // A node that isn't there is not one closed to anybody.
-        assert!(!closed_to_us(Path::new("/nowhere/event1")));
-        if !closed_to_us(&node) {
+        let none = Handed::default();
+        assert!(!closed_to_us(Path::new("/nowhere/event1"), &none));
+        if !closed_to_us(&node, &none) {
             return;
         }
         let primary = PRIMARY.strip_prefix("address:").unwrap();
@@ -5694,6 +5968,44 @@ mod tests {
         assert!(!rig.reactor.book.pad(PRIMARY).unwrap().closed);
     }
 
+    /// A node closed to this user that was handed over open is opened
+    /// from what was handed, each opening a descriptor of its own, and is
+    /// no pad closed to the user; let go of, it is closed again. Nothing
+    /// is closed to root, who is shown nothing.
+    #[test]
+    fn a_node_handed_over_open_is_opened_though_its_path_is_closed() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("event9");
+        std::fs::write(&node, b"").unwrap();
+        let kept = OwnedFd::from(File::open(&node).unwrap());
+        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let handed = Handed::default();
+        if !closed_to_us(&node, &handed) {
+            return;
+        }
+        assert!(open(&node, &handed).is_err());
+
+        handed.hand(1, node.clone(), kept);
+        assert!(!closed_to_us(&node, &handed));
+        let (first, second) = (open(&node, &handed).unwrap(), open(&node, &handed).unwrap());
+        let on = |fd: &OwnedFd| {
+            let stat = rustix::fs::fstat(fd).unwrap();
+            (stat.st_dev, stat.st_ino)
+        };
+        assert_eq!(on(&first), on(&second));
+        assert_ne!(
+            std::os::fd::AsRawFd::as_raw_fd(&first),
+            std::os::fd::AsRawFd::as_raw_fd(&second)
+        );
+
+        handed.let_go(2, std::slice::from_ref(&node));
+        assert!(!closed_to_us(&node, &handed), "another stream's to let go");
+        handed.let_go(1, std::slice::from_ref(&node));
+        assert!(closed_to_us(&node, &handed) && open(&node, &handed).is_err());
+    }
+
     /// A running setup waiting for a pad by its model doesn't take one
     /// that connects closed to this user, and takes it once it is open:
     /// as udev reports its node changed, as a rule that gives it to the
@@ -5708,7 +6020,7 @@ mod tests {
         std::fs::write(&node, b"").unwrap();
         let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
         mode(0).unwrap();
-        if !closed_to_us(&node) {
+        if !closed_to_us(&node, &Handed::default()) {
             return;
         }
         let node = node.to_str().unwrap();
@@ -5852,6 +6164,146 @@ mod tests {
                 .iter()
                 .all(|slot| !slot.returning && !slot.present)
         );
+    }
+
+    /// A pad a stream handed over is told by its event node among the
+    /// pads connected: known by the name the daemon has it by, or none
+    /// the book will have, where the daemon sets it aside or takes it for
+    /// no pad.
+    #[test]
+    fn a_pad_a_stream_handed_over_is_told_by_its_node_among_the_pads_connected() {
+        use crate::streams::Verdict;
+
+        let pad = connecting(PRIMARY, "/dev/input/event5");
+        let marked = |marker: &str| {
+            let mut found = connecting(OTHER, "/dev/input/event6");
+            found.identifiers.port = Some(format!("{marker}1/0"));
+            found
+        };
+        let handed = |node: &str| vec![PathBuf::from("/dev/hidraw1"), PathBuf::from(node)];
+        let connected = [pad, marked(ctrlassist_device::OWN_MARKER)];
+        assert_eq!(
+            stranger(&handed("/dev/input/event5"), &connected, false),
+            Some(Verdict::Known(PRIMARY.to_string()))
+        );
+        // The daemon's own; and a node that is no pad's the daemon has, which
+        // it can say nothing of.
+        assert_eq!(
+            stranger(&handed("/dev/input/event6"), &connected, false),
+            Some(Verdict::Aside)
+        );
+        assert_eq!(
+            stranger(&handed("/dev/input/event7"), &connected, false),
+            None
+        );
+        // A test's pad, unless the daemon takes those.
+        let connected = [marked(ctrlassist_device::TEST_MARKER)];
+        assert_eq!(
+            stranger(&handed("/dev/input/event6"), &connected, false),
+            Some(Verdict::Aside)
+        );
+        assert!(matches!(
+            stranger(&handed("/dev/input/event6"), &connected, true),
+            Some(Verdict::Known(_))
+        ));
+    }
+
+    /// A stream is told of each pad it asks about once the book knows the
+    /// pad: that a setup has it, with the setup's virtual pad named first,
+    /// or that none does; once, and again when that changes. A pad the
+    /// book hasn't heard of is not answered for.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stream_is_told_which_of_its_pads_a_setup_has_and_named_its_virtual_pad() {
+        use ctrlassist_protocol::stream::{FromHost, ToHost};
+
+        use crate::streams::Said;
+
+        let mut rig = rig().await;
+        let handed = rig.reactor.book.handed();
+        let (say, mut sent) = tokio::sync::mpsc::unbounded_channel();
+        let mut told =
+            move || -> Vec<ToHost> { std::iter::from_fn(|| sent.try_recv().ok()).collect() };
+        let tag = "moonshine/1000/moonshine/".to_string();
+        rig.reactor
+            .streams
+            .said(Said::Connected(1, tag, say), &handed);
+        for (index, pad) in [(0, PRIMARY), (1, ASSIST), (2, OTHER)] {
+            let asks = FromHost::Pad {
+                index,
+                address: pad.strip_prefix("address:").unwrap().to_string(),
+            };
+            let waited = rig
+                .reactor
+                .streams
+                .said(Said::Message(1, asks, None), &handed);
+            assert_eq!(waited.as_deref(), Some(pad));
+        }
+        // The book has heard of none of them yet.
+        rig.reactor.tell_streams();
+        assert_eq!(told(), []);
+
+        // A setup starting has the primary, named, and not yet the assist.
+        follow(&mut rig.reactor, 7, Phase::Starting);
+        for (id, node) in [(PRIMARY, "/nowhere/event1"), (ASSIST, "/nowhere/event2")] {
+            rig.reactor.book.arrived(&connecting(id, node));
+            rig.reactor.pad_arrived(id, true).await;
+        }
+        rig.reactor.tell_streams();
+        rig.reactor.tell_streams();
+        assert_eq!(
+            told(),
+            [
+                ToHost::Output {
+                    path: PathBuf::from("/dev/input/event99")
+                },
+                ToHost::Claim { index: 0 },
+                ToHost::Keep { index: 1 },
+            ]
+        );
+
+        // The setup gone, its pad is the stream's again.
+        rig.reactor.setups.entries.remove("couch");
+        rig.reactor.book.release("couch");
+        rig.reactor.tell_streams();
+        assert_eq!(told(), [ToHost::Keep { index: 0 }]);
+
+        // A pad the daemon can't read yet, its nodes still being handed
+        // over, is not answered for until it can.
+        rig.reactor
+            .book
+            .arrived(&connecting(OTHER, "/nowhere/event3"));
+        let (node, at) = (
+            Path::new("/nowhere/event3"),
+            place(OTHER, "/nowhere/event3"),
+        );
+        rig.reactor.book.set_closed(node, &at, true);
+        rig.reactor.tell_streams();
+        assert_eq!(told(), []);
+        rig.reactor.book.set_closed(node, &at, false);
+        rig.reactor.tell_streams();
+        assert_eq!(told(), [ToHost::Keep { index: 2 }]);
+        rig.reactor.book.left(&at);
+
+        // A pad the book never hears of, found to be none it will have,
+        // is the stream's too.
+        let asks = FromHost::Pad {
+            index: 3,
+            address: "0a:1b:2c:3d:4e:99".to_string(),
+        };
+        rig.reactor
+            .streams
+            .said(Said::Message(1, asks, None), &handed);
+        rig.reactor.tell_streams();
+        assert_eq!(told(), []);
+        rig.reactor
+            .done(Done::Stranger {
+                stream: 1,
+                index: 3,
+                verdict: Some(crate::streams::Verdict::Aside),
+            })
+            .await;
+        rig.reactor.tell_streams();
+        assert_eq!(told(), [ToHost::Keep { index: 3 }]);
     }
 
     /// A pad asked for while it is being opened may have come back
@@ -6452,7 +6904,7 @@ mod tests {
         std::fs::write(&node, b"").unwrap();
         let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
         mode(0).unwrap();
-        if !closed_to_us(&node) {
+        if !closed_to_us(&node, &Handed::default()) {
             return;
         }
         mode(0o600).unwrap();
@@ -7266,6 +7718,7 @@ mod tests {
             Wanted {
                 id: found.identifiers.id().to_string(),
                 node: found.node,
+                handed: Handed::default(),
             }
         };
         let Some((fake, held)) = a_pad(TEST, NAME) else {
@@ -7326,7 +7779,7 @@ mod tests {
         let (pad, token) = taken(back, &errand).await.unwrap().unwrap();
         assert_eq!(token, None);
         assert_eq!(hides(), 1, "asked once for this setup");
-        let mut bystander = open(fake.event_node())
+        let mut bystander = open(fake.event_node(), &Handed::default())
             .and_then(|fd| read(fd, fake.event_node(), &Database::parse("")))
             .unwrap();
         assert!(bystander.grab().is_err(), "the setup's pad holds the grab");
@@ -7435,6 +7888,7 @@ mod tests {
         let wanted = Wanted {
             id: found.identifiers.id().to_string(),
             node: found.node,
+            handed: Handed::default(),
         };
         let dir = tempfile::Builder::new()
             .prefix("ca")
@@ -7464,7 +7918,7 @@ mod tests {
         assert_eq!(untaken.why(), STOPPED);
         let hide = ctrlassist_test::Asked::Hide(String::new());
         assert!(!hider.asked().contains(&hide), "{:?}", hider.asked());
-        let mut bystander = open(fake.event_node())
+        let mut bystander = open(fake.event_node(), &Handed::default())
             .and_then(|fd| read(fd, fake.event_node(), &Database::parse("")))
             .unwrap();
         bystander.grab().unwrap();
@@ -7489,13 +7943,14 @@ mod tests {
             let ours =
                 may_open_once_udev_is_done(&node, false) && may_open_once_udev_is_done(&raw, true);
             ours.then(|| {
-                let pad = open(&node)
+                let pad = open(&node, &Handed::default())
                     .and_then(|fd| read(fd, &node, &Database::parse("")))
                     .unwrap();
                 assert!(pad.identifiers().is_steam_controller());
                 Wanted {
                     id: pad.identifiers().id().to_string(),
                     node,
+                    handed: Handed::default(),
                 }
             })
         };

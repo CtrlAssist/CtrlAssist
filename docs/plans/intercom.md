@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the first finding](#found-on-2026-12-21-the-jack-of-a-pad-on-usb-and-no-mixer-unit), the plan having been approved as written on 2026-12-21 and [the spike](#spike-two-pads-on-usb) begun with what one pad can show. Then, with the installed daemon stopped: a level set from the client and a hidden node. The spike decides two things left open: whether sidetone is good enough to build, and whether the intercom may lower PipeWire's quantum.
+- **Next action:** the maintainer's review of [the second finding](#found-on-2026-12-21-a-level-set-from-the-client-a-hidden-node-and-sidetone-at-the-default-quantum), the plan having been approved as written on 2026-12-21 and [the spike](#spike-two-pads-on-usb) begun with what one pad can show; [the first](#found-on-2026-12-21-the-jack-of-a-pad-on-usb-and-no-mixer-unit) was accepted that day. Then, on the one pad still: sidetone listened to at quanta of 256 and 128, and the delay measured at each. The spike decides two things left open: whether sidetone is good enough to build, and whether the intercom may lower PipeWire's quantum.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -241,6 +241,27 @@ The headset going back in read as headphones first and its microphone a second l
 **The pad has no mixer unit,** on this pad's firmware (`bcdDevice` 1.00) as in the published descriptor: a streaming terminal of four channels through one feature unit to a speaker terminal, and a headset terminal of two channels through one feature unit to a streaming terminal. So USB audio shows no sidetone path, as [the research had it](#whether-the-pad-can-mix-sidetone-itself).
 
 **Besides:** the card's `PCM Playback Volume` stood at 0 of 100, [as known](../concerns/dualsense-headphones-start-silent.md), and its `Headset Capture Volume` at 31 of 101, on a scale of 0 to 48 dB. WirePlumber had the card on its `Direct` profile, a sink of four channels and a source of two, both suspended.
+
+### Found on 2026-12-21: a level set from the client, a hidden node, and sidetone at the default quantum
+
+The same pad on USB, a headset in its jack and on the maintainer's head, the installed daemon, tray and window stopped. `level-probe` on the branch `spike/intercom`: the pinned `pipewire-native` makes a mono null sink as the daemon makes its sinks, links the card's two capture ports to its input and its monitor to the card's front pair, and sets its `channelVolumes` from numbers typed, each cubed. The card's own volume was turned up to its most first, as the daemon does. Quantum 1024 at 48 kHz, the server's default.
+
+**The client sets a node's level, and it is heard.** `Node::set_param` with a `Props` object of `channelVolumes` returned no error, the node told its subscriber of new `Props` within a millisecond, and `pw-dump` showed the value sent: 0.125 for a level of 0.5, 0.008 for 0.2. The maintainer, counting aloud through ten seconds each at 1.0, 0.5, 0.2 and 0, heard "louder to quieter to nothing".
+
+**The cube sounds right.** At 0.5 the voice was "about half", at 0.2 "faint".
+
+**A level's step made no click** the maintainer could hear under their own voice. A tone would show one better, and a slider dragged is many steps; neither was tried.
+
+**A level sent before the node is bound may not hold.** Sent straight after the node was asked for, it held in four runs of six and read back as 1.0 in two. The audio thread is told when a node of its own is made; the level is set then, and the `Props` it is told of afterward say whether it took.
+
+**A class of its own hides the node from the desktop, and it works the same.** With `media.class` as `Audio/Sink/Internal`: its two ports appeared with nothing asked of the adapter, the four links went active and the node ran; PipeWire's PulseAudio server listed neither a sink nor a source for it, where for `Audio/Sink` it listed both; the default sink didn't move. `wpctl status` lists it under Sinks all the same, as any native tool would. Asking the adapter to configure its own ports changed nothing seen. The node, its ports and its links went as the program's connection closed.
+
+**Not tried:** Plasma's own sound settings looked at, which read the PulseAudio server's list; a server with no WirePlumber, as the tests' private one may be, where nothing but the adapter would configure the ports.
+
+**The client is told of a card's routes.** Subscribed to the card's `EnumRoute`, the program was told of all six as it started. A change while subscribed wasn't made in this run.
+
+**Sidetone at the default quantum is "a clear echo",** the maintainer's words for their own voice at full level: late, as a distinct repeat, and not merely colored. That is what [the delay worked out](#the-delay-is-the-graphs-and-the-cards), 45 to 65 ms, would sound like. So sidetone isn't for the default quantum, and whether it is for any is the lower quanta's to show. For another's voice the same delay may pass, being heard as one sound with the voice through the air; that is two pads' to show.
+
 
 ## Steps
 

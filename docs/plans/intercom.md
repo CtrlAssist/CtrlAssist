@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's look at [the factory test commands' audio path selector, byte by byte](#read-on-2026-12-21-the-factory-test-commands-audio-path-selector-byte-by-byte), read from a public tester's source and not yet sent to a pad. The first five findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own. Then the delay over Bluetooth, where others measured the pad's playback at a third of what it is on USB.
+- **Next action:** the maintainer's review of [the seventh finding](#found-on-2026-12-21-the-factorys-path-selector-is-a-table-of-the-pads-routes-and-one-of-them-shows-where-the-delay-isnt): the factory's path selector is a table of the pad's routes, a path sent changed what the pad captures until it was reconnected, and one run in that state had the loop at some 29 ms where it is 172 by the microphone and the headphones. The first five findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased, the maintainer's choice that day; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) of its own. Then, as the maintainer chooses: the table mapped properly, a path and a click at a time; or the delay over Bluetooth.
 - **Open, for the maintainer:** nothing but what the spike decides.
 - **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
 - **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
@@ -407,6 +407,32 @@ The tester sends a path and then the tone on, and to stop sends the tone off alo
 **What the twenty bytes mean isn't said anywhere read.** Two are known to be a path to the headphones, by their places and values (4 at the fifth, 6 at the seventh), and one to the speaker (8 at the third); which is a source and which a sink, and what a microphone's number would be, is a guess. The tester names the action by a number it shares with others, and its own list has `SET_PATH_SELECTOR` at 4, the kind of its noise cancelling at 6, `SET_MIC_GAIN` at 7, and the codec's register write and read at 128 and 129.
 
 **What may be sent, as the maintainer allowed on 2026-12-21:** the four reports above, to see that the tone plays and that a reconnect ends it; only then other values of the twenty bytes, with the tone off and a voice at the microphone. Never the register write, nor any action that stores.
+
+### Found on 2026-12-21: the factory's path selector is a table of the pad's routes, and one of them shows where the delay isn't
+
+The same pad on USB, the headset's microphone against its earcup and off the maintainer's head. Programs under `spikes/intercom/factory/`: `factory.py` sends one test command and lets through only the audio's path selector and its tone; `guess.py` sends a path a second, half a second before a click; the pad's microphone is recorded throughout.
+
+**The tester's tone plays and stops as its source says.** The path to the headphones and the tone on: a tone of 1 kHz in the microphone's recording within half a second, at a mean of 5300; the tone off: silence within half a second. The pad answered each with a feature report `0x81` of nothing. Ordinary sound went round the node afterward as before, 171.7 ms. The path to the speaker and its tone were sent too, the built-in microphone chosen for it: that recording stayed near silence, and whether the speaker sounded with headphones in the jack wasn't asked of the maintainer.
+
+**The twenty bytes are the pad's routes, and nothing of them is undone by a later path.** 161 paths were sent, the tone never on: all nothing, then each place in turn with each value from 1 to 8, then the tester's own for the headphones. What the recording shows, lined up with the paths only roughly, the clicks' player starting when it would:
+
+- **Nothing, sent whole, changed nothing,** nor did any value in the first two places: the click was heard as before.
+- **The third to the eighth places moved what is played.** Most values there took the click from the headphones; 4, 6 and 8 in the fifth and the seventh brought it back, which are the tester's own two for the headphones among them.
+- **From the ninth place on, the pad's capture was no longer its microphone but what was being played to it:** each click at the level it was played, to the sample's full scale, and exact nothing between. It stayed so through every path after, the tester's own for the headphones too, and through the tone's off.
+
+So a nothing in a place leaves that place as it was, and the table is set a place at a time. Which value the ninth place had at first isn't known, so no path could put the microphone back.
+
+**A reconnect did.** With the pad's cable unplugged and plugged in again the click was heard by the microphone and went round the node in 172.8 ms. The card's own volume was at nothing again, [as it is each time](../concerns/dualsense-headphones-start-silent.md), and was turned up.
+
+**While the capture was what was played, the loop round the node was some 29 ms,** at a quantum of 64: from the one run made in that state, the node at 0.7, the click going round and round at gaps of 29.3 and 35.2 ms where the same loop by the microphone and the headphones is 172. Read from a run made for another purpose and to be measured on purpose. If it holds, what the pad does between its USB endpoints is some 10 ms, and its 150 ms are not [its USB audio's buffer](#found-on-2026-12-21-the-delay-checked-corrected-and-split), as two projects took their half to be, but what lies between that table and its jack: its codec, and whatever it does to sound going each way.
+
+**What this opens:**
+
+- **A sidetone in the pad may be one of these routes:** its microphone as the source of its headphones. None of the 161 paths was seen to make one, but the recording couldn't have shown it once the capture had left the microphone, which was for more than half of them, and no value over 8 was sent.
+- **The delay can be cut in two by the table,** the pad's part before it and after it measured apart.
+- **Nothing here is for a setup to send.** These are the factory's commands, on one pad, of one firmware.
+
+**To do it again, properly:** a path, then its click, then the reading, one at a time and each from a pad just reconnected or from a table put back place by place once the first values are known; the tester's source read for any command that reads the table.
 
 ## Steps
 

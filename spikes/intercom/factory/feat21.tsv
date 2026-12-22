@@ -3,19 +3,19 @@ target 03 volume 20	21 03 20 00 00 taken	left mic 11305 | right mic 11315 | righ
 # STOPPED: 03:20: something loud in the capture that wasn't played
 # 2026-12-22 10:40:08 just started: left mic 4024 | right mic 4028 | right after left 0.0; tester (5054, -93)
 target 00 volume 20	21 00 20 00 00 taken	left mic 4031 | right mic 4036 | right after left 0.0	(5054, -93)
-restarted, as just started		left mic 4023 | right mic 4029 | right after left 0.0	
+restarted, as just started		left mic 4023 | right mic 4029 | right after left 0.0
 target 02 volume 20	21 02 20 00 00 taken	left quiet 10 | right quiet 10 | right after left None	(5054, -93)
-restarted, as just started		left mic 4025 | right mic 4028 | right after left 0.0	
+restarted, as just started		left mic 4025 | right mic 4028 | right after left 0.0
 target 04 volume 20	21 04 20 00 00 taken	left mic 4033 | right mic 4037 | right after left 0.0	(5053, -93)
-restarted, as just started		left mic 4018 | right mic 4024 | right after left 0.0	
+restarted, as just started		left mic 4018 | right mic 4024 | right after left 0.0
 target 05 volume 20	21 05 20 00 00 taken	left mic 4029 | right mic 4035 | right after left 0.0	(5054, -93)
-restarted, as just started		left mic 4008 | right mic 4013 | right after left 0.0	
+restarted, as just started		left mic 4008 | right mic 4013 | right after left 0.0
 target 06 volume 20	21 06 20 00 00 taken	left mic 4020 | right mic 4025 | right after left 0.0	(5054, -93)
-restarted, as just started		left mic 4016 | right mic 4020 | right after left 0.0	
+restarted, as just started		left mic 4016 | right mic 4020 | right after left 0.0
 target 07 volume 20	21 07 20 00 00 taken	left mic 4024 | right mic 4028 | right after left 0.0	(5053, -93)
-restarted, as just started		left mic 4027 | right mic 4032 | right after left 0.0	
+restarted, as just started		left mic 4027 | right mic 4032 | right after left 0.0
 target 03 volume 10	21 03 10 00 00 taken	left mic 2851 | right mic 2854 | right after left 0.0	(5054, -93)
-restarted, as just started		left mic 4021 | right mic 4026 | right after left 0.0	
+restarted, as just started		left mic 4021 | right mic 4026 | right after left 0.0
 target 01 volume 20	21 01 20 00 00 taken	left mic 4024 | right mic 4029 | right after left 0.0	(5053, -93)
-restarted, as just started		left mic 4009 | right mic 4016 | right after left 0.0	
+restarted, as just started		left mic 4009 | right mic 4016 | right after left 0.0
 # 2026-12-22 10:40:45 done

@@ -85,8 +85,11 @@ def devnum():
 
 def ready(old=frozenset()):
     """Waits for the pad's raw node, card and PipeWire nodes (others than `old`), and sets its volumes. A minute at most."""
-    until = time.monotonic() + 60
+    began = time.monotonic()
+    until = began + 60
     while time.monotonic() < until:
+        if card() and raw_node() is None and time.monotonic() - began > 15:
+            raise Stop("the pad came back without its controller interface: it wants unplugging, and nothing more is sent")
         found = nodes()
         if raw_node() and card() and len(found) == 2 and not {i for i, _ in found.values()} & old:
             time.sleep(1.0)  # the card's controls and the nodes' ports settle
@@ -104,7 +107,26 @@ def ready(old=frozenset()):
         time.sleep(0.25)
     raise Stop("the pad didn't come back within a minute")
 
+def settle():
+    """Waits for PipeWire to have closed the pad's card: no request to its sound interfaces
+    in flight when it is restarted. A restart sent as a recording ended left the pad on the
+    bus without its controller interface on 2026-12-21, answering nothing until unplugged."""
+    until = time.monotonic() + 30
+    while time.monotonic() < until:
+        try:
+            dump = json.loads(subprocess.run(["pw-dump"], capture_output=True, text=True).stdout)
+        except ValueError:
+            dump = []
+        states = [(item.get("info") or {}).get("state") for item in dump
+                  if item.get("type") == "PipeWire:Interface:Node" and "DualSense" in ((item.get("info") or {}).get("props") or {}).get("node.name", "")]
+        if all(state == "suspended" for state in states):
+            time.sleep(0.5)
+            return
+        time.sleep(0.25)
+    raise Stop("the pad's card was still open after half a minute")
+
 def restart():
+    settle()
     was, old = devnum(), frozenset(i for i, _ in nodes().values())
     if raw_node():
         try:
@@ -155,7 +177,7 @@ def measure(found):
             floor = sorted(x)[len(x) // 2]
             gate, i = max(peak / 20, floor * 8, 20), onset + 384   # from 8 ms after, past the click's own ringing
             while i < len(x) and len(again) < 4:
-                if x[i] >= gate:
+                if x[i] >= gate and max(x[i - 72:i - 24]) < gate / 2:  # an arrival, not a tail still dying away
                     again.append(round((i - onset) * 1000 / RATE, 1))
                     i += 384
                 else:

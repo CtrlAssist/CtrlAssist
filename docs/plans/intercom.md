@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** asked for by the maintainer on 2026-12-21, researched, decided and approved that day, and its spike run the same day on one DualSense on USB, the maintainer listening and handling the pad. Nothing is built, and **the build is held**, the maintainer's choice that day, until the delay the spike found is chased: a pad's microphone reaches its own headphones through PipeWire in 220 ms at the default quantum and 156 at the least, most of it the pad's own ([a concern](../concerns/dualsense-audio-delay-on-usb.md)). The same spike found, by the factory's test commands, that the pad can play its microphone into its own headphones in 12.6 ms, and has its microphone some 70 ms sooner than it gives it to a host ([an idea](../ideas/dualsense-sidetone-by-factory-command.md)). Twenty-seven findings are written below, each as it was made; the first eleven and the two of the night's run were accepted by the maintainer that day.
-- **Next action:** the maintainer's review of the last five findings, [`80` on the pad's capture](#found-on-2026-12-22-80-on-the-pads-capture-is-the-microphone-75-ms-sooner-and-a-loop-through-pipewire-with-it-is-81-to-87-ms-late-but-tolerable), [the feature report `0x21`](#found-on-2026-12-22-the-feature-report-0x21-sets-the-microphones-gain-and-the-headphones-level-until-a-restart-and-no-target-of-it-is-a-sidetone), [no unnamed bit of the ordinary output report](#found-on-2026-12-22-no-unnamed-bit-of-the-pads-ordinary-output-report-is-a-sidetone), [the nineteenth place's mix measured](#found-on-2026-12-22-the-nineteenth-places-mix-measured-what-is-played-comes-back-chopped-at-125-hz-and-cut-near-115-khz-and-it-is-on-the-capture-too) and [the four sources from `44` to `4a`](#found-on-2026-12-22-the-four-sources-from-44-to-4a-are-no-microphone-in-an-ear-and-4as-quick-repeat-didnt-come-again): the table of routes is searched as far as is worth it and has no clean way to a voice with what is played; the codec's registers are closed. Then the delay over Bluetooth, with the branch of its microphone and this one in one tree, how to be settled first (a merge of that branch into this one is proposed; a rebase of the pushed branch would want a force-push); and the maintainer's two decisions below.
+- **Status:** asked for by the maintainer on 2026-12-21, researched, decided and approved that day, and its spike run the same day on one DualSense on USB, the maintainer listening and handling the pad. Nothing is built, and **the build is held**, the maintainer's choice that day, until the delay the spike found is chased: a pad's microphone reaches its own headphones through PipeWire in 220 ms at the default quantum and 156 at the least, most of it the pad's own ([a concern](../concerns/dualsense-audio-delay-on-usb.md)). The same spike found, by the factory's test commands, that the pad can play its microphone into its own headphones in 12.6 ms, and has its microphone some 70 ms sooner than it gives it to a host ([an idea](../ideas/dualsense-sidetone-by-factory-command.md)). Twenty-eight findings are written below, each as it was made; the first eleven and the two of the night's run were accepted by the maintainer that day.
+- **Next action:** the maintainer's review of the last six findings, [a WirePlumber rule](#found-on-2026-12-22-a-wireplumber-rule-takes-12-to-16-ms-off-the-hosts-part-the-loop-at-70-ms-with-apialsadisable-batch), [`80` on the pad's capture](#found-on-2026-12-22-80-on-the-pads-capture-is-the-microphone-75-ms-sooner-and-a-loop-through-pipewire-with-it-is-81-to-87-ms-late-but-tolerable), [the feature report `0x21`](#found-on-2026-12-22-the-feature-report-0x21-sets-the-microphones-gain-and-the-headphones-level-until-a-restart-and-no-target-of-it-is-a-sidetone), [no unnamed bit of the ordinary output report](#found-on-2026-12-22-no-unnamed-bit-of-the-pads-ordinary-output-report-is-a-sidetone), [the nineteenth place's mix measured](#found-on-2026-12-22-the-nineteenth-places-mix-measured-what-is-played-comes-back-chopped-at-125-hz-and-cut-near-115-khz-and-it-is-on-the-capture-too) and [the four sources from `44` to `4a`](#found-on-2026-12-22-the-four-sources-from-44-to-4a-are-no-microphone-in-an-ear-and-4as-quick-repeat-didnt-come-again): the table of routes is searched as far as is worth it and has no clean way to a voice with what is played; the codec's registers are closed. Then the delay over Bluetooth, with the branch of its microphone and this one in one tree, how to be settled first (a merge of that branch into this one is proposed; a rebase of the pushed branch would want a force-push); and the maintainer's two decisions below.
 - **Open, for the maintainer:** whether the intercom is worth building for one room at the delay found, and whether sidetone is built at all, both to be decided from what is heard; a note for the kernel's driver's maintainers is drafted outside the repository for the maintainer to send or not.
 - **As the machine was left on 2026-12-22:** the installed daemon, tray and window stopped since the spike began; the pad on a motherboard port with the tester between, restarted and whole, and the headset in its jack with its microphone in its earcups; that card's auto-mute off, its output on the line output at 15% and its input on the line input at 10%, where they were on, the headphones and the front microphone at 70%; a rule at `/run/udev/rules.d/72-dualsense-spike.rules`, gone at a reboot.
 - **Owed on hardware:** the rest of [the spike](#spike-two-pads-on-usb): everything that wants two pads and two people, a second pad and another firmware for all of the above, and a headset other than the one used.
@@ -887,6 +887,35 @@ What is played stays in both ears, the ears' places untouched. So a voice throug
 **PipeWire's headroom isn't where the host's part can be cut.** The pad's nodes say a headroom of 512 frames on playback and 128 on capture. Set to nothing on the running nodes, the card opened again: the same, 699 to 733 frames waiting against 684 to 701 untouched, and the loop 87.4 ms against 86.7 in one start. Set to 512 by hand it was 1291 frames and the loop 12 ms longer, so the number the node shows isn't what it runs with untouched. At a quantum of 32, with the amplifier on, 92.6 ms against 96. So of the 82 some 15 ms waits in the host's playback buffer at a quantum of 64, and the rest is the pad's. Not tried: `api.alsa.disable-batch`, which is given when a node is made, by a rule of WirePlumber's, and so wants the maintainer's configuration changed.
 
 **Three of the takes don't count:** made with the headset's amplifier on, the maintainer having forgotten it, they read 96 to 112 ms and louder; and the four after had the room's own sound in them, the gaps read from the bursts that follow the click.
+
+### Found on 2026-12-22: a WirePlumber rule takes 12 to 16 ms off the host's part: the loop at 70 ms with `api.alsa.disable-batch`
+
+The same morning, 11:40 to 11:50, the maintainer's word given for a rule in their own WirePlumber configuration, for WirePlumber to be restarted as needed, and for the rule to be removed whatever it showed. The headset's amplifier off, the room quiet, the microphone in the earcups; `80` in the ninth and eleventh places and `delay/measure.sh 0.7 64`, twice a pass, each from a pad restarted. The rule matched the pad's two nodes by name (`~alsa_(input|output).*DualSense.*`) in a file of its own under `~/.config/wireplumber/wireplumber.conf.d/`, a folder that wasn't there before and isn't now.
+
+| The rule's properties | The click again after | Waiting in the host's playback buffer |
+|---|---|---|
+| None, as the machine is | 81.1 and 87.0 ms | 700 and 732 frames |
+| `api.alsa.disable-batch = true` | 69.9 and 70.8 ms | 105 and 114 frames |
+| That and `api.alsa.period-size = 64` | 80.9 and 77.1 ms | 416 and 537 frames |
+
+**PipeWire takes a card on USB for one that reports its position in batches,** and keeps more waiting for it; told that the pad isn't one, it keeps some 110 frames where it kept 700, and the loop is shorter by that. With the rule the nodes say a period of 1024 and a headroom of nothing and 32. **A period asked for with it undoes most of the gain,** and at a quantum of 32 with both nothing was played at all, the capture quiet, once.
+
+**So the loop by the pad's sooner microphone is 70 ms on this machine,** of which the host's buffers are now a few milliseconds and the rest the pad's and the graph's. Two starts a row and no more; nothing listened to; whether the pad's sound breaks up over minutes with the rule, which is what the batch setting guards against, wasn't looked at.
+
+**The rule, for a NixOS configuration,** as the maintainer would write it and this spike didn't:
+
+```nix
+services.pipewire.wireplumber.extraConfig."52-dualsense-no-batch"."monitor.alsa.rules" = [
+  {
+    matches = [ { "node.name" = "~alsa_(input|output).*DualSense.*"; } ];
+    actions.update-props."api.alsa.disable-batch" = true;
+  }
+];
+```
+
+**It isn't the daemon's to set:** the property is given when WirePlumber makes the card's node. What a setup could do about it, if anything, is a line in the guide.
+
+**Put back:** the file and its two folders removed, WirePlumber restarted, the pad restarted, its nodes without the property again.
 
 ## Steps
 

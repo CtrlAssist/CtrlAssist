@@ -737,7 +737,10 @@ pub(crate) mod tests {
             screen[0]
         );
         assert!(
-            screen[0].ends_with("daemon ● 0.5.0 · hiding service"),
+            screen[0].ends_with(&format!(
+                "daemon ● {} · hiding service",
+                ctrlassist_protocol::VERSION
+            )),
             "{}",
             screen[0]
         );

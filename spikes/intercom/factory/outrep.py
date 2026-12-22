@@ -25,6 +25,14 @@ for bit in range(2, 8):
 for bit in range(8):
     tries.append((f"power saving byte 10 bit {bit}, its flag", {2: 0x02, 10: 1 << bit}))
 tries.append(("the path 80 in the fifth place, after", "path"))
+if os.environ.get("AGAIN"):
+    # The haptics' flags have a flag of their own, the second flags' bit 5, which the first run left out.
+    tries = [("nothing written", None)]
+    for bit in range(8):
+        tries.append((f"haptics' flags byte 40 bit {bit}, its flag", {2: 0x20, 40: 1 << bit}))
+    for bit in range(8):
+        tries.append((f"byte 41 bit {bit}, the haptics' flag and third flags f0", {2: 0x20, 39: 0xf0, 41: 1 << bit}))
+    tries.append(("the path 80 in the fifth place, after", "path"))
 
 out = open(sys.argv[1], "a")
 def say(line):

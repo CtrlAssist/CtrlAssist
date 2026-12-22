@@ -1,0 +1,8 @@
+# 2026-12-22 00:06:40 6 tries, 0 of them done before; just started: left mic 3274 | right mic 3276 | right after left 0.0; headphones as started; tester (5054, -89)
+nothing sent	00	left mic 3273 | right mic 3275 | right after left 0.0	(5054, -89)
+seventh 88: played left only	00,00,00,00,00,00,88	left mic 2926 | right mic 2928 | right after left 0.0	(5054, -89)
+fifth 80: voice left, played right	00,00,00,00,80	left mic 2178 again [16.1] | right mic 2181 again [16.1] | right after left 0.0	(5054, -89)
+seventh 88 then fifth 80: voice left, nothing played	00,00,00,00,00,00,88;00,00,00,00,80	left quiet 19 | right quiet 20 | right after left None	(5054, -90)
+seventh 88 then fifth 84: voice left, nothing played	00,00,00,00,00,00,88;00,00,00,00,84	left quiet 20 | right quiet 20 | right after left None	(5054, -89)
+fifth 84 and seventh 82: voice both, nothing played	00,00,00,00,84,00,82	left mic 17344 | right mic 17306 | right after left -0.0	(5054, -91)
+# 2026-12-22 00:07:07 done

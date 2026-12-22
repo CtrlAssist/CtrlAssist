@@ -92,20 +92,38 @@ def ready(old=frozenset()):
             raise Stop("the pad came back without its controller interface: it wants unplugging, and nothing more is sent")
         found = nodes()
         if raw_node() and card() and len(found) == 2 and not {i for i, _ in found.values()} & old:
-            time.sleep(1.0)  # the card's controls and the nodes' ports settle
-            for _ in range(5):
-                subprocess.run(["amixer", "-c", card(), "cset", "numid=4", "100"], capture_output=True)
-                got = subprocess.run(["amixer", "-c", card(), "cget", "numid=4"], capture_output=True, text=True).stdout
-                if "values=100" in got:
-                    break
-                time.sleep(0.3)
-            found = nodes()
+            # No pause to settle: the pad is waited for to find its headset, whose microphone it
+            # takes some 0.6 s after it is back, and each volume is set and read back until it holds.
+            jacks = subprocess.run(["amixer", "-c", card(), "cget", "iface=CARD,name=Headset Mic Jack"], capture_output=True, text=True).stdout
+            if "values=on" not in jacks:
+                time.sleep(0.02); continue
+            subprocess.run(["amixer", "-c", card(), "cset", "numid=4", "100"], capture_output=True)
+            if "values=100" not in subprocess.run(["amixer", "-c", card(), "cget", "numid=4"], capture_output=True, text=True).stdout:
+                time.sleep(0.05); continue
+            held = True
             for ident, _ in found.values():
                 subprocess.run(["wpctl", "set-volume", str(ident), "1.0"], capture_output=True)
-            time.sleep(0.4)
-            return found
-        time.sleep(0.25)
+                held = held and "1.00" in subprocess.run(["wpctl", "get-volume", str(ident)], capture_output=True, text=True).stdout
+            if held:
+                live(found)
+                return found
+        time.sleep(0.05)
     raise Stop("the pad didn't come back within a minute")
+
+def live(found):
+    """Reads the pad's capture as it comes until a sample of it isn't nothing: the pad gives
+    exact silence for a moment after it finds a headset's microphone."""
+    rec = subprocess.Popen(["pw-record", "--target", found["source"][1], "--rate", str(RATE), "--channels", "2", "--latency", "10ms", "--raw", "-"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        while True:
+            block = rec.stdout.read(960)
+            if not block:
+                raise Stop("the pad's capture ended as it was read")
+            if any(block):
+                return
+    finally:
+        rec.send_signal(2); rec.stdout.close(); rec.wait()
 
 def settle():
     """Waits for PipeWire to have closed the pad's card: no request to its sound interfaces
@@ -117,12 +135,14 @@ def settle():
             dump = json.loads(subprocess.run(["pw-dump"], capture_output=True, text=True).stdout)
         except ValueError:
             dump = []
-        states = [(item.get("info") or {}).get("state") for item in dump
-                  if item.get("type") == "PipeWire:Interface:Node" and "DualSense" in ((item.get("info") or {}).get("props") or {}).get("node.name", "")]
-        if all(state == "suspended" for state in states):
-            time.sleep(0.5)
+        pad = [item for item in dump
+               if item.get("type") == "PipeWire:Interface:Node" and "DualSense" in ((item.get("info") or {}).get("props") or {}).get("node.name", "")]
+        if all((item.get("info") or {}).get("state") == "suspended" for item in pad):
             return
-        time.sleep(0.25)
+        for item in pad:  # told to close now, where PipeWire would wait out its idle seconds first
+            if (item.get("info") or {}).get("state") == "idle":
+                subprocess.run(["pw-cli", "send-command", str(item["id"]), "Suspend", "{}"], capture_output=True)
+        time.sleep(0.02)
     raise Stop("the pad's card was still open after half a minute")
 
 def restart():
@@ -152,12 +172,21 @@ def click_file():
 
 CLICK = click_file()
 
+def recording():
+    try:
+        dump = json.loads(subprocess.run(["pw-dump"], capture_output=True, text=True).stdout)
+    except ValueError:
+        return False
+    return any(item.get("type") == "PipeWire:Interface:Node" and (item.get("info") or {}).get("state") == "running"
+               and ((item.get("info") or {}).get("props") or {}).get("application.name") == "pw-record" for item in dump)
+
 def measure(found):
     take = os.path.join(HERE, "try.wav")
     rec = subprocess.Popen(["pw-record", "--target", found["source"][1], "--rate", str(RATE), "--channels", "2", take], stderr=subprocess.DEVNULL)
-    time.sleep(0.25)
+    while not recording():  # the recorder is in the graph and running before the click is played
+        time.sleep(0.02)
     subprocess.run(["pw-play", "--target", found["sink"][1], CLICK], stderr=subprocess.DEVNULL)
-    time.sleep(0.1)
+    time.sleep(0.1)  # the take runs on past the click file by this much: the pad gives its microphone some 110 ms late
     rec.send_signal(2)
     rec.wait()
     with wave.open(take, "rb") as w:
@@ -202,4 +231,8 @@ def fresh(m, rest=None):
     return m["lag"] is not None and abs(m["lag"]) <= 0.5
 
 def loud(m):
-    return max(m["left"]["mean"], m["right"]["mean"]) > 3000 and "copy" not in (m["left"]["kind"], m["right"]["kind"])
+    """Something loud over the whole take, or a click that keeps coming round: a ring."""
+    if "copy" in (m["left"]["kind"], m["right"]["kind"]):
+        return False
+    return (max(m["left"]["mean"], m["right"]["mean"]) > 1500 or max(len(m["left"]["again"]), len(m["right"]["again"])) >= 4
+            or max(m["left"]["peak"], m["right"]["peak"]) > 9000)  # the click itself is heard at some 3300 in the earcups

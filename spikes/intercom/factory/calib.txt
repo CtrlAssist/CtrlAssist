@@ -1,0 +1,7 @@
+# what the earcups' rig must tell apart, before a search by it
+nothing sent	00
+seventh 88: played left only	00,00,00,00,00,00,88
+fifth 80: voice left, played right	00,00,00,00,80
+seventh 88 then fifth 80: voice left, nothing played	00,00,00,00,00,00,88;00,00,00,00,80
+seventh 88 then fifth 84: voice left, nothing played	00,00,00,00,00,00,88;00,00,00,00,84
+fifth 84 and seventh 82: voice both, nothing played	00,00,00,00,84,00,82

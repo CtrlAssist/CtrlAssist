@@ -39,7 +39,8 @@ def nodes():
         props = (item.get("info") or {}).get("props") or {}
         name = props.get("node.name", "")
         if item.get("type") == "PipeWire:Interface:Node" and "DualSense" in name and name.startswith("alsa_"):
-            found["source" if name.startswith("alsa_input") else "sink"] = (item["id"], name)
+            # The serial tells a node from the one before it: PipeWire gives an id out again.
+            found["source" if name.startswith("alsa_input") else "sink"] = (item["id"], name, props.get("object.serial"))
     return found
 
 def tester():
@@ -91,7 +92,7 @@ def ready(old=frozenset()):
         if card() and raw_node() is None and time.monotonic() - began > 15:
             raise Stop("the pad came back without its controller interface: it wants unplugging, and nothing more is sent")
         found = nodes()
-        if raw_node() and card() and len(found) == 2 and not {i for i, _ in found.values()} & old:
+        if raw_node() and card() and len(found) == 2 and not {node[2] for node in found.values()} & old:
             # No pause to settle: the pad is waited for to find its headset, whose microphone it
             # takes some 0.6 s after it is back, and each volume is set and read back until it holds.
             jacks = subprocess.run(["amixer", "-c", card(), "cget", "iface=CARD,name=Headset Mic Jack"], capture_output=True, text=True).stdout
@@ -101,7 +102,7 @@ def ready(old=frozenset()):
             if "values=100" not in subprocess.run(["amixer", "-c", card(), "cget", "numid=4"], capture_output=True, text=True).stdout:
                 time.sleep(0.05); continue
             held = True
-            for ident, _ in found.values():
+            for ident, _, _ in found.values():
                 subprocess.run(["wpctl", "set-volume", str(ident), "1.0"], capture_output=True)
                 held = held and "1.00" in subprocess.run(["wpctl", "get-volume", str(ident)], capture_output=True, text=True).stdout
             if held:
@@ -147,7 +148,7 @@ def settle():
 
 def restart():
     settle()
-    was, old = devnum(), frozenset(i for i, _ in nodes().values())
+    was, old = devnum(), frozenset(node[2] for node in nodes().values())
     if raw_node():
         try:
             feature(b"\x01\x01")

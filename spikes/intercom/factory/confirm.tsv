@@ -1,0 +1,9 @@
+# 2026-12-21 18:53:44 7 tries, 0 of them done before; just started: left mic 5193 | right mic 5199 | right after left 0.0; tester (5052, -89)
+fifth 80 alone	00,00,00,00,80	left mic 1840 again [12.6, 26.5] | right mic 1841 again [12.6, 25.9] | right after left 0.0	(5051, -90)
+fifth 82 alone	00,00,00,00,82	left mic 1858 again [14.9, 31.2] | right mic 1859 again [14.9, 31.2] | right after left 0.0	(5051, -89)
+fifth 20 alone	00,00,00,00,20	left mic 1861 again [37.5] | right mic 1858 again [37.5, 76.0] | right after left 0.0	(5051, -89)
+seventh 80 alone	00,00,00,00,00,00,80	left mic 3468 again [14.9] | right mic 3469 again [14.9] | right after left 0.0	(5051, -90)
+seventh 4a alone	00,00,00,00,00,00,4a	left mic 3456 again [8.2] | right mic 3458 again [8.2] | right after left 0.0	(5052, -89)
+fifth 4a then 80	00,00,00,00,4a;00,00,00,00,80	left mic 1860 again [16.2, 33.0] | right mic 1862 again [16.2, 33.0] | right after left 0.0	(5052, -90)
+fifth 48 4a 80	00,00,00,00,48;00,00,00,00,4a;00,00,00,00,80	left mic 1863 again [16.2, 33.0] | right mic 1860 again [16.2, 33.0] | right after left 0.0	(5052, -90)
+# 2026-12-21 18:54:19 done

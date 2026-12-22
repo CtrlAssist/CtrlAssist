@@ -1,0 +1,28 @@
+# the four sources 44 to 4a in an ear, the headset's microphone in its earcups, a command a try
+nothing sent	00
+fifth 80, for comparison	00,00,00,00,80
+seventh 80, for comparison	00,00,00,00,00,00,80
+fifth 44, played right	00,00,00,00,44
+seventh 44, played left	00,00,00,00,00,00,44
+fifth 44, seventh 88	00,00,00,00,44,00,88
+fifth 44, seventh 88, nineteenth 40	00,00,00,00,44,00,88,00,00,00,00,00,00,00,00,00,00,00,40
+fifth 44, seventh 88, nineteenth 42	00,00,00,00,44,00,88,00,00,00,00,00,00,00,00,00,00,00,42
+seventh 44, fifth 88, nineteenth 40	00,00,00,00,88,00,44,00,00,00,00,00,00,00,00,00,00,00,40
+fifth 46, played right	00,00,00,00,46
+seventh 46, played left	00,00,00,00,00,00,46
+fifth 46, seventh 88	00,00,00,00,46,00,88
+fifth 46, seventh 88, nineteenth 40	00,00,00,00,46,00,88,00,00,00,00,00,00,00,00,00,00,00,40
+fifth 46, seventh 88, nineteenth 42	00,00,00,00,46,00,88,00,00,00,00,00,00,00,00,00,00,00,42
+seventh 46, fifth 88, nineteenth 40	00,00,00,00,88,00,46,00,00,00,00,00,00,00,00,00,00,00,40
+fifth 48, played right	00,00,00,00,48
+seventh 48, played left	00,00,00,00,00,00,48
+fifth 48, seventh 88	00,00,00,00,48,00,88
+fifth 48, seventh 88, nineteenth 40	00,00,00,00,48,00,88,00,00,00,00,00,00,00,00,00,00,00,40
+fifth 48, seventh 88, nineteenth 42	00,00,00,00,48,00,88,00,00,00,00,00,00,00,00,00,00,00,42
+seventh 48, fifth 88, nineteenth 40	00,00,00,00,88,00,48,00,00,00,00,00,00,00,00,00,00,00,40
+fifth 4a, played right	00,00,00,00,4a
+seventh 4a, played left	00,00,00,00,00,00,4a
+fifth 4a, seventh 88	00,00,00,00,4a,00,88
+fifth 4a, seventh 88, nineteenth 40	00,00,00,00,4a,00,88,00,00,00,00,00,00,00,00,00,00,00,40
+fifth 4a, seventh 88, nineteenth 42	00,00,00,00,4a,00,88,00,00,00,00,00,00,00,00,00,00,00,42
+seventh 4a, fifth 88, nineteenth 40	00,00,00,00,88,00,4a,00,00,00,00,00,00,00,00,00,00,00,40

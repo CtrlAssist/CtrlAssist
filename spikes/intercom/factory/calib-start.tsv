@@ -1,0 +1,8 @@
+# 2026-12-21 23:59:40 6 tries, 0 of them done before; just started: left mic 3183 | right mic 3188 | right after left 0.0; headphones as started; tester (5055, -89)
+nothing sent	00	left mic 3191 | right mic 3195 | right after left 0.0	(5055, -89)
+seventh 88: played left only	00,00,00,00,00,00,88	left mic 2990 | right mic 2992 | right after left 0.0	(5055, -89)
+fifth 80: voice left, played right	00,00,00,00,80	left mic 2185 again [13.5] | right mic 2189 again [13.5] | right after left 0.0	(5054, -90)
+seventh 88 then fifth 80: voice left, nothing played	00,00,00,00,00,00,88;00,00,00,00,80	left quiet 22 | right quiet 22 | right after left None	(5054, -90)
+seventh 88 then fifth 84: voice left, nothing played	00,00,00,00,00,00,88;00,00,00,00,84	left quiet 14 | right quiet 14 | right after left None	(5055, -90)
+fifth 84 and seventh 82: voice both, nothing played	00,00,00,00,84,00,82	left mic 21164 | right mic 21170 | right after left 0.0 RING	(5051, -93)
+# STOPPED: fifth 84 and seventh 82: voice both, nothing played: something loud in the capture that wasn't played

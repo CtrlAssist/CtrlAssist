@@ -404,7 +404,7 @@ What that leaves:
 
 What the hiding service and its rule use: `TEST` with substitution, `IMPORT{parent}`, `TAG-=`, final `:=` assignments, `%b` in `RUN` formatted when its line is applied (udev since its rules engine was rewritten in 243); `CURRENT_TAGS` (247), which the behavior at a switch of seat relies on; synthetic uevent arguments (Linux 4.13); `ProtectProc=` and `ProcSubset=` (systemd 247), `PrivateIPC=` (248), `RuntimeDirectoryPreserve=` (235), `sysusers.d` (215). So **systemd 248 and Linux 4.13**: Debian 12 (252), Ubuntu 22.04 (249), Fedora and Arch are all above it. Only 262 is run in the VM; the rest is from the versions each feature arrived in, not tried.
 
-A user with no seat is kept from stopping the service only from Linux 6.16 and systemd 258 ([a concern](concerns/hider-closer-on-older-kernels.md)).
+A user with no seat is kept from stopping the service only from Linux 6.16 and systemd 258 ([a concern](concerns/hider-closer-on-older-kernels.md)). Everything in the tree that is there for a version older than the newest is indexed in [platform-support.md](platform-support.md).
 
 ### Without the hiding service
 

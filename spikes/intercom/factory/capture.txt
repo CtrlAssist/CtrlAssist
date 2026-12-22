@@ -1,0 +1,14 @@
+# each source that carries a microphone in the ninth place, the left capture channel, the right as the pad starts; the click played to both ears
+nothing sent	00
+ninth 20	00,00,00,00,00,00,00,00,20
+ninth 22	00,00,00,00,00,00,00,00,22
+ninth 24	00,00,00,00,00,00,00,00,24
+ninth 26	00,00,00,00,00,00,00,00,26
+ninth 80	00,00,00,00,00,00,00,00,80
+ninth 82	00,00,00,00,00,00,00,00,82
+ninth 84	00,00,00,00,00,00,00,00,84
+ninth 86	00,00,00,00,00,00,00,00,86
+ninth 90	00,00,00,00,00,00,00,00,90
+ninth 92	00,00,00,00,00,00,00,00,92
+ninth 94	00,00,00,00,00,00,00,00,94
+ninth 96	00,00,00,00,00,00,00,00,96

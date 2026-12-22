@@ -1,0 +1,9 @@
+*.wav
+*.log
+ctl.txt
+__pycache__/
+factory/overnight.txt
+factory/night.txt
+factory/smoke.*
+factory/cups.txt
+factory/mics.txt

@@ -2,10 +2,10 @@
 
 ## State
 
-- **Status:** asked for by the maintainer on 2026-12-21, researched, decided and approved that day, and its spike run the same day on one DualSense on USB, the maintainer listening and handling the pad. Nothing is built, and **the build is held**, the maintainer's choice that day, until the delay the spike found is chased: a pad's microphone reaches its own headphones through PipeWire in 220 ms at the default quantum and 156 at the least, most of it the pad's own ([a concern](../concerns/dualsense-audio-delay-on-usb.md)). The same spike found, by the factory's test commands, that the pad can play its microphone into its own headphones in 12.6 ms, and has its microphone some 70 ms sooner than it gives it to a host ([an idea](../ideas/dualsense-sidetone-by-factory-command.md)). Nineteen findings are written below, each as it was made; the first eleven and the two of the night's run were accepted by the maintainer that day.
-- **Next action:** the pad unplugged and plugged in by the maintainer, hung on a restart at 01:57 on 2026-12-22 ([found](#found-on-2026-12-22-the-earcups-search-1203-tries-of-1326-no-value-outside-the-24-is-a-source-one-place-rings-with-a-microphone-in-an-ear-and-the-pad-hung-on-a-restart)). Then a headset and the maintainer's ears for the two tries that rang, `84` in the fifth place with `40` or `42` in the nineteenth, the headset off the head first; and the 123 tries left with `86`. After those the table of routes is searched as far as it is worth, the 4620 other values dropped unless the maintainer says otherwise; what is left is the codec's registers, by reads, a read's bytes not known, and the delay over Bluetooth.
+- **Status:** asked for by the maintainer on 2026-12-21, researched, decided and approved that day, and its spike run the same day on one DualSense on USB, the maintainer listening and handling the pad. Nothing is built, and **the build is held**, the maintainer's choice that day, until the delay the spike found is chased: a pad's microphone reaches its own headphones through PipeWire in 220 ms at the default quantum and 156 at the least, most of it the pad's own ([a concern](../concerns/dualsense-audio-delay-on-usb.md)). The same spike found, by the factory's test commands, that the pad can play its microphone into its own headphones in 12.6 ms, and has its microphone some 70 ms sooner than it gives it to a host ([an idea](../ideas/dualsense-sidetone-by-factory-command.md)). Twenty findings are written below, each as it was made; the first eleven and the two of the night's run were accepted by the maintainer that day.
+- **Next action:** the maintainer's review of what was heard of the nineteenth place ([heard](#heard-on-2026-12-22-a-voice-and-what-is-played-in-one-ear-and-in-both-by-the-nineteenth-place-metallic-and-not-usable-so)): a voice and what is played in both ears, inside the pad, metallic and not usable so. Then the 123 tries left with `86`, the headset's microphone back in its earcups. After those, the maintainer's choice of 2026-12-22: the codec's registers, reads in guessed forms, each shown first; the 4620 other values dropped unless the maintainer says otherwise; and the delay over Bluetooth after.
 - **Open, for the maintainer:** whether the intercom is worth building for one room at the delay found, and whether sidetone is built at all, both to be decided from what is heard; a note for the kernel's driver's maintainers is drafted outside the repository for the maintainer to send or not.
-- **As the machine was left on 2026-12-22:** the installed daemon, tray and window stopped since the spike began; the pad on a motherboard port with the tester between, hung since 01:57 on 2026-12-22 and wanting unplugging, and the headset in its jack with its microphone in its earcups; that card's auto-mute off, its output on the line output at 15% and its input on the line input at 10%, where they were on, the headphones and the front microphone at 70%; a rule at `/run/udev/rules.d/72-dualsense-spike.rules`, gone at a reboot.
+- **As the machine was left on 2026-12-22:** the installed daemon, tray and window stopped since the spike began; the pad on a motherboard port with the tester between, restarted and whole, and the headset in its jack; that card's auto-mute off, its output on the line output at 15% and its input on the line input at 10%, where they were on, the headphones and the front microphone at 70%; a rule at `/run/udev/rules.d/72-dualsense-spike.rules`, gone at a reboot.
 - **Owed on hardware:** the rest of [the spike](#spike-two-pads-on-usb): everything that wants two pads and two people, a second pad and another firmware for all of the above, and a headset other than the one used.
 - **The spike's programs** are under `spikes/intercom/` on this branch, with a note of each run, and are removed by a commit of their own before the branch merges ([a deviation](#deviations)).
 
@@ -715,6 +715,37 @@ That night, 00:07 to 01:57, the headset's microphone in its folded earcups, the 
 **The pad hung on a restart, as on the night before.** At 01:56:59, the fourth restart in fifteen seconds: on the bus as device 92 with its three sound interfaces, its controller interface bound to no driver that registered, no raw node, the tester at 74 mA where the night's was 93, the reading of the night before's hang. The rig stopped at once, as made to, and nothing was sent. Some 1400 restarts that night before it; the guard against it, the pad's nodes suspended before a restart, was in place and by state. So that guard isn't the whole of the cause, and a restart every 4.6 s may be part of it, which isn't shown. It wants unplugging by hand.
 
 **The codec's firmware information was read,** the maintainer's word, the first read under [the deviation](#deviations): `80 06 03`, once. Report `81` answered at once: `81 06 03 02`, then `0a 00 02 00` twice and the text `20260317161024`. A status of complete, two version fields alike, and a build stamp of 2026-03-17; no name of a chip. So the audio device's third action is that read, the status report answers a read where it says nothing of a path, and the pad heard a click after as a pad just started does. The read was sent while the run still went, a signal having gone to the run's shell and not to it; the run's five tries around it were taken out and made again.
+
+### Heard on 2026-12-22: a voice and what is played in one ear, and in both, by the nineteenth place; metallic, and not usable so
+
+That night, 02:00 to 02:25, the pad unplugged and plugged in by the maintainer after its hang and found whole, the headset on their head with its microphone at their mouth, its own amplifier off, the pad's volume as it starts. A recording holding the capture open and a melody looped low, as the night before. The route that rang in the earcups was sent with the headset off the head and its microphone pulled away first: the capture stayed at a peak of 16, no ring.
+
+**Two commands, in this order, from a pad just restarted, put the maintainer's voice and the melody together in the left ear,** the right silent, the voice "natural, no delay":
+
+1. `84` in the fifth place, `88` in the seventh and `40` in the nineteenth, as one command. Heard after it: the melody in both ears and no voice, as a pad with nothing sent.
+2. `84` in the fifth and `88` in the seventh again, the nineteenth left as it was.
+
+Done twice, the second time from a restart, the same each time. Why the first command alone doesn't do it, the same three values, isn't known; the table keeps more than a value a place, as found before.
+
+**It is a mix inside the pad, and not through the air.** The pad's speaker was silent, by the maintainer's ear at it, and the melody in the ear didn't change with the microphone covered. And **what the pad gives a host as its microphone has none of the melody in it:** a mean of 18 and a peak of 100 on both capture channels over three seconds with the melody playing, where the seventeenth place's route put a copy there at full scale.
+
+**`84` in the seventh place too puts both in both ears,** the same source in each, so what is played is one channel of it in both.
+
+**Both are metallic, the voice and the melody, and the maintainer wouldn't use it so: "too distorted".** What was tried against it, each asked after:
+
+| Tried | Heard |
+|---|---|
+| the melody at half its level | the melody lower, both as metallic |
+| `42` in the nineteenth for `40` | no change |
+| echo cancelling on, by the pad's ordinary setting | no change |
+| noise cancelling on, echo cancelling off | no change |
+| `88`, nothing, in the nineteenth | the voice alone, clean |
+
+So `84` by itself is a clean voice, and the metallic sound comes to both with a source of what is played in the nineteenth place. A plain adding of two signals wouldn't change the voice; whatever joins them there works on both. What that is isn't known, and no guess of it is written here.
+
+**`86` isn't `84`'s twin in this.** With `42` in the nineteenth and `86` in the fifth place for `84`: nothing in either ear, where `86` alone was a voice the night before; `42` in the twentieth as well changed nothing. A guess that the nineteenth and twentieth were a left and a right was wrong.
+
+**What this leaves.** The table of routes does reach a voice with what is played, in both ears, at the pad's own delay and without spoiling what a host records; and not cleanly. Whether another microphone's source has a place that does it cleanly is what the 123 tries left with `86` and tries like them with the others would say.
 
 ## Steps
 

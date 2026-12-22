@@ -915,6 +915,8 @@ services.pipewire.wireplumber.extraConfig."52-dualsense-no-batch"."monitor.alsa.
 
 **With the rule in the maintainer's NixOS configuration, the same afternoon:** put there by them for this machine alone and activated, the pad's two nodes carrying the property and no other card's. The loop five times more, each from a pad restarted: 69.5, 69.7, 74.6, 70.0 and 74.0 ms, with 128 to 166 frames waiting. **And a minute of a tone at a quantum of 64, read back by wire** (`factory/dropouts.py`, `40` in the ninth place): no gap in 59.8 seconds, one block of 10 ms a seventh under its level a second in, and one error counted by PipeWire on one of the pad's nodes. One small break at the start and none after, in a minute; longer isn't tried.
 
+**Heard by the maintainer with the rule in, the headset's amplifier off, the loop at 0.7 and started on a card just closed, 170 frames waiting: "better, still late"** than the morning's, their own PC's sound in both ears clean, with no crackle heard. So some 70 ms is better than some 110 and is not the pad's own sidetone.
+
 **It isn't the daemon's to set:** the property is given when WirePlumber makes the card's node. What a setup could do about it, if anything, is a line in the guide.
 
 **Put back:** the file and its two folders removed, WirePlumber restarted, the pad restarted, its nodes without the property again.

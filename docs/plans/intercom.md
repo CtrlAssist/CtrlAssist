@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** asked for by the maintainer on 2026-12-21, researched, decided and approved that day, and its spike run the same day on one DualSense on USB, the maintainer listening and handling the pad. Nothing is built, and **the build is held**, the maintainer's choice that day, until the delay the spike found is chased: a pad's microphone reaches its own headphones through PipeWire in 220 ms at the default quantum and 156 at the least, most of it the pad's own ([a concern](../concerns/dualsense-audio-delay-on-usb.md)). The same spike found, by the factory's test commands, that the pad can play its microphone into its own headphones in 12.6 ms, and has its microphone some 70 ms sooner than it gives it to a host ([an idea](../ideas/dualsense-sidetone-by-factory-command.md)). Twelve findings are written below, each as it was made; the first eleven were accepted by the maintainer that day.
-- **Next action:** the maintainer's say on [the command read to restart the pad](#found-on-2026-12-21-what-puts-the-pads-table-back-is-the-pad-turning-off-and-a-hubs-switch-doesnt-do-that), `80 01 01`, which if it does would let the table be searched with a pad as it starts for every try and no hand. Then, in the maintainer's order: one try of it; the 12.6 ms sidetone listened to, which has only been measured; the table's search, the 24 sources in all twenty places, then the pairs that might give a sidetone and keep both of what is played, then every value; and the delay over Bluetooth, with the branch of its microphone and this one in one tree, how to be settled first.
+- **Status:** asked for by the maintainer on 2026-12-21, researched, decided and approved that day, and its spike run the same day on one DualSense on USB, the maintainer listening and handling the pad. Nothing is built, and **the build is held**, the maintainer's choice that day, until the delay the spike found is chased: a pad's microphone reaches its own headphones through PipeWire in 220 ms at the default quantum and 156 at the least, most of it the pad's own ([a concern](../concerns/dualsense-audio-delay-on-usb.md)). The same spike found, by the factory's test commands, that the pad can play its microphone into its own headphones in 12.6 ms, and has its microphone some 70 ms sooner than it gives it to a host ([an idea](../ideas/dualsense-sidetone-by-factory-command.md)). Thirteen findings are written below, each as it was made; the first eleven were accepted by the maintainer that day.
+- **Next action:** the table's search, unattended, each try from a pad restarted by command ([found](#found-on-2026-12-21-the-pad-restarts-by-command-and-its-sidetone-is-heard-natural-no-delay)): the 24 sources alone in each of the twenty places, then each with the sidetone set, for a place or a source that gives the microphone to an ear and keeps what is played there, then every value in every place. The maintainer heard the pad's own sidetone that day, "natural, no delay", in one ear with what is played in the other. Then the delay over Bluetooth, with the branch of its microphone and this one in one tree, how to be settled first.
 - **Open, for the maintainer:** whether the intercom is worth building for one room at the delay found, and whether sidetone is built at all, both to be decided from what is heard; a note for the kernel's driver's maintainers is drafted outside the repository for the maintainer to send or not.
 - **As the machine was left on 2026-12-21:** the installed daemon, tray and window stopped since the spike began; the pad on a hub with the tester between; the pad's left capture channel set to a copy of what is played, so it wants reconnecting by hand; a rule at `/run/udev/rules.d/72-dualsense-spike.rules`, gone at a reboot.
 - **Owed on hardware:** the rest of [the spike](#spike-two-pads-on-usb): everything that wants two pads and two people, a second pad and another firmware for all of the above, and a headset other than the one used.
@@ -591,6 +591,32 @@ To search the table with a pad as it starts for every try, something has to do t
 **Read, and not sent: a command that restarts the pad.** A calibration tool many use on these pads, [dualshock-tools](https://github.com/dualshock-tools/dualshock-tools.github.io) (MIT), has a "reboot controller" that sends a DualSense feature report `0x80` with the bytes `01 01`, and tells its users to reboot the pad so to go back to what was there before changes they haven't saved. A community page lists the same as "Reset": report 128, device 1, action 1. On USB that is 64 bytes, `80 01 01` and the rest nothing. If it restarts the pad as a tool's users are told it does, the table would start again with it. It is outside what the maintainer had allowed, the audio's path selector and its tone, and waits on their say with the bytes before them.
 
 **`fresh.sh`** does the hub's switching and waits for the pad's card and raw node; it stays for a hub that does cut power.
+
+### Found on 2026-12-21: the pad restarts by command, and its sidetone is heard: "natural, no delay"
+
+The same pad on USB, on a hub with a tester between, the maintainer wearing its headset with the headset's amplifier off. The maintainer allowed the restart read [in the finding before](#found-on-2026-12-21-what-puts-the-pads-table-back-is-the-pad-turning-off-and-a-hubs-switch-doesnt-do-that), once, then again, then as often as the work wants. `factory/rig.py` has the restart and what the tries share; `factory/tries.py` runs a file of tries, each from a pad just restarted.
+
+**`80 01 01` restarts the pad, and its table with it.** The report's call ends in a protocol error, the pad going mid-answer; the pad is off USB for a second, its current falling from 88 mA to 45 and the 5 volts staying, and is back by itself within two, a new device of the same versions. With the left capture channel set to the copy first, after the restart both channels were the microphone, together and at their level: as a pad unplugged and plugged in again. A try is five seconds so, the restart and a click to see the pad is as just started among them.
+
+**The sidetone at 12.6 ms holds from a pad just restarted,** each of these sent alone:
+
+| Sent | The click again after |
+|---|---|
+| `80` in the fifth place | 12.6 ms, and 13.5 another time |
+| `82` in the fifth | 14.9 ms |
+| `80` in the seventh | 14.9 ms |
+| `4a` in the seventh | 8.2 ms |
+| `20` in the fifth | 37.5 ms |
+
+It moves a millisecond or two from one start to the next. Sent in one path with the ninth place, it hadn't shown, which is why it was doubted for an hour.
+
+**Heard by the maintainer, with the pad's own headphone volume turned up:** "natural, no delay", their voice in the headphones as they spoke, where the same through PipeWire that afternoon was "a clear echo". With `80` and `82` in the fifth and seventh places, in both ears; with `80` in the fifth and what is played, `06`, in the seventh, their voice in the left ear and a melody played to the pad in the right, and "still natural" with it: "good, if it were in both ears".
+
+**So the fifth and seventh places are the left ear and the right,** each taking one source, and not two things mixed, as [they were taken for](#found-on-2026-12-21-a-microphone-72-ms-sooner-in-the-pads-table-and-a-sidetone-in-the-pad-at-52-ms): the sidetone as found takes an ear from what is played. A source that is itself the two mixed, or a place that adds to an ear, is what the search is now for.
+
+**It is too quiet as the pad starts, and its level is the pad's ordinary volumes.** At the pad's own volumes the maintainer couldn't tell whether they heard themselves. The headphones' volume, a byte of the ordinary output report, at `50` of `7f`: "yes, clearly"; at `58`, asked for as a step up. The headphones' and the microphone's volume both at their most, with the headset on the maintainer's head: the pad's capture at full scale, a howl in their ears, and the pad restarted at once. That was a step too far taken in one, and is not to be done again: a step at a time, the headset off first.
+
+**It stops when nothing captures from the pad.** The sidetone started and stopped a few seconds later, when a recording of a second and a half had ended and PipeWire had closed the pad's capture. With a stream kept open on the pad's capture and one on its playback, it stayed. So the pad runs its microphone only while a host takes it.
 
 ## Steps
 

@@ -1,0 +1,12 @@
+# 4a in an ear again, five times each, for the repeat of 2026-12-21 that fours.tsv didn't show
+seventh 4a, time 1	00,00,00,00,00,00,4a
+fifth 4a, time 1	00,00,00,00,4a
+seventh 4a, time 2	00,00,00,00,00,00,4a
+fifth 4a, time 2	00,00,00,00,4a
+seventh 4a, time 3	00,00,00,00,00,00,4a
+fifth 4a, time 3	00,00,00,00,4a
+seventh 4a, time 4	00,00,00,00,00,00,4a
+fifth 4a, time 4	00,00,00,00,4a
+seventh 4a, time 5	00,00,00,00,00,00,4a
+fifth 4a, time 5	00,00,00,00,4a
+seventh 80, after	00,00,00,00,00,00,80

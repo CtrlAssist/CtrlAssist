@@ -718,7 +718,7 @@ That night, 00:07 to 01:57, the headset's microphone in its folded earcups, the 
 
 ### Heard on 2026-12-22: a voice and what is played in one ear, and in both, by the nineteenth place; metallic, and not usable so
 
-That night, 02:00 to 02:25, the pad unplugged and plugged in by the maintainer after its hang and found whole, the headset on their head with its microphone at their mouth, its own amplifier off, the pad's volume as it starts. A recording holding the capture open and a melody looped low, as the night before. The route that rang in the earcups was sent with the headset off the head and its microphone pulled away first: the capture stayed at a peak of 16, no ring.
+That night, 02:00 to 02:15, the pad unplugged and plugged in by the maintainer after its hang and found whole, the headset on their head with its microphone at their mouth, its own amplifier off, the pad's volume as it starts. A recording holding the capture open and a melody looped low, as the night before. The route that rang in the earcups was sent with the headset off the head and its microphone pulled away first: the capture stayed at a peak of 16, no ring.
 
 **Two commands, in this order, from a pad just restarted, put the maintainer's voice and the melody together in the left ear,** the right silent, the voice "natural, no delay":
 

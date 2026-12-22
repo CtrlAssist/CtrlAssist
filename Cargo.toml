@@ -14,7 +14,7 @@ default-members = [
 exclude = ["spikes"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 # The oldest compiler the workspace supports. Never above the rustc that
 # nixpkgs ships: the Nix package builds with the consumer's compiler. The

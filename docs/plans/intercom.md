@@ -2,11 +2,12 @@
 
 ## State
 
-- **Status:** asked for by the maintainer on 2026-12-21, researched that day from the web and from PipeWire's and its client's source, and [decided](#decided) as far as the research reached. Nothing is built and nothing was tried on a pad: no DualSense was plugged in while the research ran, so every delay here is worked out and none is measured.
-- **Next action:** the maintainer's review of [the eleventh finding](#found-on-2026-12-21-80-is-a-microphone-so-the-pad-has-a-sidetone-at-126-ms-and-the-table-keeps-more-than-a-value-a-place): `80` is a microphone, so the pad can play its microphone to its own headphones in 12.6 ms; and the table keeps more than a value a place, so the search can't be finished cleanly without a pad reconnected for each try. **The pad wants reconnecting by hand.** The first ten findings were accepted on 2026-12-21, and the build is held until the delay's cause is chased; the delay has [a concern](../concerns/dualsense-audio-delay-on-usb.md) and the pad's own sidetone [an idea](../ideas/dualsense-sidetone-by-factory-command.md). The maintainer's to choose: how much further the search goes and by what reconnecting; then Bluetooth, with the branch of its microphone and this one in one tree, how to be settled first.
-- **Open, for the maintainer:** nothing but what the spike decides.
-- **Owed on hardware:** all of [the spike](#spike-two-pads-on-usb). The maintainer has for it two DualSenses, two headsets with microphones, a pair of earphones with none, and a second person; no slower machine was named.
-- **Written first, on this branch:** [the index of floors](../platform-support.md), where the intercom's handling of an older kernel has its row.
+- **Status:** asked for by the maintainer on 2026-12-21, researched, decided and approved that day, and its spike run the same day on one DualSense on USB, the maintainer listening and handling the pad. Nothing is built, and **the build is held**, the maintainer's choice that day, until the delay the spike found is chased: a pad's microphone reaches its own headphones through PipeWire in 220 ms at the default quantum and 156 at the least, most of it the pad's own ([a concern](../concerns/dualsense-audio-delay-on-usb.md)). The same spike found, by the factory's test commands, that the pad can play its microphone into its own headphones in 12.6 ms, and has its microphone some 70 ms sooner than it gives it to a host ([an idea](../ideas/dualsense-sidetone-by-factory-command.md)). Twelve findings are written below, each as it was made; the first eleven were accepted by the maintainer that day.
+- **Next action:** the maintainer's say on [the command read to restart the pad](#found-on-2026-12-21-what-puts-the-pads-table-back-is-the-pad-turning-off-and-a-hubs-switch-doesnt-do-that), `80 01 01`, which if it does would let the table be searched with a pad as it starts for every try and no hand. Then, in the maintainer's order: one try of it; the 12.6 ms sidetone listened to, which has only been measured; the table's search, the 24 sources in all twenty places, then the pairs that might give a sidetone and keep both of what is played, then every value; and the delay over Bluetooth, with the branch of its microphone and this one in one tree, how to be settled first.
+- **Open, for the maintainer:** whether the intercom is worth building for one room at the delay found, and whether sidetone is built at all, both to be decided from what is heard; a note for the kernel's driver's maintainers is drafted outside the repository for the maintainer to send or not.
+- **As the machine was left on 2026-12-21:** the installed daemon, tray and window stopped since the spike began; the pad on a hub with the tester between; the pad's left capture channel set to a copy of what is played, so it wants reconnecting by hand; a rule at `/run/udev/rules.d/72-dualsense-spike.rules`, gone at a reboot.
+- **Owed on hardware:** the rest of [the spike](#spike-two-pads-on-usb): everything that wants two pads and two people, a second pad and another firmware for all of the above, and a headset other than the one used.
+- **The spike's programs** are under `spikes/intercom/` on this branch, with a note of each run, and are removed by a commit of their own before the branch merges ([a deviation](#deviations)).
 
 ## Goal
 
@@ -576,6 +577,20 @@ The same pad on USB, reconnected by hand before each run, the headset's micropho
 **What that means for the search:** to name each place and each number for certain, each try wants a pad just reconnected, which by hand is not to be asked 400 times. A port that can cut its own power would do it, if this machine has one and the pad takes that for an unplugging. Short of it, what is found is what a click and a microphone could tell of the first seven places: enough to say that the pad can play its microphone to its own headphones in 12.6 ms, and that some 70 ms of its microphone's delay is its own doing and can be gone round, and not enough to say how to leave a pad as it was found.
 
 **The pad wants reconnecting** before anything else is measured.
+
+### Found on 2026-12-21: what puts the pad's table back is the pad turning off, and a hub's switch doesn't do that
+
+To search the table with a pad as it starts for every try, something has to do the reconnecting that a hand has done. The maintainer gave the seat user, by a rule under `/run` for the day, the pad's USB node and a hub's, and put a USB tester between the cable and the pad, a POWER-Z KM003C, which the kernel's own `powerz` driver reads as a voltage and a current in sysfs.
+
+**A hand's reconnecting works because the pad turns off.** Pulled from its cable at either end, the maintainer's pad goes dark, there being no Bluetooth host for it to go to, and starts afresh when the cable is back.
+
+**The hub's switch leaves the 5 volts on.** A VIA Labs hub (`2109:2822`) that says it switches each port's power, driven by `uhubctl`: with the pad's port off, the tester read 5.01 V throughout, the pad's current falling from 88 mA to 2 for a few seconds and coming back by itself. So too on a port of the hub's inner hub, which says it switches none. The kernel saw the pad go and come each time; the pad never turned off, and its left capture channel was still the copy it had been set to, after 2, 6, 15 and 30 seconds.
+
+**So nothing tried from software has put the table back:** a reset of the pad's port, a hub's port switched off, and the pad's ordinary audio control, which puts back part.
+
+**Read, and not sent: a command that restarts the pad.** A calibration tool many use on these pads, [dualshock-tools](https://github.com/dualshock-tools/dualshock-tools.github.io) (MIT), has a "reboot controller" that sends a DualSense feature report `0x80` with the bytes `01 01`, and tells its users to reboot the pad so to go back to what was there before changes they haven't saved. A community page lists the same as "Reset": report 128, device 1, action 1. On USB that is 64 bytes, `80 01 01` and the rest nothing. If it restarts the pad as a tool's users are told it does, the table would start again with it. It is outside what the maintainer had allowed, the audio's path selector and its tone, and waits on their say with the bytes before them.
+
+**`fresh.sh`** does the hub's switching and waits for the pad's card and raw node; it stays for a hub that does cut power.
 
 ## Steps
 

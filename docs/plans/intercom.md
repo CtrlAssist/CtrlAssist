@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** asked for by the maintainer on 2026-12-21, researched, decided and approved that day, and its spike run the same day on one DualSense on USB, the maintainer listening and handling the pad. Nothing is built, and **the build is held**, the maintainer's choice that day, until the delay the spike found is chased: a pad's microphone reaches its own headphones through PipeWire in 220 ms at the default quantum and 156 at the least, most of it the pad's own ([a concern](../concerns/dualsense-audio-delay-on-usb.md)). The same spike found, by the factory's test commands, that the pad can play its microphone into its own headphones in 12.6 ms, and has its microphone some 70 ms sooner than it gives it to a host ([an idea](../ideas/dualsense-sidetone-by-factory-command.md)). Twenty-eight findings are written below, each as it was made; the first eleven and the two of the night's run were accepted by the maintainer that day.
-- **Next action:** the maintainer's review of the last six findings, [a WirePlumber rule](#found-on-2026-12-22-a-wireplumber-rule-takes-12-to-16-ms-off-the-hosts-part-the-loop-at-70-ms-with-apialsadisable-batch), [`80` on the pad's capture](#found-on-2026-12-22-80-on-the-pads-capture-is-the-microphone-75-ms-sooner-and-a-loop-through-pipewire-with-it-is-81-to-87-ms-late-but-tolerable), [the feature report `0x21`](#found-on-2026-12-22-the-feature-report-0x21-sets-the-microphones-gain-and-the-headphones-level-until-a-restart-and-no-target-of-it-is-a-sidetone), [no unnamed bit of the ordinary output report](#found-on-2026-12-22-no-unnamed-bit-of-the-pads-ordinary-output-report-is-a-sidetone), [the nineteenth place's mix measured](#found-on-2026-12-22-the-nineteenth-places-mix-measured-what-is-played-comes-back-chopped-at-125-hz-and-cut-near-115-khz-and-it-is-on-the-capture-too) and [the four sources from `44` to `4a`](#found-on-2026-12-22-the-four-sources-from-44-to-4a-are-no-microphone-in-an-ear-and-4as-quick-repeat-didnt-come-again): the table of routes is searched as far as is worth it and has no clean way to a voice with what is played; the codec's registers are closed. Then the delay over Bluetooth, with the branch of its microphone and this one in one tree, how to be settled first (a merge of that branch into this one is proposed; a rebase of the pushed branch would want a force-push); and the maintainer's two decisions below.
+- **Status:** asked for by the maintainer on 2026-12-21, researched, decided and approved that day, and its spike run the same day on one DualSense on USB, the maintainer listening and handling the pad. Nothing is built, and **the build is held**, the maintainer's choice that day, until the delay the spike found is chased: a pad's microphone reaches its own headphones through PipeWire in 220 ms at the default quantum and 156 at the least, most of it the pad's own ([a concern](../concerns/dualsense-audio-delay-on-usb.md)). The same spike found, by the factory's test commands, that the pad can play its microphone into its own headphones in 12.6 ms, and has its microphone some 70 ms sooner than it gives it to a host ([an idea](../ideas/dualsense-sidetone-by-factory-command.md)). Twenty-nine findings are written below, each as it was made; the first eleven and the two of the night's run were accepted by the maintainer that day.
+- **Next action:** the maintainer's review of the last seven findings, [the delay taken apart](#found-on-2026-12-22-the-delay-taken-apart-by-wire-and-on-the-usb-wire-the-host-some-4-ms-the-pad-43-out-and-24-in-by-its-soonest-microphone), [a WirePlumber rule](#found-on-2026-12-22-a-wireplumber-rule-takes-12-to-16-ms-off-the-hosts-part-the-loop-at-70-ms-with-apialsadisable-batch), [`80` on the pad's capture](#found-on-2026-12-22-80-on-the-pads-capture-is-the-microphone-75-ms-sooner-and-a-loop-through-pipewire-with-it-is-81-to-87-ms-late-but-tolerable), [the feature report `0x21`](#found-on-2026-12-22-the-feature-report-0x21-sets-the-microphones-gain-and-the-headphones-level-until-a-restart-and-no-target-of-it-is-a-sidetone), [no unnamed bit of the ordinary output report](#found-on-2026-12-22-no-unnamed-bit-of-the-pads-ordinary-output-report-is-a-sidetone), [the nineteenth place's mix measured](#found-on-2026-12-22-the-nineteenth-places-mix-measured-what-is-played-comes-back-chopped-at-125-hz-and-cut-near-115-khz-and-it-is-on-the-capture-too) and [the four sources from `44` to `4a`](#found-on-2026-12-22-the-four-sources-from-44-to-4a-are-no-microphone-in-an-ear-and-4as-quick-repeat-didnt-come-again): the table of routes is searched as far as is worth it and has no clean way to a voice with what is played; the codec's registers are closed. Then the delay over Bluetooth, with the branch of its microphone and this one in one tree, how to be settled first (a merge of that branch into this one is proposed; a rebase of the pushed branch would want a force-push); and the maintainer's two decisions below.
 - **Open, for the maintainer:** whether the intercom is worth building for one room at the delay found, and whether sidetone is built at all, both to be decided from what is heard; a note for the kernel's driver's maintainers is drafted outside the repository for the maintainer to send or not.
 - **As the machine was left on 2026-12-22:** the installed daemon, tray and window stopped since the spike began; the pad on a motherboard port with the tester between, restarted and whole, and the headset in its jack with its microphone in its earcups; that card's auto-mute off, its output on the line output at 15% and its input on the line input at 10%, where they were on, the headphones and the front microphone at 70%; a rule at `/run/udev/rules.d/72-dualsense-spike.rules`, gone at a reboot.
 - **Owed on hardware:** the rest of [the spike](#spike-two-pads-on-usb): everything that wants two pads and two people, a second pad and another firmware for all of the above, and a headset other than the one used.
@@ -920,6 +920,45 @@ services.pipewire.wireplumber.extraConfig."52-dualsense-no-batch"."monitor.alsa.
 **It isn't the daemon's to set:** the property is given when WirePlumber makes the card's node. What a setup could do about it, if anything, is a line in the guide.
 
 **Put back:** the file and its two folders removed, WirePlumber restarted, the pad restarted, its nodes without the property again.
+
+### Found on 2026-12-22: the delay taken apart by wire and on the USB wire: the host some 4 ms, the pad 43 out and 24 in by its soonest microphone
+
+That afternoon, 12:00 to 12:45, the maintainer asking whether the delay's parts could be told apart at once. The splitter back in the pad's jack, its headphones to the motherboard card's line input and that card's line output to its microphone; the WirePlumber rule in; a quantum of 64. `delay/leg.sh` times one leg in the graph's own time, a recorder of two channels taking a sink's monitor in one and a source's capture in the other, so no clock but the graph's is in it; `factory/usbwire.py` reads a capture of the pad's bus by usbmon for when the click crossed the wire each way. The bus is shared with the maintainer's keyboard and security key, their choice to stay on it: each capture was seven seconds, only the pad's isochronous packets were read, by its device number, and each file was removed when read.
+
+**The motherboard card alone,** its line output cabled to its line input: 4.1 to 5.1 ms round, ten takes. Taken as 2.3 each way below, which isn't shown.
+
+**The legs, the card's 2.3 ms in each:**
+
+| Leg | The click after |
+|---|---|
+| Out: played to the pad, heard at its jack | 48.0 to 48.7 ms; from another start of the pad 50.5 to 53.1 |
+| The same with `06`, `40` or `42` in the fifth place | 45.4 to 49.4 ms: no source that carries what is played is sooner |
+| In, the capture as the pad starts | 95.8 to 96.8 ms |
+| In, `80` or `82` in the ninth place | 27.1 to 27.2 ms |
+| In, `84` | 32.5 ms |
+| In, `20`, `22` | 51.2 to 51.3 ms |
+| In, `94`, `96` | 51.5 ms |
+| In, `90` | 94.2 ms |
+| In, `24`, `26`, `92` | 96.8 ms |
+| In, `86` | the capture nothing but zeros |
+| The pad alone: into its microphone, `80` in the fifth place, out at its jack | 17.4 to 18.4 ms, so 12.7 to 13.7 of the pad's own |
+
+Three takes a row and five for the out leg and the pad alone, a take to a take within a tenth of a millisecond for most. **The pad's sidetone by wire is what it was by air,** 12.6 ms. **`80` is 69 ms sooner than the capture as it starts,** where the click by air read 74.7, and `20` 45, as by air. **The legs make the loop:** 48.3 out and 27.2 in, less the card's 4.7, is 70.8 ms, and the loop measured whole was 69.5 to 74.6.
+
+**On the USB wire, by the pad's own copy,** `40` in the ninth place, which gives what is played back on the capture: the click came back on the wire 56.29, 56.34 and 56.44 ms after it went out, and by the graph's time 59.7, 60.2 and 60.8. **So the host, out and in together, is 3.4 to 4.4 ms,** and most of that is what waits to be played, 171 frames when read. An out transfer was a packet or two and was on the wire one to two milliseconds after it was given.
+
+**The loop's 71 ms, then:**
+
+| Part | About |
+|---|---|
+| The host, graph to wire and wire to graph | 4 ms |
+| The pad, the wire to its jack | 43 ms |
+| The pad, its jack to the wire, by `80` | 24 ms |
+| By the capture as the pad starts, in place of that | 93 ms |
+
+The split of the host's 4 between out and in is by the frames waiting and not measured, some 3 and 1. **Nothing on the host is left to cut that matters:** 67 of the 71 ms are inside the pad, the larger part on the way out, which no source in the table shortens.
+
+**The pad doesn't take a line output for a microphone** but for a moment after the plug goes in: after a restart it says its headphones are in and its microphone isn't, and takes its built-in one; told to take the external one only, its capture is nothing. The motherboard's output kept awake changed nothing. So the in legs were made after a reseat by the maintainer and without a restart between sources, the ninth place written and nothing else; the capture as it starts was measured both from a pad restarted and so, the same. Two runs before that were lost to it, each restart waited for a minute. A resistor across the splitter's microphone contact would likely cure it and wasn't tried. The night's wired run didn't use the microphone's side.
 
 ## Steps
 

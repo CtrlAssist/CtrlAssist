@@ -793,6 +793,20 @@ package-appimage: licenses-html package-build
     chmod 755 "$out"
     echo "$out"
 
+# For the host's architecture, unpacked and not mounted, so with no FUSE.
+#
+# Run the built AppImage as far as saying its release and finding no daemon
+[group('package')]
+appimage-try:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "ctrlassist-cli").version')
+    app=target/{{ _package_triple }}/dist/ctrlassist-$version-{{ package_arch }}.AppImage
+    socket=$(mktemp -d)/none.sock
+    "$app" --appimage-extract-and-run --version | grep -F "$version"
+    # Which ends with status 1 where there is none.
+    { "$app" --appimage-extract-and-run --socket "$socket" status --json || true; } | grep -F '"alive":false'
+
 # What each container is asked after installing its package: the command
 # runs on that distribution's glibc and finds its libraries, says there is
 # no daemon, and completes its own words; the hiding service runs and
@@ -1005,8 +1019,9 @@ sbom-check: sbom
 
 # For the tag ref that built them (refs/tags/vX.Y.Z), it checks:
 #   - the checksums, when checksums-sha256.txt is there;
-#   - provenance for every package and for the binaries unpacked from them
-#     (what an installed system has), and each binary's SBOM attestation,
+#   - provenance for every package, the AppImage and the binaries unpacked
+#     from them (what an installed system has), and each binary's SBOM
+#     attestation, the hiding service's not being the AppImage's,
 #     both looked up on GitHub and checked from the release's Sigstore
 #     bundles alone;
 #   - that each SBOM asset is the SBOM that was signed;
@@ -1057,11 +1072,27 @@ verify-assets dir ref:
             fi
         done
     done
+    # And its AppImage the same ones, without the hiding service. The image
+    # is behind the runtime, which ends with its ELF section headers: their
+    # offset, and the size and number of them, are at 40, 58 and 60.
+    for arch in x86_64 aarch64; do
+        app=ctrlassist-$version-$arch.AppImage
+        at() { od -An -v -j "$1" -N "$2" -t "u$2" "$app" | tr -d ' '; }
+        unsquashfs -quiet -no-progress -no-xattrs -offset $(($(at 40 8) + $(at 58 2) * $(at 60 2))) \
+            -dest "$work/unpacked/$app" "$app" usr/bin
+        for bin in ctrlassist ctrlassist-gui; do
+            if ! cmp -s "$work/unpacked/$app/usr/bin/$bin" "$work/$arch/$bin"; then
+                echo "$app: its $bin differs from the $arch packages'" >&2
+                exit 1
+            fi
+        done
+    done
     for arch in x86_64 aarch64; do
         deb_arch=$([ "$arch" = x86_64 ] && echo amd64 || echo arm64)
         packages=(ctrlassist_*_"$deb_arch".deb ctrlassist-*."$arch".rpm ctrlassist-*-"$arch".pkg.tar.zst)
+        appimage=ctrlassist-$version-$arch.AppImage
         provenance=ctrlassist-$version-$arch.provenance.sigstore.json
-        for subject in "${packages[@]}" "$work/$arch/ctrlassist" "$work/$arch/ctrlassist-hider" "$work/$arch/ctrlassist-gui"; do
+        for subject in "${packages[@]}" "$appimage" "$work/$arch/ctrlassist" "$work/$arch/ctrlassist-hider" "$work/$arch/ctrlassist-gui"; do
             gh attestation verify "$subject" "${identity[@]}" > /dev/null
             gh attestation verify "$subject" "${identity[@]}" --bundle "$provenance" > /dev/null
             echo "${subject#"$work"/}: provenance OK"
@@ -1069,7 +1100,9 @@ verify-assets dir ref:
         for bin in ctrlassist ctrlassist-hider ctrlassist-gui; do
             sbom=$bin-$version-$arch.cdx.json
             bundle=$bin-$version-$arch.cdx.sigstore.json
-            for subject in "$work/$arch/$bin" "${packages[@]}"; do
+            subjects=("$work/$arch/$bin" "${packages[@]}")
+            if [ "$bin" != ctrlassist-hider ]; then subjects+=("$appimage"); fi
+            for subject in "${subjects[@]}"; do
                 gh attestation verify "$subject" "${identity[@]}" --predicate-type "$sbom_type" > /dev/null
                 gh attestation verify "$subject" "${identity[@]}" --predicate-type "$sbom_type" --bundle "$bundle" > /dev/null
             done
@@ -1079,7 +1112,7 @@ verify-assets dir ref:
                 echo "$sbom differs from the SBOM signed in $bundle" >&2
                 exit 1
             fi
-            echo "$arch/$bin: SBOM OK, for it and its packages; $sbom is the signed one"
+            echo "$arch/$bin: SBOM OK, for it and what ships it; $sbom is the signed one"
         done
     done
     flatpak=ctrlassist-$version-x86_64.flatpak

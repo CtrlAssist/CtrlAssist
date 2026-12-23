@@ -1,6 +1,6 @@
-# The release build and its signatures: distro packages and per-binary SBOMs
-# for x86_64 and arm64, and the experimental Flatpak bundle for x86_64,
-# signed through Sigstore. release.yml calls it on a `v*` tag push. It's a
+# The release build and its signatures: distro packages, the experimental
+# AppImage and per-binary SBOMs for x86_64 and arm64, and the experimental
+# Flatpak bundle for x86_64, signed through Sigstore. release.yml calls it on a `v*` tag push. It's a
 # reusable workflow so that its signatures name it, not the caller, as the
 # signer (SLSA Build Level 3). Verifiers pin it with
 #   --signer-workflow CtrlAssist/CtrlAssist/.github/workflows/build-packages.yml
@@ -43,13 +43,14 @@ jobs:
       # libudev, libsystemd and (for the settings window) fontconfig are what
       # the binaries link. uuid-runtime is Debian's home for uuidgen, which
       # `just sbom` uses for each SBOM's serial number. gettext's msgfmt
-      # compiles the tray's translations (`just i18n-compile`).
+      # compiles the tray's translations (`just i18n-compile`). The last
+      # three are `just package-appimage`'s.
       - name: Libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libudev-dev libsystemd-dev libfontconfig1-dev pkg-config uuid-runtime \
-            gettext
+            gettext squashfs-tools librsvg2-bin desktop-file-utils
 
       - name: Toolchain
         run: rustup show
@@ -86,7 +87,12 @@ jobs:
           use-cache: false
 
       - name: Package
-        run: just package-all
+        run: just package-all package-appimage
+
+      # Unpacked and not mounted, for the runner's want of a setuid
+      # fusermount3. On arm64 nothing else runs it.
+      - name: Try the AppImage
+        run: just appimage-try
 
       # One SBOM per shipped binary; the job fails if one lists different
       # crates than the binary embeds.
@@ -96,13 +102,14 @@ jobs:
       # Everything the attest and release jobs need, in one flat artifact
       # (upload-artifact roots a multi-path upload at the paths' common
       # ancestor, so files from two directories would land in subfolders):
-      #   assets/         the packages and SBOMs, which become release
+      #   assets/         the packages, the AppImage and SBOMs, which become release
       #                   assets;
       #   attest/<arch>/  what the attest job signs, as checksum files it
       #                   reads without needing the binaries themselves: the
-      #                   packages and binaries for provenance, and each
-      #                   binary plus the packages that ship it for that
-      #                   binary's SBOM. Binaries are named <arch>/<binary>,
+      #                   packages, the AppImage and binaries for
+      #                   provenance, and each binary plus what ships it
+      #                   for that binary's SBOM: the packages, and the
+      #                   AppImage but for the hiding service's. Binaries are named <arch>/<binary>,
       #                   since both architectures' share a name.
       # Every file name differs between the two legs, so the jobs that
       # download both artifacts into one directory never see a clash.
@@ -113,17 +120,22 @@ jobs:
           att=$out/attest/$arch
           rm -rf "$out" && mkdir -p "$out/assets" "$att"
           cp target/nfpm-dist/ctrlassist_*.deb target/nfpm-dist/ctrlassist-*.rpm \
-            target/nfpm-dist/ctrlassist-*.pkg.tar.zst target/sbom/*.cdx.json "$out/assets/"
+            target/nfpm-dist/ctrlassist-*.pkg.tar.zst target/nfpm-dist/ctrlassist-*.AppImage \
+            target/sbom/*.cdx.json "$out/assets/"
           (cd "$out/assets" && sha256sum ctrlassist_*.deb ctrlassist-*.rpm ctrlassist-*.pkg.tar.zst) > "$att/packages.sha256"
+          (cd "$out/assets" && sha256sum ctrlassist-*.AppImage) > "$att/appimage.sha256"
           # Each SBOM names its binary, so no filename glob can mistake
           # `ctrlassist-hider-…` or `ctrlassist-gui-…` for `ctrlassist-…`.
           for sbom in target/sbom/*.cdx.json; do
             bin=$(jq -r .metadata.component.name "$sbom")
             echo "$(sha256sum < "target/nfpm-dist/$bin" | cut -d' ' -f1)  $arch/$bin" > "$att/$bin.sha256"
-            cat "$att/$bin.sha256" "$att/packages.sha256" > "$att/$bin-sbom-subjects.sha256"
+            ships=("$att/packages.sha256" "$att/appimage.sha256")
+            # The AppImage is without the hiding service.
+            if [ "$bin" = ctrlassist-hider ]; then ships=("$att/packages.sha256"); fi
+            cat "$att/$bin.sha256" "${ships[@]}" > "$att/$bin-sbom-subjects.sha256"
             cp "$sbom" "$att/$bin.cdx.json"
           done
-          cat "$att/packages.sha256" "$att/ctrlassist.sha256" "$att/ctrlassist-hider.sha256" \
+          cat "$att/packages.sha256" "$att/appimage.sha256" "$att/ctrlassist.sha256" "$att/ctrlassist-hider.sha256" \
             "$att/ctrlassist-gui.sha256" > "$att/provenance-subjects.sha256"
           find "$out" -type f | sort
 
@@ -135,8 +147,8 @@ jobs:
           path: target/release-out/
 
   # Signing, one leg per architecture: one provenance attestation over that
-  # architecture's three packages and three binaries, and one SBOM attestation
-  # per binary, over the binary and the packages that ship it. Each
+  # architecture's three packages, its AppImage and three binaries, and one
+  # SBOM attestation per binary, over the binary and what ships it. Each
   # attestation's Sigstore bundle is uploaded too, for the release to carry,
   # named after what it signs.
   attest:

@@ -67,11 +67,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # bsdtar unpacks all three package formats.
+      # bsdtar unpacks all three package formats, and unsquashfs the
+      # AppImage.
       - name: Libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libarchive-tools
+          sudo apt-get install -y --no-install-recommends libarchive-tools squashfs-tools
 
       - name: Setup
         uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
@@ -97,8 +98,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: just verify-assets out/assets "$GITHUB_REF"
 
-  # One draft release with both architectures' packages, SBOMs and
-  # signature bundles, the Flatpak bundle with its own, and a single
+  # One draft release with both architectures' packages, AppImages, SBOMs
+  # and signature bundles, the Flatpak bundle with its own, and a single
   # checksum file. One job creates it, so the build legs can't race to.
   release:
     needs: verify
@@ -123,7 +124,7 @@ jobs:
       - name: Checksums
         run: |
           cd out/assets
-          sha256sum ctrlassist_*.deb ctrlassist-*.rpm ctrlassist-*.pkg.tar.zst ctrlassist-*.flatpak ctrlassist*.cdx.json ctrlassist*.sigstore.json > checksums-sha256.txt
+          sha256sum ctrlassist_*.deb ctrlassist-*.rpm ctrlassist-*.pkg.tar.zst ctrlassist-*.AppImage ctrlassist-*.flatpak ctrlassist*.cdx.json ctrlassist*.sigstore.json > checksums-sha256.txt
           cat checksums-sha256.txt
 
       # One draft per tag. A rerun (of this job or of the tag push) refreshes
@@ -140,7 +141,7 @@ jobs:
         run: |
           shopt -s failglob
           cd out/assets
-          files=(ctrlassist_*.deb ctrlassist-*.rpm ctrlassist-*.pkg.tar.zst ctrlassist-*.flatpak ctrlassist*.cdx.json ctrlassist*.sigstore.json checksums-sha256.txt)
+          files=(ctrlassist_*.deb ctrlassist-*.rpm ctrlassist-*.pkg.tar.zst ctrlassist-*.AppImage ctrlassist-*.flatpak ctrlassist*.cdx.json ctrlassist*.sigstore.json checksums-sha256.txt)
           # Start the generated notes at the latest published release, by
           # name: GitHub's own choice of starting point isn't reliable.
           notes=(--generate-notes)

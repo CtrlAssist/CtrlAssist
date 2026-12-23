@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** the spike is run and [what it changes](#what-it-changes) decided, on 2026-12-23. Steps 2 to 6 are built: `just package-appimage` makes the file, `just package-test` tries it in containers, and opened, it brings up its daemon and tray through the session bus, which was seen in virtual machines on both buses and with a `noexec` runtime directory; and it starts its tray at the next login. `system install` and `system remove` give and take away device access. `just vm appimage` sees all but the login on both session buses, the rule applied by a real udev among it; a restart after `system install`, and SteamOS, are untried. The full test suite hasn't run on steps 3 to 5: it waits for Steam to be closed on the maintainer's machine, before the branch is pushed. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
-- **Next action:** step 7.
+- **Status:** the spike is run and [what it changes](#what-it-changes) decided, on 2026-12-23. Steps 2 to 6 are built: `just package-appimage` makes the file, `just package-test` tries it in containers, and opened, it brings up its daemon and tray through the session bus, which was seen in virtual machines on both buses and with a `noexec` runtime directory; and it starts its tray at the next login. `system install` and `system remove` give and take away device access. `just vm appimage` sees all but the login on both session buses, the rule applied by a real udev among it; a restart after `system install`, and SteamOS, are untried. The full test suite passed on steps 2 to 6 on 2026-12-23. Step 7 is written and was rehearsed at a desk, the release's staging script and `verify-assets` run on a build of x86_64 with a stand-in for GitHub's signatures; the workflows haven't run, and nothing has been built or run on arm64. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
+- **Next action:** step 8, and the packages job's verdict on step 7 once the pull request is ready for review.
 
 ## Goal
 
@@ -211,4 +211,7 @@ Each becomes an entry in `docs/ideas/` when the plan retires.
   - What it costs: a copy goes on granting what it grants, should a later rule grant less, until `system remove`. The guide is to say so.
   - `system remove` also takes away unedited files under the packages' names, as the guide has had them put there by hand.
 - **`just vm appimage` tries the file `just package-appimage` made** (step 6), and not one built by Nix, whose binaries aren't the released ones. A flake can't see the file, so the recipe names it in the environment and the check is there only then: `nix flake check` doesn't run it.
+- **The AppImage is under the SBOMs of the two binaries it carries** (step 7), and not the hiding service's, which it is without. `verify-assets` unpacks it and compares both with the packages'.
+- **CI runs the AppImage it builds,** `just appimage-try` (step 7), as far as its release and a `status`: on arm64 nothing else does.
+- **By hand it is to be tried on Fedora atomic or Bazzite, and on an ordinary distribution** (step 9), the maintainer's choice on 2026-12-23. SteamOS stays untried, and the guide is to say so.
 - **`just package-test` runs its containers side by side** (step 2), there being five now, and names this release's packages, where it took any version's left in the directory.

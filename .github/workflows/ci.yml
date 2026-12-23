@@ -399,13 +399,13 @@ jobs:
           persist-credentials: false
 
       # gettext's msgfmt compiles the tray's translations (`just
-      # i18n-compile`).
+      # i18n-compile`); the last three are `just package-appimage`'s.
       - name: Libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libudev-dev libsystemd-dev libfontconfig1-dev pkg-config uuid-runtime \
-            gettext
+            gettext squashfs-tools librsvg2-bin desktop-file-utils
 
       - name: Toolchain
         run: rustup show
@@ -429,7 +429,12 @@ jobs:
           use-cache: false
 
       - name: Package
-        run: just package-all
+        run: just package-all package-appimage
+
+      # Unpacked and not mounted, for the runner's want of a setuid
+      # fusermount3. On arm64 nothing else runs it.
+      - name: Try the AppImage
+        run: just appimage-try
 
       - name: SBOMs
         run: just sbom-check

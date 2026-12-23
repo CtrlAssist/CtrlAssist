@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** the spike is run and [what it changes](#what-it-changes) decided, on 2026-12-23. Steps 2 to 5 are built: `just package-appimage` makes the file, `just package-test` tries it in containers, and opened, it brings up its daemon and tray through the session bus, which was seen in virtual machines on both buses and with a `noexec` runtime directory; and it starts its tray at the next login. `system install` and `system remove` are built and tested over a temporary root, and tried in a sandbox with an `/etc` of its own; no real system has had its rule applied by them yet, which step 6 is to see. The full test suite hasn't run on steps 3 to 5: it waits for Steam to be closed on the maintainer's machine, before the branch is pushed. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
-- **Next action:** step 6. One question is open: what a package installed after `system install` does about the copy of the rule under `/etc`, which udev uses in place of the package's own.
+- **Next action:** step 6.
 
 ## Goal
 
@@ -205,4 +205,9 @@ Each becomes an entry in `docs/ideas/` when the plan retires.
 - **A failure for want of access names the command** (step 5), the maintainer's choice on the same day: from an AppImage's daemon, where neither a package nor the command has put the rule there, the reason a profile didn't start ends with `sudo`, the AppImage's own path and `system install`. The reason is the daemon's, so the window, the tray and the command line show it alike and no catalog changes.
 - **SteamOS's keep list is written where its directory is there** (step 5), not by the system's name, as [Determinate's Nix installer](https://github.com/DeterminateSystems/nix-installer/blob/v0.34.0/src/planner/steam_deck.rs) does. It has no line saying who wrote it, nothing found saying whether the list takes comments.
 - **A file put there by hand from the guide counts as the command's own** (step 5), to be replaced or removed; any other file of the same name is left alone, and the command stops before it writes anything.
+- **The files under `/etc` have names of their own** (step 5), `70-ctrlassist-local.rules` and `ctrlassist-local.conf`, where [the design](#what-a-command-puts-on-the-host) has the packages' names; the maintainer's choice on 2026-12-23, and the Flatpak guide's steps by hand follow it. Of files with one name udev and systemd read only the one in `/etc`, so a copy left from the AppImage would have hidden a newer rule that a package brings.
+  - Tried: with one name, udev read the rule once and `modules-load.d` lost the modules only the package's list had; with two, both were read. The command's rule sorts just before the package's, which so has the last word.
+  - Set aside: writing where the packages do, `/usr/lib`, which is read-only on SteamOS and Fedora's atomic systems, and where pacman refuses to install over a file it doesn't own (dpkg and rpm replace it without a word); a notice from the packages' install script; and that script deleting the copy. Sunshine's AppImage writes its packages' names under `/etc`, and so has the clash.
+  - What it costs: a copy goes on granting what it grants, should a later rule grant less, until `system remove`. The guide is to say so.
+  - `system remove` also takes away unedited files under the packages' names, as the guide has had them put there by hand.
 - **`just package-test` runs its containers side by side** (step 2), there being five now, and names this release's packages, where it took any version's left in the directory.

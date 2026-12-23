@@ -6,6 +6,10 @@
 //! runs by them: udev and systemd read them, so they work on with the
 //! AppImage moved or deleted, and serve a Flatpak just as well.
 //!
+//! The files have names of their own. Under the packages' names they would
+//! be read in place of the packages', also once a package brings a newer
+//! rule: of files with one name udev and systemd read only that in `/etc`.
+//!
 //! A file somebody else wrote is never touched. One written here is known
 //! by its first line, or by holding just what the packages' does, as one
 //! put there by hand from the user guide's text.
@@ -24,24 +28,33 @@ use crate::{appimage, durable};
 const MARK: &str =
     "# Written by `ctrlassist system install`; `ctrlassist system remove` takes it away.\n";
 
-const RULE: &str = "70-ctrlassist.rules";
 const RULE_TEXT: &str = include_str!("../../../packaging/udev/70-ctrlassist.rules");
 const MODULES_TEXT: &str = include_str!("../../../packaging/modules-load/ctrlassist.conf");
 
-/// Where the rule and the module list go, under the root.
-const RULE_PATH: &str = "etc/udev/rules.d/70-ctrlassist.rules";
-const MODULES_PATH: &str = "etc/modules-load.d/ctrlassist.conf";
+/// Where the rule and the module list go, under the root. The rule sorts
+/// just before the packages', whose word is then the last, and like it
+/// before systemd's `73-seat-late.rules`.
+const RULE_PATH: &str = "etc/udev/rules.d/70-ctrlassist-local.rules";
+const MODULES_PATH: &str = "etc/modules-load.d/ctrlassist-local.conf";
+
+/// The same two under the packages' names, as the user guide once had
+/// them put there by hand.
+const BY_HAND_PATHS: [&str; 2] = [HAND_RULE_PATH, "etc/modules-load.d/ctrlassist.conf"];
+const HAND_RULE_PATH: &str = "etc/udev/rules.d/70-ctrlassist.rules";
 
 /// Where a package puts its rule, under the root. The second is the
 /// first again wherever `/lib` is a link.
-const PACKAGED: [&str; 2] = ["usr/lib/udev/rules.d", "lib/udev/rules.d"];
+const PACKAGED: [&str; 2] = [
+    "usr/lib/udev/rules.d/70-ctrlassist.rules",
+    "lib/udev/rules.d/70-ctrlassist.rules",
+];
 
 /// What SteamOS keeps of `/etc` across an update beyond its own list: the
 /// files named by those in this directory, a path to a line.
 const KEEP_DIR: &str = "etc/atomic-update.conf.d";
 const KEEP_PATH: &str = "etc/atomic-update.conf.d/ctrlassist.conf";
 const KEEP_TEXT: &str =
-    "/etc/udev/rules.d/70-ctrlassist.rules\n/etc/modules-load.d/ctrlassist.conf\n";
+    "/etc/udev/rules.d/70-ctrlassist-local.rules\n/etc/modules-load.d/ctrlassist-local.conf\n";
 
 /// The user guide's steps for a Flatpak, which can't change its host.
 const BY_HAND: &str =
@@ -86,7 +99,7 @@ fn install_under(root: &Path, run: Run<'_>) -> anyhow::Result<Changed> {
     refuse_a_flatpak(root)?;
     if let Some(packaged) = packaged(root) {
         let ours = if root.join(RULE_PATH).exists() {
-            ". The copy under /etc is used in its place: `system remove` takes that away"
+            ". The copy under /etc isn't needed any more: `system remove` takes it away"
         } else {
             ""
         };
@@ -136,6 +149,12 @@ fn remove_under(root: &Path, run: Run<'_>) -> anyhow::Result<Changed> {
             ours.push(path);
         }
     }
+    for path in BY_HAND_PATHS.map(|path| root.join(path)) {
+        // Another's file of that name is no business of this command's.
+        if is_in_etc(root, &path) && there(&path).unwrap_or(false) {
+            ours.push(path);
+        }
+    }
     let mut changed = Changed::default();
     for path in ours {
         durable::remove(&path).map_err(|error| explained(&error, "removing", &path))?;
@@ -154,12 +173,24 @@ fn refuse_a_flatpak(root: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The rule a package installed, if one did.
+/// The rule a package installed, if one did, or a NixOS configuration,
+/// whose `/etc` leads to it in the store.
 fn packaged(root: &Path) -> Option<PathBuf> {
+    let configured = root.join(HAND_RULE_PATH);
     PACKAGED
         .iter()
-        .map(|dir| root.join(dir).join(RULE))
+        .map(|path| root.join(path))
         .find(|rule| rule.exists())
+        .or_else(|| (configured.exists() && !is_in_etc(root, &configured)).then_some(configured))
+}
+
+/// Whether the file at `path` is itself under `/etc`, and not elsewhere
+/// with a link there leading to it.
+fn is_in_etc(root: &Path, path: &Path) -> bool {
+    match (fs::canonicalize(root.join("etc")), fs::canonicalize(path)) {
+        (Ok(etc), Ok(real)) => real.starts_with(etc),
+        _ => false,
+    }
 }
 
 /// Whether the file at `path` is there, to be replaced or removed. One
@@ -254,10 +285,17 @@ pub(crate) fn advice() -> String {
 
 fn advice_under(root: &Path, appimage: Option<&Path>) -> String {
     match appimage {
-        Some(file) if !root.join(RULE_PATH).exists() && packaged(root).is_none() => format!(
-            ". To give yourself access, run this in a terminal, then try again: sudo {} system install",
-            quoted(file)
-        ),
+        Some(file)
+            if ![RULE_PATH, HAND_RULE_PATH]
+                .iter()
+                .any(|rule| root.join(rule).exists())
+                && packaged(root).is_none() =>
+        {
+            format!(
+                ". To give yourself access, run this in a terminal, then try again: sudo {} system install",
+                quoted(file)
+            )
+        }
         _ => String::new(),
     }
 }
@@ -286,6 +324,10 @@ fn quoted(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The packages' names for the two files.
+    const RULE_SHIPPED: &str = "70-ctrlassist.rules";
+    const MODULES_SHIPPED: &str = "ctrlassist.conf";
 
     /// Installs or removes under `root`, and returns the programs that
     /// would have been run.
@@ -399,11 +441,47 @@ mod tests {
         with(install_under, root).0.unwrap();
         put(root, "usr/lib/udev/rules.d/70-ctrlassist.rules", RULE_TEXT);
         let error = with(install_under, root).0.unwrap_err().to_string();
-        assert!(error.contains("`system remove` takes that away"), "{error}");
+        assert!(error.contains("`system remove` takes it away"), "{error}");
         assert_eq!(with(remove_under, root).0.unwrap().files.len(), 2);
         let error = with(install_under, root).0.unwrap_err().to_string();
         assert!(error.ends_with("gives this access already"), "{error}");
         assert!(packaged(root).unwrap().exists());
+    }
+
+    #[test]
+    fn the_files_are_never_read_in_place_of_a_packages() {
+        for (ours, packaged) in [(RULE_PATH, RULE_SHIPPED), (MODULES_PATH, MODULES_SHIPPED)] {
+            let name = Path::new(ours).file_name().unwrap().to_str().unwrap();
+            assert!(name < packaged, "{name} is read before {packaged}");
+            assert!(name < "73-seat-late.rules" || name.ends_with(".conf"));
+        }
+    }
+
+    #[test]
+    fn files_put_there_by_hand_under_the_packages_names_are_removed_if_unedited() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let [rule, modules] = BY_HAND_PATHS;
+        put(root, rule, RULE_TEXT);
+        put(root, modules, "uinput\n");
+        assert_eq!(advice_under(root, Some(Path::new("/a.AppImage"))), "");
+        let done = with(remove_under, root).0.unwrap();
+        assert_eq!(done.files, [root.join(rule)]);
+        assert!(root.join(modules).exists(), "somebody else's");
+    }
+
+    #[test]
+    fn a_nixos_configurations_rule_is_a_packages_and_is_left() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        put(root, "nix/rules.d/70-ctrlassist.rules", RULE_TEXT);
+        fs::create_dir_all(root.join("etc/udev")).unwrap();
+        std::os::unix::fs::symlink(root.join("nix/rules.d"), root.join("etc/udev/rules.d"))
+            .unwrap();
+        let error = with(install_under, root).0.unwrap_err().to_string();
+        assert!(error.ends_with("gives this access already"), "{error}");
+        assert_eq!(with(remove_under, root).0.unwrap(), Changed::default());
+        assert!(root.join(HAND_RULE_PATH).exists());
     }
 
     #[test]

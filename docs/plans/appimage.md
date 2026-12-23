@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** the spike is run, on 2026-12-23, and [what it changes](#what-it-changes) is decided. Nothing is built. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
-- **Next action:** a second round of the spike, asked for by the maintainer, on what the first left out: the tray, the AppImage moved or deleted, swap, and a runtime directory that is `noexec`. Then stop for review, then step 2.
+- **Status:** the spike is run, on 2026-12-23, and [what it changes](#what-it-changes) is decided. Its [second round](#the-second-round), the same day, bears the decision out and waits for the maintainer's review. Nothing is built. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
+- **Next action:** the maintainer's review of the second round, then step 2.
 
 ## Goal
 
@@ -129,7 +129,31 @@ An earlier pair at 250 events a second, reclaimed once a second, gave the same: 
 
 **The file moved or replaced under a running daemon** does it no harm: it went on, and started a setup after its memory was reclaimed. A restart after a move fails with `Unable to locate executable`, and systemd tries again each time.
 
-**Not tried:** any host but NixOS, SteamOS above all; a runtime directory mounted `noexec`; the tray; a real pad; arm64; swap.
+### The second round
+
+What the first left out, in the same machine with dbus-broker, the daemon and the tray running from the copy as decided.
+
+**The copy holds.** The bus starts both from it, and the tray reads a catalog put beside it: "Settings" came out in German. Stopped together with a profile running, both ended cleanly every time and left no mount.
+
+**The AppImage can go.** With it moved, and then deleted, each was killed with `kill -9` and came back, was restarted by hand, and was stopped and started again by the bus; a profile then started. The copy replaced by a rename left both running on the old one until they were restarted, and then on the new one. After a logout the runtime directory was gone, the copy with it.
+
+**A `noexec` runtime directory is told beforehand.** `access` with `X_OK` refuses the copy there and allows the AppImage, so whatever writes the units can ask before it writes them. Units that name the copy regardless fail with status 203. Those that name the AppImage with `KillMode=process` ran both, and stopped them cleanly with no mount left, three times of three.
+
+**With swap, the copy still does better than the mount, and no longer as well as the disk.** All of the user's memory pushed out once a second, which is still far harsher than a game; three runs of each:
+
+| Runs from | Compressed swap (zram): p50 | p99.9 | Slowest | Swap on a disk: events lost |
+|---|---|---|---|---|
+| The mount | 143–152 µs | 10–26 ms | **11–31 ms** | 16–32% |
+| Disk | 123–145 µs | 1.0–1.2 ms | 1.5–3.1 ms | 0–4% |
+| The copy | 180–201 µs | 1.1–2.1 ms | 1.8–3.2 ms | 6–11% |
+
+With zram, pushed out some four times a second at most, the order was the same: 24–62 ms from the mount, 1.9–4.2 from disk, 2.0–2.9 from the copy. With swap on a disk the bench read back fewer events than it sent, so it gives no latency but for one run from disk, whose slowest was 97 ms. The bench's and the daemon's own data were swapped too, so not all of the loss is the program's place.
+
+That last column is about more than the AppImage: under such pressure a package's daemon loses events too, nothing keeping its memory from being swapped. Locking what the input thread uses would help every channel. It isn't tried, and is no part of this plan.
+
+**Seen on the way:** with no icon theme installed the tray took four to six seconds of processor time to come up, from the copy and the mount alike, and 5 ms once the machine had Breeze's. It is the search for icons that aren't there, and a package's tray would do the same.
+
+**Still not tried:** any host but NixOS, SteamOS above all; a real pad; arm64; an icon in a real panel.
 
 ### What it changes
 
@@ -141,7 +165,7 @@ Decided by the maintainer on 2026-12-23:
 
 ## Risks
 
-- **The copy is memory, and memory can be swapped.** A page of it put out to swap is read back when next run, as the daemon's own data is. The spike's second round measures it.
+- **The copy is memory, and memory can be swapped.** A page of it put out to swap is read back when next run, as the daemon's own data is. [Measured](#the-second-round): worse than a program on the disk where swap is a disk, and still better than the mount.
 - **A stale path.** The daemon and the tray have the copy, but the window's bus file names the AppImage: with the file moved, the tray can't open the window until the AppImage is next opened. The error is the bus's, and Troubleshooting is to name it.
 - **Two versions at once.** Opening a newer AppImage beside a running older daemon is the packages' upgrade case, which the check of releases already reports. The files written last win at the next start.
 

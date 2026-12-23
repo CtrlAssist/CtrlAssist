@@ -3,7 +3,8 @@
 # It prints what it sees and asserts little. Thrown away with the plan.
 #
 #   FIXTURE=$(nix build .#fixture --no-link --print-out-paths) \
-#     nix build --impure -L -f spikes/appimage broker   (or: reference, latency)
+#     nix build --impure -L -f spikes/appimage broker   (or: reference, latency,
+#     copy, noexec, zram, diskswap)
 let
   root = ../..;
   lock = builtins.fromJSON (builtins.readFile (root + "/flake.lock"));
@@ -33,12 +34,20 @@ let
     chmod +x $out
   '';
 
+  # One message in German, to see the tray find its catalogs.
+  catalog = pkgs.runCommandLocal "ctrlassist-tray.mo" { nativeBuildInputs = [ pkgs.gettext ]; } ''
+    printf '%s\n' 'msgid ""' 'msgstr "Content-Type: text/plain; charset=UTF-8\n"' "" \
+      'msgid "Settings"' 'msgstr "Einstellungen"' > tray.po
+    msgfmt -o $out tray.po
+  '';
+
   check =
     implementation: script:
     pkgs.testers.runNixOSTest {
       name = "appimage-spike";
       nodes.machine = {
         services.dbus.implementation = implementation;
+        i18n.extraLocales = [ "de_DE.UTF-8/UTF-8" ];
         # What a distribution has at the usual paths: the ELF interpreter
         # and the libraries the packages declare.
         programs.nix-ld = {
@@ -83,14 +92,22 @@ let
         virtualisation.memorySize = 3072;
         virtualisation.cores = 4;
         virtualisation.diskSize = 4096;
-        environment.systemPackages = [ (builtins.storePath (builtins.getEnv "FIXTURE")) ];
+        # An icon theme, as any desktop has: with none, the tray took five
+        # seconds to look for its icons before it came up.
+        environment.systemPackages = [
+          pkgs.kdePackages.breeze-icons
+          (builtins.storePath (builtins.getEnv "FIXTURE"))
+        ];
       };
       testScript = ''
         APPIMAGE_SRC = "${appimage}"
         TREE = "${tree}"
+        CATALOG = "${catalog}"
       ''
       + builtins.readFile ./setup.py
-      + builtins.readFile script;
+      + pkgs.lib.concatMapStrings (part: if builtins.isPath part then builtins.readFile part else part) (
+        pkgs.lib.toList script
+      );
       skipTypeCheck = true;
       skipLint = true;
     };
@@ -100,4 +117,22 @@ in
   broker = check "broker" ./services.py;
   reference = check "dbus" ./services.py;
   latency = check "broker" ./latency.py;
+  copy = check "broker" [
+    ./second.py
+    ./copy.py
+  ];
+  noexec = check "broker" [
+    ./second.py
+    ./noexec.py
+  ];
+  zram = check "broker" [
+    "SWAP, PERIOD = \"zram\", 1\n"
+    ./second.py
+    ./swap.py
+  ];
+  diskswap = check "broker" [
+    "SWAP, PERIOD = \"disk\", 1\n"
+    ./second.py
+    ./swap.py
+  ];
 }

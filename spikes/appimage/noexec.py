@@ -1,0 +1,13 @@
+# --- A runtime directory that is noexec: the copy refused, the mount used
+write_copy()
+machine.succeed("mount -o remount,noexec /run/user/1000")
+say("the runtime directory", machine.execute("findmnt -no FSTYPE,OPTIONS /run/user/1000")[1])
+say("access(X_OK) on the copy, on the AppImage", (alice(f"test -x {COPY}")[0], alice(f"test -x {APP}")[0]))
+say("the copy run by hand", alice(f"{COPY} --version"))
+both(COPY)
+say("asked, the units naming the copy", (ask(), state("ctrlassist-daemon"), journal(lines=4)))
+alice("systemctl --user stop ctrlassist-daemon; systemctl --user reset-failed")
+both(APP, "process")
+pads_and_profile()
+stop_both("from the mount, KillMode=process")
+say("the tray's menu", (ask_tray(), menu()))

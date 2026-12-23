@@ -57,9 +57,9 @@ def ask():
     return alice(f"{BUS} StartServiceByName su {ID}.Daemon 0")
 
 
-def running():
+def running(client=None):
     for _ in range(50):
-        if '"phase":"running"' in alice(f"{APP} setups --json")[1]:
+        if '"phase":"running"' in alice(f"{client or APP} setups --json")[1]:
             return True
         time.sleep(0.2)
     return False

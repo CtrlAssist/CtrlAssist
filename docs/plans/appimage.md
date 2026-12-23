@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** the spike is run, on 2026-12-23, and its [findings](#what-the-spike-found) wait for the maintainer's review. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
-- **Next action:** the maintainer's answer to [what the findings change](#what-it-changes), then step 2.
+- **Status:** the spike is run, on 2026-12-23, and [what it changes](#what-it-changes) is decided. Nothing is built. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
+- **Next action:** a second round of the spike, asked for by the maintainer, on what the first left out: the tray, the AppImage moved or deleted, swap, and a runtime directory that is `noexec`. Then stop for review, then step 2.
 
 ## Goal
 
@@ -50,8 +50,10 @@ So a daemon as a **systemd user unit naming the AppImage** is what others do, an
 - **`AppRun` picks the program:** the window with no arguments, else `ctrlassist` with the arguments given. It is a few lines of `sh`, shipped content and not tooling. `ctrlassist service daemon` and `service tray` need nothing more.
 - **Never over an installed CtrlAssist.** The runtime directory comes first, so its files would shadow a package's. Where the bus can already start the daemon's name from a file the AppImage didn't write, it writes nothing and says which is used.
 - **It knows itself by its place:** `APPIMAGE` is set and the running binary is under `APPDIR`. `APPIMAGE` alone isn't enough, since a terminal that is itself an AppImage hands it to all it starts.
-- **`KillMode=mixed` in its units.** The process that serves the FUSE mount is in the unit's control group, and by default systemd's stop signals it with the daemon: the daemon's own binary could go from under it while it gives the pads back. `mixed` signals the daemon alone and ends the rest after it. This is read from the runtime's source; step 1 tries it.
-- **It writes its units and bus files in the runtime directory, each time it is run.** The window, the tray and a command that acts write the packages' two user units and three bus service files under `$XDG_RUNTIME_DIR` with the AppImage's path in them, then ask systemd and the bus to reload. From there on everything is as in a package: the bus starts the units, and they restart and log to the journal. Nothing of it outlasts the session, and a moved file is right again when next opened. The directories are documented for files made as a session runs, but no other AppImage was found using them, so the spike tries it first.
+- **Its daemon and tray run from a copy of the command in the runtime directory,** and not from the mount: `$XDG_RUNTIME_DIR/ctrlassist-appimage/bin/ctrlassist`, with the tray's catalogs under `share/locale` beside `bin`, where it looks for them. Whatever writes the units writes the copy, under a temporary name and then renamed, so a daemon running from the older one keeps it. The units keep systemd's default `KillMode`, and the window still runs from the mount. It holds 20 MB of memory until logout. [The spike](#what-the-spike-found) has the reasons: from the mount, the default crashes the daemon at each stop, and input waits longer when memory is short.
+  - Where the runtime directory is `noexec` the copy can't run, and the units name the AppImage with `KillMode=process`.
+  - Set aside: that for everyone. It is less code, but keeps the longer waits, and a restart fails once the file has moved. And `KillMode=mixed`, this plan's first choice, which leaves a dead mount at each stop.
+- **It writes its units and bus files in the runtime directory, each time it is run.** The window, the tray and a command that acts write the packages' two user units and three bus service files under `$XDG_RUNTIME_DIR` with the paths of the copy and of the AppImage in them, then ask systemd and the bus to reload. From there on everything is as in a package: the bus starts the units, and they restart and log to the journal. Nothing of it outlasts the session, and a moved file is right again when next opened. The directories are documented for files made as a session runs, but no other AppImage was found using them, so the spike tries it first.
   - The fallback, if the spike finds it doesn't hold, is the same files in the home directory, as appimaged does, with a way to remove them.
   - Set aside: the same written only by an install command, as Sunshine does, where a file that is only opened shows a window with no daemon; and the window starting the two as its children, with no restart and a second way of starting beside the bus.
 - **Not in the AppImage's own running:** the hiding service, which runs as a user of its own from a system unit; the real-time drop-in; shell completions. A hiding service the host has is found at its socket, as by any daemon.
@@ -131,25 +133,23 @@ An earlier pair at 250 events a second, reclaimed once a second, gave the same: 
 
 ### What it changes
 
-Recommended, and not yet decided:
+Decided by the maintainer on 2026-12-23:
 
-1. **The daemon and the tray run from a copy of the command in the runtime directory,** written beside the units by whatever writes those, under a temporary name and then renamed. It ends the crash, the leftover mounts and the longer tail together, keeps systemd's default `KillMode`, and lets the daemon restart after the AppImage is moved or deleted, until logout. It costs 20 MB of memory for the session. The tray's catalogs go beside it, where it looks for them. The window still runs from the mount.
-   - The other way is to stay on the mount with `KillMode=process`: no copy, but the tail stays, as does a restart that fails once the file has moved.
-   - Where the runtime directory is `noexec` the copy can't run. The units would then name the AppImage, with `KillMode=process`.
-2. **`KillMode=mixed` goes,** whichever is chosen.
+1. **The daemon and the tray run from a copy in the runtime directory,** as [Decisions](#decisions) now has it, which ends the crash, the leftover mounts and the longer waits together.
+2. **`KillMode=mixed` goes.**
 3. **The guide says what no FUSE looks like,** a double-click that does nothing, with the package to install and `--appimage-extract-and-run`.
 
 ## Risks
 
-- **The input thread's code is read through FUSE.** A page of the binary not in memory is fetched by a user process that decompresses it, and nothing locks the daemon's memory. A page evicted under memory pressure, as beside a large game, could stall input longer than a disk would. Step 1 measures it; if it shows, the AppImage's units run a copy unpacked in the runtime directory.
-- **A stale path.** A file deleted or renamed while its daemon runs can't be started again until it is next opened. The error is systemd's, and Troubleshooting is to name it.
+- **The copy is memory, and memory can be swapped.** A page of it put out to swap is read back when next run, as the daemon's own data is. The spike's second round measures it.
+- **A stale path.** The daemon and the tray have the copy, but the window's bus file names the AppImage: with the file moved, the tray can't open the window until the AppImage is next opened. The error is the bus's, and Troubleshooting is to name it.
 - **Two versions at once.** Opening a newer AppImage beside a running older daemon is the packages' upgrade case, which the check of releases already reports. The files written last win at the next start.
 
 ## Steps
 
 1. **Spike:** an AppImage put together by hand from the packaged binaries. Does it run with `fusermount3` alone, and by extract-and-run? Do hand-written runtime units and bus files start the daemon on dbus-broker and on dbus-daemon? Does the daemon outlive the window's mount, and stop cleanly with `KillMode=mixed` and without? What is input latency with the page cache dropped, against the unpacked binary? Findings are written here, then **stop for review**.
 2. **The recipe:** `just package-appimage`, `AppRun`, the notice and the icon, with `mksquashfs` in the dev shell. `just package-test` runs its command by extract-and-run in the same four containers, FUSE not being allowed there, and in openSUSE Tumbleweed.
-3. **Starting the daemon and the tray:** finding that it is an AppImage, writing the files, and leaving an installed CtrlAssist alone. Unit tests over a temporary directory and a private bus; the AppImage's units checked to differ from the packages' only in path and `KillMode`.
+3. **Starting the daemon and the tray:** finding that it is an AppImage, writing the files, and leaving an installed CtrlAssist alone. Unit tests over a temporary directory and a private bus; the AppImage's units checked to differ from the packages' only in path, and in `KillMode` where the copy can't run.
 4. **Start at login:** the window's switch offered in an AppImage, with the autostart entry written in place of the portal's. Tests over a temporary directory, portable mode among them.
 5. **`system install` and `system remove`,** for device access, with a keep-list entry for SteamOS. Tests over a temporary root; the reference and the completions regenerated.
 6. **A VM check,** `just vm appimage`: the file run in a NixOS machine with FUSE and no CtrlAssist installed; device access put on by the command; the daemon started through the bus, a profile started on fake pads, the daemon killed and seen to restart, then stopped with its pads given back; device access removed.

@@ -4,7 +4,8 @@
 #
 #   FIXTURE=$(nix build .#fixture --no-link --print-out-paths) \
 #     nix build --impure -L -f spikes/appimage broker   (or: reference, latency,
-#     copy, noexec, zram, diskswap)
+#     copy, noexec, zram, diskswap; and of the built AppImage, opened,
+#     openedReference, openedNoexec)
 let
   root = ../..;
   lock = builtins.fromJSON (builtins.readFile (root + "/flake.lock"));
@@ -41,8 +42,12 @@ let
     msgfmt -o $out tray.po
   '';
 
-  check =
-    implementation: script:
+  # What `just package-appimage` made.
+  built = dist + "/ctrlassist-0.5.1-x86_64.AppImage";
+
+  check = checkOf appimage;
+  checkOf =
+    file: implementation: script:
     pkgs.testers.runNixOSTest {
       name = "appimage-spike";
       nodes.machine = {
@@ -100,7 +105,7 @@ let
         ];
       };
       testScript = ''
-        APPIMAGE_SRC = "${appimage}"
+        APPIMAGE_SRC = "${file}"
         TREE = "${tree}"
         CATALOG = "${catalog}"
       ''
@@ -134,5 +139,20 @@ in
     "SWAP, PERIOD = \"disk\", 1\n"
     ./second.py
     ./swap.py
+  ];
+  opened = checkOf built "broker" [
+    "NOEXEC = False\n"
+    ./second.py
+    ./opened.py
+  ];
+  openedReference = checkOf built "dbus" [
+    "NOEXEC = False\n"
+    ./second.py
+    ./opened.py
+  ];
+  openedNoexec = checkOf built "broker" [
+    "NOEXEC = True\n"
+    ./second.py
+    ./opened.py
   ];
 }

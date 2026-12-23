@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** the spike is run and [what it changes](#what-it-changes) decided, on 2026-12-23. Step 2 is built: `just package-appimage` makes the file, and `just package-test` tries it. It doesn't start a daemon or a tray yet. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
-- **Next action:** step 3.
+- **Status:** the spike is run and [what it changes](#what-it-changes) decided, on 2026-12-23. Steps 2 and 3 are built: `just package-appimage` makes the file, `just package-test` tries it in containers, and opened, it brings up its daemon and tray through the session bus, which was seen in virtual machines on both buses and with a `noexec` runtime directory. The full test suite hasn't run on step 3: it waits for Steam to be closed on the maintainer's machine, before the branch is pushed. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
+- **Next action:** step 4.
 
 ## Goal
 
@@ -192,4 +192,9 @@ Each becomes an entry in `docs/ideas/` when the plan retires.
 ## Deviations
 
 - **The desktop entry inside leaves out `TryExec` and `DBusActivatable`** (step 2). An entry a tool such as Gear Lever makes from it would otherwise be hidden, with no `ctrlassist-gui` on the path, or be started through a service file that isn't there.
+- **The units and bus files never name the AppImage itself** (step 3), but a link to it beside the copy, `ctrlassist-appimage/AppImage`. A file's name can hold spaces, `%` and quotes, which systemd and the bus each read their own way; and a moved file changes the link alone, with nothing to reload.
+- **The terminal interface writes the files too** (step 3), as the window, the tray and a command that acts do. `status` and the other verbs that only read write nothing.
+- **A newer AppImage leaves a running daemon alone** (step 3), the maintainer's choice on 2026-12-23: it is used from the next start, as with a package.
+- **Portable mode covers the window alone** (step 3). The bus starts the daemon and the tray in the session's own environment, so their profiles and settings are in the user's home directory wherever `.home` or `.config` points the window. The guide is to say so.
+- **On NixOS with dbus-daemon the tray can't open the window** (step 3) unless the bus's `PATH` has `/run/wrappers/bin`, where NixOS keeps `fusermount`. dbus-broker, its default, starts it with the user manager's `PATH`, and does. Elsewhere `fusermount` is in `/usr/bin`.
 - **`just package-test` runs its containers side by side** (step 2), there being five now, and names this release's packages, where it took any version's left in the directory.

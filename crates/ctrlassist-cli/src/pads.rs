@@ -23,6 +23,10 @@ pub(crate) async fn connect(socket: &Path) -> Result<(DaemonClient, StateWatcher
 /// says there is none, so that asking whether a daemon is up never
 /// brings one up.
 pub(crate) async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, StateWatcher)> {
+    // From an AppImage, what the bus would start the daemon by.
+    if start {
+        ctrlassist_daemon::appimage::prepare(socket).await;
+    }
     // A session that doesn't keep dialing: a command that runs once says
     // at once when nothing is listening.
     let open = || async {

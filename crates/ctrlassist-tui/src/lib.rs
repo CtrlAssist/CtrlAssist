@@ -346,6 +346,7 @@ async fn ask_for_daemon(daemon: DaemonClient, socket: PathBuf) -> bool {
         daemon.presence_known().await;
         !daemon.is_available()
     };
+    ctrlassist_daemon::appimage::prepare(&socket).await;
     bus::ask_where_absent(ctrlassist_protocol::DAEMON_BUS_NAME, &socket, absent).await
 }
 

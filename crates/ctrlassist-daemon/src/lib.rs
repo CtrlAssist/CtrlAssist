@@ -4,6 +4,7 @@
 //! in the user's runtime directory: the pads it knows, the profiles it
 //! keeps and the setups that run them, as state and rpcs.
 
+pub mod appimage;
 mod audio;
 mod blacklist;
 mod book;

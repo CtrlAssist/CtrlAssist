@@ -105,6 +105,8 @@ pub async fn run(options: TrayOptions) -> Result<()> {
             absent.presence_known().await;
             !absent.is_available()
         };
+        // A tray run by hand from an AppImage may be the first of it.
+        ctrlassist_daemon::appimage::prepare(&at).await;
         bus::ask_where_absent(ctrlassist_protocol::DAEMON_BUS_NAME, &at, absent).await;
     };
     if matches!(name, Taken::Held) {

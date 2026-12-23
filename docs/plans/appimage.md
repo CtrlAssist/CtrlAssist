@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** the spike is run, on 2026-12-23, and [what it changes](#what-it-changes) is decided. Its [second round](#the-second-round), the same day, bears the decision out and waits for the maintainer's review. Nothing is built. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
-- **Next action:** the maintainer's review of the second round, then step 2.
+- **Status:** the spike is run and [what it changes](#what-it-changes) decided, on 2026-12-23. Step 2 is built: `just package-appimage` makes the file, and `just package-test` tries it. It doesn't start a daemon or a tray yet. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
+- **Next action:** step 3.
 
 ## Goal
 
@@ -46,7 +46,7 @@ So a daemon as a **systemd user unit naming the AppImage** is what others do, an
 
 - **The packages' binaries, unchanged.** `package-build` already builds them for an old glibc and the standard ELF interpreter. A separate build would be a second thing to test, and these come with their SBOMs.
 - **No library is carried.** Most of what is linked is on the exclude list, and the other three are on any machine with systemd and a Wayland desktop. Set aside: carrying glibc and everything above it, as some AppImages do to run anywhere, which means also carrying or finding Mesa's drivers.
-- **`mksquashfs` and a pinned runtime, joined by the recipe,** and not `appimagetool`. nixpkgs doesn't have `appimagetool`, and what it does here is that joining. The runtime is release `20251108`, fetched by its digest, one for each architecture. Its license is MIT, with LGPL libfuse linked in, so the image carries a notice for it, as the Flatpak does for its icon.
+- **`mksquashfs` and a pinned runtime, joined by the recipe,** and not `appimagetool`. nixpkgs doesn't have `appimagetool`, and what it does here is that joining. The runtime is release `20251108`, fetched by its digest, one for each architecture. Its license is MIT, with LGPL libfuse and five more libraries linked in, so the image carries a notice for it and each one's license, as the Flatpak does for its icon. What is fetched is listed in [`sources.txt`](../../packaging/appimage/sources.txt), with digests.
 - **`AppRun` picks the program:** the window with no arguments, else `ctrlassist` with the arguments given. It is a few lines of `sh`, shipped content and not tooling. `ctrlassist service daemon` and `service tray` need nothing more.
 - **Never over an installed CtrlAssist.** The runtime directory comes first, so its files would shadow a package's. Where the bus can already start the daemon's name from a file the AppImage didn't write, it writes nothing and says which is used.
 - **It knows itself by its place:** `APPIMAGE` is set and the running binary is under `APPDIR`. `APPIMAGE` alone isn't enough, since a terminal that is itself an AppImage hands it to all it starts.
@@ -151,7 +151,7 @@ With zram, pushed out some four times a second at most, the order was the same: 
 
 That last column is about more than the AppImage: under such pressure a package's daemon loses events too, nothing keeping its memory from being swapped. Locking what the input thread uses would help every channel. It isn't tried, and is no part of this plan.
 
-**Seen on the way:** with no icon theme installed the tray took four to six seconds of processor time to come up, from the copy and the mount alike, and 5 ms once the machine had Breeze's. It is the search for icons that aren't there, and a package's tray would do the same.
+**Seen on the way:** with no icon theme installed the tray took four to six seconds to come up, busy for much of it, from the copy and the mount alike, and 5 ms once the machine had Breeze's. It is the search for icons that aren't there, and a package's tray would do the same: [a concern](../concerns/tray-slow-with-no-icon-theme.md) has it.
 
 **Still not tried:** any host but NixOS, SteamOS above all; a real pad; arm64; an icon in a real panel.
 
@@ -191,4 +191,5 @@ Each becomes an entry in `docs/ideas/` when the plan retires.
 
 ## Deviations
 
-None yet.
+- **The desktop entry inside leaves out `TryExec` and `DBusActivatable`** (step 2). An entry a tool such as Gear Lever makes from it would otherwise be hidden, with no `ctrlassist-gui` on the path, or be started through a service file that isn't there.
+- **`just package-test` runs its containers side by side** (step 2), there being five now, and names this release's packages, where it took any version's left in the directory.

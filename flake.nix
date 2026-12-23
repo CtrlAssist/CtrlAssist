@@ -206,6 +206,11 @@
             cargo-zigbuild
             zig
             nfpm
+            # The AppImage (`just package-appimage`): mksquashfs packs its
+            # contents, and rsvg-convert draws its icon as the PNG the
+            # format wants.
+            squashfsTools
+            librsvg
             # The translation templates (`just i18n-extract`): xgettext
             # reads the Rust `gettext()` calls of the settings window and
             # of the tray, slint-tr-extractor the `@tr()` strings of the

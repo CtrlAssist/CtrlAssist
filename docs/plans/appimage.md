@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** decided, nothing built. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145). The maintainer's answers are of 2026-12-23.
-- **Next action:** step 1, the spike, whose findings are written here for the maintainer's review before anything else is built.
+- **Status:** the spike is run, on 2026-12-23, and its [findings](#what-the-spike-found) wait for the maintainer's review. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
+- **Next action:** the maintainer's answer to [what the findings change](#what-it-changes), then step 2.
 
 ## Goal
 
@@ -92,6 +92,52 @@ The binary has to be a copy that root owns. A system service mustn't run a file 
 - *A service older than the daemon.* A package upgrades both together. Here the daemon would meet a service from another release, whose release it reads and shows, and nothing says yet which pairs work.
 
 **One command for both channels, in two pull requests.** This one brings the command with device access, which is what makes virtual pads work at all on a host without the rule, and points the Flatpak's guide at it. The next adds the hiding service to the same command, planned on its own around the three unknowns, with someone to try it on SteamOS. Doing both here would hold the AppImage up for the hardest part, on systems nobody here has.
+
+## What the spike found
+
+The packaged 0.5.1 binaries and the pinned runtime, joined by hand, in a NixOS virtual machine with the usual ELF interpreter and libraries put where a distribution has them, once with dbus-broker and once with dbus-daemon. The programs are in [`spikes/appimage/`](../../spikes/appimage/default.nix). The maintainer's own session wasn't used, having a daemon in use.
+
+**It runs.** The file is 18.7 MB. With `fusermount3` alone the command starts in 16 ms, and by extract-and-run in 28 ms. The window opened under a bare Wayland compositor and took its bus name. With no `fusermount` nothing starts: the runtime says why on the terminal, which someone who double-clicked won't see.
+
+**The runtime directory works, on both buses.** With the daemon's unit and bus file there, the bus starts the unit, `status` answers at once, a verb that acts starts a stopped daemon, and one killed with `kill -9` is restarted. After a logout the files are gone. dbus-broker needs `ReloadConfig` first. dbus-daemon started the name without it, against its own manual, so it is called for both.
+
+**How the daemon's unit is stopped matters more than expected.** With a profile running, over both machines:
+
+| Runs from | `KillMode` | Stops | Ended cleanly | Mounts left behind |
+|---|---|---|---|---|
+| The mount | `control-group`, systemd's default | 14 | None: `SIGBUS` each time | 1 |
+| The mount | `mixed` | 14 | All | 14 |
+| The mount | `process` | 14 | All | None |
+| A copy in the runtime directory | `control-group` | 6 | All | None |
+
+The first is the crash the plan foresaw, the daemon's program unmounted under it. Its fix, `mixed`, kills the mount's process before it can unmount. With `process` that process sees the daemon go and unmounts by itself, and systemd logs that it "remains running after unit stopped". No virtual pad was left in any case, the kernel removing a dead process's.
+
+**Read through FUSE, the input path has a longer tail when memory is short.** The bench through the daemon: 1000 events a second for five seconds, three runs of each, the ranges being over the runs. "Reclaimed" has the kernel push what it can of the daemon's memory out some four times a second, far harsher than a game.
+
+| Runs from | Memory | p50 | p99.9 | Slowest |
+|---|---|---|---|---|
+| The mount | left alone | 110–133 µs | 0.7–0.9 ms | 1.1–1.5 ms |
+| Disk | left alone | 101–121 µs | 0.7 ms | 1.0–1.2 ms |
+| The copy | left alone | 108–132 µs | 0.7 ms | 0.9–1.4 ms |
+| The mount | reclaimed | 105–140 µs | 2.3–4.7 ms | **7.0–9.7 ms** |
+| Disk | reclaimed | 107–126 µs | 0.7–0.8 ms | 0.9–2.2 ms |
+| The copy | reclaimed | 109–117 µs | 0.8–0.9 ms | 1.1–1.6 ms |
+
+An earlier pair at 250 events a second, reclaimed once a second, gave the same: 9.0 and 9.4 ms from the mount, 1.3 and 0.9 ms from disk. The runtime directory is a tmpfs, whose pages have nowhere to go without swap; the machine had none, so the copy under swap or zram isn't measured.
+
+**The file moved or replaced under a running daemon** does it no harm: it went on, and started a setup after its memory was reclaimed. A restart after a move fails with `Unable to locate executable`, and systemd tries again each time.
+
+**Not tried:** any host but NixOS, SteamOS above all; a runtime directory mounted `noexec`; the tray; a real pad; arm64; swap.
+
+### What it changes
+
+Recommended, and not yet decided:
+
+1. **The daemon and the tray run from a copy of the command in the runtime directory,** written beside the units by whatever writes those, under a temporary name and then renamed. It ends the crash, the leftover mounts and the longer tail together, keeps systemd's default `KillMode`, and lets the daemon restart after the AppImage is moved or deleted, until logout. It costs 20 MB of memory for the session. The tray's catalogs go beside it, where it looks for them. The window still runs from the mount.
+   - The other way is to stay on the mount with `KillMode=process`: no copy, but the tail stays, as does a restart that fails once the file has moved.
+   - Where the runtime directory is `noexec` the copy can't run. The units would then name the AppImage, with `KillMode=process`.
+2. **`KillMode=mixed` goes,** whichever is chosen.
+3. **The guide says what no FUSE looks like,** a double-click that does nothing, with the package to install and `--appimage-extract-and-run`.
 
 ## Risks
 

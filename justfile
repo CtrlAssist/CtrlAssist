@@ -216,10 +216,24 @@ msrv:
 # The checks are in packaging/nix/test-*.nix. Each boots a NixOS virtual
 # machine, so they need KVM and take a minute or two.
 #
+# `appimage` tries the file `just package-appimage` last made, which no
+# flake can see: it is named in the environment, and the check is there
+# only where it is.
+#
 # Run one virtual machine check, such as `just vm platform`
 [group('ci')]
 vm name:
-    nix build ".#checks.$(nix eval --raw --impure --expr builtins.currentSystem).{{ name }}" --print-build-logs
+    #!/usr/bin/env bash
+    set -euo pipefail
+    impure=()
+    if [ {{ quote(name) }} = appimage ]; then
+        version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+        export CTRLASSIST_APPIMAGE=$PWD/target/{{ _package_triple }}/dist/ctrlassist-$version-{{ package_arch }}.AppImage
+        [ -e "$CTRLASSIST_APPIMAGE" ] || { echo "$CTRLASSIST_APPIMAGE isn't there: run just package-appimage" >&2; exit 1; }
+        impure=(--impure)
+    fi
+    system=$(nix eval --raw --impure --expr builtins.currentSystem)
+    nix build "${impure[@]}" ".#checks.$system."{{ quote(name) }} --print-build-logs
 
 # --- Dev -----------------------------------------------------------------
 #

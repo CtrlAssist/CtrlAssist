@@ -141,6 +141,19 @@
           module = self.nixosModules.default;
         };
 
+        # Of the AppImage `just package-appimage` made, which `just vm
+        # appimage` names. Without the name, as in every pure evaluation,
+        # there is no such check.
+        checks.${if builtins.getEnv "CTRLASSIST_APPIMAGE" == "" then null else "appimage"} =
+          pkgs.callPackage ./packaging/nix/test-appimage.nix
+            {
+              inherit (self.packages.${system}) fixture;
+              appimage = builtins.path {
+                path = builtins.getEnv "CTRLASSIST_APPIMAGE";
+                name = "ctrlassist.AppImage";
+              };
+            };
+
         # The tray's pictures for the user guide, from a Plasma session in
         # a virtual machine. Not a check: it is built when the pictures
         # are wanted (`just docs-tray-shots`).

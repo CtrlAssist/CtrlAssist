@@ -292,7 +292,7 @@ fn advice_under(root: &Path, appimage: Option<&Path>) -> String {
                 && packaged(root).is_none() =>
         {
             format!(
-                ". To give yourself access, run this in a terminal, then try again: sudo {} system install",
+                ". To give yourself access, run `sudo {} system install` in a terminal, then try again",
                 quoted(file)
             )
         }
@@ -535,13 +535,13 @@ mod tests {
         assert_eq!(advice_under(root, None), "");
         let plain = advice_under(root, Some(Path::new("/home/a/CtrlAssist.AppImage")));
         assert!(
-            plain.ends_with(": sudo /home/a/CtrlAssist.AppImage system install"),
+            plain.contains("run `sudo /home/a/CtrlAssist.AppImage system install` in"),
             "{plain}"
         );
         let odd = Path::new("/home/a/Ann's $1.AppImage");
         assert!(
             advice_under(root, Some(odd))
-                .ends_with(r"sudo '/home/a/Ann'\''s $1.AppImage' system install")
+                .contains(r"`sudo '/home/a/Ann'\''s $1.AppImage' system install`")
         );
         with(install_under, root).0.unwrap();
         assert_eq!(advice_under(root, Some(odd)), "");

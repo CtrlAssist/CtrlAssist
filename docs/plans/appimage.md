@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** the spike is run and [what it changes](#what-it-changes) decided, on 2026-12-23. Steps 2 and 3 are built: `just package-appimage` makes the file, `just package-test` tries it in containers, and opened, it brings up its daemon and tray through the session bus, which was seen in virtual machines on both buses and with a `noexec` runtime directory. The full test suite hasn't run on step 3: it waits for Steam to be closed on the maintainer's machine, before the branch is pushed. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
-- **Next action:** step 4.
+- **Status:** the spike is run and [what it changes](#what-it-changes) decided, on 2026-12-23. Steps 2 to 4 are built: `just package-appimage` makes the file, `just package-test` tries it in containers, and opened, it brings up its daemon and tray through the session bus, which was seen in virtual machines on both buses and with a `noexec` runtime directory; and it starts its tray at the next login. The full test suite hasn't run on steps 3 and 4: it waits for Steam to be closed on the maintainer's machine, before the branch is pushed. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145).
+- **Next action:** step 5.
 
 ## Goal
 
@@ -149,7 +149,7 @@ What the first left out, in the same machine with dbus-broker, the daemon and th
 
 With zram, pushed out some four times a second at most, the order was the same: 24–62 ms from the mount, 1.9–4.2 from disk, 2.0–2.9 from the copy. With swap on a disk the bench read back fewer events than it sent, so it gives no latency but for one run from disk, whose slowest was 97 ms. The bench's and the daemon's own data were swapped too, so not all of the loss is the program's place.
 
-That last column is about more than the AppImage: under such pressure a package's daemon loses events too, nothing keeping its memory from being swapped. Locking what the input thread uses would help every channel. It isn't tried, and is no part of this plan.
+That last column is about more than the AppImage: under such pressure a package's daemon loses events too, nothing keeping its memory from being swapped. Locking what the input thread uses would help every channel. It isn't tried, and is no part of this plan: [an idea](../ideas/lock-the-input-threads-memory.md) has it.
 
 **Seen on the way:** with no icon theme installed the tray took four to six seconds to come up, busy for much of it, from the copy and the mount alike, and 5 ms once the machine had Breeze's. It is the search for icons that aren't there, and a package's tray would do the same: [a concern](../concerns/tray-slow-with-no-icon-theme.md) has it.
 
@@ -197,4 +197,8 @@ Each becomes an entry in `docs/ideas/` when the plan retires.
 - **A newer AppImage leaves a running daemon alone** (step 3), the maintainer's choice on 2026-12-23: it is used from the next start, as with a package.
 - **Portable mode covers the window alone** (step 3). The bus starts the daemon and the tray in the session's own environment, so their profiles and settings are in the user's home directory wherever `.home` or `.config` points the window. The guide is to say so.
 - **On NixOS with dbus-daemon the tray can't open the window** (step 3) unless the bus's `PATH` has `/run/wrappers/bin`, where NixOS keeps `fusermount`. dbus-broker, its default, starts it with the user manager's `PATH`, and does. Elsewhere `fusermount` is in `/usr/bin`.
+- **The autostart entry doesn't run the tray, but has the session bus start it** (step 4), by a hidden option, `ctrlassist service tray --by-bus`: a tray run by the entry itself would run from the mount. Where the bus can't start it, that process is the tray.
+- **The entry runs the AppImage through `/usr/bin/env`** (step 4). systemd's autostart generator and GLib both look for the program before they make one `%` of the `%%` the format asks for, and so refuse an AppImage with a `%` in its name. One with a `$` in its name still isn't started at login where systemd reads the entry: its generator writes the `$` in a form its own units don't read back.
+- **The switch is offered only where the AppImage's own tray is the one the bus starts** (step 4), so not beside an installed CtrlAssist or Flatpak; and an autostart entry of the same name that the AppImage didn't write, as a Flatpak's is, is left alone and said in a toast.
+- **A daemon stopped before it has its bus name leaves the bus waiting on that start** (step 4), and whoever asks for one next waits with it: 25 s or more in the virtual machine, and longer with dbus-daemon than with dbus-broker. It takes a stop within about half a second of the start, and a package's units would do the same, so nothing is changed for it.
 - **`just package-test` runs its containers side by side** (step 2), there being five now, and names this release's packages, where it took any version's left in the directory.

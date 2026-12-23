@@ -14,6 +14,10 @@
 //! The files name the copy and a link to the AppImage, both at fixed
 //! paths, so that no name a user gave the file is ever quoted for
 //! systemd or the bus.
+//!
+//! One file is kept beyond the session, where the user has the tray
+//! start at login: the desktop's autostart entry, which names the
+//! AppImage itself, nothing in the runtime directory being there yet.
 
 use std::ffi::OsString;
 use std::fs::{self, File, Permissions};
@@ -21,6 +25,7 @@ use std::io::{self, BufReader, Read};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use anyhow::Context as _;
 use ctrlassist_protocol::DAEMON_BUS_NAME;
 use rustix::fs::StatVfsMountFlags;
 use tracing::{info, warn};
@@ -28,6 +33,11 @@ use tracing::{info, warn};
 /// The first line of every unit and bus file written here, by which a
 /// later run knows them for its own.
 const MARK: &str = "# Written by CtrlAssist's AppImage; gone when the session ends.\n";
+
+/// The first line of the autostart entry, by which it is known to be
+/// the AppImage's to rewrite or remove.
+const ENTRY_MARK: &str =
+    "# Written by CtrlAssist's AppImage, whose window has the switch for it.\n";
 
 /// The packages' user units, by name.
 const UNITS: [(&str, &str); 2] = [
@@ -87,6 +97,17 @@ impl AppImage {
             &exe,
         )
     }
+
+    /// Whether the file is in the format's portable mode: a directory
+    /// beside it, named for it, stands in for the user's home or their
+    /// configuration, where a desktop doesn't look for an entry.
+    fn is_portable(&self) -> bool {
+        ["home", "config"].iter().any(|kind| {
+            let mut beside = self.file.as_os_str().to_owned();
+            beside.push(format!(".{kind}"));
+            Path::new(&beside).is_dir()
+        })
+    }
 }
 
 /// What was written, and so what has to be read again.
@@ -107,31 +128,33 @@ struct Written {
 /// the copy it was started from, until it is next started.
 ///
 /// Call it ahead of [`ask`](crate::bus::ask). What fails is logged, and
-/// the bus then starts what it can.
-pub async fn prepare(socket: &Path) {
+/// the bus then starts what it can. Returns whether the daemon and the
+/// tray the bus starts are this AppImage's.
+pub async fn prepare(socket: &Path) -> bool {
     let Some(appimage) = AppImage::current() else {
-        return;
+        return false;
     };
     if !crate::bus::is_users_own(socket) {
-        return;
+        return false;
     }
     let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
-        return;
+        return false;
     };
     match zbus::Connection::session().await {
         Ok(bus) => prepare_on(&bus, appimage, runtime).await,
         Err(error) => {
             info!(%error, "no session bus, so the AppImage has nothing to start a daemon by");
+            false
         }
     }
 }
 
 /// [`prepare`] on a connection already made, for the user whose runtime
 /// directory is `runtime`.
-async fn prepare_on(bus: &zbus::Connection, appimage: AppImage, runtime: PathBuf) {
+async fn prepare_on(bus: &zbus::Connection, appimage: AppImage, runtime: PathBuf) -> bool {
     if !is_ours(&services_dir(&runtime).join(DAEMON_FILE)) && can_start_daemon(bus).await {
         info!("CtrlAssist is installed; its daemon and tray are used, and not the AppImage's");
-        return;
+        return false;
     }
     // The copy is some megabytes to compare or write.
     let file = appimage.file.clone();
@@ -140,11 +163,11 @@ async fn prepare_on(bus: &zbus::Connection, appimage: AppImage, runtime: PathBuf
         Ok(Ok(written)) => written,
         Ok(Err(error)) => {
             warn!(%error, "the AppImage couldn't write what its daemon and tray are started by");
-            return;
+            return false;
         }
         Err(error) => {
             warn!(%error, "writing what the AppImage's daemon and tray are started by ended early");
-            return;
+            return false;
         }
     };
     if written.units {
@@ -169,6 +192,95 @@ async fn prepare_on(bus: &zbus::Connection, appimage: AppImage, runtime: PathBuf
         .await;
     }
     info!(appimage = %file.display(), ?written, "the session can start the AppImage's daemon and tray");
+    true
+}
+
+/// Whether the window may offer to start the tray at login: from an
+/// AppImage that isn't in portable mode. Whether the tray would be its
+/// own is [`prepare`]'s to say.
+#[must_use]
+pub fn can_start_at_login() -> bool {
+    AppImage::current().is_some_and(|appimage| !appimage.is_portable())
+}
+
+/// Has the desktop start this AppImage's tray at login, or no longer, by
+/// an autostart entry in the user's configuration. An entry this didn't
+/// write, as a Flatpak's of the same name, is left as it is.
+///
+/// # Errors
+///
+/// Fails if this isn't an AppImage, its path can't be written in an
+/// entry, the entry there is another's, or the file can't be written or
+/// removed.
+pub fn start_at_login(start: bool) -> anyhow::Result<()> {
+    let appimage = AppImage::current().context("this isn't run from an AppImage")?;
+    let own = crate::default_config_dir()?;
+    let config = own
+        .parent()
+        .context("there is no configuration directory")?;
+    Ok(set_entry(&appimage, config, start)?)
+}
+
+/// [`start_at_login`] for the user whose configuration is in `config`.
+fn set_entry(appimage: &AppImage, config: &Path, start: bool) -> io::Result<()> {
+    let path = config
+        .join("autostart")
+        .join(format!("{}.desktop", ctrlassist_protocol::APP_ID));
+    match fs::read_to_string(&path) {
+        Ok(there) if !there.starts_with(ENTRY_MARK) => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!(
+                    "{} is there already, and isn't the AppImage's",
+                    path.display()
+                ),
+            ));
+        }
+        Ok(_) if !start => return fs::remove_file(&path),
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            if !start {
+                return Ok(());
+            }
+        }
+        Err(error) => return Err(error),
+    }
+    write_text(&path, &entry(&appimage.file)?).map(drop)
+}
+
+/// The autostart entry for the AppImage at `file`. A desktop doesn't
+/// start one whose `TryExec` isn't there, so a deleted AppImage leaves
+/// an entry that does nothing. The tray is asked of the session bus
+/// (`--by-bus`), so that it runs as its unit does, and not from here.
+fn entry(file: &Path) -> io::Result<String> {
+    let file = file
+        .to_str()
+        .filter(|file| !file.contains(char::is_control))
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the AppImage's path can't be written in an autostart entry",
+            )
+        })?;
+    // Every value has its backslashes doubled. Within that, a command's
+    // word is quoted, with these four escaped, and a `%` is written twice.
+    // The word isn't the command itself but `env`'s: systemd and GLib both
+    // look for the command before they make one `%` of two.
+    let value = |text: &str| text.replace('\\', r"\\");
+    let mut word = String::new();
+    for c in file.chars() {
+        match c {
+            '"' | '`' | '$' | '\\' => word.extend(['\\', c]),
+            '%' => word.push_str("%%"),
+            c => word.push(c),
+        }
+    }
+    Ok(format!(
+        "{ENTRY_MARK}[Desktop Entry]\nType=Application\nName=CtrlAssist\n\
+         Exec=/usr/bin/env \"{}\" service tray --by-bus\nTryExec={}\n",
+        value(&word),
+        value(file)
+    ))
 }
 
 /// Whether the bus has a service file for the daemon.
@@ -570,6 +682,85 @@ mod tests {
         assert!(!services_dir(&runtime).exists());
     }
 
+    /// The entry starts the tray by the bus and names the AppImage as
+    /// the desktop reads it back, whatever the file is called.
+    #[test]
+    fn the_autostart_entry_quotes_the_appimages_path() {
+        let text = entry(Path::new("/home/a/Ctrl Assist.AppImage")).unwrap();
+        assert_eq!(
+            text.strip_prefix(ENTRY_MARK).unwrap(),
+            "[Desktop Entry]\nType=Application\nName=CtrlAssist\n\
+             Exec=/usr/bin/env \"/home/a/Ctrl Assist.AppImage\" service tray --by-bus\n\
+             TryExec=/home/a/Ctrl Assist.AppImage\n"
+        );
+        let text = entry(Path::new(r#"/a/100% "$x" \b"#)).unwrap();
+        assert!(
+            text.contains(r#"Exec=/usr/bin/env "/a/100%% \\"\\$x\\" \\\\b" service"#),
+            "{text}"
+        );
+        assert!(text.contains(r#"TryExec=/a/100% "$x" \\b"#), "{text}");
+        let refused = entry(Path::new("/a/two\nlines")).unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    /// Turned on, the entry is written, and again from a newer file's
+    /// path; turned off, it is removed, as often as it is asked.
+    #[test]
+    fn the_autostart_entry_follows_the_switch_and_the_file() {
+        let Scene {
+            mut appimage, dir, ..
+        } = scene();
+        let config = dir.path().join("config");
+        let path = config.join("autostart/io.github.ctrlassist.CtrlAssist.desktop");
+        set_entry(&appimage, &config, false).unwrap();
+        assert!(!path.exists());
+        set_entry(&appimage, &config, true).unwrap();
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .contains("100%%.AppImage")
+        );
+        appimage.file = dir.path().join("newer.AppImage");
+        set_entry(&appimage, &config, true).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("newer.AppImage") && !text.contains("100%"),
+            "{text}"
+        );
+        for _ in 0..2 {
+            set_entry(&appimage, &config, false).unwrap();
+            assert!(!path.exists());
+        }
+    }
+
+    /// An entry of the same name that something else wrote is neither
+    /// rewritten nor removed.
+    #[test]
+    fn an_autostart_entry_of_another_is_left_alone() {
+        let Scene { appimage, dir, .. } = scene();
+        let path = dir
+            .path()
+            .join("autostart/io.github.ctrlassist.CtrlAssist.desktop");
+        fs::create_dir(dir.path().join("autostart")).unwrap();
+        fs::write(&path, "[Desktop Entry]\n").unwrap();
+        for start in [true, false] {
+            let refused = set_entry(&appimage, dir.path(), start).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fs::read_to_string(&path).unwrap(), "[Desktop Entry]\n");
+        }
+    }
+
+    /// A directory beside the file, named for it, is the portable mode.
+    #[test]
+    fn a_directory_named_for_the_file_makes_it_portable() {
+        for kind in ["home", "config"] {
+            let Scene { appimage, dir, .. } = scene();
+            assert!(!appimage.is_portable());
+            fs::create_dir(dir.path().join(format!("Ctrl Assist 100%.AppImage.{kind}"))).unwrap();
+            assert!(appimage.is_portable());
+        }
+    }
+
     /// A private `dbus-daemon`, killed when dropped, whose service files
     /// are those of a runtime and a data directory of the test's own.
     struct PrivateBus {
@@ -662,11 +853,11 @@ mod tests {
         };
         let client = connect(&bus).await;
         assert!(!can_start_daemon(&client).await);
-        prepare_on(&client, appimage.clone(), runtime.clone()).await;
+        assert!(prepare_on(&client, appimage.clone(), runtime.clone()).await);
         assert!(can_start_daemon(&client).await);
 
         appimage.file = dir.path().join("moved.AppImage");
-        prepare_on(&client, appimage.clone(), runtime.clone()).await;
+        assert!(prepare_on(&client, appimage.clone(), runtime.clone()).await);
         let link = fs::read_link(runtime.join("ctrlassist-appimage/AppImage")).unwrap();
         assert_eq!(link, appimage.file);
     }
@@ -686,7 +877,7 @@ mod tests {
         let Some(bus) = private_bus("an_installed_ctrlassist_is_left", dir.path()) else {
             return;
         };
-        prepare_on(&connect(&bus).await, appimage, runtime.clone()).await;
+        assert!(!prepare_on(&connect(&bus).await, appimage, runtime.clone()).await);
         assert!(!is_prepared(&runtime));
     }
 
@@ -700,11 +891,18 @@ mod tests {
         const TEST: &str = "appimage::tests::a_command_run_from_an_appimage_prepares_the_session";
         if std::env::var_os(CHILD).is_some() {
             let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
-            prepare(Path::new("/nowhere/zenoh.sock")).await;
+            assert!(!prepare(Path::new("/nowhere/zenoh.sock")).await);
             assert!(!is_prepared(&runtime));
-            prepare(&ctrlassist_protocol::bootstrap::default_socket_path().unwrap()).await;
+            assert!(prepare(&ctrlassist_protocol::bootstrap::default_socket_path().unwrap()).await);
             assert!(is_prepared(&runtime));
             assert!(is_ours(&services_dir(&runtime).join(DAEMON_FILE)));
+
+            assert!(can_start_at_login());
+            let config = PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap());
+            start_at_login(true).unwrap();
+            assert_eq!(fs::read_dir(config.join("autostart")).unwrap().count(), 1);
+            start_at_login(false).unwrap();
+            assert_eq!(fs::read_dir(config.join("autostart")).unwrap().count(), 0);
             return;
         }
         let Scene {
@@ -723,6 +921,7 @@ mod tests {
             .env("APPIMAGE", &appimage.file)
             .env("APPDIR", &appimage.contents)
             .env("XDG_RUNTIME_DIR", &runtime)
+            .env("XDG_CONFIG_HOME", dir.path().join("config"))
             .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
             .output()
             .unwrap();

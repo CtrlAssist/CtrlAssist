@@ -5,7 +5,7 @@
 #   FIXTURE=$(nix build .#fixture --no-link --print-out-paths) \
 #     nix build --impure -L -f spikes/appimage broker   (or: reference, latency,
 #     copy, noexec, zram, diskswap; and of the built AppImage, opened,
-#     openedReference, openedNoexec)
+#     openedReference, openedNoexec, login, loginReference)
 let
   root = ../..;
   lock = builtins.fromJSON (builtins.readFile (root + "/flake.lock"));
@@ -101,6 +101,8 @@ let
         # seconds to look for its icons before it came up.
         environment.systemPackages = [
           pkgs.kdePackages.breeze-icons
+          # gio, a second reader of an autostart entry.
+          pkgs.glib.bin
           (builtins.storePath (builtins.getEnv "FIXTURE"))
         ];
       };
@@ -154,5 +156,13 @@ in
     "NOEXEC = True\n"
     ./second.py
     ./opened.py
+  ];
+  login = checkOf built "broker" [
+    ./second.py
+    ./login.py
+  ];
+  loginReference = checkOf built "dbus" [
+    ./second.py
+    ./login.py
   ];
 }

@@ -1,7 +1,9 @@
 //! The tray started at login, where the window is what sees to it: in a
-//! Flatpak, which has no unit to do it. The desktop's Background portal
-//! writes an autostart entry for one command, the tray, which asks the
-//! session bus for the daemon as it starts.
+//! Flatpak and from an AppImage, neither of which has a unit installed to
+//! do it. For a Flatpak the desktop's Background portal writes an
+//! autostart entry for one command, the tray, which asks the session bus
+//! for the daemon as it starts. For an AppImage, which no portal answers,
+//! the entry is written here.
 //!
 //! The portal can't be asked whether the entry is there: a request sets
 //! what it asks for. So the setting is the window's own, in its
@@ -31,9 +33,8 @@ const COMMAND: [&str; 3] = ["ctrlassist", "service", "tray"];
 type Asked = Result<bool, String>;
 
 /// Whether the window is in a Flatpak, by the file Flatpak puts at
-/// `root` in every sandbox. Elsewhere a package's units start the tray,
-/// and the switch isn't offered.
-fn offered_at(root: &Path) -> bool {
+/// `root` in every sandbox.
+fn is_flatpak(root: &Path) -> bool {
     root.join(".flatpak-info").exists()
 }
 
@@ -53,6 +54,13 @@ async fn ask(start: bool) -> Asked {
         .and_then(|request| request.response())
         .map_err(|error| error.to_string())?;
     Ok(answer.auto_start())
+}
+
+/// Writes or removes the AppImage's autostart entry.
+async fn ask_appimage(start: bool) -> Asked {
+    ctrlassist_daemon::appimage::start_at_login(start)
+        .map(|()| start)
+        .map_err(|error| format!("{error:#}"))
 }
 
 /// What to tell the person of a desktop that was asked for `start` and
@@ -107,8 +115,20 @@ where
 /// Shows the switch where it is offered, asks the desktop for what the
 /// kept setting says, and binds the switch: a change is kept, shown and
 /// asked for, and a desktop that doesn't take it is said in a toast.
-pub(crate) fn wire(app: &AppWindow, prefs: &Rc<Cell<Prefs>>, writer: &Rc<PrefsWriter>) {
-    wire_with(app, prefs, writer, offered_at(Path::new("/")), ask);
+/// `from_appimage` is whether the tray the session starts is that of the
+/// AppImage the window is run from. Elsewhere a package's units start the
+/// tray, and the switch isn't offered.
+pub(crate) fn wire(
+    app: &AppWindow,
+    prefs: &Rc<Cell<Prefs>>,
+    writer: &Rc<PrefsWriter>,
+    from_appimage: bool,
+) {
+    if from_appimage && ctrlassist_daemon::appimage::can_start_at_login() {
+        wire_with(app, prefs, writer, true, ask_appimage);
+    } else {
+        wire_with(app, prefs, writer, is_flatpak(Path::new("/")), ask);
+    }
 }
 
 /// [`wire`], told whether the switch is `offered` and how to `ask` the
@@ -160,13 +180,13 @@ mod tests {
 
     use super::*;
 
-    /// The switch is offered where Flatpak's file is, and nowhere else.
+    /// A Flatpak is told by its file.
     #[test]
-    fn the_switch_is_offered_only_in_a_flatpak() {
+    fn a_flatpak_is_known_by_its_file() {
         let root = tempfile::tempdir().unwrap();
-        assert!(!offered_at(root.path()));
+        assert!(!is_flatpak(root.path()));
         std::fs::write(root.path().join(".flatpak-info"), "[Application]\n").unwrap();
-        assert!(offered_at(root.path()));
+        assert!(is_flatpak(root.path()));
     }
 
     /// A desktop that did as asked is said nothing of; one that answered
@@ -259,6 +279,30 @@ mod tests {
         asking.await.unwrap();
         assert_eq!(called.recv().await, None);
         assert_eq!(said.recv().await, None);
+    }
+
+    /// A window that isn't run from an AppImage has no entry to write,
+    /// and says so where one is asked for.
+    #[tokio::test]
+    async fn outside_an_appimage_no_entry_is_written() {
+        let why = ask_appimage(true).await.unwrap_err();
+        assert!(why.contains("AppImage"), "{why}");
+    }
+
+    /// Run from neither, the window offers no switch.
+    #[tokio::test]
+    async fn a_packages_window_offers_no_switch() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = window();
+        let prefs = Rc::new(Cell::new(Prefs::default()));
+        let writer = Rc::new(PrefsWriter::spawn(
+            dir.path().join("gui.toml"),
+            Prefs::default(),
+        ));
+        for from_appimage in [false, true] {
+            wire(&app, &prefs, &writer, from_appimage);
+            assert!(!app.global::<Login>().get_offered());
+        }
     }
 
     fn window() -> AppWindow {

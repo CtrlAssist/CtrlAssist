@@ -443,10 +443,7 @@ pub async fn ask_for_services(
     tray: Option<TrayClient>,
     socket: std::path::PathBuf,
 ) -> (bool, bool) {
-    use ctrlassist_daemon::{appimage, bus};
-    // From an AppImage, what the bus starts either by, and the tray the
-    // window: written though both are up, for when they are next started.
-    appimage::prepare(&socket).await;
+    use ctrlassist_daemon::bus;
     let no_daemon = async {
         daemon.presence_known().await;
         !daemon.is_available()

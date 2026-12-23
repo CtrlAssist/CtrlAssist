@@ -162,8 +162,8 @@ export component SettingsPane inherits Rectangle {
         // -- AT LOGIN group --
         //
         // Only where the window is what starts the tray at login: in a
-        // Flatpak. A package's units do it there, and have their own
-        // switch in `systemctl`. The setting is the window's own, kept
+        // Flatpak and from an AppImage. Elsewhere a package's units do
+        // it, and have their own switch in `systemctl`. The setting is the window's own, kept
         // by Rust, which asks the desktop for it.
         if Login.offered: Group {
             title: @tr("AT LOGIN");

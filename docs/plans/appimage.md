@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** a plan, nothing built. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145). The maintainer has said yes to the channel and chosen the icon, on 2026-12-23.
-- **Next action:** the maintainer's answers under [Open questions](#open-questions), how the daemon is started first among them, then step 1.
+- **Status:** a plan, nothing built. Asked for in [#145](https://github.com/CtrlAssist/CtrlAssist/issues/145). The maintainer has said yes to the channel, chosen the icon and settled the start at login, on 2026-12-23.
+- **Next action:** the maintainer reads this and answers the two [open questions](#open-questions). The spike isn't started before that.
 
 ## Goal
 
@@ -51,10 +51,16 @@ So a daemon as a **systemd user unit naming the AppImage** is what others do, an
 - **Never over an installed CtrlAssist.** The runtime directory comes first, so its files would shadow a package's. Where the bus can already start the daemon's name from a file the AppImage didn't write, it writes nothing and says which is used.
 - **It knows itself by its place:** `APPIMAGE` is set and the running binary is under `APPDIR`. `APPIMAGE` alone isn't enough, since a terminal that is itself an AppImage hands it to all it starts.
 - **`KillMode=mixed` in its units.** The process that serves the FUSE mount is in the unit's control group, and by default systemd's stop signals it with the daemon: the daemon's own binary could go from under it while it gives the pads back. `mixed` signals the daemon alone and ends the rest after it. This is read from the runtime's source; step 1 tries it.
-- **Not in it:** the hiding service, which runs as a user of its own from a system unit; the udev rules; the real-time drop-in; shell completions. A hiding service the host has is found at its socket, as by any daemon. The guide's text for adding the uinput rule by hand, on the Flatpak's page, moves to where both pages include it.
+- **Not in the AppImage's own running:** the hiding service, which runs as a user of its own from a system unit; the udev rules; the real-time drop-in; shell completions. A hiding service the host has is found at its socket, as by any daemon. What of these a command puts on the host is [question 2](#open-questions).
 - **Released as the packages are:** built in the same job for both architectures, under the same provenance and SBOM attestations, checked by `just verify-assets`. Unlike the Flatpak it needs no job of its own.
 - **Experimental,** with a page beside the Flatpak's, until someone other than us has used it.
 - **Its icon is Breeze's gamepad,** the one the Flatpak carries, so the two look alike. It needs the same LGPL notice and is fetched by the same pinned address and digest. The format wants a PNG too, `.DirIcon`, which is drawn from the SVG as the file is built.
+- **It starts at login unless told not to,** so that a package, the Flatpak and the AppImage behave the same. The window's switch, on to begin with, writes one file, `~/.config/autostart/io.github.ctrlassist.CtrlAssist.desktop`, which runs the tray, which asks the bus for the daemon: what the Flatpak's portal writes.
+  - `TryExec=` names the AppImage, and the autostart specification says an entry whose program isn't there must not be started. A deleted AppImage leaves a file that does nothing.
+  - The entry is written again with the current path each time the window opens, so a newer download takes over from the older.
+  - What it costs: opening the file once is enough to have it at each login, until the switch is turned off. The guide is to say so.
+  - In portable mode the switch isn't offered.
+  - Set aside: off to begin with, this plan's first recommendation, whose reason was a unit left pointing at a deleted file.
 
 ## Risks
 
@@ -67,7 +73,7 @@ So a daemon as a **systemd user unit naming the AppImage** is what others do, an
 1. **Spike:** an AppImage put together by hand from the packaged binaries. Does it run with `fusermount3` alone, and by extract-and-run? Do hand-written runtime units and bus files start the daemon on dbus-broker and on dbus-daemon? Does the daemon outlive the window's mount, and stop cleanly with `KillMode=mixed` and without? What is input latency with the page cache dropped, against the unpacked binary? Findings are written here, then **stop for review**.
 2. **The recipe:** `just package-appimage`, `AppRun`, the notice and the icon, with `mksquashfs` in the dev shell. `just package-test` runs its command by extract-and-run in the same four containers, FUSE not being allowed there, and in openSUSE Tumbleweed.
 3. **Starting the daemon and the tray,** by the answer to question 1: finding that it is an AppImage, writing the files, and leaving an installed CtrlAssist alone. Unit tests over a temporary directory and a private bus; the AppImage's units checked to differ from the packages' only in path and `KillMode`.
-4. **Start at login,** by the answer to question 2: the window's switch offered in an AppImage, with the autostart entry written in place of the portal's. Tests over a temporary directory, portable mode among them.
+4. **Start at login:** the window's switch offered in an AppImage, with the autostart entry written in place of the portal's. Tests over a temporary directory, portable mode among them.
 5. **A VM check,** `just vm appimage`: the file run in a NixOS machine with FUSE and no CtrlAssist installed; the daemon started through the bus, a profile started on fake pads, the daemon killed and seen to restart, then stopped with its pads given back.
 6. **CI and release:** the `packages` job builds it, `build-packages.yml` stages and signs it, and `release.yml` and `verify-assets` list it.
 7. **The guide and docs:** an AppImage page under Experimental, a line in Installation and Requirements, the supply-chain page, `packaging/README.md`, the architecture, and a concern listing what is untried.
@@ -80,12 +86,33 @@ So a daemon as a **systemd user unit naming the AppImage** is what others do, an
    - **B. The same files in the home directory,** as appimaged does. The best trodden way. They stay after the AppImage is deleted, and need a way to be removed.
    - **C. The same as B, written only by an install command,** as Sunshine does. Nothing is written unasked, but a file that is only opened shows a window with no daemon.
    - **D. The window starts them as its children.** No files, no restart, and a second way of starting beside the bus.
-2. **Start at login: on or off to begin with?** The maintainer leans to on, so that a package, the Flatpak and the AppImage behave the same. *Recommended: on,* where this plan first had off. The objection was a unit left pointing at a deleted file. An autostart entry answers it:
-   - It is one file, `~/.config/autostart/io.github.ctrlassist.CtrlAssist.desktop`, that runs the tray, which asks the bus for the daemon: what the Flatpak's portal writes.
-   - `TryExec=` names the AppImage, and the autostart specification says an entry whose program isn't there must not be started. A deleted AppImage leaves a file that does nothing.
-   - The entry is written again with the current path each time the window opens, so a newer download takes over from the older.
-   - What it costs: opening the file once is enough to have it at each login, until the switch is turned off. The guide is to say so.
-   - In portable mode the switch isn't offered.
+2. **What does a command put on the host, and is it shared with the Flatpak?** Not decided; the maintainer asked for this to be thought through. The name is a placeholder: `sudo ./ctrlassist-….AppImage system install`, with `system remove` beside it.
+
+   **Two layers, unlike in kind.** Sunshine's `--install` has only the first.
+
+   | | Device access | The hiding service |
+   |---|---|---|
+   | Put on the host | `70-ctrlassist.rules` and the `modules-load.d` file | A user, a socket, a service, `72-ctrlassist-hide.rules` and a binary |
+   | Runs as | Nothing: udev and the kernel read them | A system service, started by its socket |
+   | With the AppImage gone | Works on | Works on only from a copy of the binary |
+   | A new release | Seldom changes them | Replaces the binary and restarts the service |
+   | Removal | Two files, and udev reloaded | The service stopped first, so that it gives the pads back before its rule goes, as `preremove.sh` does |
+
+   The binary has to be a copy that root owns. A system service mustn't run a file its user can rewrite, and a FUSE mount is by default closed to every user but the one who made it.
+
+   **What it shares with the Flatpak.** Both lack the same two layers, and once on the host neither layer knows which channel put it there: the Flatpak's manifest already shares `/run/ctrlassist`, and its daemon was seen using a host's hiding service. So one command can serve both. Who runs it differs:
+   - **The AppImage runs it itself,** through `sudo`.
+   - **The Flatpak can't.** Running a command on the host takes a permission that lets an app out of its sandbox, already turned down for the udev rule ([packaging](../../packaging/README.md#flatpak)). Its user would download the AppImage, run the one command from it, and could delete it after: nothing installed points back at it. The Flatpak itself needs no change, only its guide.
+   - Set aside: running the Flatpak's own copy from where Flatpak keeps it on the disk, since that is built against the runtime's C library and may not start on the host; and a separate installer on the releases page, one more thing to build and sign that holds what the AppImage holds.
+
+   **What isn't known, all of it about the second layer:**
+   - *Where the binary goes.* `/usr` is read-only on SteamOS and on Fedora's atomic systems. On the latter SELinux stops a system service from running a program in a home directory, and may elsewhere under `/var` without the right label.
+   - *Whether it outlasts a SteamOS update.* Since 3.6 an update keeps only the files under `/etc` that a list names, and [a file in `/etc/atomic-update.conf.d`](https://blogs.igalia.com/berto/?p=954) adds to that list. Both layers would need it. Nobody here has tried it.
+   - *A service older than the daemon.* A package upgrades both together. Here the daemon would meet a service from another release, whose release it reads and shows, and nothing says yet which pairs work.
+
+   *Recommended:* **one command for both channels, in two pull requests.** This one brings the command with device access, which is what makes virtual pads work at all on a host without the rule, and points the Flatpak's guide at it. The next adds the hiding service to the same command, planned on its own around the three unknowns, with someone to try it on SteamOS. Doing both here would hold the AppImage up for the hardest part, on systems nobody here has.
+
+   Either way the command is Rust and not a script, takes the files from the ones the packages ship, writes under `/etc`, refuses where a package has already installed them, and in a Flatpak says what to do instead.
 
 ## Left for later
 
@@ -93,7 +120,7 @@ Each becomes an entry in `docs/ideas/` when the plan retires.
 
 - **Updates in place.** An AppImage can name where its next release is, for AppImageUpdate and Gear Lever to fetch; it takes a `.zsync` file for each asset. Until then a newer one is downloaded by hand.
 - **A launcher entry.** Tools such as Gear Lever and AppImageLauncher make one from the desktop entry inside. Writing our own is more to leave in the home directory.
-- **Installing the hiding service and the udev rule from it,** by a command run as root, as Sunshine's `--install` does for its rule. The hiding service is what the AppImage and the [Flatpak](../ideas/flatpak-host-hiding-service.md) both lack most, and the same work for both.
+- **The hiding service put on the host by the same command,** if question 2 is answered as recommended: it takes over from [the Flatpak's idea](../ideas/flatpak-host-hiding-service.md), being the same work for both.
 
 ## Deviations
 

@@ -23,7 +23,7 @@ The rules below were each learned by getting it wrong first. The reasons are her
 - **Screenshots are made, not taken.** `just docs-screenshots` draws the real window off screen, filled from made-up state, and writes `docs/screenshots/`, which is in Git LFS. When the window changes, run it, look at each picture, and commit them. A new picture is an entry in the tool's list (`crates/ctrlassist-gui-app/src/bin/screenshots.rs`), and a page links it as `../docs/screenshots/<name>.png`, through the links under `src/docs/`. Every picture comes from the one made-up state, so they agree with each other, and nothing in it is anyone's real controller, address or name. The tray's icon, tip and menu are drawn by the desktop, so their two pictures are made by `just docs-tray-shots`, from a Plasma session in a virtual machine (`packaging/nix/shots-tray.nix`) with fake pads and profiles of its own.
 - **Leave out what drifts:** counts beside the list they count, third-party menu paths, tested-model lists, and references to retired features.
 - **What is experimental stays in `src/experimental/`,** a page each, with everything about it: the rest of the guide is written for what is supported, and neither mentions it nor links there.
-- **What has been tried is said on one page,** Requirements, and nowhere else. Only NixOS with KDE Plasma has been used for real, and the guide doesn't promise more; but a remark on a page that something hasn't been tried is true the day it is written and nobody comes back for it. Every other page says what CtrlAssist does, and links there where a reader should know. The Flatpak's page, being experimental, keeps its own.
+- **What has been tried is said on one page,** Requirements, and nowhere else. Only NixOS with KDE Plasma has been used for real, and the guide doesn't promise more; but a remark on a page that something hasn't been tried is true the day it is written and nobody comes back for it. Every other page says what CtrlAssist does, and links there where a reader should know. The Flatpak's and the AppImage's pages, being experimental, keep their own.
 
 ## Canonical homes
 
@@ -44,6 +44,7 @@ The rules below were each learned by getting it wrong first. The reasons are her
 | What runs with privilege, and checking a release (signatures, checksums, SBOMs) | Security & Supply Chain |
 | Who it is for, why it was made, and the consoles' own features | FAQ |
 | Everything about the Flatpak: where it comes from, what it is allowed, what it needs of the system and what it lacks, the command's longer form, what differs when something is wrong, what has been tried with it | Flatpak, under Experimental |
+| Everything about the AppImage: opening it, starting at login, `system install` and `system remove`, a newer release, what it lacks, what differs when something is wrong, what has been tried with it | AppImage, under Experimental |
 
 ## Tooling
 

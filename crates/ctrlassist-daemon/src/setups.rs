@@ -1207,7 +1207,8 @@ fn hold_raw(
             warn!(pad = id, node = %raw.node.display(), %error, "a Steam Controller's raw node can't be opened");
             let why = if error.kind() == std::io::ErrorKind::PermissionDenied {
                 format!(
-                    "{id} is a Steam Controller whose raw interface isn't yours to open. CtrlAssist's udev rule gives it to the person at the machine, and comes with its packages and its NixOS module: with the rule installed, and you at the machine, unplug the controller and plug it in again"
+                    "{id} is a Steam Controller whose raw interface isn't yours to open. CtrlAssist's udev rule gives it to the person at the machine, and comes with its packages and its NixOS module: with the rule installed, and you at the machine, unplug the controller and plug it in again{}",
+                    crate::system::advice()
                 )
             } else {
                 format!(
@@ -1577,9 +1578,10 @@ fn make(
             Err(error) => {
                 // Nothing of a start that fails is left.
                 let reason = format!(
-                    "making the virtual pad `{}` ({}): {error}",
+                    "making the virtual pad `{}` ({}): {error}{}",
                     sink.name,
-                    sink.identity.as_str()
+                    sink.identity.as_str(),
+                    crate::system::advice_if_closed(&["/dev/uinput", "/dev/uhid"])
                 );
                 return Err(undone(Why::Failed(reason), &taken, pads));
             }

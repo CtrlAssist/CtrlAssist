@@ -17,7 +17,7 @@ crates/
   ctrlassist-core/            # the routing model; no dependencies
   ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`, `pads`,
                               # `identities`, `identify`, `forget`, `profile`, `start`,
-                              # `stop`, `update`, `reload`, `select`, `setups`, `tui`; shell completions
+                              # `stop`, `update`, `reload`, `select`, `setups`, `tui`, `system`; shell completions
   ctrlassist-daemon/          # the control side, the setups' audio (audio/), and the
                               # logging every service shares
   ctrlassist-device/          # the kernel side: pads, virtual pads, the input thread,

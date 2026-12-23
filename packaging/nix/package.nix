@@ -46,6 +46,7 @@ rustPlatform.buildRustPackage {
       ../../crates
       ../../packaging/freedesktop/io.github.ctrlassist.CtrlAssist.metainfo.xml
       ../../packaging/licensing
+      ../../packaging/modules-load
       ../../packaging/systemd
       ../../packaging/udev
       ../../packaging/sysusers

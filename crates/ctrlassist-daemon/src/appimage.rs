@@ -39,6 +39,10 @@ const MARK: &str = "# Written by CtrlAssist's AppImage; gone when the session en
 const ENTRY_MARK: &str =
     "# Written by CtrlAssist's AppImage, whose window has the switch for it.\n";
 
+/// Where the copy and the link to the AppImage are, in the runtime
+/// directory.
+const OWN_DIR: &str = "ctrlassist-appimage";
+
 /// The packages' user units, by name.
 const UNITS: [(&str, &str); 2] = [
     (
@@ -108,6 +112,24 @@ impl AppImage {
             Path::new(&beside).is_dir()
         })
     }
+}
+
+/// The AppImage this process is of, run from it or from the copy, which
+/// has a link to it beside it.
+pub(crate) fn file() -> Option<PathBuf> {
+    if let Some(appimage) = AppImage::current() {
+        return Some(appimage.file);
+    }
+    linked_from(&std::env::current_exe().ok()?)
+}
+
+/// The AppImage whose copy of the command is at `exe`.
+fn linked_from(exe: &Path) -> Option<PathBuf> {
+    let own = exe.parent()?.parent()?;
+    if own.file_name()? != OWN_DIR {
+        return None;
+    }
+    fs::read_link(own.join("AppImage")).ok()
 }
 
 /// What was written, and so what has to be read again.
@@ -320,7 +342,7 @@ fn is_ours(path: &Path) -> bool {
 /// Writes the copy, the link, the units and the bus files under
 /// `runtime`, each only where it isn't there already as it should be.
 fn write(appimage: &AppImage, runtime: &Path) -> io::Result<Written> {
-    let own = runtime.join("ctrlassist-appimage");
+    let own = runtime.join(OWN_DIR);
     if !is_plain(&own) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -588,6 +610,8 @@ mod tests {
         assert_eq!(fs::read_to_string(&command).unwrap(), "a command");
         assert_eq!(fs::metadata(&command).unwrap().mode() & 0o777, 0o700);
         assert_eq!(fs::read_link(&link).unwrap(), appimage.file);
+        assert_eq!(linked_from(&command).as_ref(), Some(&appimage.file));
+        assert_eq!(linked_from(&runtime.join("bin/ctrlassist")), None);
         let catalog = own.join("share/locale/de/LC_MESSAGES/ctrlassist-tray.mo");
         assert_eq!(fs::read_to_string(catalog).unwrap(), "a catalog");
 

@@ -19,6 +19,9 @@
 * [`ctrlassist profile put`↴](#ctrlassist-profile-put)
 * [`ctrlassist profile delete`↴](#ctrlassist-profile-delete)
 * [`ctrlassist tui`↴](#ctrlassist-tui)
+* [`ctrlassist system`↴](#ctrlassist-system)
+* [`ctrlassist system install`↴](#ctrlassist-system-install)
+* [`ctrlassist system remove`↴](#ctrlassist-system-remove)
 * [`ctrlassist service`↴](#ctrlassist-service)
 * [`ctrlassist service daemon`↴](#ctrlassist-service-daemon)
 * [`ctrlassist service tray`↴](#ctrlassist-service-tray)
@@ -44,6 +47,7 @@ Controller assist: let several game controllers act as one, or one as several
 * `setups` — List the setups that exist, with their pads and virtual pads, and which pads each virtual pad's audio reaches now
 * `profile` — List, show, check, keep and delete profiles
 * `tui` — Open the terminal interface: the pads and the profiles, with start, stop, hand-over and a profile's settings
+* `system` — Set up what CtrlAssist needs of the system, where no package has
 * `service` — Become one of CtrlAssist's long-running processes
 
 ###### **Options:**
@@ -287,6 +291,35 @@ Have the daemon stop keeping a profile
 Open the terminal interface: the pads and the profiles, with start, stop, hand-over and a profile's settings
 
 **Usage:** `ctrlassist tui`
+
+
+
+## `ctrlassist system`
+
+Set up what CtrlAssist needs of the system, where no package has
+
+**Usage:** `ctrlassist system <COMMAND>`
+
+###### **Subcommands:**
+
+* `install` — Give the person at the machine the access virtual pads are made with, now and at each boot: a udev rule and a list of kernel modules under /etc. Run it with sudo. A package has done this
+* `remove` — Take away what `system install` put there. Run it with sudo
+
+
+
+## `ctrlassist system install`
+
+Give the person at the machine the access virtual pads are made with, now and at each boot: a udev rule and a list of kernel modules under /etc. Run it with sudo. A package has done this
+
+**Usage:** `ctrlassist system install`
+
+
+
+## `ctrlassist system remove`
+
+Take away what `system install` put there. Run it with sudo
+
+**Usage:** `ctrlassist system remove`
 
 
 

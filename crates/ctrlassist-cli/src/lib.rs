@@ -134,6 +134,9 @@ pub enum Command {
     /// Open the terminal interface: the pads and the profiles, with
     /// start, stop, hand-over and a profile's settings.
     Tui,
+    /// Set up what CtrlAssist needs of the system, where no package has.
+    #[command(subcommand)]
+    System(System),
     /// Become one of CtrlAssist's long-running processes.
     #[command(subcommand)]
     Service(Service),
@@ -175,6 +178,17 @@ pub enum Profile {
         #[arg(add = profile_completions())]
         name: String,
     },
+}
+
+/// What a package sets up on the system, for an AppImage.
+#[derive(Subcommand, Debug)]
+pub enum System {
+    /// Give the person at the machine the access virtual pads are made
+    /// with, now and at each boot: a udev rule and a list of kernel
+    /// modules under /etc. Run it with sudo. A package has done this.
+    Install,
+    /// Take away what `system install` put there. Run it with sudo.
+    Remove,
 }
 
 /// The long-running processes.

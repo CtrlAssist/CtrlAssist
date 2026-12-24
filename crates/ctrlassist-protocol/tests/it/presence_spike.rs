@@ -23,29 +23,43 @@ fn socket() -> (TempDir, PathBuf) {
     (dir, socket)
 }
 
+/// Whether the sessions gossip, which this project's turn off.
+static GOSSIP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn gossiping(mut config: zenoh::Config) -> zenoh::Config {
+    if GOSSIP.load(std::sync::atomic::Ordering::Relaxed) {
+        config
+            .insert_json5("scouting/gossip/enabled", "true")
+            .unwrap();
+    }
+    config
+}
+
 async fn router(socket: &Path) -> Session {
-    zenoh::open(bootstrap::router_config(socket).unwrap())
+    zenoh::open(gossiping(bootstrap::router_config(socket).unwrap()))
         .await
         .unwrap()
 }
 
 /// As a long-running client's own link.
 async fn peer(socket: &Path) -> Session {
-    zenoh::open(bootstrap::client_config_resilient(socket).unwrap())
-        .await
-        .unwrap()
+    zenoh::open(gossiping(
+        bootstrap::client_config_resilient(socket).unwrap(),
+    ))
+    .await
+    .unwrap()
 }
 
 /// As a command's link, and the tray's second one.
 async fn client(socket: &Path) -> Session {
-    zenoh::open(bootstrap::client_config(socket).unwrap())
+    zenoh::open(gossiping(bootstrap::client_config(socket).unwrap()))
         .await
         .unwrap()
 }
 
 /// The tokens a session opened for the question is told of.
 async fn asked(socket: &Path) -> Vec<String> {
-    let Ok(asking) = zenoh::open(bootstrap::client_config(socket).unwrap()).await else {
+    let Ok(asking) = zenoh::open(gossiping(bootstrap::client_config(socket).unwrap())).await else {
         return vec!["(no link)".to_string()];
     };
     let replies = asking.liveliness().get(ALL).await.unwrap();
@@ -103,12 +117,30 @@ fn has(heard: &Heard, line: &str) -> bool {
     heard.lock().unwrap().iter().any(|said| said == line)
 }
 
+/// Both runs in one test, one after the other: the switch is the
+/// process's.
 #[tokio::test(flavor = "multi_thread")]
 async fn which_link_a_token_reaches_the_others_from() {
+    let without = seen().await;
+    GOSSIP.store(true, std::sync::atomic::Ordering::Relaxed);
+    let with = seen().await;
+    let told = |found: &[(&str, bool)]| found.iter().map(|(_, seen)| *seen).collect::<Vec<_>>();
+    let expected = vec![
+        true, false, true, true, false, true, false, true, true, false, false, true, false,
+    ];
+    // Gossip changed nothing.
+    assert_eq!(
+        (told(&without), told(&with)),
+        (expected.clone(), expected),
+        "without gossip {without:#?}\nwith gossip {with:#?}"
+    );
+}
+
+async fn seen() -> Vec<(&'static str, bool)> {
     const ON_PEER: &str = "ctrlassist/alive/client/gui/p1/0.5.1";
     const ON_CLIENT: &str = "ctrlassist/alive/client/tray/c1/0.5.1";
     const EARLY: &str = "ctrlassist/alive/client/tui/p3/0.5.1";
-    let mut found: Vec<(&str, bool)> = Vec::new();
+    let mut found: Vec<(&'static str, bool)> = Vec::new();
 
     // A router there first.
     let (_dir, at) = socket();
@@ -197,12 +229,5 @@ async fn which_link_a_token_reaches_the_others_from() {
         within(async || has(&early_heard, &format!("+{EARLY}"))).await,
     ));
 
-    let seen: Vec<bool> = found.iter().map(|(_, seen)| *seen).collect();
-    assert_eq!(
-        seen,
-        [
-            true, false, true, true, false, true, false, true, true, false, false, true, false
-        ],
-        "{found:#?}"
-    );
+    found
 }

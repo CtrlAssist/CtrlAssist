@@ -2,7 +2,7 @@
 
 ## State
 
-- **Status:** the spike of step 1 is run and written up under Found. Nothing else is built.
+- **Status:** the spike of step 1 is run, with and without gossip, and written up under Found. Nothing else is built.
 - **Next action:** the maintainer's reading of Found, then step 2.
 
 ## Goal
@@ -54,7 +54,9 @@ Seen on 2026-12-23 with zenoh as pinned, by `presence_spike.rs` in the protocol 
 - **A router relays a client's token to peers and doesn't relay a peer's.** So the window and the terminal interface, whose own links are peers, can't announce on them: every other long-running client reads by a subscriber. This is why the tray opens a second link, and the same is needed here.
 - **Reading needs nothing new.** A peer's subscriber hears a token on a client link as it comes and as history, so the SDK's mirror reads the list on the link it has.
 - **A peer's token declared before the router is told once the router is there,** and again by a router that went and came back, the peer redialing: seen within 30 seconds and not within 3. It doesn't help, a subscriber still not hearing it.
-- **Not tried:** gossip, which this project's sessions turn off, and which may be what a router needs to pass one peer's token to another. Turning it on would change every session for the sake of one token.
+- **Gossip changes none of it.** Asked for by the maintainer and run the same day: with `scouting/gossip/enabled` on in the router and in every session, each line of the table and of this list came out as without it. A peer here listens nowhere, so gossip gives the others nothing to connect to, and the router still doesn't pass one peer's token to another.
+- **What a second link costs,** from the processes running on this machine: the tray, which holds two sessions, had 39 threads and 21 MB resident; the terminal interface, which holds one, 40 threads and 18 MB. zenoh's threads are the process's and not a session's, so a second link is a socket and a few megabytes at most.
+- **Not tried:** zenoh's gateway regions (`gateway.south`), new in this release line, by which a router might be told to treat each peer as apart; and making a long-running client's own link one in client mode, reopened as the daemon comes and goes, so that one link does both.
 
 ## Not in it
 

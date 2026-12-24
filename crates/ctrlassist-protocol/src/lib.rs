@@ -101,13 +101,13 @@ impl<'a> Version<'a> {
             return None;
         }
         let mut numbers = core.split('.').map(number);
-        let release = Self {
+        let version = Self {
             major: numbers.next()??,
             minor: numbers.next()??,
             patch: numbers.next()??,
             pre,
         };
-        numbers.next().is_none().then_some(release)
+        numbers.next().is_none().then_some(version)
     }
 }
 
@@ -159,7 +159,7 @@ mod tests {
 
     /// Anything that isn't valid semver is incompatible, never guessed at.
     #[test]
-    fn malformed_releases_are_incompatible() {
+    fn malformed_versions_are_incompatible() {
         for bad in [
             "",
             "garbage",

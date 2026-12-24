@@ -70,7 +70,7 @@ pub struct Snapshot {
     pub presence: Presence,
     /// All it publishes has arrived, so an empty list means empty.
     pub hydrated: bool,
-    /// Its release, once it has said.
+    /// Its version, once it has said.
     pub version: Option<String>,
     /// How the daemon hides setups' pads: by the hiding service, only
     /// grabbed, or not known while it is still looking for the service;
@@ -245,7 +245,7 @@ impl Snapshot {
     }
 }
 
-/// A service's health from whether it runs and the release it reports:
+/// A service's health from whether it runs and the version it reports:
 /// being looked for until its client knows whether it runs, then
 /// unusable on another release line, usable with a note on another
 /// patch release, and taken as fine until it has said.

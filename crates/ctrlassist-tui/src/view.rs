@@ -211,7 +211,7 @@ impl View {
     }
 
     /// Whether there is anything to show and act on: the daemon is
-    /// there, on a release this command can talk to, and all it has
+    /// there, on a version this command can talk to, and all it has
     /// published has arrived.
     #[must_use]
     pub fn ready(&self) -> bool {

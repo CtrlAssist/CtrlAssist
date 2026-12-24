@@ -24,7 +24,7 @@ fn kinds(client: &DaemonClient) -> Vec<String> {
 }
 
 /// Each client that announces itself is listed by every client, with its
-/// release, one entry for each running instance; one that goes is gone
+/// version, one entry for each running instance; one that goes is gone
 /// from the list, and all are with the daemon that relayed them. A
 /// client says so again, as another instance, to the daemon that comes
 /// next.
@@ -121,7 +121,7 @@ async fn a_command_reads_the_whole_list_at_once() {
 
 /// The tray a client follows is the one it found. A second tray's
 /// coming is nothing to it. The first one's going, with the second
-/// still there, is that tray gone and another come, whose release is
+/// still there, is that tray gone and another come, whose version is
 /// its own to be asked; and the second's going is the tray gone.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {

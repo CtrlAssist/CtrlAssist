@@ -1063,7 +1063,7 @@ pub fn status_text(hiding: Hiding, realtime: bool) -> String {
     }
 }
 
-/// What the menu and the tooltip say of a daemon on release `theirs`,
+/// What the menu and the tooltip say of a daemon on version `theirs`,
 /// which this tray can't talk to.
 #[must_use]
 pub fn mismatch_text(theirs: &str) -> String {

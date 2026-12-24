@@ -58,7 +58,7 @@ fn with_nothing_running_every_part_but_the_window_is_absent() {
 }
 
 #[test]
-fn a_running_daemon_says_its_release_its_files_and_how_pads_are_hidden() {
+fn a_running_daemon_says_its_version_its_files_and_how_pads_are_hidden() {
     let parts = Parts {
         daemon: ServiceHealth::Ok,
         daemon_version: VERSION.to_string(),
@@ -91,7 +91,7 @@ fn a_running_daemon_says_its_release_its_files_and_how_pads_are_hidden() {
     assert_eq!(row(&all, "tray").chip.as_str(), format!("v{VERSION}"));
     assert_eq!(row(&all, "cli").health, ServiceHealth::Ok);
 
-    // Its release not read yet: there, with nothing against it.
+    // Its version not read yet: there, with nothing against it.
     let unread = rows(&Parts {
         daemon_version: String::new(),
         ..parts.clone()

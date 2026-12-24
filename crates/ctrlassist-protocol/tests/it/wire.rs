@@ -53,7 +53,7 @@ async fn serve(
     server
 }
 
-fn this_release() -> Result<ServiceInfo, WireError> {
+fn this_version() -> Result<ServiceInfo, WireError> {
     Ok(ServiceInfo {
         version: VERSION.to_string(),
         keys: Vec::new(),
@@ -71,9 +71,9 @@ async fn refusal(client: &Session, key: &str, body: &str) -> WireError {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_client_asks_the_daemon_its_release_and_finds_it_compatible() {
+async fn a_client_asks_the_daemon_its_version_and_finds_it_compatible() {
     let (_dir, socket) = socket();
-    let _server = serve(&socket, this_release).await;
+    let _server = serve(&socket, this_version).await;
     let client = zenoh::open(bootstrap::client_config(&socket).unwrap())
         .await
         .unwrap();
@@ -109,7 +109,7 @@ async fn a_refusal_arrives_as_the_typed_error_the_daemon_sent() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_the_table_does_not_hold_is_refused_before_any_handler() {
     let (_dir, socket) = socket();
-    let _server = serve(&socket, this_release).await;
+    let _server = serve(&socket, this_version).await;
     let client = zenoh::open(bootstrap::client_config(&socket).unwrap())
         .await
         .unwrap();
@@ -155,7 +155,7 @@ async fn a_call_waits_for_its_service_and_is_answered_once_it_is_there() {
             if let Some(((), daemon::Incoming::Info((), responder))) =
                 daemon::Incoming::receive(query).await
             {
-                responder.answer(this_release()).await;
+                responder.answer(this_version()).await;
             }
         }
     });

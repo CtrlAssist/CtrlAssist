@@ -19,7 +19,7 @@ fn app() -> AppWindow {
 }
 
 #[test]
-fn health_goes_by_whether_a_service_runs_and_the_release_it_reports() {
+fn health_goes_by_whether_a_service_runs_and_the_version_it_reports() {
     let (unknown, away, up) = (Presence::Unknown, Presence::Away, Presence::Up);
     assert_eq!(health(away, None), ServiceHealth::Offline);
     assert_eq!(health(away, Some(VERSION)), ServiceHealth::Offline);
@@ -31,7 +31,7 @@ fn health_goes_by_whether_a_service_runs_and_the_release_it_reports() {
     assert_eq!(health(up, Some(VERSION)), ServiceHealth::Ok);
     assert_eq!(health(up, Some("99.0.0")), ServiceHealth::Incompatible);
     assert_eq!(
-        health(up, Some("not a release")),
+        health(up, Some("not a version")),
         ServiceHealth::Incompatible
     );
 }
@@ -71,7 +71,7 @@ fn empty_lines(app: &AppWindow) -> [String; 2] {
 }
 
 #[test]
-fn the_window_shows_a_snapshot_and_the_banner_for_another_release() {
+fn the_window_shows_a_snapshot_and_the_banner_for_another_version() {
     let app = app();
     // As it opens: nothing known yet, of any of the three.
     assert!(!app.get_daemon_available());

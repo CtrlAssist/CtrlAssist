@@ -1,6 +1,6 @@
 //! A stand-in daemon built from the protocol's `serve` dispatch, as a
 //! third party might mock one: it listens on a socket, holds its
-//! liveliness token, answers `info` with a chosen release, and publishes
+//! liveliness token, answers `info` with a chosen version, and publishes
 //! whatever keys a test puts, through cached publishers configured like
 //! the real daemon's, listing them in its `info` reply.
 
@@ -27,28 +27,28 @@ pub(crate) struct FakeDaemon {
     listed: Arc<Mutex<BTreeSet<String>>>,
 }
 
-/// Answer `info` on `session` with `release` and the `listed` keys.
+/// Answer `info` on `session` with `version` and the `listed` keys.
 pub(crate) async fn answer_info(
     session: &Session,
-    release: &str,
+    version: &str,
     listed: &Arc<Mutex<BTreeSet<String>>>,
 ) -> JoinHandle<()> {
-    let release = Arc::new(Mutex::new(release.to_string()));
-    answer_info_from(session, &release, listed).await
+    let version = Arc::new(Mutex::new(version.to_string()));
+    answer_info_from(session, &version, listed).await
 }
 
-/// Answer `info` on `session` with whatever `release` holds when asked,
+/// Answer `info` on `session` with whatever `version` holds when asked,
 /// and the `listed` keys.
 pub(crate) async fn answer_info_from(
     session: &Session,
-    release: &Arc<Mutex<String>>,
+    version: &Arc<Mutex<String>>,
     listed: &Arc<Mutex<BTreeSet<String>>>,
 ) -> JoinHandle<()> {
     let queryable = session
         .declare_queryable(keys::daemon_rpc_wild())
         .await
         .unwrap();
-    let release = Arc::clone(release);
+    let version = Arc::clone(version);
     let listed = Arc::clone(listed);
     tokio::spawn(async move {
         while let Ok(query) = queryable.recv_async().await {
@@ -56,7 +56,7 @@ pub(crate) async fn answer_info_from(
                 daemon::Incoming::receive(query).await
             {
                 let info = ctrlassist::ServiceInfo {
-                    version: release.lock().unwrap().clone(),
+                    version: version.lock().unwrap().clone(),
                     keys: listed.lock().unwrap().iter().cloned().collect(),
                     config: String::new(),
                 };
@@ -67,13 +67,13 @@ pub(crate) async fn answer_info_from(
 }
 
 impl FakeDaemon {
-    /// Serve on `socket`, reporting `release`.
-    pub(crate) async fn start(socket: &Path, release: &str) -> Self {
+    /// Serve on `socket`, reporting `version`.
+    pub(crate) async fn start(socket: &Path, version: &str) -> Self {
         let session = zenoh::open(ctrlassist_protocol::bootstrap::router_config(socket).unwrap())
             .await
             .unwrap();
         let listed = Arc::new(Mutex::new(BTreeSet::new()));
-        let serve = answer_info(&session, release, &listed).await;
+        let serve = answer_info(&session, version, &listed).await;
         let token = session
             .liveliness()
             .declare_token(keys::daemon_alive())

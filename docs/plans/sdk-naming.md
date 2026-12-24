@@ -2,12 +2,11 @@
 
 ## State
 
-- **Status:** the renames are done, and the rustdoc is reworded for the connection layer alone. Steps 1 to 10 are committed; of step 11, the `connection` module with `open` and `socket`, `presence.rs`, `view.rs` and `task.rs` are reworded, and the rest of the SDK crate and the whole protocol crate are not.
-- **Branch:** `refactor/sdk-naming`, from `main` as of [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)'s merge on 2026-12-24. Open as a draft, [#148](https://github.com/CtrlAssist/CtrlAssist/pull/148).
-- **Passed here:** every gate but the tests; and of the tests the SDK's unit, client, presence and profile tests, the protocol's, the tray's, the window's, the terminal interface's unit tests, the command's of `status`, and every crate's doctests. Not run here: the tests that make pads, which CI runs once the pull request is marked ready.
-- **Next action:** the maintainer's word on the rustdoc that is left: reworded here, module by module, or left for a pull request of its own.
+- **Status:** built, and under review. The renames are done and the rustdoc of both crates is reworded. A first round of three reviewers read the whole change on 2026-12-24, at the maintainer's word; what they found and what was done of it is under Reviewed. The maintainer asked for rounds until one finds nothing serious.
+- **Branch:** `refactor/sdk-naming`, from `main` as of [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)'s merge on 2026-12-24. Open as [#148](https://github.com/CtrlAssist/CtrlAssist/pull/148), marked ready.
+- **Passed here:** every gate but the tests; and of the tests the SDK's unit, client, presence and profile tests, the protocol's, the tray's, the window's, the terminal interface's unit tests, the command's of `status`, and every crate's doctests. Not run here: the tests that make pads, which CI runs.
+- **Next action:** the maintainer's word on the names the review found still breaking the rules, listed under Reviewed; then the next round.
 - **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already, and so does `status`'s own line, its JSON's `version` and the two messages for a daemon on another version.
-- **Next action:** the maintainer's revision of the rename tables, and the open questions below.
 
 ## Goal
 
@@ -233,13 +232,30 @@ Verified by the gates and the full test suite on CI. Since nothing behaves diffe
 
 ## Backport to TisVlay
 
-TisVlay would take the convention's text into its own `docs/conventions.md`, and the same renames in the modules the two SDKs share (`lifetime.rs`, `handshake.rs`, `mirror.rs`, the watcher, the protocol's caller and responder), so the two stay line-for-line comparable. Until it does, the two differ in those names and in three public ones: `wait_presence_known`, `check_version` and `VersionChecked`. The connection layer itself goes to TisVlay only if it moves its clients to one client-mode session as #147 did here.
+TisVlay would take the convention's text into its own `docs/conventions.md`, and the same renames in the modules the two SDKs share (`lifetime.rs`, `handshake.rs`, `mirror.rs`, the watcher, the protocol's caller, its responder and its `lib.rs`), so the two stay line-for-line comparable. Until it does, the two differ in those names and in four public ones: `wait_presence_known`, `check_version`, `VersionChecked` and the protocol's `is_compatible`. The connection layer itself goes to TisVlay only if it moves its clients to one client-mode session as #147 did here.
 
 ## Open questions
 
-- **`Lanes` and `Picks`' methods.** `enqueue`, `preempt` and `finish`, and `record`, `mark_answered`, `discard` and `apply_to`, are proposed from the docs of each; the tray, the window and the TUI call them, and whoever knows those callers best may have better words.
-- **The `form.rs` and `profile.rs` names** are the least certain here: they are the profile's own domain, and `offers`, `unchosen` and `expanded` may read well enough to someone who knows it.
 - **"Release line"** stays as a phrase. "Minor version" would be the other way to say it.
+- The names the review left open are under Reviewed.
+
+## Reviewed
+
+Three reviewers on 2026-12-24, on the renames, on the reworded rustdoc against what it replaced, and on the rules and this plan against what was built. None found a change of behavior, of the wire or of a key. What was wrong:
+
+- **The pattern that put version for release reached text that wasn't about a version's number:** `release-plz` read `version-plz`, a bundle was attached to each version, and a key's and a button's release were its version. Put back.
+- **Four statements the rewording made weren't true:** that a connection's task returns when nothing can wait for a daemon, where it then waits for good; that pads are grabbed where the hiding service isn't running, where the daemon also can't reach it or is refused; that an open that keeps trying gives up only where it can't start; and that a dropped lifetime may register one more pump, where it may be several. Corrected, with five lesser ones.
+- **A log line had lost its verb** to a pattern, and the connection's thread a name that fits in the kernel's fifteen bytes.
+- **Old words under the new names:** the connection called a link in a dozen comments outside the SDK, release said for a version's number in the window's own comments, the guide and the tests' names, and variables, fields and test helpers still named for the types as they were.
+- **The rules disagreed with names the code keeps on purpose:** a function a verb, where a getter is a noun; every `bool` method `is_` or `has_`, where `matches` reads; a type a noun, where a trait may be a verb; zenoh's words reserved everywhere, where the daemon's audio has links of its own. Rewritten to say what is meant.
+- **About twenty comments said other than the code does,** found by those who reworded them and not caused by this change: corrected, each checked against the code.
+
+Still open, for the maintainer:
+
+- **Names that break the rules and aren't in the tables.** Participles as public types, `Updated` and `Reloaded`; a verb as a type, `profile::Hide`; `bool` queries without a predicate's form, `Battery::icon_charging`, `IdentifyBy::any`, `PadRef::names`; functions that aren't verbs, `Handshake::appeared` and `disappeared`, `profile::thresholds`; a constructor, `StateWatcher::merging`; and `LifetimeMirror::hydrate`, which mostly waits.
+- **`Field::has_choice` misleads:** it is true of a value that is none of a field's choices, and of a field with none. `accepts` was proposed.
+- **Whether a call reads the mirror or asks the service can't be told from its name:** `service_info()` reads and `version()` asks; `notification_settings()` reads and `notification_settings_status()` asks; `preset_form()` asks.
+- **`Mirror` names four things:** the payload of a pad's state, the trait a mirrored service implements, the daemon's and the tray's mirrors, and a pad's `PadMirror`.
 
 ## Deviations
 
@@ -252,4 +268,8 @@ TisVlay would take the convention's text into its own `docs/conventions.md`, and
 - **The window's and the terminal interface's shown strings say version too,** "Same version as this window" and "The daemon is version …" among them, with the window's translation template extracted again. The plan named the SDK's and the protocol crate's messages; a user reads these beside `status`, which says version.
 - **The steps that renamed the public API and the protocol crate didn't pass the `doc` gate when committed,** three doc links pointing at the old names of the lanes' and the picks' methods: the targeted tests were run after each step and the full gates only later. The commit that says version fixed them.
 - **The renames by pattern reached into prose,** where a sentence began with a word that was also a type's old name ("Each session", "Picks that undo"), and were put back by hand; and comments that called the connection a link were reworded in the same pass, which the plan had under the rustdoc step.
-- **The rustdoc is reworded for the connection layer alone.** Every module of both crates is some thousands of lines of prose to rewrite without changing what it says; the connection layer is where the names changed most and where the old prose was newest. The rest is the maintainer's to place.
+- **The rustdoc of both crates was reworded in this change,** by four writers in parallel at the maintainer's word, each given the connection layer's as the model; that no line of code changed with it was checked by comparing each file with its comments taken out.
+- **One commit doesn't build:** "docs: one more of a client's connection" took the three file moves with it, staged for the commit after, which then holds only the `mod` and `use` lines. Fixes are new commits here, so it stands, and a bisect has to step over it.
+- **`reschedule` is `StateWatcher`'s,** not `FallbackPoll`'s as the table has it; and renamed with their surroundings though no table names them: `Connection`'s field `state`, `ZenohOpener`'s `once` and `retrying`, the private `declare_token`, `SocketWatch::record_event`, `Lanes`' field `preempted`, and the variables and test helpers that were named for the old types.
+- **A rename of public protocol names went in without the `!`** its siblings carry: `client_config_retrying`, `SocketWatch` and `is_active`, in "opening a session and watching for the socket".
+- **The command's help for `status` says version too,** with the window's and the terminal interface's strings.

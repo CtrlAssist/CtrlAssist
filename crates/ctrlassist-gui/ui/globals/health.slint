@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 
 // How usable a service is from this GUI. Rust computes it once per
-// service from liveliness plus the service's reported release, and the
+// service from liveliness plus the service's reported version, and the
 // sidebar dot, the About pane's status circle and its version chip all
 // render from it, so the three can never disagree.
 //
@@ -13,12 +13,12 @@ import { Theme } from "../theme.slint";
 export enum ServiceHealth {
     // Not running (the CLI: not found on PATH).
     offline,
-    // Running, but on a release this GUI can't talk to (a different
+    // Running, but on a version this GUI can't talk to (a different
     // major.minor); the version banner says so too.
     incompatible,
     // Running and compatible, on a different patch release.
     skew,
-    // Running on this GUI's release, or running with its version not
+    // Running on this GUI's version, or running with its version not
     // read yet (no evidence against it).
     ok,
     // Being looked for, neither there nor absent: the daemon or the

@@ -143,7 +143,7 @@ async fn a_client_follows_the_daemon_through_its_lifetimes() {
         assert_eq!(client.daemon_state().unwrap(), None);
         assert!(
             client.service_info().is_none(),
-            "the release clears before the disappearance is announced"
+            "the version clears before the disappearance is announced"
         );
     }
 }
@@ -229,7 +229,7 @@ async fn a_dropped_client_closes_its_session() {
 /// A daemon on another release line is refused, gated reads included,
 /// until it restarts on a matching version.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_daemon_on_another_release_is_refused_until_it_restarts() {
+async fn a_daemon_on_another_version_is_refused_until_it_restarts() {
     let (_dir, socket) = socket();
     let daemon = FakeDaemon::start(&socket, "99.0.0").await;
     let client = DaemonClient::connect(&socket).unwrap();
@@ -322,7 +322,7 @@ async fn a_watcher_built_late_still_hears_of_a_known_mismatch() {
 /// its version is known without any call: here the daemon's liveliness
 /// token comes up before it serves its `info` rpc.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_failed_release_check_is_retried() {
+async fn a_failed_version_check_is_retried() {
     let (_dir, socket) = socket();
     let session = router(&socket).await;
     let _token = session
@@ -367,11 +367,11 @@ async fn hydration_ends_at_the_deadline_without_a_listed_key() {
 /// next: that one is checked afresh once it appears, and its check is
 /// announced after its appearance.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_draining_daemon_s_release_is_not_kept_for_the_next() {
+async fn a_draining_daemon_s_version_is_not_kept_for_the_next() {
     let (_dir, socket) = socket();
     let session = router(&socket).await;
-    let release = Arc::new(Mutex::new("99.0.0".to_string()));
-    let _serve = answer_info_from(&session, &release, &Arc::default()).await;
+    let version = Arc::new(Mutex::new("99.0.0".to_string()));
+    let _serve = answer_info_from(&session, &version, &Arc::default()).await;
     let token = session
         .liveliness()
         .declare_token(keys::daemon_alive())
@@ -399,7 +399,7 @@ async fn a_draining_daemon_s_release_is_not_kept_for_the_next() {
     );
 
     // The next daemon, on this version.
-    *release.lock().unwrap() = VERSION.to_string();
+    *version.lock().unwrap() = VERSION.to_string();
     let _token = session
         .liveliness()
         .declare_token(keys::daemon_alive())
@@ -429,7 +429,7 @@ async fn a_draining_daemon_s_release_is_not_kept_for_the_next() {
 /// A client dropped while its version check still retries lets go of
 /// its connection: the retrying ends with the client.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_client_dropped_before_its_release_check_settles_closes_its_session() {
+async fn a_client_dropped_before_its_version_check_settles_closes_its_session() {
     let (_dir, socket) = socket();
     let session = router(&socket).await;
     // Present, but never answering `info`.
@@ -1060,7 +1060,7 @@ async fn a_stand_in_daemon_to_be_killed() {
         .declare_token(keys::daemon_alive())
         .await
         .unwrap();
-    // Its release is answered, and what else is asked of it is held and
+    // Its version is answered, and what else is asked of it is held and
     // never answered: how many it holds is said by a file beside its
     // socket.
     let _info = answer_info(&session, VERSION, &Arc::default()).await;

@@ -63,7 +63,7 @@ A profile written by hand in the [full form](./configuration.md#the-full-form) s
 
 ![The About page](../docs/screenshots/about_pane.png)
 
-Each part of CtrlAssist, whether it is running, and the version it runs. A chip that isn't green says that part runs another version than this GUI, usually one left running from before an upgrade: restart it. **Config** opens the folder where a part keeps its files. **Diagnostics** copies a report of the releases, the system, the controllers and the profiles, for a bug report; controller addresses in it are shortened.
+Each part of CtrlAssist, whether it is running, and the version it runs. A chip that isn't green says that part runs another version than this GUI, usually one left running from before an upgrade: restart it. **Config** opens the folder where a part keeps its files. **Diagnostics** copies a report of the versions, the system, the controllers and the profiles, for a bug report; controller addresses in it are shortened.
 
 ### From a remote or a gamepad
 

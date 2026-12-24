@@ -20,7 +20,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         events.next().await;
     }
     if let Some(state) = daemon.daemon_state()? {
-        tracing::info!(release = state.version, realtime = state.realtime, "the daemon");
+        tracing::info!(version = state.version, realtime = state.realtime, "the daemon");
     }
     Ok(())
 }

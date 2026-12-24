@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** the first spike is run and written up under Found. On 2026-12-24 the maintainer chose to fold the move to one link in client mode into this plan, breaking changes being made anyway. Nothing else is built.
-- **Next action:** the second spike, of how a client waits for the daemon and what a link in client mode does when the daemon restarts; then the maintainer's reading of it, which settles steps 3 and 4.
+- **Status:** both spikes are run and written up, under Found and Found of one link. On 2026-12-24 the maintainer chose to fold the move to one link in client mode into this plan, breaking changes being made anyway. Nothing else is built.
+- **Next action:** the maintainer's reading of Found of one link, and the choice it leaves, which settles steps 3 and 4.
 
 ## Goal
 
@@ -67,6 +67,33 @@ Seen on 2026-12-23 with zenoh as pinned, by `presence_spike.rs` in the protocol 
 - **What a second link costs,** from the processes running on this machine: the tray, which holds two sessions, had 39 threads and 21 MB resident; the terminal interface, which holds one, 40 threads and 18 MB. zenoh's threads are the process's and not a session's, so a second link is a socket and a few megabytes at most.
 - **Not tried:** a subregion for each peer (`gateway.south`), which zenoh now points to. A subregion is an entry of the router's own settings, matched by a peer's id, mode or region name, and our clients come and go with ids of their own, so each would need a region name of its own and the daemon an entry for it before it connects.
 - **The spike is held to five seconds a run,** at the maintainer's word: over a Unix socket what is coming comes in milliseconds, so it waits a third of a second for each thing and takes what hasn't come as not coming. An earlier form of it waited three seconds for each, and also took the router away and brought it back, which this one doesn't: the peer redialed, and its token was told again, later than 3 seconds and within 30.
+
+## Found of one link
+
+Seen on 2026-12-24 with zenoh 1.10.2, by `link_spike.rs` in the protocol crate's tests, run three times with the same answers; a bare router on a temporary socket for the daemon, each test held to five seconds.
+
+**Waiting for a daemon that isn't there yet**
+
+- **A link told to keep trying returns open once the router comes,** opened on a thread of its own, since the open holds its thread. It comes back at zenoh's next try and not at the router's coming: zenoh tries again after a second, then two, then four at most, a setting of its own (`connect/retry`). With that set to 50 ms it returned within a millisecond of the router.
+- **The socket's file appearing is an event,** heard by a watch on its directory. A link that gives up at once, opened the moment the file was heard, was let in every time: 300 of 300, in 3 ms at the middle and 12 at most. The file is made as the socket is bound and the router listens on it in the same call, so a link opened in between would be refused; none was.
+- **A file left by a router that died** is still there, and a link to it is refused at once. A router starts over it all the same, zenoh keeping a lock file beside the socket and making the socket's file anew, which the watch hears as the file going and coming. A router that closes takes its file away, and that is heard too.
+
+**A daemon gone and back**
+
+- **Every link in client mode redials by itself,** one told to give up at once included: that setting is of the first open alone. Nothing closed, opened or declared again by the client.
+- **Its token and its subscriptions are there again without being declared again.** Another client hears the token go as the router goes and come as it is back; the client hears the router's own token go, within a millisecond, and come; each once more and no oftener.
+- **How soon is zenoh's timer again:** a second after the router went, in what was seen, the router having been back for half of it; 11 ms after it was back with the retry set to 50 ms.
+
+**What it leaves to choose,** between two ways that both work:
+
+| | The link for the client's life | A link for each lifetime of the daemon |
+|---|---|---|
+| Waits for the daemon by | a blocked open on a thread of its own | a watch on the socket's directory, then an open that gives up at once |
+| After a restart | zenoh redials | the link is dropped as the daemon's token goes, and the watch is waited on again |
+| How soon | zenoh's retry: up to a second, then up to four, or as short as it is set | milliseconds, by the event |
+| Timers | zenoh's own, none of ours | none |
+| Code of ours | least | the watch, and its directory not being there yet |
+| Fits the SDK as it is | its mirror already makes its subscriptions anew for each lifetime, which a link that brings them back by itself would have to be squared with | a new link for each lifetime is that same rule, one level down |
 
 ## Not in it
 

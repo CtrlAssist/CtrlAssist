@@ -1,0 +1,477 @@
+//! Opening a session on the daemon's socket: one try, zenoh's own
+//! trying, and which of them when.
+
+use std::future::Future;
+use std::path::{Path, PathBuf};
+
+use ctrlassist_protocol::bootstrap;
+use tokio::sync::{oneshot, watch};
+use tracing::{debug, error, warn};
+use zenoh::{Config, Session};
+
+use super::Current;
+use super::appearing::Appears;
+
+/// What a try for a session came to.
+#[derive(Debug)]
+pub(super) enum Tried<S> {
+    Opened(S),
+    /// Nobody is listening: there is no socket, or none behind its file.
+    Nobody,
+    /// Something is there and didn't let the session in, or the try
+    /// failed some other way.
+    Unanswered,
+}
+
+/// How a session is opened, so the waiting can be tried without zenoh.
+pub(super) trait Opener {
+    type Opened;
+
+    /// One try.
+    async fn at_once(&self) -> Tried<Self::Opened>;
+
+    /// Tried until something lets it in; none if it can't be tried.
+    async fn trying(&self) -> Option<Self::Opened>;
+}
+
+/// Sessions in client mode on the daemon's socket.
+pub(super) struct SessionOpener {
+    socket: PathBuf,
+    at_once: Config,
+    trying: Config,
+}
+
+impl SessionOpener {
+    /// Sessions on `socket`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `socket` can't be a zenoh endpoint.
+    pub(super) fn on(socket: &Path) -> Result<Self, bootstrap::ConfigError> {
+        Ok(Self {
+            socket: socket.to_path_buf(),
+            at_once: bootstrap::client_config(socket)?,
+            trying: bootstrap::client_config_trying(socket)?,
+        })
+    }
+}
+
+/// Runs `work` on a thread of its own and hands back what it came to;
+/// none if there is no thread to be had. `zenoh::open` holds its thread
+/// until it has its answer, which a daemon that is stalled gives late
+/// and nobody listening, told to be waited for, never: a thread of the
+/// runtime's would be held with it, and waited for as the runtime ends.
+///
+/// The thread outlives a wait that is dropped, there being no way to
+/// call an open back: one told to wait for a daemon stays, trying, until
+/// a daemon lets it in, and the session it then has closes at once.
+async fn on_own_thread<T: Send + 'static>(
+    work: impl Future<Output = T> + Send + 'static,
+) -> Option<T> {
+    let (done, returns) = oneshot::channel();
+    let runtime = tokio::runtime::Handle::current();
+    let spawned = std::thread::Builder::new()
+        .name("ctrlassist-link".into())
+        .spawn(move || {
+            // Nobody is waiting once the wait was dropped, and what was
+            // opened for it goes here.
+            let _ = done.send(runtime.block_on(work));
+        });
+    if let Err(error) = spawned {
+        warn!(%error, "no thread to open a session to the daemon on");
+        return None;
+    }
+    returns.await.ok()
+}
+
+impl Opener for SessionOpener {
+    type Opened = Session;
+
+    async fn at_once(&self) -> Tried<Session> {
+        let (config, socket) = (self.at_once.clone(), self.socket.clone());
+        let tried = on_own_thread(async move {
+            if let Ok(session) = zenoh::open(config).await {
+                return Tried::Opened(session);
+            }
+            // zenoh says only that it failed. Whether anybody is there
+            // is the socket's own to say: a connection taken or left
+            // waiting is somebody, as a daemon that is stalled, and one
+            // refused or with no file to go to is nobody.
+            match std::os::unix::net::UnixStream::connect(&socket) {
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                    ) =>
+                {
+                    Tried::Nobody
+                }
+                Ok(_) | Err(_) => Tried::Unanswered,
+            }
+        });
+        tried.await.unwrap_or(Tried::Unanswered)
+    }
+
+    async fn trying(&self) -> Option<Session> {
+        let config = self.trying.clone();
+        let opened = on_own_thread(async move {
+            zenoh::open(config)
+                .await
+                .map_err(|error| debug!(%error, "zenoh gave up trying for the daemon"))
+                .ok()
+        });
+        opened.await.flatten()
+    }
+}
+
+/// Whether the socket's file was made since the last try.
+enum File {
+    NotMade,
+    Made,
+    /// Its being made can't be heard, the watch having failed.
+    Unheard,
+}
+
+/// The next session, with `current` told what each try found: nobody,
+/// or somebody who didn't let the session in, which is not found out
+/// yet.
+///
+/// One that gives up at once is tried, and where nobody is listening the
+/// socket's file being made is waited for and it is tried again. zenoh's
+/// own trying takes over where no event says when to try: where somebody
+/// is there and didn't let the session in; where the file was made since
+/// the last try, which a refusal then follows too closely for nobody to
+/// be there; and where the file can't be heard made. The file is
+/// listened for meanwhile, so a daemon that comes is tried at once and
+/// not at zenoh's next turn. zenoh's trying is begun once and waited on
+/// through every try that follows; left as a session is opened another
+/// way, it carries on by itself, as [`on_own_thread`] says.
+pub(super) async fn next_session<O: Opener>(
+    opener: &O,
+    appearing: &mut impl Appears,
+    current: &watch::Sender<Current>,
+) -> O::Opened {
+    // Not begun until it is first waited on.
+    let trying = opener.trying();
+    tokio::pin!(trying);
+    let mut can_try = true;
+    let mut file = File::NotMade;
+    loop {
+        let somebody = match opener.at_once().await {
+            Tried::Opened(opened) => return opened,
+            Tried::Unanswered => true,
+            Tried::Nobody => false,
+        };
+        current.send_if_modified(|current| {
+            let found = matches!(current, Current::Nobody) == somebody;
+            *current = if somebody {
+                Current::Looking
+            } else {
+                Current::Nobody
+            };
+            found
+        });
+        let by_zenoh = can_try && (somebody || !matches!(file, File::NotMade));
+        let by_file = !matches!(file, File::Unheard);
+        if !by_zenoh && !by_file {
+            error!(
+                "the daemon can be waited for neither by its socket's file nor by zenoh: this client stays without one"
+            );
+            std::future::pending::<()>().await;
+        }
+        tokio::select! {
+            opened = &mut trying, if by_zenoh => match opened {
+                Some(opened) => return opened,
+                None => {
+                    warn!("the daemon can't be waited for by zenoh");
+                    can_try = false;
+                }
+            },
+            made = appearing.appeared(), if by_file => {
+                file = if made { File::Made } else { File::Unheard };
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use tokio::sync::mpsc;
+
+    use super::*;
+
+    const BRIEF: Duration = Duration::from_millis(50);
+
+    /// An opener that answers each try at once as a test says, and
+    /// counts the tries; its trying is let in when a test says so, or
+    /// can't be tried at all.
+    struct Tries {
+        /// What each try at once comes to, in order; nobody past the
+        /// last.
+        at_once: Mutex<Vec<Tried<&'static str>>>,
+        tried_at_once: AtomicUsize,
+        kept_trying: AtomicUsize,
+        let_in: Option<tokio::sync::Notify>,
+    }
+
+    const LET_IN: Tried<&str> = Tried::Opened("at once");
+
+    impl Tries {
+        fn answering(at_once: impl IntoIterator<Item = Tried<&'static str>>) -> Self {
+            let mut at_once: Vec<_> = at_once.into_iter().collect();
+            at_once.reverse();
+            Self {
+                at_once: Mutex::new(at_once),
+                tried_at_once: AtomicUsize::new(0),
+                kept_trying: AtomicUsize::new(0),
+                let_in: Some(tokio::sync::Notify::new()),
+            }
+        }
+
+        fn tried(&self) -> (usize, usize) {
+            (
+                self.tried_at_once.load(Ordering::Relaxed),
+                self.kept_trying.load(Ordering::Relaxed),
+            )
+        }
+    }
+
+    impl Opener for Tries {
+        type Opened = &'static str;
+
+        async fn at_once(&self) -> Tried<&'static str> {
+            self.tried_at_once.fetch_add(1, Ordering::Relaxed);
+            self.at_once.lock().unwrap().pop().unwrap_or(Tried::Nobody)
+        }
+
+        async fn trying(&self) -> Option<&'static str> {
+            self.kept_trying.fetch_add(1, Ordering::Relaxed);
+            self.let_in.as_ref()?.notified().await;
+            Some("trying")
+        }
+    }
+
+    /// A file made each time a test says so.
+    struct Made {
+        makings: mpsc::UnboundedReceiver<()>,
+        waited: usize,
+    }
+
+    fn made() -> (mpsc::UnboundedSender<()>, Made) {
+        let (make, makings) = mpsc::unbounded_channel();
+        (make, Made { makings, waited: 0 })
+    }
+
+    impl Appears for Made {
+        async fn appeared(&mut self) -> bool {
+            self.waited += 1;
+            self.makings.recv().await.is_some()
+        }
+    }
+
+    fn looking() -> watch::Sender<Current> {
+        watch::Sender::new(Current::Looking)
+    }
+
+    fn nobody(current: &watch::Sender<Current>) -> bool {
+        matches!(*current.borrow(), Current::Nobody)
+    }
+
+    #[tokio::test]
+    async fn a_daemon_already_there_is_linked_to_without_waiting() {
+        let (_make, mut appearing) = made();
+        let tries = Tries::answering([LET_IN]);
+        let current = looking();
+        assert_eq!(
+            next_session(&tries, &mut appearing, &current).await,
+            "at once"
+        );
+        assert_eq!(appearing.waited, 0);
+        assert_eq!(tries.tried(), (1, 0));
+        assert!(!nobody(&current), "nobody was missing");
+    }
+
+    /// Nothing is tried again until the file is made: no timer. Nobody
+    /// there is known while it is waited for.
+    #[tokio::test]
+    async fn no_daemon_is_waited_for_by_its_socket_s_file() {
+        let (make, mut appearing) = made();
+        let tries = Tries::answering([Tried::Nobody, LET_IN]);
+        let current = looking();
+        {
+            let waiting = next_session(&tries, &mut appearing, &current);
+            tokio::pin!(waiting);
+            assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
+            assert_eq!(tries.tried(), (1, 0));
+            assert!(nobody(&current));
+            make.send(()).unwrap();
+            assert_eq!(waiting.await, "at once");
+        }
+        assert_eq!(appearing.waited, 1);
+        assert_eq!(tries.tried(), (2, 0));
+    }
+
+    /// A refusal with the file only just made is left to zenoh's trying,
+    /// with nobody said to be there meanwhile, and the file still
+    /// listened for: made again, it is tried at once.
+    #[tokio::test]
+    async fn a_refusal_with_the_file_just_made_is_left_to_zenoh_s_trying() {
+        let (make, mut appearing) = made();
+        let tries = Tries::answering([Tried::Nobody, Tried::Nobody, LET_IN]);
+        let current = looking();
+        make.send(()).unwrap();
+        let waiting = next_session(&tries, &mut appearing, &current);
+        tokio::pin!(waiting);
+        assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
+        assert_eq!(tries.tried(), (2, 1), "tried for by zenoh");
+        assert!(nobody(&current));
+        make.send(()).unwrap();
+        assert_eq!(waiting.await, "at once");
+
+        // And where zenoh's trying is let in first.
+        let (make, mut appearing) = made();
+        let tries = Tries::answering([Tried::Nobody, Tried::Nobody]);
+        make.send(()).unwrap();
+        tries.let_in.as_ref().unwrap().notify_one();
+        assert_eq!(
+            next_session(&tries, &mut appearing, &looking()).await,
+            "trying"
+        );
+    }
+
+    /// Somebody at the socket who doesn't let the session in, as a
+    /// daemon that is stalled, makes no file for anybody to hear: it is
+    /// tried for until it does, and never taken for nobody.
+    #[tokio::test]
+    async fn somebody_there_who_does_not_answer_is_left_to_zenoh_s_trying() {
+        let (_make, mut appearing) = made();
+        let tries = Tries::answering([Tried::Unanswered]);
+        let current = looking();
+        tries.let_in.as_ref().unwrap().notify_one();
+        assert_eq!(
+            next_session(&tries, &mut appearing, &current).await,
+            "trying"
+        );
+        assert!(!nobody(&current), "somebody is there");
+    }
+
+    /// A watch that fails leaves zenoh's trying, and is listened to no
+    /// more.
+    #[tokio::test]
+    async fn a_watch_that_fails_leaves_zenoh_s_trying() {
+        let (make, mut appearing) = made();
+        drop(make);
+        let tries = Tries::answering([]);
+        tries.let_in.as_ref().unwrap().notify_one();
+        assert_eq!(
+            next_session(&tries, &mut appearing, &looking()).await,
+            "trying"
+        );
+        assert_eq!(appearing.waited, 1);
+    }
+
+    /// With neither an event nor zenoh to wait by, the client stays
+    /// without a daemon, and nothing is tried over and over.
+    #[tokio::test]
+    async fn with_nothing_to_wait_by_nothing_is_tried_again() {
+        let (make, mut appearing) = made();
+        drop(make);
+        let mut tries = Tries::answering([]);
+        tries.let_in = None;
+        let current = looking();
+        let waiting = next_session(&tries, &mut appearing, &current);
+        assert!(tokio::time::timeout(BRIEF, waiting).await.is_err());
+        // Once more as the watch failed, and once as zenoh's trying,
+        // begun the one time, couldn't be.
+        assert_eq!(tries.tried(), (3, 1));
+        assert!(nobody(&current));
+    }
+
+    /// zenoh's trying failing leaves the file, which is listened for
+    /// still: a daemon that comes is linked to.
+    #[tokio::test]
+    async fn with_no_trying_by_zenoh_the_file_is_still_waited_for() {
+        let (make, mut appearing) = made();
+        let mut tries = Tries::answering([Tried::Unanswered, Tried::Nobody, LET_IN]);
+        tries.let_in = None;
+        let current = looking();
+        {
+            let waiting = next_session(&tries, &mut appearing, &current);
+            tokio::pin!(waiting);
+            assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
+            assert_eq!(tries.tried(), (2, 1), "tried for by zenoh the once");
+            make.send(()).unwrap();
+            assert_eq!(waiting.await, "at once");
+        }
+        assert_eq!(tries.tried(), (3, 1));
+    }
+
+    /// Somebody who doesn't let the session in, found where nobody was,
+    /// is not found out yet: a call is given its time to find them.
+    #[tokio::test]
+    async fn somebody_found_where_nobody_was_is_looked_for_again() {
+        let (make, mut appearing) = made();
+        let tries = Tries::answering([Tried::Nobody, Tried::Unanswered]);
+        let current = looking();
+        let waiting = next_session(&tries, &mut appearing, &current);
+        tokio::pin!(waiting);
+        assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
+        assert!(nobody(&current));
+        make.send(()).unwrap();
+        assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
+        assert!(matches!(*current.borrow(), Current::Looking));
+        tries.let_in.as_ref().unwrap().notify_one();
+        assert_eq!(waiting.await, "trying");
+    }
+
+    /// The real opener: nobody where there is no file or none behind
+    /// it, somebody where a connection is taken and nothing said or the
+    /// path can't be gone down, and zenoh's own trying let in once a
+    /// router comes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn zenoh_is_tried_at_once_and_by_its_own_trying() {
+        let dir = tempfile::Builder::new()
+            .prefix("ca")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let socket = dir.path().join("zenoh.sock");
+        let opener = SessionOpener::on(&socket).unwrap();
+        assert!(matches!(opener.at_once().await, Tried::Nobody));
+        drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+        assert!(
+            matches!(opener.at_once().await, Tried::Nobody),
+            "a file left behind"
+        );
+        std::fs::remove_file(&socket).unwrap();
+        // A path through a file is neither there nor refused.
+        std::fs::write(dir.path().join("file"), "").unwrap();
+        let through = SessionOpener::on(&dir.path().join("file/zenoh.sock")).unwrap();
+        assert!(matches!(through.at_once().await, Tried::Unanswered));
+
+        let trying = opener.trying();
+        tokio::pin!(trying);
+        assert!(tokio::time::timeout(BRIEF, &mut trying).await.is_err());
+        let _router = zenoh::open(bootstrap::router_config(&socket).unwrap())
+            .await
+            .unwrap();
+        let session = tokio::time::timeout(Duration::from_secs(20), trying)
+            .await
+            .expect("let in at zenoh's next try");
+        assert!(session.is_some());
+        assert!(matches!(opener.at_once().await, Tried::Opened(_)));
+    }
+
+    /// A path that can't be an endpoint is refused before anything is
+    /// tried.
+    #[test]
+    fn a_socket_path_that_is_no_endpoint_is_refused() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let path = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/\xff.sock"));
+        assert!(SessionOpener::on(path).is_err());
+    }
+}

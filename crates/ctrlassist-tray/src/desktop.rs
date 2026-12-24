@@ -78,13 +78,16 @@ pub struct TrayOptions {
     pub socket: PathBuf,
     /// The tray's own file, `tray.toml`: its notification switches.
     pub config: PathBuf,
+    /// Whether the session bus is asked to start the daemon when none
+    /// is running as the tray starts.
+    pub autostart: bool,
 }
 
 /// Runs the tray until it is interrupted or quit from its menu.
 ///
 /// # Errors
 ///
-/// Fails if the session on the daemon's socket can't be set up. A
+/// Fails if the socket's path can't be a zenoh endpoint. A
 /// daemon that isn't running is not a failure: the tray waits for it.
 pub async fn run(options: TrayOptions) -> Result<()> {
     // The name the bus starts a tray by, for a window that finds none,
@@ -94,13 +97,16 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     // icon isn't under the name: the panel is told the connection's own.
     let name = bus::take(ctrlassist_protocol::TRAY_BUS_NAME, &options.socket).await;
     let daemon = DaemonClient::connect(&options.socket)
-        .await
         .map_err(|error| anyhow!("connecting to {}: {error}", options.socket.display()))?;
     // With no daemon there, the session bus is asked for one, once, as
-    // the tray starts: the session keeps dialing and finds it. One that
-    // goes later is waited for, as before.
-    let (absent, at) = (daemon.clone(), options.socket.clone());
+    // the tray starts, unless it was told not to: the client's link
+    // finds it as it comes. One that goes later is waited for, as
+    // before.
+    let (absent, at, autostart) = (daemon.clone(), options.socket.clone(), options.autostart);
     let asked = async move {
+        if !autostart {
+            return;
+        }
         let absent = async {
             absent.presence_known().await;
             !absent.is_available()
@@ -130,7 +136,6 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     // tray's switches on a desktop with no StatusNotifier host too.
     tokio::spawn(notify::serve_while_daemon(
         daemon.clone(),
-        options.socket.clone(),
         options.config.clone(),
         notifier.clone(),
     ));

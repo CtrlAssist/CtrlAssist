@@ -1,11 +1,13 @@
-//! `status`: the daemon's liveliness and release, and its audio.
+//! `status`: the daemon's liveliness and version, its audio, and the
+//! clients connected to it.
 
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
-use ctrlassist::Audio;
+use ctrlassist::{Audio, Client};
 use ctrlassist_protocol::caller::Caller;
 use ctrlassist_protocol::endpoint::daemon;
 use ctrlassist_protocol::{VERSION, bootstrap, compatible, keys};
@@ -24,7 +26,8 @@ const ALIVE_WINDOW: Duration = Duration::from_secs(2);
 /// the other end of `session` says. A daemon that is stopping has
 /// withdrawn its token while it may still answer rpcs. Asked on a session
 /// in client mode with no liveliness subscription of its own: with one,
-/// the daemon leaves out of the answer a token it has already sent.
+/// zenoh passes over, in this process, a token it has already handed
+/// the session.
 async fn present(session: &Session) -> Result<bool> {
     let replies = session
         .liveliness()
@@ -59,8 +62,8 @@ impl Reason {
 struct Found {
     /// `None` for a daemon that is alive, and otherwise why it isn't.
     reason: Option<Reason>,
-    release: Option<String>,
-    /// Why what was found is short of a running daemon's release, when
+    version: Option<String>,
+    /// Why what was found is short of a running daemon's version, when
     /// something failed rather than nothing being there.
     error: Option<String>,
 }
@@ -70,7 +73,7 @@ struct Found {
 async fn ask(socket: &Path) -> Found {
     let absent = |reason: Reason, error: Option<anyhow::Error>| Found {
         reason: Some(reason),
-        release: None,
+        version: None,
         error: error.map(|error| format!("{error:#}")),
     };
     let config = match bootstrap::client_config(socket) {
@@ -89,13 +92,13 @@ async fn ask(socket: &Path) -> Found {
         {
             Ok(info) => Found {
                 reason: None,
-                release: Some(info.version),
+                version: Some(info.version),
                 error: None,
             },
             Err(error) => Found {
                 reason: None,
-                release: None,
-                error: Some(format!("the daemon didn't say its release: {error}")),
+                version: None,
+                error: Some(format!("the daemon didn't say its version: {error}")),
             },
         },
     };
@@ -104,10 +107,36 @@ async fn ask(socket: &Path) -> Found {
 }
 
 /// How the audio of the setups is, as the daemon on `socket` publishes
-/// it; none where it has gone since it was asked its release.
-async fn audio(socket: &Path) -> Option<Audio> {
-    let client = hydrated(socket).await.ok()?;
-    Some(client.daemon_state().ok()??.audio)
+/// it, and the clients that say they are there; neither where the
+/// daemon has gone since it was asked its version, and no audio where
+/// it publishes no state.
+async fn published(socket: &Path) -> (Option<Audio>, Option<Vec<Client>>) {
+    let client = hydrated(socket).await.ok();
+    let audio = client
+        .as_ref()
+        .and_then(|client| client.daemon_state().ok().flatten())
+        .map(|state| state.audio);
+    (audio, client.map(|client| client.clients()))
+}
+
+/// `clients` in a line: each kind with its version, in order of both,
+/// and how many where several are alike.
+fn listed(clients: &[Client]) -> String {
+    let mut alike: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+    for client in clients {
+        *alike.entry((&client.kind, &client.version)).or_default() += 1;
+    }
+    if alike.is_empty() {
+        return "none".to_string();
+    }
+    alike
+        .iter()
+        .map(|((kind, version), count)| match count {
+            1 => format!("{kind} {version}"),
+            count => format!("{kind} {version} ({count})"),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// `audio` in words.
@@ -131,9 +160,10 @@ pub(crate) fn no_socket(error: &anyhow::Error) -> Result<()> {
             "alive": false,
             "reason": Reason::Unreachable.as_str(),
             "socket": null,
-            "release": null,
+            "version": null,
             "compatible": null,
             "audio": null,
+            "clients": null,
             "error": format!("{error:#}"),
         })
     )?;
@@ -147,16 +177,20 @@ pub(crate) fn no_socket(error: &anyhow::Error) -> Result<()> {
 pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
     let Found {
         reason,
-        release,
+        version,
         error,
     } = ask(socket).await;
     let alive = reason.is_none();
-    let is_compatible = release
+    let is_compatible = version
         .as_deref()
-        .map(|release| compatible(VERSION, release));
+        .map(|version| compatible(VERSION, version));
     let healthy = alive && is_compatible == Some(true);
-    // Another release's state isn't one this command can read.
-    let audio = if healthy { audio(socket).await } else { None };
+    // Another version's state isn't one this command can read.
+    let (audio, clients) = if healthy {
+        published(socket).await
+    } else {
+        (None, None)
+    };
     if json_out {
         writeln!(
             io::stdout(),
@@ -167,9 +201,10 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
                 // A path that isn't UTF-8 has no JSON string of its own;
                 // `error` then says that it isn't.
                 "socket": socket.to_string_lossy(),
-                "release": release,
+                "version": version,
                 "compatible": is_compatible,
                 "audio": audio,
+                "clients": clients,
                 "error": error,
             })
         )?;
@@ -195,23 +230,26 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
         ),
     }
     writeln!(io::stdout(), "daemon alive at {}", socket.display())?;
-    let Some(release) = &release else {
+    let Some(version) = &version else {
         bail!(
             "{}",
-            error.unwrap_or_else(|| "the daemon didn't say its release".to_string())
+            error.unwrap_or_else(|| "the daemon didn't say its version".to_string())
         );
     };
     writeln!(
         io::stdout(),
-        "daemon release: {release} (this command: {VERSION})"
+        "daemon version: {version} (this command: {VERSION})"
     )?;
     if is_compatible == Some(false) {
         bail!(
-            "the daemon runs release {release}, which this command ({VERSION}) can't talk to; restart it or upgrade so they match"
+            "the daemon runs version {version}, which this command ({VERSION}) can't talk to; restart it or upgrade so they match"
         );
     }
     if let Some(audio) = &audio {
         writeln!(io::stdout(), "audio: {}", said(audio))?;
+    }
+    if let Some(clients) = &clients {
+        writeln!(io::stdout(), "clients: {}", listed(clients))?;
     }
     Ok(())
 }
@@ -219,6 +257,26 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_clients_are_said_by_kind_and_version_and_counted_where_alike() {
+        let client = |kind: &str, instance: &str, version: &str| Client {
+            kind: kind.into(),
+            instance: instance.into(),
+            version: version.into(),
+        };
+        assert_eq!(listed(&[]), "none");
+        assert_eq!(
+            listed(&[
+                client("gui", "a1", "0.6.0"),
+                client("tray", "b2", "0.6.0"),
+                client("tui", "c3", "0.6.0"),
+                client("tui", "d4", "0.5.1"),
+                client("tui", "e5", "0.6.0"),
+            ]),
+            "gui 0.6.0, tray 0.6.0, tui 0.5.1, tui 0.6.0 (2)"
+        );
+    }
 
     #[test]
     fn the_audio_is_said_in_words_and_why_there_is_none() {

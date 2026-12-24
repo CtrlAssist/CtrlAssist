@@ -251,6 +251,8 @@ where
     B: Backend,
     B::Error: std::error::Error + Send + Sync + 'static,
 {
+    // Said to the daemon's other clients for as long as this runs.
+    let _announcement = daemon.announce(ctrlassist::ClientKind::Tui);
     // No tick of the watcher's own: nothing here is timed, and what the
     // mirror holds is read again at every event.
     let mut untimed = StateWatcherConfig::default();
@@ -339,7 +341,7 @@ where
 }
 
 /// With no daemon on `socket`, asks the session bus for one, once, as
-/// the interface starts: the session keeps dialing and finds it. Returns
+/// the interface starts: the client's link finds it as it comes. Returns
 /// whether a daemon then holds its name.
 async fn ask_for_daemon(daemon: DaemonClient, socket: PathBuf) -> bool {
     let absent = async {
@@ -349,22 +351,26 @@ async fn ask_for_daemon(daemon: DaemonClient, socket: PathBuf) -> bool {
     bus::ask_where_absent(ctrlassist_protocol::DAEMON_BUS_NAME, &socket, absent).await
 }
 
-/// Runs the interface on the terminal until the person leaves it.
+/// Runs the interface on the terminal until the person leaves it. With
+/// `autostart`, the session bus is asked to start the daemon when none
+/// is running.
 ///
 /// # Errors
 ///
 /// Fails if standard input or output isn't a terminal, if the session
 /// to the daemon can't be opened, or if the terminal can't be drawn on
 /// or read. The terminal is given back first.
-pub async fn run(socket: &Path) -> Result<()> {
+pub async fn run(socket: &Path, autostart: bool) -> Result<()> {
     // Said here, where raw mode's own refusal is only an errno.
     if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
         anyhow::bail!(
             "the terminal interface needs a terminal to draw on and read keys from; for a script, see `ctrlassist --help`"
         );
     }
-    let daemon = DaemonClient::connect(socket).await?;
-    tokio::spawn(ask_for_daemon(daemon.clone(), socket.to_path_buf()));
+    let daemon = DaemonClient::connect(socket)?;
+    if autostart {
+        tokio::spawn(ask_for_daemon(daemon.clone(), socket.to_path_buf()));
+    }
     // This puts the terminal back as it was on a panic as well.
     let mut terminal = ratatui::try_init()?;
     let outcome = follow(&mut terminal, daemon, EventStream::new()).await;
@@ -394,7 +400,7 @@ mod tests {
             .tempdir_in("/tmp")
             .unwrap();
         let socket = dir.path().join("zenoh.sock");
-        let daemon = DaemonClient::connect(&socket).await.unwrap();
+        let daemon = DaemonClient::connect(&socket).unwrap();
         assert!(!ask_for_daemon(daemon, socket).await);
     }
 

@@ -17,7 +17,7 @@ fn changed(name: &str) -> StateEvent {
 async fn a_profile_is_checked_kept_replaced_and_deleted() {
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
-    let client = DaemonClient::connect(&socket).await.unwrap();
+    let client = DaemonClient::connect(&socket).unwrap();
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
     next_matching(&mut watcher, |e| {
         *e == StateEvent::Hydrated(ctrlassist::Service::Daemon)
@@ -112,7 +112,7 @@ async fn a_profile_is_checked_kept_replaced_and_deleted() {
 async fn a_reload_takes_up_profiles_written_by_hand() {
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
-    let client = DaemonClient::connect(&socket).await.unwrap();
+    let client = DaemonClient::connect(&socket).unwrap();
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
     next_matching(&mut watcher, |e| {
         *e == StateEvent::Hydrated(ctrlassist::Service::Daemon)
@@ -165,7 +165,7 @@ async fn the_daemon_serves_a_preset_s_fields_and_keeps_what_they_write() {
     use ctrlassist::form;
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
-    let client = DaemonClient::connect(&socket).await.unwrap();
+    let client = DaemonClient::connect(&socket).unwrap();
     let fields = client.preset_form().await.unwrap();
     assert_eq!(fields, form::fields());
     assert_eq!(fields[0].key, form::PRESET);

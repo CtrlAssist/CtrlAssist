@@ -1017,11 +1017,8 @@ async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have(
     .await;
     client.start_setup("couch").await.unwrap();
     let setup = in_phase(&client, "couch", Phase::Running).await;
-    let of_pad = client.mirror_pad(&id).await.unwrap();
-    let of_virtual = client
-        .mirror_pad(&format!("virtual:couch/{}", setup.sinks[0].name))
-        .await
-        .unwrap();
+    let of_pad = client.mirror_pad(&id);
+    let of_virtual = client.mirror_pad(&format!("virtual:couch/{}", setup.sinks[0].name));
 
     // A thumb on the left trackpad's upper right, and resting on the
     // right stick; the upper left back button held.

@@ -37,10 +37,11 @@ pub enum Error {
         /// The service the call went to.
         service: Service,
     },
-    /// The service went away while a call that waits for as long as it
-    /// is there waited: its liveliness token went before its answer
-    /// came, or wasn't there when the call was made. For a write, the
-    /// outcome is unknown.
+    /// The service went away before it answered: the link to it was
+    /// lost, as when the daemon is killed, or, for a call that waits for
+    /// as long as the service is there, its liveliness token went before
+    /// its answer came or wasn't there when the call was made. For a
+    /// write, the outcome is unknown.
     Gone {
         /// The service the call went to.
         service: Service,
@@ -54,10 +55,11 @@ pub enum Error {
         /// The service the call went to.
         service: Service,
     },
-    /// The local link failed: opening the session, a subscription, or a
-    /// stream that ended early.
+    /// The client's own side failed: the socket's path can't be a zenoh
+    /// endpoint, its token couldn't be declared, or its session failed a
+    /// call.
     Transport {
-        /// What the SDK was doing when the link failed.
+        /// What the SDK was doing when it failed.
         what: &'static str,
         /// The underlying failure, when there is one.
         source: Option<BoxError>,
@@ -124,7 +126,7 @@ impl fmt::Display for Error {
                 theirs,
             } => write!(
                 f,
-                "the {service} runs release {theirs}, which this client ({ours}) can't talk to"
+                "the {service} runs version {theirs}, which this client ({ours}) can't talk to"
             ),
             Self::Protocol { service, .. } => write!(f, "malformed reply from the {service}"),
         }
@@ -157,7 +159,7 @@ impl Error {
         }
     }
 
-    /// A local-link failure with its cause.
+    /// A failure of the client's own side, with its cause.
     pub(crate) fn transport(what: &'static str, source: impl Into<BoxError>) -> Self {
         Self::Transport {
             what,
@@ -292,7 +294,7 @@ mod tests {
         };
         assert_eq!(
             mismatch.to_string(),
-            "the daemon runs release 9.0.0, which this client (0.5.0) can't talk to"
+            "the daemon runs version 9.0.0, which this client (0.5.0) can't talk to"
         );
     }
 }

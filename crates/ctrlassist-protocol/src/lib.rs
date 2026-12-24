@@ -15,6 +15,7 @@ pub mod payload;
 pub mod profile;
 pub mod rpc;
 pub mod serve;
+pub mod socket_watch;
 
 /// This crate's release: the protocol the daemon and every client built
 /// from it speak. The daemon reports it in `rpc::ServiceInfo::version`;

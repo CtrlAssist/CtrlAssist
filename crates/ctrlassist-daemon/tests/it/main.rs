@@ -99,8 +99,8 @@ async fn a_client_finds_the_daemon_alive_asks_its_release_and_reads_its_state() 
 async fn a_stopped_daemon_is_gone_to_a_client_that_was_connected() {
     let (_dir, socket) = socket();
     let daemon = start(&socket).await;
-    // A resilient client outlives the daemon's side of the link.
-    let client = zenoh::open(bootstrap::client_config_resilient(&socket).unwrap())
+    // A client's session outlives the daemon's side of the link.
+    let client = zenoh::open(bootstrap::client_config(&socket).unwrap())
         .await
         .unwrap();
     let caller = Caller::new(client.clone());

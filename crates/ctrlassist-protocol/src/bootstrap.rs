@@ -90,8 +90,8 @@ pub fn default_socket_path() -> std::result::Result<PathBuf, NoRuntimeDirectory>
 }
 
 /// Router-mode config listening on `socket` — the daemon side. A
-/// router relays what a client on a client-mode link serves to the
-/// daemon's other clients, which is how the window reaches the tray.
+/// router relays what one client declares to the others, which is how
+/// the window reaches the tray.
 /// Timestamping is on: the advanced-publisher caches order and replay
 /// samples by timestamp.
 pub fn router_config(socket: &Path) -> Result<Config> {
@@ -102,10 +102,10 @@ pub fn router_config(socket: &Path) -> Result<Config> {
     Ok(config)
 }
 
-/// Client-mode config connecting to `socket` — one-shot callers
-/// (CLI, tests). Client `connect.timeout_ms` defaults to 0 (no
-/// retry), so an absent daemon fails fast at `zenoh::open`.
-///
+/// Client-mode config connecting to `socket`: `zenoh::open` fails at
+/// once where nothing listens, a client's `connect.timeout_ms` being 0
+/// (no retry) unless told otherwise. What a command opens, and what a
+/// client's link opens each time the daemon's socket appears.
 pub fn client_config(socket: &Path) -> Result<Config> {
     let mut config = base_config()?;
     insert(&mut config, "mode", "\"client\"")?;
@@ -113,26 +113,14 @@ pub fn client_config(socket: &Path) -> Result<Config> {
     Ok(config)
 }
 
-/// Config for long-running clients (the tray): `zenoh::open` returns
-/// immediately and the link dials in the background forever, so no start
-/// or restart order is assumed — liveliness tokens are the availability
-/// signal.
-///
-/// Shape: a connect-only *peer* (client mode requires a live link at
-/// open; peer mode backgrounds the dial).
-pub fn client_config_resilient(socket: &Path) -> Result<Config> {
-    let mut config = base_config()?;
-    insert(&mut config, "mode", "\"peer\"")?;
-    insert(&mut config, "listen/endpoints", "[]")?;
-    insert(&mut config, "connect/endpoints", &endpoint_list(&[socket])?)?;
-    insert(&mut config, "connect/exit_on_failure", "false")?;
-    // Retry forever; don't gate open() on the first connect landing.
+/// Client-mode config that is let in whenever a daemon comes to listen
+/// on `socket`: zenoh tries again on its own timer, after a second and
+/// then at longer waits up to four. `zenoh::open` holds its thread until
+/// it is let in, so it is given a thread of its own. What a client's
+/// link falls back to where no event says when to try.
+pub fn client_config_trying(socket: &Path) -> Result<Config> {
+    let mut config = client_config(socket)?;
     insert(&mut config, "connect/timeout_ms", "-1")?;
-    insert(
-        &mut config,
-        "open/return_conditions/connect_scouted",
-        "false",
-    )?;
     Ok(config)
 }
 
@@ -202,7 +190,7 @@ mod tests {
         let socket = Path::new("/tmp/ctrlassist-test.sock");
         router_config(socket).unwrap();
         client_config(socket).unwrap();
-        client_config_resilient(socket).unwrap();
+        client_config_trying(socket).unwrap();
     }
 
     #[test]

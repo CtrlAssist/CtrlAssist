@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use ctrlassist::{DaemonClient, Error, IdentifyBy, StateEvent, StateWatcher, StateWatcherConfig};
 use ctrlassist_cli::By;
 pub(crate) use ctrlassist_cli::printable;
@@ -23,8 +23,8 @@ pub(crate) async fn connect(socket: &Path) -> Result<(DaemonClient, StateWatcher
 /// says there is none, so that asking whether a daemon is up never
 /// brings one up.
 pub(crate) async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, StateWatcher)> {
-    // A session that doesn't keep dialing: a command that runs once says
-    // at once when nothing is listening.
+    // A session of the command's own, which fails at once when nothing
+    // listens, where a client's link would wait.
     let open = || async {
         zenoh::open(ctrlassist_protocol::bootstrap::client_config(socket)?)
             .await
@@ -42,9 +42,7 @@ pub(crate) async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, 
         }
         Err(none) => return Err(none),
     };
-    let client = DaemonClient::with_session(session)
-        .await
-        .context("following the daemon's state")?;
+    let client = DaemonClient::with_session(session).await;
     // The watcher before anything is asked, so the daemon going away
     // after that can't be missed.
     let mut config = StateWatcherConfig::default();

@@ -26,7 +26,10 @@ fn with_nothing_running_every_part_but_the_window_is_absent() {
     assert_eq!(daemon.bus_address, "(ctrlassist/alive/daemon)");
     // Each part that is somewhere says where: the tray on the session
     // as the daemon is, the hiding service at its socket.
-    assert_eq!(row(&rows, "tray").bus_address, "(ctrlassist/alive/tray)");
+    assert_eq!(
+        row(&rows, "tray").bus_address,
+        "(ctrlassist/alive/client/tray/**)"
+    );
     assert_eq!(
         row(&rows, "hider").bus_address,
         "(/run/ctrlassist/hider.sock)"

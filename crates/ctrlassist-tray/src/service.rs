@@ -23,6 +23,12 @@ pub struct Args {
     /// place of `tray.toml` beside the daemon's files.
     #[arg(long)]
     pub config: Option<PathBuf>,
+
+    /// Don't ask the session bus to start the daemon when none is
+    /// running; wait for one to come. For running a daemon by hand
+    /// beside an installed one, which the bus would start in its place.
+    #[arg(long)]
+    pub no_autostart: bool,
 }
 
 impl Args {
@@ -47,6 +53,7 @@ impl Args {
                 crate::notify::default_config_path,
                 "--config",
             )?,
+            autostart: !self.no_autostart,
         })
     }
 }
@@ -101,10 +108,18 @@ mod tests {
         let options = Args {
             socket: Some(PathBuf::from("/srv/pads.sock")),
             config: Some(PathBuf::from("/srv/tray.toml")),
-        }
-        .options()
-        .unwrap();
+            no_autostart: false,
+        };
+        let told_not_to = Args {
+            no_autostart: true,
+            ..options.clone()
+        };
+        let options = options.options().unwrap();
         assert_eq!(options.socket, PathBuf::from("/srv/pads.sock"));
         assert_eq!(options.config, PathBuf::from("/srv/tray.toml"));
+        // The session bus is asked for a daemon unless the tray is told
+        // not to.
+        assert!(options.autostart);
+        assert!(!told_not_to.options().unwrap().autostart);
     }
 }

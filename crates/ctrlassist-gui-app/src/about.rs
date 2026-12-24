@@ -296,7 +296,7 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         (
             "tray",
             gettext("Tray"),
-            ctrlassist_protocol::keys::tray_alive(),
+            ctrlassist_protocol::keys::client_alive_of(ctrlassist::ClientKind::Tray.as_str()),
             gettext("Tray icon, menu and notifications."),
             true,
             tray,

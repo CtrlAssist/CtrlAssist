@@ -369,7 +369,7 @@ mod tests {
     }
 
     async fn client(rig: &Rig) -> Session {
-        zenoh::open(bootstrap::client_config_resilient(&rig.socket).unwrap())
+        zenoh::open(bootstrap::client_config(&rig.socket).unwrap())
             .await
             .unwrap()
     }

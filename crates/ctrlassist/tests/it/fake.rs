@@ -88,9 +88,9 @@ impl FakeDaemon {
         }
     }
 
-    /// How many peers this daemon's session has a link to.
-    pub(crate) async fn peers(&self) -> usize {
-        self.session.info().peers_zid().await.count()
+    /// How many sessions its clients have on it.
+    pub(crate) async fn sessions(&self) -> usize {
+        self.session.info().transports().await.count()
     }
 
     /// Publish `body` on `key`, declaring its publisher on first use.

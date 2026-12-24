@@ -4,9 +4,8 @@ use ctrlassist_protocol::keys;
 use ctrlassist_protocol::payload::Mirror;
 use tokio::sync::watch;
 use tracing::warn;
-use zenoh::pubsub::Subscriber;
 
-use crate::{Error, Result};
+use crate::link::{Each, Link};
 
 /// What a pad of a running setup holds, kept at the newest state the
 /// daemon has published, for as long as this is kept. From
@@ -20,29 +19,42 @@ use crate::{Error, Result};
 #[must_use = "dropping it stops the mirror: the daemon publishes the pad's state only while one is kept"]
 pub struct PadMirror {
     newest: watch::Receiver<Option<Mirror>>,
-    _subscriber: Subscriber<()>,
+    /// Subscribes on each session of the link, and holds the
+    /// subscription, whose callback has the sender.
+    _subscribing: Each,
 }
 
 impl PadMirror {
-    pub(crate) async fn subscribe(session: &zenoh::Session, pad: &str) -> Result<Self> {
+    /// Subscribes to `pad`'s mirror on each session `link` has: again
+    /// under the daemon that comes after one went.
+    pub(crate) fn subscribe(link: &Link, pad: &str) -> Self {
         let (put, newest) = watch::channel(None);
         let key = keys::mirror(&keys::pad_id(pad));
-        let subscriber = session
-            .declare_subscriber(key)
-            .callback(move |sample| {
-                match serde_json::from_slice::<Mirror>(&sample.payload().to_bytes()) {
-                    Ok(mirror) => {
-                        put.send_replace(Some(mirror));
-                    }
-                    Err(error) => warn!(%error, "a pad's mirror couldn't be read"),
-                }
-            })
-            .await
-            .map_err(|e| Error::transport("subscribe to a pad's mirror", e))?;
-        Ok(Self {
+        let subscribing = link.on_each(move |linked| {
+            let (put, key) = (put.clone(), key.clone());
+            async move {
+                linked
+                    .session
+                    .declare_subscriber(key)
+                    .callback(move |sample| {
+                        match serde_json::from_slice::<Mirror>(&sample.payload().to_bytes()) {
+                            Ok(mirror) => {
+                                put.send_replace(Some(mirror));
+                            }
+                            Err(error) => warn!(%error, "a pad's mirror couldn't be read"),
+                        }
+                    })
+                    .await
+                    .map_err(
+                        |error| warn!(%error, "a pad's mirror couldn't be subscribed to on this session"),
+                    )
+                    .ok()
+            }
+        });
+        Self {
             newest,
-            _subscriber: subscriber,
-        })
+            _subscribing: subscribing,
+        }
     }
 
     /// The newest state the daemon has published since this was made;
@@ -56,7 +68,8 @@ impl PadMirror {
     /// Waits until a state newer than the last one waited for has come,
     /// however many came meanwhile.
     pub async fn changed(&mut self) {
-        // The sender is the subscriber's, which this holds.
+        // The sender is the subscribing task's, which this holds with
+        // the link it follows: it is there for as long as this is.
         let _ = self.newest.changed().await;
     }
 }

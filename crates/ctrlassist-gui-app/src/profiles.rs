@@ -1053,9 +1053,9 @@ impl Writer {
 fn enter(lanes: &mut Lanes<String, Op>, op: Op) -> (Vec<Op>, Option<Op>) {
     let lane = op.lane().to_string();
     if op.stops() {
-        lanes.cut(lane, op, Op::ends_with_its_setup)
+        lanes.preempt(lane, op, Op::ends_with_its_setup)
     } else {
-        (Vec::new(), lanes.take(lane, op))
+        (Vec::new(), lanes.enqueue(lane, op))
     }
 }
 
@@ -1129,7 +1129,7 @@ async fn write<P, F>(
                 let (id, then) = match ended {
                     Ok((id, (op, outcome, then))) => {
                         // A stop sent past it is what it came to.
-                        let outcome = if !op.stops() && lanes.is_cut(&op.lane().to_string()) {
+                        let outcome = if !op.stops() && lanes.is_preempted(&op.lane().to_string()) {
                             stopped(&op, outcome)
                         } else {
                             outcome
@@ -1146,13 +1146,13 @@ async fn write<P, F>(
                 // never sees all settled with it still to come.
                 if let Some(then) = then {
                     sent.fetch_add(1, Ordering::SeqCst);
-                    if let Some(then) = lanes.take(then.lane().to_string(), then) {
+                    if let Some(then) = lanes.enqueue(then.lane().to_string(), then) {
                         start(then, &mut running, &mut on);
                     }
                 }
                 let mut settled_now = 1;
                 if let Some(lane) = on.remove(&id) {
-                    let (passed, next) = lanes.done(&lane, Op::carried_by);
+                    let (passed, next) = lanes.finish(&lane, Op::carried_by);
                     for op in passed {
                         on_ui(&app, move |app| finished(&app, &op, Ok(())));
                         settled_now += 1;
@@ -2125,7 +2125,7 @@ mod tests {
         assert_eq!(started.len(), 2, "{started:?}");
         assert!(matches!(&started[1], Op::Start(name) if name == "loft"));
         assert_eq!(
-            lanes.done(&"den".to_string(), Op::carried_by),
+            lanes.finish(&"den".to_string(), Op::carried_by),
             (Vec::new(), Some(ops[1].clone()))
         );
         // Settled, the profile has nothing on its way and can be asked
@@ -2401,7 +2401,7 @@ mod tests {
         // In the order asked, and none passed over as carried.
         for next in &ops[1..] {
             assert_eq!(
-                lanes.done(&"den".to_string(), Op::carried_by),
+                lanes.finish(&"den".to_string(), Op::carried_by),
                 (Vec::new(), Some(next.clone()))
             );
         }
@@ -2449,11 +2449,11 @@ mod tests {
             enter(&mut lanes, op);
         }
         let den = "den".to_string();
-        assert!(!lanes.is_cut(&den));
+        assert!(!lanes.is_preempted(&den));
         let (ends, stop) = enter(&mut lanes, ops[5].clone());
         assert_eq!(stop, Some(ops[5].clone()), "started at once");
         assert_eq!(ends, [ops[1].clone(), ops[2].clone(), ops[4].clone()]);
-        assert!(lanes.is_cut(&den));
+        assert!(lanes.is_preempted(&den));
 
         // What ended is no longer on its way; the changes still are.
         for op in &ends {
@@ -2465,19 +2465,19 @@ mod tests {
         let untaken = stopped(&ops[0], Err(Failed::Update(refused_error())));
         finished(&app, &ops[0], untaken);
         assert_eq!(errors.get_profiles(), ErrorState::default());
-        assert_eq!(lanes.done(&den, Op::carried_by), (Vec::new(), None));
+        assert_eq!(lanes.finish(&den, Op::carried_by), (Vec::new(), None));
         // The stop is refused, and said.
         finished(&app, &ops[5], Err(Failed::Put(refused_error())));
         assert_eq!(errors.get_setups().title, "The setup couldn't be stopped");
         // Both done, the change that waited is put.
         assert_eq!(
-            lanes.done(&den, Op::carried_by),
+            lanes.finish(&den, Op::carried_by),
             (Vec::new(), Some(ops[3].clone()))
         );
-        assert!(!lanes.is_cut(&den));
+        assert!(!lanes.is_preempted(&den));
         finished(&app, &ops[3], Ok(()));
         assert_eq!(word(&app, "den"), before);
-        assert_eq!(lanes.done(&den, Op::carried_by), (Vec::new(), None));
+        assert_eq!(lanes.finish(&den, Op::carried_by), (Vec::new(), None));
         assert!(lanes.is_idle());
 
         // A change the daemon didn't keep is said whatever was stopped,

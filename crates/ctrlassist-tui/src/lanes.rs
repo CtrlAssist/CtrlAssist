@@ -115,9 +115,9 @@ impl<A: Send + 'static> Asking<A> {
         // by nobody.
         let (_ended, request) = if request.stops() {
             self.lanes
-                .cut(lane.clone(), request, Request::ends_with_its_setup)
+                .preempt(lane.clone(), request, Request::ends_with_its_setup)
         } else {
-            (Vec::new(), self.lanes.take(lane.clone(), request))
+            (Vec::new(), self.lanes.enqueue(lane.clone(), request))
         };
         if let Some(request) = request {
             self.start(Some(lane), request, perform);
@@ -144,8 +144,9 @@ impl<A: Send + 'static> Asking<A> {
             };
             let mut stopped = false;
             if let Some(lane) = was.lane {
-                stopped = matches!(was.request, Request::Start(_)) && self.lanes.is_cut(&lane);
-                if let (_, Some(next)) = self.lanes.done(&lane, |_, _| false) {
+                stopped =
+                    matches!(was.request, Request::Start(_)) && self.lanes.is_preempted(&lane);
+                if let (_, Some(next)) = self.lanes.finish(&lane, |_, _| false) {
                     self.start(Some(lane), next, &perform);
                 }
             }

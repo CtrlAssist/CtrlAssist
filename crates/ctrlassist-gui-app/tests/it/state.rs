@@ -199,13 +199,13 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
         .unwrap();
     let socket = dir.path().join("zenoh.sock");
     let client = DaemonClient::connect(&socket).unwrap();
-    let tray = TrayClient::beside(&client);
+    let tray = TrayClient::with_daemon(&client);
     // Not known to be away until the client's link has found nobody.
     let first = Snapshot::read(&client, &tray);
     assert!(first.presence != Presence::Up);
     tokio::time::timeout(std::time::Duration::from_secs(20), async {
-        client.presence_known().await;
-        tray.presence_known().await;
+        client.wait_presence_known().await;
+        tray.wait_presence_known().await;
     })
     .await
     .expect("nobody on the socket is no daemon, and no tray");
@@ -302,7 +302,7 @@ async fn start_daemon(socket: &std::path::Path) -> Daemon {
 /// `socket` set up as the window sets its own up.
 async fn watched(socket: &std::path::Path) -> mpsc::UnboundedReceiver<Snapshot> {
     let daemon = DaemonClient::connect(socket).expect("a client needs no daemon to connect");
-    let tray = TrayClient::beside(&daemon);
+    let tray = TrayClient::with_daemon(&daemon);
     let (shown, snapshots) = mpsc::unbounded_channel();
     tokio::spawn(watch(daemon, tray, move |snapshot| {
         // Nobody is reading once the case has ended.
@@ -402,6 +402,6 @@ async fn on_a_socket_not_the_users_own_the_window_asks_no_bus_for_a_daemon_or_a_
         .unwrap();
     let socket = dir.path().join("zenoh.sock");
     let daemon = DaemonClient::connect(&socket).unwrap();
-    let tray = TrayClient::beside(&daemon);
+    let tray = TrayClient::with_daemon(&daemon);
     assert_eq!(ask_for_services(daemon, tray, socket).await, (false, false));
 }

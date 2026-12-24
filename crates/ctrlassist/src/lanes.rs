@@ -21,9 +21,9 @@ struct Lane<T> {
 }
 
 /// The lanes with something under way, each with what waits behind it.
-/// The caller starts what [`take`](Self::take), [`cut`](Self::cut) and
-/// [`done`](Self::done) hand back to be started, and says
-/// [`done`](Self::done) for each as it ends.
+/// The caller starts what [`take`](Self::enqueue), [`cut`](Self::preempt) and
+/// [`finish`](Self::finish) hand back to be started, and says
+/// [`finish`](Self::finish) for each as it ends.
 #[derive(Debug)]
 pub struct Lanes<K, T> {
     busy: BTreeMap<K, Lane<T>>,
@@ -40,7 +40,7 @@ impl<K, T> Default for Lanes<K, T> {
 impl<K: Ord, T> Lanes<K, T> {
     /// Takes `item` onto `lane`: handed back to be started now when
     /// nothing is under way there, and queued behind what is otherwise.
-    pub fn take(&mut self, lane: K, item: T) -> Option<T> {
+    pub fn enqueue(&mut self, lane: K, item: T) -> Option<T> {
         match self.busy.entry(lane) {
             Entry::Occupied(mut busy) => {
                 busy.get_mut().waiting.push_back((item, false));
@@ -64,7 +64,7 @@ impl<K: Ord, T> Lanes<K, T> {
     /// without being done; the rest still waits, and for the stop too.
     /// A stop asked while another is under way, or after one cut through
     /// and before the lane was idle again, waits as anything does.
-    pub fn cut(&mut self, lane: K, item: T, ends: impl Fn(&T) -> bool) -> (Vec<T>, Option<T>) {
+    pub fn preempt(&mut self, lane: K, item: T, ends: impl Fn(&T) -> bool) -> (Vec<T>, Option<T>) {
         match self.busy.entry(lane) {
             Entry::Occupied(mut busy) => {
                 let busy = busy.get_mut();
@@ -98,7 +98,7 @@ impl<K: Ord, T> Lanes<K, T> {
     /// Whether a stop is under way on `lane`, or was since the lane was
     /// last idle: asked as something other than a stop ends there, it
     /// says a stop was sent past it.
-    pub fn is_cut(&self, lane: &K) -> bool {
+    pub fn is_preempted(&self, lane: &K) -> bool {
         self.busy.get(lane).is_some_and(|busy| busy.cut)
     }
 
@@ -107,7 +107,7 @@ impl<K: Ord, T> Lanes<K, T> {
     /// the lane being idle once nothing waits. Of what waits, one that
     /// `carried(it, next)` says the one after it carries whole is passed
     /// over, and handed back first, to be settled without being done.
-    pub fn done(&mut self, lane: &K, carried: impl Fn(&T, &T) -> bool) -> (Vec<T>, Option<T>) {
+    pub fn finish(&mut self, lane: &K, carried: impl Fn(&T, &T) -> bool) -> (Vec<T>, Option<T>) {
         let Some(busy) = self.busy.get_mut(lane) else {
             return (Vec::new(), None);
         };
@@ -158,24 +158,24 @@ mod tests {
     #[test]
     fn a_lane_keeps_its_order_holds_no_other_and_passes_over_what_is_carried() {
         let mut lanes = Lanes::default();
-        assert_eq!(lanes.take("couch", 2), Some(2));
-        assert_eq!(lanes.take("couch", 4), None);
-        assert_eq!(lanes.take("couch", 6), None);
-        assert_eq!(lanes.take("couch", 7), None);
-        assert_eq!(lanes.take("couch", 8), None);
+        assert_eq!(lanes.enqueue("couch", 2), Some(2));
+        assert_eq!(lanes.enqueue("couch", 4), None);
+        assert_eq!(lanes.enqueue("couch", 6), None);
+        assert_eq!(lanes.enqueue("couch", 7), None);
+        assert_eq!(lanes.enqueue("couch", 8), None);
         // Another lane doesn't wait.
-        assert_eq!(lanes.take("desk", 10), Some(10));
+        assert_eq!(lanes.enqueue("desk", 10), Some(10));
         // 4 is carried by 6; the delete, 7, isn't passed over, nor is
         // the change after it, 8, carried by anything before.
-        assert_eq!(lanes.done(&"couch", carried), (vec![4], Some(6)));
-        assert_eq!(lanes.done(&"couch", carried), (vec![], Some(7)));
-        assert_eq!(lanes.done(&"couch", carried), (vec![], Some(8)));
-        assert_eq!(lanes.done(&"couch", carried), (vec![], None));
+        assert_eq!(lanes.finish(&"couch", carried), (vec![4], Some(6)));
+        assert_eq!(lanes.finish(&"couch", carried), (vec![], Some(7)));
+        assert_eq!(lanes.finish(&"couch", carried), (vec![], Some(8)));
+        assert_eq!(lanes.finish(&"couch", carried), (vec![], None));
         assert!(!lanes.is_idle());
-        assert_eq!(lanes.done(&"desk", carried), (vec![], None));
+        assert_eq!(lanes.finish(&"desk", carried), (vec![], None));
         assert!(lanes.is_idle());
-        assert_eq!(lanes.done(&"desk", carried), (vec![], None));
-        assert_eq!(lanes.take("couch", 12), Some(12));
+        assert_eq!(lanes.finish(&"desk", carried), (vec![], None));
+        assert_eq!(lanes.enqueue("couch", 12), Some(12));
     }
 
     /// A stop, 0 here, starts beside what is under way; of what waits,
@@ -184,25 +184,25 @@ mod tests {
     fn a_stop_cuts_through_and_what_waits_for_its_setup_ends() {
         let ends = |item: &u32| !item.is_multiple_of(2);
         let mut lanes = Lanes::default();
-        assert_eq!(lanes.take("couch", 1), Some(1));
-        assert_eq!(lanes.take("couch", 3), None);
-        assert_eq!(lanes.take("couch", 4), None);
-        assert_eq!(lanes.take("couch", 5), None);
-        assert!(!lanes.is_cut(&"couch"));
-        assert_eq!(lanes.cut("couch", 0, ends), (vec![3, 5], Some(0)));
-        assert!(lanes.is_cut(&"couch"));
-        assert!(!lanes.is_cut(&"desk"));
+        assert_eq!(lanes.enqueue("couch", 1), Some(1));
+        assert_eq!(lanes.enqueue("couch", 3), None);
+        assert_eq!(lanes.enqueue("couch", 4), None);
+        assert_eq!(lanes.enqueue("couch", 5), None);
+        assert!(!lanes.is_preempted(&"couch"));
+        assert_eq!(lanes.preempt("couch", 0, ends), (vec![3, 5], Some(0)));
+        assert!(lanes.is_preempted(&"couch"));
+        assert!(!lanes.is_preempted(&"desk"));
         // What is asked after the stop waits for it and for what it
         // passed, a second stop among it.
-        assert_eq!(lanes.take("couch", 7), None);
-        assert_eq!(lanes.cut("couch", 0, ends), (vec![], None));
-        assert_eq!(lanes.done(&"couch", never), (vec![], None));
-        assert!(lanes.is_cut(&"couch"), "until both are done");
-        assert_eq!(lanes.done(&"couch", never), (vec![], Some(4)));
-        assert!(!lanes.is_cut(&"couch"));
-        assert_eq!(lanes.done(&"couch", never), (vec![], Some(7)));
-        assert_eq!(lanes.done(&"couch", never), (vec![], Some(0)));
-        assert_eq!(lanes.done(&"couch", never), (vec![], None));
+        assert_eq!(lanes.enqueue("couch", 7), None);
+        assert_eq!(lanes.preempt("couch", 0, ends), (vec![], None));
+        assert_eq!(lanes.finish(&"couch", never), (vec![], None));
+        assert!(lanes.is_preempted(&"couch"), "until both are done");
+        assert_eq!(lanes.finish(&"couch", never), (vec![], Some(4)));
+        assert!(!lanes.is_preempted(&"couch"));
+        assert_eq!(lanes.finish(&"couch", never), (vec![], Some(7)));
+        assert_eq!(lanes.finish(&"couch", never), (vec![], Some(0)));
+        assert_eq!(lanes.finish(&"couch", never), (vec![], None));
         assert!(lanes.is_idle());
     }
 
@@ -212,16 +212,16 @@ mod tests {
     fn a_stop_with_nothing_to_pass_starts_and_a_later_one_waits_for_it() {
         let ends = |_: &u32| true;
         let mut lanes = Lanes::default();
-        assert_eq!(lanes.cut("couch", 0, ends), (vec![], Some(0)));
-        assert_eq!(lanes.cut("couch", 0, ends), (vec![], None));
-        assert_eq!(lanes.done(&"couch", never), (vec![], Some(0)));
-        assert!(lanes.is_cut(&"couch"), "the second is a stop too");
-        assert_eq!(lanes.cut("couch", 0, ends), (vec![], None));
-        assert_eq!(lanes.take("couch", 1), None);
-        assert_eq!(lanes.done(&"couch", never), (vec![], Some(0)));
-        assert_eq!(lanes.done(&"couch", never), (vec![], Some(1)));
-        assert!(!lanes.is_cut(&"couch"));
-        assert_eq!(lanes.done(&"couch", never), (vec![], None));
+        assert_eq!(lanes.preempt("couch", 0, ends), (vec![], Some(0)));
+        assert_eq!(lanes.preempt("couch", 0, ends), (vec![], None));
+        assert_eq!(lanes.finish(&"couch", never), (vec![], Some(0)));
+        assert!(lanes.is_preempted(&"couch"), "the second is a stop too");
+        assert_eq!(lanes.preempt("couch", 0, ends), (vec![], None));
+        assert_eq!(lanes.enqueue("couch", 1), None);
+        assert_eq!(lanes.finish(&"couch", never), (vec![], Some(0)));
+        assert_eq!(lanes.finish(&"couch", never), (vec![], Some(1)));
+        assert!(!lanes.is_preempted(&"couch"));
+        assert_eq!(lanes.finish(&"couch", never), (vec![], None));
         assert!(lanes.is_idle());
     }
 }

@@ -1918,7 +1918,7 @@ async fn a_reload_brings_a_running_setup_up_to_its_profile() {
 /// Waits until the mirror's newest state is as `wanted` says.
 async fn mirrored(mirror: &ctrlassist::PadMirror, what: &str, wanted: impl Fn(&Mirror) -> bool) {
     eventually(what, async || {
-        mirror.newest().is_some_and(|newest| wanted(&newest))
+        mirror.latest().is_some_and(|newest| wanted(&newest))
     })
     .await;
 }
@@ -1950,7 +1950,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     // of them.
     let south = |mirror: &Mirror| mirror.holds(MirrorButton::South);
     mirrored(&of_primary, "the pad's mirror never held south", south).await;
-    let newest = of_primary.newest().unwrap();
+    let newest = of_primary.latest().unwrap();
     assert_eq!(
         (newest.motion, newest.touchpad, newest.second_touchpad),
         (None, None, None)
@@ -1966,7 +1966,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
         |mirror| mirror.left[0] > 0.9,
     )
     .await;
-    assert!(of_primary.newest().unwrap().left[0].abs() < 0.1);
+    assert!(of_primary.latest().unwrap().left[0].abs() < 0.1);
     primary.south(false).unwrap();
     mirrored(
         &of_primary,
@@ -1978,7 +1978,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     // A second watcher of the same pad is given it too, and one that
     // goes takes nothing from the other.
     let mut second = client.mirror_pad("model:1209:9501:Mirror Primary");
-    tokio::time::timeout(Duration::from_secs(20), second.changed())
+    tokio::time::timeout(Duration::from_secs(20), second.wait_changed())
         .await
         .expect("a second watcher is given the pad's state");
     drop(of_primary);
@@ -1992,7 +1992,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     })
     .await;
     primary.south(false).unwrap();
-    assert!(south(&second.newest().unwrap()));
+    assert!(south(&second.latest().unwrap()));
     drop(daemon);
 }
 

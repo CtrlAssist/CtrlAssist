@@ -1055,12 +1055,12 @@ async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have(
                 StateReport::Full,
             )
             .unwrap();
-            of_pad.newest().is_some_and(|mirror| all(&mirror))
-                && of_virtual.newest().is_some_and(|mirror| all(&mirror))
+            of_pad.latest().is_some_and(|mirror| all(&mirror))
+                && of_virtual.latest().is_some_and(|mirror| all(&mirror))
         },
     )
     .await;
-    for mirror in [of_pad.newest().unwrap(), of_virtual.newest().unwrap()] {
+    for mirror in [of_pad.latest().unwrap(), of_virtual.latest().unwrap()] {
         assert!(
             mirror.motion.is_some() && mirror.touchpad.is_some(),
             "{mirror:?}"

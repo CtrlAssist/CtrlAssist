@@ -67,7 +67,7 @@ async fn start_tray(paths: &Paths) -> Tray {
 /// A window, as far as the tray goes: the two clients on one link.
 async fn window(paths: &Paths) -> (DaemonClient, TrayClient) {
     let daemon = DaemonClient::connect(&paths.socket).unwrap();
-    let tray = TrayClient::beside(&daemon);
+    let tray = TrayClient::with_daemon(&daemon);
     (daemon, tray)
 }
 

@@ -133,7 +133,7 @@ async fn a_client_follows_the_daemon_through_its_lifetimes() {
         assert_eq!(state.realtime, daemon.is_realtime());
         assert_eq!(client.service_info().unwrap().version, VERSION);
         assert_eq!(client.version().await.unwrap(), VERSION);
-        client.check_release().await.unwrap();
+        client.check_version().await.unwrap();
 
         daemon.stop().await;
         next_matching(&mut watcher, |e| *e == StateEvent::DaemonStateChanged).await;
@@ -169,7 +169,7 @@ async fn a_watcher_built_late_hears_what_already_happened() {
     assert_eq!(watcher.try_next(), Some(StateEvent::DaemonAppeared));
     assert_eq!(
         watcher.try_next(),
-        Some(StateEvent::ReleaseChecked(ctrlassist::Service::Daemon))
+        Some(StateEvent::VersionChecked(ctrlassist::Service::Daemon))
     );
 
     daemon
@@ -238,7 +238,7 @@ async fn a_daemon_on_another_release_is_refused_until_it_restarts() {
     // The check runs as soon as the daemon appears, so the watcher hears
     // of its release, and of the mismatch, without a call.
     next_matching(&mut watcher, |e| {
-        *e == StateEvent::ReleaseChecked(ctrlassist::Service::Daemon)
+        *e == StateEvent::VersionChecked(ctrlassist::Service::Daemon)
     })
     .await;
     let event = next_matching(&mut watcher, |e| {
@@ -254,7 +254,7 @@ async fn a_daemon_on_another_release_is_refused_until_it_restarts() {
         }
     );
     assert!(matches!(
-        client.check_release().await,
+        client.check_version().await,
         Err(Error::VersionMismatch { .. })
     ));
     assert!(matches!(
@@ -279,11 +279,11 @@ async fn a_daemon_on_another_release_is_refused_until_it_restarts() {
     let _restarted = FakeDaemon::start(&socket, VERSION).await;
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonAppeared).await;
     next_matching(&mut watcher, |e| {
-        *e == StateEvent::ReleaseChecked(ctrlassist::Service::Daemon)
+        *e == StateEvent::VersionChecked(ctrlassist::Service::Daemon)
     })
     .await;
     assert_eq!(client.service_info().unwrap().version, VERSION);
-    client.check_release().await.unwrap();
+    client.check_version().await.unwrap();
     assert!(client.daemon_state().is_ok());
 }
 
@@ -300,12 +300,12 @@ async fn a_watcher_built_late_still_hears_of_a_known_mismatch() {
     })
     .await;
     assert!(matches!(
-        client.check_release().await,
+        client.check_version().await,
         Err(Error::VersionMismatch { .. })
     ));
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
     next_matching(&mut watcher, |e| {
-        *e == StateEvent::ReleaseChecked(ctrlassist::Service::Daemon)
+        *e == StateEvent::VersionChecked(ctrlassist::Service::Daemon)
     })
     .await;
     let event = next_matching(&mut watcher, |e| {
@@ -339,7 +339,7 @@ async fn a_failed_release_check_is_retried() {
     assert!(client.service_info().is_none());
     let _serve = answer_info(&session, VERSION, &Arc::new(Mutex::new(BTreeSet::new()))).await;
     next_matching(&mut watcher, |e| {
-        *e == StateEvent::ReleaseChecked(ctrlassist::Service::Daemon)
+        *e == StateEvent::VersionChecked(ctrlassist::Service::Daemon)
     })
     .await;
     assert_eq!(client.service_info().unwrap().version, VERSION);
@@ -383,14 +383,14 @@ async fn a_draining_daemon_s_release_is_not_kept_for_the_next() {
         matches!(e, StateEvent::VersionMismatch { .. })
     })
     .await;
-    assert!(client.token_present());
+    assert!(client.is_token_present());
 
     // The token goes, and the daemon answers on as it drains.
     token.undeclare().await.unwrap();
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonDisappeared).await;
-    assert!(!client.token_present());
+    assert!(!client.is_token_present());
     assert!(matches!(
-        client.check_release().await,
+        client.check_version().await,
         Err(Error::VersionMismatch { .. })
     ));
     assert!(
@@ -410,7 +410,7 @@ async fn a_draining_daemon_s_release_is_not_kept_for_the_next() {
             e,
             StateEvent::DaemonAppeared
                 | StateEvent::DaemonDisappeared
-                | StateEvent::ReleaseChecked(_)
+                | StateEvent::VersionChecked(_)
                 | StateEvent::VersionMismatch { .. }
         )
     };
@@ -420,10 +420,10 @@ async fn a_draining_daemon_s_release_is_not_kept_for_the_next() {
     );
     assert_eq!(
         next_matching(&mut watcher, lifecycle).await,
-        StateEvent::ReleaseChecked(ctrlassist::Service::Daemon)
+        StateEvent::VersionChecked(ctrlassist::Service::Daemon)
     );
     assert_eq!(client.service_info().unwrap().version, VERSION);
-    client.check_release().await.unwrap();
+    client.check_version().await.unwrap();
 }
 
 /// A client dropped while its release check still retries lets go of
@@ -644,10 +644,10 @@ async fn presence_is_known_once_nobody_is_found_on_the_socket() {
         }
         let daemon = DaemonClient::connect(&socket).unwrap();
         let tray = ctrlassist::TrayClient::connect(&socket).unwrap();
-        tokio::time::timeout(CONVERGE, daemon.presence_known())
+        tokio::time::timeout(CONVERGE, daemon.wait_presence_known())
             .await
             .expect("nobody on the socket is no daemon");
-        tokio::time::timeout(CONVERGE, tray.presence_known())
+        tokio::time::timeout(CONVERGE, tray.wait_presence_known())
             .await
             .expect("no daemon is no tray seen through it");
         assert!(daemon.is_presence_known() && !daemon.is_available());
@@ -671,7 +671,7 @@ async fn presence_is_known_as_available_for_a_daemon_already_up() {
         // Known first: it is set only once the client reads as available.
         let known = daemon.is_presence_known();
         assert!(!known || daemon.is_available(), "known as absent");
-        tokio::time::timeout(CONVERGE, daemon.presence_known())
+        tokio::time::timeout(CONVERGE, daemon.wait_presence_known())
             .await
             .expect("a running daemon is found");
         assert!(
@@ -680,10 +680,10 @@ async fn presence_is_known_as_available_for_a_daemon_already_up() {
         );
     }
     let daemon = DaemonClient::connect(&socket).unwrap();
-    let beside = ctrlassist::TrayClient::beside(&daemon);
+    let beside = ctrlassist::TrayClient::with_daemon(&daemon);
     let alone = ctrlassist::TrayClient::connect(&socket).unwrap();
     for tray in [beside, alone] {
-        tokio::time::timeout(CONVERGE, tray.presence_known())
+        tokio::time::timeout(CONVERGE, tray.wait_presence_known())
             .await
             .expect("a daemon that holds no tray's token has no tray");
         assert!(!tray.is_available());
@@ -713,7 +713,7 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
         let tray = ctrlassist::TrayClient::connect(&socket).unwrap();
         let known = tray.is_presence_known();
         assert!(!known || tray.is_available(), "known as absent");
-        tokio::time::timeout(CONVERGE, tray.presence_known())
+        tokio::time::timeout(CONVERGE, tray.wait_presence_known())
             .await
             .expect("a running tray is found");
         assert!(
@@ -731,7 +731,7 @@ async fn a_client_over_its_callers_session_knows_no_daemon_is_behind_it() {
     let _router = router(&socket).await;
     let session = session(&socket).await;
     let daemon = DaemonClient::with_session(session).await;
-    tokio::time::timeout(CONVERGE, daemon.presence_known())
+    tokio::time::timeout(CONVERGE, daemon.wait_presence_known())
         .await
         .expect("a session with no daemon's token behind it is no daemon");
     assert!(!daemon.is_available());
@@ -745,7 +745,7 @@ async fn a_socket_left_behind_is_waited_past() {
     let (_dir, socket) = socket();
     drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
     let client = DaemonClient::connect(&socket).unwrap();
-    tokio::time::timeout(CONVERGE, client.presence_known())
+    tokio::time::timeout(CONVERGE, client.wait_presence_known())
         .await
         .expect("a socket with nobody behind it is no daemon");
     assert!(!client.is_available());
@@ -771,7 +771,7 @@ async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
     let client = DaemonClient::connect(&socket).unwrap();
     // Asked for with no daemon there: it waits for one, as the client does.
     let mirror = client.mirror_pad("address:0a:1b:2c:3d:4e:14");
-    assert_eq!(mirror.newest(), None);
+    assert_eq!(mirror.latest(), None);
     let key = keys::mirror(&keys::pad_id("address:0a:1b:2c:3d:4e:14"));
     let held = |left: f32| ctrlassist::Mirror {
         left: [left, 0.0],
@@ -799,7 +799,7 @@ async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
                 .put(&key, serde_json::to_vec(&held(lifetime)).unwrap())
                 .await
                 .unwrap();
-            mirror.newest() == Some(held(lifetime))
+            mirror.latest() == Some(held(lifetime))
         })
         .await;
         sessions.push(client.session().unwrap().zid());
@@ -884,16 +884,16 @@ async fn a_client_whose_own_session_closes_has_no_daemon_from_then() {
     let client = DaemonClient::with_session(given.clone()).await;
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonAppeared).await;
-    assert!(client.token_present());
+    assert!(client.is_token_present());
 
     given.close().await.unwrap();
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonDisappeared).await;
-    assert!(!client.is_available() && !client.token_present());
+    assert!(!client.is_available() && !client.is_token_present());
     assert_eq!(client.session().map(|session| session.zid()), None);
     // Asked of nobody.
     let _there = client.announce(ctrlassist::ClientKind::Tui);
     let mirror = client.mirror_pad("address:0a:1b:2c:3d:4e:14");
-    assert_eq!(mirror.newest(), None);
+    assert_eq!(mirror.latest(), None);
     assert!(matches!(
         client.version().await,
         Err(Error::Unavailable { .. })
@@ -938,14 +938,14 @@ async fn a_client_over_a_closed_session_has_no_daemon() {
             .is_err()
     );
     let client = DaemonClient::with_session(session).await;
-    tokio::time::timeout(CONVERGE, client.presence_known())
+    tokio::time::timeout(CONVERGE, client.wait_presence_known())
         .await
         .expect("a closed session is no daemon");
-    assert!(!client.is_available() && !client.token_present());
+    assert!(!client.is_available() && !client.is_token_present());
     assert_eq!(client.session().map(|session| session.zid()), None);
     let _there = client.announce(ctrlassist::ClientKind::Tui);
     let mirror = client.mirror_pad("address:0a:1b:2c:3d:4e:14");
-    assert_eq!(mirror.newest(), None);
+    assert_eq!(mirror.latest(), None);
     assert_eq!(client.clients(), Vec::new());
     assert!(matches!(
         client.version().await,
@@ -982,12 +982,12 @@ async fn a_daemon_that_dies_is_gone_to_a_client_that_found_it_there() {
     let client = DaemonClient::connect(&socket).unwrap();
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonAppeared).await;
-    assert!(client.token_present());
+    assert!(client.is_token_present());
     let first = client.session().unwrap().zid();
 
     drop(daemon);
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonDisappeared).await;
-    assert!(!client.is_available() && !client.token_present());
+    assert!(!client.is_available() && !client.is_token_present());
     assert_eq!(client.clients(), Vec::new());
 
     // And the next one is found, as a daemon of its own.
@@ -1105,7 +1105,7 @@ async fn a_call_held_by_a_daemon_that_is_killed_fails_as_its_daemon_gone() {
     let (_dir, socket) = socket();
     let daemon = Dying::on(&socket);
     let client = DaemonClient::connect(&socket).unwrap();
-    client.check_release().await.unwrap();
+    client.check_version().await.unwrap();
     let starting = tokio::spawn({
         let client = client.clone();
         async move { client.start_setup("couch").await }

@@ -111,7 +111,7 @@ pub(crate) async fn follow(
     let mut lifetime = 0;
     // A preset's fields, asked once of each daemon that comes.
     let mut fields = Vec::new();
-    let mut answered = std::pin::pin!(daemon.presence_known());
+    let mut answered = std::pin::pin!(daemon.wait_presence_known());
     loop {
         // Before the view is read: known first, the view then agrees.
         let known = daemon.is_presence_known();
@@ -1059,7 +1059,7 @@ mod tests {
         );
     }
 
-    /// Picks that undo each other send a text twice, so only the daemon's
+    /// PendingPicks that undo each other send a text twice, so only the daemon's
     /// answers say when it keeps the last. Once they have, a change from
     /// elsewhere to a text sent on the way is shown: it isn't taken for
     /// a pick's own that the last is still to follow.

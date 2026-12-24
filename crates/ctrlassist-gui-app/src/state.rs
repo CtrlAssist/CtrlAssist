@@ -280,8 +280,8 @@ pub async fn watch(daemon: DaemonClient, tray: TrayClient, mut show: impl FnMut(
     let mut fields: Vec<Field> = Vec::new();
     // The answer that a service isn't there comes with no event, and
     // the window shows that service as loading until it does.
-    let mut daemon_answer = std::pin::pin!(daemon.presence_known());
-    let mut tray_answer = std::pin::pin!(tray.presence_known());
+    let mut daemon_answer = std::pin::pin!(daemon.wait_presence_known());
+    let mut tray_answer = std::pin::pin!(tray.wait_presence_known());
     let (mut daemon_asked, mut tray_asked) = (true, true);
     loop {
         // One read for a burst of events.
@@ -430,13 +430,13 @@ pub async fn ask_for_services(
 ) -> (bool, bool) {
     use ctrlassist_daemon::bus;
     let no_daemon = async {
-        daemon.presence_known().await;
+        daemon.wait_presence_known().await;
         !daemon.is_available()
     };
     let daemon_held =
         bus::ask_where_absent(ctrlassist_protocol::DAEMON_BUS_NAME, &socket, no_daemon).await;
     let no_tray = async {
-        tray.presence_known().await;
+        tray.wait_presence_known().await;
         !tray.is_available()
     };
     let tray_held =

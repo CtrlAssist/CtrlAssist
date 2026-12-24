@@ -48,7 +48,7 @@ pub(crate) async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, 
     let mut config = StateWatcherConfig::default();
     config.fallback_poll_interval = Duration::ZERO;
     let mut watcher = StateWatcher::new(&client, None, config);
-    match client.check_release().await {
+    match client.check_version().await {
         Ok(()) => {}
         Err(Error::Unavailable { .. }) => bail!("no daemon is running on {}", socket.display()),
         Err(Error::Stopping { .. }) => bail!("the daemon on {} is stopping", socket.display()),
@@ -58,7 +58,7 @@ pub(crate) async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, 
     // reached the client if it held one: a daemon declares it before it
     // answers anything, and withdraws it only as it goes, so one that
     // answered without it is going away, and is no daemon to a command.
-    if !client.token_present() {
+    if !client.is_token_present() {
         bail!("no daemon is running on {}", socket.display());
     }
     // It has, and the client takes it up, or sees it going.

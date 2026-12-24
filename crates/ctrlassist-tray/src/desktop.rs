@@ -108,7 +108,7 @@ pub async fn run(options: TrayOptions) -> Result<()> {
             return;
         }
         let absent = async {
-            absent.presence_known().await;
+            absent.wait_presence_known().await;
             !absent.is_available()
         };
         bus::ask_where_absent(ctrlassist_protocol::DAEMON_BUS_NAME, &at, absent).await;

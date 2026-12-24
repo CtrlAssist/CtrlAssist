@@ -3,7 +3,7 @@
 
 use ctrlassist::Phase;
 use ctrlassist::form;
-use ctrlassist::picks::Picks;
+use ctrlassist::picks::PendingPicks;
 use ctrlassist_icons::Variant;
 use ksni::menu::{MenuItem, RadioGroup, RadioItem, StandardItem, SubMenu};
 use ksni::{ToolTip, Tray};
@@ -103,7 +103,7 @@ pub struct PadTray {
     /// click on the icon acts on, while it can be.
     pub target: Option<String>,
     /// The picks made here that the daemon hasn't all published yet.
-    picks: Picks,
+    picks: PendingPicks,
     /// What was asked of each setup from here and hasn't been seen
     /// done yet: it isn't news to the person who asked.
     pub asked: BTreeMap<String, Asked>,
@@ -139,7 +139,7 @@ impl PadTray {
             heard: false,
 
             target: None,
-            picks: Picks::default(),
+            picks: PendingPicks::default(),
             asked: BTreeMap::new(),
             wheel: 0,
             turned: None,
@@ -163,7 +163,7 @@ impl PadTray {
         // publishes the last pick: a view read before it did would undo
         // the picks, and the next would be built on the profile without
         // them.
-        self.picks.show(&mut view.profiles);
+        self.picks.apply_to(&mut view.profiles);
         if self.view.hydrated && view.hydrated {
             let changed = view
                 .setups
@@ -185,7 +185,7 @@ impl PadTray {
     /// Shows the profile `name` as the daemon keeps it, `kept`, after it
     /// refused a pick there. The picks at other profiles stay shown.
     pub fn unpick(&mut self, name: &str, kept: Option<ctrlassist::Profile>) {
-        self.picks.release(name);
+        self.picks.discard(name);
         let profiles = &mut self.view.profiles;
         match (
             profiles.iter().position(|profile| profile.name == name),
@@ -206,7 +206,7 @@ impl PadTray {
     /// Takes the daemon's answer to a pick at the profile `name`,
     /// whatever it was: one fewer of them is still to be answered.
     pub fn put_answered(&mut self, name: &str) {
-        self.picks.answered(name);
+        self.picks.mark_answered(name);
     }
 
     /// Makes `name` the profile last used, and has it kept if it
@@ -297,7 +297,7 @@ impl PadTray {
                 };
                 // Shown as picked until the daemon publishes it, so that
                 // a second pick made at once builds on the first.
-                self.picks.pick(&profile, &was, &toml);
+                self.picks.record(&profile, &was, &toml);
                 kept.toml.clone_from(&toml);
                 kept.unset = ctrlassist_protocol::profile::Profile::unchosen(&toml);
                 // A setup that runs it, or comes to, may be restarted by
@@ -1069,7 +1069,7 @@ mod tests {
         }
     }
 
-    /// Picks made one after another are shown until the daemon has
+    /// PendingPicks made one after another are shown until the daemon has
     /// published the last: one it publishes on the way, as it takes them
     /// in turn, neither undoes the later ones nor is built on in their
     /// place.

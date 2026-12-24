@@ -212,7 +212,7 @@ pub fn run() -> Result<()> {
         let _on = rt.enter();
         let daemon = ctrlassist::DaemonClient::connect(&socket)
             .context("the daemon's socket can't be named to zenoh")?;
-        let tray = ctrlassist::TrayClient::beside(&daemon);
+        let tray = ctrlassist::TrayClient::with_daemon(&daemon);
         // Said to the daemon's other clients for as long as the window
         // runs.
         let announcement = daemon.announce(ctrlassist::ClientKind::Gui);

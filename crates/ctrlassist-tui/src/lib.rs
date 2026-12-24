@@ -19,7 +19,7 @@ use std::time::Duration;
 use anyhow::Result;
 use crossterm::event::{Event, EventStream, KeyEventKind};
 use ctrlassist::form::Field;
-use ctrlassist::picks::Picks;
+use ctrlassist::picks::PendingPicks;
 use ctrlassist::{DaemonClient, StateWatcher, StateWatcherConfig};
 use ctrlassist_daemon::bus;
 use futures_util::{Stream, StreamExt};
@@ -175,8 +175,8 @@ async fn perform(daemon: DaemonClient, request: Request) -> Answer {
 /// What the daemon keeps as the interface shows it: each profile with a
 /// change of the interface's own that the daemon hasn't published yet
 /// as that change leaves it, so that the next is built on it.
-fn seen(picks: &mut Picks, mut view: View) -> View {
-    picks.show(&mut view.profiles);
+fn seen(picks: &mut PendingPicks, mut view: View) -> View {
+    picks.apply_to(&mut view.profiles);
     view
 }
 
@@ -184,7 +184,7 @@ fn seen(picks: &mut Picks, mut view: View) -> View {
 /// to a profile is held, and shown as made from the next view on.
 fn ask<F>(
     asking: &mut Asking<Answer>,
-    picks: &mut Picks,
+    picks: &mut PendingPicks,
     view: &View,
     request: Request,
     perform: impl FnOnce(Request) -> F,
@@ -195,24 +195,24 @@ fn ask<F>(
         // A profile being made has nothing to hold over: its change is
         // counted until answered, as any is.
         let was = view.profile(name).map_or("", |kept| kept.toml.as_str());
-        picks.pick(name, was, toml);
+        picks.record(name, was, toml);
     }
     asking.ask(request, perform);
 }
 
 /// Takes the daemon's answer to something asked.
-fn answer(picks: &mut Picks, app: &mut App, view: &View, answered: Answered<Answer>) {
+fn answer(picks: &mut PendingPicks, app: &mut App, view: &View, answered: Answered<Answer>) {
     let Answered {
         request,
         came,
         stopped,
     } = answered;
     if let Request::Put { name, .. } = &request {
-        picks.answered(name);
+        picks.mark_answered(name);
         // The change was shown as made. Refused, the profile is shown
         // as the daemon keeps it again.
         if matches!(came, Answer::Refused(_)) {
-            picks.release(name);
+            picks.discard(name);
         }
     }
     match came {
@@ -262,7 +262,7 @@ where
     // with which asking it answers, by its count.
     let (served, mut serves) = mpsc::unbounded_channel::<(u64, Result<Vec<Field>, String>)>();
     let mut asking = Asking::new();
-    let mut picks = Picks::default();
+    let mut picks = PendingPicks::default();
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
     let mut app = App::default();
@@ -270,7 +270,7 @@ where
     // How many times the fields were asked for: an answer to an earlier
     // asking, of a daemon since gone, is not this daemon's.
     let mut asked = 0;
-    let mut answered = std::pin::pin!(daemon.presence_known());
+    let mut answered = std::pin::pin!(daemon.wait_presence_known());
     loop {
         if !daemon.is_available() {
             fields = Fields::Unasked;
@@ -345,7 +345,7 @@ where
 /// whether a daemon then holds its name.
 async fn ask_for_daemon(daemon: DaemonClient, socket: PathBuf) -> bool {
     let absent = async {
-        daemon.presence_known().await;
+        daemon.wait_presence_known().await;
         !daemon.is_available()
     };
     bus::ask_where_absent(ctrlassist_protocol::DAEMON_BUS_NAME, &socket, absent).await
@@ -426,7 +426,7 @@ mod tests {
         }
 
         /// What it publishes now, as the interface shows it.
-        fn seen(&self, picks: &mut Picks) -> View {
+        fn seen(&self, picks: &mut PendingPicks) -> View {
             let mut view = view::tests::view(None);
             view.profiles.clone_from(&self.kept.lock().unwrap());
             seen(picks, view)
@@ -472,7 +472,7 @@ mod tests {
     struct Rig {
         fake: Arc<Fake>,
         asking: Asking<Answer>,
-        picks: Picks,
+        picks: PendingPicks,
         app: App,
     }
 
@@ -481,7 +481,7 @@ mod tests {
             Self {
                 fake: Fake::new(refuses),
                 asking: Asking::new(),
-                picks: Picks::default(),
+                picks: PendingPicks::default(),
                 app: App {
                     profile: Some("couch".to_string()),
                     focus: Focus::Detail,
@@ -577,7 +577,7 @@ mod tests {
         assert!(rig.app.message.as_ref().is_some_and(|said| said.error));
     }
 
-    /// Picks that wait behind a start are shown, and are still shown and
+    /// PendingPicks that wait behind a start are shown, and are still shown and
     /// then kept when a stop is sent past the start.
     #[tokio::test]
     async fn a_stop_leaves_the_picks_that_waited_held_and_then_kept() {

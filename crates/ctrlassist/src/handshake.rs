@@ -14,7 +14,7 @@
 //!
 //! The service's liveliness edges are announced here too, under the
 //! same lock as a settled check, so a watcher hears them in the order
-//! they happened: a check's [`StateEvent::ReleaseChecked`] always comes
+//! they happened: a check's [`StateEvent::VersionChecked`] always comes
 //! after its lifetime's appearance and before its going.
 
 use std::future::Future;
@@ -70,7 +70,7 @@ impl Handshake {
     /// answer, then pass a compatible one and fail a mismatch. Calls wait
     /// for a check in flight, so nothing is sent to a daemon whose
     /// release isn't known yet. Settling announces
-    /// [`StateEvent::ReleaseChecked`] on `events`, then
+    /// [`StateEvent::VersionChecked`] on `events`, then
     /// [`StateEvent::VersionMismatch`] for a mismatch. A failure to ask
     /// (the daemon down, a timeout) isn't remembered, nor is an answer
     /// got while the service's token isn't present: the next call asks
@@ -210,7 +210,7 @@ impl Handshake {
     }
 
     fn events(&self, settled: &CheckOutcome) -> Vec<StateEvent> {
-        let mut events = vec![StateEvent::ReleaseChecked(self.service)];
+        let mut events = vec![StateEvent::VersionChecked(self.service)];
         if !settled.compatible {
             events.push(StateEvent::VersionMismatch {
                 service: self.service,
@@ -299,7 +299,7 @@ mod tests {
                 StateEvent::DaemonAppeared,
                 StateEvent::DaemonDisappeared,
                 StateEvent::DaemonAppeared,
-                StateEvent::ReleaseChecked(Service::Daemon),
+                StateEvent::VersionChecked(Service::Daemon),
             ],
             "a check settles only after its lifetime's appearance"
         );
@@ -340,7 +340,7 @@ mod tests {
             replay,
             [
                 StateEvent::DaemonAppeared,
-                StateEvent::ReleaseChecked(Service::Daemon),
+                StateEvent::VersionChecked(Service::Daemon),
                 StateEvent::VersionMismatch {
                     service: Service::Daemon,
                     ours: VERSION.to_string(),

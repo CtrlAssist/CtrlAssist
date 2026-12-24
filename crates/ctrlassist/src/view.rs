@@ -61,13 +61,13 @@ impl PadMirror {
     /// none until the first, and nothing newer comes while no running
     /// setup has the pad.
     #[must_use]
-    pub fn newest(&self) -> Option<Mirror> {
+    pub fn latest(&self) -> Option<Mirror> {
         self.newest.borrow().clone()
     }
 
     /// Waits until a state newer than the last one waited for has come,
     /// however many came meanwhile.
-    pub async fn changed(&mut self) {
+    pub async fn wait_changed(&mut self) {
         // The sender is the subscribing task's, which this holds with
         // the link it follows: it is there for as long as this is.
         let _ = self.newest.changed().await;

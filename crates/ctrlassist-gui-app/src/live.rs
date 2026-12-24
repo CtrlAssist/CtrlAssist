@@ -159,8 +159,8 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
             let mut mirror = client.mirror_pad(&pad);
             let newest = Arc::new(Newest::default());
             loop {
-                mirror.changed().await;
-                let Some(state) = mirror.newest() else {
+                mirror.wait_changed().await;
+                let Some(state) = mirror.latest() else {
                     continue;
                 };
                 if newest.offer(state) {

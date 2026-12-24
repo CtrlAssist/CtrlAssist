@@ -120,7 +120,7 @@ pub enum StateEvent {
     /// its `*Disappeared`: the check runs as soon as the service appears,
     /// and only a check made while its token is present settles. A
     /// watcher built after the check settled gets it on start.
-    ReleaseChecked(Service),
+    VersionChecked(Service),
     /// A service's cached state has arrived in the mirror for the
     /// current lifetime, so an empty read now means empty rather than not
     /// yet known: until then, show the service as loading. Sent once per
@@ -129,7 +129,7 @@ pub enum StateEvent {
     Hydrated(Service),
     /// A service runs a release this client can't talk to: every rpc to
     /// it fails until it's restarted on a matching release. Sent once per
-    /// service lifetime, right after its [`Self::ReleaseChecked`]; a
+    /// service lifetime, right after its [`Self::VersionChecked`]; a
     /// watcher built while the mismatch is already known gets it on
     /// start.
     VersionMismatch {
@@ -264,7 +264,7 @@ impl DaemonClient {
     }
 
     /// Wait until [`Self::is_presence_known`].
-    pub async fn presence_known(&self) {
+    pub async fn wait_presence_known(&self) {
         self.mirror.wait_known().await;
     }
 
@@ -279,7 +279,7 @@ impl DaemonClient {
     /// answered this is false only for a daemon that is going away,
     /// never for one that is starting.
     #[must_use]
-    pub fn token_present(&self) -> bool {
+    pub fn is_token_present(&self) -> bool {
         self.connection
             .session()
             .is_some_and(|session| session.has_token(Service::Daemon))
@@ -295,7 +295,7 @@ impl DaemonClient {
 
     /// What this lifetime's release check learned: the daemon's release.
     /// `None` while the daemon is down and until the check settles
-    /// ([`StateEvent::ReleaseChecked`]). Ungated, so it reports a
+    /// ([`StateEvent::VersionChecked`]). Ungated, so it reports a
     /// mismatched release too. A mirror read; [`Self::version`] asks the
     /// daemon instead.
     #[must_use]
@@ -668,7 +668,7 @@ impl DaemonClient {
     ///
     /// Fails as any rpc can, with [`Error::VersionMismatch`] for a daemon
     /// on another release line.
-    pub async fn check_release(&self) -> Result<()> {
+    pub async fn check_version(&self) -> Result<()> {
         self.require_checked_session().await.map(drop)
     }
 
@@ -740,7 +740,7 @@ impl TrayClient {
     ///
     /// Panics if not called on a tokio runtime.
     #[must_use]
-    pub fn beside(daemon: &DaemonClient) -> Self {
+    pub fn with_daemon(daemon: &DaemonClient) -> Self {
         Self::from_connection(daemon.connection.clone())
     }
 
@@ -773,7 +773,7 @@ impl TrayClient {
     }
 
     /// Wait until [`Self::is_presence_known`].
-    pub async fn presence_known(&self) {
+    pub async fn wait_presence_known(&self) {
         self.mirror.wait_known().await;
     }
 
@@ -949,7 +949,7 @@ impl StateWatcher {
     /// Merge the events of `daemon` and of the optional `tray` client
     /// into one stream. PerSession service already alive when the watcher is
     /// built gets its `*Appeared` event first, followed by the
-    /// [`StateEvent::ReleaseChecked`] (and [`StateEvent::VersionMismatch`])
+    /// [`StateEvent::VersionChecked`] (and [`StateEvent::VersionMismatch`])
     /// of a check already settled, so a consumer driven by events alone
     /// still learns of them, each once and in order.
     #[must_use]

@@ -128,7 +128,7 @@ async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
     let (_dir, socket) = socket();
     let daemon = FakeDaemon::start(&socket, VERSION).await;
     let client = DaemonClient::connect(&socket).unwrap();
-    let tray = TrayClient::beside(&client);
+    let tray = TrayClient::with_daemon(&client);
     let mut watcher = StateWatcher::new(&client, Some(&tray), StateWatcherConfig::default());
 
     // As a tray says so: on its own session, once it serves.
@@ -168,7 +168,7 @@ async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
     // A client that finds the two of them there follows them as one
     // tray, whichever of them answered it.
     let late = DaemonClient::connect(&socket).unwrap();
-    let late_tray = TrayClient::beside(&late);
+    let late_tray = TrayClient::with_daemon(&late);
     let mut late_watcher =
         StateWatcher::new(&late, Some(&late_tray), StateWatcherConfig::default());
     next_matching(&mut late_watcher, |e| *e == StateEvent::TrayAppeared).await;

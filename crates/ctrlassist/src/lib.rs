@@ -56,7 +56,8 @@ pub enum StateEvent {
     /// [`DaemonClient::daemon_state`].
     DaemonStateChanged,
     /// A pad's state changed in the mirror: it connected or
-    /// disconnected, the daemon learned of it or forgot it, or it was
+    /// disconnected, the daemon learned of it or forgot it, anything
+    /// else published of it changed, such as its battery, or it was
     /// cleared from the mirror because the daemon went away. Re-read
     /// [`DaemonClient::list_pads`].
     PadChanged {
@@ -72,8 +73,10 @@ pub enum StateEvent {
     },
     /// A setup's state changed in the mirror: it was started or
     /// stopped, it moved between phases, one of its pads connected or
-    /// disconnected, or it was cleared from the mirror because the
-    /// daemon went away. Re-read [`DaemonClient::list_setups`].
+    /// disconnected, anything else published of it changed, such as
+    /// the choice a node has selected, or it was cleared from the
+    /// mirror because the daemon went away. Re-read
+    /// [`DaemonClient::list_setups`].
     SetupChanged {
         /// The setup's name, which is the name of the profile it runs.
         setup: String,
@@ -285,8 +288,9 @@ impl DaemonClient {
     /// client is among them if it [announces](Self::announce) itself.
     ///
     /// The list is empty while no daemon is there to relay the
-    /// announcements, and complete from the moment one is: it is never
-    /// partial. It is read from this client's connection, with no rpc.
+    /// announcements, and complete from the moment one is, unless the
+    /// query for them failed, when the rest are added as they arrive.
+    /// It is read from this client's connection, with no rpc.
     /// [`StateEvent::ClientsChanged`] is sent when it should be read
     /// again.
     #[must_use]
@@ -448,7 +452,8 @@ impl DaemonClient {
     }
 
     /// Keeps `toml` as the profile `name`, creating it or replacing the
-    /// one that has the name.
+    /// one that has the name. A managed profile that isn't running is
+    /// then started if its pads are connected.
     ///
     /// The daemon writes the profile to disk before it answers. The
     /// call waits for the answer for as long as the daemon is there, up
@@ -708,9 +713,11 @@ impl DaemonClient {
     /// The daemon refuses with:
     ///
     /// - [`ErrorCode::UnknownPad`] if no known pad goes by that name,
-    ///   or no setup has that virtual pad now.
+    ///   or no setup has that virtual pad now, as while the setup is
+    ///   starting.
     /// - [`ErrorCode::AmbiguousPad`] if more than one known pad does.
-    /// - [`ErrorCode::PadDisconnected`] if the pad isn't connected.
+    /// - [`ErrorCode::PadDisconnected`] if the pad isn't connected, or
+    ///   a setup has it and is starting or taking up a change.
     /// - [`ErrorCode::PadWithoutRumble`] if the pad has no rumble
     ///   motors the kernel can drive, and no lights or speaker that
     ///   could identify it instead.
@@ -720,7 +727,7 @@ impl DaemonClient {
     /// - [`ErrorCode::PadRefused`] if the pad couldn't be opened,
     ///   refused the request, or is away while its driver is re-bound
     ///   or another program holds its raw node; or if it is a virtual
-    ///   pad whose setup is starting, stopping or taking up a change.
+    ///   pad whose setup is taking up a change.
     /// - [`ErrorCode::BadRequest`] if `duration` is zero or more than
     ///   five seconds.
     ///
@@ -739,8 +746,10 @@ impl DaemonClient {
     /// with:
     ///
     /// - [`ErrorCode::NothingToIdentifyBy`] if `by` leaves out the buzz
-    ///   and the pad lacks the rest, or a setup has the pad without
-    ///   hiding it; or, whether or not the buzz is asked for, if the
+    ///   and nothing else it asks for can be used: the pad lacks it,
+    ///   the daemon has no audio to play a tone with, or a setup has
+    ///   the pad without hiding it, which leaves only a USB pad's
+    ///   speaker. Also, whether or not the buzz is asked for, if the
     ///   pad isn't buzzed and its lights and speaker are reached by a
     ///   raw node that can't be opened. With the buzz asked for, a pad
     ///   that has no rumble, lights or speaker to use is refused with
@@ -827,6 +836,8 @@ impl DaemonClient {
 
     /// Makes the daemon read its files again, to pick up edits made
     /// other than through it, and update the running setups to match.
+    /// A new or changed profile that is managed and isn't running is
+    /// started if its pads are connected.
     ///
     /// Returns what the daemon found changed and the setups whose
     /// profiles changed, which it tries to update. The updates are
@@ -1340,8 +1351,9 @@ mod tests {
     }
 
     /// Checks that a watcher that fell behind is told to read
-    /// everything again, and the events it hasn't read aren't queued
-    /// for it. Its stream ends with the client.
+    /// everything again in place of the events it lost, and then
+    /// receives the newest ones, which are still queued. Its stream
+    /// ends with the client.
     #[tokio::test]
     async fn a_lagging_watcher_is_told_to_refresh() {
         let (events, behind) = broadcast::channel(2);

@@ -89,7 +89,8 @@ error_codes! {
     /// More than one known pad matches the given name.
     AmbiguousPad = "ambiguous-pad",
     /// The pad is known but not connected, and the request needs it to
-    /// be.
+    /// be. Also a pad whose setup is starting or taking up a change,
+    /// which can't be reached until it has.
     PadDisconnected = "pad-disconnected",
     /// The pad is connected, and the request is only for one that
     /// isn't.
@@ -97,16 +98,18 @@ error_codes! {
     /// The pad has no rumble motors that the kernel can drive.
     PadWithoutRumble = "pad-without-rumble",
     /// Nothing `identify` was asked to use can be used on the pad now.
-    /// Either the buzz wasn't asked for, and the pad lacks the rest or
-    /// a setup has the pad without hiding it; or the pad isn't buzzed,
+    /// Either the buzz wasn't asked for and nothing else asked for can
+    /// be used: the pad lacks it, the daemon has no audio to play a
+    /// tone with, or a setup has the pad without hiding it, which
+    /// leaves only a USB pad's speaker. Or the pad isn't buzzed,
     /// because that wasn't asked for or it has no rumble, and its
     /// lights and speaker are reached by a raw node that can't be
     /// opened.
     NothingToIdentifyBy = "nothing-to-identify-by",
     /// The pad couldn't be opened, it refused the operation, or it is
     /// away while its driver is re-bound or another program holds its
-    /// raw node. Also a virtual pad whose setup is starting, stopping or
-    /// taking up a change.
+    /// raw node. Also a virtual pad whose setup is taking up a change to
+    /// its profile.
     PadRefused = "pad-refused",
     /// The profile is invalid. The message says where and why.
     InvalidProfile = "invalid-profile",

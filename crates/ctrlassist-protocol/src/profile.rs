@@ -555,7 +555,7 @@ pub enum SwitchSpec {
     /// node. `true` is read and then refused when the profile is
     /// planned.
     Off(bool),
-    /// A button, on any input, or the name of a named switch.
+    /// A button, on any input or pad, or the name of a named switch.
     Button(String),
     /// A button on one of a mux's inputs, or on one of an audio node's
     /// pads.

@@ -107,7 +107,7 @@ struct MirrorState<M> {
     seen: HashSet<String>,
 }
 
-/// A mirror that follows the daemon's lifetime. See the module docs.
+/// A mirror that follows a service's lifetime. See the module docs.
 #[derive(Debug)]
 pub(crate) struct LifetimeMirror<M> {
     state: Arc<Mutex<MirrorState<M>>>,
@@ -265,7 +265,7 @@ impl<M: Mirror> LifetimeMirror<M> {
         &self.events
     }
 
-    /// Returns the daemon's version check, whose answer is cleared with
+    /// Returns the service's version check, whose answer is cleared with
     /// each lifetime.
     pub(crate) fn handshake(&self) -> &Arc<Handshake> {
         &self.handshake
@@ -368,10 +368,10 @@ impl<M: Mirror> LifetimeMirror<M> {
 
     /// Starts a lifetime on `session`, and returns its tasks.
     ///
-    /// The setup task subscribes first and only then reports the daemon
-    /// available, so a client that waits for the daemon finds the
-    /// subscriptions in place, with their history replaying as it
-    /// arrives. It then checks the daemon's version and waits for the
+    /// The setup task subscribes first and only then reports the
+    /// service available, so a client that waits for the service finds
+    /// the subscriptions in place, with their history replaying as it
+    /// arrives. It then checks the service's version and waits for the
     /// history to arrive.
     fn begin_lifetime(&self, session: &Arc<DaemonSession>) -> Lifetime {
         let deadline = tokio::time::Instant::now() + HYDRATE_DEADLINE;
@@ -435,7 +435,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     ///
     /// Waits first for the version check's `info` reply, then for a
     /// sample on each cached key the reply lists that this mirror
-    /// subscribes to. Both waits stop at `deadline`. A daemon with a
+    /// subscribes to. Both waits stop at `deadline`. A service with a
     /// mismatched version lists nothing this client can read, so the
     /// mirror is hydrated at once.
     async fn wait_hydrated(

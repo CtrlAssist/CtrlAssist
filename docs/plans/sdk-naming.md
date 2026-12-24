@@ -2,10 +2,10 @@
 
 ## State
 
-- **Status:** built, and under review. The renames are done and the rustdoc of both crates is reworded. Six rounds of three reviewers have read the whole change on 2026-12-24, at the maintainer's word; what each found and what was done of it is under Reviewed. The maintainer asked for rounds until one finds nothing serious, and that a job isn't left half done.
+- **Status:** built, and under review. The renames are done and the rustdoc of both crates is reworded. Seven rounds of reviewers, three in each of the first six, have read the whole change on 2026-12-24, at the maintainer's word; what each found and what was done of it is under Reviewed. The maintainer asked for rounds until one finds nothing serious, and that a job isn't left half done.
 - **Branch:** `refactor/sdk-naming`, from `main` as of [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)'s merge on 2026-12-24. Open as [#148](https://github.com/CtrlAssist/CtrlAssist/pull/148), marked ready.
 - **Passed here:** every gate but the tests; and of the tests the SDK's unit, client, presence and profile tests, the protocol's, the tray's, the window's, the terminal interface's unit tests, the command's of `status`, and every crate's doctests. Not run here: the tests that make pads, which CI runs.
-- **Next action:** the maintainer's word on a seventh round, the sixth having again found statements that weren't so, most of them older than this change; then, once a round is clean, the branch laid down anew from `main` as a few commits that each build, and this plan retired in the last of them.
+- **Next action:** an eighth round, by the one reviewer who checks the docs against the code; then, once a round is clean, the branch laid down anew from `main` as a few commits that each build, and this plan retired in the last of them.
 - **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already, and so does `status`'s own line, its JSON's `version` and the two messages for a daemon on another version.
 
 ## Goal
@@ -22,7 +22,7 @@ Most of the public API inherited from TisVlay (`connect`, `with_session`, `is_av
 
 ## The convention
 
-The rules are in [`docs/conventions.md`](../conventions.md#names), as six rounds of review left them. They are meant for TisVlay to take, with the words zenoh's are reserved for chosen again there, where *session* and *link* already name other things.
+The rules are in [`docs/conventions.md`](../conventions.md#names), as seven rounds of review left them. They are meant for TisVlay to take, with the words zenoh's are reserved for chosen again there, where *session* and *link* already name other things.
 
 ## Renames
 
@@ -340,7 +340,11 @@ Three reviewers, on 2026-12-24. The first again found no damage and no change of
 - **A reload's docs said a setup that can't take its change stays as it was,** where a refused restart leaves it stopped and a failed change leaves it failed, as `update_setup`'s own doc says.
 - **A concern said the diagnostics bundle lists clients,** which it doesn't.
 - **A test's comment gave a pad's lack of a sound card as why its tone is refused,** where the test's daemon has no audio.
-- Twelve more that were incomplete: a pad's id called its name in `keys`, `pad-refused` for a virtual pad whose setup is busy, `Audio::Active` with `rumble` set, `SwitchSpec::On` for an audio node, what the tray's `refused` switch covers, three test comments that claimed more than is checked, and the tray's plug being for a version it can't talk to and not any other.
+- Twelve more that were incomplete: a pad's id called its name in `keys`, `pad-refused` for a virtual pad whose setup is taking up a change, `Audio::Active` with `rumble` set, `SwitchSpec::On` for an audio node, what the tray's `refused` switch covers, three test comments that claimed more than is checked, and the tray's plug being for a version it can't talk to and not any other.
+
+### A seventh round
+
+One reviewer, on 2026-12-24, at the maintainer's word: the one who checks the docs against the code, the other two having found nothing for three rounds. It read in full the files the earlier rounds hadn't, and found one statement false, the sixth round's own addition: `pad-refused` was said of a virtual pad whose setup is starting or stopping, where only one taking up a change is refused so. Corrected, with nine that were incomplete: `pad-disconnected` for a pad whose setup is starting or changing, two more cases of `nothing-to-identify-by`, a managed profile started by a reload or a put, what a reload reports as removed, the client list after a failed query, what else makes a pad's or a setup's event, a unit test's comment, "the daemon" where the tray is served by the same code, and when the daemon holds its bus name. A comment in the daemon's reactor, which said held rpcs are dropped where they are answered, was corrected at the maintainer's word.
 
 ## Deviations
 

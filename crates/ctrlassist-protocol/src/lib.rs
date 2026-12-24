@@ -36,8 +36,9 @@ pub const APP_OBJECT_PATH: &str = "/io/github/ctrlassist/CtrlAssist";
 /// The daemon's name on the session bus. It is under the app ID, as a
 /// sandbox requires.
 ///
-/// The daemon that serves the user's own socket holds the name from the
-/// moment that socket is listening. The bus can therefore start a
+/// The daemon that serves the user's own socket takes the name once
+/// that socket is listening, where there is a session bus, and gives it
+/// up before it stops. The bus can therefore start a
 /// daemon for a client that finds none, and the bus's answer tells the
 /// client when to connect.
 pub const DAEMON_BUS_NAME: &str = "io.github.ctrlassist.CtrlAssist.Daemon";

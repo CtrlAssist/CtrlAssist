@@ -192,7 +192,8 @@ pub struct ReloadReport {
     /// The names of the profiles that are new or whose text changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed: Vec<String>,
-    /// The names of the profiles whose files are gone.
+    /// The names of the profiles the daemon no longer keeps: their
+    /// files are gone, or can't be read as text of at most 64 KiB.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<String>,
     /// The changed profiles that have something wrong with them. They

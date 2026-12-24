@@ -1135,8 +1135,8 @@ impl Reactor {
                     // nothing it was asked will be reported, so a stop or
                     // an update waiting on it would hold its caller for as
                     // long as the daemon lives. The daemon ends instead,
-                    // as when its reactor panics: every rpc held is
-                    // dropped, which ends its call.
+                    // as when it is stopped: every rpc held or queued is
+                    // answered that the daemon is stopping.
                     None => {
                         error!("the input thread ended by itself; no setup can run");
                         break;

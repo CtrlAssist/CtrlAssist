@@ -127,21 +127,21 @@ pub fn pad_wild() -> String {
     "ctrlassist/pad/*".to_string()
 }
 
-/// Parses a [`pad`] key into its id.
+/// Parses a [`pad`] key into the pad's key segment.
 pub fn parse_pad(key: &str) -> Option<&str> {
     segment(key.strip_prefix("ctrlassist/pad/")?)
 }
 
-/// Returns the key segment for the pad whose id is `name`: a 64-bit
-/// hash (FNV-1a) of the id, written as 16 hex digits.
+/// Returns the key segment for the pad `id`: a 64-bit hash (FNV-1a) of
+/// the id, written as 16 hex digits.
 ///
 /// An id can hold text the pad itself gives, which may contain
 /// anything, so the id never goes into a key as it is. The same id
 /// always gives the same segment, so the daemon and a client agree on
 /// it without asking each other.
-pub fn pad_id(name: &str) -> String {
+pub fn pad_id(id: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in name.bytes() {
+    for byte in id.bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
@@ -158,7 +158,7 @@ pub fn mirror(id: &str) -> String {
     format!("ctrlassist/mirror/{id}")
 }
 
-/// Parses a [`mirror`] key into its id.
+/// Parses a [`mirror`] key into the pad's key segment.
 pub fn parse_mirror(key: &str) -> Option<&str> {
     segment(key.strip_prefix("ctrlassist/mirror/")?)
 }

@@ -175,7 +175,7 @@ async fn a_one_shot_client_fails_at_once_when_no_daemon_is_listening() {
     );
 }
 
-/// Runs a stand-in daemon that handles each `info` query with `handle`,
+/// Runs a stand-in daemon that handles each query to it with `handle`,
 /// for the ways a real one can misbehave.
 async fn misbehave<F, Fut>(socket: &std::path::Path, handle: F) -> Session
 where

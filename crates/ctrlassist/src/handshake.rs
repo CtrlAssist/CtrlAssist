@@ -1,13 +1,13 @@
 //! The version check a client runs against a service, such as the
 //! daemon.
 //!
-//! The SDK talks only to a daemon whose version has the same
+//! The SDK talks only to a service whose version has the same
 //! `major.minor` as its own, and a pre-release only to exactly itself
 //! (see [`ctrlassist_protocol::is_compatible`]). The `info` rpc, whose format
-//! is frozen, gives the daemon's version before anything else is
+//! is frozen, gives the service's version before anything else is
 //! decoded.
 //!
-//! The answer holds for one lifetime of the daemon, from its liveliness
+//! The answer holds for one lifetime of the service, from its liveliness
 //! token appearing to the token going, and is kept only while the token
 //! is present. A daemon that has withdrawn its token may still answer
 //! while it drains, and its answer must not be taken for that of the
@@ -15,7 +15,7 @@
 //! call made while no token is present still gets its answer, but only a
 //! check made within a lifetime settles the answer for that lifetime.
 //! The client keeps the whole `info` reply for the lifetime, so the
-//! daemon's version is read from the mirror without a call.
+//! service's version is read from the mirror without a call.
 //!
 //! The appearance and disappearance of the service's liveliness token
 //! are announced here too, under the same lock as a settled check, so a
@@ -168,7 +168,7 @@ impl Handshake {
         let _ = events.send(disappeared(self.service));
     }
 
-    /// Returns the daemon's `info` reply for this lifetime, once a check
+    /// Returns the service's `info` reply for this lifetime, once a check
     /// has settled.
     pub(crate) fn info(&self) -> Option<rpc::ServiceInfo> {
         self.current_outcome().map(|outcome| outcome.info)

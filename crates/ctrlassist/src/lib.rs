@@ -227,7 +227,7 @@ impl DaemonClient {
 
     /// Say that a client of `kind` is there, on each session this
     /// client's link has, for as long as the [`Announcement`] is kept:
-    /// the daemon's other clients list it, with its release. Said again
+    /// the daemon's other clients list it, with its version. Said again
     /// by itself to each daemon that comes.
     ///
     /// # Panics
@@ -239,7 +239,7 @@ impl DaemonClient {
 
     /// The clients that say they are there now, this one among them if
     /// it [announces](Self::announce) itself: each one's kind, the
-    /// instance it is and its release, in that order. None while no
+    /// instance it is and its version, in that order. None while no
     /// daemon is there to relay them, and all of them from the moment
     /// one is: the list is never part of what is there. Read from this
     /// client's link, with no rpc: [`StateEvent::ClientsChanged`] says

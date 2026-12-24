@@ -14,13 +14,13 @@ pub fn daemon_alive() -> String {
 
 /// The liveliness token of one running client: `kind` is the client's
 /// word for what it is, `instance` the id of the zenoh session that
-/// declares it, and `release` the client's release. A token that is
+/// declares it, and `version` the client's version. A token that is
 /// there is a client that is there, and its key is all that is known of
 /// it. None if any of the three couldn't be a key's segment and be read
 /// back.
-pub fn client_alive(kind: &str, instance: &str, release: &str) -> Option<String> {
-    (is_kind(kind) && is_instance(instance) && is_release(release))
-        .then(|| format!("ctrlassist/alive/client/{kind}/{instance}/{release}"))
+pub fn client_alive(kind: &str, instance: &str, version: &str) -> Option<String> {
+    (is_kind(kind) && is_instance(instance) && is_version(version))
+        .then(|| format!("ctrlassist/alive/client/{kind}/{instance}/{version}"))
 }
 
 /// The liveliness token of every running client of `kind`.
@@ -28,13 +28,13 @@ pub fn client_alive_of(kind: &str) -> String {
     format!("ctrlassist/alive/client/{kind}/**")
 }
 
-/// The kind, the instance and the release a client's token says, if
+/// The kind, the instance and the version a client's token says, if
 /// `key` is one's.
 pub fn parse_client_alive(key: &str) -> Option<(&str, &str, &str)> {
     let mut parts = key.strip_prefix("ctrlassist/alive/client/")?.split('/');
-    let (kind, instance, release) = (parts.next()?, parts.next()?, parts.next()?);
-    (parts.next().is_none() && is_kind(kind) && is_instance(instance) && is_release(release))
-        .then_some((kind, instance, release))
+    let (kind, instance, version) = (parts.next()?, parts.next()?, parts.next()?);
+    (parts.next().is_none() && is_kind(kind) && is_instance(instance) && is_version(version))
+        .then_some((kind, instance, version))
 }
 
 /// A client's word for its kind: lowercase letters, digits and hyphens.
@@ -53,11 +53,11 @@ fn is_instance(instance: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// A release as cargo writes one: digits and dots, with a pre-release
+/// A version as cargo writes one: digits and dots, with a pre-release
 /// or a build after a hyphen or a plus. Nothing a key gives a meaning.
-fn is_release(release: &str) -> bool {
-    release.starts_with(|first: char| first.is_ascii_digit())
-        && release
+fn is_version(version: &str) -> bool {
+    version.starts_with(|first: char| first.is_ascii_digit())
+        && version
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+'))
 }
@@ -252,7 +252,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_client_s_token_says_its_kind_instance_and_release_and_parses_back() {
+    fn a_client_s_token_says_its_kind_instance_and_version_and_parses_back() {
         let key = client_alive("gui", "3f9a01", "0.6.0").unwrap();
         assert_eq!(key, "ctrlassist/alive/client/gui/3f9a01/0.6.0");
         assert_eq!(parse_client_alive(&key), Some(("gui", "3f9a01", "0.6.0")));
@@ -263,9 +263,9 @@ mod tests {
             parse_client_alive("ctrlassist/alive/client/web/a1/1.0.0-rc.1+build"),
             Some(("web", "a1", "1.0.0-rc.1+build"))
         );
-        // A release, an instance or a kind that a key would give another
+        // A version, an instance or a kind that a key would give another
         // meaning, or that isn't one, makes no key and is read from none.
-        for (kind, instance, release) in [
+        for (kind, instance, version) in [
             ("gui", "3f9a01", ""),
             ("gui", "3f9a01", "*"),
             ("gui", "3f9a01", "0.6.0/x"),
@@ -276,8 +276,8 @@ mod tests {
             ("", "3f9a01", "0.6.0"),
             ("GUI", "3f9a01", "0.6.0"),
         ] {
-            assert_eq!(client_alive(kind, instance, release), None);
-            let key = format!("ctrlassist/alive/client/{kind}/{instance}/{release}");
+            assert_eq!(client_alive(kind, instance, version), None);
+            let key = format!("ctrlassist/alive/client/{kind}/{instance}/{version}");
             assert_eq!(parse_client_alive(&key), None, "{key}");
         }
         for other in [

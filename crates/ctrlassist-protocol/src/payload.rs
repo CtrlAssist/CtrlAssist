@@ -112,19 +112,19 @@ pub struct Client {
     /// Which one of that kind: the id of its session on the daemon's
     /// socket, another for each daemon it has seen.
     pub instance: String,
-    /// The release it runs.
-    pub release: String,
+    /// The version it runs.
+    pub version: String,
 }
 
 impl Client {
     /// The client whose token `key` is, if it is one's.
     #[must_use]
     pub fn of_key(key: &str) -> Option<Self> {
-        let (kind, instance, release) = crate::keys::parse_client_alive(key)?;
+        let (kind, instance, version) = crate::keys::parse_client_alive(key)?;
         Some(Self {
             kind: kind.to_string(),
             instance: instance.to_string(),
-            release: release.to_string(),
+            version: version.to_string(),
         })
     }
 }

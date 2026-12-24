@@ -110,7 +110,7 @@ async fn status_reports_a_running_daemon_and_its_release() {
 }
 
 /// `status` lists the clients that say they are there: none in so many
-/// words, then each kind with its release and how many where several
+/// words, then each kind with its version and how many where several
 /// are alike, and each one of them as JSON.
 #[tokio::test(flavor = "multi_thread")]
 async fn status_lists_the_clients_connected_to_the_daemon() {
@@ -150,7 +150,7 @@ async fn status_lists_the_clients_connected_to_the_daemon() {
         .unwrap()
         .iter()
         .map(|client| {
-            assert_eq!(client["release"], VERSION);
+            assert_eq!(client["version"], VERSION);
             assert!(client["instance"].is_string());
             client["kind"].as_str().unwrap()
         })

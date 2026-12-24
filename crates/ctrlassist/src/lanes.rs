@@ -2,7 +2,7 @@
 //! once: what is asked on one lane, as of one profile, waits for what was
 //! asked there before, and for nothing else, so that an answer that takes
 //! long holds up nothing but what has to come after it. A stop is the
-//! exception: it [cuts through](Lanes::cut), since what is under way may
+//! exception: it [cuts through](Lanes::preempt), since what is under way may
 //! be the very thing that doesn't answer until it is stopped.
 
 use std::collections::btree_map::Entry;

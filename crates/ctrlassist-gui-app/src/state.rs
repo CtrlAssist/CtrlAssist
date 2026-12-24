@@ -76,7 +76,7 @@ pub struct Snapshot {
     /// grabbed, or not known while it is still looking for the service;
     /// unknown until the daemon's own state has arrived.
     pub hiding: Option<Hiding>,
-    /// The hiding service's release, as the daemon passes it on; none
+    /// The hiding service's version, as the daemon passes it on; none
     /// with no service.
     pub hider: Option<String>,
     /// Where it keeps the user's files, when it says.
@@ -88,7 +88,7 @@ pub struct Snapshot {
     /// Whether a tray is there, serving its settings through the daemon.
     /// Away for a window with no client for one.
     pub tray_presence: Presence,
-    /// The tray's release, once it has said.
+    /// The tray's version, once it has said.
     pub tray: Option<String>,
     /// The file the tray keeps its settings in, once it has said.
     pub tray_config: String,
@@ -152,7 +152,7 @@ impl Snapshot {
     /// no daemon to ask, while the daemon hasn't said, and where pads
     /// are only grabbed; being looked for while the daemon is, and while
     /// the daemon, just started, is still looking for it; and judged by
-    /// its release where it says one.
+    /// its version where it says one.
     #[must_use]
     pub fn hider_health(&self) -> ServiceHealth {
         match (self.presence, self.hiding) {
@@ -231,7 +231,7 @@ impl Snapshot {
             (Some(theirs), ServiceHealth::Incompatible) => ErrorState {
                 kind: SharedString::from("version"),
                 tone: SharedString::from("error"),
-                title: SharedString::from(gettext("The daemon is on another release")),
+                title: SharedString::from(gettext("The daemon is on another version")),
                 message: SharedString::from(
                     gettext("This window is {0} and the daemon is {1}, so nothing here can reach it. Restart the daemon, or this window, after an upgrade.")
                         .replace("{0}", VERSION)

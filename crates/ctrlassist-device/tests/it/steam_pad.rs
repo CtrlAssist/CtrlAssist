@@ -837,7 +837,7 @@ fn behind_a_generic_or_an_xbox_virtual_pad_only_the_standard_controls_arrive() {
         // And let go, back to rest with nothing between.
         let frames = played(&fake, &SteamState::default(), &mut game, PadState::NEUTRAL);
         assert_eq!(frames, [PadState::NEUTRAL], "{identity:?}");
-        // Every event the kernel sent was south's press, its release, or
+        // Every event the kernel sent was south's press, its version, or
         // the end of a frame: no code that reader might not map.
         let sent = raw_events(&mut events);
         let south_key = |value| (EV_KEY, BTN_SOUTH, value);

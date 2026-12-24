@@ -500,13 +500,13 @@ export component AppWindow inherits Window {
     // The tray, as the daemon reports it: a client can't see another.
     in property <ServiceHealth> tray-health: ServiceHealth.looking;
     in-out property <string> tray-version;
-    // The About pane: this window's release, its rows, and the links
+    // The About pane: this window's version, its rows, and the links
     // Rust opens.
     in property <string> gui-version;
     in property <[AboutComponentRow]> about-components;
     in property <image> app-logo;
     // What the rows are made from, beside the health above: the
-    // daemon's release and where it keeps the user's files, and the
+    // daemon's version and where it keeps the user's files, and the
     // release of the `ctrlassist` on PATH, empty for none found.
     in-out property <string> daemon-version;
     in-out property <string> daemon-config;

@@ -114,7 +114,7 @@ pub enum StateEvent {
     /// place of the events a watcher lost by going unread for more than
     /// 256 of them (see [`StateWatcher`]).
     FallbackPoll,
-    /// A service's release check settled for its current lifetime, so
+    /// A service's version check settled for its current lifetime, so
     /// its client's `service_info` now answers. Sent once per service
     /// lifetime, whatever the verdict, after its `*Appeared` and before
     /// its `*Disappeared`: the check runs as soon as the service appears,
@@ -127,17 +127,17 @@ pub enum StateEvent {
     /// service lifetime, after its `*Appeared`; a watcher built later
     /// reads its client's `is_hydrated` instead.
     Hydrated(Service),
-    /// A service runs a release this client can't talk to: every rpc to
-    /// it fails until it's restarted on a matching release. Sent once per
+    /// A service runs a version this client can't talk to: every rpc to
+    /// it fails until it's restarted on a matching version. Sent once per
     /// service lifetime, right after its [`Self::VersionChecked`]; a
     /// watcher built while the mismatch is already known gets it on
     /// start.
     VersionMismatch {
         /// The mismatched service.
         service: Service,
-        /// The protocol release this SDK speaks.
+        /// The protocol version this SDK speaks.
         ours: String,
-        /// The service's release.
+        /// The service's version.
         theirs: String,
     },
 }
@@ -202,7 +202,7 @@ impl DaemonClient {
 
     /// Whether the daemon's liveliness token is present: a mirror read.
     /// `true` doesn't promise the next rpc succeeds (the daemon may be
-    /// stopping, or run another release). `false` on a new client says
+    /// stopping, or run another version). `false` on a new client says
     /// nothing until [`Self::is_presence_known`].
     #[must_use]
     pub fn is_available(&self) -> bool {
@@ -293,10 +293,10 @@ impl DaemonClient {
         self.mirror.is_hydrated()
     }
 
-    /// What this lifetime's release check learned: the daemon's release.
+    /// What this lifetime's version check learned: the daemon's version.
     /// `None` while the daemon is down and until the check settles
     /// ([`StateEvent::VersionChecked`]). Ungated, so it reports a
-    /// mismatched release too. A mirror read; [`Self::version`] asks the
+    /// mismatched version too. A mirror read; [`Self::version`] asks the
     /// daemon instead.
     #[must_use]
     pub fn service_info(&self) -> Option<ServiceInfo> {
@@ -309,7 +309,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// run another version.
     pub fn daemon_state(&self) -> Result<Option<DaemonState>> {
         self.refuse_known_mismatch()?;
         Ok(self.mirror.read(|mirror| mirror.daemon.clone()))
@@ -321,7 +321,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// run another version.
     pub fn list_pads(&self) -> Result<Vec<Pad>> {
         self.refuse_known_mismatch()?;
         let mut pads: Vec<Pad> = self
@@ -336,7 +336,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// run another version.
     pub fn list_identities(&self) -> Result<Vec<Identity>> {
         self.refuse_known_mismatch()?;
         Ok(self
@@ -351,7 +351,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// run another version.
     pub fn list_profiles(&self) -> Result<Vec<Profile>> {
         self.refuse_known_mismatch()?;
         Ok(self
@@ -364,7 +364,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// run another version.
     pub fn profile(&self, name: &str) -> Result<Option<Profile>> {
         self.refuse_known_mismatch()?;
         Ok(self
@@ -428,7 +428,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// run another version.
     pub fn list_setups(&self) -> Result<Vec<Setup>> {
         self.refuse_known_mismatch()?;
         Ok(self
@@ -441,7 +441,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// run another version.
     pub fn setup(&self, name: &str) -> Result<Option<Setup>> {
         self.refuse_known_mismatch()?;
         Ok(self.mirror.read(|mirror| mirror.setups.get(name).cloned()))
@@ -651,7 +651,7 @@ impl DaemonClient {
         self.call::<daemon::Reload>(&()).await
     }
 
-    /// The daemon's release. Ungated, so it reports what's running even
+    /// The daemon's version. Ungated, so it reports what's running even
     /// across a mismatch.
     ///
     /// # Errors
@@ -661,7 +661,7 @@ impl DaemonClient {
         Ok(self.info().await?.version)
     }
 
-    /// Check that the daemon is there and runs a release this client can
+    /// Check that the daemon is there and runs a version this client can
     /// talk to: the gate every other rpc passes first, on its own.
     ///
     /// # Errors
@@ -677,7 +677,7 @@ impl DaemonClient {
         lifetime::service_info(&session, Service::Daemon).await
     }
 
-    /// The session to ask the daemon on, its release known to match.
+    /// The session to ask the daemon on, its version known to match.
     async fn require_checked_session(&self) -> Result<Arc<DaemonSession>> {
         require_checked_session(
             &self.connection,
@@ -688,13 +688,13 @@ impl DaemonClient {
         .await
     }
 
-    /// Call a daemon rpc, once the daemon's release is known to match.
+    /// Call a daemon rpc, once the daemon's version is known to match.
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
         let session = self.require_checked_session().await?;
         session.call::<R>(Service::Daemon, request).await
     }
 
-    /// Fail when the daemon is already known to run another release: the
+    /// Fail when the daemon is already known to run another version: the
     /// gate the mirror reads share, which doesn't ask.
     fn refuse_known_mismatch(&self) -> Result<()> {
         match self.handshake.known_mismatch() {
@@ -784,7 +784,7 @@ impl TrayClient {
         self.mirror.is_hydrated()
     }
 
-    /// What this lifetime's release check learned: the tray's release
+    /// What this lifetime's version check learned: the tray's version
     /// and its settings file. A mirror read, like
     /// [`DaemonClient::service_info`].
     #[must_use]
@@ -796,7 +796,7 @@ impl TrayClient {
     /// mirror read, updated on each
     /// [`StateEvent::TrayNotificationSettingsChanged`]. `None` until the
     /// tray first publishes them, while it's down, and against a tray on
-    /// another release.
+    /// another version.
     #[must_use]
     pub fn notification_settings(&self) -> Option<NotificationSettings> {
         if self.handshake.known_mismatch().is_some() {
@@ -873,9 +873,9 @@ async fn require_session(connection: &Connection, service: Service) -> Result<Ar
         .ok_or(Error::Unavailable { service })
 }
 
-/// The session to ask `service` on, its release known to match: checked
+/// The session to ask `service` on, its version known to match: checked
 /// on that session, so that a call never goes to a daemon other than the
-/// one whose release was asked, as the next daemon's after an upgrade.
+/// one whose version was asked, as the next daemon's after an upgrade.
 async fn require_checked_session(
     connection: &Connection,
     handshake: &Handshake,

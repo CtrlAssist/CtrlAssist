@@ -1,7 +1,7 @@
-//! The release check the client runs against the daemon. The SDK talks
+//! The version check the client runs against the daemon. The SDK talks
 //! only to a daemon of its own release line (the same `major.minor`, see
 //! [`ctrlassist_protocol::is_compatible`]); the frozen `info` rpc tells it
-//! the daemon's release before anything else is decoded.
+//! the daemon's version before anything else is decoded.
 //!
 //! The answer holds for one lifetime of the daemon, from its liveliness
 //! token appearing to its going, and is kept only while the token is
@@ -10,7 +10,7 @@
 //! next (a package upgrade under a running client). A call made while no
 //! token is present still gets its answer, but the lifetime's is settled
 //! only by a check made within it. Within a lifetime the client keeps
-//! the whole `info` reply, so the daemon's release is a mirror read.
+//! the whole `info` reply, so the daemon's version is a mirror read.
 //!
 //! The service's liveliness edges are announced here too, under the
 //! same lock as a settled check, so a watcher hears them in the order
@@ -26,7 +26,7 @@ use zenoh::session::ZenohId;
 
 use crate::{Error, Result, Service, StateEvent};
 
-/// What a client knows about its service's release.
+/// What a client knows about its service's version.
 #[derive(Debug)]
 pub(crate) struct Handshake {
     service: Service,
@@ -66,7 +66,7 @@ impl Handshake {
         }
     }
 
-    /// Check the service's release unless this lifetime already has an
+    /// Check the service's version unless this lifetime already has an
     /// answer, then pass a compatible one and fail a mismatch. Calls wait
     /// for a check in flight, so nothing is sent to a daemon whose
     /// release isn't known yet. Settling announces
@@ -274,7 +274,7 @@ mod tests {
         let (events, mut heard) = broadcast::channel(16);
         handshake.appeared(&events, session(1));
         handshake.disappeared(&events);
-        // The old daemon, draining, on another release.
+        // The old daemon, draining, on another version.
         let old = handshake
             .ensure_checked(&events, session(1), || async { Ok(info("99.0.0")) })
             .await;
@@ -282,7 +282,7 @@ mod tests {
         assert!(handshake.info().is_none(), "nothing settled with no token");
         assert!(handshake.known_mismatch().is_none());
 
-        // The new daemon, on this release: its own check settles.
+        // The new daemon, on this version: its own check settles.
         handshake.appeared(&events, session(1));
         assert!(
             handshake.info().is_none(),

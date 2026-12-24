@@ -44,7 +44,7 @@ pub enum Command {
     /// Say whether the daemon is running, which version it is, whether
     /// the setups' audio is on, and which clients are connected: the
     /// tray, the settings window and the terminal interface, each with
-    /// its release.
+    /// its version.
     Status {
         /// Print one JSON object, and exit with status 1 if the daemon is
         /// missing, doesn't say its version, or is incompatible.

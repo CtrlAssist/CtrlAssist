@@ -592,7 +592,7 @@ impl Hiding {
         self.notify();
     }
 
-    /// Looks for the service, as the daemon starts, and asks its release.
+    /// Looks for the service, as the daemon starts, and asks its version.
     /// A start that needs it meanwhile waits for this. Asked again each
     /// time the service's socket is made, or made to take connections,
     /// while the service isn't known to be there.
@@ -680,7 +680,7 @@ impl Hiding {
         }
     }
 
-    /// The found service's release, for the daemon's state: none with
+    /// The found service's version, for the daemon's state: none with
     /// no service.
     pub(crate) fn service_release(&self) -> Option<String> {
         match &self.state().found {
@@ -946,7 +946,7 @@ impl Hiding {
     }
 
     /// A new connection to the service, for `errand`, on which the
-    /// service's release has been asked, and noted for the daemon to
+    /// service's version has been asked, and noted for the daemon to
     /// publish. Asked first on every connection, as any request is, so
     /// that ending the errand meanwhile hangs it up: the service takes
     /// no descriptor on a connection until it has admitted it, which its
@@ -1081,7 +1081,7 @@ impl Hiding {
         self.wait_for(errand, pad)?;
         let seats = self.state().seats;
         // Nothing was asked of a service that isn't there or refused to
-        // say its release.
+        // say its version.
         let hidden = self
             .connect(errand)
             .and_then(|connection| Ok((self.ask_hide(errand, &connection, pad, fd)?, connection)));

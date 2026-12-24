@@ -17,7 +17,7 @@ pub mod rpc;
 pub mod serve;
 pub mod socket_watch;
 
-/// This crate's release: the protocol the daemon and every client built
+/// This crate's version: the protocol the daemon and every client built
 /// from it speak. The daemon reports it in `rpc::ServiceInfo::version`;
 /// clients compare it with [`is_compatible`].
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -42,7 +42,7 @@ pub const DAEMON_BUS_NAME: &str = "io.github.ctrlassist.CtrlAssist.Daemon";
 /// under it: a panel is told the connection's own name.
 pub const TRAY_BUS_NAME: &str = "io.github.ctrlassist.CtrlAssist.Tray";
 
-/// Whether a peer at release `theirs` speaks the protocol of one at
+/// Whether a peer at version `theirs` speaks the protocol of one at
 /// `ours`: the same `major.minor`. Releases change the protocol only in a
 /// minor bump, so patch releases stay compatible. A pre-release (say
 /// `0.5.0-rc.1`) may still change before its final release, so it's
@@ -58,7 +58,7 @@ pub fn is_compatible(ours: &str, theirs: &str) -> bool {
     (ours.major, ours.minor) == (theirs.major, theirs.minor)
 }
 
-/// A semver release, build metadata dropped.
+/// A semver version, build metadata dropped.
 #[derive(PartialEq, Eq)]
 struct Version<'a> {
     major: u64,
@@ -72,17 +72,17 @@ impl<'a> Version<'a> {
     /// leading zeros, and dot-separated identifiers of ASCII
     /// alphanumerics and hyphens, a numeric pre-release one again
     /// without leading zeros.
-    fn parse(release: &'a str) -> Option<Self> {
-        let (release, build) = match release.split_once('+') {
-            Some((release, build)) => (release, Some(build)),
-            None => (release, None),
+    fn parse(version: &'a str) -> Option<Self> {
+        let (version, build) = match version.split_once('+') {
+            Some((version, build)) => (version, Some(build)),
+            None => (version, None),
         };
         if build.is_some_and(|build| !identifiers(build, false)) {
             return None;
         }
-        let (core, pre) = match release.split_once('-') {
+        let (core, pre) = match version.split_once('-') {
             Some((core, pre)) => (core, Some(pre)),
-            None => (release, None),
+            None => (version, None),
         };
         if pre.is_some_and(|pre| !identifiers(pre, true)) {
             return None;

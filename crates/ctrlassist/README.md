@@ -1,6 +1,6 @@
 # ctrlassist
 
-Client library for CtrlAssist, the Linux daemon that lets several game controllers act as one virtual controller, or one as several. It reaches a CtrlAssist daemon, checks that the daemon's release is one it can talk to, and watches the daemon's state.
+Client library for CtrlAssist, the Linux daemon that lets several game controllers act as one virtual controller, or one as several. It reaches a CtrlAssist daemon, checks that the daemon's version is one it can talk to, and watches the daemon's state.
 
 This is the library. The `ctrlassist` command is the `ctrlassist-cli` crate's binary.
 
@@ -43,7 +43,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Compatibility
 
-A client talks only to a daemon of its own release line, the same `major.minor`: patch releases interoperate, and a pre-release such as `0.5.0-rc.1` works only with exactly itself. The client checks the daemon's release in each lifetime of the daemon, starting when the daemon appears and retrying until it gets an answer, and keeps only an answer got while the daemon's liveliness token is present. The answer is a mirror read, `service_info`, announced by `StateEvent::VersionChecked`. On a mismatch, rpcs fail with `Error::VersionMismatch`, the daemon client's mirror reads return the same error, the tray client's `notification_settings` returns `None`, and `StateEvent::VersionMismatch` fires, until the service restarts on a matching release.
+A client talks only to a daemon of its own release line, the same `major.minor`: patch releases interoperate, and a pre-release such as `0.5.0-rc.1` works only with exactly itself. The client checks the daemon's version in each lifetime of the daemon, starting when the daemon appears and retrying until it gets an answer, and keeps only an answer got while the daemon's liveliness token is present. The answer is a mirror read, `service_info`, announced by `StateEvent::VersionChecked`. On a mismatch, rpcs fail with `Error::VersionMismatch`, the daemon client's mirror reads return the same error, the tray client's `notification_settings` returns `None`, and `StateEvent::VersionMismatch` fires, until the service restarts on a matching version.
 
 ## Durations
 
@@ -53,6 +53,6 @@ The client waits on five durations of its own. The first four are inherited from
 |---|---|
 | 5 s | How long a daemon lifetime may hydrate before the mirror counts as hydrated with whatever arrived. zenoh doesn't say when replayed history is complete. |
 | 100 ms to 5 s | The backoff between attempts to subscribe to the daemon's keys. |
-| 1 s to 30 s | The backoff between release checks that got no answer, while the daemon stays up. |
+| 1 s to 30 s | The backoff between version checks that got no answer, while the daemon stays up. |
 | 300 s | The watcher's fallback tick, a safety net for a missed change; zero turns it off. |
 | 2 s | How long a call waits for the connection to find out whether anybody is at the socket, while a session is being opened to somebody who is slow to let it in. It is the protocol's own wait for a service to be found. |

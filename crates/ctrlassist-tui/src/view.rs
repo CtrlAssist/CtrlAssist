@@ -21,7 +21,7 @@ pub struct View {
     pub alive: bool,
     /// Whether the mirror holds all the daemon has published.
     pub hydrated: bool,
-    /// The daemon's release, when it isn't one this command can talk to.
+    /// The daemon's version, when it isn't one this command can talk to.
     pub mismatch: Option<String>,
     /// The daemon's own state.
     pub daemon: Option<DaemonState>,

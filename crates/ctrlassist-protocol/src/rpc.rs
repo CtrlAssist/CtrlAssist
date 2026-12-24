@@ -260,7 +260,7 @@ pub struct ReloadReport {
 /// newer one's. `version` is the daemon's [`crate::VERSION`].
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ServiceInfo {
-    /// The daemon's release; clients check it with [`crate::is_compatible`].
+    /// The daemon's version; clients check it with [`crate::is_compatible`].
     pub version: String,
     /// The keys the daemon publishes from a cache right now, so a client
     /// knows when its history has arrived: once it holds a sample for

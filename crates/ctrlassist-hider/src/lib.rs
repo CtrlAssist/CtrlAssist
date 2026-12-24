@@ -280,7 +280,7 @@ impl Client {
         self.reply().map(drop)
     }
 
-    /// The service's release, as `major.minor.patch`.
+    /// The service's version, as `major.minor.patch`.
     ///
     /// # Errors
     ///
@@ -300,7 +300,7 @@ impl Client {
     }
 
     /// Hides the pad whose event node `pad` is open on. On a connection
-    /// the service hasn't answered yet, asks its release first, as
+    /// the service hasn't answered yet, asks its version first, as
     /// [`send_hide`](Self::send_hide) does.
     ///
     /// # Errors
@@ -397,7 +397,7 @@ impl Client {
 
     /// Opens the raw HID node of the pad whose event node `pad` is open
     /// on, for reading and writing. On a connection the service hasn't
-    /// answered yet, asks its release first, as
+    /// answered yet, asks its version first, as
     /// [`send_hide`](Self::send_hide) does.
     ///
     /// # Errors

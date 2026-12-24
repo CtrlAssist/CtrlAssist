@@ -102,7 +102,7 @@ pub enum Request {
     Raw,
     /// Open the raw HID node of a pad this connection has hidden.
     RawOf(Token),
-    /// Say the service's release, which the reply carries where a token
+    /// Say the service's version, which the reply carries where a token
     /// goes, packed by [`pack_release`]. A service from before this
     /// request refuses it as one it doesn't understand.
     Version,

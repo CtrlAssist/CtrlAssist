@@ -64,15 +64,15 @@ pub enum Error {
         /// The underlying failure, when there is one.
         source: Option<BoxError>,
     },
-    /// The service runs a release this client can't speak to (a
+    /// The service runs a version this client can't speak to (a
     /// different `major.minor`). Restart the service or upgrade so the
     /// two match.
     VersionMismatch {
         /// The mismatched service.
         service: Service,
-        /// The protocol release this SDK speaks.
+        /// The protocol version this SDK speaks.
         ours: String,
-        /// The service's release.
+        /// The service's version.
         theirs: String,
     },
     /// A reply didn't decode as its rpc's response type.

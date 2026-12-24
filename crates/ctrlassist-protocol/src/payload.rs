@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// The daemon's own state, published on [`keys::daemon`](crate::keys::daemon).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Daemon {
-    /// The daemon's release.
+    /// The daemon's version.
     pub version: String,
     /// Whether the kernel granted the input thread real-time scheduling.
     /// Without it, latency under load is not dependable.
@@ -18,7 +18,7 @@ pub struct Daemon {
     /// that doesn't say.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub config: String,
-    /// The hiding service's release, while the daemon finds it there,
+    /// The hiding service's version, while the daemon finds it there,
     /// asked on every connection: the daemon is its only client, so only
     /// the daemon can say. None while it isn't there.
     #[serde(default, skip_serializing_if = "Option::is_none")]

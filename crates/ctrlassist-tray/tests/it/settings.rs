@@ -72,7 +72,7 @@ async fn window(paths: &Paths) -> (DaemonClient, TrayClient) {
 }
 
 /// What the tray serves reaches another client of the daemon: that it
-/// is there, its release and file, and its switches; a switch set from
+/// is there, its version and file, and its switches; a switch set from
 /// there is kept, published and obeyed.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_tray_s_switches_are_read_and_set_through_the_daemon() {
@@ -96,7 +96,7 @@ async fn the_tray_s_switches_are_read_and_set_through_the_daemon() {
         client.notification_settings(),
         Some(NotificationSettings::default())
     );
-    eventually("the tray never said its release", async || {
+    eventually("the tray never said its version", async || {
         client.service_info().is_some()
     })
     .await;

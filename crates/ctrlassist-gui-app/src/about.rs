@@ -2,7 +2,7 @@
 //! links open.
 //!
 //! The rows are made from what the window already shows of the daemon
-//! (its health and the hiding service's, its release, where it keeps
+//! (its health and the hiding service's, its version, where it keeps
 //! the user's files) and the release of the `ctrlassist` on PATH, so
 //! they can never disagree with the sidebar's dots.
 
@@ -16,7 +16,7 @@ use tracing::warn;
 use crate::toast::show_toast;
 use crate::{AboutComponentRow, AppWindow, Clipboard, ServiceHealth, diagnostic, on_ui};
 
-/// This window's release, shown in the header's chip, and the one each
+/// This window's version, shown in the header's chip, and the one each
 /// part's health is judged against.
 pub(crate) const GUI_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -136,8 +136,8 @@ struct Cells {
 fn release_tip(health: ServiceHealth, theirs: &str) -> String {
     match health {
         ServiceHealth::Offline => gettext("Not running"),
-        ServiceHealth::Ok if theirs.is_empty() => gettext("Release not read yet"),
-        ServiceHealth::Ok => gettext("Same release as this window"),
+        ServiceHealth::Ok if theirs.is_empty() => gettext("Version not read yet"),
+        ServiceHealth::Ok => gettext("Same version as this window"),
         ServiceHealth::Skew => {
             gettext("Runs {0}, this window {1}: compatible, only the patch release differs")
                 .replace("{0}", theirs)
@@ -229,7 +229,7 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
             (ServiceHealth::Offline, ..) => gettext("unknown"),
             (_, ServiceHealth::Looking, _) => gettext("looking…"),
             (_, ServiceHealth::Offline, _) => gettext("offline"),
-            // There, its release not read yet, as for the daemon itself.
+            // There, its version not read yet, as for the daemon itself.
             (_, _, "") => "—".to_string(),
             (_, _, version) => format!("v{version}"),
         },
@@ -243,13 +243,13 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         version: GUI_VERSION.to_string(),
         health: ServiceHealth::Ok,
         chip: format!("v{GUI_VERSION}"),
-        tip: gettext("This window's release"),
+        tip: gettext("This window's version"),
         config_path: crate::couch::default_config_path()
             .map(|path| path.display().to_string())
             .unwrap_or_default(),
     };
     // The command never talks to the window; both ship in one package,
-    // so another release means the one on PATH is another install's.
+    // so another version means the one on PATH is another install's.
     let cli_health = match parts.cli_version.as_str() {
         "" => ServiceHealth::Offline,
         GUI_VERSION => ServiceHealth::Ok,
@@ -265,7 +265,7 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         },
         tip: match cli_health {
             ServiceHealth::Offline => gettext("ctrlassist not found on PATH"),
-            ServiceHealth::Ok => gettext("Same release as this window"),
+            ServiceHealth::Ok => gettext("Same version as this window"),
             _ => gettext("From a different install: {0}, this window {1}")
                 .replace("{0}", &parts.cli_version)
                 .replace("{1}", GUI_VERSION),

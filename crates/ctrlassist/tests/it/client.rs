@@ -1,5 +1,5 @@
 //! The SDK against a live daemon, and against a stand-in where the test
-//! needs a daemon that misbehaves: availability, the release check,
+//! needs a daemon that misbehaves: availability, the version check,
 //! hydration, the mirror and the watcher's events.
 
 use std::collections::BTreeSet;
@@ -227,7 +227,7 @@ async fn a_dropped_client_closes_its_session() {
 }
 
 /// A daemon on another release line is refused, gated reads included,
-/// until it restarts on a matching release.
+/// until it restarts on a matching version.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_on_another_release_is_refused_until_it_restarts() {
     let (_dir, socket) = socket();
@@ -236,7 +236,7 @@ async fn a_daemon_on_another_release_is_refused_until_it_restarts() {
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
 
     // The check runs as soon as the daemon appears, so the watcher hears
-    // of its release, and of the mismatch, without a call.
+    // of its version, and of the mismatch, without a call.
     next_matching(&mut watcher, |e| {
         *e == StateEvent::VersionChecked(ctrlassist::Service::Daemon)
     })
@@ -271,7 +271,7 @@ async fn a_daemon_on_another_release_is_refused_until_it_restarts() {
     )
     .await;
 
-    // The daemon restarts on this release: its next lifetime is checked
+    // The daemon restarts on this version: its next lifetime is checked
     // afresh, and calls go through.
     daemon.stop().await;
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonDisappeared).await;
@@ -295,7 +295,7 @@ async fn a_watcher_built_late_still_hears_of_a_known_mismatch() {
     let _daemon = FakeDaemon::start(&socket, "99.0.0").await;
     let client = DaemonClient::connect(&socket).unwrap();
     // The verdict settles before any watcher exists.
-    eventually("the release check never settled", async || {
+    eventually("the version check never settled", async || {
         client.service_info().is_some()
     })
     .await;
@@ -318,8 +318,8 @@ async fn a_watcher_built_late_still_hears_of_a_known_mismatch() {
     ));
 }
 
-/// A release check that fails is retried while the daemon stays up, so
-/// its release is known without any call: here the daemon's liveliness
+/// A version check that fails is retried while the daemon stays up, so
+/// its version is known without any call: here the daemon's liveliness
 /// token comes up before it serves its `info` rpc.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_release_check_is_retried() {
@@ -363,7 +363,7 @@ async fn hydration_ends_at_the_deadline_without_a_listed_key() {
 }
 
 /// A daemon that has withdrawn its token, and still answers while it
-/// drains, can't settle the release check for the daemon that comes
+/// drains, can't settle the version check for the daemon that comes
 /// next: that one is checked afresh once it appears, and its check is
 /// announced after its appearance.
 #[tokio::test(flavor = "multi_thread")]
@@ -398,7 +398,7 @@ async fn a_draining_daemon_s_release_is_not_kept_for_the_next() {
         "nothing kept with no token"
     );
 
-    // The next daemon, on this release.
+    // The next daemon, on this version.
     *release.lock().unwrap() = VERSION.to_string();
     let _token = session
         .liveliness()
@@ -426,7 +426,7 @@ async fn a_draining_daemon_s_release_is_not_kept_for_the_next() {
     client.check_version().await.unwrap();
 }
 
-/// A client dropped while its release check still retries lets go of
+/// A client dropped while its version check still retries lets go of
 /// its link: the retrying ends with the client.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_dropped_before_its_release_check_settles_closes_its_session() {
@@ -481,7 +481,7 @@ async fn a_client_dropped_as_it_subscribes_closes_its_session() {
     daemon.stop().await;
 }
 
-/// A stand-in daemon on this release with its token up, which answers
+/// A stand-in daemon on this version with its token up, which answers
 /// `info` and hands each setup rpc to the test: the session (whose
 /// dropping takes the token, the rpcs and the link) and the setup rpcs
 /// as they arrive.
@@ -997,7 +997,7 @@ async fn a_daemon_that_dies_is_gone_to_a_client_that_found_it_there() {
 }
 
 /// This test binary run again as a stand-in daemon, which holds a
-/// daemon's token, says its release and answers nothing else: killed as this is dropped, by a
+/// daemon's token, says its version and answers nothing else: killed as this is dropped, by a
 /// test that fails as by one that is done with it.
 struct Dying(std::process::Child);
 

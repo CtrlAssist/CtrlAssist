@@ -51,11 +51,11 @@ use crate::{EVENT_CAPACITY, Result, Service, ServiceInfo, StateEvent};
 const SUBSCRIBE_RETRY_FIRST: Duration = Duration::from_millis(100);
 const SUBSCRIBE_RETRY_MAX: Duration = Duration::from_secs(5);
 
-/// The first wait before a failed release check is retried, doubling up
+/// The first wait before a failed version check is retried, doubling up
 /// to [`CHECK_RETRY_MAX`].
 const CHECK_RETRY_FIRST: Duration = Duration::from_secs(1);
 
-/// The longest wait between release-check retries.
+/// The longest wait between version check retries.
 const CHECK_RETRY_MAX: Duration = Duration::from_secs(30);
 
 /// How long a lifetime hydrates at most, from its token appearing: past
@@ -122,7 +122,7 @@ impl<M> Clone for LifetimeMirror<M> {
 }
 
 /// One lifetime's tasks: the setup that subscribes (retrying until it
-/// can), checks the service's release and waits for its history, and a
+/// can), checks the service's version and waits for its history, and a
 /// task per subscription.
 struct Lifetime {
     setup: Task,
@@ -232,12 +232,12 @@ impl<M: Mirror> LifetimeMirror<M> {
         self.lock().hydrated
     }
 
-    /// Where the mirror's events, and the release check's, go out.
+    /// Where the mirror's events, and the version check's, go out.
     pub(crate) fn events(&self) -> &broadcast::Sender<StateEvent> {
         &self.events
     }
 
-    /// The daemon's release check, cleared with each lifetime.
+    /// The daemon's version check, cleared with each lifetime.
     pub(crate) fn handshake(&self) -> &Arc<Handshake> {
         &self.handshake
     }
@@ -284,7 +284,7 @@ impl<M: Mirror> LifetimeMirror<M> {
         // theirs, and ends when any of them goes, though another of the
         // service is there, as a tray started as the last one went or
         // two found at once. Which of them answered isn't known, and the
-        // one that is left has its own release to be asked.
+        // one that is left has its own version to be asked.
         let mut lifetime: Option<(Lifetime, BTreeSet<String>)> = None;
         let there = loop {
             let present = tokens.borrow_and_update().of_service(M::SERVICE);
@@ -330,7 +330,7 @@ impl<M: Mirror> LifetimeMirror<M> {
 
     /// Subscribe, then report the daemon available: a client that waits
     /// for it finds the subscriptions in place, their history replaying
-    /// as it arrives. Then check its release, and wait for the history
+    /// as it arrives. Then check its version, and wait for the history
     /// to arrive.
     fn begin_lifetime(&self, session: &Arc<DaemonSession>) -> Lifetime {
         let deadline = tokio::time::Instant::now() + HYDRATE_DEADLINE;
@@ -341,7 +341,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             let pumps = pumps.clone();
             async move {
                 this.subscribe(&session.zenoh, &pumps).await;
-                // Before announcing, so the release check's settling can't
+                // Before announcing, so the version check's settling can't
                 // be missed.
                 let events = this.events.subscribe();
                 this.lock().alive = true;
@@ -356,7 +356,7 @@ impl<M: Mirror> LifetimeMirror<M> {
         Lifetime { setup, pumps }
     }
 
-    /// Check the service's release at once, so its release (and a
+    /// Check the service's version at once, so its version (and a
     /// mismatch) reaches a watcher without waiting for a call, retrying
     /// a check that got no answer, backing off, until one settles or the
     /// lifetime ends. Runs on the lifetime's setup task, so it ends with
@@ -376,14 +376,14 @@ impl<M: Mirror> LifetimeMirror<M> {
                 return;
             }
             if let Err(e) = checked {
-                debug!(service = %M::SERVICE, error = %e, ?backoff, "release check failed; retrying");
+                debug!(service = %M::SERVICE, error = %e, ?backoff, "version check failed; retrying");
             }
             tokio::time::sleep(backoff).await;
             backoff = (backoff * 2).min(CHECK_RETRY_MAX);
         }
     }
 
-    /// Wait for the release check's `info` reply, then for a sample on each
+    /// Wait for the version check's `info` reply, then for a sample on each
     /// cached key it lists that this mirror subscribes; at the deadline,
     /// stop waiting. A mismatched daemon lists nothing this client can
     /// read, so it's hydrated at once.
@@ -501,7 +501,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     }
 }
 
-/// `service`'s release and what it publishes, asked on `linked`.
+/// `service`'s version and what it publishes, asked on `linked`.
 pub(crate) async fn service_info(session: &DaemonSession, service: Service) -> Result<ServiceInfo> {
     match service {
         Service::Daemon => session.call::<daemon::Info>(service, &()).await,

@@ -63,7 +63,7 @@ A profile written by hand in the [full form](./configuration.md#the-full-form) s
 
 ![The About page](../docs/screenshots/about_pane.png)
 
-Each part of CtrlAssist, whether it is running, and the release it runs. A chip that isn't green says that part runs another release than this GUI, usually one left running from before an upgrade: restart it. **Config** opens the folder where a part keeps its files. **Diagnostics** copies a report of the releases, the system, the controllers and the profiles, for a bug report; controller addresses in it are shortened.
+Each part of CtrlAssist, whether it is running, and the version it runs. A chip that isn't green says that part runs another version than this GUI, usually one left running from before an upgrade: restart it. **Config** opens the folder where a part keeps its files. **Diagnostics** copies a report of the releases, the system, the controllers and the profiles, for a bug report; controller addresses in it are shortened.
 
 ### From a remote or a gamepad
 
@@ -88,7 +88,7 @@ When the GUI is too narrow for a list and its page side by side, as on a small T
 
 ## The tray
 
-The tray starts with your graphical session. Its icon says what is going on at a glance, by a mark at its corner: a green ▶ while an arrangement runs, a blue ⏸ while one waits for a controller that left, a red ■ if one has failed, and an amber plug when the daemon isn't running or is another release than the tray. With several running it shows the one that most wants a look: failed before waiting, waiting before starting, which has no mark, and starting before running. With nothing running it is the plain controller. Hovering over it lists what runs: each arrangement with its mode, its controllers, a ● beside the one that has control, and its virtual controller. After them come the profiles that are ready to start, and when nothing runs, how many controllers are connected.
+The tray starts with your graphical session. Its icon says what is going on at a glance, by a mark at its corner: a green ▶ while an arrangement runs, a blue ⏸ while one waits for a controller that left, a red ■ if one has failed, and an amber plug when the daemon isn't running or is another version than the tray. With several running it shows the one that most wants a look: failed before waiting, waiting before starting, which has no mark, and starting before running. With nothing running it is the plain controller. Hovering over it lists what runs: each arrangement with its mode, its controllers, a ● beside the one that has control, and its virtual controller. After them come the profiles that are ready to start, and when nothing runs, how many controllers are connected.
 
 A **left click** on the icon opens the [CtrlAssist GUI](#the-ctrlassist-gui), and a **right click** opens [the menu](#the-menu), as KDE Plasma's tray has them. With GNOME's AppIndicator extension a double click opens the GUI: a single left click opens the menu there, after the moment the desktop waits for a second click.
 

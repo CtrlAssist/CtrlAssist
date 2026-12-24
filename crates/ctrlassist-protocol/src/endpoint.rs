@@ -217,7 +217,7 @@ pub mod daemon {
         parse: keys::parse_daemon_rpc,
         wild: keys::daemon_rpc_wild,
         rpcs: {
-            /// The daemon's release.
+            /// The daemon's version.
             Info = "info" (()) -> rpc::ServiceInfo, read;
             /// Reread the daemon's files from disk, and bring what runs
             /// up to them.
@@ -244,7 +244,7 @@ pub mod tray {
             Update = "update" (rpc::NotificationSettingsPatch) -> rpc::NotificationSettings, write;
             /// Show a test notification, whatever the switches say.
             Test = "test" (()) -> rpc::Ack, write;
-            /// The tray's release and its settings file.
+            /// The tray's version and its settings file.
             Info = "info" (()) -> rpc::ServiceInfo, read;
             /// Take up a hand edit of the tray's settings file.
             Reload = "reload" (()) -> rpc::ReloadReport, write;

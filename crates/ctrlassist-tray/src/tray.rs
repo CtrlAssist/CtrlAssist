@@ -363,7 +363,7 @@ impl PadTray {
         (menu::icon::PAD, Variant::Color)
     }
 
-    /// Whether the daemon is known to be away, or another release: not
+    /// Whether the daemon is known to be away, or another version: not
     /// before its presence is known.
     fn unavailable(&self) -> bool {
         self.heard && (!self.view.alive || self.view.mismatch.is_some())
@@ -371,7 +371,7 @@ impl PadTray {
 
     /// What is drawn into the tray's icon for the worst of what the
     /// setups are in: nothing while none runs or one is still starting.
-    /// A daemon that isn't there, or is another release, comes before
+    /// A daemon that isn't there, or is another version, comes before
     /// any of it.
     fn badge(&self) -> Option<Badge> {
         if self.unavailable() {
@@ -564,7 +564,7 @@ impl Tray for PadTray {
     }
 
     /// Active while something runs, and while the daemon is away or
-    /// another release, so that a desktop that tucks passive items out
+    /// another version, so that a desktop that tucks passive items out
     /// of sight keeps the icon and its mark in view then. Never one that
     /// asks for attention, which a desktop may animate, as Plasma does
     /// by pulsing the icon: the icon itself says a setup is held or

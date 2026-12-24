@@ -21,7 +21,7 @@ pub struct View {
     /// and came between two views is told by this, its being down never
     /// having been seen.
     pub lifetime: u64,
-    /// The daemon's release, when this tray can't talk to it.
+    /// The daemon's version, when this tray can't talk to it.
     pub mismatch: Option<String>,
     /// The daemon's own state.
     pub daemon: Option<DaemonState>,

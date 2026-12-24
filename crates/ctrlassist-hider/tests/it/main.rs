@@ -147,7 +147,7 @@ fn what_is_not_a_message_is_not_decoded() {
     }
 }
 
-/// The service says its release in the room a reply has for a token. A
+/// The service says its version in the room a reply has for a token. A
 /// service from before it could be asked refuses, as it does anything
 /// it doesn't understand.
 #[test]

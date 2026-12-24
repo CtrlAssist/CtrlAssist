@@ -2,8 +2,8 @@
 //! is the profile's whole text, worked out from the profile as the
 //! client shows it; a view read before the daemon published the pick
 //! would undo it, and the next pick would be built on the profile
-//! without it. So the client [holds](PendingPicks::pick) each pick and
-//! [shows](PendingPicks::show) the last over what the daemon keeps, until the
+//! without it. So the client [holds](PendingPicks::record) each pick and
+//! [shows](PendingPicks::apply_to) the last over what the daemon keeps, until the
 //! daemon keeps the same.
 
 use std::collections::BTreeMap;

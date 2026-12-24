@@ -30,7 +30,7 @@ The report that asked for it also shows what the bundle lacks. A person on X11 h
 
   | Part | Holds | Where |
   |---|---|---|
-  | The host report | the kernel, the distribution, `uinput` and `uhid`, whether Steam runs, and each pad's node with the access this process has to it | read by one function in `ctrlassist-daemon`'s library; its type is in the protocol |
+  | The host report | the kernel, the distribution, `uinput` and `uhid`, the process's groups, the user's sessions, the programs that take pads, and each pad's nodes with the access this process has to them | read by one function in `ctrlassist-daemon`'s library; its type is in the protocol |
   | The bundle | the daemon's host report and the client's, the parts, the mirror; the schema; the masking | a new crate, `ctrlassist-diagnostic`, on the SDK and that function |
   | The way out | the clipboard, stdout, a page | each client |
 
@@ -71,12 +71,22 @@ In each host report, one entry per connected pad's event node, CtrlAssist's own 
 | `acl` | whether it has an ACL, which is how the person at the seat is given it. With one, the mode's middle digit is the ACL's mask and not the group's access |
 | `readable`, `writable` | the access of the process that made this report, the daemon or the client |
 
+A pad's raw nodes are listed the same way under `raw`, unopened: their group and ACL say what Steam's rules opened, and whether a PlayStation pad is wholly hidden.
+
 An owner or a group is named only if it is a system one, with an id under 1000, and is `other` otherwise: a person's own group usually has their name. A pad the daemon calls connected and that has no entry has no node now, as one that is `away` has none.
+
+## The rest of a host report
+
+Asked of the maintainer, 2026-12-23: all of these go in.
+
+- **`groups`:** the system groups the process runs with, by name, those with an id under 1000. The daemon's without `input` beside the client's with it is a daemon from before the person was added. A person's own groups stay out.
+- **`sessions`:** the user's sessions as logind has them, each with whether it is active, whether it is on a seat, whether it is remote, and its type. Seat access to a pad is given to the active session at the seat, so this is what says why an ACL is missing. No session's id, no user's name.
+- **`programs`:** which of Steam, joycond and InputPlumber run, by process name, in place of `steam_running`. Each can take a pad or change who may open it.
 
 ## Steps
 
 1. **The library.** `diagnostic.rs` and its tests move to `crates/ctrlassist-diagnostic`, with the build target's line of the build script, and a function that fills its inputs from the SDK's clients. The window calls it, and its bundle is unchanged. Verified by the tests that moved and the window's `about_pane` tests.
-2. **The host report.** Its type in the protocol, the function that reads it, and the rpc, with the SDK's method for it. The architecture's key table gains the rpc. Tests: an owner over 1000 as `other`; the rpc over a live daemon; and, where fake pads can be made, a real node's group and access, and the same after its mode is taken away.
+2. **The host report.** Its type in the protocol, the function that reads it, and the rpc, with the SDK's method for it. The architecture's key table gains the rpc. Tests: an owner over 1000 as `other`; the rpc over a live daemon; and, where fake pads can be made, a real node's group and access, and the same after its mode is taken away; a session's and a group's rendering from made-up text.
 3. **Schema 2.** `made_by`, `hosts`, `state` for `says`, and `daemon_problem`. The window gives a part's state from its health and not from its chip. [diagnostics.md](../diagnostics.md) follows in the same commit. Tests: each state's word, that no text of a chip gets in, and that a pad's id is masked alike in `pads` and in both reports.
 4. **The command.** The verb in `ctrlassist-cli`: the library's call and a write to stdout. Tests against a live daemon and against no daemon, the second checking that none was started and that no path but a node's is in the text. `just docs-gen` for the reference.
 5. **Where people are sent.** The issue form's Diagnostics field, the troubleshooting page and the command line page name the command, first for anyone the window doesn't open for. The architecture's crates table and the project's structure list gain the crate. The plan is retired in the PR's last commit.
@@ -86,14 +96,14 @@ On hardware: one run on X11 with a pad connected, and one with a pad hidden by t
 ## Not in it
 
 - **The logs.** They can hold what the masks don't know of, and the form has a field for them with a warning.
-- **The terminal interface's own way to it.** The library serves it as it stands; what is left is how the text gets out, copying from a terminal going by an escape sequence (OSC 52) that not every terminal takes. It belongs with the work that brings that interface level with the window.
+- **The terminal interface's own way to it,** later, as the maintainer chose. The library serves it as it stands; what is left is how the text gets out, copying from a terminal going by an escape sequence (OSC 52) that not every terminal takes. It belongs with the work that brings that interface level with the window.
 - **The web interface.** Only that this doesn't stand in its way.
 - **The cause of the report above.** This makes it visible; the fix is its own change.
 
 ## Open questions
 
 1. **The window's part, from the command.** The command can't see whether a window is open. Proposed: `parts.gui` is null from the command, meaning not looked for, and not a run of `ctrlassist-gui --version`.
-2. **Raw nodes.** Proposed: event nodes only. Adding the pad's `hidraw` node's mode and group, still unopened, would show what Steam's rules opened and whether a PlayStation pad is wholly hidden, at the cost of a second walk of sysfs.
+2. **Where the function that reads a host report lives:** the daemon's library, as written above, a runtime crate begun for it, or a small crate of its own.
 
 ## Deviations
 

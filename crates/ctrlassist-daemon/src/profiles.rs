@@ -130,7 +130,7 @@ impl Profiles {
     /// A profile's published state.
     pub(crate) fn profile(&self, name: &str) -> Option<payload::Profile> {
         let toml = self.kept.get(name)?;
-        let unset = Profile::unchosen(toml);
+        let unset = Profile::unchosen_pads(toml);
         Some(payload::Profile {
             name: name.to_string(),
             toml: toml.clone(),
@@ -157,7 +157,7 @@ impl Profiles {
     /// until they are chosen. One too large is wrong whatever it is.
     fn wrong(toml: &str) -> Option<payload::Problem> {
         Self::too_large(toml)
-            .or_else(|| Self::problem(toml).filter(|_| Profile::unchosen(toml).is_empty()))
+            .or_else(|| Self::problem(toml).filter(|_| Profile::unchosen_pads(toml).is_empty()))
     }
 
     /// Keeps `toml` as the profile `name`, durably, in place of any it
@@ -379,7 +379,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut profiles = Profiles::open(dir.path());
         let padded = format!("{}# {}\n", profile::DEFAULT_TOML, "x".repeat(MOST_BYTES));
-        assert!(!Profile::unchosen(&padded).is_empty(), "pads to choose");
+        assert!(
+            !Profile::unchosen_pads(&padded).is_empty(),
+            "pads to choose"
+        );
         let refused = profiles.put("couch", &padded).unwrap_err();
         assert_eq!(refused.code, ErrorCode::InvalidProfile);
         assert!(refused.message.contains("at most 65536 bytes"));

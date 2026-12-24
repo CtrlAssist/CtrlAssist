@@ -275,7 +275,7 @@ async fn publish(mirrors: &BTreeMap<String, Mirror>, published: &AtomicU64) {
         let Some((_, seen)) = mirror.view().and_then(View::seen) else {
             continue;
         };
-        let body = payload::Mirror::of(
+        let body = payload::PadSnapshot::from_state(
             &seen.state,
             seen.motion,
             seen.touchpad,
@@ -378,20 +378,20 @@ mod tests {
     async fn subscribe(
         session: &Session,
         key: &str,
-    ) -> (Subscriber<()>, UnboundedReceiver<payload::Mirror>) {
+    ) -> (Subscriber<()>, UnboundedReceiver<payload::PadSnapshot>) {
         let (got, gets) = unbounded_channel();
         let subscriber = session
             .declare_subscriber(key.to_string())
             .callback(move |sample| {
-                let mirror = serde_json::from_slice(&sample.payload().to_bytes()).unwrap();
-                let _ = got.send(mirror);
+                let snapshot = serde_json::from_slice(&sample.payload().to_bytes()).unwrap();
+                let _ = got.send(snapshot);
             })
             .await
             .unwrap();
         (subscriber, gets)
     }
 
-    async fn take(gets: &mut UnboundedReceiver<payload::Mirror>, count: usize) {
+    async fn take(gets: &mut UnboundedReceiver<payload::PadSnapshot>, count: usize) {
         for _ in 0..count {
             tokio::time::timeout(PATIENCE, gets.recv())
                 .await
@@ -444,7 +444,7 @@ mod tests {
         let got = tokio::time::timeout(PATIENCE, gets.recv()).await.unwrap();
         assert_eq!(
             got.unwrap().buttons,
-            [payload::MirrorButton::South],
+            [payload::SnapshotButton::South],
             "what the view holds"
         );
         assert!(pad.watched());

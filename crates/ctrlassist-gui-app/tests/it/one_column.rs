@@ -6,8 +6,8 @@
 //! window and in a desktop window tiled narrower than its own least.
 
 use ctrlassist::{
-    Identity, Mirror, MirrorButton, MirrorContact, MirrorMotion, NotificationSettings, Pad, Phase,
-    Profile, Setup, SetupNode, SetupSink, SetupSource,
+    Identity, NotificationSettings, Pad, PadSnapshot, Phase, Profile, Setup, SetupNode, SetupSink,
+    SetupSource, SnapshotButton, SnapshotContact, SnapshotMotion,
 };
 use ctrlassist_gui::state::{Presence, Snapshot};
 use ctrlassist_gui::{
@@ -143,26 +143,26 @@ fn snapshot() -> Snapshot {
 
 /// What a pad held in someone's hands sends: a Steam Controller's with
 /// its second trackpad, so its whole drawing shows.
-fn held(steam: bool) -> Mirror {
-    Mirror {
+fn held(steam: bool) -> PadSnapshot {
+    PadSnapshot {
         left: [0.5, -0.25],
         right: [0.0, 1.0],
         triggers: [0.0, 0.75],
-        buttons: vec![MirrorButton::South],
+        buttons: vec![SnapshotButton::South],
         touched: Vec::new(),
-        motion: Some(MirrorMotion {
+        motion: Some(SnapshotMotion {
             gyro: [90.0, 0.0, -45.0],
             accel: [0.0, 1.0, 0.0],
         }),
         touchpad: Some([
-            MirrorContact {
+            SnapshotContact {
                 down: true,
                 x: 0.25,
                 y: 0.5,
             },
-            MirrorContact::default(),
+            SnapshotContact::default(),
         ]),
-        second_touchpad: steam.then(|| [MirrorContact::default(), MirrorContact::default()]),
+        second_touchpad: steam.then(|| [SnapshotContact::default(), SnapshotContact::default()]),
     }
 }
 

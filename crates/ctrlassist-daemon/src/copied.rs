@@ -17,7 +17,7 @@ use tracing::{info, warn};
 
 use crate::durable;
 
-/// The schema this release writes and reads.
+/// The schema this version writes and reads.
 const SCHEMA: u32 = 1;
 
 #[derive(Serialize, Deserialize)]

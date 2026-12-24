@@ -15,7 +15,7 @@ use tracing::warn;
 use crate::book::Known;
 use crate::durable;
 
-/// The schema this release writes and reads.
+/// The schema this version writes and reads.
 const SCHEMA: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -98,7 +98,7 @@ impl Store {
             outcome => {
                 let reason = match outcome {
                     Ok(stored) => format!(
-                        "it is schema {}, and this release reads {SCHEMA}",
+                        "it is schema {}, and this version reads {SCHEMA}",
                         stored.schema
                     ),
                     Err(error) => error.to_string(),

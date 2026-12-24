@@ -2,8 +2,8 @@
 //! links open.
 //!
 //! The rows are made from what the window already shows of the daemon
-//! (its health and the hiding service's, its release, where it keeps
-//! the user's files) and the release of the `ctrlassist` on PATH, so
+//! (its health and the hiding service's, its version, where it keeps
+//! the user's files) and the version of the `ctrlassist` on PATH, so
 //! they can never disagree with the sidebar's dots.
 
 use std::path::Path;
@@ -16,7 +16,7 @@ use tracing::warn;
 use crate::toast::show_toast;
 use crate::{AboutComponentRow, AppWindow, Clipboard, ServiceHealth, diagnostic, on_ui};
 
-/// This window's release, shown in the header's chip, and the one each
+/// This window's version, shown in the header's chip, and the one each
 /// part's health is judged against.
 pub(crate) const GUI_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -82,7 +82,7 @@ fn open_notices_html() -> anyhow::Result<()> {
 pub struct Parts {
     /// The daemon's health, as the sidebar shows it.
     pub daemon: ServiceHealth,
-    /// Its release, once it has said.
+    /// Its version, once it has said.
     pub daemon_version: String,
     /// Where it keeps the user's files; empty when it hasn't said.
     pub daemon_config: String,
@@ -90,16 +90,16 @@ pub struct Parts {
     pub daemon_realtime: bool,
     /// The hiding service's health, as the daemon finds it.
     pub hider: ServiceHealth,
-    /// Its release, as the daemon passes it on; empty with no service,
+    /// Its version, as the daemon passes it on; empty with no service,
     /// or none read yet.
     pub hider_version: String,
     /// The tray's health, as the daemon reports it.
     pub tray: ServiceHealth,
-    /// Its release, when one is connected.
+    /// Its version, when one is connected.
     pub tray_version: String,
     /// The file it keeps its settings in; empty when it hasn't said.
     pub tray_config: String,
-    /// The release of the `ctrlassist` on PATH; empty for none found.
+    /// The version of the `ctrlassist` on PATH; empty for none found.
     pub cli_version: String,
 }
 
@@ -132,12 +132,12 @@ struct Cells {
 }
 
 /// Why a version chip is the color it is, for a part judged by its
-/// release against this window's.
-fn release_tip(health: ServiceHealth, theirs: &str) -> String {
+/// version against this window's.
+fn version_tip(health: ServiceHealth, theirs: &str) -> String {
     match health {
         ServiceHealth::Offline => gettext("Not running"),
-        ServiceHealth::Ok if theirs.is_empty() => gettext("Release not read yet"),
-        ServiceHealth::Ok => gettext("Same release as this window"),
+        ServiceHealth::Ok if theirs.is_empty() => gettext("Version not read yet"),
+        ServiceHealth::Ok => gettext("Same version as this window"),
         ServiceHealth::Skew => {
             gettext("Runs {0}, this window {1}: compatible, only the patch release differs")
                 .replace("{0}", theirs)
@@ -177,9 +177,9 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         // said where the chip is asked about.
         tip: if running(parts.daemon) && !parts.daemon_realtime {
             gettext("{0}. Without real-time scheduling, which the kernel refused it: latency under load isn't dependable")
-                .replace("{0}", &release_tip(parts.daemon, &parts.daemon_version))
+                .replace("{0}", &version_tip(parts.daemon, &parts.daemon_version))
         } else {
-            release_tip(parts.daemon, &parts.daemon_version)
+            version_tip(parts.daemon, &parts.daemon_version)
         },
         config_path: parts.daemon_config.clone(),
     };
@@ -205,13 +205,13 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
             gettext("The daemon has just started and is still looking for the hiding service"),
         ),
         // A daemon finds the service there only once it has said its
-        // release, so none is from a daemon that doesn't pass it on:
+        // version, so none is from a daemon that doesn't pass it on:
         // not read, as for the daemon itself.
         (_, ServiceHealth::Ok | ServiceHealth::Skew | ServiceHealth::Incompatible, "") => {
-            ("—".to_string(), release_tip(parts.hider, ""))
+            ("—".to_string(), version_tip(parts.hider, ""))
         }
         (_, ServiceHealth::Ok | ServiceHealth::Skew | ServiceHealth::Incompatible, version) => {
-            (format!("v{version}"), release_tip(parts.hider, version))
+            (format!("v{version}"), version_tip(parts.hider, version))
         }
     };
     let hider = Cells {
@@ -229,13 +229,13 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
             (ServiceHealth::Offline, ..) => gettext("unknown"),
             (_, ServiceHealth::Looking, _) => gettext("looking…"),
             (_, ServiceHealth::Offline, _) => gettext("offline"),
-            // There, its release not read yet, as for the daemon itself.
+            // There, its version not read yet, as for the daemon itself.
             (_, _, "") => "—".to_string(),
             (_, _, version) => format!("v{version}"),
         },
         tip: match parts.daemon {
             ServiceHealth::Offline => gettext("Only the daemon can say, and it isn't running"),
-            _ => release_tip(parts.tray, &parts.tray_version),
+            _ => version_tip(parts.tray, &parts.tray_version),
         },
         config_path: parts.tray_config.clone(),
     };
@@ -243,17 +243,17 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         version: GUI_VERSION.to_string(),
         health: ServiceHealth::Ok,
         chip: format!("v{GUI_VERSION}"),
-        tip: gettext("This window's release"),
+        tip: gettext("This window's version"),
         config_path: crate::couch::default_config_path()
             .map(|path| path.display().to_string())
             .unwrap_or_default(),
     };
     // The command never talks to the window; both ship in one package,
-    // so another release means the one on PATH is another install's.
+    // so another version means the one on PATH is another install's.
     let cli_health = match parts.cli_version.as_str() {
         "" => ServiceHealth::Offline,
         GUI_VERSION => ServiceHealth::Ok,
-        theirs if ctrlassist_protocol::compatible(GUI_VERSION, theirs) => ServiceHealth::Skew,
+        theirs if ctrlassist_protocol::is_compatible(GUI_VERSION, theirs) => ServiceHealth::Skew,
         _ => ServiceHealth::Incompatible,
     };
     let cli = Cells {
@@ -265,7 +265,7 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         },
         tip: match cli_health {
             ServiceHealth::Offline => gettext("ctrlassist not found on PATH"),
-            ServiceHealth::Ok => gettext("Same release as this window"),
+            ServiceHealth::Ok => gettext("Same version as this window"),
             _ => gettext("From a different install: {0}, this window {1}")
                 .replace("{0}", &parts.cli_version)
                 .replace("{1}", GUI_VERSION),
@@ -351,7 +351,7 @@ pub fn refresh(app: &AppWindow) {
     app.set_about_components(crate::models::sync(&current, rows, |a, b| a.name == b.name));
 }
 
-/// The release of the `ctrlassist` on PATH, from `ctrlassist --version`
+/// The version of the `ctrlassist` on PATH, from `ctrlassist --version`
 /// (`ctrlassist 0.5.0`); `None` when there is none, it fails, or says
 /// something else.
 async fn probe_cli_version() -> Option<String> {

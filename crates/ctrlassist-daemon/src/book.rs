@@ -677,7 +677,7 @@ impl Book {
         }
         self.rows
             .keys()
-            .find(|id| PadRef::names(exact, id))
+            .find(|id| PadRef::is_same_id(exact, id))
             .cloned()
             .unwrap_or_else(|| exact.to_string())
     }
@@ -707,7 +707,7 @@ impl Book {
                 _ => None,
             });
         if let Some(exact) = written
-            && let Some(id) = self.rows.keys().find(|id| PadRef::names(&exact, id))
+            && let Some(id) = self.rows.keys().find(|id| PadRef::is_same_id(&exact, id))
         {
             return Ok(id);
         }

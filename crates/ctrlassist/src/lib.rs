@@ -1,11 +1,11 @@
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 
+mod connection;
 mod error;
 mod handshake;
 pub mod lanes;
 mod lifetime;
-mod link;
 mod mirror;
 pub mod picks;
 mod presence;
@@ -17,22 +17,22 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The socket a client connects to when it isn't given one: the daemon's,
-/// in the user's runtime directory, and the error for a user who has
-/// none.
+/// The daemon's default socket path, in the user's runtime directory,
+/// and the error for a user who has no such directory. A client
+/// connects to this socket when it isn't given another.
 pub use ctrlassist_protocol::bootstrap::{NoRuntimeDirectory, default_socket_path};
 use ctrlassist_protocol::endpoint::{Unary, daemon, pad, profile, setup, tray};
 pub use ctrlassist_protocol::error::ErrorCode;
 pub use ctrlassist_protocol::form;
 pub use ctrlassist_protocol::payload::{
-    Audio, Battery, BatteryState, Client, ClientKind, Daemon as DaemonState, Hiding, Identity,
-    Mirror, MirrorButton, MirrorContact, MirrorMotion, MirrorTouch, Pad, Phase, Problem, Profile,
-    Setup, SetupNode, SetupSink, SetupSource,
+    Audio, Battery, BatteryState, Client, ClientKind, Daemon as DaemonState, Hiding, Identity, Pad,
+    PadSnapshot, Phase, Problem, Profile, Setup, SetupNode, SetupSink, SetupSource, SnapshotButton,
+    SnapshotContact, SnapshotMotion, SnapshotTouch,
 };
 use ctrlassist_protocol::rpc;
 pub use ctrlassist_protocol::rpc::{
-    IdentifyBy, NotificationSettings, NotificationSettingsPatch, ReloadReport, Reloaded,
-    ServiceInfo, Updated,
+    IdentifyBy, NotificationSettings, NotificationSettingsPatch, ReloadReport, ServiceInfo,
+    SettingsReloadReport, UpdateReport,
 };
 pub use error::{BoxError, Error, Result, Service};
 pub use presence::Announcement;
@@ -41,113 +41,141 @@ use tokio::sync::broadcast;
 use tracing::warn;
 pub use view::PadMirror;
 
+use connection::{Connection, DaemonSession};
 use handshake::Handshake;
 use lifetime::LifetimeMirror;
-use link::{Link, Linked};
 use mirror::{DaemonMirror, TrayMirror};
 
-/// Change notifications from the clients' mirrors and their services'
-/// liveliness.
+/// A change notification, from a client's mirror or about the
+/// liveliness of a client's service.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StateEvent {
-    /// The daemon's own state changed in the mirror, or left it because
-    /// the daemon went away. Re-read [`DaemonClient::daemon_state`].
+    /// The daemon's own state changed in the mirror, or was cleared
+    /// from it because the daemon went away. Re-read
+    /// [`DaemonClient::daemon_state`].
     DaemonStateChanged,
-    /// A pad's state changed in the mirror: it connected or left, the
-    /// daemon came to know it or forgot it, or it left the mirror because
-    /// the daemon went away. Re-read [`DaemonClient::list_pads`].
+    /// A pad's state changed in the mirror: it connected or
+    /// disconnected, the daemon learned of it or forgot it, anything
+    /// else published of it changed, such as its battery, or it was
+    /// cleared from the mirror because the daemon went away. Re-read
+    /// [`DaemonClient::list_pads`].
     PadChanged {
-        /// The pad, by the id it is known by across reconnects.
+        /// The pad's id, which stays the same across reconnects.
         pad: String,
     },
-    /// A profile's state changed in the mirror: it was put or deleted, or
-    /// it left the mirror because the daemon went away. Re-read
-    /// [`DaemonClient::list_profiles`].
+    /// A profile's state changed in the mirror: it arrived as this
+    /// client connected to a daemon, it was put or deleted, a reload
+    /// found its file new, changed or gone, or it was cleared from the
+    /// mirror because the daemon went away.
+    /// Re-read [`DaemonClient::list_profiles`].
     ProfileChanged {
         /// The profile's name.
         profile: String,
     },
-    /// A setup's state changed in the mirror: it was started or stopped,
-    /// it moved between phases, a pad of its came or went, or it left the
+    /// A setup's state changed in the mirror: it was started or
+    /// stopped, it moved between phases, one of its pads connected or
+    /// disconnected, anything else published of it changed, such as
+    /// the choice a node has selected, or it was cleared from the
     /// mirror because the daemon went away. Re-read
     /// [`DaemonClient::list_setups`].
     SetupChanged {
-        /// The setup's name: the profile it runs.
+        /// The setup's name, which is the name of the profile it runs.
         setup: String,
     },
-    /// What a virtual pad can present itself as changed, or left the
-    /// mirror because the daemon went away. Re-read
+    /// The identities a virtual pad can present changed, or were
+    /// cleared from the mirror because the daemon went away. Re-read
     /// [`DaemonClient::list_identities`].
     IdentitiesChanged,
-    /// The daemon's liveliness token appeared: it's running and serving
-    /// rpcs, and the client is subscribed to its state. Sent once per
-    /// lifetime; a watcher built while the daemon is up gets it on start.
+    /// The daemon's liveliness token appeared: the daemon is running
+    /// and serving rpcs, and the client is subscribed to its state.
+    /// Sent once per lifetime of the daemon. A watcher built while the
+    /// daemon is up receives it first.
     DaemonAppeared,
-    /// The daemon's liveliness token went away: it stopped or crashed,
-    /// or the session to it was lost. Its state has already left the
-    /// mirror, announced before this event, and
-    /// [`DaemonClient::service_info`] has cleared.
-    /// Can come with no [`Self::DaemonAppeared`] before it, for a token
-    /// that went while the client was still subscribing.
+    /// The daemon's liveliness token went away: the daemon stopped or
+    /// crashed, or the session's link to it was lost.
+    ///
+    /// By the time this is sent, the daemon's state has been cleared
+    /// from the mirror, with its own events sent before this one, and
+    /// [`DaemonClient::service_info`] returns `None`.
+    ///
+    /// It can arrive without a preceding [`Self::DaemonAppeared`], if
+    /// the token went while the client was still subscribing.
     DaemonDisappeared,
-    /// The clients that say they are there changed: one came, one went,
-    /// or all did with the daemon that relayed them. Re-read
-    /// [`DaemonClient::clients`].
+    /// The set of announced clients changed: one connected, one left,
+    /// or all of them went with the daemon that relayed their
+    /// announcements. Re-read [`DaemonClient::list_clients`].
     ClientsChanged,
     /// The tray's liveliness token appeared: its settings service is
-    /// running. Sent once per lifetime; a watcher built while the tray is
-    /// up gets it on start.
+    /// running. Sent once per lifetime of the tray. A watcher built
+    /// while the tray is up receives it on start.
     TrayAppeared,
     /// The tray's liveliness token went away: the tray stopped, or the
-    /// daemon it serves through did. Its switches have already left the
-    /// mirror, announced before this event, and
-    /// [`TrayClient::service_info`] has cleared. Can come with no
-    /// [`Self::TrayAppeared`] before it, as for the daemon.
+    /// daemon it serves through did.
+    ///
+    /// By the time this is sent, the tray's switches have been cleared
+    /// from the mirror, with their own event sent before this one, and
+    /// [`TrayClient::service_info`] returns `None`.
+    ///
+    /// It can arrive without a preceding [`Self::TrayAppeared`], as for
+    /// the daemon.
     TrayDisappeared,
-    /// The tray's notification switches changed in the mirror, or left
-    /// it because the tray went away. Re-read
+    /// The tray's notification switches changed in the mirror, or were
+    /// cleared from it because the tray went away. Re-read
     /// [`TrayClient::notification_settings`].
     TrayNotificationSettingsChanged,
-    /// Re-read everything: the watcher's periodic tick
-    /// ([`StateWatcherConfig::fallback_poll_interval`]), also sent in
-    /// place of the events a watcher lost by going unread for more than
-    /// 256 of them (see [`StateWatcher`]).
+    /// Everything should be re-read. Sent periodically, at
+    /// [`StateWatcherConfig::fallback_poll_interval`], and also in
+    /// place of the events a watcher lost because more than 256 were
+    /// waiting unread (see [`StateWatcher`]).
     FallbackPoll,
-    /// A service's release check settled for its current lifetime, so
-    /// its client's `service_info` now answers. Sent once per service
-    /// lifetime, whatever the verdict, after its `*Appeared` and before
-    /// its `*Disappeared`: the check runs as soon as the service appears,
-    /// and only a check made while its token is present settles. A
-    /// watcher built after the check settled gets it on start.
-    ReleaseChecked(Service),
-    /// A service's cached state has arrived in the mirror for the
-    /// current lifetime, so an empty read now means empty rather than not
-    /// yet known: until then, show the service as loading. Sent once per
-    /// service lifetime, after its `*Appeared`; a watcher built later
-    /// reads its client's `is_hydrated` instead.
+    /// A service's version check settled for its current lifetime, so
+    /// its client's `service_info` now returns a value.
+    ///
+    /// Sent once per lifetime of the service, whether or not the
+    /// version is compatible, after the service's `*Appeared` event and
+    /// before its `*Disappeared`. The check runs as soon as the service
+    /// appears, and only a check made while the service's token is
+    /// present settles. A watcher built after the check settled
+    /// receives this event on start.
+    VersionChecked(Service),
+    /// A service's cached state has arrived in the mirror for its current
+    /// lifetime, or is no longer waited for: the deadline for it passed
+    /// with whatever had arrived, or the service's version is incompatible
+    /// and nothing it publishes is read. From now on an empty read means
+    /// there is nothing, unless the wait ended at its deadline, when
+    /// something may still be on its way, or the version is
+    /// incompatible, when nothing was read; before this event it means
+    /// not yet known, and the service should be shown as loading.
+    ///
+    /// Sent once per lifetime of the service, after its `*Appeared`
+    /// event. A watcher built later doesn't receive it, and reads its
+    /// client's `is_hydrated` instead.
     Hydrated(Service),
-    /// A service runs a release this client can't talk to: every rpc to
-    /// it fails until it's restarted on a matching release. Sent once per
-    /// service lifetime, right after its [`Self::ReleaseChecked`]; a
-    /// watcher built while the mismatch is already known gets it on
-    /// start.
+    /// A service runs a version this client can't talk to. Every rpc to
+    /// it fails until it is restarted on a compatible version, except
+    /// the ones that ask its version, which aren't gated.
+    ///
+    /// Sent once per lifetime of the service, right after its
+    /// [`Self::VersionChecked`]. A watcher built when the mismatch is
+    /// already known receives it on start.
     VersionMismatch {
         /// The mismatched service.
         service: Service,
-        /// The protocol release this SDK speaks.
+        /// The protocol version this SDK speaks.
         ours: String,
-        /// The service's release.
+        /// The service's version.
         theirs: String,
     },
 }
 
 const EVENT_CAPACITY: usize = 256;
 
-/// Client for the daemon: mirror reads, rpc writes.
+/// A client of the daemon. It reads the daemon's state from a local
+/// mirror and makes changes by rpc.
 #[derive(Debug, Clone)]
 pub struct DaemonClient {
-    link: Link,
+    connection: Connection,
     clients: Clients,
     mirror: LifetimeMirror<DaemonMirror>,
     events: broadcast::Sender<StateEvent>,
@@ -155,171 +183,209 @@ pub struct DaemonClient {
 }
 
 impl DaemonClient {
-    /// A client of the daemon on `socket`, mirroring it from when it is
-    /// there. This succeeds whether or not the daemon is running (see
-    /// the crate docs), and returns at once.
+    /// Creates a client of the daemon at `socket`, and mirrors the
+    /// daemon's state whenever the daemon is there. Returns at once,
+    /// and succeeds whether or not the daemon is running (see the crate
+    /// docs).
     ///
     /// # Errors
     ///
-    /// Fails only with [`Error::Transport`], when `socket`'s path can't
+    /// Fails only with [`Error::Transport`], if the path `socket` can't
     /// be a zenoh endpoint.
     ///
     /// # Panics
     ///
-    /// Panics if not called on a tokio runtime, which the client's tasks
-    /// run on.
+    /// Panics if not called on a tokio runtime, which the client's
+    /// tasks run on.
     pub fn connect(socket: &Path) -> Result<Self> {
-        Ok(Self::over(Link::following(socket)?))
+        Ok(Self::from_connection(Connection::connect(socket)?))
     }
 
-    /// Start mirroring over a zenoh `session` the caller already holds on
-    /// the daemon's socket, rather than opening one. [`Self::connect`]
-    /// has a session whenever a daemon is there, a new one for each
-    /// daemon, for as long as the client lives; a command that runs once
-    /// and wants to fail at once when no daemon is listening opens its
-    /// own, with `ctrlassist_protocol::bootstrap::client_config`, and
-    /// hands it over. That session is the client's for good: nothing
-    /// opens another when its daemon goes, and the client reads as
-    /// having no daemon from then. The client subscribes to the
-    /// daemon's liveliness tokens on it; see [`Self::session`] for what
-    /// that asks of whoever else has the session. Hand it over before
-    /// anything else has subscribed to them on it: tokens the session
-    /// already knows are told in no order with what the client asks.
+    /// Creates a client over a zenoh `session` the caller already holds
+    /// on the daemon's socket, instead of opening one.
+    ///
+    /// [`Self::connect`] has a session whenever a daemon is there, a
+    /// new one for each daemon, for as long as the client lives. This
+    /// function is for a command that runs once and should fail at once
+    /// when no daemon is listening: it opens its own session, with
+    /// `ctrlassist_protocol::bootstrap::client_config`, and passes it
+    /// here.
+    ///
+    /// The client uses no other session. None is opened when its daemon
+    /// goes: the client releases this one and reports no daemon from
+    /// then on.
+    ///
+    /// The client subscribes to the daemon's liveliness tokens on the
+    /// session. [`Self::session`] describes what that requires of any
+    /// other code using the same session. Pass the session before
+    /// anything else on it has subscribed to those tokens: zenoh
+    /// delivers the tokens a session already knows in no defined order
+    /// relative to the answer to the client's own query.
     pub async fn with_session(session: zenoh::Session) -> Self {
-        Self::over(Link::on(session).await)
+        Self::from_connection(Connection::with_session(session).await)
     }
 
-    fn over(link: Link) -> Self {
-        let mirror = LifetimeMirror::<DaemonMirror>::start(&link);
+    fn from_connection(connection: Connection) -> Self {
+        let mirror = LifetimeMirror::<DaemonMirror>::start(&connection);
         Self {
-            clients: Clients::start(&link, mirror.events().clone()),
-            link,
+            clients: Clients::start(&connection, mirror.events().clone()),
+            connection,
             events: mirror.events().clone(),
             handshake: Arc::clone(mirror.handshake()),
             mirror,
         }
     }
 
-    /// Whether the daemon's liveliness token is present: a mirror read.
-    /// `true` doesn't promise the next rpc succeeds (the daemon may be
-    /// stopping, or run another release). `false` on a new client says
-    /// nothing until [`Self::is_presence_known`].
+    /// Returns whether the daemon is running and this client is
+    /// subscribed to its state, read from the mirror.
+    /// [`Self::is_token_present`] is the token alone.
+    ///
+    /// `true` doesn't guarantee that the next rpc succeeds: the daemon
+    /// may be stopping, or run an incompatible version. On a new
+    /// client, `false` means nothing until [`Self::is_presence_known`]
+    /// returns `true`.
     #[must_use]
     pub fn is_available(&self) -> bool {
         self.mirror.is_available()
     }
 
-    /// The session this client has on the daemon's socket now, if a
-    /// daemon is listening there: what a client that serves something
-    /// itself, as the tray serves its settings, declares it on, for the
-    /// daemon to relay. It goes with its daemon, and what was declared on
-    /// it with it: declare again on the session the next daemon has.
+    /// Returns the session this client currently has on the daemon's
+    /// socket, or `None` if no daemon is listening there or a session
+    /// is still being opened.
     ///
-    /// Declare no liveliness subscriber on it for the keys the client
-    /// follows itself, `ctrlassist/alive/**`: as one is dropped, zenoh
-    /// ends the session's every interest in those keys, the client's
-    /// among them, which then hears of no token again. [`Self::clients`] and the two clients' own reads say what
-    /// those tokens say.
+    /// A client that serves something itself, as the tray serves its
+    /// settings, declares it on this session, and the daemon relays it.
+    /// The session ends with its daemon, and everything declared on it
+    /// ends too, so declare it again on the session opened to the next
+    /// daemon.
+    ///
+    /// Don't declare a liveliness subscriber on this session for the
+    /// keys the client itself follows, `ctrlassist/alive/**`. When such
+    /// a subscriber is dropped, zenoh ends every interest the session
+    /// has in those keys, including the client's own, and the client is
+    /// never told of a token again. [`Self::list_clients`] and the reads of
+    /// [`DaemonClient`] and [`TrayClient`] report what those tokens
+    /// say.
     #[must_use]
     pub fn session(&self) -> Option<zenoh::Session> {
-        self.link.now().map(|linked| linked.session.clone())
+        self.connection
+            .session()
+            .map(|session| session.zenoh.clone())
     }
 
-    /// Say that a client of `kind` is there, on each session this
-    /// client's link has, for as long as the [`Announcement`] is kept:
-    /// the daemon's other clients list it, with its version. Said again
-    /// by itself to each daemon that comes.
+    /// Announces a client of `kind` on each session this client's
+    /// connection has, for as long as the returned [`Announcement`] is
+    /// kept. The daemon's other clients list it, with its version. The
+    /// announcement is made again automatically to each new daemon.
     ///
     /// # Panics
     ///
     /// Panics if not called on a tokio runtime.
     pub fn announce(&self, kind: ClientKind) -> Announcement {
-        Announcement::on_each(&self.link, kind)
+        Announcement::declare_per_session(&self.connection, kind)
     }
 
-    /// The clients that say they are there now, this one among them if
-    /// it [announces](Self::announce) itself: each one's kind, the
-    /// instance it is and its version, in that order. None while no
-    /// daemon is there to relay them, and all of them from the moment
-    /// one is: the list is never part of what is there. Read from this
-    /// client's link, with no rpc: [`StateEvent::ClientsChanged`] says
-    /// when to read it again.
+    /// Returns the clients that are announced now, each with its kind,
+    /// its instance and its version, ordered by those three. This
+    /// client is among them if it [announces](Self::announce) itself.
+    ///
+    /// The list is empty while this client isn't connected to a daemon,
+    /// which relays the announcements. It is complete while this client
+    /// is connected, unless the query for them failed, when the rest
+    /// are added as they arrive.
+    /// It is read from this client's connection, with no rpc.
+    /// [`StateEvent::ClientsChanged`] is sent when it should be read
+    /// again.
     #[must_use]
-    pub fn clients(&self) -> Vec<Client> {
-        self.clients.listed()
+    pub fn list_clients(&self) -> Vec<Client> {
+        self.clients.list()
     }
 
-    /// Whether the daemon's presence is known yet. A new client reads as
-    /// not available before it has found out either way. This turns
-    /// `true`, and stays so, once [`Self::is_available`] has an answer
-    /// behind it: the daemon was found (and `is_available` is `true`
-    /// from that moment), or nothing listens on its socket, or what does
-    /// holds no daemon's token. Read it before `is_available`, so the
-    /// two agree. A mirror read.
+    /// Returns whether it is known yet if the daemon is present, read
+    /// from the mirror.
+    ///
+    /// A new client reports the daemon as not available before it has
+    /// found out either way. This becomes `true`, and stays `true`,
+    /// once [`Self::is_available`] reflects an actual finding, which is
+    /// one of:
+    ///
+    /// - the daemon was found, in which case `is_available` is `true`
+    ///   from the same moment;
+    /// - nothing is listening on the daemon's socket;
+    /// - whatever is listening there holds no daemon's token.
+    ///
+    /// Read this before `is_available`, so that the two agree.
     #[must_use]
     pub fn is_presence_known(&self) -> bool {
         self.mirror.is_known()
     }
 
-    /// Wait until [`Self::is_presence_known`].
-    pub async fn presence_known(&self) {
-        self.mirror.known().await;
+    /// Waits until [`Self::is_presence_known`] returns `true`.
+    pub async fn wait_presence_known(&self) {
+        self.mirror.wait_known().await;
     }
 
-    /// Whether the daemon's liveliness token is present on the session
-    /// this client has: read from the client's link, which unlike
-    /// [`Self::is_available`] doesn't wait for the client to have
-    /// subscribed to the daemon's state. A daemon declares its token
-    /// before anything it serves can answer, and as it stops answers
-    /// what it holds that it is stopping ([`Error::Stopping`]) before it
-    /// withdraws it. The token is taken in as the session is sent it,
-    /// in order with the session's replies, so once a call has been
-    /// answered this is false only for a daemon that is going away,
-    /// never for one that is starting.
+    /// Returns whether the daemon's liveliness token is present on the
+    /// session this client has now.
+    ///
+    /// This is read from the client's connection. Unlike
+    /// [`Self::is_available`], it doesn't wait for the client to have
+    /// subscribed to the daemon's state.
+    ///
+    /// A daemon declares its token before anything it serves can
+    /// answer. When it stops, it first answers the calls it still holds
+    /// with [`Error::Stopping`], and then withdraws the token. The
+    /// session receives the token in order with the replies to its
+    /// calls. So once a call has been answered, this is `false` only
+    /// for a daemon that is going away, never for one that is starting.
     #[must_use]
-    pub fn token_present(&self) -> bool {
-        self.link
-            .now()
-            .is_some_and(|linked| linked.has(Service::Daemon))
+    pub fn is_token_present(&self) -> bool {
+        self.connection
+            .session()
+            .is_some_and(|session| session.has_token(Service::Daemon))
     }
 
-    /// Whether the daemon's cached state has arrived in the mirror for
-    /// its current lifetime ([`StateEvent::Hydrated`]): while it's up and
-    /// this is `false`, an empty read means not yet known. A mirror read.
+    /// Returns whether the daemon's cached state has arrived in the mirror
+    /// for its current lifetime, or is no longer waited for
+    /// ([`StateEvent::Hydrated`]), read from the mirror. While the daemon
+    /// is up and this is `false`, an empty read means not yet known.
     #[must_use]
     pub fn is_hydrated(&self) -> bool {
         self.mirror.is_hydrated()
     }
 
-    /// What this lifetime's release check learned: the daemon's release.
+    /// Returns what the version check learned in the daemon's current
+    /// lifetime, which includes the daemon's version. Read from the
+    /// mirror; [`Self::fetch_version`] asks the daemon instead.
+    ///
     /// `None` while the daemon is down and until the check settles
-    /// ([`StateEvent::ReleaseChecked`]). Ungated, so it reports a
-    /// mismatched release too. A mirror read; [`Self::version`] asks the
-    /// daemon instead.
+    /// ([`StateEvent::VersionChecked`]). An incompatible version is
+    /// returned too, not refused.
     #[must_use]
     pub fn service_info(&self) -> Option<ServiceInfo> {
         self.handshake.info()
     }
 
-    /// The daemon's own state, as last published: a mirror read, no rpc.
-    /// `None` until it arrives, and while the daemon is down.
+    /// Returns the daemon's own state as last published, read from the
+    /// mirror with no rpc. `None` until it arrives, and while the
+    /// daemon is down.
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// Fails with [`Error::VersionMismatch`] if the daemon is known to
+    /// run an incompatible version.
     pub fn daemon_state(&self) -> Result<Option<DaemonState>> {
         self.refuse_known_mismatch()?;
         Ok(self.mirror.read(|mirror| mirror.daemon.clone()))
     }
 
-    /// The pads the daemon knows, connected or remembered, in the order
-    /// of their ids: a mirror read, no rpc.
+    /// Returns the pads the daemon knows, connected or remembered,
+    /// ordered by id. Read from the mirror, with no rpc.
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// Fails with [`Error::VersionMismatch`] if the daemon is known to
+    /// run an incompatible version.
     pub fn list_pads(&self) -> Result<Vec<Pad>> {
         self.refuse_known_mismatch()?;
         let mut pads: Vec<Pad> = self
@@ -329,12 +395,13 @@ impl DaemonClient {
         Ok(pads)
     }
 
-    /// What a virtual pad can present itself as: a mirror read, no rpc.
+    /// Returns the identities a virtual pad can present, read from the
+    /// mirror with no rpc.
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// Fails with [`Error::VersionMismatch`] if the daemon is known to
+    /// run an incompatible version.
     pub fn list_identities(&self) -> Result<Vec<Identity>> {
         self.refuse_known_mismatch()?;
         Ok(self
@@ -342,14 +409,15 @@ impl DaemonClient {
             .read(|mirror| mirror.identities.values().cloned().collect()))
     }
 
-    /// The profiles the daemon keeps, in the order of their names: a
-    /// mirror read, no rpc. One with a [`Profile::problem`] is kept but
-    /// can't be run until it is put right.
+    /// Returns the profiles the daemon keeps, ordered by name. Read
+    /// from the mirror, with no rpc. A profile with a
+    /// [`Profile::problem`] is kept, but can't be run until the problem
+    /// is fixed.
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// Fails with [`Error::VersionMismatch`] if the daemon is known to
+    /// run an incompatible version.
     pub fn list_profiles(&self) -> Result<Vec<Profile>> {
         self.refuse_known_mismatch()?;
         Ok(self
@@ -357,12 +425,13 @@ impl DaemonClient {
             .read(|mirror| mirror.profiles.values().cloned().collect()))
     }
 
-    /// The profile kept under `name`, if one is: a mirror read, no rpc.
+    /// Returns the profile kept under `name`, or `None` if there is
+    /// none. Read from the mirror, with no rpc.
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// Fails with [`Error::VersionMismatch`] if the daemon is known to
+    /// run an incompatible version.
     pub fn profile(&self, name: &str) -> Result<Option<Profile>> {
         self.refuse_known_mismatch()?;
         Ok(self
@@ -370,8 +439,10 @@ impl DaemonClient {
             .read(|mirror| mirror.profiles.get(name).cloned()))
     }
 
-    /// Have the daemon check a profile's TOML without keeping it: what is
-    /// wrong with it and where, or `None` for one it would keep.
+    /// Asks the daemon to check a profile's TOML without keeping it.
+    /// Returns what is wrong with it and where, or `None` for a profile
+    /// that could run. A preset whose pads are still to choose is
+    /// reported here, though [`Self::put_profile`] accepts it.
     ///
     /// # Errors
     ///
@@ -383,18 +454,28 @@ impl DaemonClient {
         Ok(self.call::<profile::Validate>(&request).await?.problem)
     }
 
-    /// Keep `toml` as the profile `name`: a new one, or in place of the
-    /// one that has the name. The daemon writes it to disk before it
-    /// answers, which is waited for as long as the daemon is there, for
-    /// up to six hours.
+    /// Keeps `toml` as the profile `name`, creating it or replacing the
+    /// one that has the name. A managed profile that has no setup is
+    /// then started if its pads are connected, free and open to the
+    /// daemon's user, and its virtual pads can be made.
+    ///
+    /// The daemon writes the profile to disk before it answers. The
+    /// call waits for the answer for as long as the daemon is there, up
+    /// to six hours.
     ///
     /// # Errors
     ///
-    /// Refused with [`ErrorCode::InvalidProfile`], whose message says
-    /// where the profile is wrong and what, or with
-    /// [`ErrorCode::BadRequest`] for a name that isn't 1 to 32 lowercase
-    /// letters, digits and hyphens; fails with [`Error::Gone`] if the
-    /// daemon goes before it answers; and fails as any rpc can.
+    /// The daemon refuses with:
+    ///
+    /// - [`ErrorCode::InvalidProfile`] if the profile is wrong, or is
+    ///   larger than 64 KiB. The message says where and what.
+    /// - [`ErrorCode::BadRequest`] if the name isn't 1 to 32 lowercase
+    ///   letters, digits and hyphens.
+    /// - [`ErrorCode::Internal`] if the profile couldn't be written to
+    ///   disk. The daemon then goes on with what it kept before.
+    ///
+    /// Fails with [`Error::Gone`] if the daemon goes before it answers,
+    /// and otherwise as any rpc can.
     pub async fn put_profile(&self, name: &str, toml: &str) -> Result<()> {
         let request = rpc::PutProfileRequest {
             name: name.to_string(),
@@ -403,16 +484,26 @@ impl DaemonClient {
         self.call::<profile::Put>(&request).await.map(|_| ())
     }
 
-    /// Stop keeping the profile `name`. Its file is removed before the
-    /// daemon answers, which is waited for as long as the daemon is
-    /// there, for up to six hours.
+    /// Deletes the profile `name`.
+    ///
+    /// The daemon removes the profile's file before it answers. The
+    /// call waits for the answer for as long as the daemon is there, up
+    /// to six hours.
     ///
     /// # Errors
     ///
-    /// Refused with [`ErrorCode::UnknownProfile`], or with
-    /// [`ErrorCode::ProfileReserved`] for the default profile, which is
-    /// always kept; fails with [`Error::Gone`] if the daemon goes before
-    /// it answers; and fails as any rpc can.
+    /// The daemon refuses with:
+    ///
+    /// - [`ErrorCode::UnknownProfile`] if it keeps no profile of that
+    ///   name.
+    /// - [`ErrorCode::ProfileReserved`] for the default profile, which
+    ///   is always kept.
+    /// - [`ErrorCode::Internal`] if the profile's file couldn't be
+    ///   removed, as when it is gone already. The daemon then still
+    ///   keeps the profile.
+    ///
+    /// Fails with [`Error::Gone`] if the daemon goes before it answers,
+    /// and otherwise as any rpc can.
     pub async fn delete_profile(&self, name: &str) -> Result<()> {
         let request = rpc::ProfileRequest {
             name: name.to_string(),
@@ -420,13 +511,13 @@ impl DaemonClient {
         self.call::<profile::Delete>(&request).await.map(|_| ())
     }
 
-    /// The setups that exist, in the order of their names: a mirror read,
-    /// no rpc.
+    /// Returns the setups that exist, ordered by name. Read from the
+    /// mirror, with no rpc.
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// Fails with [`Error::VersionMismatch`] if the daemon is known to
+    /// run an incompatible version.
     pub fn list_setups(&self) -> Result<Vec<Setup>> {
         self.refuse_known_mismatch()?;
         Ok(self
@@ -434,31 +525,45 @@ impl DaemonClient {
             .read(|mirror| mirror.setups.values().cloned().collect()))
     }
 
-    /// The setup called `name`, if there is one: a mirror read, no rpc.
+    /// Returns the setup called `name`, or `None` if there is none.
+    /// Read from the mirror, with no rpc.
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::VersionMismatch`] when the daemon is known to
-    /// run another release.
+    /// Fails with [`Error::VersionMismatch`] if the daemon is known to
+    /// run an incompatible version.
     pub fn setup(&self, name: &str) -> Result<Option<Setup>> {
         self.refuse_known_mismatch()?;
         Ok(self.mirror.read(|mirror| mirror.setups.get(name).cloned()))
     }
 
-    /// Run the kept profile `name` as a setup of the same name. Returns
-    /// once its virtual pads exist; it is then running, or held if a pad
-    /// it needs isn't connected, which its state says. Hiding its pads
-    /// and making its virtual pads can take a while (the hiding service
-    /// waits on udev, a DualSense on its driver), so the answer is waited
-    /// for as long as the daemon is there, for up to six hours.
+    /// Starts the kept profile `name` as a setup of the same name.
+    /// Returns once the setup's virtual pads exist. The setup is then
+    /// running, or held if a pad it needs isn't connected; its state
+    /// says which.
+    ///
+    /// Hiding the setup's pads and creating its virtual pads can take a
+    /// while, because the hiding service waits on udev and a DualSense
+    /// on its driver. The call therefore waits for the answer for as
+    /// long as the daemon is there, up to six hours.
     ///
     /// # Errors
     ///
-    /// Refused with [`ErrorCode::UnknownProfile`],
-    /// [`ErrorCode::InvalidProfile`], [`ErrorCode::SetupExists`],
-    /// [`ErrorCode::PadInUse`], or [`ErrorCode::SetupFailed`] with why;
-    /// fails with [`Error::Gone`] if the daemon goes before it answers,
-    /// the start's outcome then unknown; and fails as any rpc can.
+    /// The daemon refuses with:
+    ///
+    /// - [`ErrorCode::UnknownProfile`] if it keeps no profile of that
+    ///   name.
+    /// - [`ErrorCode::InvalidProfile`] if the profile is wrong, or is a
+    ///   preset whose pads are still to choose.
+    /// - [`ErrorCode::SetupExists`] if a setup of that name exists
+    ///   already.
+    /// - [`ErrorCode::PadInUse`] if another setup uses a pad it needs.
+    /// - [`ErrorCode::SetupFailed`] if the setup couldn't be started.
+    ///   The message says why.
+    ///
+    /// Fails with [`Error::Gone`] if the daemon goes before it answers,
+    /// in which case the outcome of the start is unknown, and otherwise
+    /// as any rpc can.
     pub async fn start_setup(&self, name: &str) -> Result<()> {
         let request = rpc::SetupRequest {
             name: name.to_string(),
@@ -466,23 +571,31 @@ impl DaemonClient {
         self.call::<setup::Start>(&request).await.map(|_| ())
     }
 
-    /// Stop the setup `name`. Returns once its virtual pads are gone,
-    /// which is waited for as long as the daemon is there, for up to six
-    /// hours. Its pads are shown again from then on, without waiting on
-    /// the hiding service: each is published as hidden until the service
-    /// has shown it, and a start that wants one waits for that within its
-    /// own work. A setup that is still starting is
-    /// stopped too: what its start waits on is given up, and the start
-    /// is refused with [`ErrorCode::SetupFailed`]. So is one an update
-    /// is restarting: it stays stopped, and the update is refused with
-    /// [`ErrorCode::SetupFailed`].
+    /// Stops the setup `name`. Returns once its virtual pads are gone.
+    /// The call waits for that for as long as the daemon is there, up
+    /// to six hours.
+    ///
+    /// The setup's pads are shown again from then on, and the call
+    /// doesn't wait for the hiding service to do it. Each pad is
+    /// published as hidden until the service has shown it, and a later
+    /// start that needs the pad waits for that as part of its own work.
+    ///
+    /// A setup that is still starting is stopped too: whatever its
+    /// start is waiting on is abandoned, and the start is refused with
+    /// [`ErrorCode::SetupFailed`]. The same goes for a setup that an
+    /// update is restarting: it stays stopped, and the update is
+    /// refused with [`ErrorCode::SetupFailed`].
     ///
     /// # Errors
     ///
-    /// Refused with [`ErrorCode::UnknownSetup`], or with
-    /// [`ErrorCode::SetupBusy`] while another stop of it is under way; fails
-    /// with [`Error::Gone`] if the daemon goes before it answers; and
-    /// fails as any rpc can.
+    /// The daemon refuses with:
+    ///
+    /// - [`ErrorCode::UnknownSetup`] if there is no setup of that name.
+    /// - [`ErrorCode::SetupBusy`] while another stop of the setup is
+    ///   under way.
+    ///
+    /// Fails with [`Error::Gone`] if the daemon goes before it answers,
+    /// and otherwise as any rpc can.
     pub async fn stop_setup(&self, name: &str) -> Result<()> {
         let request = rpc::SetupRequest {
             name: name.to_string(),
@@ -490,28 +603,47 @@ impl DaemonClient {
         self.call::<setup::Stop>(&request).await.map(|_| ())
     }
 
-    /// Have the setup `name` take up its profile as it is kept now, after
-    /// a [`Self::put_profile`]; with `apply` false, only ask what that
-    /// would cost. Returns whether it is [`Updated::disruptive`]: whether
-    /// the setup's virtual pads are made anew, which a game sees as its
-    /// pad disconnecting. A profile that keeps the setup's virtual pads
-    /// and its way of hiding pads is taken up live, without; any other
-    /// change, or a setup that failed, is a restart. With `apply`,
-    /// returns once the setup runs again, with the [`Updated::start`] it
-    /// runs as: after a restart, the number its new start is published
-    /// under, which tells that start from any other of the name whatever
-    /// this client's mirror has seen of it. Like a start, the answer is
-    /// waited for as long as the daemon is there, for up to six hours.
+    /// Updates the setup `name` to its profile as the daemon keeps it
+    /// now, for use after [`Self::put_profile`]. With `apply` set to
+    /// `false`, only reports what the update would cost.
+    ///
+    /// [`UpdateReport::disruptive`] in the result says whether the setup's
+    /// virtual pads are created again, which a game sees as its pad
+    /// disconnecting. A profile that keeps the setup's virtual pads and
+    /// its way of hiding pads is applied live, without that. Any other
+    /// change, or a setup that has failed, needs a restart.
+    ///
+    /// With `apply`, returns once the setup is running again, or held
+    /// if a pad it needs isn't connected. [`UpdateReport::start`] is then
+    /// the number of the start it runs as.
+    /// After a restart, that is the number the new start is published
+    /// under, which distinguishes it from any other start of the same
+    /// name, whatever this client's mirror has seen of it.
+    ///
+    /// As for a start, the call waits for the answer for as long as the
+    /// daemon is there, up to six hours.
     ///
     /// # Errors
     ///
-    /// Refused with [`ErrorCode::UnknownSetup`]; with
-    /// [`ErrorCode::InvalidProfile`] or [`ErrorCode::UnknownProfile`] if
-    /// what is kept now can't be run, the setup then carrying on as it
-    /// was; with [`ErrorCode::SetupBusy`] while it is starting or
-    /// stopping; or as [`Self::start_setup`] is, [`Error::Gone`]
-    /// included; and fails as any rpc can.
-    pub async fn update_setup(&self, name: &str, apply: bool) -> Result<Updated> {
+    /// The daemon refuses with:
+    ///
+    /// - [`ErrorCode::UnknownSetup`] if there is no setup of that name.
+    /// - [`ErrorCode::InvalidProfile`] or [`ErrorCode::UnknownProfile`]
+    ///   if what is kept now can't be run. The setup then carries on as
+    ///   it was.
+    /// - [`ErrorCode::SetupBusy`], with `apply`, while the setup is
+    ///   starting, stopping or taking up an earlier change, or if it
+    ///   stops before the change is made.
+    /// - [`ErrorCode::SetupFailed`] if a pad can't be taken as the
+    ///   profile asks, and the setup carries on as it was; if the setup
+    ///   failed as it took up the change, and is left failed; or if a
+    ///   restart's new start failed, and it is left stopped.
+    ///
+    /// Otherwise fails as [`Self::start_setup`] does, including with
+    /// [`Error::Gone`], and as any rpc can. An update that needs a
+    /// restart stops the setup before it starts it again, so if the new
+    /// start is refused, the setup is left stopped.
+    pub async fn update_setup(&self, name: &str, apply: bool) -> Result<UpdateReport> {
         let request = rpc::UpdateRequest {
             name: name.to_string(),
             apply,
@@ -519,25 +651,44 @@ impl DaemonClient {
         self.call::<setup::Update>(&request).await
     }
 
-    /// Have a node of the setup `setup` select another input, for a mux
-    /// that follows its switch, or another output, for a demux that
-    /// sends to one at a time: `choice` by its name among the node's
-    /// [`SetupNode::choices`] or by its place among them, or `None` to
-    /// move to the next, as the node's switch button would. Returns once
-    /// the daemon has passed the request on; the setup's state says when
-    /// the node has moved, and selecting what is selected already changes
-    /// nothing. Nor does selecting a mux's input whose pad isn't
-    /// connected, unless the mux follows a named switch: the request is
-    /// passed on all the same, and the selection stays where it was.
+    /// Selects another input or output of the node `node` in the setup
+    /// `setup`: an input for a mux that follows its switch, or an
+    /// output for a demux that sends to one at a time.
+    ///
+    /// `choice` is one of the node's [`SetupNode::choices`], given by
+    /// its name or by its position among them. `None` moves to the next
+    /// choice, as the node's switch button would, passing over one
+    /// whose pad isn't connected unless the node follows a named
+    /// switch.
+    ///
+    /// `node` can also be an audio node in the `selected` mode, which
+    /// [`Setup::nodes`] doesn't list. Its choices are the pads that the
+    /// `pads` key of its table in the profile lists, given by those
+    /// names or by their position in that list.
+    ///
+    /// Returns once the daemon has passed the request on. The setup's
+    /// state shows when the node has moved. The request is passed on
+    /// but changes nothing if:
+    ///
+    /// - the choice is already selected;
+    /// - the choice is a mux's input whose pad isn't connected, or an
+    ///   audio node's pad that isn't, unless the node follows a named
+    ///   switch;
+    /// - `choice` is `None` and there is no other choice to move to.
     ///
     /// # Errors
     ///
-    /// Refused with [`ErrorCode::UnknownSetup`], with
-    /// [`ErrorCode::SetupBusy`] for a setup that isn't running, or with
-    /// [`ErrorCode::BadRequest`] for a node that isn't one of the setup's
-    /// that selects or a choice that isn't one of the node's, saying
-    /// which there are; and fails as any rpc can.
-    pub async fn select(&self, setup: &str, node: &str, choice: Option<&str>) -> Result<()> {
+    /// The daemon refuses with:
+    ///
+    /// - [`ErrorCode::UnknownSetup`] if there is no setup of that name.
+    /// - [`ErrorCode::SetupBusy`] if the setup is neither running nor
+    ///   held, or is taking up a change to its profile.
+    /// - [`ErrorCode::BadRequest`] if `node` isn't a node of the setup
+    ///   that selects, or `choice` isn't one of the node's. The message
+    ///   says which there are.
+    ///
+    /// Also fails as any rpc can.
+    pub async fn select_choice(&self, setup: &str, node: &str, choice: Option<&str>) -> Result<()> {
         let request = rpc::SelectRequest {
             name: setup.to_string(),
             node: node.to_string(),
@@ -546,34 +697,72 @@ impl DaemonClient {
         self.call::<setup::Select>(&request).await.map(|_| ())
     }
 
-    /// Buzz a pad for `duration`, so a person can tell which one it is.
-    /// `pad` is its id, its id's key segment, a bare address, or
-    /// `model:<vendor>:<product>` when one known pad is of that model.
-    /// Or a running setup's virtual pad, as `virtual:<setup>/<name>`,
-    /// which buzzes the pads behind it that the setup's profile sends a
-    /// game's rumble to. Returns once the buzz has started.
+    /// Points out a pad for `duration`, by its rumble, its lights and
+    /// its speaker, whichever it has, so that a person can tell which
+    /// one it is. Returns once it has started. `duration` is the buzz's
+    /// and the lights'; the tone has a length of its own.
+    /// [`Self::identify_pad_by`] chooses among the three.
+    ///
+    /// `pad` is one of:
+    ///
+    /// - the pad's id;
+    /// - the key segment of its id;
+    /// - a bare address;
+    /// - `model:<vendor>:<product>`, if exactly one known pad is of
+    ///   that model;
+    /// - `virtual:<setup>/<name>` for a running setup's virtual pad,
+    ///   which buzzes and blinks the pads behind it that the setup's
+    ///   profile sends a game's rumble to, and plays a tone where a
+    ///   game's sound for the virtual pad goes.
     ///
     /// # Errors
     ///
-    /// Refused with [`ErrorCode::UnknownPad`] (for a virtual pad, when no
-    /// setup has it now), [`ErrorCode::AmbiguousPad`],
-    /// [`ErrorCode::PadDisconnected`], [`ErrorCode::PadWithoutRumble`] or
-    /// [`ErrorCode::PadRefused`], or with [`ErrorCode::BadRequest`] for a
-    /// duration of nothing or of more than five seconds; and fails as any
-    /// rpc can.
+    /// The daemon refuses with:
+    ///
+    /// - [`ErrorCode::UnknownPad`] if no known pad goes by that name,
+    ///   or no setup has that virtual pad now, as while the setup is
+    ///   starting.
+    /// - [`ErrorCode::AmbiguousPad`] if more than one known pad does.
+    /// - [`ErrorCode::PadDisconnected`] if the pad isn't connected, or
+    ///   a setup has it but can't reach it now: the setup is starting,
+    ///   is taking up a change, or hasn't taken the pad since it last
+    ///   connected.
+    /// - [`ErrorCode::PadWithoutRumble`] if the pad has no rumble
+    ///   motors the kernel can drive, and no lights or speaker that
+    ///   could identify it instead.
+    /// - [`ErrorCode::NothingToIdentifyBy`] if the pad has no rumble,
+    ///   and its lights and speaker are reached by a raw node that
+    ///   can't be opened.
+    /// - [`ErrorCode::PadRefused`] if the pad couldn't be opened,
+    ///   refused the request, or is away while its driver is re-bound
+    ///   or another program holds its raw node; or if it is a virtual
+    ///   pad whose setup is taking up a change.
+    /// - [`ErrorCode::BadRequest`] if `duration` is zero or more than
+    ///   five seconds.
+    ///
+    /// Also fails as any rpc can.
     pub async fn identify_pad(&self, pad: &str, duration: Duration) -> Result<()> {
         self.identify_pad_by(pad, duration, IdentifyBy::ALL).await
     }
 
-    /// [`Self::identify_pad`] by less than everything the pad has: `by`
-    /// says which of its buzz, its lights and its speaker to use. What the
-    /// pad lacks of them is left out.
+    /// Identifies a pad as [`Self::identify_pad`] does, using only the
+    /// means `by` selects from the pad's buzz, its lights and its
+    /// speaker. Any of them the pad lacks is left out.
     ///
     /// # Errors
     ///
-    /// As [`Self::identify_pad`], and refused with
-    /// [`ErrorCode::NothingToIdentifyBy`] for a pad that has none of what
-    /// `by` asks, or with [`ErrorCode::BadRequest`] if it asks for nothing.
+    /// Fails as [`Self::identify_pad`] does. The daemon also refuses
+    /// with:
+    ///
+    /// - [`ErrorCode::NothingToIdentifyBy`] if nothing `by` asks for
+    ///   can be used on the pad now, and the message says what can't
+    ///   be: for example, `by` leaves out the buzz and the pad has no
+    ///   lights or speaker to use, or its lights and speaker are
+    ///   reached by a raw node that can't be opened. If `by` asks for
+    ///   the buzz, a pad that has no rumble, and no lights or speaker
+    ///   to use that `by` also asks for, is refused with
+    ///   [`ErrorCode::PadWithoutRumble`] instead.
+    /// - [`ErrorCode::BadRequest`] if `by` selects nothing.
     pub async fn identify_pad_by(
         &self,
         pad: &str,
@@ -582,40 +771,58 @@ impl DaemonClient {
     ) -> Result<()> {
         let request = rpc::IdentifyRequest {
             pad: pad.to_string(),
-            // Longer than the daemon accepts either way.
+            // A duration too long for a `u32` is sent as the maximum.
+            // The daemon refuses either value as too long.
             millis: u32::try_from(duration.as_millis()).unwrap_or(u32::MAX),
             by,
         };
         self.call::<pad::Identify>(&request).await.map(|_| ())
     }
 
-    /// Watch what a pad holds: its sticks, triggers and buttons, and its
-    /// motion sensors and touchpad where the daemon reads them. `pad` is
-    /// the id of a pad a running setup has, or `virtual:<setup>/<name>`
-    /// for one of a setup's virtual pads, which is what a game is given.
+    /// Starts mirroring the live state of a pad: its sticks, triggers
+    /// and buttons, and its motion sensors and touchpad where the
+    /// daemon reads them.
+    ///
+    /// `pad` is the id of a pad that a running setup has, or
+    /// `virtual:<setup>/<name>` for one of a setup's virtual pads,
+    /// whose state is what a game is given.
+    ///
     /// The daemon publishes the pad's state while the [`PadMirror`] is
-    /// kept and stops when it is dropped. A pad no running setup has is
-    /// read by nobody: its mirror stays empty, or as it last was. Kept
-    /// through a daemon's restart, it is the pad's again under the next
-    /// daemon.
+    /// kept, and stops when it is dropped. Nothing reads a pad that no
+    /// running setup has, so its mirror stays empty, or stays as it
+    /// last was. A mirror kept through a daemon's restart follows the
+    /// same pad under the next daemon.
     ///
     /// # Panics
     ///
     /// Panics if not called on a tokio runtime.
     pub fn mirror_pad(&self, pad: &str) -> PadMirror {
-        PadMirror::subscribe(&self.link, pad)
+        PadMirror::subscribe(&self.connection, pad)
     }
 
-    /// Stop remembering a pad that isn't connected. `pad` names it as for
-    /// [`Self::identify_pad`], a virtual pad aside. The daemon writes the
-    /// pads it remembers to disk before it answers, which is waited for
-    /// as long as the daemon is there, for up to six hours.
+    /// Makes the daemon forget a pad that isn't connected. `pad` names
+    /// it as for [`Self::identify_pad`], except that it can't be a
+    /// virtual pad.
+    ///
+    /// The daemon writes the pads it remembers to disk before it
+    /// answers. If they can't be written, the call still succeeds and
+    /// the daemon only logs the failure: the pad is forgotten until the
+    /// daemon next starts, which may then remember it again. The call
+    /// waits for the answer for as long as the daemon is there, up to
+    /// six hours.
     ///
     /// # Errors
     ///
-    /// Refused with [`ErrorCode::UnknownPad`], [`ErrorCode::AmbiguousPad`]
-    /// or [`ErrorCode::PadConnected`]; fails with [`Error::Gone`] if the
-    /// daemon goes before it answers; and fails as any rpc can.
+    /// The daemon refuses with:
+    ///
+    /// - [`ErrorCode::UnknownPad`] if no known pad goes by that name.
+    /// - [`ErrorCode::AmbiguousPad`] if more than one known pad does.
+    /// - [`ErrorCode::PadInUse`] if a setup has the pad, connected or
+    ///   not.
+    /// - [`ErrorCode::PadConnected`] if the pad is connected.
+    ///
+    /// Fails with [`Error::Gone`] if the daemon goes before it answers,
+    /// and otherwise as any rpc can.
     pub async fn forget_pad(&self, pad: &str) -> Result<()> {
         let request = rpc::PadRequest {
             pad: pad.to_string(),
@@ -623,71 +830,92 @@ impl DaemonClient {
         self.call::<pad::Forget>(&request).await.map(|_| ())
     }
 
-    /// A preset's fields, as the daemon describes them: what a form
-    /// shows, and with [`form::to_toml`] and [`form::from_toml`] how its
-    /// values become a profile and come back from one.
+    /// Returns the presets' fields, as the daemon describes them. A
+    /// form shows these fields; [`form::to_toml`] turns their values
+    /// into a profile, and [`form::from_toml`] reads them back from
+    /// one.
     ///
     /// # Errors
     ///
     /// Fails as any rpc can.
-    pub async fn preset_form(&self) -> Result<Vec<form::Field>> {
+    pub async fn fetch_preset_form(&self) -> Result<Vec<form::Field>> {
         Ok(self.call::<profile::Schema>(&()).await?.fields)
     }
 
-    /// Has the daemon read its files again, for edits made some other
-    /// way than through it, and bring what runs up to them. Says what
-    /// it found changed and which setups it set about updating; those
-    /// are still changing when this returns, and their state says how
-    /// they fare. The files are read before the daemon answers, which is
-    /// waited for as long as the daemon is there, for up to six hours.
+    /// Makes the daemon read its profiles' files again, to pick up
+    /// edits made other than through it, and update the setups to
+    /// match. A new or changed profile that is managed and has no setup
+    /// is started on the same terms as by [`Self::put_profile`].
+    ///
+    /// Returns what the daemon found changed and the setups whose
+    /// profiles changed, which it tries to update. The updates are
+    /// still under way when this returns, and each setup's state shows
+    /// how it went. A setup whose change is refused before it is made
+    /// stays as it was; one whose restart's new start is refused is
+    /// left stopped, and one that fails as it takes the change is left
+    /// failed.
+    ///
+    /// The daemon reads the files before it answers. The call waits for
+    /// the answer for as long as the daemon is there, up to six hours.
     ///
     /// # Errors
     ///
-    /// Fails with [`Error::Gone`] if the daemon goes before it answers;
-    /// and fails as any rpc can.
-    pub async fn reload(&self) -> Result<Reloaded> {
+    /// Fails with [`Error::Gone`] if the daemon goes before it answers,
+    /// and otherwise as any rpc can.
+    pub async fn reload(&self) -> Result<ReloadReport> {
         self.call::<daemon::Reload>(&()).await
     }
 
-    /// The daemon's release. Ungated, so it reports what's running even
-    /// across a mismatch.
+    /// Asks the daemon for its version. The version isn't checked
+    /// first, so this returns what is running even if it is
+    /// incompatible.
     ///
     /// # Errors
     ///
     /// Fails as any rpc can, except with [`Error::VersionMismatch`].
-    pub async fn version(&self) -> Result<String> {
-        Ok(self.info().await?.version)
+    pub async fn fetch_version(&self) -> Result<String> {
+        Ok(self.fetch_service_info().await?.version)
     }
 
-    /// Check that the daemon is there and runs a release this client can
-    /// talk to: the gate every other rpc passes first, on its own.
+    /// Checks that the daemon is there and runs a version this client
+    /// can talk to. This is the check that every rpc but
+    /// [`Self::fetch_version`] makes first, on its own.
     ///
     /// # Errors
     ///
-    /// Fails as any rpc can, with [`Error::VersionMismatch`] for a daemon
-    /// on another release line.
-    pub async fn check_release(&self) -> Result<()> {
-        self.checked().await.map(drop)
+    /// Fails as any rpc can, with [`Error::VersionMismatch`] for a
+    /// daemon of another release line.
+    pub async fn check_version(&self) -> Result<()> {
+        self.require_checked_session().await.map(drop)
     }
 
-    async fn info(&self) -> Result<ServiceInfo> {
-        let linked = linked(&self.link, Service::Daemon).await?;
-        lifetime::service_info(&linked, Service::Daemon).await
+    async fn fetch_service_info(&self) -> Result<ServiceInfo> {
+        let session = require_session(&self.connection, Service::Daemon).await?;
+        lifetime::fetch_service_info(&session, Service::Daemon).await
     }
 
-    /// The session to ask the daemon on, its release known to match.
-    async fn checked(&self) -> Result<Arc<Linked>> {
-        checked(&self.link, &self.handshake, &self.events, Service::Daemon).await
+    /// Returns the session to call the daemon on, once the daemon's
+    /// version is known to be compatible.
+    async fn require_checked_session(&self) -> Result<Arc<DaemonSession>> {
+        require_checked_session(
+            &self.connection,
+            &self.handshake,
+            &self.events,
+            Service::Daemon,
+        )
+        .await
     }
 
-    /// Call a daemon rpc, once the daemon's release is known to match.
+    /// Calls a daemon rpc, once the daemon's version is known to be
+    /// compatible.
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
-        let linked = self.checked().await?;
-        linked.call::<R>(Service::Daemon, request).await
+        let session = self.require_checked_session().await?;
+        session.call::<R>(Service::Daemon, request).await
     }
 
-    /// Fail when the daemon is already known to run another release: the
-    /// gate the mirror reads share, which doesn't ask.
+    /// Fails if the daemon is already known to run an incompatible
+    /// version. The mirror reads that return a `Result` check this
+    /// first. It doesn't ask the daemon.
     fn refuse_known_mismatch(&self) -> Result<()> {
         match self.handshake.known_mismatch() {
             Some(mismatch) => Err(mismatch),
@@ -696,99 +924,113 @@ impl DaemonClient {
     }
 }
 
-/// Client for the tray's settings service: availability from its
-/// liveliness token, its notification switches from what it publishes,
-/// writes by rpc. The tray serves on the daemon's socket, through the
-/// daemon, so a tray is only ever seen while a daemon runs.
+/// A client of the tray's settings service. It learns whether the tray
+/// is available from its liveliness token, reads the notification
+/// switches the tray publishes from a local mirror, and changes them by
+/// rpc.
+///
+/// The tray serves through the daemon, on the daemon's socket, so a
+/// tray is only ever seen while a daemon runs.
 #[derive(Debug, Clone)]
 pub struct TrayClient {
-    link: Link,
+    connection: Connection,
     mirror: LifetimeMirror<TrayMirror>,
     events: broadcast::Sender<StateEvent>,
     handshake: Arc<Handshake>,
 }
 
 impl TrayClient {
-    /// A client of the tray through the daemon on `socket`. Like
-    /// [`DaemonClient::connect`], this needs neither the daemon nor the
-    /// tray running.
+    /// Creates a client of the tray, reached through the daemon at
+    /// `socket`. As with [`DaemonClient::connect`], neither the daemon
+    /// nor the tray has to be running.
     ///
     /// # Errors
     ///
-    /// Fails only with [`Error::Transport`], when `socket`'s path can't
+    /// Fails only with [`Error::Transport`], if the path `socket` can't
     /// be a zenoh endpoint.
     ///
     /// # Panics
     ///
     /// Panics if not called on a tokio runtime.
     pub fn connect(socket: &Path) -> Result<Self> {
-        Ok(Self::over(Link::following(socket)?))
+        Ok(Self::from_connection(Connection::connect(socket)?))
     }
 
-    /// Start mirroring the tray over `daemon`'s link, rather than having
-    /// another to the same socket.
+    /// Creates a client of the tray that shares `daemon`'s connection,
+    /// instead of making another to the same socket.
     ///
     /// # Panics
     ///
     /// Panics if not called on a tokio runtime.
     #[must_use]
-    pub fn beside(daemon: &DaemonClient) -> Self {
-        Self::over(daemon.link.clone())
+    pub fn with_daemon(daemon: &DaemonClient) -> Self {
+        Self::from_connection(daemon.connection.clone())
     }
 
-    fn over(link: Link) -> Self {
-        let mirror = LifetimeMirror::<TrayMirror>::start(&link);
+    fn from_connection(connection: Connection) -> Self {
+        let mirror = LifetimeMirror::<TrayMirror>::start(&connection);
         Self {
-            link,
+            connection,
             events: mirror.events().clone(),
             handshake: Arc::clone(mirror.handshake()),
             mirror,
         }
     }
 
-    /// Whether the tray's liveliness token is present, with the same
-    /// caveats as [`DaemonClient::is_available`]. No rpc.
+    /// Returns whether the tray is running and this client is
+    /// subscribed to its state, read from the mirror. The caveats of
+    /// [`DaemonClient::is_available`] apply.
     #[must_use]
     pub fn is_available(&self) -> bool {
         self.mirror.is_available()
     }
 
-    /// Whether the tray's presence is known yet, like
-    /// [`DaemonClient::is_presence_known`]: `true`, and staying so, once
-    /// the tray was found (and [`Self::is_available`] is `true` from that
-    /// moment), or none was found there: no tray on a daemon's socket,
-    /// or no daemon serving the socket at all. Read it before
-    /// `is_available`, so the two agree. A mirror read.
+    /// Returns whether it is known yet if the tray is present, read
+    /// from the mirror. The counterpart of
+    /// [`DaemonClient::is_presence_known`].
+    ///
+    /// This becomes `true`, and stays `true`, once one of these is
+    /// found:
+    ///
+    /// - the tray is there, in which case [`Self::is_available`] is
+    ///   `true` from the same moment;
+    /// - a daemon is serving the socket, but no tray is there;
+    /// - no daemon is serving the socket at all.
+    ///
+    /// Read this before `is_available`, so that the two agree.
     #[must_use]
     pub fn is_presence_known(&self) -> bool {
         self.mirror.is_known()
     }
 
-    /// Wait until [`Self::is_presence_known`].
-    pub async fn presence_known(&self) {
-        self.mirror.known().await;
+    /// Waits until [`Self::is_presence_known`] returns `true`.
+    pub async fn wait_presence_known(&self) {
+        self.mirror.wait_known().await;
     }
 
-    /// Whether the tray's switches have arrived in the mirror for its
-    /// current lifetime ([`StateEvent::Hydrated`]). A mirror read.
+    /// Returns whether the tray's switches have arrived in the mirror
+    /// for its current lifetime, or are no longer waited for
+    /// ([`StateEvent::Hydrated`]), read from the mirror.
     #[must_use]
     pub fn is_hydrated(&self) -> bool {
         self.mirror.is_hydrated()
     }
 
-    /// What this lifetime's release check learned: the tray's release
-    /// and its settings file. A mirror read, like
-    /// [`DaemonClient::service_info`].
+    /// Returns what the version check learned in the tray's current
+    /// lifetime: the tray's version and the path of its settings file.
+    /// Read from the mirror, like [`DaemonClient::service_info`].
     #[must_use]
     pub fn service_info(&self) -> Option<ServiceInfo> {
         self.handshake.info()
     }
 
-    /// The tray's notification switches as it last published them: a
-    /// mirror read, updated on each
-    /// [`StateEvent::TrayNotificationSettingsChanged`]. `None` until the
-    /// tray first publishes them, while it's down, and against a tray on
-    /// another release.
+    /// Returns the tray's notification switches as it last published
+    /// them, read from the mirror.
+    /// [`StateEvent::TrayNotificationSettingsChanged`] is sent each
+    /// time they are updated.
+    ///
+    /// `None` until the tray first publishes them, while the tray is
+    /// down, and if it runs an incompatible version.
     #[must_use]
     pub fn notification_settings(&self) -> Option<NotificationSettings> {
         if self.handshake.known_mismatch().is_some() {
@@ -797,25 +1039,26 @@ impl TrayClient {
         self.mirror.read(|mirror| mirror.settings)
     }
 
-    /// The tray's notification switches, asked of the tray: the active
-    /// counterpart to [`Self::notification_settings`].
+    /// Asks the tray for its notification switches, where
+    /// [`Self::notification_settings`] reads them from the mirror.
     ///
     /// # Errors
     ///
     /// Fails as any rpc can.
-    pub async fn notification_settings_status(&self) -> Result<NotificationSettings> {
+    pub async fn fetch_notification_settings(&self) -> Result<NotificationSettings> {
         self.call::<tray::Get>(&()).await
     }
 
-    /// Change the switches `patch` sets, leaving the rest as they are.
-    /// The tray saves them to its settings file and publishes them
-    /// again.
+    /// Changes the notification switches that `patch` sets, and leaves
+    /// the rest as they are. The tray writes them to its settings file
+    /// and publishes them again.
     ///
     /// # Errors
     ///
-    /// Refused with [`ErrorCode::SettingsUnwritable`] when the settings
-    /// file can't be written, the switches then left as they were and
-    /// the message saying which file and why; and fails as any rpc can.
+    /// The tray refuses with [`ErrorCode::SettingsUnwritable`] if the
+    /// settings file can't be written. The switches are then left as
+    /// they were, and the message says which file and why. Also fails
+    /// as any rpc can.
     pub async fn update_notification_settings(
         &self,
         patch: NotificationSettingsPatch,
@@ -823,8 +1066,8 @@ impl TrayClient {
         self.call::<tray::Update>(&patch).await.map(|_| ())
     }
 
-    /// Have the tray show a test notification, whatever the switches
-    /// say.
+    /// Makes the tray show a test notification, whatever its switches
+    /// are set to.
     ///
     /// # Errors
     ///
@@ -833,55 +1076,74 @@ impl TrayClient {
         self.call::<tray::Test>(&()).await.map(|_| ())
     }
 
-    /// Have the tray take up a hand edit of its settings file.
+    /// Makes the tray read its settings file again, to pick up an edit
+    /// made by hand.
     ///
     /// # Errors
     ///
-    /// Refused with [`ErrorCode::SettingsUnreadable`] for a file that is
-    /// missing or isn't settings, whose message says why; and fails as
-    /// any rpc can.
-    pub async fn reload_config(&self) -> Result<ReloadReport> {
+    /// The tray refuses with [`ErrorCode::SettingsUnreadable`] if the
+    /// file can't be read or doesn't hold valid settings. The message
+    /// says why. A missing file is accepted while the tray still holds
+    /// the defaults. Also fails as any rpc can.
+    pub async fn reload_settings(&self) -> Result<SettingsReloadReport> {
         self.call::<tray::Reload>(&()).await
     }
 
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
-        let linked = checked(&self.link, &self.handshake, &self.events, Service::Tray).await?;
-        linked.call::<R>(Service::Tray, request).await
+        let session = require_checked_session(
+            &self.connection,
+            &self.handshake,
+            &self.events,
+            Service::Tray,
+        )
+        .await?;
+        session.call::<R>(Service::Tray, request).await
     }
 }
 
-/// The session `link` has; with none, `service` is unavailable, as it is
-/// with nothing to answer a call.
-async fn linked(link: &Link, service: Service) -> Result<Arc<Linked>> {
-    link.soon().await.ok_or(Error::Unavailable { service })
+/// Returns the session `connection` has.
+///
+/// # Errors
+///
+/// Fails with [`Error::Unavailable`] for `service` if there is no
+/// session, as when nothing is there to answer a call.
+async fn require_session(connection: &Connection, service: Service) -> Result<Arc<DaemonSession>> {
+    connection
+        .wait_session()
+        .await
+        .ok_or(Error::Unavailable { service })
 }
 
-/// The session to ask `service` on, its release known to match: checked
-/// on that session, so that a call never goes to a daemon other than the
-/// one whose release was asked, as the next daemon's after an upgrade.
-async fn checked(
-    link: &Link,
+/// Returns the session to call `service` on, once the service's version
+/// is known to be compatible.
+///
+/// The version is checked on that same session, so a call never goes to
+/// a daemon other than the one whose version was asked, such as the
+/// next daemon after an upgrade.
+async fn require_checked_session(
+    connection: &Connection,
     handshake: &Handshake,
     events: &broadcast::Sender<StateEvent>,
     service: Service,
-) -> Result<Arc<Linked>> {
-    let linked = linked(link, service).await?;
+) -> Result<Arc<DaemonSession>> {
+    let session = require_session(connection, service).await?;
     handshake
-        .ensure(events, linked.session.zid(), || {
-            lifetime::service_info(&linked, service)
+        .ensure_checked(events, session.zenoh.zid(), || {
+            lifetime::fetch_service_info(&session, service)
         })
         .await?;
-    Ok(linked)
+    Ok(session)
 }
 
-/// Watcher tuning: mirror deltas forward directly, so the one knob is
-/// the fallback poll interval.
+/// The settings of a [`StateWatcher`]. Changes in the mirrors are
+/// forwarded directly, so the fallback poll interval is the only
+/// setting.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct StateWatcherConfig {
-    /// How often the watcher emits [`StateEvent::FallbackPoll`], a
-    /// safety net for a missed change. Zero turns the poll off, as does
-    /// an interval longer than the clock can count ahead.
+    /// How often the watcher sends [`StateEvent::FallbackPoll`], a
+    /// safety net for a missed change. The poll is off if this is zero,
+    /// or longer than the clock can count ahead.
     pub fallback_poll_interval: Duration,
 }
 
@@ -893,48 +1155,53 @@ impl Default for StateWatcherConfig {
     }
 }
 
-/// The merged change stream: the daemon's mirror deltas, the tray's when
-/// asked for, liveliness edges and a fallback poll tick.
+/// A merged stream of change events: changes in the daemon's mirror,
+/// changes in the tray's if a tray client is given, services appearing
+/// and disappearing, and a periodic fallback poll.
 ///
-/// It reads each client's own queue of events, which holds the last 256
-/// for each watcher: one that isn't read for
-/// longer than that loses the oldest, and is sent a
-/// [`StateEvent::FallbackPoll`] in their place, rather than holding on to
-/// them. A slow consumer costs events it then re-reads as state, never
-/// memory.
+/// Each client queues the last 256 events for each watcher. A watcher
+/// that isn't read for longer than that loses the oldest events, and
+/// receives one [`StateEvent::FallbackPoll`] in their place. A slow
+/// consumer therefore loses events, whose effect it then re-reads as
+/// state, but never makes memory grow.
 #[derive(Debug)]
 pub struct StateWatcher {
-    /// What was announced before the watcher was built that still holds,
-    /// handed over first.
+    /// Events sent before the watcher was built that still hold. They
+    /// are returned first.
     replay: VecDeque<StateEvent>,
-    /// The daemon client's events; `None` once every copy of it is gone.
+    /// The daemon client's events. `None` once every clone of that
+    /// client is gone.
     daemon: Option<broadcast::Receiver<StateEvent>>,
-    /// The tray client's, when asked for; `None` once it is gone.
+    /// The tray client's events, if one was given. `None` once every
+    /// clone of that client is gone.
     tray: Option<broadcast::Receiver<StateEvent>>,
-    /// The fallback poll, when on.
-    poll: Option<Poll>,
+    /// The fallback poll, if it is on.
+    poll: Option<FallbackPoll>,
 }
 
 #[derive(Debug)]
-struct Poll {
+struct FallbackPoll {
     every: Duration,
     next: tokio::time::Instant,
 }
 
 /// What woke [`StateWatcher::next`].
-enum Woke {
+enum WakeReason {
     Daemon(std::result::Result<StateEvent, broadcast::error::RecvError>),
     Tray(std::result::Result<StateEvent, broadcast::error::RecvError>),
     Poll,
 }
 
 impl StateWatcher {
-    /// Merge the events of `daemon` and of the optional `tray` client
-    /// into one stream. Each service already alive when the watcher is
-    /// built gets its `*Appeared` event first, followed by the
-    /// [`StateEvent::ReleaseChecked`] (and [`StateEvent::VersionMismatch`])
-    /// of a check already settled, so a consumer driven by events alone
-    /// still learns of them, each once and in order.
+    /// Creates a watcher that merges the events of `daemon` and of the
+    /// optional `tray` client into one stream.
+    ///
+    /// For each service already up when the watcher is built, the
+    /// stream starts with its `*Appeared` event. If its version check
+    /// has settled, [`StateEvent::VersionChecked`] follows, and
+    /// [`StateEvent::VersionMismatch`] if the version is incompatible.
+    /// A consumer driven by events alone therefore still learns of
+    /// them, each once and in order.
     #[must_use]
     pub fn new(
         daemon: &DaemonClient,
@@ -947,10 +1214,10 @@ impl StateWatcher {
             replay.extend(announced);
             events
         });
-        Self::merging(replay, daemon, tray, &config)
+        Self::from_receivers(replay, daemon, tray, &config)
     }
 
-    fn merging(
+    fn from_receivers(
         replay: Vec<StateEvent>,
         daemon: broadcast::Receiver<StateEvent>,
         tray: Option<broadcast::Receiver<StateEvent>>,
@@ -964,15 +1231,18 @@ impl StateWatcher {
             poll: tokio::time::Instant::now()
                 .checked_add(every)
                 .filter(|_| !every.is_zero())
-                .map(|next| Poll { every, next }),
+                .map(|next| FallbackPoll { every, next }),
         }
     }
 
-    /// The next event, waiting for one. `None` once every client the
-    /// watcher follows has been dropped, every copy of it, and its tasks
-    /// have stopped; until then, with the fallback poll off and nothing
-    /// changing, it waits. Cancel-safe: dropping the future loses no
-    /// event.
+    /// Waits for the next event and returns it.
+    ///
+    /// Returns `None` once every clone of every client the watcher
+    /// follows has been dropped and their tasks have stopped. Until
+    /// then, it keeps waiting if the fallback poll is off and nothing
+    /// changes.
+    ///
+    /// Cancel-safe: dropping the future loses no event.
     pub async fn next(&mut self) -> Option<StateEvent> {
         if let Some(event) = self.replay.pop_front() {
             return Some(event);
@@ -982,22 +1252,25 @@ impl StateWatcher {
                 return None;
             }
             let woke = tokio::select! {
-                got = recv(self.daemon.as_mut()) => Woke::Daemon(got),
-                got = recv(self.tray.as_mut()) => Woke::Tray(got),
-                () = due(self.poll.as_ref()) => Woke::Poll,
+                got = recv(self.daemon.as_mut()) => WakeReason::Daemon(got),
+                got = recv(self.tray.as_mut()) => WakeReason::Tray(got),
+                () = wait_due(self.poll.as_ref()) => WakeReason::Poll,
             };
             let (got, source) = match woke {
-                Woke::Daemon(got) => (got, &mut self.daemon),
-                Woke::Tray(got) => (got, &mut self.tray),
-                Woke::Poll => {
-                    self.polled();
+                WakeReason::Daemon(got) => (got, &mut self.daemon),
+                WakeReason::Tray(got) => (got, &mut self.tray),
+                WakeReason::Poll => {
+                    self.reschedule();
                     return Some(StateEvent::FallbackPoll);
                 }
             };
             match got {
                 Ok(event) => return Some(event),
                 Err(broadcast::error::RecvError::Lagged(missed)) => {
-                    warn!(missed, "state events lagged; forcing a refresh");
+                    warn!(
+                        missed,
+                        "a watcher fell behind and lost state events; telling it to read everything again"
+                    );
                     return Some(StateEvent::FallbackPoll);
                 }
                 Err(broadcast::error::RecvError::Closed) => *source = None,
@@ -1005,9 +1278,10 @@ impl StateWatcher {
         }
     }
 
-    /// The next event if one is already queued, without waiting. Draining
-    /// these after [`Self::next`] lets a consumer act once on the state a
-    /// burst of events leaves, rather than once per event.
+    /// Returns the next event if one is already queued, without
+    /// waiting. Draining these after [`Self::next`] lets a consumer act
+    /// once on the state that a burst of events leaves, instead of once
+    /// per event.
     pub fn try_next(&mut self) -> Option<StateEvent> {
         if let Some(event) = self.replay.pop_front() {
             return Some(event);
@@ -1019,7 +1293,10 @@ impl StateWatcher {
             match events.try_recv() {
                 Ok(event) => return Some(event),
                 Err(broadcast::error::TryRecvError::Lagged(missed)) => {
-                    warn!(missed, "state events lagged; forcing a refresh");
+                    warn!(
+                        missed,
+                        "a watcher fell behind and lost state events; telling it to read everything again"
+                    );
                     return Some(StateEvent::FallbackPoll);
                 }
                 Err(broadcast::error::TryRecvError::Empty) => {}
@@ -1031,16 +1308,17 @@ impl StateWatcher {
             .as_ref()
             .is_some_and(|poll| poll.next <= tokio::time::Instant::now())
         {
-            self.polled();
+            self.reschedule();
             return Some(StateEvent::FallbackPoll);
         }
         None
     }
 
-    /// The poll fired: the next one is a whole interval from now, so a
-    /// watcher that wasn't read for a while gets one, not a backlog.
-    /// Where the clock can't count that far ahead, it was the last.
-    fn polled(&mut self) {
+    /// Schedules the next poll, after one has fired. It is due a whole
+    /// interval from now, so a watcher that wasn't read for a while
+    /// gets one poll and not a backlog. If the clock can't count that
+    /// far ahead, the poll is turned off.
+    fn reschedule(&mut self) {
         if let Some(poll) = &mut self.poll {
             match tokio::time::Instant::now().checked_add(poll.every) {
                 Some(next) => poll.next = next,
@@ -1050,7 +1328,8 @@ impl StateWatcher {
     }
 }
 
-/// The next of a client's events, or never for a client that is gone.
+/// Waits for the next event of a client. Never returns for a client
+/// that is gone.
 async fn recv(
     events: Option<&mut broadcast::Receiver<StateEvent>>,
 ) -> std::result::Result<StateEvent, broadcast::error::RecvError> {
@@ -1060,8 +1339,9 @@ async fn recv(
     }
 }
 
-/// When the fallback poll is due, or never with it off.
-async fn due(poll: Option<&Poll>) {
+/// Waits until the fallback poll is due. Never returns if the poll is
+/// off.
+async fn wait_due(poll: Option<&FallbackPoll>) {
     match poll {
         Some(poll) => tokio::time::sleep_until(poll.next).await,
         None => std::future::pending().await,
@@ -1078,13 +1358,14 @@ mod tests {
         }
     }
 
-    /// A watcher that fell behind is told to re-read everything, rather
-    /// than queuing what it hasn't read, and its stream ends with the
-    /// client.
+    /// Checks that a watcher that fell behind is told to read
+    /// everything again in place of the events it lost, and then
+    /// receives the newest ones, which are still queued. Its stream
+    /// ends with the client.
     #[tokio::test]
     async fn a_lagging_watcher_is_told_to_refresh() {
         let (events, behind) = broadcast::channel(2);
-        let mut watcher = StateWatcher::merging(Vec::new(), behind, None, &quiet());
+        let mut watcher = StateWatcher::from_receivers(Vec::new(), behind, None, &quiet());
         for _ in 0..5 {
             events.send(StateEvent::DaemonStateChanged).unwrap();
         }
@@ -1096,22 +1377,23 @@ mod tests {
             events.send(StateEvent::DaemonStateChanged).unwrap();
         }
         assert_eq!(watcher.try_next(), Some(StateEvent::FallbackPoll));
-        // The client gone, the stream ends once drained.
+        // With the client gone, the stream ends once it is drained.
         drop(events);
         assert_eq!(watcher.next().await, Some(StateEvent::DaemonStateChanged));
         assert_eq!(watcher.next().await, Some(StateEvent::DaemonStateChanged));
         assert_eq!(watcher.next().await, None);
     }
 
-    /// What a watcher is handed on start comes before anything it then
-    /// hears; with the poll on, it still ends with its clients.
+    /// Checks that the events a watcher is handed when it starts come
+    /// before any it receives afterward. With the fallback poll on, its
+    /// stream still ends with its clients.
     #[tokio::test]
     async fn a_watcher_hands_over_what_already_holds_first() {
-        let (events, heard) = broadcast::channel(4);
+        let (events, receiver) = broadcast::channel(4);
         let (tray_events, tray_heard) = broadcast::channel(4);
-        let mut watcher = StateWatcher::merging(
+        let mut watcher = StateWatcher::from_receivers(
             vec![StateEvent::DaemonAppeared],
-            heard,
+            receiver,
             Some(tray_heard),
             &StateWatcherConfig::default(),
         );
@@ -1125,15 +1407,16 @@ mod tests {
         assert_eq!(watcher.next().await, None);
     }
 
-    /// The poll fires once for a stretch the watcher wasn't read, and is
-    /// seen by `try_next` too.
+    /// Checks that the fallback poll fires once for a period in which
+    /// the watcher wasn't read, however long, and that `try_next`
+    /// returns it too.
     #[tokio::test]
     async fn the_poll_fires_once_however_long_it_waited() {
-        let (_events, heard) = broadcast::channel(4);
+        let (_events, receiver) = broadcast::channel(4);
         let config = StateWatcherConfig {
             fallback_poll_interval: Duration::from_millis(50),
         };
-        let mut watcher = StateWatcher::merging(Vec::new(), heard, None, &config);
+        let mut watcher = StateWatcher::from_receivers(Vec::new(), receiver, None, &config);
         assert_eq!(watcher.try_next(), None);
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(watcher.try_next(), Some(StateEvent::FallbackPoll));
@@ -1141,15 +1424,16 @@ mod tests {
         assert_eq!(watcher.next().await, Some(StateEvent::FallbackPoll));
     }
 
-    /// An interval longer than the clock can count ahead is the poll off,
-    /// as zero is, in a watcher that otherwise works as any other.
+    /// Checks that an interval too long for the clock to count ahead
+    /// turns the fallback poll off, as zero does, and that the watcher
+    /// otherwise works like any other.
     #[tokio::test]
     async fn an_interval_too_long_to_count_is_the_poll_off() {
-        let (events, heard) = broadcast::channel(4);
+        let (events, receiver) = broadcast::channel(4);
         let config = StateWatcherConfig {
             fallback_poll_interval: Duration::MAX,
         };
-        let mut watcher = StateWatcher::merging(Vec::new(), heard, None, &config);
+        let mut watcher = StateWatcher::from_receivers(Vec::new(), receiver, None, &config);
         assert_eq!(watcher.try_next(), None);
         events.send(StateEvent::DaemonStateChanged).unwrap();
         assert_eq!(watcher.next().await, Some(StateEvent::DaemonStateChanged));
@@ -1157,16 +1441,16 @@ mod tests {
         assert_eq!(watcher.next().await, None);
     }
 
-    /// A poll that fires when the clock can't count to the next is the
-    /// last.
+    /// Checks that a fallback poll is the last one if the clock can't
+    /// count ahead to the next.
     #[tokio::test]
     async fn a_poll_with_no_time_for_another_is_the_last() {
-        let (_events, heard) = broadcast::channel(4);
+        let (_events, receiver) = broadcast::channel(4);
         let mut watcher = StateWatcher {
             replay: VecDeque::new(),
-            daemon: Some(heard),
+            daemon: Some(receiver),
             tray: None,
-            poll: Some(Poll {
+            poll: Some(FallbackPoll {
                 every: Duration::MAX,
                 next: tokio::time::Instant::now(),
             }),

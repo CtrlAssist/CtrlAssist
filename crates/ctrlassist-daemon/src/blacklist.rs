@@ -29,7 +29,7 @@ use crate::durable;
 /// The key of the list, as Steam writes it.
 const KEY: &str = "\"controller_blacklist\"";
 
-/// The schema this release writes and reads.
+/// The schema this version writes and reads.
 const SCHEMA: u32 = 1;
 
 /// What the daemon has added to Steam's files, as kept on disk.

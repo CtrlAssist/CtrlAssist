@@ -132,7 +132,7 @@ fn field_row(
         Kind::Choice { choices } => {
             row.kind = SharedString::from("choice");
             // A choice of other presets alone isn't this profile's to make.
-            let offered = || choices.iter().filter(|choice| choice.offered_in(preset));
+            let offered = || choices.iter().filter(|choice| choice.is_offered_in(preset));
             row.options = strings(offered().map(|choice| choice.label.clone()));
             row.option_values = strings(offered().map(|choice| choice.value.clone()));
             if let Some(chosen) = choices.iter().find(|choice| choice.value == value) {
@@ -270,7 +270,7 @@ fn setup_note(setup: &Setup) -> String {
 /// have no sound card. Empty for a profile with nothing amiss.
 fn amiss(setup: &Setup, known: &Known) -> String {
     let mut lines = Vec::new();
-    for source in setup.seen_twice(&known.pads) {
+    for source in setup.sources_seen_twice(&known.pads) {
         let line = if known.hiding == Some(Hiding::Service) {
             gettext(
                 "{0} isn't hidden, so some games see it twice and stutter. Set Visibility to Hidden.",
@@ -463,10 +463,9 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
             // form leaves out what the preset doesn't take, so a profile
             // wrong for that alone would read as lacking only its pads.
             let unset = match held {
-                Some(held) => !ctrlassist_protocol::profile::Profile::unchosen(&form::to_toml(
-                    &known.fields,
-                    held,
-                ))
+                Some(held) => !ctrlassist_protocol::profile::Profile::unchosen_pads(
+                    &form::to_toml(&known.fields, held),
+                )
                 .is_empty(),
                 None => kept.is_some_and(|kept| !kept.unset.is_empty()),
             };
@@ -1053,9 +1052,9 @@ impl Writer {
 fn enter(lanes: &mut Lanes<String, Op>, op: Op) -> (Vec<Op>, Option<Op>) {
     let lane = op.lane().to_string();
     if op.stops() {
-        lanes.cut(lane, op, Op::ends_with_its_setup)
+        lanes.preempt(lane, op, Op::ends_with_its_setup)
     } else {
-        (Vec::new(), lanes.take(lane, op))
+        (Vec::new(), lanes.enqueue(lane, op))
     }
 }
 
@@ -1129,7 +1128,7 @@ async fn write<P, F>(
                 let (id, then) = match ended {
                     Ok((id, (op, outcome, then))) => {
                         // A stop sent past it is what it came to.
-                        let outcome = if !op.stops() && lanes.is_cut(&op.lane().to_string()) {
+                        let outcome = if !op.stops() && lanes.is_preempted(&op.lane().to_string()) {
                             stopped(&op, outcome)
                         } else {
                             outcome
@@ -1146,13 +1145,13 @@ async fn write<P, F>(
                 // never sees all settled with it still to come.
                 if let Some(then) = then {
                     sent.fetch_add(1, Ordering::SeqCst);
-                    if let Some(then) = lanes.take(then.lane().to_string(), then) {
+                    if let Some(then) = lanes.enqueue(then.lane().to_string(), then) {
                         start(then, &mut running, &mut on);
                     }
                 }
                 let mut settled_now = 1;
                 if let Some(lane) = on.remove(&id) {
-                    let (passed, next) = lanes.done(&lane, Op::carried_by);
+                    let (passed, next) = lanes.finish(&lane, Op::carried_by);
                     for op in passed {
                         on_ui(&app, move |app| finished(&app, &op, Ok(())));
                         settled_now += 1;
@@ -1187,7 +1186,9 @@ async fn perform(
             let asked = match ask {
                 Ask::Stop => daemon.stop_setup(&name).await,
                 Ask::Update => daemon.update_setup(&name, true).await.map(|_| ()),
-                Ask::Select { node, choice } => daemon.select(&name, &node, Some(&choice)).await,
+                Ask::Select { node, choice } => {
+                    daemon.select_choice(&name, &node, Some(&choice)).await
+                }
             };
             (asked.map_err(Failed::Put), None)
         }
@@ -1472,7 +1473,7 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
             // to its default as the profile written for it has it.
             values.retain(|key, held| {
                 known.fields.iter().any(|field| {
-                    field.key == *key && field.applies_to(value) && field.offers(value, held)
+                    field.key == *key && field.applies_to(value) && field.accepts(value, held)
                 })
             });
             for field in &known.fields {
@@ -1503,7 +1504,7 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
 /// to give.
 fn change(fields: &[Field], name: &str, values: &Values) -> Option<Change> {
     let toml = form::to_toml(fields, values);
-    let unchosen = ctrlassist_protocol::profile::Profile::unchosen(&toml);
+    let unchosen = ctrlassist_protocol::profile::Profile::unchosen_pads(&toml);
     if unfinished_why(fields, values).is_some() && unchosen.is_empty() {
         return None;
     }
@@ -2085,7 +2086,7 @@ mod tests {
             update: false,
             identify: Some("address:00:00:00:00:00:00".to_string()),
         };
-        // The client's link has a session only some time after this.
+        // The client's connection has a session only some time after this.
         let mut kept = apply(&client, &slint::Weak::default(), &change).await;
         for _ in 0..200 {
             if kept.is_ok() {
@@ -2125,7 +2126,7 @@ mod tests {
         assert_eq!(started.len(), 2, "{started:?}");
         assert!(matches!(&started[1], Op::Start(name) if name == "loft"));
         assert_eq!(
-            lanes.done(&"den".to_string(), Op::carried_by),
+            lanes.finish(&"den".to_string(), Op::carried_by),
             (Vec::new(), Some(ops[1].clone()))
         );
         // Settled, the profile has nothing on its way and can be asked
@@ -2401,7 +2402,7 @@ mod tests {
         // In the order asked, and none passed over as carried.
         for next in &ops[1..] {
             assert_eq!(
-                lanes.done(&"den".to_string(), Op::carried_by),
+                lanes.finish(&"den".to_string(), Op::carried_by),
                 (Vec::new(), Some(next.clone()))
             );
         }
@@ -2449,11 +2450,11 @@ mod tests {
             enter(&mut lanes, op);
         }
         let den = "den".to_string();
-        assert!(!lanes.is_cut(&den));
+        assert!(!lanes.is_preempted(&den));
         let (ends, stop) = enter(&mut lanes, ops[5].clone());
         assert_eq!(stop, Some(ops[5].clone()), "started at once");
         assert_eq!(ends, [ops[1].clone(), ops[2].clone(), ops[4].clone()]);
-        assert!(lanes.is_cut(&den));
+        assert!(lanes.is_preempted(&den));
 
         // What ended is no longer on its way; the changes still are.
         for op in &ends {
@@ -2465,19 +2466,19 @@ mod tests {
         let untaken = stopped(&ops[0], Err(Failed::Update(refused_error())));
         finished(&app, &ops[0], untaken);
         assert_eq!(errors.get_profiles(), ErrorState::default());
-        assert_eq!(lanes.done(&den, Op::carried_by), (Vec::new(), None));
+        assert_eq!(lanes.finish(&den, Op::carried_by), (Vec::new(), None));
         // The stop is refused, and said.
         finished(&app, &ops[5], Err(Failed::Put(refused_error())));
         assert_eq!(errors.get_setups().title, "The setup couldn't be stopped");
         // Both done, the change that waited is put.
         assert_eq!(
-            lanes.done(&den, Op::carried_by),
+            lanes.finish(&den, Op::carried_by),
             (Vec::new(), Some(ops[3].clone()))
         );
-        assert!(!lanes.is_cut(&den));
+        assert!(!lanes.is_preempted(&den));
         finished(&app, &ops[3], Ok(()));
         assert_eq!(word(&app, "den"), before);
-        assert_eq!(lanes.done(&den, Op::carried_by), (Vec::new(), None));
+        assert_eq!(lanes.finish(&den, Op::carried_by), (Vec::new(), None));
         assert!(lanes.is_idle());
 
         // A change the daemon didn't keep is said whatever was stopped,

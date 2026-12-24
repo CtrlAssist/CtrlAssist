@@ -38,7 +38,7 @@ pub(crate) enum Badge {
     Held,
     /// A setup failed: a red stop square.
     Failed,
-    /// The daemon isn't running, or is another release: an amber
+    /// The daemon isn't running, or is another version: an amber
     /// disconnected plug.
     Unavailable,
 }

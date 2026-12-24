@@ -53,7 +53,7 @@ async fn is_alive(client: &Session) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_client_finds_the_daemon_alive_asks_its_release_and_reads_its_state() {
+async fn a_client_finds_the_daemon_alive_asks_its_version_and_reads_its_state() {
     let (_dir, socket) = socket();
     let daemon = start(&socket).await;
     let client = zenoh::open(bootstrap::client_config(&socket).unwrap())

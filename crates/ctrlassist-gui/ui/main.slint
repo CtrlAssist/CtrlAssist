@@ -487,27 +487,27 @@ export component AppWindow inherits Window {
     // The daemon's state isn't known yet: its presence isn't, or it is
     // up and its state hasn't all arrived.
     in property <bool> daemon-loading: true;
-    // Presence plus release compatibility, for the footer dots. The
+    // Presence plus version compatibility, for the footer dots. The
     // `*-available` flags above stay presence only. A window that has
     // been told nothing is still looking for each service.
     in property <ServiceHealth> daemon-health: ServiceHealth.looking;
     // The hiding service, as the daemon finds it: without it a setup's
     // pads are grabbed, not hidden.
     in property <ServiceHealth> hider-health: ServiceHealth.looking;
-    // Its release, as the daemon passes it on; empty from one that
+    // Its version, as the daemon passes it on; empty from one that
     // doesn't say.
     in-out property <string> hider-version;
     // The tray, as the daemon reports it: a client can't see another.
     in property <ServiceHealth> tray-health: ServiceHealth.looking;
     in-out property <string> tray-version;
-    // The About pane: this window's release, its rows, and the links
+    // The About pane: this window's version, its rows, and the links
     // Rust opens.
     in property <string> gui-version;
     in property <[AboutComponentRow]> about-components;
     in property <image> app-logo;
     // What the rows are made from, beside the health above: the
-    // daemon's release and where it keeps the user's files, and the
-    // release of the `ctrlassist` on PATH, empty for none found.
+    // daemon's version and where it keeps the user's files, and the
+    // version of the `ctrlassist` on PATH, empty for none found.
     in-out property <string> daemon-version;
     in-out property <string> daemon-config;
     in-out property <bool> daemon-realtime;
@@ -918,7 +918,7 @@ export component AppWindow inherits Window {
             VerticalLayout {
                 horizontal-stretch: 1;
 
-                // App-level version banner: a service on a release this
+                // App-level version banner: a service on a version this
                 // GUI can't talk to. Above every pane; it clears when the service restarts.
                 if Errors.version.title != "" || Errors.version.message != "": VerticalLayout {
                     padding: Design.gap-stack;

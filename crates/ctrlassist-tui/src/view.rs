@@ -21,7 +21,7 @@ pub struct View {
     pub alive: bool,
     /// Whether the mirror holds all the daemon has published.
     pub hydrated: bool,
-    /// The daemon's release, when it isn't one this command can talk to.
+    /// The daemon's version, when it isn't one this command can talk to.
     pub mismatch: Option<String>,
     /// The daemon's own state.
     pub daemon: Option<DaemonState>,
@@ -192,7 +192,7 @@ impl View {
                 .service_info()
                 .map(|info| info.version)
                 .filter(|theirs| {
-                    !ctrlassist_protocol::compatible(ctrlassist_protocol::VERSION, theirs)
+                    !ctrlassist_protocol::is_compatible(ctrlassist_protocol::VERSION, theirs)
                 }),
             daemon: daemon.daemon_state().ok().flatten(),
             pads: daemon.list_pads().unwrap_or_default(),
@@ -211,7 +211,7 @@ impl View {
     }
 
     /// Whether there is anything to show and act on: the daemon is
-    /// there, on a release this command can talk to, and all it has
+    /// there, on a version this command can talk to, and all it has
     /// published has arrived.
     #[must_use]
     pub fn ready(&self) -> bool {

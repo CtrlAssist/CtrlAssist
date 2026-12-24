@@ -34,7 +34,7 @@ pub(crate) fn words(battery: Battery) -> String {
 /// same ten; then any battery at all.
 fn names(battery: Battery) -> Vec<String> {
     let level = battery.icon_level();
-    let charging = battery.icon_charging();
+    let charging = battery.has_charging_icon();
     let breeze = format!(
         "battery-{level:03}{}",
         if charging { "-charging" } else { "" }

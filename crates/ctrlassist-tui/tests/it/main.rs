@@ -206,7 +206,7 @@ impl Driven {
 }
 
 /// Opened with no daemon, it says it is looking for one until its
-/// client's link has found nobody on the socket, and that the daemon
+/// client's connection has found nobody on the socket, and that the daemon
 /// isn't running only from then: no event comes with that answer, so it
 /// draws again for it. A daemon that starts after is shown as it comes.
 #[tokio::test(flavor = "multi_thread")]

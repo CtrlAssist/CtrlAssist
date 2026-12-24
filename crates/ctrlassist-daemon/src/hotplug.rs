@@ -25,7 +25,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tracing::warn;
 
 /// A battery as the device crate read it, as the wire says one; nothing
-/// for a state this release doesn't know.
+/// for a state this version doesn't know.
 pub(crate) fn on_the_wire(battery: ctrlassist_device::Battery) -> Option<payload::Battery> {
     let state = match battery.state {
         BatteryState::Discharging => payload::BatteryState::Discharging,
@@ -41,7 +41,7 @@ pub(crate) fn on_the_wire(battery: ctrlassist_device::Battery) -> Option<payload
 }
 
 /// A battery as the wire says one, as the device crate has one; nothing
-/// for a state this release doesn't know.
+/// for a state this version doesn't know.
 pub(crate) fn off_the_wire(battery: payload::Battery) -> Option<ctrlassist_device::Battery> {
     let state = match battery.state {
         payload::BatteryState::Discharging => BatteryState::Discharging,
@@ -336,7 +336,7 @@ impl Watch {
                         }
                         // Said once the monitor has been read to its end.
                         Change::Overran => overran = true,
-                        // A change this release doesn't know says nothing
+                        // A change this version doesn't know says nothing
                         // it can act on.
                         _ => {}
                     });

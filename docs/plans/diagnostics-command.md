@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** planned, its questions answered by the maintainer on 2026-12-23, and brought up on 2026-12-24 to the client presence change ([#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)) and the SDK's renaming ([#149](https://github.com/CtrlAssist/CtrlAssist/pull/149)), both merged to `main` and `main` merged into this branch. Steps 1 and 2 are built: the renderer is the crate `ctrlassist-diagnostic`, which the window calls with its bundle unchanged; and the daemon serves its host report by the `host` rpc, read by `ctrlassist_daemon::host::read`, which a client calls of itself. Nothing shows the report yet. Open as draft [#150](https://github.com/CtrlAssist/CtrlAssist/pull/150).
-- **Next action:** step 3, schema 2.
+- **Status:** planned, its questions answered by the maintainer on 2026-12-23, and brought up on 2026-12-24 to the client presence change ([#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)) and the SDK's renaming ([#149](https://github.com/CtrlAssist/CtrlAssist/pull/149)), both merged to `main` and `main` merged into this branch. Steps 1 to 3 are built: the renderer is the crate `ctrlassist-diagnostic`, which the window calls with its bundle unchanged; and the daemon serves its host report by the `host` rpc, read by `ctrlassist_daemon::host::read`, which a client calls of itself. The bundle is schema 2, gathered by `Inputs::collect`, and the window's button copies it when it is done. Open as draft [#150](https://github.com/CtrlAssist/CtrlAssist/pull/150).
+- **Next action:** step 4, the command.
 
 ## Goal
 
@@ -129,4 +129,8 @@ By the maintainer, 2026-12-23.
 - **A node's change of mode is tested on a file,** not on a fake pad's node, which belongs to root and can't have its mode taken away by a test.
 - **A system user or group with no entry is given by its number,** which names nobody.
 - **A node's fields are the event node's own, with `raw` beside them:** `node`, `mode`, `owner`, `group`, `acl`, `readable` and `writable` are one type, used for the event node and for each raw node.
+- **The parts' state words,** chosen by the maintainer on 2026-12-24: the daemon's are `running`, `incompatible` and `absent`, and the hiding service's `running`, `absent`, `looking` and `unknown`. The library derives them from the SDK's client, so the window gives it nothing but its kind, and its About rows no longer feed the bundle at all.
+- **The window's button copies when the bundle is done,** also the maintainer's choice: the bundle asks the daemon for its host report, so it is gathered off the event loop.
+- **A client in `parts.clients` has its kind and version, without its instance,** a session's id, which says nothing a report needs; two of a kind are two entries all the same.
+- **With a daemon that answers nothing, `daemon_problem` is `unreachable`,** there being three words: a daemon whose token is present and whose version check times out is as good as not there.
 - **`uinput` and `uhid` are asked, not opened,** as the nodes are, where the bundle's `Machine` opens both for writing.

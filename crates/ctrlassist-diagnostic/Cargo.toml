@@ -11,7 +11,9 @@ publish.workspace = true
 
 [dependencies]
 ctrlassist = { workspace = true }
+ctrlassist-daemon = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true }
 
 [lints]
 workspace = true

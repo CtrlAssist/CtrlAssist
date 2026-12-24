@@ -317,7 +317,7 @@ pub struct ServiceInfo {
 ///
 /// Nothing is opened to read it, and it holds no user's name, no
 /// session's id and no path but a node's under `/dev`.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostReport {
     /// The kernel's release, as `uname -r` gives it.
     pub kernel: Option<String>,
@@ -346,7 +346,7 @@ pub struct HostReport {
 
 /// One of a user's sessions, as logind has it. Seat access to a pad is
 /// given to the active session at the seat.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostSession {
     /// Whether the session is the one in front.
     pub active: bool,
@@ -360,7 +360,7 @@ pub struct HostSession {
 }
 
 /// A connected pad's event node, and who may open it.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostNode {
     /// The pad's id, as [`Pad::id`](crate::payload::Pad::id) has it.
     pub pad: String,
@@ -374,7 +374,7 @@ pub struct HostNode {
 }
 
 /// A node under `/dev`, and the access the reporting process has to it.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct NodeAccess {
     /// The node's path.
     pub node: String,

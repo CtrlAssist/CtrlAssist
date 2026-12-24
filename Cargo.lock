@@ -1282,7 +1282,9 @@ name = "ctrlassist-diagnostic"
 version = "0.5.1"
 dependencies = [
  "ctrlassist",
+ "ctrlassist-daemon",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

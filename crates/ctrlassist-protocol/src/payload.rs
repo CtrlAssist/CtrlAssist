@@ -67,6 +67,56 @@ pub enum Hiding {
     Looking,
 }
 
+/// What a client says it is, in its liveliness token.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ClientKind {
+    /// The system tray.
+    Tray,
+    /// The settings window.
+    Gui,
+    /// The terminal interface.
+    Tui,
+}
+
+impl ClientKind {
+    /// The kind's word, as its token's key has it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Tray => "tray",
+            Self::Gui => "gui",
+            Self::Tui => "tui",
+        }
+    }
+}
+
+/// A running client, as its liveliness token says it: its key is
+/// [`keys::client_alive`](crate::keys::client_alive) of these.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Client {
+    /// What it is: a [`ClientKind`]'s word, or one a later release has.
+    pub kind: String,
+    /// Which one of that kind: the id of its session on the daemon's
+    /// socket, another for each daemon it has seen.
+    pub instance: String,
+    /// The release it runs.
+    pub release: String,
+}
+
+impl Client {
+    /// The client whose token `key` is, if it is one's.
+    #[must_use]
+    pub fn of_key(key: &str) -> Option<Self> {
+        let (kind, instance, release) = crate::keys::parse_client_alive(key)?;
+        Some(Self {
+            kind: kind.to_string(),
+            instance: instance.to_string(),
+            release: release.to_string(),
+        })
+    }
+}
+
 impl Hiding {
     /// The mechanism as it travels on the wire, and as it is shown.
     #[must_use]

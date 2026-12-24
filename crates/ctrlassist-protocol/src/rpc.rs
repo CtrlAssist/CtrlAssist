@@ -331,8 +331,9 @@ pub struct HostReport {
     /// Whether the process may write to `/dev/uhid`, through which a
     /// virtual DualSense or Steam Controller is made.
     pub uhid: bool,
-    /// The system groups the process runs with, by name: those with an
-    /// id under 1000. A person's own groups are left out.
+    /// Which of the groups that a pad's node is given to the process
+    /// runs with: of `input`, `plugdev`, `uinput` and the hiding
+    /// service's `ctrlassist-hider`. Its other groups are left out.
     pub groups: Vec<String>,
     /// The sessions of the process's user, as logind has them.
     pub sessions: Vec<HostSession>,

@@ -73,7 +73,7 @@ Every client makes it with [`crates/ctrlassist-diagnostic`](../crates/ctrlassist
 | `hosts.*.kernel` | `/proc/sys/kernel/osrelease` |
 | `hosts.*.os_id`, `hosts.*.os_version` | `ID` and `VERSION_ID` in `/etc/os-release`, read as written, so NixOS's `26.05` stays `26.05` |
 | `hosts.*.uinput`, `hosts.*.uhid` | whether the process may write to `/dev/uinput` and `/dev/uhid`, which every virtual pad, and a virtual DualSense, need; asked of the node, which isn't opened |
-| `hosts.*.groups` | the system groups the process runs with, by name: those with an id under 1000 |
+| `hosts.*.groups` | which of the groups a pad's node is given to the process runs with: of `input`, `plugdev`, `uinput` and the hiding service's `ctrlassist-hider`. Its other groups say what else is installed, and are left out |
 | `hosts.*.sessions` | the user's sessions as logind has them, read through systemd's login library: whether each is active, on a seat and remote, and its type. Seat access to a pad is given to the active session at the seat |
 | `hosts.*.programs` | which of `steam`, `joycond` and `inputplumber` run, by process name: each can take a pad or change who may open it |
 | `hosts.*.nodes` | one entry per connected pad's event node, CtrlAssist's own virtual pads left out: the pad's id as `pads` has it, the kernel driver of the device above the node, and the node's mode, owner, group, whether it has an ACL, and whether the process may read and write it. Its raw nodes are under `raw`, with the same of each. Nothing is opened to read any of it |

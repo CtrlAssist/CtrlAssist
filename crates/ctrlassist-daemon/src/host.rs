@@ -24,6 +24,12 @@ const FIRST_PERSON: u32 = 1000;
 /// The attribute a file's POSIX ACL is kept in.
 const ACL: &str = "system.posix_acl_access";
 
+/// The groups a pad's node, or the nodes virtual pads are made through,
+/// are given to: by the kernel's defaults, by a distribution's rules or
+/// by the hiding service's. A process's other groups say what else is
+/// installed, which a report of pads has no use for.
+const PAD_GROUPS: [&str; 4] = ["ctrlassist-hider", "input", "plugdev", "uinput"];
+
 /// The programs that take pads or change who may open them, by process
 /// name.
 const PROGRAMS: [&str; 3] = ["steam", "joycond", "inputplumber"];
@@ -73,7 +79,7 @@ pub fn read() -> HostReport {
         os_version: os_release_field(&os, "VERSION_ID"),
         uinput: may(Path::new("/dev/uinput"), Access::WRITE_OK),
         uhid: may(Path::new("/dev/uhid"), Access::WRITE_OK),
-        groups: system_groups(&groups, &held),
+        groups: pad_groups(&groups, &held),
         sessions: crate::sessions::read(rustix::process::getuid().as_raw()),
         programs: programs_among(comms),
         nodes,
@@ -116,13 +122,14 @@ fn named(text: &str, id: u32) -> String {
     name_in(text, id).map_or_else(|| id.to_string(), str::to_string)
 }
 
-/// Returns the system groups among `held`, by their names in `text`,
-/// in order and each once.
-fn system_groups(text: &str, held: &[u32]) -> Vec<String> {
+/// Returns which of [`PAD_GROUPS`] are among `held`, by their names in
+/// `text`, in order and each once.
+fn pad_groups(text: &str, held: &[u32]) -> Vec<String> {
     let mut groups: Vec<String> = held
         .iter()
-        .filter(|id| **id < FIRST_PERSON)
-        .map(|id| named(text, *id))
+        .filter_map(|id| name_in(text, *id))
+        .filter(|name| PAD_GROUPS.contains(name))
+        .map(str::to_string)
         .collect();
     groups.sort();
     groups.dedup();
@@ -178,7 +185,8 @@ mod tests {
 
     use super::*;
 
-    const GROUPS: &str = "root:x:0:\ninput:x:174:alex\nctrlassist-hider:x:985:\nalex:x:1000:\n";
+    const GROUPS: &str =
+        "root:x:0:\ninput:x:174:alex\ndocker:x:131:alex\nctrlassist-hider:x:985:\nalex:x:1000:\n";
 
     /// Checks that a system user or group is named, one with no entry
     /// is given by its number, and one that may be a person's is
@@ -192,15 +200,16 @@ mod tests {
         assert_eq!(named(GROUPS, 65534), "other");
     }
 
-    /// Checks that only the system groups a process holds are listed,
-    /// each once and in order.
+    /// Checks that of the groups a process holds, only those a pad's
+    /// node is given to are listed, each once and in order: not root's,
+    /// not another program's, not a person's own.
     #[test]
-    fn the_groups_listed_are_the_system_ones_held() {
+    fn the_groups_listed_are_the_ones_that_open_pads() {
         assert_eq!(
-            system_groups(GROUPS, &[1000, 985, 174, 174, 0]),
-            ["ctrlassist-hider", "input", "root"]
+            pad_groups(GROUPS, &[1000, 985, 131, 174, 174, 0]),
+            ["ctrlassist-hider", "input"]
         );
-        assert!(system_groups(GROUPS, &[1000]).is_empty());
+        assert!(pad_groups(GROUPS, &[1000, 131, 0]).is_empty());
     }
 
     /// Checks that a program is found by its whole process name, with

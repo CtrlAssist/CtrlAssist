@@ -4,7 +4,7 @@
 
 - **Status:** proposed. Nothing is renamed yet.
 - **Branch:** `docs/sdk-naming`, stacked on `feat/client-presence` ([#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)), whose names it lists. The renames land after #147 merges, as one pull request of their own.
-- **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already.
+- **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already, and so does `status`'s own line, its JSON's `version` and the two messages for a daemon on another version.
 - **Next action:** the maintainer's revision of the rename tables, and the open questions below.
 
 ## Goal
@@ -173,11 +173,9 @@ Kept as they are: the `keys` module's builders (`keys::pad(id)`, `keys::setup_rp
 | Now | Proposed | Note |
 |---|---|---|
 | `check_release`, `ReleaseChecked`, `Release` | `check_version`, `VersionChecked`, `Version` | In the tables above. |
-| `status`: `daemon release: 0.5.1 (this command: 0.5.1)` | `daemon version: 0.5.1 (this command: 0.5.1)` | The CLI's own output. |
-| `status --json`: `"release"` | `"version"` | Its `clients` say `version` already. |
 | Rustdoc, messages and the user guide where "release" means the number | "version" | "A later release added this code" and "cutting a release" stay. |
 
-Already version, and unchanged: the crate's `VERSION`, `ServiceInfo.version`, the daemon state's `version` and `hider_version`, `Error::VersionMismatch`, `DaemonClient::version()`. Nothing else on the wire changes: the keys, the rpc verbs and the payload fields follow one pattern already.
+Already version, and unchanged: `status`'s line and its JSON, the crate's `VERSION`, `ServiceInfo.version`, the daemon state's `version` and `hider_version`, `Error::VersionMismatch`, `DaemonClient::version()`. Nothing else on the wire changes: the keys, the rpc verbs and the payload fields follow one pattern already.
 
 ## The Terms table
 
@@ -208,8 +206,8 @@ This covers every module of the SDK crate and the protocol crate. Docs elsewhere
 ## Not in it
 
 - **Any change in behavior.** Each commit is a rename or a rewording, and the tests change only in the names they use.
-- **The other crates' own names:** the daemon, the device crate, the tray, the window, the TUI and the CLI change only where they call something renamed here, and in `status`'s wording.
-- **The wire,** but for nothing: the one wire name that said release was #147's own, and is version there.
+- **The other crates' own names:** the daemon, the device crate, the tray, the window, the TUI and the CLI change only where they call something renamed here.
+- **The wire.** Its keys, rpc verbs and payload fields follow one pattern already, and the one field that said release was #147's own, which says version there.
 - **The prose of plans, concerns, the architecture and commit messages** beyond the words "link" and "release".
 
 ## Steps
@@ -225,9 +223,9 @@ Each step is one commit that passes `prek run -a`.
 7. Rename the SDK's inherited modules' internals.
 8. Rename the SDK's public API, with the callers in the tray, the window, the TUI and the CLI.
 9. Rename the protocol crate's, with the callers in the daemon and the clients.
-10. Say version for the number: the identifiers left, `status` and its JSON, the rustdoc and the user guide.
+10. Say version for the number: the identifiers left, the rustdoc and the user guide.
 11. Reword the rustdoc of both crates.
-12. Regenerate what is generated (`just docs-gen`, `just i18n-extract` if a shown string moved, the About page's screenshot if `status`'s wording shows in one) and retire this plan into `docs/conventions.md`.
+12. Regenerate what is generated (`just docs-gen`, and `just i18n-extract` if a shown string moved) and retire this plan into `docs/conventions.md`.
 
 Verified by the gates and the full test suite on CI. Since nothing behaves differently, a failing test means a rename was wrong.
 

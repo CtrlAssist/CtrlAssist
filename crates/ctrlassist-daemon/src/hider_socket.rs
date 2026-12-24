@@ -8,7 +8,7 @@
 //! the bind and the listen is refused, and the touch follows. The
 //! service run by hand with `--listen` does the same.
 //!
-//! The watch itself is the protocol's ([`Watched`]), by which a client
+//! The watch itself is the protocol's ([`SocketWatch`]), by which a client
 //! waits for the daemon's socket too. Here it has a thread of its own,
 //! which sleeps until the kernel or the daemon has something for it.
 
@@ -17,7 +17,7 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 use std::thread::JoinHandle;
 
-use ctrlassist_protocol::socket_watch::Watched;
+use ctrlassist_protocol::socket_watch::SocketWatch;
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 use tokio::sync::mpsc::UnboundedSender;
 use tracing::warn;
@@ -27,17 +27,17 @@ use crate::hotplug::Seen;
 /// The running watch on where the hiding service's socket is made.
 #[must_use = "dropping the watch stops it, and the hiding service's socket made is no longer heard"]
 #[derive(Debug)]
-pub(crate) struct SocketWatch {
+pub(crate) struct HiderSocketWatch {
     wake: OwnedFd,
     thread: Option<JoinHandle<()>>,
 }
 
-impl SocketWatch {
+impl HiderSocketWatch {
     /// Starts watching for the socket at `socket` being made, or made to
     /// take connections, and says each time to `seen`. The watch is in
     /// place once this returns.
     pub(crate) fn start(socket: &Path, seen: UnboundedSender<Seen>) -> io::Result<Self> {
-        let mut watched = Watched::new(socket)?;
+        let mut watched = SocketWatch::new(socket)?;
         let wake = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
         let stop = wake.try_clone()?;
         let thread = std::thread::Builder::new()
@@ -81,7 +81,7 @@ impl SocketWatch {
     }
 }
 
-impl Drop for SocketWatch {
+impl Drop for HiderSocketWatch {
     fn drop(&mut self) {
         let _ = rustix::io::write(self.wake.as_fd(), &1u64.to_ne_bytes());
         if let Some(thread) = self.thread.take() {
@@ -110,7 +110,7 @@ mod tests {
             .unwrap();
         let path = dir.path().join("hider.sock");
         let (seen, mut said) = unbounded_channel();
-        let watch = SocketWatch::start(&path, seen).unwrap();
+        let watch = HiderSocketWatch::start(&path, seen).unwrap();
         // Bound and not listened on, as systemd's is at first.
         let listener = socket(AddressFamily::UNIX, SocketType::SEQPACKET, None).unwrap();
         bind(&listener, &SocketAddrUnix::new(path.as_path()).unwrap()).unwrap();

@@ -24,7 +24,7 @@ use tracing::{debug, warn};
 
 /// A watch for a socket's file being made.
 #[derive(Debug)]
-pub struct Watched {
+pub struct SocketWatch {
     inotify: OwnedFd,
     socket: PathBuf,
     /// The directory watched, and its watch: the socket's own, or the
@@ -35,7 +35,7 @@ pub struct Watched {
 
 /// What one read of the watch came to.
 #[derive(Debug, Default)]
-struct Heard {
+struct WatchEvents {
     /// The socket may take connections where it didn't.
     made: bool,
     /// The watch is to move: to the directory below, made, or above, as
@@ -43,7 +43,7 @@ struct Heard {
     move_watch: bool,
 }
 
-impl Watched {
+impl SocketWatch {
     /// Watches for the socket at `socket` being made. A relative path is
     /// taken from the working directory, as connecting to it takes it: a
     /// bare file name has an empty directory, which can't be watched.
@@ -143,7 +143,7 @@ impl Watched {
     }
 
     /// What `event` says.
-    fn heard(&self, event: &inotify::Event<'_>, heard: &mut Heard) {
+    fn heard(&self, event: &inotify::Event<'_>, heard: &mut WatchEvents) {
         let events = event.events();
         if events.contains(ReadFlags::QUEUE_OVERFLOW) {
             // Anything may have been lost: the socket made among it.
@@ -179,7 +179,7 @@ impl Watched {
     /// Whether anything is watched: where nothing could be, the socket
     /// made is never heard.
     #[must_use]
-    pub fn is_placed(&self) -> bool {
+    pub fn is_active(&self) -> bool {
         self.dir.is_some()
     }
 
@@ -194,7 +194,7 @@ impl Watched {
     ///
     /// Fails if the watch can't be read.
     pub fn read(&mut self) -> io::Result<bool> {
-        let mut heard = Heard::default();
+        let mut heard = WatchEvents::default();
         let mut buffer = [MaybeUninit::uninit(); 4096];
         let mut events = inotify::Reader::new(&self.inotify, &mut buffer);
         loop {
@@ -212,13 +212,13 @@ impl Watched {
     }
 }
 
-impl AsFd for Watched {
+impl AsFd for SocketWatch {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.inotify.as_fd()
     }
 }
 
-impl AsRawFd for Watched {
+impl AsRawFd for SocketWatch {
     fn as_raw_fd(&self) -> RawFd {
         self.inotify.as_raw_fd()
     }
@@ -247,7 +247,7 @@ mod tests {
     }
 
     /// Whether the watch hears the socket made, within a moment.
-    fn hears(watched: &mut Watched) -> bool {
+    fn hears(watched: &mut SocketWatch) -> bool {
         loop {
             let mut fds = [PollFd::new(&watched.inotify, PollFlags::IN)];
             if poll(&mut fds, Some(&SETTLE)).unwrap() == 0 {
@@ -293,7 +293,7 @@ mod tests {
     fn a_socket_made_and_then_listened_on_is_heard_each_time() {
         let dir = a_dir();
         let path = dir.path().join("hider.sock");
-        let mut watched = Watched::new(&path).unwrap();
+        let mut watched = SocketWatch::new(&path).unwrap();
         assert!(!hears(&mut watched), "nothing yet");
         std::fs::write(dir.path().join("other"), "").unwrap();
         touch(&dir.path().join("other"));
@@ -314,7 +314,7 @@ mod tests {
         let dir = a_dir();
         let own = dir.path().join("ctrlassist");
         let path = own.join("hider.sock");
-        let mut watched = Watched::new(&path).unwrap();
+        let mut watched = SocketWatch::new(&path).unwrap();
         std::fs::create_dir(dir.path().join("elsewhere")).unwrap();
         assert!(!hears(&mut watched), "another directory is nothing");
         std::fs::create_dir(&own).unwrap();
@@ -338,7 +338,7 @@ mod tests {
         let dir = a_dir();
         let own = dir.path().join("ctrlassist");
         let path = own.join("zenoh.sock");
-        let mut watched = Watched::new(&path).unwrap();
+        let mut watched = SocketWatch::new(&path).unwrap();
         assert_eq!(watched.dir.as_ref().unwrap().1, dir.path());
         assert!(!watched.below_is_there(), "not made yet");
         std::fs::create_dir(&own).unwrap();
@@ -357,7 +357,7 @@ mod tests {
         let dir = a_dir();
         let own = dir.path().join("ctrlassist");
         let path = own.join("hider.sock");
-        let mut watched = Watched::new(&path).unwrap();
+        let mut watched = SocketWatch::new(&path).unwrap();
         std::fs::create_dir(&own).unwrap();
         let _listener = bound(&path);
         assert!(hears(&mut watched));
@@ -368,7 +368,7 @@ mod tests {
     /// there.
     #[test]
     fn a_socket_given_relative_is_watched_for_where_it_is_connected_to() {
-        let watched = Watched::new(Path::new("hider.sock")).unwrap();
+        let watched = SocketWatch::new(Path::new("hider.sock")).unwrap();
         let here = std::env::current_dir().unwrap();
         assert_eq!(watched.socket, here.join("hider.sock"));
         assert_eq!(watched.dir.map(|(_, dir)| dir), Some(here));
@@ -389,7 +389,7 @@ mod tests {
         if std::fs::read_dir(&own).is_ok() {
             return;
         }
-        let watched = Watched::new(&own.join("hider.sock")).unwrap();
+        let watched = SocketWatch::new(&own.join("hider.sock")).unwrap();
         // Readable again, for the directory to be removed with the test.
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(watched.dir.is_none(), "{:?}", watched.dir);

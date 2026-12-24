@@ -118,7 +118,7 @@ pub fn client_config(socket: &Path) -> Result<Config> {
 /// then at longer waits up to four. `zenoh::open` holds its thread until
 /// it is let in, so it is given a thread of its own. What a client's
 /// link falls back to where no event says when to try.
-pub fn client_config_trying(socket: &Path) -> Result<Config> {
+pub fn client_config_retrying(socket: &Path) -> Result<Config> {
     let mut config = client_config(socket)?;
     insert(&mut config, "connect/timeout_ms", "-1")?;
     Ok(config)
@@ -190,7 +190,7 @@ mod tests {
         let socket = Path::new("/tmp/ctrlassist-test.sock");
         router_config(socket).unwrap();
         client_config(socket).unwrap();
-        client_config_trying(socket).unwrap();
+        client_config_retrying(socket).unwrap();
     }
 
     #[test]

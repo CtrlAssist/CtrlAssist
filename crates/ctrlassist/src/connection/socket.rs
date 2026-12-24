@@ -7,26 +7,26 @@
 
 use std::path::Path;
 
-use ctrlassist_protocol::socket_watch::Watched;
+use ctrlassist_protocol::socket_watch::SocketWatch;
 use tokio::io::unix::AsyncFd;
 use tracing::warn;
 
 /// The socket's file being made, as it happens.
-pub(super) trait Appears {
+pub(super) trait WatchSocket {
     /// Returns as the file is made; `false` if that can't be heard, now
     /// or any more.
-    async fn appeared(&mut self) -> bool;
+    async fn wait_created(&mut self) -> bool;
 }
 
 /// The protocol's watch for the socket, waited on by the runtime; none
 /// where it couldn't be made, or has failed.
-pub(super) struct Appearing(Option<AsyncFd<Watched>>);
+pub(super) struct SocketWatcher(Option<AsyncFd<SocketWatch>>);
 
-impl Appearing {
+impl SocketWatcher {
     /// Watches for `socket`. Where it can't be, the daemon is waited for
     /// by zenoh's own trying.
-    pub(super) fn of(socket: &Path) -> Self {
-        let watched = Watched::new(socket).and_then(|watched| {
+    pub(super) fn new(socket: &Path) -> Self {
+        let watched = SocketWatch::new(socket).and_then(|watched| {
             // SAFETY: the descriptor is the watch's own, open for as
             // long as the watch is and never another, and the watch
             // is moved into the `AsyncFd`, which drops it.
@@ -42,15 +42,15 @@ impl Appearing {
     }
 }
 
-impl Appears for Appearing {
-    async fn appeared(&mut self) -> bool {
+impl WatchSocket for SocketWatcher {
+    async fn wait_created(&mut self) -> bool {
         let Some(watched) = &mut self.0 else {
             return false;
         };
         let failed = loop {
             // Nothing placed hears nothing, as where the directory was
             // made again and can't be watched: said by the watch itself.
-            if !watched.get_ref().is_placed() {
+            if !watched.get_ref().is_active() {
                 break None;
             }
             let mut ready = match watched.readable_mut().await {
@@ -89,8 +89,8 @@ mod tests {
     async fn the_socket_s_file_made_is_waited_for_on_the_runtime() {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("later/zenoh.sock");
-        let mut appearing = Appearing::of(&socket);
-        let waiting = appearing.appeared();
+        let mut appearing = SocketWatcher::new(&socket);
+        let waiting = appearing.wait_created();
         tokio::pin!(waiting);
         assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
         assert!(!socket.parent().unwrap().exists(), "nothing is made by it");
@@ -111,13 +111,13 @@ mod tests {
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o000)).unwrap();
         // Read all the same by a user who may read anything.
         let readable = std::fs::read_dir(&own).is_ok();
-        let mut appearing = Appearing::of(&own.join("zenoh.sock"));
-        let heard = tokio::time::timeout(BRIEF, appearing.appeared()).await;
+        let mut appearing = SocketWatcher::new(&own.join("zenoh.sock"));
+        let heard = tokio::time::timeout(BRIEF, appearing.wait_created()).await;
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o700)).unwrap();
         if readable {
             return;
         }
         assert_eq!(heard.ok(), Some(false));
-        assert!(!appearing.appeared().await);
+        assert!(!appearing.wait_created().await);
     }
 }

@@ -64,8 +64,8 @@ use zenoh::pubsub::Subscriber;
 use zenoh::sample::{Sample, SampleKind};
 use zenoh::session::LinkEventsListener;
 
-use self::open::{SessionOpener, next_session};
-use self::socket::{Appearing, Appears};
+use self::open::{ZenohOpener, open_next_session};
+use self::socket::{SocketWatcher, WatchSocket};
 use crate::task::Task;
 use crate::{Error, Result, Service};
 
@@ -319,10 +319,10 @@ impl Connection {
     /// Fails with [`Error::Transport`] if `socket` can't be a zenoh
     /// endpoint.
     pub(crate) fn connect(socket: &Path) -> Result<Self> {
-        let opener = SessionOpener::on(socket)
+        let opener = ZenohOpener::new(socket)
             .map_err(|e| Error::transport("name the daemon's socket", e))?;
         let state = watch::Sender::new(ConnectionState::Connecting);
-        let task = Task::spawn(run(opener, Appearing::of(socket), state.clone()));
+        let task = Task::spawn(run(opener, SocketWatcher::new(socket), state.clone()));
         Ok(Self {
             state,
             _task: Arc::new(task),
@@ -521,12 +521,12 @@ impl TokenSubscription {
 /// no token, as by the daemon that comes after one that was stopping.
 async fn wait_until_released(
     tokens: &mut watch::Receiver<LivelinessTokens>,
-    appearing: &mut impl Appears,
+    socket: &mut impl WatchSocket,
 ) {
     loop {
         tokio::select! {
             () = wait_closed(tokens) => return,
-            made = appearing.appeared() => {
+            made = socket.wait_created() => {
                 if !made {
                     // The file can't be heard made any more.
                     return wait_closed(tokens).await;
@@ -542,12 +542,12 @@ async fn wait_until_released(
 /// Keeps `current` at what there is of the daemon, for as long as it is
 /// polled.
 async fn run(
-    opener: SessionOpener,
-    mut appearing: Appearing,
+    opener: ZenohOpener,
+    mut socket: SocketWatcher,
     state: watch::Sender<ConnectionState>,
 ) {
     loop {
-        let session = next_session(&opener, &mut appearing, &state).await;
+        let session = open_next_session(&opener, &mut socket, &state).await;
         let subscribed = match TokenSubscription::declare(&session).await {
             Ok(subscribed) => subscribed,
             // Only a session that has closed refuses a subscription or a
@@ -556,7 +556,7 @@ async fn run(
                 warn!(%error, "a session on the daemon's socket took no subscription to its tokens; waiting for the next daemon");
                 drop(session);
                 state.send_replace(ConnectionState::NoDaemon);
-                if !appearing.appeared().await {
+                if !socket.wait_created().await {
                     // Neither an event nor a session that works: trying
                     // again now would only do the same.
                     error!("this client's connection to the daemon has ended");
@@ -569,7 +569,7 @@ async fn run(
         state.send_replace(ConnectionState::Connected(
             subscribed.daemon_session(session.clone()),
         ));
-        wait_until_released(&mut subscribed.tokens.subscribe(), &mut appearing).await;
+        wait_until_released(&mut subscribed.tokens.subscribe(), &mut socket).await;
         debug!("the session on the daemon's socket is let go of");
         // Let go of, and not closed: a call that took the session a
         // moment ago is answered on it, or ends as its daemon does, and
@@ -592,8 +592,8 @@ mod tests {
     /// A file made each time a test says so.
     struct Made(mpsc::UnboundedReceiver<()>);
 
-    impl Appears for Made {
-        async fn appeared(&mut self) -> bool {
+    impl WatchSocket for Made {
+        async fn wait_created(&mut self) -> bool {
             self.0.recv().await.is_some()
         }
     }
@@ -699,10 +699,10 @@ mod tests {
     #[tokio::test]
     async fn a_session_is_kept_until_its_tokens_are_over() {
         let daemon = keys::daemon_alive();
-        let (make, mut appearing) = made();
+        let (make, mut socket) = made();
         let tokens = watch::Sender::new(complete(&[&daemon]));
         let mut held = tokens.subscribe();
-        let kept = wait_until_released(&mut held, &mut appearing);
+        let kept = wait_until_released(&mut held, &mut socket);
         tokio::pin!(kept);
         assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
         // The file made anew while the daemon's token is there is its
@@ -717,17 +717,17 @@ mod tests {
     #[tokio::test]
     async fn a_session_whose_daemon_holds_no_token_goes_as_the_file_is_made_anew() {
         let daemon = keys::daemon_alive();
-        let (make, mut appearing) = made();
+        let (make, mut socket) = made();
         let tokens = watch::Sender::new(complete(&[]));
         make.send(()).unwrap();
-        wait_until_released(&mut tokens.subscribe(), &mut appearing).await;
+        wait_until_released(&mut tokens.subscribe(), &mut socket).await;
 
         // A watch that failed is listened to no more, and the tokens
         // are: the daemon's, which comes after all, and then goes.
-        let (make, mut appearing) = made();
+        let (make, mut socket) = made();
         drop(make);
         let mut held = tokens.subscribe();
-        let kept = wait_until_released(&mut held, &mut appearing);
+        let kept = wait_until_released(&mut held, &mut socket);
         tokio::pin!(kept);
         assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
         apply(&tokens, put(&daemon));

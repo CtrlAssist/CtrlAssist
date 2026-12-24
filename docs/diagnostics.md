@@ -53,7 +53,7 @@ Every client makes it with [`crates/ctrlassist-diagnostic`](../crates/ctrlassist
 }
 ```
 
-`schema_version` is there so a reader goes by the version rather than guessing from what fields are present; it is bumped when a field is renamed or removed. Schema 1 had `window`, `machine` and a `says` for each part, and nothing of it is kept.
+The bundle is printed with its keys in alphabetical order at every level, not in the order shown here ([an idea](ideas/bundle-keys-in-reading-order.md) has why). `schema_version` is there so a reader goes by the version rather than guessing from what fields are present; it is bumped when a field is renamed or removed. Schema 1 had `window`, `machine` and a `says` for each part, and nothing of it is kept.
 
 ## Where each field comes from
 

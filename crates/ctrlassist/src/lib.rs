@@ -169,7 +169,7 @@ impl DaemonClient {
     /// Panics if not called on a tokio runtime, which the client's tasks
     /// run on.
     pub fn connect(socket: &Path) -> Result<Self> {
-        Ok(Self::over(Connection::connect(socket)?))
+        Ok(Self::from_connection(Connection::connect(socket)?))
     }
 
     /// Start mirroring over a zenoh `session` the caller already holds on
@@ -186,10 +186,10 @@ impl DaemonClient {
     /// anything else has subscribed to them on it: tokens the session
     /// already knows are told in no order with what the client asks.
     pub async fn with_session(session: zenoh::Session) -> Self {
-        Self::over(Connection::from_session(session).await)
+        Self::from_connection(Connection::from_session(session).await)
     }
 
-    fn over(connection: Connection) -> Self {
+    fn from_connection(connection: Connection) -> Self {
         let mirror = LifetimeMirror::<DaemonMirror>::start(&connection);
         Self {
             clients: Clients::start(&connection, mirror.events().clone()),
@@ -265,7 +265,7 @@ impl DaemonClient {
 
     /// Wait until [`Self::is_presence_known`].
     pub async fn presence_known(&self) {
-        self.mirror.known().await;
+        self.mirror.wait_known().await;
     }
 
     /// Whether the daemon's liveliness token is present on the session
@@ -669,7 +669,7 @@ impl DaemonClient {
     /// Fails as any rpc can, with [`Error::VersionMismatch`] for a daemon
     /// on another release line.
     pub async fn check_release(&self) -> Result<()> {
-        self.checked().await.map(drop)
+        self.require_checked_session().await.map(drop)
     }
 
     async fn info(&self) -> Result<ServiceInfo> {
@@ -678,8 +678,8 @@ impl DaemonClient {
     }
 
     /// The session to ask the daemon on, its release known to match.
-    async fn checked(&self) -> Result<Arc<DaemonSession>> {
-        checked(
+    async fn require_checked_session(&self) -> Result<Arc<DaemonSession>> {
+        require_checked_session(
             &self.connection,
             &self.handshake,
             &self.events,
@@ -690,7 +690,7 @@ impl DaemonClient {
 
     /// Call a daemon rpc, once the daemon's release is known to match.
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
-        let session = self.checked().await?;
+        let session = self.require_checked_session().await?;
         session.call::<R>(Service::Daemon, request).await
     }
 
@@ -730,7 +730,7 @@ impl TrayClient {
     ///
     /// Panics if not called on a tokio runtime.
     pub fn connect(socket: &Path) -> Result<Self> {
-        Ok(Self::over(Connection::connect(socket)?))
+        Ok(Self::from_connection(Connection::connect(socket)?))
     }
 
     /// Start mirroring the tray over `daemon`'s link, rather than having
@@ -741,10 +741,10 @@ impl TrayClient {
     /// Panics if not called on a tokio runtime.
     #[must_use]
     pub fn beside(daemon: &DaemonClient) -> Self {
-        Self::over(daemon.connection.clone())
+        Self::from_connection(daemon.connection.clone())
     }
 
-    fn over(connection: Connection) -> Self {
+    fn from_connection(connection: Connection) -> Self {
         let mirror = LifetimeMirror::<TrayMirror>::start(&connection);
         Self {
             connection,
@@ -774,7 +774,7 @@ impl TrayClient {
 
     /// Wait until [`Self::is_presence_known`].
     pub async fn presence_known(&self) {
-        self.mirror.known().await;
+        self.mirror.wait_known().await;
     }
 
     /// Whether the tray's switches have arrived in the mirror for its
@@ -853,7 +853,7 @@ impl TrayClient {
     }
 
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
-        let session = checked(
+        let session = require_checked_session(
             &self.connection,
             &self.handshake,
             &self.events,
@@ -876,7 +876,7 @@ async fn require_session(connection: &Connection, service: Service) -> Result<Ar
 /// The session to ask `service` on, its release known to match: checked
 /// on that session, so that a call never goes to a daemon other than the
 /// one whose release was asked, as the next daemon's after an upgrade.
-async fn checked(
+async fn require_checked_session(
     connection: &Connection,
     handshake: &Handshake,
     events: &broadcast::Sender<StateEvent>,
@@ -884,7 +884,7 @@ async fn checked(
 ) -> Result<Arc<DaemonSession>> {
     let session = require_session(connection, service).await?;
     handshake
-        .ensure(events, session.zenoh.zid(), || {
+        .ensure_checked(events, session.zenoh.zid(), || {
             lifetime::service_info(&session, service)
         })
         .await?;
@@ -929,17 +929,17 @@ pub struct StateWatcher {
     /// The tray client's, when asked for; `None` once it is gone.
     tray: Option<broadcast::Receiver<StateEvent>>,
     /// The fallback poll, when on.
-    poll: Option<Poll>,
+    poll: Option<FallbackPoll>,
 }
 
 #[derive(Debug)]
-struct Poll {
+struct FallbackPoll {
     every: Duration,
     next: tokio::time::Instant,
 }
 
 /// What woke [`StateWatcher::next`].
-enum Woke {
+enum WakeReason {
     Daemon(std::result::Result<StateEvent, broadcast::error::RecvError>),
     Tray(std::result::Result<StateEvent, broadcast::error::RecvError>),
     Poll,
@@ -981,7 +981,7 @@ impl StateWatcher {
             poll: tokio::time::Instant::now()
                 .checked_add(every)
                 .filter(|_| !every.is_zero())
-                .map(|next| Poll { every, next }),
+                .map(|next| FallbackPoll { every, next }),
         }
     }
 
@@ -999,15 +999,15 @@ impl StateWatcher {
                 return None;
             }
             let woke = tokio::select! {
-                got = recv(self.daemon.as_mut()) => Woke::Daemon(got),
-                got = recv(self.tray.as_mut()) => Woke::Tray(got),
-                () = due(self.poll.as_ref()) => Woke::Poll,
+                got = recv(self.daemon.as_mut()) => WakeReason::Daemon(got),
+                got = recv(self.tray.as_mut()) => WakeReason::Tray(got),
+                () = wait_due(self.poll.as_ref()) => WakeReason::Poll,
             };
             let (got, source) = match woke {
-                Woke::Daemon(got) => (got, &mut self.daemon),
-                Woke::Tray(got) => (got, &mut self.tray),
-                Woke::Poll => {
-                    self.polled();
+                WakeReason::Daemon(got) => (got, &mut self.daemon),
+                WakeReason::Tray(got) => (got, &mut self.tray),
+                WakeReason::Poll => {
+                    self.reschedule();
                     return Some(StateEvent::FallbackPoll);
                 }
             };
@@ -1048,7 +1048,7 @@ impl StateWatcher {
             .as_ref()
             .is_some_and(|poll| poll.next <= tokio::time::Instant::now())
         {
-            self.polled();
+            self.reschedule();
             return Some(StateEvent::FallbackPoll);
         }
         None
@@ -1057,7 +1057,7 @@ impl StateWatcher {
     /// The poll fired: the next one is a whole interval from now, so a
     /// watcher that wasn't read for a while gets one, not a backlog.
     /// Where the clock can't count that far ahead, it was the last.
-    fn polled(&mut self) {
+    fn reschedule(&mut self) {
         if let Some(poll) = &mut self.poll {
             match tokio::time::Instant::now().checked_add(poll.every) {
                 Some(next) => poll.next = next,
@@ -1078,7 +1078,7 @@ async fn recv(
 }
 
 /// When the fallback poll is due, or never with it off.
-async fn due(poll: Option<&Poll>) {
+async fn wait_due(poll: Option<&FallbackPoll>) {
     match poll {
         Some(poll) => tokio::time::sleep_until(poll.next).await,
         None => std::future::pending().await,
@@ -1183,7 +1183,7 @@ mod tests {
             replay: VecDeque::new(),
             daemon: Some(heard),
             tray: None,
-            poll: Some(Poll {
+            poll: Some(FallbackPoll {
                 every: Duration::MAX,
                 next: tokio::time::Instant::now(),
             }),

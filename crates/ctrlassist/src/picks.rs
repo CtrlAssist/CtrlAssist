@@ -12,7 +12,7 @@ use crate::Profile;
 
 /// The picks made at one profile that the daemon hasn't all published.
 #[derive(Debug)]
-struct Held {
+struct ProfilePicks {
     /// The profile's text as it was kept before them.
     was: String,
     /// The text each of them sent, oldest first: the last is the one
@@ -26,7 +26,7 @@ struct Held {
 pub struct Picks {
     /// The profiles picked at whose picks the daemon hasn't all
     /// published yet.
-    held: BTreeMap<String, Held>,
+    held: BTreeMap<String, ProfilePicks>,
     /// How many picks at each profile the daemon hasn't answered yet. It
     /// takes a profile's in turn, so with none left it keeps the last.
     unanswered: BTreeMap<String, usize>,
@@ -40,7 +40,7 @@ impl Picks {
     pub fn pick(&mut self, name: &str, was: &str, toml: &str) {
         self.held
             .entry(name.to_string())
-            .or_insert_with(|| Held {
+            .or_insert_with(|| ProfilePicks {
                 was: was.to_string(),
                 sent: Vec::new(),
             })

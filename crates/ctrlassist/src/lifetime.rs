@@ -80,7 +80,7 @@ pub(crate) trait Mirror: Default + std::fmt::Debug + Send + 'static {
 }
 
 #[derive(Debug, Default)]
-struct Tracked<M> {
+struct MirrorState<M> {
     mirror: M,
     /// Whether the daemon's token is present and every subscription is
     /// declared.
@@ -94,7 +94,7 @@ struct Tracked<M> {
 /// A mirror that follows the daemon's lifetime: see the module docs.
 #[derive(Debug)]
 pub(crate) struct LifetimeMirror<M> {
-    tracked: Arc<Mutex<Tracked<M>>>,
+    tracked: Arc<Mutex<MirrorState<M>>>,
     events: broadcast::Sender<StateEvent>,
     handshake: Arc<Handshake>,
     /// Woken whenever a sample arrives, for the hydration wait.
@@ -126,7 +126,7 @@ impl<M> Clone for LifetimeMirror<M> {
 /// task per subscription.
 struct Lifetime {
     setup: Task,
-    pumps: Pumps,
+    pumps: PumpTasks,
 }
 
 impl Lifetime {
@@ -164,9 +164,9 @@ impl Drop for Lifetime {
 /// is left running when the lifetime ends or is dropped partway through
 /// subscribing.
 #[derive(Clone, Default)]
-struct Pumps(Arc<Mutex<Vec<Task>>>);
+struct PumpTasks(Arc<Mutex<Vec<Task>>>);
 
-impl Pumps {
+impl PumpTasks {
     fn register(&self, pump: Task) {
         self.lock().push(pump);
     }
@@ -189,7 +189,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     pub(crate) fn start(connection: &Connection) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let mut this = Self {
-            tracked: Arc::new(Mutex::new(Tracked::default())),
+            tracked: Arc::new(Mutex::new(MirrorState::default())),
             events,
             handshake: Arc::new(Handshake::new(M::SERVICE)),
             arrived: Arc::new(Notify::new()),
@@ -198,7 +198,7 @@ impl<M: Mirror> LifetimeMirror<M> {
         };
         // The sessions and not the link: the task's hold on a link would
         // keep the link, and so itself.
-        let follow = Task::spawn(this.clone().follow(connection.subscribe()));
+        let follow = Task::spawn(this.clone().run(connection.subscribe()));
         this.owner = Some(Arc::new(follow));
         this
     }
@@ -210,7 +210,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     }
 
     /// Wait until the service's presence is known.
-    pub(crate) async fn known(&self) {
+    pub(crate) async fn wait_known(&self) {
         // The sender lives as long as this mirror, which is borrowed, so
         // the wait ends only with the answer.
         let _ = self.known.subscribe().wait_for(|known| *known).await;
@@ -242,7 +242,7 @@ impl<M: Mirror> LifetimeMirror<M> {
         &self.handshake
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Tracked<M>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, MirrorState<M>> {
         self.tracked
             .lock()
             .expect("nothing panics while the mirror lock is held")
@@ -250,7 +250,7 @@ impl<M: Mirror> LifetimeMirror<M> {
 
     /// Follows the service through whatever the link has, until the link
     /// is let go.
-    async fn follow(self, mut sessions: watch::Receiver<ConnectionState>) {
+    async fn run(self, mut sessions: watch::Receiver<ConnectionState>) {
         loop {
             let state = sessions.borrow_and_update().clone();
             let there = match state {
@@ -261,7 +261,7 @@ impl<M: Mirror> LifetimeMirror<M> {
                     sessions.changed().await.is_ok()
                 }
                 ConnectionState::Connected(session) => {
-                    self.follow_on(&session, &mut sessions).await
+                    self.run_on_session(&session, &mut sessions).await
                 }
             };
             if !there {
@@ -274,7 +274,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// link's: a lifetime while any token of the service's is among the
     /// session's, as two trays' may be, the last ended as the session
     /// goes. Returns whether the link is still there.
-    async fn follow_on(
+    async fn run_on_session(
         &self,
         session: &Arc<DaemonSession>,
         sessions: &mut watch::Receiver<ConnectionState>,
@@ -289,14 +289,14 @@ impl<M: Mirror> LifetimeMirror<M> {
         let there = loop {
             let present = tokens.borrow_and_update().of_service(M::SERVICE);
             if let Some((ended, _)) = lifetime.take_if(|(_, with)| !with.is_subset(&present)) {
-                self.end(ended).await;
+                self.end_lifetime(ended).await;
             }
             if lifetime.is_none() {
                 if present.is_empty() {
                     // The session's tokens are whole: it isn't there.
                     self.known.send_replace(true);
                 } else {
-                    lifetime = Some((self.begin(session), present));
+                    lifetime = Some((self.begin_lifetime(session), present));
                 }
             }
             tokio::select! {
@@ -305,7 +305,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             }
         };
         if let Some((begun, _)) = lifetime {
-            self.end(begun).await;
+            self.end_lifetime(begun).await;
         }
         there
     }
@@ -313,7 +313,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// Ends a lifetime: its tasks first, then what they mirrored, with
     /// an event for each thing that was showing, and the service's going
     /// last.
-    async fn end(&self, lifetime: Lifetime) {
+    async fn end_lifetime(&self, lifetime: Lifetime) {
         lifetime.end().await;
         let removed = {
             let mut tracked = self.lock();
@@ -332,9 +332,9 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// for it finds the subscriptions in place, their history replaying
     /// as it arrives. Then check its release, and wait for the history
     /// to arrive.
-    fn begin(&self, session: &Arc<DaemonSession>) -> Lifetime {
+    fn begin_lifetime(&self, session: &Arc<DaemonSession>) -> Lifetime {
         let deadline = tokio::time::Instant::now() + HYDRATE_DEADLINE;
-        let pumps = Pumps::default();
+        let pumps = PumpTasks::default();
         let setup = Task::spawn({
             let this = self.clone();
             let session = Arc::clone(session);
@@ -348,7 +348,7 @@ impl<M: Mirror> LifetimeMirror<M> {
                 this.known.send_replace(true);
                 let lifetime = this.handshake.appeared(&this.events, session.zenoh.zid());
                 tokio::join!(
-                    this.check(lifetime, &session),
+                    this.check_version(lifetime, &session),
                     this.hydrate(events, deadline)
                 );
             }
@@ -361,12 +361,12 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// a check that got no answer, backing off, until one settles or the
     /// lifetime ends. Runs on the lifetime's setup task, so it ends with
     /// the lifetime, and with the client.
-    async fn check(&self, lifetime: u64, session: &DaemonSession) {
+    async fn check_version(&self, lifetime: u64, session: &DaemonSession) {
         let mut backoff = CHECK_RETRY_FIRST;
         loop {
             let checked = self
                 .handshake
-                .ensure(&self.events, session.zenoh.zid(), || {
+                .ensure_checked(&self.events, session.zenoh.zid(), || {
                     service_info(session, M::SERVICE)
                 })
                 .await;
@@ -443,7 +443,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// state under one key than that stopped the declaration for good,
     /// and the client never found the daemon alive. What a daemon
     /// publishes is its state, which is what bounds the queue.
-    async fn subscribe(&self, session: &Session, pumps: &Pumps) {
+    async fn subscribe(&self, session: &Session, pumps: &PumpTasks) {
         let mut backoff = SUBSCRIBE_RETRY_FIRST;
         loop {
             let mut failed = None;
@@ -528,7 +528,7 @@ mod tests {
     /// stops the pumps that task goes on to spawn.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_lifetime_dropped_while_subscribing_stops_its_pumps() {
-        let pumps = Pumps::default();
+        let pumps = PumpTasks::default();
         let (alive, gone) = oneshot::channel();
         let (busy, declaring) = oneshot::channel();
         let setup = Task::spawn({
@@ -552,7 +552,7 @@ mod tests {
     /// CloseOnDrop a lifetime stops every pump, and waits for each.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn ending_a_lifetime_stops_every_pump() {
-        let pumps = Pumps::default();
+        let pumps = PumpTasks::default();
         let mut gone = Vec::new();
         for _ in 0..3 {
             let (alive, went) = oneshot::channel();

@@ -35,11 +35,11 @@ pub(crate) struct Handshake {
     checking: tokio::sync::Mutex<()>,
     /// The settled answer for the current lifetime. A plain mutex, never
     /// held across an await, so a reader always sees a settled answer.
-    known: Mutex<Known>,
+    known: Mutex<HandshakeState>,
 }
 
 #[derive(Debug, Default)]
-struct Known {
+struct HandshakeState {
     /// Bumped each time the service's token appears or goes, so a check
     /// started in one lifetime, or between two, can't settle the next
     /// one's answer.
@@ -48,11 +48,11 @@ struct Known {
     /// time an answer is kept, and the only session it stands for. A
     /// client's link has another for the daemon that comes next.
     on: Option<ZenohId>,
-    settled: Option<Settled>,
+    settled: Option<CheckOutcome>,
 }
 
 #[derive(Debug, Clone)]
-struct Settled {
+struct CheckOutcome {
     info: rpc::ServiceInfo,
     compatible: bool,
 }
@@ -62,7 +62,7 @@ impl Handshake {
         Self {
             service,
             checking: tokio::sync::Mutex::new(()),
-            known: Mutex::new(Known::default()),
+            known: Mutex::new(HandshakeState::default()),
         }
     }
 
@@ -79,7 +79,7 @@ impl Handshake {
     /// `session` is the one the caller goes on to ask on, and `info`
     /// asks on it: an answer settled for another session, as the daemon
     /// before this one's, doesn't pass.
-    pub(crate) async fn ensure<F, Fut>(
+    pub(crate) async fn ensure_checked<F, Fut>(
         &self,
         events: &broadcast::Sender<StateEvent>,
         session: ZenohId,
@@ -89,7 +89,7 @@ impl Handshake {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<rpc::ServiceInfo>>,
     {
-        if let Some(settled) = self.settled_on(session) {
+        if let Some(settled) = self.outcome_for(session) {
             return self.outcome(&settled);
         }
         let _checking = self.checking.lock().await;
@@ -102,7 +102,7 @@ impl Handshake {
             (known.lifetime, alive)
         };
         let info = info().await?;
-        let settled = Settled {
+        let settled = CheckOutcome {
             compatible: ctrlassist_protocol::compatible(VERSION, &info.version),
             info,
         };
@@ -183,25 +183,25 @@ impl Handshake {
         (receiver, replay)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Known> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HandshakeState> {
         self.known
             .lock()
             .expect("nothing panics while the handshake lock is held")
     }
 
-    fn settled(&self) -> Option<Settled> {
+    fn settled(&self) -> Option<CheckOutcome> {
         self.lock().settled.clone()
     }
 
     /// The settled answer, if it is `session`'s.
-    fn settled_on(&self, session: ZenohId) -> Option<Settled> {
+    fn outcome_for(&self, session: ZenohId) -> Option<CheckOutcome> {
         let known = self.lock();
         (known.on == Some(session))
             .then(|| known.settled.clone())
             .flatten()
     }
 
-    fn outcome(&self, settled: &Settled) -> Result<()> {
+    fn outcome(&self, settled: &CheckOutcome) -> Result<()> {
         if settled.compatible {
             Ok(())
         } else {
@@ -209,7 +209,7 @@ impl Handshake {
         }
     }
 
-    fn events(&self, settled: &Settled) -> Vec<StateEvent> {
+    fn events(&self, settled: &CheckOutcome) -> Vec<StateEvent> {
         let mut events = vec![StateEvent::ReleaseChecked(self.service)];
         if !settled.compatible {
             events.push(StateEvent::VersionMismatch {
@@ -276,7 +276,7 @@ mod tests {
         handshake.disappeared(&events);
         // The old daemon, draining, on another release.
         let old = handshake
-            .ensure(&events, session(1), || async { Ok(info("99.0.0")) })
+            .ensure_checked(&events, session(1), || async { Ok(info("99.0.0")) })
             .await;
         assert!(matches!(old, Err(Error::VersionMismatch { .. })));
         assert!(handshake.info().is_none(), "nothing settled with no token");
@@ -289,7 +289,7 @@ mod tests {
             "the new lifetime starts unchecked"
         );
         handshake
-            .ensure(&events, session(1), || async { Ok(info(VERSION)) })
+            .ensure_checked(&events, session(1), || async { Ok(info(VERSION)) })
             .await
             .unwrap();
         assert_eq!(handshake.info().unwrap().version, VERSION);
@@ -312,7 +312,7 @@ mod tests {
         let handshake = Handshake::new(Service::Daemon);
         let (events, _heard) = broadcast::channel(16);
         handshake
-            .ensure(&events, session(1), || async {
+            .ensure_checked(&events, session(1), || async {
                 handshake.appeared(&events, session(1));
                 Ok(info(VERSION))
             })
@@ -332,7 +332,7 @@ mod tests {
 
         handshake.appeared(&events, session(1));
         handshake
-            .ensure(&events, session(1), || async { Ok(info("99.0.0")) })
+            .ensure_checked(&events, session(1), || async { Ok(info("99.0.0")) })
             .await
             .unwrap_err();
         let (mut late, replay) = handshake.subscribe(&events);
@@ -365,19 +365,19 @@ mod tests {
         let (events, _) = broadcast::channel(16);
         handshake.appeared(&events, session(1));
         handshake
-            .ensure(&events, session(1), || async { Ok(info(VERSION)) })
+            .ensure_checked(&events, session(1), || async { Ok(info(VERSION)) })
             .await
             .unwrap();
         // A call that has the next daemon's session, before this client
         // has taken the first one's going.
         let refused = handshake
-            .ensure(&events, session(2), || async { Ok(info("99.0.0")) })
+            .ensure_checked(&events, session(2), || async { Ok(info("99.0.0")) })
             .await;
         assert!(matches!(refused, Err(Error::VersionMismatch { .. })));
         assert_eq!(handshake.info().unwrap().version, VERSION);
         assert!(handshake.known_mismatch().is_none(), "nothing was settled");
         handshake
-            .ensure(&events, session(1), || async { unreachable!("settled") })
+            .ensure_checked(&events, session(1), || async { unreachable!("settled") })
             .await
             .unwrap();
     }

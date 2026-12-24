@@ -22,7 +22,7 @@ use tracing::warn;
 use zenoh::Session;
 use zenoh::liveliness::LivelinessToken;
 
-use crate::connection::{self, Connection, LivelinessTokens, PerSession};
+use crate::connection::{self, Connection, LivelinessTokens, PerSessionHandle};
 use crate::task::Task;
 use crate::{Error, Result, StateEvent};
 
@@ -31,15 +31,15 @@ use crate::{Error, Result, StateEvent};
 #[derive(Debug)]
 #[must_use = "dropping it withdraws the client's token: the client is no longer listed"]
 pub struct Announcement {
-    _declared: Declared,
+    _declaration: Declaration,
 }
 
 #[derive(Debug)]
-enum Declared {
+enum Declaration {
     /// Declared on one session, which this token belongs to.
     Once { _token: LivelinessToken },
     /// Declared on each session of a connection.
-    PerSession { _declaring: PerSession },
+    PerSession { _declaring: PerSessionHandle },
 }
 
 impl Announcement {
@@ -55,7 +55,7 @@ impl Announcement {
     /// Fails only with [`Error::Transport`].
     pub async fn declare(session: &Session, kind: ClientKind) -> Result<Self> {
         Ok(Self {
-            _declared: Declared::Once {
+            _declaration: Declaration::Once {
                 _token: declare_token(session, kind).await?,
             },
         })
@@ -71,7 +71,7 @@ impl Announcement {
                 .ok()
         });
         Self {
-            _declared: Declared::PerSession {
+            _declaration: Declaration::PerSession {
                 _declaring: declaring,
             },
         }

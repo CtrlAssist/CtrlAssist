@@ -99,7 +99,7 @@ pub enum StateEvent {
     DaemonDisappeared,
     /// The set of announced clients changed: one connected, one left,
     /// or all of them went with the daemon that relayed their
-    /// announcements. Re-read [`DaemonClient::clients`].
+    /// announcements. Re-read [`DaemonClient::list_clients`].
     ClientsChanged,
     /// The tray's liveliness token appeared: its settings service is
     /// running. Sent once per lifetime of the tray. A watcher built
@@ -256,7 +256,7 @@ impl DaemonClient {
     /// keys the client itself follows, `ctrlassist/alive/**`. When such
     /// a subscriber is dropped, zenoh ends every interest the session
     /// has in those keys, including the client's own, and the client is
-    /// never told of a token again. [`Self::clients`] and the reads of
+    /// never told of a token again. [`Self::list_clients`] and the reads of
     /// [`DaemonClient`] and [`TrayClient`] report what those tokens
     /// say.
     #[must_use]
@@ -288,7 +288,7 @@ impl DaemonClient {
     /// [`StateEvent::ClientsChanged`] is sent when it should be read
     /// again.
     #[must_use]
-    pub fn clients(&self) -> Vec<Client> {
+    pub fn list_clients(&self) -> Vec<Client> {
         self.clients.list()
     }
 
@@ -445,7 +445,7 @@ impl DaemonClient {
         Ok(self.call::<profile::Validate>(&request).await?.problem)
     }
 
-    /// Saves `toml` as the profile `name`, creating it or replacing the
+    /// Keeps `toml` as the profile `name`, creating it or replacing the
     /// one that has the name.
     ///
     /// The daemon writes the profile to disk before it answers. The
@@ -655,7 +655,7 @@ impl DaemonClient {
     ///   says which there are.
     ///
     /// Also fails as any rpc can.
-    pub async fn select(&self, setup: &str, node: &str, choice: Option<&str>) -> Result<()> {
+    pub async fn select_choice(&self, setup: &str, node: &str, choice: Option<&str>) -> Result<()> {
         let request = rpc::SelectRequest {
             name: setup.to_string(),
             node: node.to_string(),
@@ -819,7 +819,7 @@ impl DaemonClient {
     ///
     /// Fails as any rpc can, except with [`Error::VersionMismatch`].
     pub async fn fetch_version(&self) -> Result<String> {
-        Ok(self.info().await?.version)
+        Ok(self.fetch_service_info().await?.version)
     }
 
     /// Checks that the daemon is there and runs a version this client
@@ -834,9 +834,9 @@ impl DaemonClient {
         self.require_checked_session().await.map(drop)
     }
 
-    async fn info(&self) -> Result<ServiceInfo> {
+    async fn fetch_service_info(&self) -> Result<ServiceInfo> {
         let session = require_session(&self.connection, Service::Daemon).await?;
-        lifetime::service_info(&session, Service::Daemon).await
+        lifetime::fetch_service_info(&session, Service::Daemon).await
     }
 
     /// Returns the session to call the daemon on, once the daemon's
@@ -994,7 +994,7 @@ impl TrayClient {
     }
 
     /// Changes the notification switches that `patch` sets, and leaves
-    /// the rest as they are. The tray saves them to its settings file
+    /// the rest as they are. The tray writes them to its settings file
     /// and publishes them again.
     ///
     /// # Errors
@@ -1073,7 +1073,7 @@ async fn require_checked_session(
     let session = require_session(connection, service).await?;
     handshake
         .ensure_checked(events, session.zenoh.zid(), || {
-            lifetime::service_info(&session, service)
+            lifetime::fetch_service_info(&session, service)
         })
         .await?;
     Ok(session)

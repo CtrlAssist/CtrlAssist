@@ -334,7 +334,7 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
     // is from when the daemon holds it.
     let looking = DaemonClient::connect(&socket).unwrap();
     tokio::time::timeout(CONVERGE, async {
-        while looking.clients().is_empty() {
+        while looking.list_clients().is_empty() {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
     })

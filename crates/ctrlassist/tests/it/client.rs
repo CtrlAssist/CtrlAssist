@@ -706,7 +706,7 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
     // is from when the daemon holds it.
     let looking = DaemonClient::connect(&socket).unwrap();
     eventually("the tray's token never reached the daemon", async || {
-        !looking.clients().is_empty()
+        !looking.list_clients().is_empty()
     })
     .await;
     for _ in 0..20 {
@@ -946,7 +946,7 @@ async fn a_client_over_a_closed_session_has_no_daemon() {
     let _there = client.announce(ctrlassist::ClientKind::Tui);
     let mirror = client.mirror_pad("address:0a:1b:2c:3d:4e:14");
     assert_eq!(mirror.latest(), None);
-    assert_eq!(client.clients(), Vec::new());
+    assert_eq!(client.list_clients(), Vec::new());
     assert!(matches!(
         client.fetch_version().await,
         Err(Error::Unavailable { .. })
@@ -988,7 +988,7 @@ async fn a_daemon_that_dies_is_gone_to_a_client_that_found_it_there() {
     drop(daemon);
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonDisappeared).await;
     assert!(!client.is_available() && !client.is_token_present());
-    assert_eq!(client.clients(), Vec::new());
+    assert_eq!(client.list_clients(), Vec::new());
 
     // And the next one is found, as a daemon of its own.
     let _next = Dying::on(&socket);

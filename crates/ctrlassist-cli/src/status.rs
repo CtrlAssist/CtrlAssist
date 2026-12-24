@@ -116,7 +116,7 @@ async fn published(socket: &Path) -> (Option<Audio>, Option<Vec<Client>>) {
         .as_ref()
         .and_then(|client| client.daemon_state().ok().flatten())
         .map(|state| state.audio);
-    (audio, client.map(|client| client.clients()))
+    (audio, client.map(|client| client.list_clients()))
 }
 
 /// `clients` in a line: each kind with its version, in order of both,

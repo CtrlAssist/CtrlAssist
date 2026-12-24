@@ -17,7 +17,7 @@ use crate::fake::FakeDaemon;
 /// The kinds listed, one for each instance.
 fn kinds(client: &DaemonClient) -> Vec<String> {
     client
-        .clients()
+        .list_clients()
         .into_iter()
         .map(|client| client.kind)
         .collect()
@@ -34,7 +34,7 @@ async fn each_client_that_says_it_is_there_is_listed_by_the_others() {
     let daemon = FakeDaemon::start(&socket, VERSION).await;
     let window = DaemonClient::connect(&socket).unwrap();
     let mut watcher = StateWatcher::new(&window, None, StateWatcherConfig::default());
-    assert_eq!(window.clients(), Vec::new(), "nobody has said so yet");
+    assert_eq!(window.list_clients(), Vec::new(), "nobody has said so yet");
 
     let _window_there = window.announce(ClientKind::Gui);
     let terminals = [
@@ -54,7 +54,7 @@ async fn each_client_that_says_it_is_there_is_listed_by_the_others() {
         .await;
     }
     next_matching(&mut watcher, |e| *e == StateEvent::ClientsChanged).await;
-    let listed = window.clients();
+    let listed = window.list_clients();
     assert!(listed.iter().all(|client| client.version == VERSION));
     let instances: BTreeSet<&str> = listed.iter().map(|c| c.instance.as_str()).collect();
     assert_eq!(instances.len(), 3, "each is an instance of its own");
@@ -76,10 +76,10 @@ async fn each_client_that_says_it_is_there_is_listed_by_the_others() {
 
     // The daemon goes, and with it the list; the next daemon is told
     // again, by another instance's name.
-    let before = window.clients();
+    let before = window.list_clients();
     daemon.stop().await;
     eventually("the list outlived the daemon", async || {
-        window.clients().is_empty()
+        window.list_clients().is_empty()
     })
     .await;
     let daemon = FakeDaemon::start(&socket, VERSION).await;
@@ -87,7 +87,7 @@ async fn each_client_that_says_it_is_there_is_listed_by_the_others() {
         kinds(&window) == ["gui"]
     })
     .await;
-    assert_ne!(window.clients(), before, "a session is one daemon's");
+    assert_ne!(window.list_clients(), before, "a session is one daemon's");
     // One session for each client still there, and none left over from
     // the daemon before: the window, the terminal that stayed, the quiet
     // one.
@@ -115,7 +115,11 @@ async fn a_command_reads_the_whole_list_at_once() {
     .await;
 
     let command = DaemonClient::with_session(session(&socket).await).await;
-    assert_eq!(command.clients(), window.clients(), "with no wait");
+    assert_eq!(
+        command.list_clients(),
+        window.list_clients(),
+        "with no wait"
+    );
     daemon.stop().await;
 }
 
@@ -145,7 +149,7 @@ async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
     // The list is the connection's, read at once; the tray's coming is said by
     // the tray's mirror, after it.
     assert_eq!(
-        client.clients(),
+        client.list_clients(),
         [Client {
             kind: "tray".into(),
             instance: first.zid().to_string(),
@@ -216,6 +220,6 @@ async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
         "the token that is no tray's was taken for one"
     );
     assert!(!tray.is_available());
-    assert_eq!(client.clients(), Vec::new());
+    assert_eq!(client.list_clients(), Vec::new());
     daemon.stop().await;
 }

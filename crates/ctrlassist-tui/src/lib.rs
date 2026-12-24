@@ -103,7 +103,7 @@ async fn perform(daemon: DaemonClient, request: Request) -> Answer {
             setup,
             node,
             choice,
-        } => match daemon.select(&setup, &node, Some(&choice)).await {
+        } => match daemon.select_choice(&setup, &node, Some(&choice)).await {
             Ok(()) => Answer::Done(None),
             Err(error) => refused(format!("couldn't hand {node} to {choice}"), &error),
         },

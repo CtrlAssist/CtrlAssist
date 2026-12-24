@@ -372,7 +372,7 @@ impl Reactor {
     /// connection may break. What was found is read as it stands, never
     /// waiting on a request to the service under way.
     pub(crate) async fn publish_hiding(&mut self) {
-        let (now, release) = (self.hiding.mechanism(), self.hiding.service_release());
+        let (now, release) = (self.hiding.mechanism(), self.hiding.service_version());
         let Some(state) = self
             .state
             .clone()

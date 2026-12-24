@@ -12,7 +12,7 @@ macro_rules! error_codes {
             /// every [`WireError`]. Serialized as its kebab-case
             /// string.
             ///
-            /// A code this version doesn't know, which a later version
+            /// A code this version doesn't know, which a later release
             /// of the daemon may add, is read as [`ErrorCode::Unknown`]
             /// holding the code as received, so the refusal and its
             /// message still reach the caller.
@@ -21,7 +21,7 @@ macro_rules! error_codes {
             pub enum ErrorCode {
                 $( $(#[$meta])* $name, )*
                 /// A code this version doesn't know, from a daemon of a
-                /// later version. The request was still refused, for a
+                /// later release. The request was still refused, for a
                 /// reason that only the message gives.
                 Unknown(UnknownCode),
             }
@@ -104,7 +104,7 @@ error_codes! {
     PadRefused = "pad-refused",
     /// The profile is invalid. The message says where and why.
     InvalidProfile = "invalid-profile",
-    /// No profile is saved under the given name.
+    /// No profile is kept under the given name.
     UnknownProfile = "unknown-profile",
     /// A setup with that name already exists.
     SetupExists = "setup-exists",

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::JoinHandle;
 
 use ctrlassist_hider::{
-    Client, Error, Refusal, Reply, Request, Token, is_unknown_to_the_kernel, pack_release, receive,
+    Client, Error, Refusal, Reply, Request, Token, is_unknown_to_the_kernel, pack_version, receive,
     send, take_descriptors,
 };
 use rustix::event::{PollFd, PollFlags, poll};
@@ -62,7 +62,7 @@ fn ok(token: u32) -> Reply {
 fn admit(connection: &OwnedFd) {
     let (request, fds) = next(connection);
     assert_eq!((request, fds.len()), (Request::Version, 0));
-    let release = ok(pack_release("1.2.3"));
+    let release = ok(pack_version("1.2.3"));
     send(connection.as_fd(), &release.encode(), &[]).unwrap();
 }
 
@@ -156,7 +156,7 @@ fn the_service_s_release_travels_where_a_token_goes() {
         let (request, fds) = next(&connection);
         assert_eq!(request, Request::Version);
         assert!(fds.is_empty());
-        let packed = pack_release("12.34.56-rc.1+build");
+        let packed = pack_version("12.34.56-rc.1+build");
         send(connection.as_fd(), &ok(packed).encode(), &[]).unwrap();
         let (request, _) = next(&connection);
         assert_eq!(request, Request::Version);
@@ -172,9 +172,9 @@ fn the_service_s_release_travels_where_a_token_goes() {
     service.join().unwrap();
 
     // The largest that fits, and what doesn't or isn't a release.
-    assert_eq!(pack_release("4095.1023.1023"), u32::MAX);
+    assert_eq!(pack_version("4095.1023.1023"), u32::MAX);
     for not in ["", "1.2", "1.2.3.4", "one.2.3", "4096.0.0", "0.1024.0"] {
-        assert_eq!(pack_release(not), 0, "{not}");
+        assert_eq!(pack_version(not), 0, "{not}");
     }
 }
 

@@ -119,9 +119,9 @@ pub(crate) struct LifetimeMirror<M> {
     /// Whether it is known if the service is present. See the module
     /// docs. Once set, it is never cleared.
     known: Arc<watch::Sender<bool>>,
-    /// The follow task, held by each of the client's copies of this
-    /// mirror. When the last copy is dropped, the task ends and releases
-    /// the session it holds. The task's own copies hold `None`, because
+    /// The follow task, held by each of the client's clones of this
+    /// mirror. When the last clone is dropped, the task ends and releases
+    /// the session it holds. The task's own clones hold `None`, because
     /// otherwise the task would keep itself alive.
     owner: Option<Arc<Task>>,
 }
@@ -407,7 +407,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             let checked = self
                 .handshake
                 .ensure_checked(&self.events, session.zenoh.zid(), || {
-                    service_info(session, M::SERVICE)
+                    fetch_service_info(session, M::SERVICE)
                 })
                 .await;
             // Settled, a mismatch included; or the service went away, and
@@ -548,7 +548,10 @@ impl<M: Mirror> LifetimeMirror<M> {
 }
 
 /// Asks `service` on `session` for its version and what it publishes.
-pub(crate) async fn service_info(session: &DaemonSession, service: Service) -> Result<ServiceInfo> {
+pub(crate) async fn fetch_service_info(
+    session: &DaemonSession,
+    service: Service,
+) -> Result<ServiceInfo> {
     match service {
         Service::Daemon => session.call::<daemon::Info>(service, &()).await,
         Service::Tray => session.call::<tray::Info>(service, &()).await,

@@ -210,7 +210,7 @@ impl DaemonSession {
 
     /// Waits until `service`'s token is absent. Returns at once if it
     /// already is.
-    async fn wait_until_gone(&self, service: Service) {
+    async fn wait_gone(&self, service: Service) {
         // An error is the sender gone, with the session.
         let _ = self
             .tokens()
@@ -265,7 +265,7 @@ impl DaemonSession {
         let went = async {
             tokio::select! {
                 () = self.wait_link_lost() => {}
-                () = self.wait_until_gone(service), if R::UNTIMED => {}
+                () = self.wait_gone(service), if R::UNTIMED => {}
             }
         };
         tokio::select! {
@@ -398,8 +398,8 @@ impl Connection {
     /// ends. For a subscriber or a token, which belongs to one session
     /// and has to be declared again on the next.
     ///
-    /// This runs for as long as the returned [`PerSession`] is kept.
-    pub(crate) fn declare_per_session<T, F, Fut>(&self, mut declare: F) -> PerSession
+    /// This runs for as long as the returned [`PerSessionHandle`] is kept.
+    pub(crate) fn declare_per_session<T, F, Fut>(&self, mut declare: F) -> PerSessionHandle
     where
         T: Send + 'static,
         F: FnMut(Arc<DaemonSession>) -> Fut + Send + 'static,
@@ -421,7 +421,7 @@ impl Connection {
                 }
             }
         });
-        PerSession {
+        PerSessionHandle {
             _declaring: declaring,
             _connection: self.clone(),
         }
@@ -432,7 +432,7 @@ impl Connection {
 /// [`Connection::declare_per_session`].
 #[derive(Debug)]
 #[must_use = "dropping it lets go of what it keeps on each session"]
-pub(crate) struct PerSession {
+pub(crate) struct PerSessionHandle {
     _declaring: Task,
     /// Keeps the connection alive for as long as this handle, even after
     /// the client that created it is dropped. The task holds only a
@@ -442,9 +442,9 @@ pub(crate) struct PerSession {
 
 /// Closes a session's tokens when dropped. Held by the subscriber's
 /// callback, which zenoh drops when the subscriber or its session goes.
-struct CloseOnDrop(watch::Sender<LivelinessTokens>);
+struct CloseGuard(watch::Sender<LivelinessTokens>);
 
-impl Drop for CloseOnDrop {
+impl Drop for CloseGuard {
     fn drop(&mut self) {
         self.0.send_if_modified(LivelinessTokens::close);
     }
@@ -481,7 +481,7 @@ impl TokenSubscription {
             })
             .await?;
         let tokens = watch::Sender::new(LivelinessTokens::Pending(Vec::new()));
-        let ending = CloseOnDrop(tokens.clone());
+        let ending = CloseGuard(tokens.clone());
         let subscriber = session
             .liveliness()
             .declare_subscriber(keys::alive_wild())
@@ -538,7 +538,7 @@ impl TokenSubscription {
 /// are closed, or the socket's file was created again while its daemon
 /// held no token, as when the next daemon replaces one that was
 /// stopping.
-async fn wait_until_released(
+async fn wait_released(
     tokens: &mut watch::Receiver<LivelinessTokens>,
     socket: &mut impl WatchSocket,
 ) {
@@ -590,7 +590,7 @@ async fn run(
         state.send_replace(ConnectionState::Connected(
             subscribed.daemon_session(session.clone()),
         ));
-        wait_until_released(&mut subscribed.tokens.subscribe(), &mut socket).await;
+        wait_released(&mut subscribed.tokens.subscribe(), &mut socket).await;
         debug!("the session on the daemon's socket is let go of");
         // Let go of, and not closed: a call that took the session a
         // moment ago is answered on it, or ends as its daemon does, and
@@ -701,7 +701,7 @@ mod tests {
         ] {
             let tokens = watch::Sender::new(held);
             let mut heard = tokens.subscribe();
-            drop(CloseOnDrop(tokens.clone()));
+            drop(CloseGuard(tokens.clone()));
             assert!(heard.has_changed().unwrap());
             assert!(
                 !tokens.send_if_modified(|tokens| {
@@ -709,7 +709,7 @@ mod tests {
                 })
             );
             assert_eq!(*heard.borrow_and_update(), LivelinessTokens::Closed);
-            drop(CloseOnDrop(tokens));
+            drop(CloseGuard(tokens));
             assert!(
                 !heard.has_changed().is_ok_and(|changed| changed),
                 "over once"
@@ -723,7 +723,7 @@ mod tests {
         let (make, mut socket) = made();
         let tokens = watch::Sender::new(complete(&[&daemon]));
         let mut held = tokens.subscribe();
-        let kept = wait_until_released(&mut held, &mut socket);
+        let kept = wait_released(&mut held, &mut socket);
         tokio::pin!(kept);
         assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
         // The file made anew while the daemon's token is there is its
@@ -741,14 +741,14 @@ mod tests {
         let (make, mut socket) = made();
         let tokens = watch::Sender::new(complete(&[]));
         make.send(()).unwrap();
-        wait_until_released(&mut tokens.subscribe(), &mut socket).await;
+        wait_released(&mut tokens.subscribe(), &mut socket).await;
 
         // A watch that failed is listened to no more, and the tokens
         // are: the daemon's, which comes after all, and then goes.
         let (make, mut socket) = made();
         drop(make);
         let mut held = tokens.subscribe();
-        let kept = wait_until_released(&mut held, &mut socket);
+        let kept = wait_released(&mut held, &mut socket);
         tokio::pin!(kept);
         assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
         apply(&tokens, put(&daemon));

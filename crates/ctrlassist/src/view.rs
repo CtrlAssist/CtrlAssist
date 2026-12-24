@@ -6,7 +6,7 @@ use ctrlassist_protocol::payload::PadSnapshot;
 use tokio::sync::watch;
 use tracing::warn;
 
-use crate::connection::{Connection, PerSession};
+use crate::connection::{Connection, PerSessionHandle};
 
 /// The latest state the daemon has published for a pad of a running
 /// setup, kept up to date for as long as this is held. Returned by
@@ -22,7 +22,7 @@ pub struct PadMirror {
     latest: watch::Receiver<Option<PadSnapshot>>,
     /// Declares the subscriber on each session of the connection and
     /// holds it. The subscriber's callback owns the sender.
-    _subscribing: PerSession,
+    _subscribing: PerSessionHandle,
 }
 
 impl PadMirror {

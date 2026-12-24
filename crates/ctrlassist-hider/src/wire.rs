@@ -103,18 +103,18 @@ pub enum Request {
     /// Open the raw HID node of a pad this connection has hidden.
     RawOf(Token),
     /// Say the service's version, which the reply carries where a token
-    /// goes, packed by [`pack_release`]. A service from before this
+    /// goes, packed by [`pack_version`]. A service from before this
     /// request refuses it as one it doesn't understand.
     Version,
 }
 
-/// A release, `major.minor.patch`, as the 32 bits a reply has room for:
+/// A version, `major.minor.patch`, as the 32 bits a reply has room for:
 /// twelve for the major and ten for each of the others. Anything after
 /// the patch, such as a pre-release tag, doesn't travel. Zero for text
-/// that isn't a release, which no release packs to but `0.0.0`.
+/// that isn't a version, which no version packs to but `0.0.0`.
 #[must_use]
-pub fn pack_release(release: &str) -> u32 {
-    let core = release.split(['-', '+']).next().unwrap_or_default();
+pub fn pack_version(version: &str) -> u32 {
+    let core = version.split(['-', '+']).next().unwrap_or_default();
     let mut parts = core.split('.').map(str::parse::<u32>);
     match (parts.next(), parts.next(), parts.next(), parts.next()) {
         (Some(Ok(major)), Some(Ok(minor)), Some(Ok(patch)), None)
@@ -126,9 +126,9 @@ pub fn pack_release(release: &str) -> u32 {
     }
 }
 
-/// The release [`pack_release`] packed.
+/// The version [`pack_version`] packed.
 #[must_use]
-pub(crate) fn unpack_release(packed: u32) -> String {
+pub(crate) fn unpack_version(packed: u32) -> String {
     format!(
         "{}.{}.{}",
         packed >> 20,

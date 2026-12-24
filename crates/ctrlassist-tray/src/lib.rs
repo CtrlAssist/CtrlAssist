@@ -356,7 +356,10 @@ async fn perform(
             setup,
             node,
             choice,
-        } => (daemon.select(&setup, &node, Some(&choice)).await, true),
+        } => (
+            daemon.select_choice(&setup, &node, Some(&choice)).await,
+            true,
+        ),
         Action::Identify(pad) => (daemon.identify_pad(&pad, BUZZ).await, false),
         Action::Forget(pad) => (daemon.forget_pad(&pad).await, false),
         Action::Put {

@@ -392,7 +392,7 @@ async fn two_players_swap_virtual_pads_at_one_press_from_either() {
     never_pressed(&mut games, &mut [&mut one, &mut two], &[0, 1], &no_mode).await;
 
     // And a client swaps them by naming either toggle.
-    client.select(NAME, "second", None).await.unwrap();
+    client.select_choice(NAME, "second", None).await.unwrap();
     selected(&client, NAME, "first", 1).await;
     selected(&client, NAME, "second", 1).await;
     read_as(
@@ -503,7 +503,7 @@ async fn one_helper_is_with_one_of_two_players_at_a_time() {
     .await;
 
     // And a client can send them back.
-    client.select("team", "share", None).await.unwrap();
+    client.select_choice("team", "share", None).await.unwrap();
     selected(&client, "team", "share", 0).await;
     read_as(&mut games, "the helper back with player one", |games| {
         has(&games[0], gamepad::SOUTH) && !has(&games[1], gamepad::SOUTH)

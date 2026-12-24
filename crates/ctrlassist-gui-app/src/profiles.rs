@@ -1186,7 +1186,9 @@ async fn perform(
             let asked = match ask {
                 Ask::Stop => daemon.stop_setup(&name).await,
                 Ask::Update => daemon.update_setup(&name, true).await.map(|_| ()),
-                Ask::Select { node, choice } => daemon.select(&name, &node, Some(&choice)).await,
+                Ask::Select { node, choice } => {
+                    daemon.select_choice(&name, &node, Some(&choice)).await
+                }
             };
             (asked.map_err(Failed::Put), None)
         }

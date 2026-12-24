@@ -76,7 +76,7 @@ pub(crate) async fn select(
     choice: Option<&str>,
 ) -> Result<()> {
     let (client, _watcher) = connect(socket).await?;
-    client.select(setup, node, choice).await?;
+    client.select_choice(setup, node, choice).await?;
     Ok(())
 }
 

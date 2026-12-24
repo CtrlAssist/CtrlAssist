@@ -445,7 +445,7 @@ impl Daemon {
             })
             .ok();
         let mechanism = hiding.mechanism();
-        let hider_version = hiding.service_release();
+        let hider_version = hiding.service_version();
         let mut reactor = Reactor::new(
             session.clone(),
             Book::new(known),

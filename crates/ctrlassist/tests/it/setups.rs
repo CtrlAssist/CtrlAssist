@@ -294,7 +294,7 @@ async fn a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity() {
     }
 
     // Still nothing: a mux that selected would have said so by now.
-    let refused = client.select("solo", "mux", None).await.unwrap_err();
+    let refused = client.select_choice("solo", "mux", None).await.unwrap_err();
     assert!(
         refused
             .to_string()
@@ -938,30 +938,48 @@ async fn a_toggle_hands_over_when_asked_and_says_who_has_it() {
 
     // Asked for the assist by name: its held button arrives, and the
     // primary's stick is let go.
-    client.select("turns", "mux", Some("assist")).await.unwrap();
+    client
+        .select_choice("turns", "mux", Some("assist"))
+        .await
+        .unwrap();
     selected(1).await;
     primary_has_it(&mut game, false).await;
     // Asked again, nothing changes; asked for the next, it goes round.
-    client.select("turns", "mux", Some("assist")).await.unwrap();
-    client.select("turns", "mux", None).await.unwrap();
+    client
+        .select_choice("turns", "mux", Some("assist"))
+        .await
+        .unwrap();
+    client.select_choice("turns", "mux", None).await.unwrap();
     selected(0).await;
     primary_has_it(&mut game, true).await;
     // By place, too.
-    client.select("turns", "mux", Some("1")).await.unwrap();
+    client
+        .select_choice("turns", "mux", Some("1"))
+        .await
+        .unwrap();
     selected(1).await;
 
     // What can't be selected is refused with what can.
     let refused = client
-        .select("turns", "mux", Some("nobody"))
+        .select_choice("turns", "mux", Some("nobody"))
         .await
         .unwrap_err();
     assert_eq!(refused.rpc_code(), Some(ErrorCode::BadRequest));
     assert!(refused.to_string().contains("primary, assist"), "{refused}");
-    let refused = client.select("turns", "mux", Some("2")).await.unwrap_err();
+    let refused = client
+        .select_choice("turns", "mux", Some("2"))
+        .await
+        .unwrap_err();
     assert_eq!(refused.rpc_code(), Some(ErrorCode::BadRequest));
-    let refused = client.select("turns", "other", None).await.unwrap_err();
+    let refused = client
+        .select_choice("turns", "other", None)
+        .await
+        .unwrap_err();
     assert!(refused.to_string().contains("those are mux"), "{refused}");
-    let refused = client.select("nothing", "mux", None).await.unwrap_err();
+    let refused = client
+        .select_choice("nothing", "mux", None)
+        .await
+        .unwrap_err();
     assert_eq!(refused.rpc_code(), Some(ErrorCode::UnknownSetup));
 
     // A setup that blends its pads has nothing to select.
@@ -973,7 +991,7 @@ async fn a_toggle_hands_over_when_asked_and_says_who_has_it() {
     client.start_setup("both").await.unwrap();
     let setup = in_phase(&client, "both", Phase::Running).await;
     assert!(setup.nodes.is_empty());
-    let refused = client.select("both", "mux", None).await.unwrap_err();
+    let refused = client.select_choice("both", "mux", None).await.unwrap_err();
     assert!(
         refused
             .to_string()
@@ -1129,7 +1147,10 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     south_is(&mut game_before, true).await;
     // The new graph is what plays: handed to the assist, the primary's
     // press is no longer the game's, on the same virtual pad.
-    client.select("couch", "mux", Some("assist")).await.unwrap();
+    client
+        .select_choice("couch", "mux", Some("assist"))
+        .await
+        .unwrap();
     south_is(&mut game_before, false).await;
     // A further update keeps who had control.
     client

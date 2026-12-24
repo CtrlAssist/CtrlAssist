@@ -282,14 +282,14 @@ pub mod profile {
         wild: keys::profile_rpc_wild,
         rpcs: {
             /// Checks a profile and reports where it is wrong. Nothing
-            /// is saved.
+            /// is kept.
             Validate = "validate" (rpc::ValidateRequest) -> rpc::Validation, read;
             /// Returns the presets' fields, for a client's form.
             Schema = "schema" (()) -> rpc::PresetForm, read;
-            /// Saves a profile durably, once it has been checked and
+            /// Keeps a profile durably, once it has been checked and
             /// found valid.
             Put = "put" (rpc::PutProfileRequest) -> rpc::Ack, untimed;
-            /// Deletes a saved profile.
+            /// Deletes a kept profile.
             Delete = "delete" (rpc::ProfileRequest) -> rpc::Ack, untimed;
         }
     }
@@ -306,13 +306,13 @@ pub mod setup {
         parse: keys::parse_setup_rpc,
         wild: keys::setup_rpc_wild,
         rpcs: {
-            /// Runs a saved profile. Replies once its virtual pads
+            /// Runs a kept profile. Replies once its virtual pads
             /// exist and it is running or held, or with the reason it
             /// couldn't start.
             Start = "start" (rpc::SetupRequest) -> rpc::Ack, untimed;
             /// Stops a setup. Replies once its virtual pads are gone.
             Stop = "stop" (rpc::SetupRequest) -> rpc::Ack, untimed;
-            /// Updates a setup to its profile as it is saved now, or
+            /// Updates a setup to its profile as it is kept now, or
             /// reports what doing so would cost. Replies once the setup
             /// is running again.
             Update = "update" (rpc::UpdateRequest) -> rpc::UpdateReport, untimed;

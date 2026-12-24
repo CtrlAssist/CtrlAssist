@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** a draft, for the maintainer's review. Nothing is built.
-- **Next action:** the open questions below, then the spike of step 1.
+- **Status:** a draft, its questions answered by the maintainer on 2026-12-23. Nothing is built.
+- **Next action:** the spike of step 1, and the maintainer's reading of what it finds.
 
 ## Goal
 
@@ -37,21 +37,25 @@ Asked of the maintainer, 2026-12-23: a token per running instance, the release i
 3. **The SDK.** Declaring, by what step 1 found; the mirrored list and its event; the one question for a command. Tests over a live daemon: two instances of one kind both listed, each with its release; one leaving is gone from the list; all gone when the daemon is.
 4. **The tray.** Its token by the SDK, the old key removed from the protocol, `TrayClient` on the new expression. The tests that stand in for a tray declare the new one.
 5. **The window and the terminal interface** name their kinds. The window's About row for the tray reads as before, from the list.
-6. **The docs:** the control plane's key table and what it says of the tray's token; the guide where it names the old key, if it does. The plan retired in the PR's last commit.
+6. **`ctrlassist status` lists the clients:** each kind with its release and how many, in words, and one object each under `clients` in `--json`. Tests over a live daemon with stand-in clients. `just docs-gen` if the reference changes.
+7. **The docs:** the control plane's key table and what it says of the tray's token; the guide where it names the old key, if it does. The plan retired in the PR's last commit.
 
 Nothing here needs a pad. Step 1 is run on this machine; the rest is covered by tests over a live daemon.
 
 ## Not in it
 
-- **A page that shows the list.** The bundle is its first reader. Whether About, the terminal interface's daemon line or `status` name the other clients is asked below.
+- **A page that shows the list.** `status` and the bundle read it. The window's About and the terminal interface naming clients other than the tray comes with the terminal interface's parity work, as the maintainer chose.
 - **A web interface's kind,** which comes with it.
 - **Anything a client says beyond kind and release,** such as its session's type or its settings file.
 
-## Open questions
+## Answered
 
-1. **Should `ctrlassist status` list the clients,** in words and in `--json`? Proposed: yes, as a step after 5, so the list can be seen without the bundle.
-2. **Should the window's About and the terminal interface show clients other than the tray?** Proposed: not here; with the terminal interface's parity work.
-3. **The kinds' words:** `tray`, `gui`, `tui`, as the crates are named. A web interface would be `web`.
+By the maintainer, 2026-12-23.
+
+- **`status` lists the clients,** in this plan.
+- **The window and the terminal interface show the other clients later.**
+- **A command that runs once declares no token.**
+- **The kinds' words** are `tray`, `gui` and `tui`, as the crates are named; nobody objected.
 
 ## Deviations
 

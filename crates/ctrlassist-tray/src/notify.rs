@@ -338,7 +338,7 @@ pub async fn serve_settings(session: Session, config: PathBuf, notifier: Notifie
 
     // After the rpcs: a client that sees the tray alive must find them
     // declared.
-    let _alive = Announcement::on(&session, ClientKind::Tray)
+    let _alive = Announcement::declare(&session, ClientKind::Tray)
         .await
         .map_err(|error| anyhow!("declaring the tray's liveliness: {error}"))?;
 

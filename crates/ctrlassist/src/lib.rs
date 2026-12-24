@@ -248,7 +248,7 @@ impl DaemonClient {
     /// when to read it again.
     #[must_use]
     pub fn clients(&self) -> Vec<Client> {
-        self.clients.listed()
+        self.clients.list()
     }
 
     /// Whether the daemon's presence is known yet. A new client reads as

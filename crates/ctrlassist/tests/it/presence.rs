@@ -134,7 +134,9 @@ async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
     // As a tray says so: on its own session, once it serves.
     let serving = async || {
         let serving = session(&socket).await;
-        let there = Announcement::on(&serving, ClientKind::Tray).await.unwrap();
+        let there = Announcement::declare(&serving, ClientKind::Tray)
+            .await
+            .unwrap();
         (serving, there)
     };
     let (first, first_there) = serving().await;

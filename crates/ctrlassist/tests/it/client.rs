@@ -699,7 +699,7 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
     // As a tray says so: on a session of its own, in client mode, which
     // the daemon relays to its other clients.
     let serving = session(&socket).await;
-    let _there = ctrlassist::Announcement::on(&serving, ctrlassist::ClientKind::Tray)
+    let _there = ctrlassist::Announcement::declare(&serving, ctrlassist::ClientKind::Tray)
         .await
         .unwrap();
     // Declared is sent, not yet the daemon's to relay: up, for a client,
@@ -837,7 +837,7 @@ async fn zenoh_has_told_a_session_its_tokens_by_the_time_it_answers_which_there_
         .unwrap();
     // One the daemon relays, as well as its own.
     let other = session(&socket).await;
-    let _others = ctrlassist::Announcement::on(&other, ctrlassist::ClientKind::Tui)
+    let _others = ctrlassist::Announcement::declare(&other, ctrlassist::ClientKind::Tui)
         .await
         .unwrap();
     eventually("the other's token never reached the daemon", async || {
@@ -933,7 +933,7 @@ async fn a_client_over_a_closed_session_has_no_daemon() {
     let session = session(&socket).await;
     session.close().await.unwrap();
     assert!(
-        ctrlassist::Announcement::on(&session, ctrlassist::ClientKind::Tray)
+        ctrlassist::Announcement::declare(&session, ctrlassist::ClientKind::Tray)
             .await
             .is_err()
     );

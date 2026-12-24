@@ -25,15 +25,15 @@ use crate::{Error, Result, StateEvent};
 #[derive(Debug)]
 #[must_use = "dropping it withdraws the client's token: the client is no longer listed"]
 pub struct Announcement {
-    _said: Said,
+    _declared: Declared,
 }
 
 #[derive(Debug)]
-enum Said {
+enum Declared {
     /// On one session, whose token this is.
-    On { _token: LivelinessToken },
+    Once { _token: LivelinessToken },
     /// On each session of a link.
-    OnEach { _declaring: PerSession },
+    PerSession { _declaring: PerSession },
 }
 
 impl Announcement {
@@ -46,10 +46,10 @@ impl Announcement {
     /// # Errors
     ///
     /// Fails only with [`Error::Transport`].
-    pub async fn on(session: &Session, kind: ClientKind) -> Result<Self> {
+    pub async fn declare(session: &Session, kind: ClientKind) -> Result<Self> {
         Ok(Self {
-            _said: Said::On {
-                _token: declare(session, kind).await?,
+            _declared: Declared::Once {
+                _token: declare_token(session, kind).await?,
             },
         })
     }
@@ -57,20 +57,20 @@ impl Announcement {
     /// Says so on each session `link` has, for as long as this is kept.
     pub(crate) fn declare_per_session(connection: &Connection, kind: ClientKind) -> Self {
         let declaring = connection.declare_per_session(move |session| async move {
-            declare(&session.zenoh, kind)
+            declare_token(&session.zenoh, kind)
                 .await
                 .map_err(|error| warn!(%error, "this client isn't listed on this session"))
                 .ok()
         });
         Self {
-            _said: Said::OnEach {
+            _declared: Declared::PerSession {
                 _declaring: declaring,
             },
         }
     }
 }
 
-async fn declare(session: &Session, kind: ClientKind) -> Result<LivelinessToken> {
+async fn declare_token(session: &Session, kind: ClientKind) -> Result<LivelinessToken> {
     let key = keys::client_alive(kind.as_str(), &session.zid().to_string(), VERSION)
         .expect("a kind's word, a session's id and this version are each a key's segment");
     session
@@ -131,7 +131,7 @@ impl Clients {
     }
 
     /// The clients there now, in order of kind, instance and version.
-    pub(crate) fn listed(&self) -> Vec<Client> {
+    pub(crate) fn list(&self) -> Vec<Client> {
         self.connection
             .session()
             .map(|session| clients(&session.tokens().borrow()))

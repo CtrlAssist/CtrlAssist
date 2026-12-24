@@ -133,17 +133,17 @@ impl Lifetime {
     /// Stop every task and wait for each, so no sample is still being
     /// applied once this returns.
     async fn end(mut self) {
-        self.setup.end();
+        self.setup.abort();
         // Once it has stopped, it registers no more pumps.
-        self.setup.stopped().await;
+        self.setup.wait_stopped().await;
         let mut pumps = self.pumps.take();
         // All ended before any is waited for: dropped between two waits
         // (its follow task ended), the rest are ended all the same.
         for pump in &pumps {
-            pump.end();
+            pump.abort();
         }
         for pump in &mut pumps {
-            pump.stopped().await;
+            pump.wait_stopped().await;
         }
     }
 }
@@ -155,7 +155,7 @@ impl Lifetime {
 /// list.
 impl Drop for Lifetime {
     fn drop(&mut self) {
-        self.setup.end();
+        self.setup.abort();
         drop(self.pumps.take());
     }
 }

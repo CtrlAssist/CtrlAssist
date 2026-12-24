@@ -327,7 +327,7 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
     let serving = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
         .await
         .unwrap();
-    let _there = ctrlassist::Announcement::on(&serving, ctrlassist::ClientKind::Tray)
+    let _there = ctrlassist::Announcement::declare(&serving, ctrlassist::ClientKind::Tray)
         .await
         .unwrap();
     // Declared is sent, not yet the daemon's to relay: up, for a window,

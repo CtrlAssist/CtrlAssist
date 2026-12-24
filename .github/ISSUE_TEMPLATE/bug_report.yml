@@ -67,7 +67,8 @@ body:
     attributes:
       label: Diagnostics
       description: >-
-        If the settings window opens, the Diagnostics button on its About page copies a report of the versions, the system, the controllers, the setups and the profiles.
+        Run `ctrlassist diagnostics` in a terminal and paste what it prints: a report of the versions, the system, who may open each controller, the setups and the profiles.
+        It works with or without the daemon running. The Diagnostics button on the settings window's About page copies the same report.
         Controller addresses in it are shortened already.
       render: json
   - type: textarea

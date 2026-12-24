@@ -45,6 +45,11 @@ async fn serve(
                         .ok(&ctrlassist_protocol::rpc::ReloadReport::default())
                         .await;
                 }
+                Some(((), daemon::Incoming::Host((), responder))) => {
+                    responder
+                        .err(&WireError::internal("this stand-in reports no host"))
+                        .await;
+                }
                 // Already refused, with a typed error.
                 None => {}
             }

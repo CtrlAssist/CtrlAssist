@@ -34,6 +34,7 @@ ctrlassist-gui = { path = "crates/ctrlassist-gui" }
 ctrlassist-icons = { path = "crates/ctrlassist-icons" }
 ctrlassist-core = { path = "crates/ctrlassist-core" }
 ctrlassist-daemon = { path = "crates/ctrlassist-daemon" }
+ctrlassist-diagnostic = { path = "crates/ctrlassist-diagnostic" }
 ctrlassist-device = { path = "crates/ctrlassist-device" }
 ctrlassist-hider = { path = "crates/ctrlassist-hider" }
 ctrlassist-protocol = { path = "crates/ctrlassist-protocol" }

@@ -10,7 +10,6 @@ mod accent;
 mod battery;
 mod couch;
 mod dbus;
-pub mod diagnostic;
 mod file_manager;
 mod fonts;
 mod icon_theme;

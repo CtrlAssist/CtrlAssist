@@ -328,7 +328,8 @@ async fn a_daemon_that_was_not_asked_to_takes_no_fake_pad_for_a_pad() {
     daemon.stop().await;
 }
 
-/// Checks that a free DualSense is identified through its raw node,
+/// Checks that a free DualSense's nodes are in the daemon's report of
+/// its host, and that it is identified through its raw node,
 /// where the daemon can open it. Its player LEDs blink there and its
 /// lightbar is left alone, and once the requested time is up its
 /// motors are at rest. Where the kernel's driver gives the pad rumble
@@ -357,6 +358,21 @@ async fn identify_blinks_a_free_dualsense_and_buzzes_it_by_its_raw_node() {
     })
     .await;
     assert!(of_id(&client, id).unwrap().identify);
+
+    // The daemon's report of its host has the fake's nodes: its event
+    // node, with the kernel's driver for it, and its raw node beside.
+    let host = client.fetch_host_report().await.unwrap();
+    let node = host.nodes.iter().find(|node| node.pad == id);
+    let node = node.unwrap_or_else(|| unreachable!("the fake has no node in {host:?}"));
+    assert_eq!(node.driver.as_deref(), Some("playstation"));
+    assert_eq!(node.event.node, fake.event_node().display().to_string());
+    assert!(node.event.mode.is_some(), "{node:?}");
+    assert!(
+        node.raw
+            .iter()
+            .any(|found| found.node == raw.display().to_string()),
+        "{node:?}"
+    );
 
     // What a report says: which lights it sets, the player LEDs' value,
     // and the motors' level.

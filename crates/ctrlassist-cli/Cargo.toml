@@ -173,6 +173,7 @@ clap = { workspace = true, features = ["unstable-ext"] }
 clap_complete = { workspace = true }
 ctrlassist = { workspace = true }
 ctrlassist-daemon = { workspace = true }
+ctrlassist-diagnostic = { workspace = true }
 ctrlassist-protocol = { workspace = true }
 ctrlassist-tray = { workspace = true }
 ctrlassist-tui = { workspace = true }

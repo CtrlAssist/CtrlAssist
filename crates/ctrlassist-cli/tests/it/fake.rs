@@ -103,6 +103,9 @@ async fn serve_daemon(session: &Session) -> JoinHandle<()> {
                     };
                     responder.ok(&reloaded).await;
                 }
+                Some(((), daemon::Incoming::Host((), responder))) => {
+                    responder.err(&WireError::internal("not served")).await;
+                }
                 None => {}
             }
         }

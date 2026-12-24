@@ -1216,6 +1216,7 @@ dependencies = [
  "clap_complete",
  "ctrlassist",
  "ctrlassist-daemon",
+ "ctrlassist-diagnostic",
  "ctrlassist-protocol",
  "ctrlassist-test",
  "ctrlassist-tray",
@@ -1278,6 +1279,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctrlassist-diagnostic"
+version = "0.5.1"
+dependencies = [
+ "ctrlassist",
+ "ctrlassist-daemon",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "ctrlassist-docgen"
 version = "0.5.1"
 dependencies = [
@@ -1303,6 +1314,7 @@ dependencies = [
  "clap",
  "ctrlassist",
  "ctrlassist-daemon",
+ "ctrlassist-diagnostic",
  "ctrlassist-gui",
  "ctrlassist-icons",
  "ctrlassist-protocol",
@@ -1313,7 +1325,6 @@ dependencies = [
  "i-slint-core",
  "png",
  "serde",
- "serde_json",
  "slint",
  "tempfile",
  "tokio",

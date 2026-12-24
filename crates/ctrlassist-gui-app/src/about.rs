@@ -9,12 +9,13 @@
 use std::path::Path;
 
 use ctrlassist::DaemonClient;
+use ctrlassist_diagnostic::{Inputs, MadeBy};
 use gettextrs::gettext;
-use slint::{ComponentHandle, Model as _, SharedString};
+use slint::{ComponentHandle, SharedString};
 use tracing::warn;
 
 use crate::toast::show_toast;
-use crate::{AboutComponentRow, AppWindow, Clipboard, ServiceHealth, diagnostic, on_ui};
+use crate::{AboutComponentRow, AppWindow, Clipboard, ServiceHealth, on_ui};
 
 /// This window's version, shown in the header's chip, and the one each
 /// part's health is judged against.
@@ -373,29 +374,6 @@ fn open(what: &str, url: &str) {
     }
 }
 
-/// The diagnostic bundle of this moment: the pane's rows, what the
-/// mirror holds of the daemon, and facts of this machine.
-fn diagnostic_bundle(app: &AppWindow, daemon: &DaemonClient) -> String {
-    let parts = app
-        .get_about_components()
-        .iter()
-        .map(|row| diagnostic::Part {
-            name: row.name.to_string(),
-            version: row.version.to_string(),
-            running: row.online,
-            chip: row.chip.to_string(),
-        })
-        .collect();
-    diagnostic::bundle(&diagnostic::Inputs {
-        parts,
-        daemon: daemon.daemon_state().ok().flatten(),
-        pads: daemon.list_pads().unwrap_or_default(),
-        setups: daemon.list_setups().unwrap_or_default(),
-        profiles: daemon.list_profiles().unwrap_or_default(),
-        machine: diagnostic::Machine::read(),
-    })
-}
-
 /// The toast for a Copy that failed: what wasn't copied, and why.
 #[must_use]
 pub fn copy_failed(label: &str, why: &str) -> String {
@@ -435,14 +413,20 @@ fn wire_clipboard(app: &AppWindow) {
 pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
     wire_clipboard(app);
     let (weak, client) = (app.as_weak(), daemon.clone());
+    // The bundle asks the daemon for its report of its host, so it is
+    // gathered off the event loop and copied when it is done.
     app.on_copy_diagnostic_clicked(move || {
-        if let Some(app) = weak.upgrade() {
-            let bundle = diagnostic_bundle(&app, &client);
-            app.global::<Clipboard>().invoke_copy(
-                SharedString::from(bundle),
-                SharedString::from(gettext("diagnostic info")),
-            );
-        }
+        let (weak, client) = (weak.clone(), client.clone());
+        tokio::spawn(async move {
+            let inputs = Inputs::collect(Some(&client), MadeBy::Gui).await;
+            let bundle = ctrlassist_diagnostic::bundle(&inputs);
+            on_ui(&weak, move |app| {
+                app.global::<Clipboard>().invoke_copy(
+                    SharedString::from(bundle),
+                    SharedString::from(gettext("diagnostic info")),
+                );
+            });
+        });
     });
     app.set_gui_version(SharedString::from(GUI_VERSION));
     refresh(app);

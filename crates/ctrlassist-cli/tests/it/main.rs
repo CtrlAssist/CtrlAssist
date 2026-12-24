@@ -160,6 +160,110 @@ async fn status_lists_the_clients_connected_to_the_daemon() {
     daemon.stop().await;
 }
 
+/// Checks that `diagnostics` prints the bundle of a running daemon:
+/// nothing wrong with the daemon, its version and state, its report of
+/// its host beside this command's own, and no client listed, a command
+/// announcing nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn diagnostics_prints_the_bundle_of_a_running_daemon() {
+    let (_dir, socket) = socket();
+    let daemon = start(&socket).await;
+    let printed = ctrlassist_ending(&socket, &["diagnostics"]);
+    assert!(printed.status.success(), "{}", text(&printed.stderr));
+    let bundle: serde_json::Value = serde_json::from_slice(&printed.stdout).unwrap();
+    assert_eq!(bundle["schema_version"], 2);
+    assert_eq!(bundle["made_by"]["client"], "cli");
+    assert_eq!(bundle["made_by"]["version"], VERSION);
+    assert!(bundle["daemon_problem"].is_null(), "{bundle}");
+    assert_eq!(
+        bundle["parts"]["daemon"],
+        serde_json::json!({ "version": VERSION, "state": "running" })
+    );
+    assert_eq!(bundle["parts"]["clients"], serde_json::json!([]));
+    assert_eq!(bundle["daemon"]["version"], VERSION);
+    assert!(bundle["hosts"]["daemon"]["kernel"].is_string(), "{bundle}");
+    assert_eq!(
+        bundle["hosts"]["daemon"]["kernel"],
+        bundle["hosts"]["client"]["kernel"]
+    );
+    assert!(bundle["hosts"]["daemon"]["nodes"].is_array());
+    daemon.stop().await;
+}
+
+/// Checks that `diagnostics` prints a bundle with no daemon, and
+/// succeeds: the bundle says the daemon is unreachable and holds this
+/// command's side alone. No daemon is started for it, and the socket's
+/// path, which names the user's runtime directory, isn't in the text.
+#[test]
+fn diagnostics_prints_a_bundle_with_no_daemon_and_starts_none() {
+    let (dir, socket) = socket();
+    let printed = ctrlassist_ending(&socket, &["diagnostics"]);
+    assert!(printed.status.success(), "{}", text(&printed.stderr));
+    let said = text(&printed.stdout);
+    let bundle: serde_json::Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(bundle["daemon_problem"], "unreachable");
+    assert_eq!(
+        bundle["parts"]["daemon"],
+        serde_json::json!({ "version": null, "state": "absent" })
+    );
+    assert_eq!(bundle["parts"]["hider"]["state"], "unknown");
+    assert!(bundle["parts"]["clients"].is_null());
+    assert!(bundle["daemon"].is_null());
+    assert!(bundle["hosts"]["daemon"].is_null());
+    assert!(bundle["hosts"]["client"]["kernel"].is_string(), "{bundle}");
+    assert!(!socket.exists(), "no daemon was started");
+    assert!(
+        !said.contains(&*dir.path().to_string_lossy()),
+        "the socket's path is in the bundle: {said}"
+    );
+}
+
+/// Checks the word `diagnostics` has for each way there is nothing of
+/// a daemon to report, or less than all of it: a socket that opens with
+/// no daemon's token behind it is `no-token`; a daemon that holds its
+/// token and answers nothing is `unreachable`; and one that answers but
+/// can't report its host is no problem, with its host left out.
+#[tokio::test(flavor = "multi_thread")]
+async fn diagnostics_says_why_it_has_nothing_of_a_daemon() {
+    let bundle_of = |socket: &Path| -> serde_json::Value {
+        let printed = ctrlassist_ending(socket, &["diagnostics"]);
+        assert!(printed.status.success(), "{}", text(&printed.stderr));
+        serde_json::from_slice(&printed.stdout).unwrap()
+    };
+    for (answers, alive, problem) in [
+        (true, false, serde_json::json!("no-token")),
+        (false, true, serde_json::json!("unreachable")),
+        (true, true, serde_json::Value::Null),
+    ] {
+        let (_dir, socket) = socket();
+        let daemon = FakeDaemon::start(&socket, answers, alive).await;
+        let bundle = bundle_of(&socket);
+        assert_eq!(bundle["daemon_problem"], problem, "{answers} {alive}");
+        assert!(bundle["hosts"]["daemon"].is_null(), "{bundle}");
+        assert!(bundle["hosts"]["client"]["kernel"].is_string(), "{bundle}");
+        daemon.stop().await;
+    }
+}
+
+/// Checks that `diagnostics` prints a bundle with no socket to ask on,
+/// as without a runtime directory: the daemon is unreachable, and this
+/// command's side is there all the same.
+#[test]
+fn diagnostics_prints_a_bundle_without_a_runtime_directory() {
+    for value in NO_RUNTIME_DIRECTORY {
+        let printed = ctrlassist_in(runtime_directory(value), &["diagnostics"]);
+        assert!(
+            printed.status.success(),
+            "{value:?}: {}",
+            text(&printed.stderr)
+        );
+        let bundle: serde_json::Value = serde_json::from_slice(&printed.stdout).unwrap();
+        assert_eq!(bundle["daemon_problem"], "unreachable", "{value:?}");
+        assert_eq!(bundle["made_by"]["client"], "cli");
+        assert!(bundle["hosts"]["client"]["kernel"].is_string(), "{bundle}");
+    }
+}
+
 #[test]
 fn status_reports_no_daemon_as_a_failure_that_says_so() {
     let (_dir, socket) = socket();

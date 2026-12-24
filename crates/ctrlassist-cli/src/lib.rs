@@ -51,6 +51,13 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Print the diagnostic bundle for a bug report, as JSON: the
+    /// versions of CtrlAssist's parts, the machine, who may open each
+    /// pad's nodes, the known pads, the setups and the profiles, with
+    /// pads' addresses and serial numbers masked. It is the bundle the
+    /// settings window's About pane copies, and is printed with or
+    /// without a daemon running.
+    Diagnostics,
     /// List the pads the daemon knows: those connected, and those it
     /// remembers.
     Pads {

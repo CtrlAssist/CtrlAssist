@@ -6,6 +6,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 ## Clients
 
 - [`status-says-how-pads-are-hidden.md`](status-says-how-pads-are-hidden.md) — `ctrlassist status` saying how pads are hidden and whether real-time scheduling was granted, as the tray's menu does.
+- [`bundle-keys-in-reading-order.md`](bundle-keys-in-reading-order.md) — the diagnostic bundle's keys in the order its doc shows, where they are printed alphabetically.
 - [`profile-reset-all.md`](profile-reset-all.md) — one reset for every field of a profile in the settings window.
 - [`live-view-only-while-seen.md`](live-view-only-while-seen.md) — the window following a pad's state only while it is seen, not minimized or covered.
 - [`clients-shown-in-the-uis.md`](clients-shown-in-the-uis.md) — a row for each connected client on the window's About page and in the terminal interface.

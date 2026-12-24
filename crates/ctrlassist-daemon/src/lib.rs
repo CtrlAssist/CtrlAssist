@@ -12,6 +12,7 @@ mod copied;
 pub mod durable;
 mod hider_socket;
 mod hiding;
+pub mod host;
 mod hotplug;
 pub mod logging;
 mod mirror;
@@ -19,6 +20,7 @@ mod profiles;
 mod reactor;
 mod seat;
 pub mod service;
+mod sessions;
 mod setups;
 mod store;
 

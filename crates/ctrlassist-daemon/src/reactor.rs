@@ -840,6 +840,21 @@ impl Reactor {
                 };
                 responder.ok(&info).await;
             }
+            // Read off the reactor's task, so that a slow `/proc` or udev
+            // holds up nothing else.
+            Some(((), daemon::Incoming::Host((), responder))) => {
+                tokio::spawn(async move {
+                    match tokio::task::spawn_blocking(crate::host::read).await {
+                        Ok(report) => responder.ok(&report).await,
+                        Err(error) => {
+                            let refusal = WireError::internal(format!(
+                                "the host report couldn't be read: {error}"
+                            ));
+                            responder.err(&refusal).await;
+                        }
+                    }
+                });
+            }
             Some(((), daemon::Incoming::Reload((), responder))) => {
                 let reloaded = self.reload().await;
                 responder.ok(&reloaded).await;

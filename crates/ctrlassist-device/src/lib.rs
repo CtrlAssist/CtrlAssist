@@ -47,8 +47,8 @@ pub use dualsense::DualSenseData;
 pub use dualsense::is_model as handles_playstation_raw_node;
 pub use free::FreeNode;
 pub use hotplug::{
-    Change, Found, Monitor, SteamRaw, SteamRawError, anchors, connected, event_node_gone,
-    open_node, steam_raw_node,
+    Change, Found, Monitor, NodeOrigin, SteamRaw, SteamRawError, anchors, connected,
+    event_node_gone, node_origin, open_node, steam_raw_node,
 };
 pub use layout::{AxisRange, Mapping};
 pub use mixer::turn_up;

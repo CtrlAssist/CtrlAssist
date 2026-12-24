@@ -2,7 +2,7 @@
 
 ## Where to look first
 
-The GUI's **About** page says which parts of CtrlAssist are running and the version each runs, and its **Diagnostics** button copies a report to paste into a bug report. The dots at the foot of the GUI's sidebar say the same at a glance.
+The GUI's **About** page says which parts of CtrlAssist are running and the version each runs, and its **Diagnostics** button copies a report to paste into a bug report. Where the GUI doesn't open, `ctrlassist diagnostics` in a terminal prints the same report, with or without the daemon running. The dots at the foot of the GUI's sidebar say the same at a glance.
 
 From a terminal, which is where the logs are:
 

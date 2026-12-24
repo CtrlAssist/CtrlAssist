@@ -123,6 +123,48 @@ async fn a_request_the_table_does_not_hold_is_refused_before_any_handler() {
     assert_eq!(garbled.code, ErrorCode::BadRequest);
 }
 
+/// The querier-matching law: a call made with nothing to answer it
+/// fails as unavailable, a service being given a moment to be found,
+/// and one made once the service has declared its rpcs is answered. The
+/// service here is another client's, as the tray's is, relayed by the
+/// router.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_waits_for_its_service_and_is_answered_once_it_is_there() {
+    let (_dir, socket) = socket();
+    let _router = zenoh::open(bootstrap::router_config(&socket).unwrap())
+        .await
+        .unwrap();
+    let client = zenoh::open(bootstrap::client_config(&socket).unwrap())
+        .await
+        .unwrap();
+    let caller = Caller::new(client);
+    match caller.call::<daemon::Info>(&(), &()).await {
+        Err(RpcError::Unavailable { key }) => assert_eq!(key, "ctrlassist/rpc/daemon/info"),
+        other => unreachable!("expected no service to be found, got {other:?}"),
+    }
+
+    let serving = zenoh::open(bootstrap::client_config(&socket).unwrap())
+        .await
+        .unwrap();
+    let queryable = serving
+        .declare_queryable(daemon::Incoming::wild())
+        .await
+        .unwrap();
+    tokio::spawn(async move {
+        while let Ok(query) = queryable.recv_async().await {
+            if let Some(((), daemon::Incoming::Info((), responder))) =
+                daemon::Incoming::receive(query).await
+            {
+                responder.answer(this_release()).await;
+            }
+        }
+    });
+    assert_eq!(
+        caller.call::<daemon::Info>(&(), &()).await.unwrap().version,
+        VERSION
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_one_shot_client_fails_at_once_when_no_daemon_is_listening() {
     let (_dir, socket) = socket();

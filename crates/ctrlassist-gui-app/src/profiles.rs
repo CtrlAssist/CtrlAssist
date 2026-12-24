@@ -2077,7 +2077,7 @@ mod tests {
         let _daemon = ctrlassist_daemon::Daemon::start(&paths, input, reports)
             .await
             .unwrap();
-        let client = DaemonClient::connect(&socket).await.unwrap();
+        let client = DaemonClient::connect(&socket).unwrap();
         let change = Change {
             name: "den".to_string(),
             number: 1,

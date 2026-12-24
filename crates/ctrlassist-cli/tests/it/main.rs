@@ -105,8 +105,22 @@ async fn status_reports_a_running_daemon_and_its_release() {
         serde_json::json!({"state": "off", "reason": "none in a test"})
     );
     assert_eq!(found["socket"], socket.to_str().unwrap());
+
+    daemon.stop().await;
+}
+
+/// `status` lists the clients that say they are there: none in so many
+/// words, then each kind with its release and how many where several
+/// are alike, and each one of them as JSON.
+#[tokio::test(flavor = "multi_thread")]
+async fn status_lists_the_clients_connected_to_the_daemon() {
+    let (_dir, socket) = socket();
+    let daemon = start(&socket).await;
+    let alone = text(&ctrlassist(&socket, &["status"]).stdout);
+    assert!(alone.contains("clients: none"), "{alone}");
+    let json = ctrlassist(&socket, &["status", "--json"]);
+    let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(found["clients"], serde_json::json!([]));
-    assert!(text(&plain.stdout).contains("clients: none"), "{said}");
 
     // A window and two terminal interfaces say they are there.
     let clients = [
@@ -116,7 +130,7 @@ async fn status_reports_a_running_daemon_and_its_release() {
     ];
     let mut there = Vec::new();
     for kind in clients {
-        let client = ctrlassist::DaemonClient::connect(&socket).await.unwrap();
+        let client = ctrlassist::DaemonClient::connect(&socket).unwrap();
         there.push((client.announce(kind), client));
     }
     let wanted = format!("clients: gui {VERSION}, tui {VERSION} (2)");

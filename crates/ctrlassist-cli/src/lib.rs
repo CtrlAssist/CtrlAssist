@@ -310,10 +310,11 @@ fn blocking(
 /// A client whose mirror holds all the daemon on `socket` has published,
 /// or nothing if no daemon listens there or it goes away.
 async fn hydrated(socket: &Path) -> Option<DaemonClient> {
-    // A session that doesn't keep dialing, so no daemon is known at once.
+    // A session of the command's own, which fails at once when nothing
+    // listens, where a client's link would wait.
     let config = ctrlassist_protocol::bootstrap::client_config(socket).ok()?;
     let session = zenoh::open(config).await.ok()?;
-    let client = DaemonClient::with_session(session).await.ok()?;
+    let client = DaemonClient::with_session(session).await;
     let mut config = StateWatcherConfig::default();
     config.fallback_poll_interval = Duration::ZERO;
     let mut watcher = StateWatcher::new(&client, None, config);

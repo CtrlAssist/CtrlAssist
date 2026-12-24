@@ -198,14 +198,18 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
         .tempdir_in("/tmp")
         .unwrap();
     let socket = dir.path().join("zenoh.sock");
-    let client = DaemonClient::connect(&socket).await.unwrap();
-    // Not known to be away until the client's lookup has answered so.
-    let first = Snapshot::read(&client, None);
+    let client = DaemonClient::connect(&socket).unwrap();
+    let tray = TrayClient::beside(&client);
+    // Not known to be away until the client's link has found nobody.
+    let first = Snapshot::read(&client, &tray);
     assert!(first.presence != Presence::Up);
-    tokio::time::timeout(std::time::Duration::from_secs(20), client.presence_known())
-        .await
-        .expect("the lookup answers for a daemon that isn't there");
-    assert_eq!(Snapshot::read(&client, None), Snapshot::default());
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        client.presence_known().await;
+        tray.presence_known().await;
+    })
+    .await
+    .expect("nobody on the socket is no daemon, and no tray");
+    assert_eq!(Snapshot::read(&client, &tray), Snapshot::default());
 
     let (input, reports) = Daemon::input_thread().unwrap();
     let paths = Paths {
@@ -220,7 +224,7 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
     let daemon = Daemon::start(&paths, input, reports).await.unwrap();
     let mut snapshot = Snapshot::default();
     for _ in 0..500 {
-        snapshot = Snapshot::read(&client, None);
+        snapshot = Snapshot::read(&client, &tray);
         // Until the daemon has looked for the hiding service, it says
         // it is looking.
         if snapshot.hydrated
@@ -264,7 +268,7 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
 
     daemon.stop().await;
     for _ in 0..500 {
-        snapshot = Snapshot::read(&client, None);
+        snapshot = Snapshot::read(&client, &tray);
         if !snapshot.presence.is_up() {
             break;
         }
@@ -297,14 +301,10 @@ async fn start_daemon(socket: &std::path::Path) -> Daemon {
 /// The snapshots a window's loop would show, over fresh clients at
 /// `socket` set up as the window sets its own up.
 async fn watched(socket: &std::path::Path) -> mpsc::UnboundedReceiver<Snapshot> {
-    let daemon = DaemonClient::connect(socket)
-        .await
-        .expect("a client needs no daemon to connect");
-    let tray = TrayClient::beside(&daemon)
-        .await
-        .expect("a tray client shares the daemon client's session");
+    let daemon = DaemonClient::connect(socket).expect("a client needs no daemon to connect");
+    let tray = TrayClient::beside(&daemon);
     let (shown, snapshots) = mpsc::unbounded_channel();
-    tokio::spawn(watch(daemon, Some(tray), move |snapshot| {
+    tokio::spawn(watch(daemon, tray, move |snapshot| {
         // Nobody is reading once the case has ended.
         let _ = shown.send(snapshot);
     }));
@@ -322,45 +322,25 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
         .unwrap();
     let socket = dir.path().join("zenoh.sock");
     let _daemon = start_daemon(&socket).await;
-    // As a tray declares that it is there: on a link in client mode,
-    // which the daemon relays to its other clients.
+    // As a tray says that it is there: on a session of its own, in
+    // client mode, which the daemon relays to its other clients.
     let serving = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
         .await
         .unwrap();
-    let _token = serving
-        .liveliness()
-        .declare_token(
-            ctrlassist_protocol::keys::client_alive("tray", &serving.zid().to_string(), VERSION)
-                .unwrap(),
-        )
+    let _there = ctrlassist::Announcement::on(&serving, ctrlassist::ClientKind::Tray)
         .await
         .unwrap();
     // Declared is sent, not yet the daemon's to relay: up, for a window,
-    // is from when a lookup through the daemon finds it.
-    let looking = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
-        .await
-        .unwrap();
+    // is from when the daemon holds it.
+    let looking = DaemonClient::connect(&socket).unwrap();
     tokio::time::timeout(CONVERGE, async {
-        loop {
-            let mut found = false;
-            if let Ok(replies) = looking
-                .liveliness()
-                .get(ctrlassist_protocol::keys::client_alive_of("tray"))
-                .await
-            {
-                while let Ok(reply) = replies.recv_async().await {
-                    found |= reply.result().is_ok();
-                }
-            }
-            if found {
-                return;
-            }
+        while looking.clients().is_empty() {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
     })
     .await
     .expect("the tray's token reaches the daemon");
-    // Each window's clients dial a link of their own, so each run races
+    // Each window's clients have a link of their own, so each run races
     // the first snapshots against the services being found anew.
     for _ in 0..10 {
         let mut snapshots = watched(&socket).await;
@@ -385,11 +365,11 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
 }
 
 /// With no daemon, the window shows the daemon and the tray as being
-/// looked for until each client's lookup has answered that it isn't
-/// there, and as away from then. No event comes with those answers: the
+/// looked for until the clients' link has found nobody on the socket,
+/// and as away from then. No event comes with those answers: the
 /// loop reads again for them.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_window_opened_with_no_daemon_shows_it_away_once_the_lookups_have_answered() {
+async fn a_window_opened_with_no_daemon_shows_it_away_once_nobody_is_found() {
     let dir = tempfile::Builder::new()
         .prefix("ca")
         .tempdir_in("/tmp")
@@ -421,11 +401,7 @@ async fn on_a_socket_not_the_users_own_the_window_asks_no_bus_for_a_daemon_or_a_
         .tempdir_in("/tmp")
         .unwrap();
     let socket = dir.path().join("zenoh.sock");
-    let daemon = DaemonClient::connect(&socket).await.unwrap();
-    let tray = TrayClient::beside(&daemon).await.unwrap();
-    assert_eq!(
-        ask_for_services(daemon.clone(), Some(tray), socket.clone()).await,
-        (false, false)
-    );
-    assert_eq!(ask_for_services(daemon, None, socket).await, (false, false));
+    let daemon = DaemonClient::connect(&socket).unwrap();
+    let tray = TrayClient::beside(&daemon);
+    assert_eq!(ask_for_services(daemon, tray, socket).await, (false, false));
 }

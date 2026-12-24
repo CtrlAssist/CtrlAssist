@@ -16,10 +16,10 @@ pub fn daemon_alive() -> String {
 /// word for what it is, `instance` the id of the zenoh session that
 /// declares it, and `release` the client's release. A token that is
 /// there is a client that is there, and its key is all that is known of
-/// it. None if `instance` or `release` couldn't be a key's segment and
-/// be read back.
+/// it. None if any of the three couldn't be a key's segment and be read
+/// back.
 pub fn client_alive(kind: &str, instance: &str, release: &str) -> Option<String> {
-    (is_word(kind) && is_instance(instance) && is_release(release))
+    (is_kind(kind) && is_instance(instance) && is_release(release))
         .then(|| format!("ctrlassist/alive/client/{kind}/{instance}/{release}"))
 }
 
@@ -38,12 +38,12 @@ pub fn client_alive_of(kind: &str) -> String {
 pub fn parse_client_alive(key: &str) -> Option<(&str, &str, &str)> {
     let mut parts = key.strip_prefix("ctrlassist/alive/client/")?.split('/');
     let (kind, instance, release) = (parts.next()?, parts.next()?, parts.next()?);
-    (parts.next().is_none() && is_word(kind) && is_instance(instance) && is_release(release))
+    (parts.next().is_none() && is_kind(kind) && is_instance(instance) && is_release(release))
         .then_some((kind, instance, release))
 }
 
 /// A client's word for its kind: lowercase letters, digits and hyphens.
-fn is_word(kind: &str) -> bool {
+fn is_kind(kind: &str) -> bool {
     !kind.is_empty()
         && kind
             .bytes()

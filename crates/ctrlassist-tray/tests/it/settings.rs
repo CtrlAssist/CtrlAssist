@@ -55,7 +55,7 @@ struct Tray {
 async fn start_tray(paths: &Paths) -> Tray {
     let config = paths.config.join("tray.toml");
     let (notifier, shown) = Notifier::capturing(NotificationSettings::default());
-    let daemon = DaemonClient::connect(&paths.socket).await.unwrap();
+    let daemon = DaemonClient::connect(&paths.socket).unwrap();
     tokio::spawn(serve_while_daemon(daemon, config.clone(), notifier.clone()));
     Tray {
         notifier,
@@ -66,8 +66,8 @@ async fn start_tray(paths: &Paths) -> Tray {
 
 /// A window, as far as the tray goes: the two clients on one session.
 async fn window(paths: &Paths) -> (DaemonClient, TrayClient) {
-    let daemon = DaemonClient::connect(&paths.socket).await.unwrap();
-    let tray = TrayClient::beside(&daemon).await.unwrap();
+    let daemon = DaemonClient::connect(&paths.socket).unwrap();
+    let tray = TrayClient::beside(&daemon);
     (daemon, tray)
 }
 

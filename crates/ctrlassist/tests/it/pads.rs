@@ -18,7 +18,7 @@ const VENDOR: u16 = 0x1209;
 
 /// A client whose mirror holds all the daemon has published.
 async fn hydrated(socket: &std::path::Path) -> DaemonClient {
-    let client = DaemonClient::connect(socket).await.unwrap();
+    let client = DaemonClient::connect(socket).unwrap();
     eventually("the client never hydrated", async || client.is_hydrated()).await;
     client
 }

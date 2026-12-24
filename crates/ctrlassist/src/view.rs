@@ -3,10 +3,10 @@
 use ctrlassist_protocol::keys;
 use ctrlassist_protocol::payload::Mirror;
 use tokio::sync::watch;
-use tokio::task::JoinHandle;
 use tracing::warn;
 
 use crate::link::Link;
+use crate::task::Task;
 
 /// What a pad of a running setup holds, kept at the newest state the
 /// daemon has published, for as long as this is kept. From
@@ -20,61 +20,44 @@ use crate::link::Link;
 #[must_use = "dropping it stops the mirror: the daemon publishes the pad's state only while one is kept"]
 pub struct PadMirror {
     newest: watch::Receiver<Option<Mirror>>,
-    /// Subscribes on each session of the client's link, and holds the
-    /// subscription.
-    subscribing: JoinHandle<()>,
-}
-
-impl Drop for PadMirror {
-    fn drop(&mut self) {
-        self.subscribing.abort();
-    }
+    /// Subscribes on each session of the link, and holds the
+    /// subscription, whose callback has the sender.
+    _subscribing: Task,
+    /// Kept so that the subscribing outlasts the client it was asked of.
+    _link: Link,
 }
 
 impl PadMirror {
-    /// Subscribes to `pad`'s mirror on `link`, and again on each session
-    /// the link has after a daemon went and came back.
+    /// Subscribes to `pad`'s mirror on each session `link` has: again
+    /// under the daemon that comes after one went.
     pub(crate) fn subscribe(link: &Link, pad: &str) -> Self {
         let (put, newest) = watch::channel(None);
         let key = keys::mirror(&keys::pad_id(pad));
-        let mut sessions = link.sessions();
-        let subscribing = tokio::spawn(async move {
-            loop {
-                let linked = sessions.borrow_and_update().clone();
-                let subscriber = match &linked {
-                    Some(linked) => {
-                        let put = put.clone();
-                        let declared = linked
-                            .session
-                            .declare_subscriber(key.clone())
-                            .callback(move |sample| {
-                                match serde_json::from_slice::<Mirror>(&sample.payload().to_bytes())
-                                {
-                                    Ok(mirror) => {
-                                        put.send_replace(Some(mirror));
-                                    }
-                                    Err(error) => warn!(%error, "a pad's mirror couldn't be read"),
-                                }
-                            })
-                            .await;
-                        if let Err(error) = &declared {
-                            warn!(%error, "a pad's mirror couldn't be subscribed to on this link");
+        let subscribing = link.on_each(move |linked| {
+            let (put, key) = (put.clone(), key.clone());
+            async move {
+                linked
+                    .session
+                    .declare_subscriber(key)
+                    .callback(move |sample| {
+                        match serde_json::from_slice::<Mirror>(&sample.payload().to_bytes()) {
+                            Ok(mirror) => {
+                                put.send_replace(Some(mirror));
+                            }
+                            Err(error) => warn!(%error, "a pad's mirror couldn't be read"),
                         }
-                        declared.ok()
-                    }
-                    None => None,
-                };
-                // Held until the link has another session, or is let go.
-                let there = sessions.changed().await.is_ok();
-                drop(subscriber);
-                if !there {
-                    return;
-                }
+                    })
+                    .await
+                    .map_err(
+                        |error| warn!(%error, "a pad's mirror couldn't be subscribed to on this session"),
+                    )
+                    .ok()
             }
         });
         Self {
             newest,
-            subscribing,
+            _subscribing: subscribing,
+            _link: link.clone(),
         }
     }
 
@@ -89,7 +72,8 @@ impl PadMirror {
     /// Waits until a state newer than the last one waited for has come,
     /// however many came meanwhile.
     pub async fn changed(&mut self) {
-        // The sender is the subscribing task's, which this holds.
+        // The sender is the subscribing task's, which this holds with
+        // the link it follows: it is there for as long as this is.
         let _ = self.newest.changed().await;
     }
 }

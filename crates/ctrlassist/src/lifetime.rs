@@ -23,10 +23,11 @@
 //! its subscriptions match, or at a deadline, since keys can change
 //! between the reply and the history.
 //!
-//! A service's presence is known once the link has tried for a session
-//! and has none, there being no daemon to serve anything; or, on a
-//! session, once the service's token is found and its keys subscribed,
-//! or the link's query as the session opened found no such token.
+//! A service's presence is known from the link: nobody listening on the
+//! socket is no service; and a session holds its daemon's tokens whole
+//! from the moment it is the link's, so the service whose token isn't
+//! among them isn't there. One whose token is there is known once its
+//! keys are subscribed, and it reads as available from that moment.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -35,17 +36,18 @@ use std::time::Duration;
 use ctrlassist_protocol::caller::{Caller, RpcError};
 use ctrlassist_protocol::endpoint::{daemon, tray};
 use ctrlassist_protocol::keys;
-use ctrlassist_protocol::payload::ClientKind;
+use ctrlassist_protocol::payload::{Client, ClientKind};
 use tokio::sync::{Notify, broadcast, mpsc, watch};
-use tokio::task::{AbortHandle, JoinHandle};
+
 use tracing::{debug, warn};
 use zenoh::Session;
 use zenoh::key_expr::KeyExpr;
-use zenoh::sample::{Sample, SampleKind};
+use zenoh::sample::Sample;
 use zenoh_ext::{AdvancedSubscriber, AdvancedSubscriberBuilderExt, HistoryConfig, RecoveryConfig};
 
 use crate::handshake::Handshake;
-use crate::link::{Link, Linked};
+use crate::link::{self, Current, Link, Linked};
+use crate::task::Task;
 use crate::{EVENT_CAPACITY, Error, Service, ServiceInfo, StateEvent};
 
 /// The first wait before a failed subscription is retried, doubling up
@@ -101,33 +103,13 @@ pub(crate) struct LifetimeMirror<M> {
     handshake: Arc<Handshake>,
     /// Woken whenever a sample arrives, for the hydration wait.
     arrived: Arc<Notify>,
-    /// Whether the service's liveliness token is present, as last
-    /// delivered: set as it arrives, before the follow task takes it up.
-    token: Arc<watch::Sender<bool>>,
     /// Whether the service's presence is known: see the module docs. Set
     /// once, never cleared.
     known: Arc<watch::Sender<bool>>,
     /// The client copies' hold on the follow task, which ends it once the
     /// last copy drops and so releases the session it holds. The task's
     /// own copies have none, or it would keep itself alive.
-    owner: Option<Arc<FollowOwner>>,
-}
-
-/// Aborts the follow task when dropped.
-#[derive(Debug)]
-struct FollowOwner(Mutex<Vec<AbortHandle>>);
-
-impl Drop for FollowOwner {
-    fn drop(&mut self) {
-        for task in self
-            .0
-            .lock()
-            .expect("nothing panics while the task list is held")
-            .iter()
-        {
-            task.abort();
-        }
-    }
+    owner: Option<Arc<Task>>,
 }
 
 impl<M> Clone for LifetimeMirror<M> {
@@ -137,7 +119,6 @@ impl<M> Clone for LifetimeMirror<M> {
             events: self.events.clone(),
             handshake: Arc::clone(&self.handshake),
             arrived: Arc::clone(&self.arrived),
-            token: Arc::clone(&self.token),
             known: Arc::clone(&self.known),
             owner: self.owner.clone(),
         }
@@ -148,7 +129,7 @@ impl<M> Clone for LifetimeMirror<M> {
 /// can), checks the service's release and waits for its history, and a
 /// task per subscription.
 struct Lifetime {
-    setup: JoinHandle<()>,
+    setup: Task,
     pumps: Pumps,
 }
 
@@ -156,29 +137,29 @@ impl Lifetime {
     /// Stop every task and wait for each, so no sample is still being
     /// applied once this returns.
     async fn end(mut self) {
-        self.setup.abort();
+        self.setup.end();
         // Once it has stopped, it registers no more pumps.
-        let _ = (&mut self.setup).await;
+        self.setup.stopped().await;
         let mut pumps = self.pumps.take();
-        // All stopped before any is waited for: dropped between two waits
-        // (its follow task aborted), the rest are stopped all the same.
+        // All ended before any is waited for: dropped between two waits
+        // (its follow task ended), the rest are ended all the same.
         for pump in &pumps {
-            pump.0.abort();
+            pump.end();
         }
         for pump in &mut pumps {
-            let _ = (&mut pump.0).await;
+            pump.stopped().await;
         }
     }
 }
 
-/// A lifetime dropped without [`Lifetime::end`] (its follow task aborted)
-/// still stops its tasks, so their subscriptions and session go too. A
+/// A lifetime dropped without [`Lifetime::end`] (its follow task ended)
+/// still ends its tasks, so their subscriptions and session go too. A
 /// pump its setup task registers after this, while finishing what it
-/// was doing when aborted, is stopped as the setup task lets go of the
+/// was doing when ended, is ended as the setup task lets go of the
 /// list.
 impl Drop for Lifetime {
     fn drop(&mut self) {
-        self.setup.abort();
+        self.setup.end();
         drop(self.pumps.take());
     }
 }
@@ -187,38 +168,28 @@ impl Drop for Lifetime {
 /// is left running when the lifetime ends or is dropped partway through
 /// subscribing.
 #[derive(Clone, Default)]
-struct Pumps(Arc<Mutex<Vec<Pump>>>);
+struct Pumps(Arc<Mutex<Vec<Task>>>);
 
 impl Pumps {
-    fn register(&self, pump: JoinHandle<()>) {
-        self.lock().push(Pump(pump));
+    fn register(&self, pump: Task) {
+        self.lock().push(pump);
     }
 
     /// Every pump registered so far, leaving none.
-    fn take(&self) -> Vec<Pump> {
+    fn take(&self) -> Vec<Task> {
         std::mem::take(&mut *self.lock())
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Pump>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Task>> {
         self.0
             .lock()
             .expect("nothing panics while the pump list is held")
     }
 }
 
-/// A pump's task, stopped when this is dropped: by the list going with
-/// the last of its lifetime's tasks, or by a retry letting go of it.
-struct Pump(JoinHandle<()>);
-
-impl Drop for Pump {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
 impl<M: Mirror> LifetimeMirror<M> {
-    /// Follow `M`'s service on each session of `link`: its liveliness
-    /// from history on, then a lifetime per token.
+    /// Follow `M`'s service on each session `link` has: a lifetime for
+    /// as long as a token of the service's is among the session's.
     pub(crate) fn start(link: &Link) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let mut this = Self {
@@ -226,16 +197,13 @@ impl<M: Mirror> LifetimeMirror<M> {
             events,
             handshake: Arc::new(Handshake::new(M::SERVICE)),
             arrived: Arc::new(Notify::new()),
-            token: Arc::new(watch::Sender::new(false)),
             known: Arc::new(watch::Sender::new(false)),
             owner: None,
         };
         // The sessions and not the link: the task's hold on a link would
         // keep the link, and so itself.
-        let follow = tokio::spawn(this.clone().follow(link.sessions(), link.asked()));
-        this.owner = Some(Arc::new(FollowOwner(Mutex::new(vec![
-            follow.abort_handle(),
-        ]))));
+        let follow = Task::spawn(this.clone().follow(link.sessions()));
+        this.owner = Some(Arc::new(follow));
         this
     }
 
@@ -268,26 +236,6 @@ impl<M: Mirror> LifetimeMirror<M> {
         self.lock().hydrated
     }
 
-    /// The service this mirrors.
-    pub(crate) const fn service(&self) -> Service {
-        M::SERVICE
-    }
-
-    /// Whether the service's token is present, as last delivered, whether
-    /// or not its keys are subscribed yet.
-    pub(crate) fn token_present(&self) -> bool {
-        *self.token.borrow()
-    }
-
-    /// Returns once the service's token is absent, as delivered: at once
-    /// if it is absent now. What an untimed rpc's call waits on beside
-    /// its reply.
-    pub(crate) async fn gone(&self) {
-        let mut token = self.token.subscribe();
-        // The sender lives as long as this mirror, which is borrowed.
-        let _ = token.wait_for(|present| !present).await;
-    }
-
     /// Where the mirror's events, and the release check's, go out.
     pub(crate) fn events(&self) -> &broadcast::Sender<StateEvent> {
         &self.events
@@ -304,148 +252,102 @@ impl<M: Mirror> LifetimeMirror<M> {
             .expect("nothing panics while the mirror lock is held")
     }
 
-    /// Follows the service on each session as it comes, until the link
+    /// Follows the service through whatever the link has, until the link
     /// is let go.
-    async fn follow(
-        self,
-        mut sessions: watch::Receiver<Option<Arc<Linked>>>,
-        mut asked: watch::Receiver<bool>,
-    ) {
+    async fn follow(self, mut sessions: watch::Receiver<Current>) {
         loop {
-            let linked = sessions.borrow_and_update().clone();
-            let followed = match linked {
-                Some(linked) => self.follow_on(&linked, &mut sessions).await,
-                None => {
-                    // With no session once one was tried for, no daemon
-                    // is listening, and so nothing serves.
-                    let tried = async { asked.wait_for(|asked| *asked).await.is_ok() };
-                    tokio::select! {
-                        changed = sessions.changed() => changed.is_ok(),
-                        true = tried, if !self.is_known() => {
-                            if sessions.borrow().is_none() {
-                                self.known.send_replace(true);
-                            }
-                            true
-                        }
-                    }
+            let current = sessions.borrow_and_update().clone();
+            let there = match current {
+                Current::Looking => sessions.changed().await.is_ok(),
+                Current::Nobody => {
+                    // No daemon, and so nothing that is served through it.
+                    self.known.send_replace(true);
+                    sessions.changed().await.is_ok()
                 }
+                Current::Linked(linked) => self.follow_on(&linked, &mut sessions).await,
             };
-            if !followed {
+            if !there {
                 return;
             }
         }
     }
 
     /// Follows the service on one session, for as long as it is the
-    /// link's: a lifetime per token, the last ended as the session goes.
-    /// Returns whether the link is still there.
+    /// link's: a lifetime while any token of the service's is among the
+    /// session's, as two trays' may be, the last ended as the session
+    /// goes. Returns whether the link is still there.
     async fn follow_on(
         &self,
-        linked: &Linked,
-        sessions: &mut watch::Receiver<Option<Arc<Linked>>>,
+        linked: &Arc<Linked>,
+        sessions: &mut watch::Receiver<Current>,
     ) -> bool {
-        // Liveliness edges are few: one each way per lifetime.
-        let (edges, mut liveliness) = mpsc::unbounded_channel();
-        let subscriber = linked
-            .session
-            .liveliness()
-            .declare_subscriber(alive_key(M::SERVICE))
-            .callback({
-                let token = Arc::clone(&self.token);
-                move |sample: Sample| {
-                    token.send_replace(sample.kind() == SampleKind::Put);
-                    // Nobody is reading once the session is let go.
-                    let _ = edges.send(sample);
+        let mut tokens = linked.tokens();
+        let mut lifetime: Option<Lifetime> = None;
+        let there = loop {
+            let present = link::any(&tokens.borrow_and_update(), |key| says(M::SERVICE, key));
+            match (present, lifetime.take()) {
+                (true, None) => lifetime = Some(self.begin(linked)),
+                (true, begun) => lifetime = begun,
+                (false, Some(begun)) => self.end(begun).await,
+                // The session's tokens are whole: it isn't there.
+                (false, None) => {
+                    self.known.send_replace(true);
                 }
-            })
-            .history(true)
-            .await;
-        let _subscriber = match subscriber {
-            Ok(subscriber) => subscriber,
-            Err(error) => {
-                warn!(service = %M::SERVICE, %error, "couldn't subscribe to the service's liveliness on this link");
-                return sessions.changed().await.is_ok();
+            }
+            tokio::select! {
+                // Its tokens ending is the session let go of, which the
+                // link says next.
+                changed = tokens.changed() => if changed.is_err() {
+                    break sessions.changed().await.is_ok();
+                },
+                changed = sessions.changed() => break changed.is_ok(),
             }
         };
-        if linked.lacked(&alive_key(M::SERVICE)) {
-            self.known.send_replace(true);
+        if let Some(begun) = lifetime {
+            self.end(begun).await;
         }
-        let mut lifetime: Option<Lifetime> = None;
-        // The service's tokens that have shown and not gone: several
-        // where several of it run, as two trays may. The service is
-        // there while any is, and a session going takes them all.
-        let mut present: HashSet<String> = HashSet::new();
-        loop {
-            let (sample, there) = tokio::select! {
-                sample = liveliness.recv() => (sample, true),
-                changed = sessions.changed() => (None, changed.is_ok()),
-            };
-            let gone = sample.is_none();
-            if let Some(sample) = sample {
-                let key = sample.key_expr().to_string();
-                if sample.kind() == SampleKind::Put {
-                    present.insert(key);
-                    if lifetime.is_none() {
-                        lifetime = Some(self.begin(&linked.session, &linked.caller));
-                    }
-                    continue;
-                }
-                present.remove(&key);
-                if !present.is_empty() {
-                    // Another of the service is still there.
-                    self.token.send_replace(true);
-                    continue;
-                }
-            }
-            if gone {
-                // No edge said so: the session went with a token up.
-                self.token.send_replace(false);
-            }
-            if !gone || !present.is_empty() || lifetime.is_some() {
-                present.clear();
-                if let Some(lifetime) = lifetime.take() {
-                    lifetime.end().await;
-                }
-                let removed = {
-                    let mut tracked = self.lock();
-                    tracked.alive = false;
-                    tracked.hydrated = false;
-                    tracked.seen.clear();
-                    tracked.mirror.clear()
-                };
-                for event in removed {
-                    let _ = self.events.send(event);
-                }
-                self.handshake.disappeared(&self.events);
-            }
-            if gone {
-                return there;
-            }
+        there
+    }
+
+    /// Ends a lifetime: its tasks first, then what they mirrored, with
+    /// an event for each thing that was showing, and the service's going
+    /// last.
+    async fn end(&self, lifetime: Lifetime) {
+        lifetime.end().await;
+        let removed = {
+            let mut tracked = self.lock();
+            tracked.alive = false;
+            tracked.hydrated = false;
+            tracked.seen.clear();
+            tracked.mirror.clear()
+        };
+        for event in removed {
+            let _ = self.events.send(event);
         }
+        self.handshake.disappeared(&self.events);
     }
 
     /// Subscribe, then report the daemon available: a client that waits
     /// for it finds the subscriptions in place, their history replaying
     /// as it arrives. Then check its release, and wait for the history
     /// to arrive.
-    fn begin(&self, session: &Session, caller: &Arc<Caller>) -> Lifetime {
+    fn begin(&self, linked: &Arc<Linked>) -> Lifetime {
         let deadline = tokio::time::Instant::now() + HYDRATE_DEADLINE;
         let pumps = Pumps::default();
-        let setup = tokio::spawn({
+        let setup = Task::spawn({
             let this = self.clone();
-            let session = session.clone();
-            let caller = Arc::clone(caller);
+            let linked = Arc::clone(linked);
             let pumps = pumps.clone();
             async move {
-                this.subscribe(&session, &pumps).await;
+                this.subscribe(&linked.session, &pumps).await;
                 // Before announcing, so the release check's settling can't
                 // be missed.
                 let events = this.events.subscribe();
                 this.lock().alive = true;
                 this.known.send_replace(true);
-                let lifetime = this.handshake.appeared(&this.events);
+                let lifetime = this.handshake.appeared(&this.events, linked.session.zid());
                 tokio::join!(
-                    this.check(lifetime, &caller),
+                    this.check(lifetime, &linked),
                     this.hydrate(events, deadline)
                 );
             }
@@ -458,13 +360,13 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// a check that got no answer, backing off, until one settles or the
     /// lifetime ends. Runs on the lifetime's setup task, so it ends with
     /// the lifetime, and with the client.
-    async fn check(&self, lifetime: u64, caller: &Arc<Caller>) {
+    async fn check(&self, lifetime: u64, linked: &Linked) {
         let mut backoff = CHECK_RETRY_FIRST;
         loop {
             let checked = self
                 .handshake
-                .ensure(&self.events, || async {
-                    service_info(Arc::clone(caller), M::SERVICE)
+                .ensure(&self.events, linked.session.zid(), || async {
+                    service_info(&linked.caller, M::SERVICE)
                         .await
                         .map_err(|e| Error::from_rpc(M::SERVICE, e))
                 })
@@ -559,7 +461,7 @@ impl<M: Mirror> LifetimeMirror<M> {
                     .await;
                 match declared {
                     Ok(subscriber) => {
-                        pumps.register(tokio::spawn(self.clone().pump(subscriber, arriving)));
+                        pumps.register(Task::spawn(self.clone().pump(subscriber, arriving)));
                     }
                     Err(e) => {
                         failed = Some(e);
@@ -600,14 +502,22 @@ impl<M: Mirror> LifetimeMirror<M> {
     }
 }
 
-fn alive_key(service: Service) -> String {
+/// Whether the liveliness token `key` says `service` is there: the
+/// daemon's own, or a tray's, read as the list of clients reads it, so
+/// that what isn't a client's token is no tray.
+pub(crate) fn says(service: Service, key: &str) -> bool {
     match service {
-        Service::Daemon => keys::daemon_alive(),
-        Service::Tray => keys::client_alive_of(ClientKind::Tray.as_str()),
+        Service::Daemon => key == keys::daemon_alive(),
+        Service::Tray => {
+            Client::of_key(key).is_some_and(|client| client.kind == ClientKind::Tray.as_str())
+        }
     }
 }
 
-async fn service_info(caller: Arc<Caller>, service: Service) -> Result<ServiceInfo, RpcError> {
+pub(crate) async fn service_info(
+    caller: &Caller,
+    service: Service,
+) -> Result<ServiceInfo, RpcError> {
     match service {
         Service::Daemon => caller.call::<daemon::Info>(&(), &()).await,
         Service::Tray => caller.call::<tray::Info>(&(), &()).await,
@@ -621,8 +531,8 @@ mod tests {
     use super::*;
 
     /// A pump that holds `alive` for as long as its task lives.
-    fn pump(alive: oneshot::Sender<()>) -> JoinHandle<()> {
-        tokio::spawn(async move {
+    fn pump(alive: oneshot::Sender<()>) -> Task {
+        Task::spawn(async move {
             let _alive = alive;
             std::future::pending::<()>().await;
         })
@@ -636,7 +546,7 @@ mod tests {
         let pumps = Pumps::default();
         let (alive, gone) = oneshot::channel();
         let (busy, declaring) = oneshot::channel();
-        let setup = tokio::spawn({
+        let setup = Task::spawn({
             let pumps = pumps.clone();
             async move {
                 let _ = busy.send(());
@@ -664,7 +574,7 @@ mod tests {
             pumps.register(pump(alive));
             gone.push(went);
         }
-        let setup = tokio::spawn(std::future::pending::<()>());
+        let setup = Task::spawn(std::future::pending::<()>());
         Lifetime { setup, pumps }.end().await;
         for mut went in gone {
             assert!(

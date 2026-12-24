@@ -22,6 +22,7 @@ use std::sync::Mutex;
 
 use ctrlassist_protocol::{VERSION, rpc};
 use tokio::sync::broadcast;
+use zenoh::session::ZenohId;
 
 use crate::{Error, Result, Service, StateEvent};
 
@@ -43,9 +44,10 @@ struct Known {
     /// started in one lifetime, or between two, can't settle the next
     /// one's answer.
     lifetime: u64,
-    /// Whether the service's token is present: the only time an answer
-    /// is kept.
-    alive: bool,
+    /// The session the service's token is present on, if it is: the only
+    /// time an answer is kept, and the only session it stands for. A
+    /// client's link has another for the daemon that comes next.
+    on: Option<ZenohId>,
     settled: Option<Settled>,
 }
 
@@ -73,34 +75,40 @@ impl Handshake {
     /// (the daemon down, a timeout) isn't remembered, nor is an answer
     /// got while the service's token isn't present: the next call asks
     /// again.
+    ///
+    /// `session` is the one the caller goes on to ask on, and `info`
+    /// asks on it: an answer settled for another session, as the daemon
+    /// before this one's, doesn't pass.
     pub(crate) async fn ensure<F, Fut>(
         &self,
         events: &broadcast::Sender<StateEvent>,
+        session: ZenohId,
         info: F,
     ) -> Result<()>
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<rpc::ServiceInfo>>,
     {
-        if let Some(settled) = self.settled() {
+        if let Some(settled) = self.settled_on(session) {
             return self.outcome(&settled);
         }
         let _checking = self.checking.lock().await;
         let (lifetime, alive) = {
             let known = self.lock();
-            if let Some(settled) = known.settled.clone() {
+            let alive = known.on == Some(session);
+            if alive && let Some(settled) = known.settled.clone() {
                 return self.outcome(&settled);
             }
-            (known.lifetime, known.alive)
+            (known.lifetime, alive)
         };
         let info = info().await?;
         let settled = Settled {
             compatible: ctrlassist_protocol::compatible(VERSION, &info.version),
             info,
         };
-        // Settle it only if the token was present when the check began
-        // and hasn't gone or come since; the answer still stands for this
-        // call either way.
+        // Settle it only if the token was present on this session when
+        // the check began and hasn't gone or come since; the answer
+        // still stands for this call either way.
         let mut known = self.lock();
         if alive && known.lifetime == lifetime {
             known.settled = Some(settled.clone());
@@ -112,13 +120,13 @@ impl Handshake {
         self.outcome(&settled)
     }
 
-    /// The service's token appeared: a lifetime begins, with no answer
-    /// yet, and is announced. Returns the lifetime, at whose change a
-    /// check that retries stops.
-    pub(crate) fn appeared(&self, events: &broadcast::Sender<StateEvent>) -> u64 {
+    /// The service's token appeared on `session`: a lifetime begins,
+    /// with no answer yet, and is announced. Returns the lifetime, at
+    /// whose change a check that retries stops.
+    pub(crate) fn appeared(&self, events: &broadcast::Sender<StateEvent>, session: ZenohId) -> u64 {
         let mut known = self.lock();
         known.lifetime += 1;
-        known.alive = true;
+        known.on = Some(session);
         known.settled = None;
         let _ = events.send(appeared(self.service));
         known.lifetime
@@ -131,7 +139,7 @@ impl Handshake {
     pub(crate) fn disappeared(&self, events: &broadcast::Sender<StateEvent>) {
         let mut known = self.lock();
         known.lifetime += 1;
-        known.alive = false;
+        known.on = None;
         known.settled = None;
         let _ = events.send(disappeared(self.service));
     }
@@ -166,7 +174,7 @@ impl Handshake {
         let known = self.lock();
         let receiver = events.subscribe();
         let mut replay = Vec::new();
-        if known.alive {
+        if known.on.is_some() {
             replay.push(appeared(self.service));
             if let Some(settled) = &known.settled {
                 replay.extend(self.events(settled));
@@ -183,6 +191,14 @@ impl Handshake {
 
     fn settled(&self) -> Option<Settled> {
         self.lock().settled.clone()
+    }
+
+    /// The settled answer, if it is `session`'s.
+    fn settled_on(&self, session: ZenohId) -> Option<Settled> {
+        let known = self.lock();
+        (known.on == Some(session))
+            .then(|| known.settled.clone())
+            .flatten()
     }
 
     fn outcome(&self, settled: &Settled) -> Result<()> {
@@ -232,6 +248,11 @@ fn disappeared(service: Service) -> StateEvent {
 mod tests {
     use super::*;
 
+    /// A session's id, one for each `which`.
+    fn session(which: u8) -> ZenohId {
+        format!("{which:x}").parse().unwrap()
+    }
+
     fn info(version: &str) -> rpc::ServiceInfo {
         rpc::ServiceInfo {
             version: version.to_string(),
@@ -251,24 +272,24 @@ mod tests {
     async fn an_answer_got_with_no_token_is_not_kept_for_the_next_daemon() {
         let handshake = Handshake::new(Service::Daemon);
         let (events, mut heard) = broadcast::channel(16);
-        handshake.appeared(&events);
+        handshake.appeared(&events, session(1));
         handshake.disappeared(&events);
         // The old daemon, draining, on another release.
         let old = handshake
-            .ensure(&events, || async { Ok(info("99.0.0")) })
+            .ensure(&events, session(1), || async { Ok(info("99.0.0")) })
             .await;
         assert!(matches!(old, Err(Error::VersionMismatch { .. })));
         assert!(handshake.info().is_none(), "nothing settled with no token");
         assert!(handshake.known_mismatch().is_none());
 
         // The new daemon, on this release: its own check settles.
-        handshake.appeared(&events);
+        handshake.appeared(&events, session(1));
         assert!(
             handshake.info().is_none(),
             "the new lifetime starts unchecked"
         );
         handshake
-            .ensure(&events, || async { Ok(info(VERSION)) })
+            .ensure(&events, session(1), || async { Ok(info(VERSION)) })
             .await
             .unwrap();
         assert_eq!(handshake.info().unwrap().version, VERSION);
@@ -291,8 +312,8 @@ mod tests {
         let handshake = Handshake::new(Service::Daemon);
         let (events, _heard) = broadcast::channel(16);
         handshake
-            .ensure(&events, || async {
-                handshake.appeared(&events);
+            .ensure(&events, session(1), || async {
+                handshake.appeared(&events, session(1));
                 Ok(info(VERSION))
             })
             .await
@@ -309,9 +330,9 @@ mod tests {
         let (_, replay) = handshake.subscribe(&events);
         assert!(replay.is_empty(), "nothing is up");
 
-        handshake.appeared(&events);
+        handshake.appeared(&events, session(1));
         handshake
-            .ensure(&events, || async { Ok(info("99.0.0")) })
+            .ensure(&events, session(1), || async { Ok(info("99.0.0")) })
             .await
             .unwrap_err();
         let (mut late, replay) = handshake.subscribe(&events);
@@ -332,5 +353,32 @@ mod tests {
         assert_eq!(drain(&mut late), [StateEvent::DaemonDisappeared]);
         let (_, replay) = handshake.subscribe(&events);
         assert!(replay.is_empty(), "nothing holds once it went");
+    }
+
+    /// An answer settled on one session doesn't pass for a call on
+    /// another, as the daemon that came next has: that call is asked on
+    /// its own session, and its answer settles nothing while the
+    /// lifetime is still the first one's.
+    #[tokio::test]
+    async fn an_answer_is_the_session_s_it_was_got_on() {
+        let handshake = Handshake::new(Service::Daemon);
+        let (events, _) = broadcast::channel(16);
+        handshake.appeared(&events, session(1));
+        handshake
+            .ensure(&events, session(1), || async { Ok(info(VERSION)) })
+            .await
+            .unwrap();
+        // A call that has the next daemon's session, before this client
+        // has taken the first one's going.
+        let refused = handshake
+            .ensure(&events, session(2), || async { Ok(info("99.0.0")) })
+            .await;
+        assert!(matches!(refused, Err(Error::VersionMismatch { .. })));
+        assert_eq!(handshake.info().unwrap().version, VERSION);
+        assert!(handshake.known_mismatch().is_none(), "nothing was settled");
+        handshake
+            .ensure(&events, session(1), || async { unreachable!("settled") })
+            .await
+            .unwrap();
     }
 }

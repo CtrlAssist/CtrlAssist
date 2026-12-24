@@ -102,10 +102,10 @@ pub fn router_config(socket: &Path) -> Result<Config> {
     Ok(config)
 }
 
-/// Client-mode config connecting to `socket` — one-shot callers
-/// (CLI, tests). Client `connect.timeout_ms` defaults to 0 (no
-/// retry), so an absent daemon fails fast at `zenoh::open`.
-///
+/// Client-mode config connecting to `socket`: `zenoh::open` fails at
+/// once where nothing listens, a client's `connect.timeout_ms` being 0
+/// (no retry) unless told otherwise. What a command opens, and what a
+/// client's link opens each time the daemon's socket appears.
 pub fn client_config(socket: &Path) -> Result<Config> {
     let mut config = base_config()?;
     insert(&mut config, "mode", "\"client\"")?;
@@ -117,12 +117,10 @@ pub fn client_config(socket: &Path) -> Result<Config> {
 /// on `socket`: zenoh tries again on its own timer, after a second and
 /// then at longer waits up to four. `zenoh::open` holds its thread until
 /// it is let in, so it is given a thread of its own. What a client's
-/// link falls back to for the instant between a socket bound and
-/// listened on.
+/// link falls back to where no event says when to try.
 pub fn client_config_trying(socket: &Path) -> Result<Config> {
     let mut config = client_config(socket)?;
     insert(&mut config, "connect/timeout_ms", "-1")?;
-    insert(&mut config, "connect/exit_on_failure", "false")?;
     Ok(config)
 }
 

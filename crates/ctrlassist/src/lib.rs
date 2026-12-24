@@ -9,6 +9,7 @@ mod link;
 mod mirror;
 pub mod picks;
 mod presence;
+mod task;
 mod view;
 
 use std::collections::VecDeque;
@@ -20,7 +21,6 @@ use std::time::Duration;
 /// in the user's runtime directory, and the error for a user who has
 /// none.
 pub use ctrlassist_protocol::bootstrap::{NoRuntimeDirectory, default_socket_path};
-use ctrlassist_protocol::caller::Caller;
 use ctrlassist_protocol::endpoint::{Unary, daemon, pad, profile, setup, tray};
 pub use ctrlassist_protocol::error::ErrorCode;
 pub use ctrlassist_protocol::form;
@@ -35,8 +35,8 @@ pub use ctrlassist_protocol::rpc::{
     ServiceInfo, Updated,
 };
 pub use error::{BoxError, Error, Result, Service};
+pub use presence::Announcement;
 use presence::Clients;
-pub use presence::Presence;
 use tokio::sync::broadcast;
 use tracing::warn;
 pub use view::PadMirror;
@@ -154,18 +154,18 @@ pub struct DaemonClient {
 }
 
 impl DaemonClient {
-    /// Connect to the daemon socket and start mirroring.
-    ///
-    /// This succeeds whether or not the daemon is running (see the crate
-    /// docs).
+    /// A client of the daemon on `socket`, mirroring it from when it is
+    /// there. This succeeds whether or not the daemon is running (see
+    /// the crate docs), and returns at once: called on a runtime, which
+    /// the client's tasks run on.
     ///
     /// # Errors
     ///
-    /// Fails only with [`Error::Transport`], when the local session or
-    /// its subscriptions can't be set up.
-    pub async fn connect(socket: &Path) -> Result<Self> {
-        let link = Link::following(socket)
-            .map_err(|e| Error::transport("watch for the daemon's socket", e))?;
+    /// Fails only with [`Error::Transport`], when `socket`'s path can't
+    /// be a zenoh endpoint.
+    pub fn connect(socket: &Path) -> Result<Self> {
+        let link =
+            Link::following(socket).map_err(|e| Error::transport("name the daemon's socket", e))?;
         Ok(Self::over(link))
     }
 
@@ -175,15 +175,11 @@ impl DaemonClient {
     /// daemon, for as long as the client lives; a command that runs once
     /// and wants to fail at once when no daemon is listening opens its
     /// own, with `ctrlassist_protocol::bootstrap::client_config`, and
-    /// hands it over, before subscribing to anything on it. That session
-    /// is the client's for good: nothing opens another when its daemon
-    /// goes.
-    ///
-    /// # Errors
-    ///
-    /// Fails only with [`Error::Transport`].
-    pub async fn with_session(session: zenoh::Session) -> Result<Self> {
-        Ok(Self::over(Link::kept(session).await))
+    /// hands it over before subscribing to any liveliness on it. That
+    /// session is the client's for good: nothing opens another when its
+    /// daemon goes.
+    pub async fn with_session(session: zenoh::Session) -> Self {
+        Self::over(Link::kept(session).await)
     }
 
     fn over(link: Link) -> Self {
@@ -213,23 +209,25 @@ impl DaemonClient {
     /// it with it: declare again on the session the next daemon has.
     #[must_use]
     pub fn session(&self) -> Option<zenoh::Session> {
-        self.link.session()
+        self.link.now().map(|linked| linked.session.clone())
     }
 
-    /// Say that a client of `kind` is there, by this client's link, for
-    /// as long as the [`Presence`] is kept: the daemon's other clients
-    /// list it, with its release. Said again by itself to each daemon
-    /// that comes. Called on the runtime the client was made on.
-    pub fn announce(&self, kind: ClientKind) -> Presence {
-        Presence::following(&self.link, kind)
+    /// Say that a client of `kind` is there, on each session this
+    /// client's link has, for as long as the [`Announcement`] is kept:
+    /// the daemon's other clients list it, with its release. Said again
+    /// by itself to each daemon that comes. Called on the runtime the
+    /// client was made on.
+    pub fn announce(&self, kind: ClientKind) -> Announcement {
+        Announcement::on_each(&self.link, kind)
     }
 
     /// The clients that say they are there now, this one among them if
     /// it [announces](Self::announce) itself: each one's kind, the
     /// instance it is and its release, in that order. None while no
-    /// daemon is there to relay them. A mirror read, of what this
-    /// client's link has heard: [`StateEvent::ClientsChanged`] says when
-    /// to read it again.
+    /// daemon is there to relay them, and all of them from the moment
+    /// one is: the list is never part of what is there. Read from this
+    /// client's link, with no rpc: [`StateEvent::ClientsChanged`] says
+    /// when to read it again.
     #[must_use]
     pub fn clients(&self) -> Vec<Client> {
         self.clients.listed()
@@ -252,19 +250,21 @@ impl DaemonClient {
         self.mirror.known().await;
     }
 
-    /// Whether the daemon's liveliness token is present, as last delivered
-    /// to this client: a mirror read, which unlike [`Self::is_available`]
-    /// doesn't wait for the client to have subscribed to the daemon's
-    /// state. A daemon declares its token before anything it serves can
-    /// answer, and as it stops answers what it holds that it is stopping
-    /// ([`Error::Stopping`]) before it withdraws it. Over a session in
-    /// client mode, as `ctrlassist_protocol::bootstrap::client_config`
-    /// opens, the daemon's token reaches the client in order with its
-    /// replies, so once a call has been answered this is false only for
-    /// a daemon that is going away, never for one that is starting.
+    /// Whether the daemon's liveliness token is present on the session
+    /// this client has: read from the client's link, which unlike
+    /// [`Self::is_available`] doesn't wait for the client to have
+    /// subscribed to the daemon's state. A daemon declares its token
+    /// before anything it serves can answer, and as it stops answers
+    /// what it holds that it is stopping ([`Error::Stopping`]) before it
+    /// withdraws it. A session is the client's only once the tokens its
+    /// daemon holds are known, so once a call has been answered this is
+    /// false only for a daemon that is going away, never for one that is
+    /// starting.
     #[must_use]
     pub fn token_present(&self) -> bool {
-        self.mirror.token_present()
+        self.link
+            .now()
+            .is_some_and(|linked| linked.has(|key| lifetime::says(Service::Daemon, key)))
     }
 
     /// Whether the daemon's cached state has arrived in the mirror for
@@ -582,7 +582,6 @@ impl DaemonClient {
     /// read by nobody: its mirror stays empty, or as it last was. Kept
     /// through a daemon's restart, it is the pad's again under the next
     /// daemon. Called on the runtime the client was made on.
-    #[must_use = "dropping it stops the mirror: the daemon publishes the pad's state only while one is kept"]
     pub fn mirror_pad(&self, pad: &str) -> PadMirror {
         PadMirror::subscribe(&self.link, pad)
     }
@@ -648,23 +647,23 @@ impl DaemonClient {
     /// Fails as any rpc can, with [`Error::VersionMismatch`] for a daemon
     /// on another release line.
     pub async fn check_release(&self) -> Result<()> {
-        self.handshake.ensure(&self.events, || self.info()).await
+        self.checked().await.map(drop)
     }
 
     async fn info(&self) -> Result<ServiceInfo> {
-        linked(&self.link, Service::Daemon)
-            .await?
-            .caller
-            .call::<daemon::Info>(&(), &())
-            .await
-            .map_err(|e| Error::from_rpc(Service::Daemon, e))
+        let linked = linked(&self.link, Service::Daemon).await?;
+        info_on(&linked, Service::Daemon).await
+    }
+
+    /// The session to ask the daemon on, its release known to match.
+    async fn checked(&self) -> Result<Arc<Linked>> {
+        checked(&self.link, &self.handshake, &self.events, Service::Daemon).await
     }
 
     /// Call a daemon rpc, once the daemon's release is known to match.
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
-        self.check_release().await?;
-        let linked = linked(&self.link, Service::Daemon).await?;
-        call_while_there::<R>(&linked.caller, &self.mirror, request).await
+        let linked = self.checked().await?;
+        call_while_there::<R>(&linked, Service::Daemon, request).await
     }
 
     /// Fail when the daemon is already known to run another release: the
@@ -690,27 +689,26 @@ pub struct TrayClient {
 }
 
 impl TrayClient {
-    /// Connect to the daemon's socket and start mirroring the tray. Like
+    /// A client of the tray through the daemon on `socket`. Like
     /// [`DaemonClient::connect`], this needs neither the daemon nor the
-    /// tray running.
+    /// tray running, and is called on a runtime.
     ///
     /// # Errors
     ///
-    /// Fails only with [`Error::Transport`].
-    pub async fn connect(socket: &Path) -> Result<Self> {
-        let link = Link::following(socket)
-            .map_err(|e| Error::transport("watch for the daemon's socket", e))?;
+    /// Fails only with [`Error::Transport`], when `socket`'s path can't
+    /// be a zenoh endpoint.
+    pub fn connect(socket: &Path) -> Result<Self> {
+        let link =
+            Link::following(socket).map_err(|e| Error::transport("name the daemon's socket", e))?;
         Ok(Self::over(link))
     }
 
-    /// Start mirroring the tray over the session `daemon` holds, rather
-    /// than opening another on the same socket.
-    ///
-    /// # Errors
-    ///
-    /// Fails only with [`Error::Transport`].
-    pub async fn beside(daemon: &DaemonClient) -> Result<Self> {
-        Ok(Self::over(daemon.link.clone()))
+    /// Start mirroring the tray over `daemon`'s link, rather than having
+    /// another to the same socket. Called on the runtime `daemon` was
+    /// made on.
+    #[must_use]
+    pub fn beside(daemon: &DaemonClient) -> Self {
+        Self::over(daemon.link.clone())
     }
 
     fn over(link: Link) -> Self {
@@ -822,51 +820,62 @@ impl TrayClient {
     }
 
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
-        self.handshake.ensure(&self.events, || self.info()).await?;
-        let linked = linked(&self.link, Service::Tray).await?;
-        call_while_there::<R>(&linked.caller, &self.mirror, request).await
-    }
-
-    async fn info(&self) -> Result<ServiceInfo> {
-        linked(&self.link, Service::Tray)
-            .await?
-            .caller
-            .call::<tray::Info>(&(), &())
-            .await
-            .map_err(|e| Error::from_rpc(Service::Tray, e))
+        let linked = checked(&self.link, &self.handshake, &self.events, Service::Tray).await?;
+        call_while_there::<R>(&linked, Service::Tray, request).await
     }
 }
 
-/// The session `link` has, or has within the time a call gives a service
-/// to be found in; with none, `service` is unavailable, as it is with
-/// nothing to answer a call.
+/// The session `link` has; with none, `service` is unavailable, as it is
+/// with nothing to answer a call.
 async fn linked(link: &Link, service: Service) -> Result<Arc<Linked>> {
     link.soon().await.ok_or(Error::Unavailable { service })
 }
 
-/// Calls `R` on `mirror`'s service. An [`untimed`](Unary::UNTIMED) rpc
-/// waits for its answer for as long as the service's liveliness token is
-/// there, and fails with [`Error::Gone`] once it isn't, at once and
-/// without asking if it isn't now. An rpc the service holds is answered
-/// once: the daemon, as it stops, answers what it holds and has queued
-/// that it is stopping ([`Error::Stopping`]) before its token goes. One
-/// that reaches it after that, and before the token goes, finds nothing
-/// to answer it, and a server that ends otherwise, as by a panic, drops
-/// what it holds: either ends the call with no answer, as
-/// [`Error::Timeout`]. A service whose link drops is seen without its
-/// token. So an answer, a call dropped, or the token's going ends the
-/// wait; the protocol's
-/// caller gives up only after six hours, a limit there so that zenoh's
-/// task for the query ends.
-/// Every other rpc waits as long as the protocol's caller does.
+/// `service`'s release, asked on `linked`.
+async fn info_on(linked: &Linked, service: Service) -> Result<ServiceInfo> {
+    lifetime::service_info(&linked.caller, service)
+        .await
+        .map_err(|e| Error::from_rpc(service, e))
+}
+
+/// The session to ask `service` on, its release known to match: checked
+/// on that session, so that a call never goes to a daemon other than the
+/// one whose release was asked, as the next daemon's after an upgrade.
+async fn checked(
+    link: &Link,
+    handshake: &Handshake,
+    events: &broadcast::Sender<StateEvent>,
+    service: Service,
+) -> Result<Arc<Linked>> {
+    let linked = linked(link, service).await?;
+    handshake
+        .ensure(events, linked.session.zid(), || info_on(&linked, service))
+        .await?;
+    Ok(linked)
+}
+
+/// Calls `R` of `service`'s on `linked`. An [`untimed`](Unary::UNTIMED)
+/// rpc waits for its answer for as long as the service's liveliness
+/// token is on that session, and fails with [`Error::Gone`] once it
+/// isn't, at once and without asking if it isn't now. An rpc the service
+/// holds is answered once: the daemon, as it stops, answers what it
+/// holds and has queued that it is stopping ([`Error::Stopping`]) before
+/// its token goes. One that reaches it after that, and before the token
+/// goes, finds nothing to answer it, and a server that ends otherwise,
+/// as by a panic, drops what it holds: either ends the call with no
+/// answer, as [`Error::Timeout`]. A session let go of is one without its
+/// tokens. So an answer, a call dropped, or the token's going ends the
+/// wait; the protocol's caller gives up only after six hours, a limit
+/// there so that zenoh's task for the query ends. Every other rpc waits
+/// as long as the protocol's caller does.
 async fn call_while_there<R: Unary<Target = ()>>(
-    caller: &Caller,
-    mirror: &LifetimeMirror<impl lifetime::Mirror>,
+    linked: &Linked,
+    service: Service,
     request: &R::Request,
 ) -> Result<R::Response> {
-    let service = mirror.service();
     let call = async {
-        caller
+        linked
+            .caller
             .call::<R>(&(), request)
             .await
             .map_err(|e| Error::from_rpc(service, e))
@@ -874,15 +883,16 @@ async fn call_while_there<R: Unary<Target = ()>>(
     if !R::UNTIMED {
         return call.await;
     }
+    let there = |key: &str| lifetime::says(service, key);
     // A service already going isn't asked what it may not finish.
-    if !mirror.token_present() {
+    if !linked.has(there) {
         return Err(Error::Gone { service });
     }
     tokio::select! {
         // An answer that is there with the token's going is the answer.
         biased;
         outcome = call => outcome,
-        () = mirror.gone() => Err(Error::Gone { service }),
+        () = linked.lacks(there) => Err(Error::Gone { service }),
     }
 }
 

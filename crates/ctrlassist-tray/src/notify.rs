@@ -286,16 +286,16 @@ async fn write_persisted(
     }
 }
 
-/// Serves the settings on `link` for as long as it is polled: the
+/// Serves the settings on `session` for as long as it is polled: the
 /// switches published from a cache, the rpcs, and the tray's liveliness
-/// token. `link` is a session in client mode, whose declarations the
-/// daemon relays to its other clients: the tray's own, from its client. Needs no desktop, so tests run
-/// it as it is.
+/// token. `session` is the tray's client's own, in client mode, whose
+/// declarations the daemon relays to its other clients. Needs no
+/// desktop, so tests run it as it is.
 ///
 /// # Errors
 ///
-/// Fails if something can't be declared on `link`.
-pub async fn serve_settings(link: Session, config: PathBuf, notifier: Notifier) -> Result<()> {
+/// Fails if something can't be declared on `session`.
+pub async fn serve_settings(session: Session, config: PathBuf, notifier: Notifier) -> Result<()> {
     let mut settings = load_settings(&config).unwrap_or_else(|error| {
         warn!(
             error = format!("{error:#}"),
@@ -305,7 +305,7 @@ pub async fn serve_settings(link: Session, config: PathBuf, notifier: Notifier) 
     });
     notifier.set_enabled(settings);
 
-    let publisher = link
+    let publisher = session
         .declare_publisher(keys::tray_settings())
         .encoding(Encoding::APPLICATION_JSON)
         .cache(CacheConfig::default().max_samples(1))
@@ -325,7 +325,7 @@ pub async fn serve_settings(link: Session, config: PathBuf, notifier: Notifier) 
     publish(settings).await;
 
     let (asked, mut queries) = mpsc::unbounded_channel::<Query>();
-    let _queryable = link
+    let _queryable = session
         .declare_queryable(tray::Incoming::wild())
         .complete(true)
         .callback(move |query| {
@@ -336,7 +336,7 @@ pub async fn serve_settings(link: Session, config: PathBuf, notifier: Notifier) 
 
     // After the rpcs: a client that sees the tray alive must find them
     // declared.
-    let _alive = ctrlassist::Presence::on(&link, ctrlassist::ClientKind::Tray)
+    let _alive = ctrlassist::Announcement::on(&session, ctrlassist::ClientKind::Tray)
         .await
         .map_err(|error| anyhow!("declaring the tray's liveliness: {error}"))?;
 
@@ -396,12 +396,12 @@ pub async fn serve_settings(link: Session, config: PathBuf, notifier: Notifier) 
 /// Serves the settings for as long as a daemon is there to serve them
 /// through, and only then.
 ///
-/// What the tray serves is declared on `daemon`'s own session, a link
-/// in client mode whose declarations the daemon relays. That session is
-/// one daemon's: it comes as the daemon does and goes with it, and what
-/// was declared on it with it, so a daemon that comes back is served
-/// through its own. Nothing is retried on a timer; the daemon's coming
-/// is the event.
+/// What the tray serves is declared on the session `daemon`'s link has,
+/// in client mode, whose declarations the daemon relays. That session
+/// is one daemon's: it comes as the daemon does and goes with it, and
+/// what was declared on it with it, so a daemon that comes back is
+/// served through its own. Nothing is retried on a timer; the daemon's
+/// coming is the event.
 pub async fn serve_while_daemon(daemon: DaemonClient, config: PathBuf, notifier: Notifier) {
     let mut quiet = StateWatcherConfig::default();
     quiet.fallback_poll_interval = Duration::ZERO;
@@ -413,7 +413,7 @@ pub async fn serve_while_daemon(daemon: DaemonClient, config: PathBuf, notifier:
         let ended = serving
             .as_ref()
             .is_some_and(tokio::task::JoinHandle::is_finished);
-        if link_goes(event.as_ref(), wanted, ended)
+        if session_goes(event.as_ref(), wanted, ended)
             && let Some(served) = serving.take()
         {
             // What it declared goes with it, the token among it.
@@ -429,12 +429,13 @@ pub async fn serve_while_daemon(daemon: DaemonClient, config: PathBuf, notifier:
     }
 }
 
-/// Whether the link the settings are served on goes, woken by `event`
+/// Whether the session the settings are served on goes, woken by `event`
 /// with the daemon `available` or not: when the daemon isn't there, and
-/// when it went, though another may be there by now, since the link was
-/// to the one that went. Events lost on the way may have been its going.
-/// A link whose task `ended` by itself is done with, whatever the daemon.
-fn link_goes(event: Option<&StateEvent>, available: bool, ended: bool) -> bool {
+/// when it went, though another may be there by now, since the session
+/// was the one that went's. Events lost on the way may have been its
+/// going. One whose task `ended` by itself is done with, whatever the
+/// daemon.
+fn session_goes(event: Option<&StateEvent>, available: bool, ended: bool) -> bool {
     ended
         || !available
         || matches!(
@@ -452,11 +453,11 @@ fn serve_on(
 ) -> Option<tokio::task::JoinHandle<()>> {
     // None for a daemon that went between its token and this: its going
     // is the next event.
-    let link = daemon.session()?;
+    let session = daemon.session()?;
     let config = config.to_path_buf();
     let notifier = notifier.clone();
     Some(tokio::spawn(async move {
-        if let Err(error) = serve_settings(link, config, notifier).await {
+        if let Err(error) = serve_settings(session, config, notifier).await {
             warn!(
                 error = format!("{error:#}"),
                 "the tray's settings service stopped"
@@ -501,23 +502,27 @@ mod tests {
     }
 
     /// A daemon that went and came back between two looks is served
-    /// through a new link: the old one was to the daemon that went.
+    /// through a new session: the old one was the daemon's that went.
     #[test]
-    fn the_link_goes_with_the_daemon_it_was_to() {
+    fn the_session_goes_with_the_daemon_it_was_to() {
         let gone = Some(&StateEvent::DaemonDisappeared);
-        assert!(link_goes(gone, true, false), "another is there already");
-        assert!(link_goes(gone, false, false));
-        assert!(link_goes(None, false, false));
-        assert!(link_goes(Some(&StateEvent::FallbackPoll), true, false));
-        assert!(link_goes(Some(&StateEvent::DaemonAppeared), true, true));
+        assert!(session_goes(gone, true, false), "another is there already");
+        assert!(session_goes(gone, false, false));
+        assert!(session_goes(None, false, false));
+        assert!(session_goes(Some(&StateEvent::FallbackPoll), true, false));
+        assert!(session_goes(Some(&StateEvent::DaemonAppeared), true, true));
         // The daemon it is to, still there.
-        assert!(!link_goes(Some(&StateEvent::DaemonAppeared), true, false));
-        assert!(!link_goes(
+        assert!(!session_goes(
+            Some(&StateEvent::DaemonAppeared),
+            true,
+            false
+        ));
+        assert!(!session_goes(
             Some(&StateEvent::DaemonStateChanged),
             true,
             false
         ));
-        assert!(!link_goes(None, true, false));
+        assert!(!session_goes(None, true, false));
     }
 
     #[test]

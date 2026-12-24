@@ -1,7 +1,6 @@
 //! Matching-gated rpc calls — the client half of the querier-matching
-//! law (held by
-//! `a_client_may_start_before_the_daemon_and_calls_once_it_arrives` in
-//! `tests/it/wire.rs`). A [`Caller`] holds one declared querier per
+//! law (held by `a_call_waits_for_its_service_and_is_answered_once_it_is_there`
+//! in `tests/it/wire.rs`). A [`Caller`] holds one declared querier per
 //! exact rpc key; every call awaits the querier's matching status before
 //! firing, so the zero-matching-queryables instant-no-reply race cannot
 //! happen: matching ⇒ routable. A service absent past the deadline fails

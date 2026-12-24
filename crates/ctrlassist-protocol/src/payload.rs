@@ -67,6 +67,18 @@ pub enum Hiding {
     Looking,
 }
 
+impl Hiding {
+    /// The mechanism as it travels on the wire, and as it is shown.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Service => "service",
+            Self::Grab => "grab",
+            Self::Looking => "looking",
+        }
+    }
+}
+
 /// What a client says it is, in its liveliness token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -114,18 +126,6 @@ impl Client {
             instance: instance.to_string(),
             release: release.to_string(),
         })
-    }
-}
-
-impl Hiding {
-    /// The mechanism as it travels on the wire, and as it is shown.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Service => "service",
-            Self::Grab => "grab",
-            Self::Looking => "looking",
-        }
     }
 }
 

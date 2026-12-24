@@ -94,10 +94,9 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     // icon isn't under the name: the panel is told the connection's own.
     let name = bus::take(ctrlassist_protocol::TRAY_BUS_NAME, &options.socket).await;
     let daemon = DaemonClient::connect(&options.socket)
-        .await
         .map_err(|error| anyhow!("connecting to {}: {error}", options.socket.display()))?;
     // With no daemon there, the session bus is asked for one, once, as
-    // the tray starts: the session keeps dialing and finds it. One that
+    // the tray starts: the client's link finds it as it comes. One that
     // goes later is waited for, as before.
     let (absent, at) = (daemon.clone(), options.socket.clone());
     let asked = async move {

@@ -5,10 +5,10 @@
 use std::collections::BTreeSet;
 
 use ctrlassist::{
-    Client, ClientKind, DaemonClient, Presence, StateEvent, StateWatcher, StateWatcherConfig,
+    Announcement, Client, ClientKind, DaemonClient, StateEvent, StateWatcher, StateWatcherConfig,
     TrayClient,
 };
-use ctrlassist_protocol::{VERSION, bootstrap, keys};
+use ctrlassist_protocol::{VERSION, bootstrap};
 
 use crate::client::{eventually, next_matching, socket};
 use crate::fake::FakeDaemon;
@@ -31,21 +31,21 @@ fn kinds(client: &DaemonClient) -> Vec<String> {
 async fn each_client_that_says_it_is_there_is_listed_by_the_others() {
     let (_dir, socket) = socket();
     let daemon = FakeDaemon::start(&socket, VERSION).await;
-    let window = DaemonClient::connect(&socket).await.unwrap();
+    let window = DaemonClient::connect(&socket).unwrap();
     let mut watcher = StateWatcher::new(&window, None, StateWatcherConfig::default());
     assert_eq!(window.clients(), Vec::new(), "nobody has said so yet");
 
     let _window_there = window.announce(ClientKind::Gui);
     let terminals = [
-        DaemonClient::connect(&socket).await.unwrap(),
-        DaemonClient::connect(&socket).await.unwrap(),
+        DaemonClient::connect(&socket).unwrap(),
+        DaemonClient::connect(&socket).unwrap(),
     ];
-    let mut there: Vec<Presence> = terminals
+    let mut there: Vec<Announcement> = terminals
         .iter()
         .map(|terminal| terminal.announce(ClientKind::Tui))
         .collect();
     // A client that doesn't say so is on the socket and in no list.
-    let quiet = DaemonClient::connect(&socket).await.unwrap();
+    let quiet = DaemonClient::connect(&socket).unwrap();
     for reader in [&window, &terminals[0], &quiet] {
         eventually("a client was never listed", async || {
             kinds(reader) == ["gui", "tui", "tui"]
@@ -102,17 +102,20 @@ async fn each_client_that_says_it_is_there_is_listed_by_the_others() {
 async fn a_command_reads_the_whole_list_at_once() {
     let (_dir, socket) = socket();
     let daemon = FakeDaemon::start(&socket, VERSION).await;
-    let window = DaemonClient::connect(&socket).await.unwrap();
+    let window = DaemonClient::connect(&socket).unwrap();
     let _there = window.announce(ClientKind::Gui);
+    // Heard by another client, and so the daemon's to tell: the window
+    // hears its own token before the daemon has it.
+    let other = DaemonClient::connect(&socket).unwrap();
     eventually("the window was never listed", async || {
-        kinds(&window) == ["gui"]
+        kinds(&other) == ["gui"]
     })
     .await;
 
     let session = zenoh::open(bootstrap::client_config(&socket).unwrap())
         .await
         .unwrap();
-    let command = DaemonClient::with_session(session).await.unwrap();
+    let command = DaemonClient::with_session(session).await;
     assert_eq!(command.clients(), window.clients(), "with no wait");
     daemon.stop().await;
 }
@@ -123,8 +126,8 @@ async fn a_command_reads_the_whole_list_at_once() {
 async fn the_tray_is_there_while_any_tray_is() {
     let (_dir, socket) = socket();
     let daemon = FakeDaemon::start(&socket, VERSION).await;
-    let client = DaemonClient::connect(&socket).await.unwrap();
-    let tray = TrayClient::beside(&client).await.unwrap();
+    let client = DaemonClient::connect(&socket).unwrap();
+    let tray = TrayClient::beside(&client);
     let mut watcher = StateWatcher::new(&client, Some(&tray), StateWatcherConfig::default());
 
     // As a tray says so: on its own session, once it serves.
@@ -132,12 +135,14 @@ async fn the_tray_is_there_while_any_tray_is() {
         let session = zenoh::open(bootstrap::client_config(&socket).unwrap())
             .await
             .unwrap();
-        let there = Presence::on(&session, ClientKind::Tray).await.unwrap();
+        let there = Announcement::on(&session, ClientKind::Tray).await.unwrap();
         (session, there)
     };
     let (first, first_there) = serving().await;
     next_matching(&mut watcher, |e| *e == StateEvent::TrayAppeared).await;
     assert!(tray.is_available());
+    // The list is the link's, read at once; the tray's coming is said by
+    // the tray's mirror, after it.
     assert_eq!(
         client.clients(),
         [Client {
@@ -146,11 +151,6 @@ async fn the_tray_is_there_while_any_tray_is() {
             release: VERSION.into(),
         }]
     );
-    assert_eq!(
-        keys::client_alive("tray", &first.zid().to_string(), VERSION).as_deref(),
-        Some(format!("ctrlassist/alive/client/tray/{}/{VERSION}", first.zid()).as_str())
-    );
-
     let (_second, second_there) = serving().await;
     eventually("the second tray was never listed", async || {
         kinds(&client) == ["tray", "tray"]
@@ -162,10 +162,28 @@ async fn the_tray_is_there_while_any_tray_is() {
     })
     .await;
     assert!(tray.is_available(), "one tray is still there");
+    // What isn't a client's token, under the clients' own keys, is none.
+    let _odd = first
+        .liveliness()
+        .declare_token("ctrlassist/alive/client/tray/NOT-AN-ID/0.0.0")
+        .await
+        .unwrap();
 
     drop(second_there);
-    next_matching(&mut watcher, |e| *e == StateEvent::TrayDisappeared).await;
+    // Every event up to the tray's going: it went once, and only now.
+    let mut went = 0;
+    loop {
+        match next_matching(&mut watcher, |_| true).await {
+            StateEvent::TrayDisappeared => break,
+            StateEvent::TrayAppeared => went += 1,
+            _ => {}
+        }
+    }
+    assert_eq!(went, 0, "the tray came again without having gone");
     assert!(!tray.is_available());
-    assert_eq!(client.clients(), Vec::new());
+    eventually("a tray that went stayed listed", async || {
+        client.clients().is_empty()
+    })
+    .await;
     daemon.stop().await;
 }

@@ -42,7 +42,7 @@ fn asked(hider: &ctrlassist_test::FakeHider) -> Vec<ctrlassist_test::Asked> {
 
 /// A client whose mirror holds all the daemon has published.
 pub(crate) async fn hydrated(socket: &Path) -> DaemonClient {
-    let client = DaemonClient::connect(socket).await.unwrap();
+    let client = DaemonClient::connect(socket).unwrap();
     eventually("the client never hydrated", async || client.is_hydrated()).await;
     client
 }

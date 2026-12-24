@@ -372,7 +372,7 @@ pub(crate) fn wire_reload(app: &AppWindow, daemon: &DaemonClient, tray: &TrayCli
         tokio::spawn(async move {
             // The tray's file too, where a tray is there to reread it.
             let tray = if tray.is_available() {
-                Some(tray.reload_config().await)
+                Some(tray.reload_settings().await)
             } else {
                 None
             };

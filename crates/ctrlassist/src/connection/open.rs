@@ -84,7 +84,7 @@ async fn run_on_thread<T: Send + 'static>(
             let _ = done.send(runtime.block_on(work));
         });
     if let Err(error) = spawned {
-        warn!(%error, "no thread to open a session to the daemon on");
+        warn!(%error, "couldn't spawn a thread to open a session to the daemon");
         return None;
     }
     returns.await.ok()
@@ -123,7 +123,7 @@ impl OpenSession for ZenohOpener {
         let opened = run_on_thread(async move {
             zenoh::open(config)
                 .await
-                .map_err(|error| debug!(%error, "zenoh gave up trying for the daemon"))
+                .map_err(|error| debug!(%error, "zenoh's retrying open gave up"))
                 .ok()
         });
         opened.await.flatten()
@@ -161,44 +161,44 @@ pub(super) async fn open_next_session<O: OpenSession>(
     socket: &mut impl WatchSocket,
     state: &watch::Sender<ConnectionState>,
 ) -> O::Opened {
-    // Not begun until it is first waited on.
-    let trying = opener.open_retrying();
-    tokio::pin!(trying);
-    let mut can_try = true;
+    // The future does nothing until it is first polled.
+    let retrying = opener.open_retrying();
+    tokio::pin!(retrying);
+    let mut can_retry = true;
     let mut file = SocketFile::Absent;
     loop {
-        let somebody = match opener.try_open().await {
+        let unresponsive = match opener.try_open().await {
             OpenOutcome::Opened(opened) => return opened,
             OpenOutcome::Unresponsive => true,
             OpenOutcome::NoListener => false,
         };
         state.send_if_modified(|state| {
-            let found = matches!(state, ConnectionState::NoDaemon) == somebody;
-            *state = if somebody {
+            let changed = matches!(state, ConnectionState::NoDaemon) == unresponsive;
+            *state = if unresponsive {
                 ConnectionState::Connecting
             } else {
                 ConnectionState::NoDaemon
             };
-            found
+            changed
         });
-        let by_zenoh = can_try && (somebody || !matches!(file, SocketFile::Absent));
-        let by_file = !matches!(file, SocketFile::Unwatched);
-        if !by_zenoh && !by_file {
+        let wait_on_zenoh = can_retry && (unresponsive || !matches!(file, SocketFile::Absent));
+        let wait_on_file = !matches!(file, SocketFile::Unwatched);
+        if !wait_on_zenoh && !wait_on_file {
             error!(
-                "the daemon can be waited for neither by its socket's file nor by zenoh: this client stays without one"
+                "can't wait for the daemon: the socket can't be watched and zenoh's retrying open failed; this client stays without a daemon"
             );
             std::future::pending::<()>().await;
         }
         tokio::select! {
-            opened = &mut trying, if by_zenoh => match opened {
+            opened = &mut retrying, if wait_on_zenoh => match opened {
                 Some(opened) => return opened,
                 None => {
-                    warn!("the daemon can't be waited for by zenoh");
-                    can_try = false;
+                    warn!("zenoh's retrying open failed; waiting for the socket's file instead");
+                    can_retry = false;
                 }
             },
-            made = socket.wait_created(), if by_file => {
-                file = if made { SocketFile::Created } else { SocketFile::Unwatched };
+            created = socket.wait_created(), if wait_on_file => {
+                file = if created { SocketFile::Created } else { SocketFile::Unwatched };
             }
         }
     }
@@ -219,43 +219,43 @@ mod tests {
     /// An opener whose single attempts have the outcomes a test gives
     /// it, and which counts the attempts. Its retrying open is admitted
     /// when the test says so, or can't be started at all.
-    struct Tries {
+    struct FakeOpener {
         /// The outcome of each single attempt, in order. Any attempt
         /// after the last finds no listener.
-        at_once: Mutex<Vec<OpenOutcome<&'static str>>>,
-        tried_at_once: AtomicUsize,
-        kept_trying: AtomicUsize,
-        let_in: Option<tokio::sync::Notify>,
+        outcomes: Mutex<Vec<OpenOutcome<&'static str>>>,
+        tried: AtomicUsize,
+        retried: AtomicUsize,
+        admit: Option<tokio::sync::Notify>,
     }
 
-    const LET_IN: OpenOutcome<&str> = OpenOutcome::Opened("at once");
+    const OPENED: OpenOutcome<&str> = OpenOutcome::Opened("at once");
 
-    impl Tries {
-        fn answering(at_once: impl IntoIterator<Item = OpenOutcome<&'static str>>) -> Self {
-            let mut at_once: Vec<_> = at_once.into_iter().collect();
-            at_once.reverse();
+    impl FakeOpener {
+        fn answering(outcomes: impl IntoIterator<Item = OpenOutcome<&'static str>>) -> Self {
+            let mut outcomes: Vec<_> = outcomes.into_iter().collect();
+            outcomes.reverse();
             Self {
-                at_once: Mutex::new(at_once),
-                tried_at_once: AtomicUsize::new(0),
-                kept_trying: AtomicUsize::new(0),
-                let_in: Some(tokio::sync::Notify::new()),
+                outcomes: Mutex::new(outcomes),
+                tried: AtomicUsize::new(0),
+                retried: AtomicUsize::new(0),
+                admit: Some(tokio::sync::Notify::new()),
             }
         }
 
-        fn tried(&self) -> (usize, usize) {
+        fn counts(&self) -> (usize, usize) {
             (
-                self.tried_at_once.load(Ordering::Relaxed),
-                self.kept_trying.load(Ordering::Relaxed),
+                self.tried.load(Ordering::Relaxed),
+                self.retried.load(Ordering::Relaxed),
             )
         }
     }
 
-    impl OpenSession for Tries {
+    impl OpenSession for FakeOpener {
         type Opened = &'static str;
 
         async fn try_open(&self) -> OpenOutcome<&'static str> {
-            self.tried_at_once.fetch_add(1, Ordering::Relaxed);
-            self.at_once
+            self.tried.fetch_add(1, Ordering::Relaxed);
+            self.outcomes
                 .lock()
                 .unwrap()
                 .pop()
@@ -263,28 +263,28 @@ mod tests {
         }
 
         async fn open_retrying(&self) -> Option<&'static str> {
-            self.kept_trying.fetch_add(1, Ordering::Relaxed);
-            self.let_in.as_ref()?.notified().await;
+            self.retried.fetch_add(1, Ordering::Relaxed);
+            self.admit.as_ref()?.notified().await;
             Some("trying")
         }
     }
 
     /// A stand-in for the socket's watch, whose file is created each
     /// time a test says so.
-    struct Made {
-        makings: mpsc::UnboundedReceiver<()>,
+    struct FakeSocket {
+        created: mpsc::UnboundedReceiver<()>,
         waited: usize,
     }
 
-    fn made() -> (mpsc::UnboundedSender<()>, Made) {
-        let (make, makings) = mpsc::unbounded_channel();
-        (make, Made { makings, waited: 0 })
+    fn fake_socket() -> (mpsc::UnboundedSender<()>, FakeSocket) {
+        let (create, created) = mpsc::unbounded_channel();
+        (create, FakeSocket { created, waited: 0 })
     }
 
-    impl WatchSocket for Made {
+    impl WatchSocket for FakeSocket {
         async fn wait_created(&mut self) -> bool {
             self.waited += 1;
-            self.makings.recv().await.is_some()
+            self.created.recv().await.is_some()
         }
     }
 
@@ -298,15 +298,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_daemon_already_there_is_connected_to_without_waiting() {
-        let (_make, mut socket) = made();
-        let tries = Tries::answering([LET_IN]);
+        let (_make, mut socket) = fake_socket();
+        let opener = FakeOpener::answering([OPENED]);
         let state = connecting();
         assert_eq!(
-            open_next_session(&tries, &mut socket, &state).await,
+            open_next_session(&opener, &mut socket, &state).await,
             "at once"
         );
         assert_eq!(socket.waited, 0);
-        assert_eq!(tries.tried(), (1, 0));
+        assert_eq!(opener.counts(), (1, 0));
         assert!(!is_no_daemon(&state), "nobody was missing");
     }
 
@@ -315,20 +315,20 @@ mod tests {
     /// state is `NoDaemon` during the wait.
     #[tokio::test]
     async fn no_daemon_is_waited_for_by_its_socket_s_file() {
-        let (make, mut socket) = made();
-        let tries = Tries::answering([OpenOutcome::NoListener, LET_IN]);
+        let (create, mut socket) = fake_socket();
+        let opener = FakeOpener::answering([OpenOutcome::NoListener, OPENED]);
         let state = connecting();
         {
-            let waiting = open_next_session(&tries, &mut socket, &state);
+            let waiting = open_next_session(&opener, &mut socket, &state);
             tokio::pin!(waiting);
             assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
-            assert_eq!(tries.tried(), (1, 0));
+            assert_eq!(opener.counts(), (1, 0));
             assert!(is_no_daemon(&state));
-            make.send(()).unwrap();
+            create.send(()).unwrap();
             assert_eq!(waiting.await, "at once");
         }
         assert_eq!(socket.waited, 1);
-        assert_eq!(tries.tried(), (2, 0));
+        assert_eq!(opener.counts(), (2, 0));
     }
 
     /// Checks that a refusal just after the file was created is left to
@@ -336,26 +336,27 @@ mod tests {
     /// the file is still watched: when it is created again, another
     /// attempt is made at once.
     #[tokio::test]
-    async fn a_refusal_with_the_file_just_made_is_left_to_zenoh_s_trying() {
-        let (make, mut socket) = made();
-        let tries = Tries::answering([OpenOutcome::NoListener, OpenOutcome::NoListener, LET_IN]);
+    async fn a_refusal_with_the_file_just_created_is_left_to_zenoh_s_retrying_open() {
+        let (create, mut socket) = fake_socket();
+        let opener =
+            FakeOpener::answering([OpenOutcome::NoListener, OpenOutcome::NoListener, OPENED]);
         let state = connecting();
-        make.send(()).unwrap();
-        let waiting = open_next_session(&tries, &mut socket, &state);
+        create.send(()).unwrap();
+        let waiting = open_next_session(&opener, &mut socket, &state);
         tokio::pin!(waiting);
         assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
-        assert_eq!(tries.tried(), (2, 1), "tried for by zenoh");
+        assert_eq!(opener.counts(), (2, 1), "tried for by zenoh");
         assert!(is_no_daemon(&state));
-        make.send(()).unwrap();
+        create.send(()).unwrap();
         assert_eq!(waiting.await, "at once");
 
         // The same, with zenoh's retrying open admitted first.
-        let (make, mut socket) = made();
-        let tries = Tries::answering([OpenOutcome::NoListener, OpenOutcome::NoListener]);
-        make.send(()).unwrap();
-        tries.let_in.as_ref().unwrap().notify_one();
+        let (create, mut socket) = fake_socket();
+        let opener = FakeOpener::answering([OpenOutcome::NoListener, OpenOutcome::NoListener]);
+        create.send(()).unwrap();
+        opener.admit.as_ref().unwrap().notify_one();
         assert_eq!(
-            open_next_session(&tries, &mut socket, &connecting()).await,
+            open_next_session(&opener, &mut socket, &connecting()).await,
             "trying"
         );
     }
@@ -366,13 +367,13 @@ mod tests {
     /// could be waited for, so zenoh retries until it admits the
     /// session.
     #[tokio::test]
-    async fn somebody_there_who_does_not_answer_is_left_to_zenoh_s_trying() {
-        let (_make, mut socket) = made();
-        let tries = Tries::answering([OpenOutcome::Unresponsive]);
+    async fn an_unresponsive_listener_is_left_to_zenoh_s_retrying_open() {
+        let (_make, mut socket) = fake_socket();
+        let opener = FakeOpener::answering([OpenOutcome::Unresponsive]);
         let state = connecting();
-        tries.let_in.as_ref().unwrap().notify_one();
+        opener.admit.as_ref().unwrap().notify_one();
         assert_eq!(
-            open_next_session(&tries, &mut socket, &state).await,
+            open_next_session(&opener, &mut socket, &state).await,
             "trying"
         );
         assert!(!is_no_daemon(&state), "somebody is there");
@@ -381,13 +382,13 @@ mod tests {
     /// Checks that when the watch fails, zenoh's retrying open is used,
     /// and the watch isn't waited on again.
     #[tokio::test]
-    async fn a_watch_that_fails_leaves_zenoh_s_trying() {
-        let (make, mut socket) = made();
-        drop(make);
-        let tries = Tries::answering([]);
-        tries.let_in.as_ref().unwrap().notify_one();
+    async fn a_watch_that_fails_leaves_zenoh_s_retrying_open() {
+        let (create, mut socket) = fake_socket();
+        drop(create);
+        let opener = FakeOpener::answering([]);
+        opener.admit.as_ref().unwrap().notify_one();
         assert_eq!(
-            open_next_session(&tries, &mut socket, &connecting()).await,
+            open_next_session(&opener, &mut socket, &connecting()).await,
             "trying"
         );
         assert_eq!(socket.waited, 1);
@@ -398,38 +399,38 @@ mod tests {
     /// keep making attempts.
     #[tokio::test]
     async fn with_nothing_to_wait_by_nothing_is_tried_again() {
-        let (make, mut socket) = made();
-        drop(make);
-        let mut tries = Tries::answering([]);
-        tries.let_in = None;
+        let (create, mut socket) = fake_socket();
+        drop(create);
+        let mut opener = FakeOpener::answering([]);
+        opener.admit = None;
         let state = connecting();
-        let waiting = open_next_session(&tries, &mut socket, &state);
+        let waiting = open_next_session(&opener, &mut socket, &state);
         assert!(tokio::time::timeout(BRIEF, waiting).await.is_err());
         // The first attempt, one more after the watch failed, and one
         // after zenoh's retrying open, which is started only once,
         // couldn't be started.
-        assert_eq!(tries.tried(), (3, 1));
+        assert_eq!(opener.counts(), (3, 1));
         assert!(is_no_daemon(&state));
     }
 
     /// Checks that when zenoh's retrying open fails, the file is still
     /// watched, and a daemon that starts later is connected to.
     #[tokio::test]
-    async fn with_no_trying_by_zenoh_the_file_is_still_waited_for() {
-        let (make, mut socket) = made();
-        let mut tries =
-            Tries::answering([OpenOutcome::Unresponsive, OpenOutcome::NoListener, LET_IN]);
-        tries.let_in = None;
+    async fn with_no_retrying_open_the_file_is_still_waited_for() {
+        let (create, mut socket) = fake_socket();
+        let mut opener =
+            FakeOpener::answering([OpenOutcome::Unresponsive, OpenOutcome::NoListener, OPENED]);
+        opener.admit = None;
         let state = connecting();
         {
-            let waiting = open_next_session(&tries, &mut socket, &state);
+            let waiting = open_next_session(&opener, &mut socket, &state);
             tokio::pin!(waiting);
             assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
-            assert_eq!(tries.tried(), (2, 1), "tried for by zenoh the once");
-            make.send(()).unwrap();
+            assert_eq!(opener.counts(), (2, 1), "tried for by zenoh the once");
+            create.send(()).unwrap();
             assert_eq!(waiting.await, "at once");
         }
-        assert_eq!(tries.tried(), (3, 1));
+        assert_eq!(opener.counts(), (3, 1));
     }
 
     /// Checks that the state returns to `Connecting` when something
@@ -437,28 +438,28 @@ mod tests {
     /// listening before. Whether it is a daemon isn't known yet, so a
     /// call is given its time to find one.
     #[tokio::test]
-    async fn somebody_found_where_nobody_was_is_looked_for_again() {
-        let (make, mut socket) = made();
-        let tries = Tries::answering([OpenOutcome::NoListener, OpenOutcome::Unresponsive]);
+    async fn an_unresponsive_listener_found_where_none_was_reads_as_connecting_again() {
+        let (create, mut socket) = fake_socket();
+        let opener = FakeOpener::answering([OpenOutcome::NoListener, OpenOutcome::Unresponsive]);
         let state = connecting();
-        let waiting = open_next_session(&tries, &mut socket, &state);
+        let waiting = open_next_session(&opener, &mut socket, &state);
         tokio::pin!(waiting);
         assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
         assert!(is_no_daemon(&state));
-        make.send(()).unwrap();
+        create.send(()).unwrap();
         assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
         assert!(matches!(*state.borrow(), ConnectionState::Connecting));
-        tries.let_in.as_ref().unwrap().notify_one();
+        opener.admit.as_ref().unwrap().notify_one();
         assert_eq!(waiting.await, "trying");
     }
 
     /// Checks the real opener. An attempt finds no listener where there
     /// is no file, or no process behind it. It finds something
-    /// unresponsive where a connection is accepted and never answered,
-    /// or where the path can't be followed. zenoh's own retrying open
+    /// unresponsive where the path can't be followed, as through a
+    /// regular file. zenoh's own retrying open
     /// is admitted once a router starts.
     #[tokio::test(flavor = "multi_thread")]
-    async fn zenoh_is_tried_at_once_and_by_its_own_trying() {
+    async fn zenoh_is_opened_once_and_by_its_own_retrying_open() {
         let dir = tempfile::Builder::new()
             .prefix("ca")
             .tempdir_in("/tmp")

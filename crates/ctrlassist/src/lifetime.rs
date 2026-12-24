@@ -13,8 +13,8 @@
 //! so a mirror that had been cleared would never receive an unchanged
 //! value again. Each time a token appears, new subscriptions are
 //! declared and hydrate from the caches again. The token may be a
-//! restarted daemon's, or the same daemon's after the session to it was
-//! lost, as when the PC wakes and this process was frozen for longer
+//! restarted daemon's, or the same daemon's after the session's link to
+//! it was lost, as when the PC wakes and this process was frozen for longer
 //! than zenoh's lease.
 //!
 //! Within a lifetime, zenoh-ext's recovery retransmits a lost sample

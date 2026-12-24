@@ -217,7 +217,7 @@ mod tests {
             changed("address:aa")
         );
         assert!(!mirror.pads[&keys::pad_id("address:aa")].connected);
-        // A body this release can't read, and a delete of a row it never
+        // A body this version can't read, and a delete of a row it never
         // had, change nothing.
         assert_eq!(mirror.apply(&put_on(key.clone(), &"nonsense")), None);
         assert_eq!(
@@ -318,7 +318,7 @@ mod tests {
         assert!(matches!(event, Some(StateEvent::DaemonStateChanged)));
         assert!(mirror.daemon.as_ref().is_some_and(|state| state.realtime));
 
-        // A body this release can't read changes nothing.
+        // A body this version can't read changes nothing.
         assert!(mirror.apply(&put("[]")).is_none());
         assert!(mirror.daemon.is_some());
 

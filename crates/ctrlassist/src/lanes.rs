@@ -185,9 +185,9 @@ mod tests {
         assert_eq!(lanes.enqueue("couch", 8), None);
         // Another lane doesn't wait.
         assert_eq!(lanes.enqueue("desk", 10), Some(10));
-        // 4 is passed over because 6 carries it. 7, the delete, isn't
-        // passed over, and 8, the change after it, isn't carried by
-        // anything before it.
+        // 4 is passed over because 6, the change after it, carries it.
+        // 6 isn't, because what follows it is 7, the delete, which
+        // carries nothing. 7 and 8 then run in turn.
         assert_eq!(lanes.finish(&"couch", carried), (vec![4], Some(6)));
         assert_eq!(lanes.finish(&"couch", carried), (vec![], Some(7)));
         assert_eq!(lanes.finish(&"couch", carried), (vec![], Some(8)));

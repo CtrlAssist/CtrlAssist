@@ -573,7 +573,7 @@ pub struct Identity {
 }
 
 /// The state of a pad at one moment, for a client to draw: a pad that a
-/// running setup has, or one of a setup's virtual pads, whose mirror is
+/// running setup has, or one of a setup's virtual pads, whose snapshot is
 /// what a game is given.
 ///
 /// Its key is [`keys::mirror`](crate::keys::mirror) of
@@ -930,7 +930,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod mirror_tests {
+mod snapshot_tests {
     use ctrlassist_core::{Contact, Motion, Touchpad};
 
     use super::*;
@@ -960,7 +960,7 @@ mod mirror_tests {
     }
 
     #[test]
-    fn a_mirror_comes_back_off_the_wire_as_it_went() {
+    fn a_snapshot_comes_back_off_the_wire_as_it_went() {
         for (motion, touchpad, second) in [
             (true, true, true),
             (true, true, false),
@@ -974,7 +974,7 @@ mod mirror_tests {
     }
 
     #[test]
-    fn a_mirror_is_what_the_pad_holds_by_name() {
+    fn a_snapshot_is_what_the_pad_holds_by_name() {
         let mirror = PadSnapshot::from_state(&busy(), true, true, false);
         assert_eq!(
             serde_json::to_value(&mirror).unwrap(),
@@ -995,7 +995,7 @@ mod mirror_tests {
     }
 
     #[test]
-    fn a_steam_controller_s_mirror_has_its_left_trackpad_back_buttons_and_touch() {
+    fn a_steam_controller_s_snapshot_has_its_left_trackpad_back_buttons_and_touch() {
         let mirror = PadSnapshot::from_state(&steam(), true, true, true);
         let value = serde_json::to_value(&mirror).unwrap();
         assert_eq!(
@@ -1040,7 +1040,7 @@ mod mirror_tests {
     }
 
     #[test]
-    fn a_mirror_without_its_touches_is_refused() {
+    fn a_snapshot_without_its_touches_is_refused() {
         let mut value =
             serde_json::to_value(PadSnapshot::from_state(&busy(), false, false, false)).unwrap();
         value.as_object_mut().unwrap().remove("touched");

@@ -25,8 +25,8 @@ fn kinds(client: &DaemonClient) -> Vec<String> {
 
 /// Checks that each client that announces itself is listed by every
 /// client, with its version, and with one entry for each running
-/// instance. A client that goes is removed from the list, and all of
-/// them are when the daemon that relayed them goes. A client announces
+/// instance. An announcement that ends is removed from the list, and
+/// all of them are when the daemon that relayed them goes. A client announces
 /// itself again to the next daemon, as another instance.
 #[tokio::test(flavor = "multi_thread")]
 async fn each_client_that_says_it_is_there_is_listed_by_the_others() {
@@ -127,11 +127,10 @@ async fn a_command_reads_the_whole_list_at_once() {
     daemon.stop().await;
 }
 
-/// Checks that a client follows the tray it found. A second tray
-/// appearing changes nothing for it. If the first tray goes while the
-/// second is still there, that is one tray disappearing and another
-/// appearing, whose own version has to be asked. When the second goes
-/// too, the tray is gone.
+/// Checks that a second tray appearing sends no tray event. If the
+/// first goes while the second is there, one `TrayDisappeared` and then
+/// one `TrayAppeared` are sent, also to a client that found both. When
+/// the second goes too, the tray is gone.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
     let (_dir, socket) = socket();
@@ -176,8 +175,8 @@ async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
         .await
         .unwrap();
 
-    // A client that finds both trays there follows them as one tray,
-    // whichever of them answered it.
+    // A client that finds both trays there follows them as one: a
+    // single appearance, which ends when either goes.
     let late = DaemonClient::connect(&socket).unwrap();
     let late_tray = TrayClient::with_daemon(&late);
     let mut late_watcher =

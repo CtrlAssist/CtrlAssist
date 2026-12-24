@@ -54,5 +54,5 @@ The client waits on five durations of its own. The first four are inherited from
 | 5 s | How long a daemon lifetime may hydrate before the mirror counts as hydrated with whatever arrived. zenoh doesn't say when replayed history is complete. |
 | 100 ms to 5 s | The backoff between attempts to subscribe to the daemon's keys. |
 | 1 s to 30 s | The backoff between version checks that got no answer, while the daemon stays up. |
-| 300 s | The watcher's fallback tick, a safety net for a missed change; zero turns it off. |
+| 300 s | The watcher's fallback poll, a safety net for a missed change; zero turns it off. |
 | 2 s | How long a call waits for the connection to find out whether anybody is at the socket, while a session is being opened to somebody who is slow to let it in. It is the protocol's own wait for a service to be found. |

@@ -49,20 +49,20 @@ impl Newest {
 
 /// A pad's state as the window draws it.
 #[must_use]
-pub fn state_of(mirror: &PadSnapshot) -> LiveState {
-    let held = |button| mirror.is_held(button);
-    let touched = |touch| mirror.is_touched(touch);
-    let [first, second] = mirror.touchpad.unwrap_or_default();
+pub fn state_of(snapshot: &PadSnapshot) -> LiveState {
+    let held = |button| snapshot.is_held(button);
+    let touched = |touch| snapshot.is_touched(touch);
+    let [first, second] = snapshot.touchpad.unwrap_or_default();
     // A Steam Controller's trackpad reports one finger.
-    let [left, _] = mirror.second_touchpad.unwrap_or_default();
-    let motion = mirror.motion.unwrap_or_default();
+    let [left, _] = snapshot.second_touchpad.unwrap_or_default();
+    let motion = snapshot.motion.unwrap_or_default();
     LiveState {
-        left_x: mirror.left[0],
-        left_y: mirror.left[1],
-        right_x: mirror.right[0],
-        right_y: mirror.right[1],
-        left_trigger: mirror.triggers[0],
-        right_trigger: mirror.triggers[1],
+        left_x: snapshot.left[0],
+        left_y: snapshot.left[1],
+        right_x: snapshot.right[0],
+        right_y: snapshot.right[1],
+        left_trigger: snapshot.triggers[0],
+        right_trigger: snapshot.triggers[1],
         south: held(SnapshotButton::South),
         east: held(SnapshotButton::East),
         north: held(SnapshotButton::North),
@@ -79,14 +79,14 @@ pub fn state_of(mirror: &PadSnapshot) -> LiveState {
         dpad_left: held(SnapshotButton::DpadLeft),
         dpad_right: held(SnapshotButton::DpadRight),
         touchpad_click: held(SnapshotButton::Touchpad),
-        has_motion: mirror.motion.is_some(),
+        has_motion: snapshot.motion.is_some(),
         gyro_x: motion.gyro[0],
         gyro_y: motion.gyro[1],
         gyro_z: motion.gyro[2],
         accel_x: motion.accel[0],
         accel_y: motion.accel[1],
         accel_z: motion.accel[2],
-        has_touchpad: mirror.touchpad.is_some(),
+        has_touchpad: snapshot.touchpad.is_some(),
         touch_1: first.down,
         touch_1_x: first.x,
         touch_1_y: first.y,
@@ -108,13 +108,13 @@ pub fn state_of(mirror: &PadSnapshot) -> LiveState {
     }
 }
 
-/// Draws `mirror` as the state of the pad `pad`, if that is still the
+/// Draws `snapshot` as the state of the pad `pad`, if that is still the
 /// pad followed: a state on its way as the detail closed is another
 /// pad's by the time it would be drawn.
-pub fn draw(app: &AppWindow, pad: &str, mirror: &PadSnapshot) {
+pub fn draw(app: &AppWindow, pad: &str, snapshot: &PadSnapshot) {
     let live = app.global::<Live>();
     if live.get_pad() == pad {
-        live.set_state(state_of(mirror));
+        live.set_state(state_of(snapshot));
         live.set_has_state(true);
     }
 }

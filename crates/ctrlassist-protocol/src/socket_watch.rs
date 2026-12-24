@@ -134,14 +134,14 @@ impl SocketWatch {
                 // or of watches left: a watch above would wait for it to
                 // be made, which it never is.
                 Err(error) => {
-                    warn!(dir = %at.display(), socket = %self.socket.display(), %error, "a socket's directory can't be watched: the socket made there won't be heard");
+                    warn!(dir = %at.display(), socket = %self.socket.display(), %error, "can't watch a socket's directory; a socket created there won't be noticed");
                     return self.socket.symlink_metadata().is_ok();
                 }
             }
             dir = at.parent();
         }
         if self.dir.is_none() {
-            warn!(socket = %self.socket.display(), "nothing above a socket can be watched: the socket made won't be heard");
+            warn!(socket = %self.socket.display(), "can't watch any directory above a socket; its creation won't be noticed");
         }
         self.socket.symlink_metadata().is_ok()
     }
@@ -254,8 +254,9 @@ mod tests {
 
     use super::*;
 
-    /// Long enough for an event that was sent to have been received.
-    /// The length only bounds how long a failing test takes to fail.
+    /// How long a test waits for an event. Where none is expected the
+    /// whole of it is waited, and an event that came later would be
+    /// missed.
     const SETTLE: Timespec = Timespec {
         tv_sec: 0,
         tv_nsec: 200_000_000,

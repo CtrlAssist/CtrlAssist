@@ -344,7 +344,7 @@ impl Connection {
     pub(crate) async fn with_session(session: Session) -> Self {
         let subscribed = TokenSubscription::declare(&session)
             .await
-            .inspect_err(|error| warn!(%error, "the session given can't be told of the daemon's tokens: no daemon is taken to be behind it"))
+            .inspect_err(|error| warn!(%error, "couldn't subscribe to liveliness tokens on the supplied session; treating it as having no daemon"))
             .ok();
         let state = watch::Sender::new(match &subscribed {
             Some(subscribed) => ConnectionState::Connected(subscribed.daemon_session(session)),
@@ -509,7 +509,7 @@ impl TokenSubscription {
                 Err(error) => {
                     warn!(
                         ?error,
-                        "the daemon wasn't heard out on its tokens: they come as it sends them"
+                        "the liveliness query ended in an error; using what arrived, and the subscriber will deliver the rest"
                     );
                 }
             }
@@ -574,13 +574,15 @@ async fn run(
             // Only a session that has closed refuses a subscription or a
             // question, and none closes that this has just opened.
             Err(error) => {
-                warn!(%error, "a session on the daemon's socket took no subscription to its tokens; waiting for the next daemon");
+                warn!(%error, "couldn't subscribe to liveliness tokens on a new session; waiting for the next daemon");
                 drop(session);
                 state.send_replace(ConnectionState::NoDaemon);
                 if !socket.wait_created().await {
                     // Neither an event nor a session that works: trying
                     // again now would only do the same.
-                    error!("this client's connection to the daemon has ended");
+                    error!(
+                        "the socket can't be watched either; this client's connection to the daemon has ended"
+                    );
                     return;
                 }
                 continue;
@@ -591,7 +593,7 @@ async fn run(
             subscribed.daemon_session(session.clone()),
         ));
         wait_released(&mut subscribed.tokens.subscribe(), &mut socket).await;
-        debug!("the session on the daemon's socket is let go of");
+        debug!("released the session on the daemon's socket");
         // Let go of, and not closed: a call that took the session a
         // moment ago is answered on it, or ends as its daemon does, and
         // the session closes as the last to hold it lets go.
@@ -612,17 +614,17 @@ mod tests {
 
     /// A stand-in for the socket's watch, whose file is created each
     /// time a test says so.
-    struct Made(mpsc::UnboundedReceiver<()>);
+    struct FakeSocket(mpsc::UnboundedReceiver<()>);
 
-    impl WatchSocket for Made {
+    impl WatchSocket for FakeSocket {
         async fn wait_created(&mut self) -> bool {
             self.0.recv().await.is_some()
         }
     }
 
-    fn made() -> (mpsc::UnboundedSender<()>, Made) {
-        let (make, makings) = mpsc::unbounded_channel();
-        (make, Made(makings))
+    fn fake_socket() -> (mpsc::UnboundedSender<()>, FakeSocket) {
+        let (create, created) = mpsc::unbounded_channel();
+        (create, FakeSocket(created))
     }
 
     fn complete(held: &[&str]) -> LivelinessTokens {
@@ -680,7 +682,7 @@ mod tests {
     /// daemon that dies and the one that replaces it are therefore
     /// never taken for the same one.
     #[test]
-    fn a_session_s_tokens_are_over_once_its_daemon_s_has_gone() {
+    fn a_session_s_tokens_are_closed_once_its_daemon_s_has_gone() {
         let daemon = keys::daemon_alive();
         let mut tokens = complete(&[&daemon, TUI]);
         assert!(tokens.apply(delete(&daemon)));
@@ -723,9 +725,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_session_is_kept_until_its_tokens_are_over() {
+    async fn a_session_is_kept_until_its_tokens_are_closed() {
         let daemon = keys::daemon_alive();
-        let (make, mut socket) = made();
+        let (create, mut socket) = fake_socket();
         let tokens = watch::Sender::new(complete(&[&daemon]));
         let mut held = tokens.subscribe();
         let kept = wait_released(&mut held, &mut socket);
@@ -734,7 +736,7 @@ mod tests {
         // If the file is created again while the daemon's token is
         // there, it is that daemon's own file, reported late, so the
         // session is kept.
-        make.send(()).unwrap();
+        create.send(()).unwrap();
         apply(&tokens, put(TUI));
         assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
         apply(&tokens, delete(&daemon));
@@ -744,16 +746,16 @@ mod tests {
     #[tokio::test]
     async fn a_session_whose_daemon_holds_no_token_goes_as_the_file_is_made_anew() {
         let daemon = keys::daemon_alive();
-        let (make, mut socket) = made();
+        let (create, mut socket) = fake_socket();
         let tokens = watch::Sender::new(complete(&[]));
-        make.send(()).unwrap();
+        create.send(()).unwrap();
         wait_released(&mut tokens.subscribe(), &mut socket).await;
 
         // A watch that has failed isn't waited on again, but the tokens
         // are. Here the daemon's token is put after all, and then
         // deleted.
-        let (make, mut socket) = made();
-        drop(make);
+        let (create, mut socket) = fake_socket();
+        drop(create);
         let mut held = tokens.subscribe();
         let kept = wait_released(&mut held, &mut socket);
         tokio::pin!(kept);
@@ -801,7 +803,8 @@ mod tests {
     }
 
     /// Checks that dropping the last clone of a connection ends its
-    /// task, and with it the watch and any session.
+    /// task, which closes its state. No daemon is there, so no session
+    /// is involved.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_connection_dropped_while_it_waits_lets_go() {
         let dir = tempfile::tempdir().unwrap();

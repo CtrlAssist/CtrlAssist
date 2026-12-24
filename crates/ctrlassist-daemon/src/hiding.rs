@@ -977,7 +977,7 @@ impl Hiding {
         // A refusal, as of a caller not in front of a seat, says nothing
         // of what the service is: what is known of it stays as it was,
         // and the next connection asks again. A service that doesn't
-        // understand the question is of a version from before the wire
+        // understand the question is of a release from before the wire
         // as it is, and is refused in turn: the pads are grabbed.
         let version = self.ask(errand, &connection, Client::version)?;
         self.found(Found::There { version });

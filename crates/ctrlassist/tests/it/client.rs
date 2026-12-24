@@ -901,9 +901,9 @@ async fn zenoh_has_told_a_session_its_tokens_by_the_time_it_answers_which_there_
 }
 
 /// Checks that once a session supplied by the caller is closed, the
-/// client has no daemon and reports so. What the client declares on the
-/// session, its own token and a pad's mirror, is then held by nothing,
-/// and nothing fails.
+/// client has no daemon and reports so. Announcing the
+/// client or mirroring a pad from then on reaches no daemon, and fails
+/// nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_whose_own_session_closes_has_no_daemon_from_then() {
     let (_dir, socket) = socket();
@@ -1180,10 +1180,9 @@ async fn a_call_held_by_a_daemon_that_is_killed_fails_as_its_daemon_gone() {
 const HELD: &str = "ctrlassist/test/held";
 
 /// Checks that zenoh reports a session's link lost before it ends the
-/// queries pending on that session. It reports the session's tokens
-/// gone only after that. A call that ends with no answer because its
-/// daemon is gone can therefore be told from one its daemon dropped by
-/// the state of the link, and not by the daemon's token. This was seen
+/// queries pending on that session. A call that ends with no answer
+/// because its daemon is gone can therefore be told from one its daemon
+/// dropped by the state of the link. This was seen
 /// with zenoh 1.10.2, through an API it calls unstable, and nothing
 /// promises it.
 #[tokio::test(flavor = "multi_thread")]

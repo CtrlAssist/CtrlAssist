@@ -39,15 +39,15 @@ impl PadMirror {
                     .declare_subscriber(key)
                     .callback(move |sample| {
                         match serde_json::from_slice::<PadSnapshot>(&sample.payload().to_bytes()) {
-                            Ok(mirror) => {
-                                sender.send_replace(Some(mirror));
+                            Ok(snapshot) => {
+                                sender.send_replace(Some(snapshot));
                             }
-                            Err(error) => warn!(%error, "a pad's mirror couldn't be read"),
+                            Err(error) => warn!(%error, "couldn't decode a pad's snapshot"),
                         }
                     })
                     .await
                     .map_err(
-                        |error| warn!(%error, "a pad's mirror couldn't be subscribed to on this session"),
+                        |error| warn!(%error, "couldn't subscribe to a pad's mirror on this session"),
                     )
                     .ok()
             }

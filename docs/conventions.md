@@ -18,12 +18,12 @@ These are the rules the lints can't fully express. The lint policy and its reaso
 
 ## Names
 
-For the SDK and the protocol crate, and for new code elsewhere.
+For the SDK and the protocol crate, and for new code elsewhere; what the other crates have already keeps its names. Nothing checks these but review.
 
-- **A struct or an enum is a noun for the thing it is,** not a participle or an adjective: `DaemonSession`, and for a state `ConnectionState::{Connecting, NoDaemon, Connected}`. A trait may be a verb or an adjective: `OpenSession`, `Unary`.
-- **In the SDK and the protocol crate, zenoh's things keep zenoh's words,** and no other type or concept there takes them: session, liveliness token, subscriber, queryable, link, transport. The verbs `declare`, `put`, `delete` and `subscribe` may be an rpc's or a channel's own.
-- **A constructor is `new`, or the verb for what making it does** (`connect`, `open`, `declare`, `start`, `parse`). `from_*` converts its argument or is built out of it; `with_*` is the alternative to `connect` that uses what the caller already has. Never a lone preposition (`on`, `of`, `to`). Conversions are `as_*`, `to_*`, `into_*`, by the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/naming.html).
-- **A read of what is already held is a noun, without `get_`,** or `list_*` for a collection. **An rpc that only reads is `fetch_*`.** Anything else that does something is a verb.
+- **A struct or an enum is a noun for the thing it is,** not a participle or an adjective: `DaemonSession`, and for a state `ConnectionState::{Connecting, NoDaemon, Connected}`. A trait may be a verb or an adjective: `OpenSession`, `Unary`. `endpoint::Incoming` and `rpc::IdentifyBy` are kept as they are.
+- **In the SDK and the protocol crate, zenoh's things keep zenoh's words,** and nothing else there takes them, though what wraps one may carry its word, as `DaemonSession`: session, liveliness token, subscriber, queryable, link, transport. The verbs `declare`, `put`, `delete` and `subscribe` may be an rpc's or a channel's own.
+- **A constructor is `new`, or the verb for what making it does** (`connect`, `open`, `declare`, `start`, `parse`), or for an error the noun of what it is (`WireError::refusal`). `from_*` converts its argument or is built out of it; `with_*` is the alternative to `connect` that uses what the caller already has. Never a lone preposition (`on`, `of`, `to`). Conversions are `as_*`, `to_*`, `into_*`, by the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/naming.html).
+- **A read of what is already held is a noun, without `get_`,** or `list_*` for a collection. **An rpc that only returns what the service has is `fetch_*`;** one that judges what it is given, as `validate_profile`, is a verb. Anything else that does something is a verb.
 - **A `bool` query reads as a predicate:** `is_`, `has_`, `all_`, or a verb such as `matches`.
-- **An async method whose purpose is to wait for a state starts with `wait_`;** one that does work that takes time is a plain verb.
+- **An async method whose purpose is to wait for a state starts with `wait_`;** one that does work that takes time is a plain verb, and a stream's is `next`.
 - **Rustdoc opens with one sentence saying what the item is or does,** in the present tense and in these names. Why, and what zenoh does underneath, come after.

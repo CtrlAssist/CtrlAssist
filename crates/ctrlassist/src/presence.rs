@@ -67,7 +67,7 @@ impl Announcement {
         let declaring = connection.declare_per_session(move |session| async move {
             declare_token(&session.zenoh, kind)
                 .await
-                .map_err(|error| warn!(%error, "this client isn't listed on this session"))
+                .map_err(|error| warn!(%error, "couldn't declare this client's liveliness token; it isn't listed on this session"))
                 .ok()
         });
         Self {

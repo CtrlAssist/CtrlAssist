@@ -57,13 +57,13 @@ fn ok(token: u32) -> Reply {
     }
 }
 
-/// Answers the release the client asks first on a connection, before it
+/// Answers the version the client asks first on a connection, before it
 /// sends a descriptor.
 fn admit(connection: &OwnedFd) {
     let (request, fds) = next(connection);
     assert_eq!((request, fds.len()), (Request::Version, 0));
-    let release = ok(pack_version("1.2.3"));
-    send(connection.as_fd(), &release.encode(), &[]).unwrap();
+    let reply = ok(pack_version("1.2.3"));
+    send(connection.as_fd(), &reply.encode(), &[]).unwrap();
 }
 
 /// A descriptor that reads back `text`, standing in for an event node.
@@ -151,7 +151,7 @@ fn what_is_not_a_message_is_not_decoded() {
 /// service from before it could be asked refuses, as it does anything
 /// it doesn't understand.
 #[test]
-fn the_service_s_release_travels_where_a_token_goes() {
+fn the_service_s_version_travels_where_a_token_goes() {
     let (path, service) = stand_in(|connection| {
         let (request, fds) = next(&connection);
         assert_eq!(request, Request::Version);
@@ -171,7 +171,7 @@ fn the_service_s_release_travels_where_a_token_goes() {
     ));
     service.join().unwrap();
 
-    // The largest that fits, and what doesn't or isn't a release.
+    // The largest that fits, and what doesn't or isn't a version.
     assert_eq!(pack_version("4095.1023.1023"), u32::MAX);
     for not in ["", "1.2", "1.2.3.4", "one.2.3", "4096.0.0", "0.1024.0"] {
         assert_eq!(pack_version(not), 0, "{not}");
@@ -366,7 +366,7 @@ fn refusing_stand_in(
     Some((path, thread))
 }
 
-/// A hide on a connection the service hasn't answered asks the release
+/// A hide on a connection the service hasn't answered asks the version
 /// first, and passes the pad's descriptor only once the reply has come.
 #[test]
 fn a_hide_on_a_new_connection_waits_for_a_first_reply() {

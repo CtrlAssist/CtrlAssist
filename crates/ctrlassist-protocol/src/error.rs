@@ -119,7 +119,8 @@ error_codes! {
     /// - it has failed, and so selects nothing until it is started
     ///   again.
     SetupBusy = "setup-busy",
-    /// The setup couldn't be started. The message says why.
+    /// The setup couldn't be started, or couldn't take up a change to
+    /// its profile. The message says why.
     SetupFailed = "setup-failed",
     /// A pad the request needs is in use by a setup.
     PadInUse = "pad-in-use",
@@ -220,7 +221,7 @@ mod tests {
     /// A refusal with a code a later release added still reads, with its
     /// message and the code as it came, which travels on unchanged.
     #[test]
-    fn a_code_this_release_does_not_know_keeps_the_refusal() {
+    fn a_code_this_version_does_not_know_keeps_the_refusal() {
         let wire = r#"{"code":"pad-on-fire","message":"the pad is on fire"}"#;
         let refusal: WireError = serde_json::from_str(wire).unwrap();
         assert!(matches!(refusal.code, ErrorCode::Unknown(_)));

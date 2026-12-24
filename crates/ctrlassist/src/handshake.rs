@@ -43,7 +43,7 @@ pub(crate) struct Handshake {
     /// This is a plain mutex that is never held across an await, so a
     /// reader never waits on a check in flight: it sees the last settled
     /// answer, or none.
-    known: Mutex<HandshakeState>,
+    state: Mutex<HandshakeState>,
 }
 
 #[derive(Debug, Default)]
@@ -57,7 +57,7 @@ struct HandshakeState {
     /// holds only for this session: a client's connection has another
     /// session for the next daemon.
     on: Option<ZenohId>,
-    settled: Option<CheckOutcome>,
+    outcome: Option<CheckOutcome>,
 }
 
 #[derive(Debug, Clone)]
@@ -71,7 +71,7 @@ impl Handshake {
         Self {
             service,
             checking: tokio::sync::Mutex::new(()),
-            known: Mutex::new(HandshakeState::default()),
+            state: Mutex::new(HandshakeState::default()),
         }
     }
 
@@ -106,35 +106,35 @@ impl Handshake {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<rpc::ServiceInfo>>,
     {
-        if let Some(settled) = self.outcome_for(session) {
-            return self.outcome(&settled);
+        if let Some(outcome) = self.outcome_for(session) {
+            return self.result_of(&outcome);
         }
         let _checking = self.checking.lock().await;
         let (lifetime, alive) = {
-            let known = self.lock();
-            let alive = known.on == Some(session);
-            if alive && let Some(settled) = known.settled.clone() {
-                return self.outcome(&settled);
+            let state = self.lock();
+            let alive = state.on == Some(session);
+            if alive && let Some(outcome) = state.outcome.clone() {
+                return self.result_of(&outcome);
             }
-            (known.lifetime, alive)
+            (state.lifetime, alive)
         };
         let info = info().await?;
-        let settled = CheckOutcome {
+        let outcome = CheckOutcome {
             compatible: ctrlassist_protocol::is_compatible(VERSION, &info.version),
             info,
         };
         // Settle it only if the token was present on this session when
         // the check began and hasn't gone or come since; the answer
         // still stands for this call either way.
-        let mut known = self.lock();
-        if alive && known.lifetime == lifetime {
-            known.settled = Some(settled.clone());
-            for event in self.events(&settled) {
+        let mut state = self.lock();
+        if alive && state.lifetime == lifetime {
+            state.outcome = Some(outcome.clone());
+            for event in self.events(&outcome) {
                 let _ = events.send(event);
             }
         }
-        drop(known);
-        self.outcome(&settled)
+        drop(state);
+        self.result_of(&outcome)
     }
 
     /// Begins a lifetime, the service's token having appeared on
@@ -147,12 +147,12 @@ impl Handshake {
         events: &broadcast::Sender<StateEvent>,
         session: ZenohId,
     ) -> u64 {
-        let mut known = self.lock();
-        known.lifetime += 1;
-        known.on = Some(session);
-        known.settled = None;
+        let mut state = self.lock();
+        state.lifetime += 1;
+        state.on = Some(session);
+        state.outcome = None;
         let _ = events.send(appeared(self.service));
-        known.lifetime
+        state.lifetime
     }
 
     /// Ends the lifetime, the service's token having gone, and announces
@@ -161,17 +161,17 @@ impl Handshake {
     ///
     /// Doesn't wait for a check in flight, whose answer won't be kept.
     pub(crate) fn end_lifetime(&self, events: &broadcast::Sender<StateEvent>) {
-        let mut known = self.lock();
-        known.lifetime += 1;
-        known.on = None;
-        known.settled = None;
+        let mut state = self.lock();
+        state.lifetime += 1;
+        state.on = None;
+        state.outcome = None;
         let _ = events.send(disappeared(self.service));
     }
 
     /// Returns the daemon's `info` reply for this lifetime, once a check
     /// has settled.
     pub(crate) fn info(&self) -> Option<rpc::ServiceInfo> {
-        self.settled().map(|settled| settled.info)
+        self.current_outcome().map(|outcome| outcome.info)
     }
 
     /// Returns the current lifetime's number, which changes each time
@@ -184,8 +184,8 @@ impl Handshake {
     /// service. Reads of the mirror are refused on it. A check still in
     /// flight counts as not known yet.
     pub(crate) fn known_mismatch(&self) -> Option<Error> {
-        let settled = self.settled()?;
-        (!settled.compatible).then(|| self.mismatch(&settled.info.version))
+        let outcome = self.current_outcome()?;
+        (!outcome.compatible).then(|| self.mismatch(&outcome.info.version))
     }
 
     /// Returns a receiver of `events` from now on, and the earlier
@@ -199,51 +199,51 @@ impl Handshake {
         &self,
         events: &broadcast::Sender<StateEvent>,
     ) -> (broadcast::Receiver<StateEvent>, Vec<StateEvent>) {
-        let known = self.lock();
+        let state = self.lock();
         let receiver = events.subscribe();
         let mut replay = Vec::new();
-        if known.on.is_some() {
+        if state.on.is_some() {
             replay.push(appeared(self.service));
-            if let Some(settled) = &known.settled {
-                replay.extend(self.events(settled));
+            if let Some(outcome) = &state.outcome {
+                replay.extend(self.events(outcome));
             }
         }
         (receiver, replay)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HandshakeState> {
-        self.known
+        self.state
             .lock()
             .expect("nothing panics while the handshake lock is held")
     }
 
-    fn settled(&self) -> Option<CheckOutcome> {
-        self.lock().settled.clone()
+    fn current_outcome(&self) -> Option<CheckOutcome> {
+        self.lock().outcome.clone()
     }
 
     /// Returns the settled answer, if it is for `session`.
     fn outcome_for(&self, session: ZenohId) -> Option<CheckOutcome> {
-        let known = self.lock();
-        (known.on == Some(session))
-            .then(|| known.settled.clone())
+        let state = self.lock();
+        (state.on == Some(session))
+            .then(|| state.outcome.clone())
             .flatten()
     }
 
-    fn outcome(&self, settled: &CheckOutcome) -> Result<()> {
-        if settled.compatible {
+    fn result_of(&self, outcome: &CheckOutcome) -> Result<()> {
+        if outcome.compatible {
             Ok(())
         } else {
-            Err(self.mismatch(&settled.info.version))
+            Err(self.mismatch(&outcome.info.version))
         }
     }
 
-    fn events(&self, settled: &CheckOutcome) -> Vec<StateEvent> {
+    fn events(&self, outcome: &CheckOutcome) -> Vec<StateEvent> {
         let mut events = vec![StateEvent::VersionChecked(self.service)];
-        if !settled.compatible {
+        if !outcome.compatible {
             events.push(StateEvent::VersionMismatch {
                 service: self.service,
                 ours: VERSION.to_owned(),
-                theirs: settled.info.version.clone(),
+                theirs: outcome.info.version.clone(),
             });
         }
         events

@@ -146,7 +146,7 @@ async fn the_tray_s_switches_are_read_and_set_through_the_daemon() {
     // A hand edit is taken up when asked, and one that isn't settings
     // is refused and changes nothing.
     std::fs::write(&tray.config, "schema = 1\nsetup_started = false\n").unwrap();
-    assert!(client.reload_config().await.unwrap().changed);
+    assert!(client.reload_settings().await.unwrap().changed);
     let edited = NotificationSettings {
         setup_started: false,
         ..NotificationSettings::default()
@@ -155,9 +155,9 @@ async fn the_tray_s_switches_are_read_and_set_through_the_daemon() {
         client.notification_settings() == Some(edited)
     })
     .await;
-    assert!(!client.reload_config().await.unwrap().changed);
+    assert!(!client.reload_settings().await.unwrap().changed);
     std::fs::write(&tray.config, "setup_started = \"no\"\n").unwrap();
-    let refused = client.reload_config().await.unwrap_err();
+    let refused = client.reload_settings().await.unwrap_err();
     assert_eq!(refused.rpc_code(), Some(ErrorCode::SettingsUnreadable));
     assert_eq!(client.notification_settings(), Some(edited));
     daemon.stop().await;

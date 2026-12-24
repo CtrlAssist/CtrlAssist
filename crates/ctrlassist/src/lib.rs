@@ -88,7 +88,7 @@ pub enum StateEvent {
     /// daemon is up receives it first.
     DaemonAppeared,
     /// The daemon's liveliness token went away: the daemon stopped or
-    /// crashed, or the session to it was lost.
+    /// crashed, or the session's link to it was lost.
     ///
     /// By the time this is sent, the daemon's state has been cleared
     /// from the mirror, with its own events sent before this one, and
@@ -623,6 +623,10 @@ impl DaemonClient {
     /// - [`ErrorCode::SetupBusy`], with `apply`, while the setup is
     ///   starting, stopping or taking up an earlier change, or if it
     ///   stops before the change is made.
+    /// - [`ErrorCode::SetupFailed`] if a pad can't be taken as the
+    ///   profile asks, and the setup carries on as it was; if the setup
+    ///   failed as it took up the change, and is left failed; or if a
+    ///   restart's new start failed, and it is left stopped.
     ///
     /// Otherwise fails as [`Self::start_setup`] does, including with
     /// [`Error::Gone`], and as any rpc can. An update that needs a
@@ -681,8 +685,9 @@ impl DaemonClient {
 
     /// Points out a pad for `duration`, by its rumble, its lights and
     /// its speaker, whichever it has, so that a person can tell which
-    /// one it is. Returns once it has started. [`Self::identify_pad_by`]
-    /// chooses among the three.
+    /// one it is. Returns once it has started. `duration` is the buzz's
+    /// and the lights'; the tone has a length of its own.
+    /// [`Self::identify_pad_by`] chooses among the three.
     ///
     /// `pad` is one of:
     ///
@@ -707,6 +712,9 @@ impl DaemonClient {
     /// - [`ErrorCode::PadWithoutRumble`] if the pad has no rumble
     ///   motors the kernel can drive, and no lights or speaker to be
     ///   told by instead.
+    /// - [`ErrorCode::NothingToIdentifyBy`] if the pad has no rumble,
+    ///   and its lights and speaker are reached by a raw node that
+    ///   can't be opened.
     /// - [`ErrorCode::PadRefused`] if the pad couldn't be opened, or
     ///   refused the request.
     /// - [`ErrorCode::BadRequest`] if `duration` is zero or more than
@@ -941,8 +949,9 @@ impl TrayClient {
         }
     }
 
-    /// Returns whether the tray's liveliness token is present, with no
-    /// rpc. The caveats of [`DaemonClient::is_available`] apply.
+    /// Returns whether the tray is running and this client is
+    /// subscribed to its state, read from the mirror. The caveats of
+    /// [`DaemonClient::is_available`] apply.
     #[must_use]
     pub fn is_available(&self) -> bool {
         self.mirror.is_available()
@@ -1045,10 +1054,10 @@ impl TrayClient {
     /// # Errors
     ///
     /// The tray refuses with [`ErrorCode::SettingsUnreadable`] if the
-    /// file can't be read or doesn't hold valid settings. A missing
-    /// file is accepted while the tray still holds the defaults. The message says
-    /// why. Also fails as any rpc can.
-    pub async fn reload_config(&self) -> Result<SettingsReloadReport> {
+    /// file can't be read or doesn't hold valid settings. The message
+    /// says why. A missing file is accepted while the tray still holds
+    /// the defaults. Also fails as any rpc can.
+    pub async fn reload_settings(&self) -> Result<SettingsReloadReport> {
         self.call::<tray::Reload>(&()).await
     }
 

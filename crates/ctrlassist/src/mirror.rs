@@ -1,6 +1,6 @@
-//! The client-side mirror: every cached key a client renders from, kept
-//! current by subscriber tasks and readable as a snapshot. Deltas surface
-//! as [`StateEvent`](crate::StateEvent)s on a broadcast channel.
+//! The client-side mirrors: every cached key a client renders from, kept
+//! current by subscriber tasks and readable as a snapshot. Changes are
+//! sent as [`StateEvent`](crate::StateEvent)s on a broadcast channel.
 
 use std::collections::BTreeMap;
 
@@ -11,15 +11,15 @@ use zenoh::sample::{Sample, SampleKind};
 use crate::lifetime::Mirror;
 use crate::{Service, StateEvent};
 
-/// What the daemon publishes.
+/// The state the daemon publishes.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DaemonMirror {
-    /// The daemon's own state, as last published. Absent until it first
+    /// The daemon's own state, as last published. `None` until it first
     /// arrives, and while the daemon is down.
     pub daemon: Option<payload::Daemon>,
     /// The pads the daemon knows, by key segment.
     pub pads: BTreeMap<String, payload::Pad>,
-    /// What a virtual pad can present itself as, by name.
+    /// The identities a virtual pad can present itself with, by name.
     pub identities: BTreeMap<String, payload::Identity>,
     /// The profiles the daemon keeps, by name.
     pub profiles: BTreeMap<String, payload::Profile>,
@@ -27,7 +27,8 @@ pub(crate) struct DaemonMirror {
     pub setups: BTreeMap<String, payload::Setup>,
 }
 
-/// Apply a sample to the row it is for; whether anything changed.
+/// Applies a sample to the row it is for, and returns whether anything
+/// changed.
 fn assign<T: serde::de::DeserializeOwned>(
     rows: &mut BTreeMap<String, T>,
     id: &str,
@@ -121,11 +122,11 @@ impl Mirror for DaemonMirror {
     }
 }
 
-/// What the tray's settings service publishes.
+/// The state the tray's settings service publishes.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TrayMirror {
-    /// The notification switches, as last published. Absent until the
-    /// tray first publishes them, and while it's down.
+    /// The notification switches, as last published. `None` until the
+    /// tray first publishes them, and while the tray is down.
     pub settings: Option<NotificationSettings>,
 }
 

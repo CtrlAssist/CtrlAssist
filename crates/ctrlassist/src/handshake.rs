@@ -1,21 +1,27 @@
-//! The version check the client runs against the daemon. The SDK talks
-//! only to a daemon of its own release line (the same `major.minor`, see
-//! [`ctrlassist_protocol::is_compatible`]); the frozen `info` rpc tells it
-//! the daemon's version before anything else is decoded.
+//! The version check a client runs against a service, such as the
+//! daemon.
+//!
+//! The SDK talks only to a daemon whose version has the same
+//! `major.minor` as its own (see
+//! [`ctrlassist_protocol::is_compatible`]). The `info` rpc, whose format
+//! is frozen, gives the daemon's version before anything else is
+//! decoded.
 //!
 //! The answer holds for one lifetime of the daemon, from its liveliness
-//! token appearing to its going, and is kept only while the token is
-//! present: a daemon that has withdrawn its token may still answer while
-//! it drains, and what it says mustn't stand for the daemon that comes
-//! next (a package upgrade under a running client). A call made while no
-//! token is present still gets its answer, but the lifetime's is settled
-//! only by a check made within it. Within a lifetime the client keeps
-//! the whole `info` reply, so the daemon's version is a mirror read.
+//! token appearing to the token going, and is kept only while the token
+//! is present. A daemon that has withdrawn its token may still answer
+//! while it drains, and its answer must not be taken for that of the
+//! next daemon, as when a package is upgraded under a running client. A
+//! call made while no token is present still gets its answer, but only a
+//! check made within a lifetime settles the answer for that lifetime.
+//! The client keeps the whole `info` reply for the lifetime, so the
+//! daemon's version is read from the mirror without a call.
 //!
-//! The service's liveliness edges are announced here too, under the
-//! same lock as a settled check, so a watcher hears them in the order
-//! they happened: a check's [`StateEvent::VersionChecked`] always comes
-//! after its lifetime's appearance and before its going.
+//! The appearance and disappearance of the service's liveliness token
+//! are announced here too, under the same lock as a settled check, so a
+//! watcher receives them in the order they happened. A check's
+//! [`StateEvent::VersionChecked`] always comes after its lifetime's
+//! appearance and before its disappearance.
 
 use std::future::Future;
 use std::sync::Mutex;
@@ -30,23 +36,25 @@ use crate::{Error, Result, Service, StateEvent};
 #[derive(Debug)]
 pub(crate) struct Handshake {
     service: Service,
-    /// Serializes checks, so calls wait for one in flight instead of each
-    /// asking. Never held while `known` is locked.
+    /// Serializes checks, so that calls wait for the one in flight and
+    /// don't each ask. Never held while `known` is locked.
     checking: tokio::sync::Mutex<()>,
-    /// The settled answer for the current lifetime. A plain mutex, never
-    /// held across an await, so a reader always sees a settled answer.
+    /// The settled answer for the current lifetime. This is a plain
+    /// mutex that is never held across an await, so a reader always sees
+    /// a settled answer.
     known: Mutex<HandshakeState>,
 }
 
 #[derive(Debug, Default)]
 struct HandshakeState {
-    /// Bumped each time the service's token appears or goes, so a check
-    /// started in one lifetime, or between two, can't settle the next
-    /// one's answer.
+    /// A counter incremented each time the service's token appears or
+    /// goes. It keeps a check started in one lifetime, or between two,
+    /// from settling the answer of the next.
     lifetime: u64,
-    /// The session the service's token is present on, if it is: the only
-    /// time an answer is kept, and the only session it stands for. A
-    /// client's link has another for the daemon that comes next.
+    /// The session on which the service's token is present, or `None` if
+    /// it isn't present. An answer is kept only while this is set, and
+    /// holds only for this session: a client's connection has another
+    /// session for the next daemon.
     on: Option<ZenohId>,
     settled: Option<CheckOutcome>,
 }
@@ -66,19 +74,27 @@ impl Handshake {
         }
     }
 
-    /// Check the service's version unless this lifetime already has an
-    /// answer, then pass a compatible one and fail a mismatch. Calls wait
-    /// for a check in flight, so nothing is sent to a daemon whose
-    /// release isn't known yet. Settling announces
-    /// [`StateEvent::VersionChecked`] on `events`, then
-    /// [`StateEvent::VersionMismatch`] for a mismatch. A failure to ask
-    /// (the daemon down, a timeout) isn't remembered, nor is an answer
-    /// got while the service's token isn't present: the next call asks
-    /// again.
+    /// Checks the service's version, unless this lifetime already has an
+    /// answer. Succeeds if the version is compatible.
     ///
-    /// `session` is the one the caller goes on to ask on, and `info`
-    /// asks on it: an answer settled for another session, as the daemon
-    /// before this one's, doesn't pass.
+    /// A call waits for a check already in flight, so nothing is sent to
+    /// a daemon whose version isn't known yet. Settling an answer sends
+    /// [`StateEvent::VersionChecked`] on `events`, followed by
+    /// [`StateEvent::VersionMismatch`] if the versions don't match.
+    ///
+    /// `session` is the session the caller goes on to use for its own
+    /// call, and `info` must ask on that same session. An answer settled
+    /// for another session, such as the previous daemon's, isn't
+    /// accepted.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::VersionMismatch`] if the service's version is
+    /// incompatible, and with the error from `info` if the service
+    /// couldn't be asked, as when the daemon is down or the call times
+    /// out. Such a failure isn't remembered, and neither is an answer
+    /// received while the service's token isn't present: the next call
+    /// asks again.
     pub(crate) async fn ensure_checked<F, Fut>(
         &self,
         events: &broadcast::Sender<StateEvent>,
@@ -120,9 +136,11 @@ impl Handshake {
         self.outcome(&settled)
     }
 
-    /// The service's token appeared on `session`: a lifetime begins,
-    /// with no answer yet, and is announced. Returns the lifetime, at
-    /// whose change a check that retries stops.
+    /// Begins a lifetime, the service's token having appeared on
+    /// `session`, and announces it. The lifetime has no answer yet.
+    ///
+    /// Returns the lifetime's number. A check that retries stops when
+    /// that number changes.
     pub(crate) fn appeared(&self, events: &broadcast::Sender<StateEvent>, session: ZenohId) -> u64 {
         let mut known = self.lock();
         known.lifetime += 1;
@@ -132,10 +150,11 @@ impl Handshake {
         known.lifetime
     }
 
-    /// The service's token went: its answer goes before the going is
-    /// announced, so a reader acting on the announcement sees none.
-    /// Doesn't wait for a check in flight; that check's answer is
-    /// dropped.
+    /// Ends the lifetime, the service's token having gone, and announces
+    /// it. The answer is cleared before the announcement, so a reader
+    /// acting on the announcement finds none.
+    ///
+    /// Doesn't wait for a check in flight, whose answer won't be kept.
     pub(crate) fn disappeared(&self, events: &broadcast::Sender<StateEvent>) {
         let mut known = self.lock();
         known.lifetime += 1;
@@ -144,29 +163,33 @@ impl Handshake {
         let _ = events.send(disappeared(self.service));
     }
 
-    /// The daemon's `info` reply for this lifetime, once a check settled.
+    /// Returns the daemon's `info` reply for this lifetime, once a check
+    /// has settled.
     pub(crate) fn info(&self) -> Option<rpc::ServiceInfo> {
         self.settled().map(|settled| settled.info)
     }
 
-    /// The current lifetime, which changes each time the service's token
-    /// appears or goes.
+    /// Returns the current lifetime's number, which changes each time
+    /// the service's token appears or goes.
     pub(crate) fn lifetime(&self) -> u64 {
         self.lock().lifetime
     }
 
-    /// A mismatch already known, without asking: what the mirror reads
-    /// respect. A check in flight counts as not known yet.
+    /// Returns the mismatch, if one is already known, without asking the
+    /// service. Reads of the mirror are refused on it. A check still in
+    /// flight counts as not known yet.
     pub(crate) fn known_mismatch(&self) -> Option<Error> {
         let settled = self.settled()?;
         (!settled.compatible).then(|| self.mismatch(&settled.info.version))
     }
 
-    /// A receiver of `events` from now on, and what was announced before
-    /// it that still holds: the appearance of a service that is up, and
-    /// its settled check. Taken under the lock those announcements are
-    /// sent under, so each reaches the receiver once, either here or as
-    /// it is sent.
+    /// Returns a receiver of `events` from now on, and the earlier
+    /// announcements that still hold: the appearance of a service that
+    /// is up, and its settled check.
+    ///
+    /// Both are taken under the lock those announcements are sent under,
+    /// so each announcement reaches the caller exactly once, either in
+    /// the returned list or through the receiver.
     pub(crate) fn subscribe(
         &self,
         events: &broadcast::Sender<StateEvent>,
@@ -193,7 +216,7 @@ impl Handshake {
         self.lock().settled.clone()
     }
 
-    /// The settled answer, if it is `session`'s.
+    /// Returns the settled answer, if it is for `session`.
     fn outcome_for(&self, session: ZenohId) -> Option<CheckOutcome> {
         let known = self.lock();
         (known.on == Some(session))

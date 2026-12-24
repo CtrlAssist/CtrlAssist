@@ -1,29 +1,36 @@
-//! Lanes of work for a client that asks several things of the daemon at
-//! once: what is asked on one lane, as of one profile, waits for what was
-//! asked there before, and for nothing else, so that an answer that takes
-//! long holds up nothing but what has to come after it. A stop is the
-//! exception: it [cuts through](Lanes::preempt), since what is under way may
-//! be the very thing that doesn't answer until it is stopped.
+//! Lanes of work, for a client that makes several requests of the daemon
+//! at once.
+//!
+//! A request waits for the earlier requests on its own lane, such as
+//! those for the same profile, and for nothing else. A request that
+//! takes long to answer therefore delays only what has to come after it.
+//!
+//! A stop is the exception. It [goes ahead](Lanes::preempt) of what is
+//! on its lane, because the request under way may be one that doesn't
+//! answer until it is stopped.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, VecDeque};
 
-/// What is under way on one lane, and what waits behind it.
+/// The items under way on one lane, and those waiting behind them.
 #[derive(Debug)]
 struct Lane<T> {
-    /// How many are under way: one, and one more while a stop that cut
-    /// through goes beside what it passed.
+    /// The number of items under way. This is one, or two while a stop
+    /// that went ahead runs beside the item it passed.
     under_way: usize,
-    /// Whether a stop is among them, or was since the lane was last idle.
+    /// Whether a stop is among the items under way, or has been since
+    /// the lane was last idle.
     cut: bool,
-    /// What waits, each with whether it is a stop.
+    /// The waiting items, each with whether it is a stop.
     waiting: VecDeque<(T, bool)>,
 }
 
-/// The lanes with something under way, each with what waits behind it.
-/// The caller starts what [`take`](Self::enqueue), [`cut`](Self::preempt) and
-/// [`finish`](Self::finish) hand back to be started, and says
-/// [`finish`](Self::finish) for each as it ends.
+/// The lanes that have something under way, each with the items waiting
+/// behind it.
+///
+/// The caller starts each item that [`enqueue`](Self::enqueue),
+/// [`preempt`](Self::preempt) and [`finish`](Self::finish) return to be
+/// started, and calls [`finish`](Self::finish) as each one ends.
 #[derive(Debug)]
 pub struct Lanes<K, T> {
     busy: BTreeMap<K, Lane<T>>,
@@ -38,8 +45,8 @@ impl<K, T> Default for Lanes<K, T> {
 }
 
 impl<K: Ord, T> Lanes<K, T> {
-    /// Takes `item` onto `lane`: handed back to be started now when
-    /// nothing is under way there, and queued behind what is otherwise.
+    /// Adds `item` to `lane`. Returns it, to be started now, if nothing
+    /// is under way there; otherwise queues it behind what is.
     pub fn enqueue(&mut self, lane: K, item: T) -> Option<T> {
         match self.busy.entry(lane) {
             Entry::Occupied(mut busy) => {
@@ -57,13 +64,18 @@ impl<K: Ord, T> Lanes<K, T> {
         }
     }
 
-    /// Takes the stop `item` onto `lane`, past what is there: handed
-    /// back to be started now, beside what is under way, which may not
-    /// answer until it is stopped. Of what waits, what `ends(it)` says
-    /// the stop makes pointless is handed back first, to be settled
-    /// without being done; the rest still waits, and for the stop too.
-    /// A stop asked while another is under way, or after one cut through
-    /// and before the lane was idle again, waits as anything does.
+    /// Adds the stop `item` to `lane`, ahead of what is there. Returns
+    /// the waiting items the stop makes pointless, and the stop itself
+    /// if it is to be started now.
+    ///
+    /// The stop starts beside the item under way, which may not answer
+    /// until it is stopped. The waiting items for which `ends(item)` is
+    /// true are removed from the lane and returned, for the caller to
+    /// settle first, without doing them. The other items keep waiting,
+    /// now for the stop as well.
+    ///
+    /// If another stop is under way, or one has gone ahead since the
+    /// lane was last idle, this stop is queued like any other item.
     pub fn preempt(&mut self, lane: K, item: T, ends: impl Fn(&T) -> bool) -> (Vec<T>, Option<T>) {
         match self.busy.entry(lane) {
             Entry::Occupied(mut busy) => {
@@ -95,18 +107,24 @@ impl<K: Ord, T> Lanes<K, T> {
         }
     }
 
-    /// Whether a stop is under way on `lane`, or was since the lane was
-    /// last idle: asked as something other than a stop ends there, it
-    /// says a stop was sent past it.
+    /// Returns whether a stop is under way on `lane`, or has been since
+    /// the lane was last idle. When asked as an item other than a stop
+    /// ends, this tells whether a stop was sent ahead of it.
     pub fn is_preempted(&self, lane: &K) -> bool {
         self.busy.get(lane).is_some_and(|busy| busy.cut)
     }
 
-    /// One that was under way on `lane` is done: the next to start
-    /// there, or none, a stop and what it passed being both awaited, and
-    /// the lane being idle once nothing waits. Of what waits, one that
-    /// `carried(it, next)` says the one after it carries whole is passed
-    /// over, and handed back first, to be settled without being done.
+    /// Records that one item under way on `lane` has ended. Returns the
+    /// waiting items that were passed over, and the next item to start,
+    /// if there is one.
+    ///
+    /// There is no next item while another is still under way, because a
+    /// stop and the item it passed must both end first. The lane is idle
+    /// once nothing is waiting either.
+    ///
+    /// A waiting item is passed over if `carried(item, next)` says that
+    /// the item after it carries the whole of it. The items passed over
+    /// are for the caller to settle first, without doing them.
     pub fn finish(&mut self, lane: &K, carried: impl Fn(&T, &T) -> bool) -> (Vec<T>, Option<T>) {
         let Some(busy) = self.busy.get_mut(lane) else {
             return (Vec::new(), None);
@@ -134,7 +152,7 @@ impl<K: Ord, T> Lanes<K, T> {
         (passed, None)
     }
 
-    /// Whether nothing is under way or waiting on any lane.
+    /// Returns whether nothing is under way or waiting on any lane.
     #[must_use]
     pub fn is_idle(&self) -> bool {
         self.busy.is_empty()

@@ -1,5 +1,6 @@
-//! The SDK's error: named for what a caller can act on. Dependency
-//! errors ride as boxed sources and never appear in a signature.
+//! The SDK's error type. Its variants are named for what a caller can
+//! act on. Errors from dependencies are carried as boxed sources and
+//! never appear in a signature.
 
 use std::fmt;
 
@@ -9,94 +10,96 @@ use ctrlassist_protocol::error::ErrorCode;
 /// A boxed cause, kept for `source()` chains and logs.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-/// Why an SDK call failed.
+/// The reason an SDK call failed.
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum Error {
-    /// The service refused the request. Nothing was applied; branch on
-    /// `code`.
+    /// The service refused the request, and nothing was applied. Branch
+    /// on `code`.
     Rpc {
-        /// Why the service refused, for a caller to branch on:
-        /// [`ErrorCode::Unknown`] for a code a later release added, whose
-        /// reason only `message` says.
+        /// The reason for the refusal, for a caller to branch on. It is
+        /// [`ErrorCode::Unknown`] for a code added in a later release,
+        /// in which case only `message` gives the reason.
         code: ErrorCode,
         /// The service's explanation, in English, for a person to read.
         message: String,
     },
-    /// The service isn't running, or isn't reachable yet: nothing took
-    /// the call before the deadline, so a write wasn't applied. Retry
-    /// once the client's `is_available` turns true. A socket this
-    /// process may not open looks the same.
+    /// The service isn't running, or isn't reachable yet. Nothing took
+    /// the call before the deadline, so a write wasn't applied.
+    ///
+    /// Retry once the client's `is_available` returns true. A socket
+    /// this process has no permission to open gives the same error.
     Unavailable {
-        /// The service the call went to.
+        /// The service that was called.
         service: Service,
     },
-    /// No answer (timed out, or the service dropped the call). For a
-    /// write, the outcome is unknown.
+    /// The service didn't answer: the call timed out, or the service
+    /// dropped it. For a write, the outcome is unknown.
     Timeout {
-        /// The service the call went to.
+        /// The service that was called.
         service: Service,
     },
-    /// The service went away before it answered: the link to it was
-    /// lost, as when the daemon is killed, or, for a call that waits for
-    /// as long as the service is there, its liveliness token went before
-    /// its answer came or wasn't there when the call was made. For a
-    /// write, the outcome is unknown.
+    /// The service went away before it answered. For a write, the
+    /// outcome is unknown.
+    ///
+    /// Either the link to the service was lost, as when the daemon is
+    /// killed, or the service's liveliness token was gone. The token
+    /// matters only to a call that waits for as long as the service is
+    /// there: the call fails if the token goes before the answer
+    /// arrives, or is absent when the call is made.
     Gone {
-        /// The service the call went to.
+        /// The service that was called.
         service: Service,
     },
-    /// The service was stopping, and answered so in place of what was
-    /// asked: a call it held when it began to stop, such as a start
-    /// waiting on the hiding service, or one that reached it as it did.
-    /// What a write had begun is undone with the service, and the
-    /// service goes away next.
+    /// The service was stopping, and gave this answer in place of the
+    /// one requested.
+    ///
+    /// The call was either one the service held when it began to stop,
+    /// such as a start waiting on the hiding service, or one that
+    /// reached it while it was stopping. Whatever a write had begun is
+    /// undone as the service stops, and the service goes away next.
     Stopping {
-        /// The service the call went to.
+        /// The service that was called.
         service: Service,
     },
     /// The client's own side failed: the socket's path can't be a zenoh
-    /// endpoint, its token couldn't be declared, or its session failed a
-    /// call.
+    /// endpoint, the client's liveliness token couldn't be declared, or
+    /// its session failed a call.
     Transport {
         /// What the SDK was doing when it failed.
         what: &'static str,
-        /// The underlying failure, when there is one.
+        /// The underlying failure, if there is one.
         source: Option<BoxError>,
     },
-    /// The service runs a version this client can't speak to (a
-    /// different `major.minor`). Restart the service or upgrade so the
-    /// two match.
+    /// The service runs a version this client can't talk to, one with a
+    /// different `major.minor`. Restart the service or upgrade so that
+    /// the two match.
     VersionMismatch {
-        /// The mismatched service.
+        /// The service whose version doesn't match.
         service: Service,
         /// The protocol version this SDK speaks.
         ours: String,
         /// The service's version.
         theirs: String,
     },
-    /// A reply didn't decode as its rpc's response type.
+    /// A reply couldn't be decoded as its rpc's response type.
     Protocol {
         /// The service that sent the reply.
         service: Service,
-        /// The decode failure, naming the rpc.
+        /// The decoding failure, which names the rpc.
         source: BoxError,
     },
 }
 
-/// Which service a call went to.
+/// A service that the SDK calls.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Service {
-    /// The daemon, which owns the pads, the profiles and the setups
-    /// ([`DaemonClient`]).
-    ///
-    /// [`DaemonClient`]: crate::DaemonClient
+    /// The daemon, which owns the pads, the profiles and the setups.
+    /// [`DaemonClient`](crate::DaemonClient) is its client.
     Daemon,
-    /// The tray's settings service, which owns its notification
-    /// switches ([`TrayClient`]).
-    ///
-    /// [`TrayClient`]: crate::TrayClient
+    /// The tray's settings service, which owns the tray's notification
+    /// switches. [`TrayClient`](crate::TrayClient) is its client.
     Tray,
 }
 
@@ -146,11 +149,12 @@ impl std::error::Error for Error {
     }
 }
 
-/// The SDK's result type.
+/// The result type of the SDK's calls.
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
-    /// The service's refusal code, when the service refused.
+    /// Returns the service's refusal code, if the service refused the
+    /// request.
     #[must_use]
     pub fn rpc_code(&self) -> Option<ErrorCode> {
         match self {
@@ -159,7 +163,8 @@ impl Error {
         }
     }
 
-    /// A failure of the client's own side, with its cause.
+    /// Creates an [`Error::Transport`], a failure of the client's own
+    /// side, with its cause.
     pub(crate) fn transport(what: &'static str, source: impl Into<BoxError>) -> Self {
         Self::Transport {
             what,
@@ -167,9 +172,10 @@ impl Error {
         }
     }
 
-    /// Map a call's outcome to the SDK's error, naming the service. A
-    /// transport or decode failure keeps the call's error (its key, and
-    /// zenoh's or serde's cause) as the source.
+    /// Converts a failed rpc call's error to the SDK's error, naming the
+    /// service. For a transport or decoding failure, the call's error is
+    /// kept as the source, with its key and the cause from zenoh or
+    /// serde.
     pub(crate) fn from_rpc(service: Service, error: RpcError) -> Self {
         match error {
             RpcError::Service(refusal) if refusal.code == ErrorCode::DaemonShuttingDown => {

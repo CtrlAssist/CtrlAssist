@@ -480,3 +480,104 @@ fn a_router_gone_and_back_under_a_link_with_a_short_retry() {
         BACK_BY_ITSELF
     );
 }
+
+/// One session that both asks which tokens there are and subscribes to
+/// them: whether either spoils the other, in each order.
+#[test]
+fn asking_and_subscribing_on_one_session() {
+    let said = within_five(|lines| async move {
+        let at = socket();
+        let daemon = router(&at).await.unwrap();
+        std::mem::forget(daemon.liveliness().declare_token(DAEMON).await.unwrap());
+        let asked = async |session: &Session| {
+            let replies = session.liveliness().get(ALL).await.unwrap();
+            let mut found = false;
+            while let Ok(reply) = replies.recv_async().await {
+                found |= reply.result().is_ok();
+            }
+            found
+        };
+
+        let first = zenoh::open(at_once(&at)).await.unwrap();
+        let told = asked(&first).await;
+        let heard = hearing(&first).await;
+        settle().await;
+        say(&lines, "asked first: the token is told", told);
+        say(
+            &lines,
+            "asked first: a subscription made after it still hears the token",
+            count(&heard, &format!("+{DAEMON}")) == 1,
+        );
+        say(
+            &lines,
+            "asked first: and asked again, it is told again",
+            asked(&first).await,
+        );
+
+        let second = zenoh::open(at_once(&at)).await.unwrap();
+        let heard = hearing(&second).await;
+        settle().await;
+        say(
+            &lines,
+            "subscribed first: the token is heard",
+            count(&heard, &format!("+{DAEMON}")) == 1,
+        );
+        say(
+            &lines,
+            "subscribed first: asked after it, the token is told",
+            asked(&second).await,
+        );
+        // And with no wait between the two, ten times each way.
+        let mut told_after = 0;
+        let mut untold_after = 0;
+        let mut unanswered_after = 0;
+        let mut heard_after = 0;
+        for _ in 0..10 {
+            let session = zenoh::open(at_once(&at)).await.unwrap();
+            let heard = hearing(&session).await;
+            match tokio::time::timeout(Duration::from_millis(150), asked(&session)).await {
+                Ok(true) => told_after += 1,
+                Ok(false) => untold_after += 1,
+                Err(_) => unanswered_after += 1,
+            }
+            std::mem::forget((session, heard));
+            let session = zenoh::open(at_once(&at)).await.unwrap();
+            let told = asked(&session).await;
+            let heard = hearing(&session).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            heard_after += usize::from(told && count(&heard, &format!("+{DAEMON}")) == 1);
+            std::mem::forget(session);
+        }
+        note(
+            &format!(
+                "asked at once after subscribing, of 10: told {told_after}, told of none {untold_after}, no answer in 150 ms {unanswered_after}"
+            ),
+            Duration::ZERO,
+        );
+        say(
+            &lines,
+            "subscribed, then asked at once: the token is told every time",
+            told_after == 10,
+        );
+        say(
+            &lines,
+            "asked, then subscribed at once: told and heard every time",
+            heard_after == 10,
+        );
+        for session in [daemon, first, second] {
+            std::mem::forget(session);
+        }
+    });
+    assert_eq!(
+        said,
+        [
+            "yes: asked first: the token is told",
+            "yes: asked first: a subscription made after it still hears the token",
+            "yes: asked first: and asked again, it is told again",
+            "yes: subscribed first: the token is heard",
+            "yes: subscribed first: asked after it, the token is told",
+            "NO: subscribed, then asked at once: the token is told every time",
+            "yes: asked, then subscribed at once: told and heard every time",
+        ]
+    );
+}

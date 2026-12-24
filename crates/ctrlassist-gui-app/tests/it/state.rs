@@ -303,7 +303,6 @@ async fn watched(socket: &std::path::Path) -> mpsc::UnboundedReceiver<Snapshot> 
     let tray = TrayClient::beside(&daemon)
         .await
         .expect("a tray client shares the daemon client's session");
-    tray.look_up(socket);
     let (shown, snapshots) = mpsc::unbounded_channel();
     tokio::spawn(watch(daemon, Some(tray), move |snapshot| {
         // Nobody is reading once the case has ended.
@@ -421,7 +420,6 @@ async fn on_a_socket_not_the_users_own_the_window_asks_no_bus_for_a_daemon_or_a_
     let socket = dir.path().join("zenoh.sock");
     let daemon = DaemonClient::connect(&socket).await.unwrap();
     let tray = TrayClient::beside(&daemon).await.unwrap();
-    tray.look_up(&socket);
     assert_eq!(
         ask_for_services(daemon.clone(), Some(tray), socket.clone()).await,
         (false, false)

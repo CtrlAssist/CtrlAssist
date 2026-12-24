@@ -158,27 +158,24 @@ impl DaemonClient {
     pub async fn connect(socket: &Path) -> Result<Self> {
         let link = Link::following(socket)
             .map_err(|e| Error::transport("watch for the daemon's socket", e))?;
-        let this = Self::over(link);
-        this.look_up(socket);
-        Ok(this)
+        Ok(Self::over(link))
     }
 
     /// Start mirroring over a zenoh `session` the caller already holds on
     /// the daemon's socket, rather than opening one. [`Self::connect`]
-    /// opens a session that keeps dialing for as long as the client
-    /// lives; a command that runs once and wants to fail at once when no
-    /// daemon is listening opens its own, with
-    /// `ctrlassist_protocol::bootstrap::client_config`, and hands it over.
-    ///
-    /// The client doesn't know which socket `session` is on: call
-    /// [`Self::look_up`] with it for [`Self::is_presence_known`] to get
-    /// its answer while no daemon runs.
+    /// has a session whenever a daemon is there, a new one for each
+    /// daemon, for as long as the client lives; a command that runs once
+    /// and wants to fail at once when no daemon is listening opens its
+    /// own, with `ctrlassist_protocol::bootstrap::client_config`, and
+    /// hands it over, before subscribing to anything on it. That session
+    /// is the client's for good: nothing opens another when its daemon
+    /// goes.
     ///
     /// # Errors
     ///
     /// Fails only with [`Error::Transport`].
     pub async fn with_session(session: zenoh::Session) -> Result<Self> {
-        Ok(Self::over(Link::kept(session)))
+        Ok(Self::over(Link::kept(session).await))
     }
 
     fn over(link: Link) -> Self {
@@ -200,22 +197,23 @@ impl DaemonClient {
         self.mirror.is_available()
     }
 
-    /// Ask once at `socket`, the daemon socket this client's session is
-    /// on, whether a daemon is there, so that
-    /// [`Self::is_presence_known`] has its answer when none is.
-    /// [`Self::connect`] does this itself. Returns at once; the answer
-    /// arrives on its own.
-    pub fn look_up(&self, socket: &Path) {
-        self.mirror.look_up(socket);
+    /// The session this client has on the daemon's socket now, if a
+    /// daemon is listening there: what a client that serves something
+    /// itself, as the tray serves its settings, declares it on, for the
+    /// daemon to relay. It goes with its daemon, and what was declared on
+    /// it with it: declare again on the session the next daemon has.
+    #[must_use]
+    pub fn session(&self) -> Option<zenoh::Session> {
+        self.link.session()
     }
 
     /// Whether the daemon's presence is known yet. A new client reads as
-    /// not available before it has found out either way: its link dials
-    /// in the background. This turns `true`, and stays so, once
-    /// [`Self::is_available`] has an answer behind it: the daemon was
-    /// found (and `is_available` is `true` from that moment), or the
-    /// lookup at its socket answered that none is there. Read it before
-    /// `is_available`, so the two agree. A mirror read.
+    /// not available before it has found out either way. This turns
+    /// `true`, and stays so, once [`Self::is_available`] has an answer
+    /// behind it: the daemon was found (and `is_available` is `true`
+    /// from that moment), or nothing listens on its socket, or what does
+    /// holds no daemon's token. Read it before `is_available`, so the
+    /// two agree. A mirror read.
     #[must_use]
     pub fn is_presence_known(&self) -> bool {
         self.mirror.is_known()
@@ -675,17 +673,11 @@ impl TrayClient {
     pub async fn connect(socket: &Path) -> Result<Self> {
         let link = Link::following(socket)
             .map_err(|e| Error::transport("watch for the daemon's socket", e))?;
-        let this = Self::over(link);
-        this.look_up(socket);
-        Ok(this)
+        Ok(Self::over(link))
     }
 
     /// Start mirroring the tray over the session `daemon` holds, rather
     /// than opening another on the same socket.
-    ///
-    /// The client doesn't know which socket that session is on: call
-    /// [`Self::look_up`] with it for [`Self::is_presence_known`] to get
-    /// its answer while no tray runs.
     ///
     /// # Errors
     ///
@@ -711,20 +703,11 @@ impl TrayClient {
         self.mirror.is_available()
     }
 
-    /// Ask once at `socket`, the daemon socket this client's session is
-    /// on, whether a tray is there, so that [`Self::is_presence_known`]
-    /// has its answer when none is. [`Self::connect`] does this itself.
-    /// Returns at once; the answer arrives on its own.
-    pub fn look_up(&self, socket: &Path) {
-        self.mirror.look_up(socket);
-    }
-
     /// Whether the tray's presence is known yet, like
     /// [`DaemonClient::is_presence_known`]: `true`, and staying so, once
     /// the tray was found (and [`Self::is_available`] is `true` from that
-    /// moment), or the lookup at its socket answered that none is there:
-    /// no tray on a daemon's socket, or no daemon serving the socket at
-    /// all. Read it before `is_available`, so the two agree. A mirror
+    /// moment), or none was found there: no tray on a daemon's socket,
+    /// or no daemon serving the socket at all. Read it before `is_available`, so the two agree. A mirror
     /// read.
     #[must_use]
     pub fn is_presence_known(&self) -> bool {

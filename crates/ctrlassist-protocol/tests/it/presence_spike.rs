@@ -60,7 +60,19 @@ impl Run {
     /// As a long-running client's own link; none if it didn't open in a
     /// second.
     async fn own(self, socket: &Path) -> Option<Session> {
-        let mut config = self.gossiping(bootstrap::client_config_resilient(socket).unwrap());
+        // As a client's own link was until this plan: a peer that only
+        // connects, dialing in the background.
+        let mut config = bootstrap::client_config(socket).unwrap();
+        for (key, value) in [
+            ("mode", "\"peer\""),
+            ("listen/endpoints", "[]"),
+            ("connect/exit_on_failure", "false"),
+            ("connect/timeout_ms", "-1"),
+            ("open/return_conditions/connect_scouted", "false"),
+        ] {
+            config.insert_json5(key, value).unwrap();
+        }
+        let mut config = self.gossiping(config);
         if self.own_as_client {
             config.insert_json5("mode", "\"client\"").unwrap();
         }

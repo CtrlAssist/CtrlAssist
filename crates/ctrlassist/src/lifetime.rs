@@ -23,26 +23,18 @@
 //! its subscriptions match, or at a deadline, since keys can change
 //! between the reply and the history.
 //!
-//! Before the first lifetime, a mirror can't tell a service that is away
-//! from one it hasn't found yet: its link dials in the background, the
-//! liveliness history has no end, and a liveliness query over a link
-//! still coming up ends at once with no reply, as it does with no link
-//! at all. What can tell is a session that has its link before it asks,
-//! the way a command that runs once opens one: it fails to open when
-//! nothing is reachable at the socket, and its liveliness query ends
-//! when the daemon has declared every token it holds.
-//! [`LifetimeMirror::look_up`] asks that once, and the service's
-//! presence is known from its answer that no token is there, or from the
-//! first lifetime's subscriptions.
+//! A service's presence is known once the link has tried for a session
+//! and has none, there being no daemon to serve anything; or, on a
+//! session, once the service's token is found and its keys subscribed,
+//! or the link's query as the session opened found no such token.
 
 use std::collections::HashSet;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ctrlassist_protocol::caller::{Caller, RpcError};
 use ctrlassist_protocol::endpoint::{daemon, tray};
-use ctrlassist_protocol::{bootstrap, keys};
+use ctrlassist_protocol::keys;
 use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio::task::{AbortHandle, JoinHandle};
 use tracing::{debug, warn};
@@ -120,7 +112,7 @@ pub(crate) struct LifetimeMirror<M> {
     owner: Option<Arc<FollowOwner>>,
 }
 
-/// Aborts the follow task when dropped, and a lookup still asking.
+/// Aborts the follow task when dropped.
 #[derive(Debug)]
 struct FollowOwner(Mutex<Vec<AbortHandle>>);
 
@@ -239,37 +231,15 @@ impl<M: Mirror> LifetimeMirror<M> {
         };
         // The sessions and not the link: the task's hold on a link would
         // keep the link, and so itself.
-        let follow = tokio::spawn(this.clone().follow(link.sessions()));
+        let follow = tokio::spawn(this.clone().follow(link.sessions(), link.asked()));
         this.owner = Some(Arc::new(FollowOwner(Mutex::new(vec![
             follow.abort_handle(),
         ]))));
         this
     }
 
-    /// Ask once, at the socket this mirror's session is on, whether the
-    /// service is there: an answer that it isn't makes its presence
-    /// known. One that it is leaves that to the first lifetime, which
-    /// says so once the mirror reads as available.
-    pub(crate) fn look_up(&self, socket: &Path) {
-        let Some(owner) = &self.owner else {
-            return;
-        };
-        let socket = socket.to_path_buf();
-        let known = Arc::clone(&self.known);
-        let lookup = tokio::spawn(async move {
-            if token_at(&socket, alive_key(M::SERVICE)).await == Some(false) {
-                known.send_replace(true);
-            }
-        });
-        owner
-            .0
-            .lock()
-            .expect("nothing panics while the task list is held")
-            .push(lookup.abort_handle());
-    }
-
     /// Whether the service's presence is known: its token was found and
-    /// its keys subscribed, or a lookup answered that it isn't there.
+    /// its keys subscribed, or it was found not to be there.
     pub(crate) fn is_known(&self) -> bool {
         *self.known.borrow()
     }
@@ -335,12 +305,29 @@ impl<M: Mirror> LifetimeMirror<M> {
 
     /// Follows the service on each session as it comes, until the link
     /// is let go.
-    async fn follow(self, mut sessions: watch::Receiver<Option<Arc<Linked>>>) {
+    async fn follow(
+        self,
+        mut sessions: watch::Receiver<Option<Arc<Linked>>>,
+        mut asked: watch::Receiver<bool>,
+    ) {
         loop {
             let linked = sessions.borrow_and_update().clone();
             let followed = match linked {
                 Some(linked) => self.follow_on(&linked, &mut sessions).await,
-                None => sessions.changed().await.is_ok(),
+                None => {
+                    // With no session once one was tried for, no daemon
+                    // is listening, and so nothing serves.
+                    let tried = async { asked.wait_for(|asked| *asked).await.is_ok() };
+                    tokio::select! {
+                        changed = sessions.changed() => changed.is_ok(),
+                        true = tried, if !self.is_known() => {
+                            if sessions.borrow().is_none() {
+                                self.known.send_replace(true);
+                            }
+                            true
+                        }
+                    }
+                }
             };
             if !followed {
                 return;
@@ -379,6 +366,9 @@ impl<M: Mirror> LifetimeMirror<M> {
                 return sessions.changed().await.is_ok();
             }
         };
+        if linked.lacked(&alive_key(M::SERVICE)) {
+            self.known.send_replace(true);
+        }
         let mut lifetime: Option<Lifetime> = None;
         // Whether the token has shown and not gone: what a session going
         // then takes with it.
@@ -597,33 +587,6 @@ impl<M: Mirror> LifetimeMirror<M> {
             }
         }
     }
-}
-
-/// Whether the token `key` is declared at `socket`, asked over a session
-/// that has its link before it asks. `None` for no answer: the session's
-/// config was refused, or zenoh gave up on the query.
-async fn token_at(socket: &Path, key: String) -> Option<bool> {
-    let config = bootstrap::client_config(socket).ok()?;
-    // Nothing reachable at the socket is no service there.
-    let Ok(asking) = zenoh::open(config).await else {
-        return Some(false);
-    };
-    let found = async {
-        let replies = asking.liveliness().get(key).await.ok()?;
-        let mut found = false;
-        // The replies end when the daemon has declared every token it
-        // holds.
-        while let Ok(reply) = replies.recv_async().await {
-            match reply.result() {
-                Ok(_) => found = true,
-                Err(_) => return None,
-            }
-        }
-        Some(found)
-    }
-    .await;
-    let _ = asking.close().await;
-    found
 }
 
 fn alive_key(service: Service) -> String {

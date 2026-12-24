@@ -209,10 +209,6 @@ pub fn run() -> Result<()> {
         .block_on(ctrlassist::TrayClient::beside(&daemon))
         .map_err(|error| tracing::warn!(%error, "the tray can't be followed"))
         .ok();
-    // So the window can tell no tray from one it hasn't found yet.
-    if let Some(tray) = &tray {
-        tray.look_up(&socket);
-    }
     rt.spawn(state::ask_for_services(
         daemon.clone(),
         tray.clone(),

@@ -1,6 +1,12 @@
 //! Key-expression builders. One function per key family so the literal
 //! shape exists in exactly one place.
 
+/// Every liveliness token there is: the daemon's, and those its clients
+/// declare through it.
+pub fn alive_wild() -> String {
+    "ctrlassist/alive/**".to_string()
+}
+
 /// Liveliness token declared by a running daemon.
 pub fn daemon_alive() -> String {
     "ctrlassist/alive/daemon".to_string()

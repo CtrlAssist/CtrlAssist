@@ -56,12 +56,7 @@ async fn start_tray(paths: &Paths) -> Tray {
     let config = paths.config.join("tray.toml");
     let (notifier, shown) = Notifier::capturing(NotificationSettings::default());
     let daemon = DaemonClient::connect(&paths.socket).await.unwrap();
-    tokio::spawn(serve_while_daemon(
-        daemon,
-        paths.socket.clone(),
-        config.clone(),
-        notifier.clone(),
-    ));
+    tokio::spawn(serve_while_daemon(daemon, config.clone(), notifier.clone()));
     Tray {
         notifier,
         shown,

@@ -665,8 +665,6 @@ async fn presence_is_known_as_available_for_a_daemon_already_up() {
     }
     let daemon = DaemonClient::connect(&socket).await.unwrap();
     let beside = ctrlassist::TrayClient::beside(&daemon).await.unwrap();
-    assert!(!beside.is_presence_known(), "nothing has been asked yet");
-    beside.look_up(&socket);
     let alone = ctrlassist::TrayClient::connect(&socket).await.unwrap();
     for tray in [beside, alone] {
         tokio::time::timeout(CONVERGE, tray.presence_known())
@@ -722,21 +720,21 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
     }
 }
 
-/// A client over a session it was handed looks the daemon up at the
-/// socket it is told.
+/// A client over a session it was handed knows the daemon's presence
+/// by that session: what listens there holds no daemon's token.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_client_over_its_callers_session_looks_up_where_told() {
+async fn a_client_over_its_callers_session_knows_no_daemon_is_behind_it() {
     let (_dir, socket) = socket();
-    let session =
-        zenoh::open(ctrlassist_protocol::bootstrap::client_config_resilient(&socket).unwrap())
-            .await
-            .unwrap();
+    let _nobody = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
+        .await
+        .unwrap();
+    let session = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
+        .await
+        .unwrap();
     let daemon = DaemonClient::with_session(session).await.unwrap();
-    assert!(!daemon.is_presence_known(), "nothing has been asked yet");
-    daemon.look_up(&socket);
     tokio::time::timeout(CONVERGE, daemon.presence_known())
         .await
-        .expect("the lookup answers for a daemon that isn't there");
+        .expect("a session with no daemon's token behind it is no daemon");
     assert!(!daemon.is_available());
 }
 

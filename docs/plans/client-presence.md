@@ -4,7 +4,9 @@
 
 - **Status:** both spikes are run and written up, under Found and Found of one link, and the maintainer chose from them on 2026-12-24. On 2026-12-24 the maintainer chose to fold the move to one link in client mode into this plan, breaking changes being made anyway. Nothing else is built.
 - **Built:** step 3. `link.rs` in the SDK is the link: the watch on the socket's directory, the open, and the session dropped as the daemon's token goes. The daemon's and the tray's mirrors, the rpcs and a pad's mirror follow whichever session the link has. The tray still serves on a second link of its own, and each client still opens a session to ask whether a daemon is there: both are step 4's. Passed here on 2026-12-24: every gate but the tests, and of the tests the SDK's own (30 in the crate, the 20 of its client and 3 of its profiles over a live or a stand-in daemon), the protocol's, the tray's and the window's. Not run here, the maintainer's own daemon being up: the tests that make pads, in the SDK, the command and the terminal interface.
-- **Next action:** the maintainer's review of step 3, then step 4, the tray on the link.
+- **Built:** step 4, the same day. The tray declares its settings, its rpcs and its token on its client's own session, which `DaemonClient::session` hands it; its second link, the session each client opened to ask whether a daemon was there, and `client_config_resilient` are gone. Whether a service is there is known from the link: no session once one was tried for, or a session whose daemon held no such token as it opened. The same gates and tests passed, with one of the daemon's own that used the removed config.
+- **Open:** [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147), a draft, pushed after step 3 so that CI's fast checks run; the tests that make pads run once it is marked ready.
+- **Next action:** the maintainer's review of steps 3 and 4, then step 5, the token's key.
 
 ## Goal
 
@@ -88,6 +90,12 @@ Seen on 2026-12-24 with zenoh 1.10.2, by `link_spike.rs` in the protocol crate's
 - **Its token and its subscriptions are there again without being declared again.** Another client hears the token go as the router goes and come as it is back; the client hears the router's own token go, within a millisecond, and come; each once more and no oftener.
 - **How soon is zenoh's timer again:** a second after the router went, in what was seen, the router having been back for half of it; 11 ms after it was back with the retry set to 50 ms.
 
+**Asking and subscribing on one session,** found while step 4 was built, by the same file:
+
+- **A session asked which tokens there are right after it subscribed to them is told there are none,** 10 times of 10, wrongly: the token was there. Asked a third of a second later it is told rightly. `status.rs` already said as much of the daemon's token.
+- **Asked first and subscribed after, both are right,** 10 of 10: the token is told, and the subscription made after still hears it.
+- **So the question is asked as a session opens, before anything subscribes on it,** by the link, of every token at once; each mirror reads its own from the answer. That is what let the session opened only to ask go.
+
 **What it leaves to choose,** between two ways that both work:
 
 | | The link for the client's life | A link for each lifetime of the daemon |
@@ -118,6 +126,10 @@ By the maintainer, 2026-12-23 and 24.
 - **The kinds' words** are `tray`, `gui` and `tui`, as the crates are named; nobody objected.
 
 ## Deviations
+
+- **`serve_while_daemon` stays, on the client's session:** the plan had it removed with the tray's second link. What it does, serve while a daemon is there, is still the tray's to do; what went is the link it opened.
+- **`DaemonClient::session` is new and public,** for a client that serves something itself, which today is the tray. It hands over zenoh's own session, as `with_session` already takes one.
+- **`look_up` is gone from both clients** with nothing in its place to call: presence is known from the link by itself. A client over a session its caller gives must be given it before the caller subscribes to liveliness on it.
 
 - **One `unsafe` call in the SDK,** in `link.rs`: tokio takes a descriptor to wait on only through `AsyncFd::register`, its safe form being deprecated as unsound. The descriptor is the watch's own. The other way was a thread that polls, as the daemon's watch on logind's seats is built, with a second descriptor to wake it as the link is dropped.
 - **An rpc asked with no link waits for one** for as long as a call already gives a service to be found in, two seconds, and is then unavailable: a client that asks as the daemon starts was answered before, and still is.

@@ -16,6 +16,13 @@
 //! daemon that shows no token, as one that is stopping, is dropped as
 //! the socket's file is made anew, by the daemon that comes next.
 //!
+//! Which liveliness tokens the daemon holds is asked on each session as
+//! it opens, before anything subscribes on it: a query ends, where a
+//! subscription's history doesn't say it has all arrived, so the answer
+//! is what tells a service that isn't there from one not yet heard of.
+//! Asked on a session that has just subscribed to tokens, zenoh answers
+//! that there are none.
+//!
 //! The file is made as the socket is bound, an instant before the
 //! router listens on it. A session refused with the file just made is
 //! opened once more with zenoh told to keep trying, on a thread of its
@@ -27,6 +34,7 @@
     reason = "tokio takes a descriptor to watch only by an unsafe call; the one here is of a descriptor the watch owns"
 )]
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io;
 use std::mem::MaybeUninit;
@@ -50,15 +58,39 @@ use zenoh::sample::{Sample, SampleKind};
 pub(crate) struct Linked {
     pub(crate) session: Session,
     pub(crate) caller: Arc<Caller>,
+    /// The liveliness tokens the daemon held as the session opened;
+    /// none if that got no answer.
+    held: Option<HashSet<String>>,
 }
 
 impl Linked {
-    fn over(session: Session) -> Arc<Self> {
+    /// `session`, asked which tokens its daemon holds: before anything
+    /// subscribes on it, see the module docs.
+    async fn over(session: Session) -> Arc<Self> {
+        let held = held_on(&session).await;
         Arc::new(Self {
             caller: Arc::new(Caller::new(session.clone())),
             session,
+            held,
         })
     }
+
+    /// Whether the token `key` was found not to be there as the session
+    /// opened. `false` where it was there, and where nothing answered.
+    pub(crate) fn lacked(&self, key: &str) -> bool {
+        self.held.as_ref().is_some_and(|held| !held.contains(key))
+    }
+}
+
+/// The liveliness tokens `session`'s daemon holds now: it has said every
+/// one when the replies end. None if the query got no answer.
+async fn held_on(session: &Session) -> Option<HashSet<String>> {
+    let replies = session.liveliness().get(keys::alive_wild()).await.ok()?;
+    let mut held = HashSet::new();
+    while let Ok(reply) = replies.recv_async().await {
+        held.insert(reply.result().ok()?.key_expr().to_string());
+    }
+    Some(held)
 }
 
 /// The session a client has now, if it has one: see the module docs.
@@ -66,6 +98,9 @@ impl Linked {
 #[derive(Debug, Clone)]
 pub(crate) struct Link {
     current: Arc<watch::Sender<Option<Arc<Linked>>>>,
+    /// Whether a session has been tried for: from then on, none is no
+    /// daemon listening.
+    asked: Arc<watch::Sender<bool>>,
     /// The copies' hold on the task that follows the socket; none for a
     /// session the caller gave.
     _following: Option<Arc<Following>>,
@@ -94,24 +129,29 @@ impl Link {
         bootstrap::client_config(socket).map_err(io::Error::other)?;
         let appearing = Appearing::of(socket)?;
         let current = Arc::new(watch::Sender::new(None));
+        let asked = Arc::new(watch::Sender::new(false));
         let task = tokio::spawn(follow(
             Zenoh {
                 socket: socket.to_path_buf(),
             },
             appearing,
             Arc::clone(&current),
+            Arc::clone(&asked),
         ));
         Ok(Self {
             current,
+            asked,
             _following: Some(Arc::new(Following(task.abort_handle()))),
         })
     }
 
     /// A link that is `session` for as long as it is kept: the caller's
-    /// own, which nothing here opens again.
-    pub(crate) fn kept(session: Session) -> Self {
+    /// own, which nothing here opens again. Given before anything
+    /// subscribes to liveliness on it.
+    pub(crate) async fn kept(session: Session) -> Self {
         Self {
-            current: Arc::new(watch::Sender::new(Some(Linked::over(session)))),
+            current: Arc::new(watch::Sender::new(Some(Linked::over(session).await))),
+            asked: Arc::new(watch::Sender::new(true)),
             _following: None,
         }
     }
@@ -119,6 +159,21 @@ impl Link {
     /// Each session as it comes and goes.
     pub(crate) fn sessions(&self) -> watch::Receiver<Option<Arc<Linked>>> {
         self.current.subscribe()
+    }
+
+    /// Whether a session has been tried for yet. Once it has, no session
+    /// is no daemon listening on the socket, and not one still to be
+    /// found.
+    pub(crate) fn asked(&self) -> watch::Receiver<bool> {
+        self.asked.subscribe()
+    }
+
+    /// The session there is now.
+    pub(crate) fn session(&self) -> Option<Session> {
+        self.current
+            .borrow()
+            .as_ref()
+            .map(|linked| linked.session.clone())
     }
 
     /// The session there is, or the one that comes within the time a
@@ -273,12 +328,19 @@ impl Appears for Appearing {
 /// The next session: tried at once, then as the socket's file is made.
 /// `made` is whether the file was made since a session was last had,
 /// which a refusal then follows too closely: see the module docs.
-async fn next<O: Opener>(opener: &O, appearing: &mut impl Appears, mut made: bool) -> O::Opened {
+/// `asked` is told as soon as a try has found nobody.
+async fn next<O: Opener>(
+    opener: &O,
+    appearing: &mut impl Appears,
+    mut made: bool,
+    asked: &watch::Sender<bool>,
+) -> O::Opened {
     loop {
         if let Some(opened) = opener.at_once().await {
             appearing.forget();
             return opened;
         }
+        asked.send_replace(true);
         if made && let Some(opened) = opener.trying().await {
             appearing.forget();
             return opened;
@@ -325,10 +387,13 @@ async fn follow(
     opener: Zenoh,
     mut appearing: Appearing,
     current: Arc<watch::Sender<Option<Arc<Linked>>>>,
+    asked: Arc<watch::Sender<bool>>,
 ) {
     let mut made = false;
     loop {
-        let session = next(&opener, &mut appearing, made).await;
+        let session = next(&opener, &mut appearing, made, &asked).await;
+        // Before the subscription below.
+        let linked = Linked::over(session.clone()).await;
         // Token edges are few: one each way for a daemon.
         let (edges, mut tokens) = mpsc::unbounded_channel();
         let subscriber = session
@@ -350,7 +415,8 @@ async fn follow(
             }
         };
         debug!("linked to the daemon's socket");
-        current.send_replace(Some(Linked::over(session.clone())));
+        current.send_replace(Some(linked));
+        asked.send_replace(true);
         made = kept_while(&mut tokens, &mut appearing).await;
         debug!("the link to the daemon's socket is let go");
         current.send_replace(None);
@@ -439,17 +505,20 @@ mod tests {
     async fn a_daemon_already_there_is_linked_to_without_waiting() {
         let (_make, mut appearing) = made();
         let tries = Tries::letting_in(&[true]);
-        assert_eq!(next(&tries, &mut appearing, false).await, "at once");
+        let asked = watch::Sender::new(false);
+        assert_eq!(next(&tries, &mut appearing, false, &asked).await, "at once");
         assert_eq!(appearing.waited, 0);
         assert_eq!(tries.kept_trying.load(Ordering::Relaxed), 0);
+        assert!(!*asked.borrow(), "nobody was found missing");
     }
 
     #[tokio::test]
     async fn no_daemon_is_waited_for_by_its_socket_s_file() {
         let (make, mut appearing) = made();
         let tries = Tries::letting_in(&[false, true]);
+        let asked = watch::Sender::new(false);
         make.send(()).unwrap();
-        assert_eq!(next(&tries, &mut appearing, false).await, "at once");
+        assert_eq!(next(&tries, &mut appearing, false, &asked).await, "at once");
         assert_eq!(appearing.waited, 1);
         assert_eq!(tries.tried_at_once.load(Ordering::Relaxed), 2);
         assert_eq!(tries.kept_trying.load(Ordering::Relaxed), 0);
@@ -460,7 +529,8 @@ mod tests {
     async fn nothing_is_tried_while_no_file_is_made() {
         let (make, mut appearing) = made();
         let tries = Tries::letting_in(&[false, true]);
-        let waiting = next(&tries, &mut appearing, false);
+        let asked = watch::Sender::new(false);
+        let waiting = next(&tries, &mut appearing, false, &asked);
         tokio::pin!(waiting);
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(50), &mut waiting)
@@ -468,6 +538,7 @@ mod tests {
                 .is_err()
         );
         assert_eq!(tries.tried_at_once.load(Ordering::Relaxed), 1);
+        assert!(*asked.borrow(), "nobody there is known while it waits");
         make.send(()).unwrap();
         assert_eq!(waiting.await, "at once");
     }
@@ -476,14 +547,16 @@ mod tests {
     async fn a_refusal_with_the_file_just_made_is_left_to_zenoh_s_trying() {
         let (make, mut appearing) = made();
         let tries = Tries::letting_in(&[false, false]);
+        let asked = watch::Sender::new(false);
         make.send(()).unwrap();
-        assert_eq!(next(&tries, &mut appearing, false).await, "trying");
+        assert_eq!(next(&tries, &mut appearing, false, &asked).await, "trying");
         assert_eq!(tries.kept_trying.load(Ordering::Relaxed), 1);
 
         // And one made while the last session was had.
         let (_make, mut appearing) = made();
         let tries = Tries::letting_in(&[false]);
-        assert_eq!(next(&tries, &mut appearing, true).await, "trying");
+        let asked = watch::Sender::new(false);
+        assert_eq!(next(&tries, &mut appearing, true, &asked).await, "trying");
         assert_eq!(appearing.waited, 0);
     }
 
@@ -492,7 +565,8 @@ mod tests {
         let (make, mut appearing) = made();
         drop(make);
         let tries = Tries::letting_in(&[false, false]);
-        assert_eq!(next(&tries, &mut appearing, false).await, "trying");
+        let asked = watch::Sender::new(false);
+        assert_eq!(next(&tries, &mut appearing, false, &asked).await, "trying");
     }
 
     #[tokio::test]

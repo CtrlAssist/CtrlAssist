@@ -126,29 +126,6 @@ pub fn client_config_trying(socket: &Path) -> Result<Config> {
     Ok(config)
 }
 
-/// Config for long-running clients (the tray): `zenoh::open` returns
-/// immediately and the link dials in the background forever, so no start
-/// or restart order is assumed — liveliness tokens are the availability
-/// signal.
-///
-/// Shape: a connect-only *peer* (client mode requires a live link at
-/// open; peer mode backgrounds the dial).
-pub fn client_config_resilient(socket: &Path) -> Result<Config> {
-    let mut config = base_config()?;
-    insert(&mut config, "mode", "\"peer\"")?;
-    insert(&mut config, "listen/endpoints", "[]")?;
-    insert(&mut config, "connect/endpoints", &endpoint_list(&[socket])?)?;
-    insert(&mut config, "connect/exit_on_failure", "false")?;
-    // Retry forever; don't gate open() on the first connect landing.
-    insert(&mut config, "connect/timeout_ms", "-1")?;
-    insert(
-        &mut config,
-        "open/return_conditions/connect_scouted",
-        "false",
-    )?;
-    Ok(config)
-}
-
 fn base_config() -> Result<Config> {
     let mut config = Config::default();
     insert(&mut config, "scouting/multicast/enabled", "false")?;
@@ -215,7 +192,7 @@ mod tests {
         let socket = Path::new("/tmp/ctrlassist-test.sock");
         router_config(socket).unwrap();
         client_config(socket).unwrap();
-        client_config_resilient(socket).unwrap();
+        client_config_trying(socket).unwrap();
     }
 
     #[test]

@@ -24,7 +24,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use crate::durable;
+use ctrlassist_runtime::fs::write_durable;
 
 /// The key of the list, as Steam writes it.
 const KEY: &str = "\"controller_blacklist\"";
@@ -300,7 +300,7 @@ impl Files {
         };
         let saved = toml::to_string(&record)
             .map_err(std::io::Error::other)
-            .and_then(|text| durable::write(&self.record, &text));
+            .and_then(|text| write_durable(&self.record, &text));
         if let Err(error) = saved {
             warn!(path = %self.record.display(), %error, "what was added to Steam's controller blacklist couldn't be recorded");
         }
@@ -342,7 +342,7 @@ impl Files {
             // daemon that dies between the two is cleaned up after.
             self.note(&config, added.union(&ours).cloned().collect());
             self.save();
-            match durable::write(&config, &text) {
+            match write_durable(&config, &text) {
                 Ok(()) => {
                     info!(path = %config.display(), added = ?ours, removed = ?remove, "Steam's controller blacklist was changed; Steam takes it up when it next starts");
                     self.note(&config, kept.union(&ours).cloned().collect());

@@ -93,7 +93,7 @@ struct Args {
 /// shim that calls this; the integration tests reach the types behind
 /// this library crate directly.
 pub fn run() -> Result<()> {
-    ctrlassist_daemon::logging::init("ctrlassist-gui", &["slint=warn"])?;
+    ctrlassist_runtime::logging::init("ctrlassist-gui", &["slint=warn"])?;
     bind_catalog();
 
     let args = Args::parse();

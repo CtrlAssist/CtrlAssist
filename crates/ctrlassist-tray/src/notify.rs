@@ -278,7 +278,7 @@ async fn write_persisted(
     let path = path.to_path_buf();
     let written = tokio::task::spawn_blocking(move || {
         let text = toml::to_string(&persisted).map_err(std::io::Error::other)?;
-        ctrlassist_daemon::durable::write(&path, &text)
+        ctrlassist_runtime::fs::write_durable(&path, &text)
     })
     .await;
     match written {

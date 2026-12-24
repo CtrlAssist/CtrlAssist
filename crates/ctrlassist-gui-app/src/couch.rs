@@ -201,7 +201,7 @@ pub(crate) fn save(path: &Path, prefs: Prefs) -> io::Result<()> {
         start_at_login: prefs.start_at_login,
     };
     let text = toml::to_string(&config).map_err(io::Error::other)?;
-    ctrlassist_daemon::durable::write(path, &text)
+    ctrlassist_runtime::fs::write_durable(path, &text)
 }
 
 /// The preference's writer: one task writing in order, the latest

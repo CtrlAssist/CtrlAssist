@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** planned with the maintainer on 2026-12-24, by question and answer; the decisions below are theirs but where one is marked open. Nothing is built.
+- **Status:** planned with the maintainer on 2026-12-24, by question and answer; the decisions below are theirs. Step 1 is built: the crate, with `logging` and `fs`.
 - **Branch:** `refactor/runtime-crate`, from `main` as of [#150](https://github.com/CtrlAssist/CtrlAssist/pull/150)'s merge.
-- **Next action:** steps 1 to 6, the first pull request, at the maintainer's word; a draft is opened once step 1 exists.
+- **Next action:** step 2, `dirs`; then on through step 6, the first pull request, which is open as a draft.
 
 ## Goal
 
@@ -119,4 +119,4 @@ By the maintainer, 2026-12-24.
 
 ## Deviations
 
-None yet.
+- **The durable writes are `fs::write_durable` and `fs::remove_durable`,** where the plan had what is in a module keep its name: `fs::write` beside `std::fs::write` in one file reads as the wrong one. TisVlay's is `fs::write_atomic`.

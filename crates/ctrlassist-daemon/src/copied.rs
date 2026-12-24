@@ -15,7 +15,7 @@ use ctrlassist_device::DualSenseData;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use crate::durable;
+use ctrlassist_runtime::fs::write_durable;
 
 /// The schema this version writes and reads.
 const SCHEMA: u32 = 1;
@@ -107,7 +107,7 @@ impl Copied {
         };
         let written = toml::to_string(&stored)
             .map_err(std::io::Error::other)
-            .and_then(|text| durable::write(&self.path, &text));
+            .and_then(|text| write_durable(&self.path, &text));
         match written {
             Ok(()) => info!(path = %self.path.display(), "a connected DualSense was copied"),
             Err(error) => {

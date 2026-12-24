@@ -16,7 +16,7 @@ use ctrlassist_protocol::payload;
 use ctrlassist_protocol::profile::{self, Profile, is_name};
 use tracing::warn;
 
-use crate::durable;
+use ctrlassist_runtime::fs::{remove_durable, write_durable};
 
 /// The most a profile's text may be. The largest sensible profile is a
 /// few kilobytes; this stops a client filling the disk or the bus.
@@ -87,7 +87,7 @@ impl Profiles {
             return;
         }
         if !unread
-            && let Err(error) = durable::write(&self.path(profile::DEFAULT), profile::DEFAULT_TOML)
+            && let Err(error) = write_durable(&self.path(profile::DEFAULT), profile::DEFAULT_TOML)
         {
             warn!(%error, "the default profile couldn't be written; it is kept until the daemon stops");
         }
@@ -175,7 +175,7 @@ impl Profiles {
                 problem.to_string(),
             ));
         }
-        durable::write(&self.path(name), toml).map_err(|error| {
+        write_durable(&self.path(name), toml).map_err(|error| {
             WireError::internal(format!("the profile couldn't be written: {error}"))
         })?;
         self.kept.insert(name.to_string(), toml.to_string());
@@ -197,7 +197,7 @@ impl Profiles {
                 format!("no profile is called {}", name.escape_debug()),
             ));
         }
-        durable::remove(&self.path(name)).map_err(|error| {
+        remove_durable(&self.path(name)).map_err(|error| {
             WireError::internal(format!("the profile couldn't be removed: {error}"))
         })?;
         self.kept.remove(name);

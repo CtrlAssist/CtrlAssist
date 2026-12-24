@@ -38,6 +38,7 @@ ctrlassist-diagnostic = { path = "crates/ctrlassist-diagnostic" }
 ctrlassist-device = { path = "crates/ctrlassist-device" }
 ctrlassist-hider = { path = "crates/ctrlassist-hider" }
 ctrlassist-protocol = { path = "crates/ctrlassist-protocol" }
+ctrlassist-runtime = { path = "crates/ctrlassist-runtime" }
 ctrlassist-test = { path = "crates/ctrlassist-test" }
 ctrlassist-tray = { path = "crates/ctrlassist-tray" }
 ctrlassist-tui = { path = "crates/ctrlassist-tui" }

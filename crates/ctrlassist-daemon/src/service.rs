@@ -113,7 +113,7 @@ pub unsafe fn main(args: Args) -> Result<()> {
 }
 
 async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> {
-    crate::logging::init("ctrlassist-daemon", &[])?;
+    ctrlassist_runtime::logging::init("ctrlassist-daemon", &[])?;
     let mut daemon = Daemon::start(paths, input, reports).await?;
     // After the socket listens: the bus answers whoever asked it for a
     // daemon when the name is taken, and they connect then.

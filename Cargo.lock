@@ -1244,6 +1244,7 @@ dependencies = [
  "ctrlassist-device",
  "ctrlassist-hider",
  "ctrlassist-protocol",
+ "ctrlassist-runtime",
  "ctrlassist-test",
  "opus-rs",
  "pipewire-native",
@@ -1257,9 +1258,6 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
- "tracing-journald",
- "tracing-log",
- "tracing-subscriber",
  "zbus",
  "zenoh",
  "zenoh-ext",
@@ -1318,6 +1316,7 @@ dependencies = [
  "ctrlassist-gui",
  "ctrlassist-icons",
  "ctrlassist-protocol",
+ "ctrlassist-runtime",
  "fontique",
  "futures-util",
  "gettext-rs",
@@ -1371,6 +1370,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctrlassist-runtime"
+version = "0.5.1"
+dependencies = [
+ "anyhow",
+ "tempfile",
+ "tracing",
+ "tracing-journald",
+ "tracing-log",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "ctrlassist-test"
 version = "0.5.1"
 dependencies = [
@@ -1396,6 +1407,7 @@ dependencies = [
  "ctrlassist-daemon",
  "ctrlassist-icons",
  "ctrlassist-protocol",
+ "ctrlassist-runtime",
  "ctrlassist-test",
  "gettext-rs",
  "ksni",

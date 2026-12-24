@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** both spikes are run and written up, under Found and Found of one link. On 2026-12-24 the maintainer chose to fold the move to one link in client mode into this plan, breaking changes being made anyway. Nothing else is built.
-- **Next action:** the maintainer's reading of Found of one link, and the choice it leaves, which settles steps 3 and 4.
+- **Status:** both spikes are run and written up, under Found and Found of one link, and the maintainer chose from them on 2026-12-24. On 2026-12-24 the maintainer chose to fold the move to one link in client mode into this plan, breaking changes being made anyway. Nothing else is built.
+- **Next action:** step 3, the SDK's link, and the maintainer's review of it before the tray is moved.
 
 ## Goal
 
@@ -28,7 +28,10 @@ Asked of the maintainer, 2026-12-23: a token per running instance, the release i
 - **The token is the whole of it.** No client serves an rpc to be listed, and what is known of one is in its key: a token that is there is a client that is there, with no second question to ask it.
 - **The SDK declares it,** from the kind the client names as it connects, on the client's one link, and holds it in a handle whose drop withdraws it. A client can't forget its own form of the key.
 - **One link in client mode for each client,** owned by the SDK. What a client declares, a token or the tray's rpcs, goes on it and is relayed. `client_config_resilient`, the tray's `serve_while_daemon` and its second link, and `LifetimeMirror::look_up` with its session go: the link being open is the daemon being there.
-- **How a client waits for a daemon that isn't there yet, and what it does when the daemon restarts,** are for the second spike. No timer of ours either way: the wait is an event, the open returning or the socket appearing.
+- **A link for each lifetime of the daemon,** chosen from what the second spike found. The SDK watches the socket's directory for the client's whole life. With no link it tries one that gives up at once, and on a refusal waits for the socket's file to appear and tries again. A link is dropped as the daemon's token goes from it, and the wait begins again; one that was let in by a daemon with no token, as one that is stopping, is dropped as the socket's file is made anew.
+- **A refusal right after the file appeared falls back to zenoh's own retry:** one open told to keep trying, on a thread of its own, which is let in at zenoh's next try. It is the one place a timer of zenoh's is leaned on, for the instant between a socket bound and listened on, which 300 tries never hit.
+- **A client makes the socket's directory if it isn't there,** the user's alone, so that there is always something to watch. The daemon finds it there as after any earlier run.
+- **A client given a link by its caller keeps that one,** as a command does that opened its own to fail at once: nothing is watched or reopened for it.
 - **A command that runs once declares none.** Each `ctrlassist pads`, and each press of Tab, would send every client two events for nothing. What ran a report says so in the report.
 - **The tray's old token goes, and its new one keeps the old one's promise:** declared after its rpcs, on the link they are on. `TrayClient` follows `ctrlassist/alive/client/tray/**` as the tray's lifetime, there while any tray's token is. Its `info` rpc stays whole: beside the settings file it lists the keys a client hydrates from.
 - **The list is mirrored like the rest:** the SDK keeps the tokens under `ctrlassist/alive/client/**` and says when they change, and a session opened for one question can ask for them and know when it has them all, as `status` asks for the daemon's.
@@ -107,6 +110,7 @@ By the maintainer, 2026-12-23 and 24.
 
 - **The move to one link in client mode is in this plan,** on this branch, and not a plan of its own.
 - **The wait and the restart are spiked both ways before either is chosen.**
+- **Chosen:** a link for each lifetime of the daemon, by the socket's watch; zenoh's retry behind a refusal at the file's appearing; the client makes the directory; step 3 alone before the next review.
 - **`status` lists the clients,** in this plan.
 - **The window and the terminal interface show the other clients later.**
 - **A command that runs once declares no token.**

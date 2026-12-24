@@ -1,14 +1,15 @@
-# Conventional names in the SDK
+# Conventional names in the SDK and the protocol
 
 ## State
 
 - **Status:** proposed. Nothing is renamed yet.
 - **Branch:** `docs/sdk-naming`, stacked on `feat/client-presence` ([#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)), whose names it lists. The renames land after #147 merges, as one pull request of their own.
-- **Next action:** the maintainer's revision of the convention, the rename tables and the open questions below.
+- **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already.
+- **Next action:** the maintainer's revision of the rename tables, and the open questions below.
 
 ## Goal
 
-Rename what the SDK's connection layer calls things, so that someone who knows Rust and zenoh can read it without learning a vocabulary first, and write down the rule so new code follows it. No behavior changes.
+Rename what the SDK and the protocol crate call things, so that someone who knows Rust and zenoh can read them without learning a vocabulary first, and write down the rule so new code follows it. No behavior changes.
 
 ## Why
 
@@ -16,7 +17,7 @@ The layer that keeps a client connected to the daemon was added in #147. TisVlay
 
 One of them also collides with zenoh. A zenoh *link* is one socket connection inside a transport, and since #147 the SDK listens to zenoh's link events in the same file where `Link` means something else: the object that opens a new session for each daemon lifetime.
 
-The public API inherited from TisVlay (`connect`, `with_session`, `is_available`, `list_pads`, `start_setup`) is already conventional. This plan is about what was added on top of it.
+Most of the public API inherited from TisVlay (`connect`, `with_session`, `is_available`, `list_pads`, `start_setup`) is already conventional, and so are the names on the wire. The same habit shows in smaller measure in the inherited modules' internals and in the protocol crate, and the project uses two words, version and release, for one number. Nothing is stable before 1.0, so all of it is in this plan.
 
 ## The convention
 
@@ -41,7 +42,7 @@ What the convention leaves alone:
 | Now | Proposed | Note |
 |---|---|---|
 | module `link`, files `link.rs`, `link/opening.rs`, `link/appearing.rs` | module `connection`, files `connection.rs`, `connection/open.rs`, `connection/socket.rs` | |
-| `Link` | `Connection` | Frees "link" for zenoh's meaning. See the open question on the word. |
+| `Link` | `Connection` | Frees "link" for zenoh's meaning. |
 | `Link::following(socket)` | `Connection::connect(socket)` | |
 | `Link::on(session)` | `Connection::from_session(session)` | Matches the public `with_session`. |
 | `Link::sessions()` | `Connection::subscribe()` | Returns a `watch::Receiver`, as `watch::Sender::subscribe` does. |
@@ -58,7 +59,7 @@ What the convention leaves alone:
 | `Tokens::{Asking, Whole, Over}` | `LivelinessTokens::{Pending, Complete, Closed}` | |
 | `Tokens::of(service)` | `LivelinessTokens::of_service(service)` | |
 | `Tokens::hear(edge)`, `answered(set)`, `end()` | `apply(change)`, `complete(set)`, `close()` | |
-| `Edge::{Came, Went}` | `TokenChange { kind: SampleKind, key }` | zenoh's own `Put` and `Delete`. |
+| `Edge::{Came, Went}` | `TokenChange { kind: SampleKind, key }` | zenoh's own `Put` and `Delete`, as decided. |
 | free `changed(tokens)`, `over(tokens)` | `wait_changed(tokens)`, `wait_closed(tokens)` | |
 | `is_token_of(service, key)` | kept | |
 | `Subscribed`, `Subscribed::to(session)` | `TokenSubscription`, `TokenSubscription::declare(session)` | |
@@ -103,15 +104,80 @@ What the convention leaves alone:
 | `Clients::listed()` | `Clients::list()` | |
 | `Task::end()`, `Task::stopped()` | `Task::abort()`, `Task::wait_stopped()` | `abort` is tokio's word for it. |
 
-### The public API
-
-These are breaking changes to the SDK, which is unreleased in this form until #147 ships.
+### The SDK's public API
 
 | Now | Proposed | Note |
 |---|---|---|
 | `TrayClient::beside(&daemon)` | `TrayClient::with_daemon(&daemon)` | New in #147. |
 | `DaemonClient::token_present()` | `DaemonClient::is_token_present()` | New in #147. |
-| `presence_known()` on both clients | `wait_presence_known()` | Inherited from TisVlay; see the open question. |
+| `presence_known()` on both clients | `wait_presence_known()` | In TisVlay too. |
+| `DaemonClient::check_release()` | `DaemonClient::check_version()` | In TisVlay too. |
+| `StateEvent::ReleaseChecked` | `StateEvent::VersionChecked` | In TisVlay too. |
+| `PadMirror::newest()` | `PadMirror::latest()` | |
+| `PadMirror::changed()` | `PadMirror::wait_changed()` | |
+| `Lanes::take(lane, item)` | `Lanes::enqueue(lane, item)` | A queue of work per lane, which the tray, the window and the TUI use. |
+| `Lanes::cut(lane, item, ends)` | `Lanes::preempt(lane, item, ends)` | |
+| `Lanes::done(lane, carried)` | `Lanes::finish(lane, carried)` | |
+| `Picks` | `PendingPicks` | The picks a client made that the daemon hasn't published yet. |
+| `Picks::pick` / `answered` / `release` / `show` | `record` / `mark_answered` / `discard` / `apply_to` | |
+
+### The SDK's inherited modules
+
+| Now | Proposed | Where |
+|---|---|---|
+| `Woke` | `WakeReason` | `lib.rs` |
+| `Poll`, `due(poll)`, `Poll::polled()` | `FallbackPoll`, `wait_due(poll)`, `FallbackPoll::reschedule()` | `lib.rs` |
+| `DaemonClient::over(link)` | `DaemonClient::from_connection(connection)` | `lib.rs` |
+| free `linked(link, service)` | `require_session(connection, service)` | `lib.rs` |
+| free `checked(...)` | `require_checked_session(...)` | `lib.rs` |
+| `Known` | `HandshakeState` | `handshake.rs` |
+| `Settled` | `CheckOutcome` | `handshake.rs` |
+| `Handshake::ensure(...)` | `Handshake::ensure_checked(...)` | `handshake.rs` |
+| `Known::settled_on(session)` | `HandshakeState::outcome_for(session)` | `handshake.rs` |
+| `Tracked` | `MirrorState` | `lifetime.rs` |
+| `Pumps` | `PumpTasks` | `lifetime.rs` |
+| `LifetimeMirror::known()` | `LifetimeMirror::wait_known()` | `lifetime.rs` |
+| `follow(sessions)`, `follow_on(linked, sessions)` | `run(states)`, `run_on_session(session, states)` | `lifetime.rs` |
+| `begin(linked)`, `end(lifetime)`, `check(...)` | `begin_lifetime(session)`, `end_lifetime(lifetime)`, `check_version(...)` | `lifetime.rs` |
+| `Held` | `ProfilePicks` | `picks.rs` |
+
+`Lifetime`, `LifetimeMirror`, `Handshake`, `Mirror`, `DaemonMirror`, `TrayMirror`, `StateWatcher` and `Lanes` are nouns for what they are, and stay.
+
+### The protocol crate
+
+| Now | Proposed | Where |
+|---|---|---|
+| `Release` (a parsed version) | `Version` | `lib.rs` |
+| `compatible(ours, theirs)` | `is_compatible(ours, theirs)` | `lib.rs` |
+| `client_config_trying` | `client_config_retrying` | `bootstrap.rs` |
+| `Caller::await_matching` | `Caller::wait_matching` | `caller.rs` |
+| `issue(querier, body)` | `query_once(querier, body)` | `caller.rs` |
+| `status(querier)` | `matching_status(querier)` | `caller.rs` |
+| `Responder::take()` | `Responder::take_query()` | `serve.rs` |
+| `Mirror::of(state, ...)` | `Mirror::from_state(state, ...)` | `payload.rs` |
+| `Mirror::holds(button)`, `Mirror::touches(touch)` | `Mirror::is_held(button)`, `Mirror::is_touched(touch)` | `payload.rs` |
+| `Client::of_key(key)` | `Client::from_key(key)` | `payload.rs` |
+| `Setup::seen_twice(pads)` | `Setup::sources_seen_twice(pads)` | `payload.rs` |
+| `Profile::unchosen(text)` | `Profile::unchosen_pads(text)` | `profile.rs` |
+| `Profile::expanded()`, `disguised(identity)` | `Profile::into_expanded()`, `into_disguised(identity)` | `profile.rs`; each takes `self` and returns it changed. |
+| `Field::offers(preset, value)`, `offered_in(preset)` | `Field::is_offered(preset, value)`, `is_offered_in(preset)` | `form.rs` |
+| `described()`, `of_two(...)` | `all_fields()`, `choice_for_two_pads(...)` | `form.rs` |
+| `Watched`, `Heard`, `is_placed()` | `SocketWatch`, `WatchEvents`, `is_active()` | `socket_watch.rs`, as in the table above. |
+
+Kept as they are: the `keys` module's builders (`keys::pad(id)`, `keys::setup_rpc(verb)`, `parse_*`), which read as the key they build; `Caller`, `Responder`, `RpcError`, `WireError`, `ErrorCode`; the rpc markers and the payload and request types, which are nouns already. Two private serde helpers in `profile.rs`, `On` and `Forms`, are renamed for what they turn out to be when that step reads them.
+
+### Version and release
+
+*Version* is the number a build carries; *release* is a version that was published, the publishing of one, and a release line. The Terms table has both rows since #147.
+
+| Now | Proposed | Note |
+|---|---|---|
+| `check_release`, `ReleaseChecked`, `Release` | `check_version`, `VersionChecked`, `Version` | In the tables above. |
+| `status`: `daemon release: 0.5.1 (this command: 0.5.1)` | `daemon version: 0.5.1 (this command: 0.5.1)` | The CLI's own output. |
+| `status --json`: `"release"` | `"version"` | Its `clients` say `version` already. |
+| Rustdoc, messages and the user guide where "release" means the number | "version" | "A later release added this code" and "cutting a release" stay. |
+
+Already version, and unchanged: the crate's `VERSION`, `ServiceInfo.version`, the daemon state's `version` and `hider_version`, `Error::VersionMismatch`, `DaemonClient::version()`. Nothing else on the wire changes: the keys, the rpc verbs and the payload fields follow one pattern already.
 
 ## The Terms table
 
@@ -125,7 +191,7 @@ The *link* row becomes:
 
 ## Rustdoc
 
-The SDK's docs are reworded item by item to the convention's last rule. For example, on what is now `Link::soon`:
+The docs of both crates are reworded item by item to the convention's last rule. For example, on what is now `Link::soon`:
 
 Before:
 
@@ -137,39 +203,43 @@ After:
 >
 > The wait covers a daemon that accepts the socket connection but is slow to admit the zenoh session.
 
-This covers the modules in the tables above and the public items in `lib.rs`. Docs elsewhere in the project are not in this plan.
+This covers every module of the SDK crate and the protocol crate. Docs elsewhere in the project change only where a renamed word appears in them.
 
 ## Not in it
 
 - **Any change in behavior.** Each commit is a rename or a rewording, and the tests change only in the names they use.
-- **The modules inherited from TisVlay** (`lifetime.rs`, `handshake.rs`, `mirror.rs`, `lanes.rs`, `picks.rs`). Their internal names (`Known`, `Settled`, `Tracked`, `Pumps`, `Picks`) have the same habit, but they match TisVlay's today; renaming them here first would move the two projects apart. They are for the backport to decide.
-- **The prose of plans, concerns, the architecture and commit messages** beyond the word "link".
+- **The other crates' own names:** the daemon, the device crate, the tray, the window, the TUI and the CLI change only where they call something renamed here, and in `status`'s wording.
+- **The wire,** but for nothing: the one wire name that said release was #147's own, and is version there.
+- **The prose of plans, concerns, the architecture and commit messages** beyond the words "link" and "release".
 
 ## Steps
 
 Each step is one commit that passes `prek run -a`.
 
 1. Add the convention to `docs/conventions.md`.
-2. Rename the Terms row and reword the docs that use it.
-3. Rename the module and its files, with no other change, so the moves show as moves.
-4. Rename the connection's types and methods (the first table).
-5. Rename opening a session and watching for the socket (the second and third tables), the protocol's and the daemon's among them.
-6. Rename presence, tasks and the public API (the fourth and fifth tables), with the callers in the tray, the window, the TUI and the CLI.
-7. Reword the rustdoc.
-8. Regenerate what is generated (`just docs-gen`, `just i18n-extract` if a shown string moved) and retire this plan into `docs/conventions.md`.
+2. Rename the Terms row *link* to *connection* and reword the docs that use it.
+3. Rename the `link` module and its files, with no other change, so the moves show as moves.
+4. Rename the connection's types and methods.
+5. Rename opening a session and watching for the socket, the protocol's and the daemon's among them.
+6. Rename presence and tasks.
+7. Rename the SDK's inherited modules' internals.
+8. Rename the SDK's public API, with the callers in the tray, the window, the TUI and the CLI.
+9. Rename the protocol crate's, with the callers in the daemon and the clients.
+10. Say version for the number: the identifiers left, `status` and its JSON, the rustdoc and the user guide.
+11. Reword the rustdoc of both crates.
+12. Regenerate what is generated (`just docs-gen`, `just i18n-extract` if a shown string moved, the About page's screenshot if `status`'s wording shows in one) and retire this plan into `docs/conventions.md`.
 
 Verified by the gates and the full test suite on CI. Since nothing behaves differently, a failing test means a rename was wrong.
 
 ## Backport to TisVlay
 
-TisVlay would take the convention's text into its own `docs/conventions.md`, then the connection layer itself if it moves its clients to one client-mode session as #147 did here. The inherited modules left out above would be renamed there and here in the same pass, so the two SDKs stay line-for-line comparable.
+TisVlay would take the convention's text into its own `docs/conventions.md`, and the same renames in the modules the two SDKs share (`lifetime.rs`, `handshake.rs`, `mirror.rs`, the watcher, the protocol's caller and responder), so the two stay line-for-line comparable. Until it does, the two differ in those names and in three public ones: `wait_presence_known`, `check_version` and `VersionChecked`. The connection layer itself goes to TisVlay only if it moves its clients to one client-mode session as #147 did here.
 
 ## Open questions
 
-- **The word for `Link`.** `Connection` is proposed. `DaemonConnection` is more specific but long in signatures; `Reconnector` describes the mechanism and not the thing.
-- **`presence_known()` to `wait_presence_known()`.** It is public in both projects. Renaming it here alone diverges from TisVlay until the backport; leaving it is one inherited exception to the `wait_` rule.
-- **`Edge` as zenoh's `SampleKind` with a key.** It ties an internal type to zenoh's enum, which is the point of the rule, but `Came` and `Went` read more easily in the token logic.
-- **Whether the inherited modules wait for the backport,** as proposed, or are renamed here now.
+- **`Lanes` and `Picks`' methods.** `enqueue`, `preempt` and `finish`, and `record`, `mark_answered`, `discard` and `apply_to`, are proposed from the docs of each; the tray, the window and the TUI call them, and whoever knows those callers best may have better words.
+- **The `form.rs` and `profile.rs` names** are the least certain here: they are the profile's own domain, and `offers`, `unchosen` and `expanded` may read well enough to someone who knows it.
+- **"Release line"** stays as a phrase. "Minor version" would be the other way to say it.
 
 ## Deviations
 

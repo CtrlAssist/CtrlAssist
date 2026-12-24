@@ -10,7 +10,7 @@ use std::time::Duration;
 use ctrlassist::{DaemonClient, Error, ErrorCode, StateEvent, StateWatcher, StateWatcherConfig};
 use ctrlassist_daemon::{Daemon, Paths};
 use ctrlassist_protocol::caller::RPC_TIMEOUT;
-use ctrlassist_protocol::endpoint::setup;
+use ctrlassist_protocol::endpoint::{pad, setup};
 use ctrlassist_protocol::error::WireError;
 use ctrlassist_protocol::rpc::Ack;
 use ctrlassist_protocol::serve::Responder;
@@ -997,7 +997,7 @@ async fn a_daemon_that_dies_is_gone_to_a_client_that_found_it_there() {
 }
 
 /// This test binary run again as a stand-in daemon, which holds a
-/// daemon's token and answers nothing: killed as this is dropped, by a
+/// daemon's token, says its release and answers nothing else: killed as this is dropped, by a
 /// test that fails as by one that is done with it.
 struct Dying(std::process::Child);
 
@@ -1060,6 +1060,130 @@ async fn a_stand_in_daemon_to_be_killed() {
         .declare_token(keys::daemon_alive())
         .await
         .unwrap();
+    // Its release is answered, and what else is asked of it is held and
+    // never answered: how many it holds is said by a file beside its
+    // socket.
+    let _info = answer_info(&session, VERSION, &Arc::default()).await;
+    let asked = std::path::Path::new(&socket).with_extension("asked");
+    let held = Arc::new(Mutex::new(Vec::new()));
+    let mut holding = Vec::new();
+    for keys in [
+        HELD.to_string(),
+        setup::Incoming::wild(),
+        pad::Incoming::wild(),
+    ] {
+        let (asked, held) = (asked.clone(), Arc::clone(&held));
+        let queryable = session
+            .declare_queryable(keys)
+            .callback(move |query| {
+                let mut held = held.lock().unwrap();
+                held.push(query);
+                std::fs::write(&asked, held.len().to_string()).unwrap();
+            })
+            .await
+            .unwrap();
+        holding.push(queryable);
+    }
     std::fs::write(std::path::Path::new(&socket).with_extension("ready"), "").unwrap();
     std::future::pending::<()>().await;
+}
+
+/// Waits until the stand-in daemon on `socket` holds `calls` unanswered.
+async fn asked(socket: &std::path::Path, calls: usize) {
+    eventually("the stand-in was never asked", async || {
+        std::fs::read_to_string(socket.with_extension("asked")).ok() == Some(calls.to_string())
+    })
+    .await;
+}
+
+/// A call a daemon holds as it is killed fails as its daemon gone, and
+/// at once: one that waits for as long as the daemon is there, and one
+/// that waits the protocol's own time, alike. So does one made on the
+/// session before the client has let go of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_held_by_a_daemon_that_is_killed_fails_as_its_daemon_gone() {
+    let (_dir, socket) = socket();
+    let daemon = Dying::on(&socket);
+    let client = DaemonClient::connect(&socket).unwrap();
+    client.check_release().await.unwrap();
+    let starting = tokio::spawn({
+        let client = client.clone();
+        async move { client.start_setup("couch").await }
+    });
+    let identifying = tokio::spawn({
+        let client = client.clone();
+        async move { client.identify_pad("pad", Duration::from_secs(1)).await }
+    });
+    asked(&socket, 2).await;
+
+    let went = tokio::time::Instant::now();
+    drop(daemon);
+    for outcome in [starting.await.unwrap(), identifying.await.unwrap()] {
+        assert!(
+            matches!(
+                outcome,
+                Err(Error::Gone {
+                    service: ctrlassist::Service::Daemon
+                })
+            ),
+            "{outcome:?}"
+        );
+    }
+    assert!(
+        went.elapsed() < RPC_TIMEOUT,
+        "failed as the daemon was killed"
+    );
+    // Whatever the client has of the daemon by now, it isn't one that
+    // didn't answer.
+    let after = client.identify_pad("pad", Duration::from_secs(1)).await;
+    assert!(
+        matches!(after, Err(Error::Gone { .. } | Error::Unavailable { .. })),
+        "{after:?}"
+    );
+}
+
+/// What the stand-in daemon holds and never answers.
+const HELD: &str = "ctrlassist/test/held";
+
+/// zenoh says a session's link is lost before it ends what was asked
+/// on that session, and takes the session's tokens back only after: so
+/// a call that ends with no answer can be told from one its daemon let
+/// drop, by the link, and not by the daemon's token. Seen of zenoh
+/// 1.10.2 through an API it calls unstable, and promised by nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn zenoh_says_a_link_is_lost_before_it_ends_what_was_asked_on_it() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use zenoh::sample::SampleKind;
+
+    let (_dir, socket) = socket();
+    let daemon = Dying::on(&socket);
+    let asking = session(&socket).await;
+    let lost = Arc::new(AtomicBool::new(false));
+    let _links = asking
+        .info()
+        .link_events_listener()
+        .callback({
+            let lost = Arc::clone(&lost);
+            move |event| {
+                if event.kind() == SampleKind::Delete {
+                    lost.store(true, Ordering::SeqCst);
+                }
+            }
+        })
+        .await
+        .unwrap();
+    let replies = asking
+        .get(HELD)
+        .timeout(Duration::from_secs(60))
+        .await
+        .unwrap();
+    asked(&socket, 1).await;
+    assert!(!lost.load(Ordering::SeqCst), "no link is lost yet");
+
+    drop(daemon);
+    assert!(replies.recv_async().await.is_err(), "ended with no answer");
+    assert!(
+        lost.load(Ordering::SeqCst),
+        "what was asked ended before the link was said to be lost"
+    );
 }

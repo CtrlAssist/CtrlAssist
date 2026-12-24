@@ -37,10 +37,11 @@ pub enum Error {
         /// The service the call went to.
         service: Service,
     },
-    /// The service went away while a call that waits for as long as it
-    /// is there waited: its liveliness token went before its answer
-    /// came, or wasn't there when the call was made. For a write, the
-    /// outcome is unknown.
+    /// The service went away before it answered: the link to it was
+    /// lost, as when the daemon is killed, or, for a call that waits for
+    /// as long as the service is there, its liveliness token went before
+    /// its answer came or wasn't there when the call was made. For a
+    /// write, the outcome is unknown.
     Gone {
         /// The service the call went to.
         service: Service,

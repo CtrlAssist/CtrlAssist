@@ -137,6 +137,7 @@ Three reviewers again, on 2026-12-24 at the maintainer's word, on the change as 
 - **The test that holds zenoh to the order was wrong one run in three on a busy processor:** it also asserted that the answer holds nothing, which is a matter of timing. It asserts the order alone, and passed 60 times of 60 on one processor.
 - **A thread left trying for each wait that was dropped,** and one for each try while a file came and went. One open is begun for each session waited for and waited on through every try; the one thread it can leave is said where it is made.
 - **A client that found two trays there kept the first one's release** as that one went. A lifetime ends as any token it began with goes.
+- **A call to a daemon that was killed ended as one that wasn't answered, and not as one whose daemon went,** as it did on `main`, 12 runs of 12: zenoh ends what is asked on a lost session before it takes the session's tokens back. It says the link is lost before either, through a listener of its unstable API, which a test written to find out showed 140 times of 140. Each session listens, and any call that ends unanswered on a lost link is one whose daemon went, at once, at the maintainer's word; the call's waiting is the session's own to do now, the release check's among it.
 - **Somebody found where nobody was read as nobody still,** so a call was refused at once where it is given its time.
 - **`status` listed two releases of one kind in the order of their sessions' ids,** which no two runs share. In order of kind and release.
 - **Of the shape:** a session's tokens kept in three places and in step by hand, which is one channel of one state now, with the lock, the second channel and a type parameter that was there for tests gone; two waits run by flags; an `Arc` around what is shared already, twice; a task that did nothing, to fill a field; a wait for tokens whose sender has gone, written out twice; and names that said one word five ways or nothing at the call (`says`, `of`, `apart`, `kept`, `Zenoh`, `next`).
@@ -145,7 +146,6 @@ Three reviewers again, on 2026-12-24 at the maintainer's word, on the change as 
 
 Left as it is, and why:
 
-- **A call to a daemon that is killed ends as one that wasn't answered, and not as one whose daemon went:** zenoh ends what is asked on a lost session before it takes the session's tokens back. It did before this change too, 12 runs of 12 on `main`. Which error it should be is the maintainer's to say; what the call's own docs say of it is right now.
 - **The two seconds a call waits while nobody is found out yet** are the protocol's own, for a service to be found, and are in the README's table. A state for somebody who doesn't answer would make it an event, at the cost of a first call to a stalled daemon waiting zenoh's ten.
 - **The lines that take an answer ended in an error** are reached only behind a daemon stalled for ten seconds, which no test here waits out.
 - **`session`, `with_session` and `Announcement::on` hand zenoh's own types across the SDK's edge.** A way to serve on each session without them would hide it, and is more than this change.

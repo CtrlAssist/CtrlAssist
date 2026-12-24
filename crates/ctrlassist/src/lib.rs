@@ -683,7 +683,7 @@ impl DaemonClient {
     /// Call a daemon rpc, once the daemon's release is known to match.
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
         let linked = self.checked().await?;
-        call_while_there::<R>(&linked, Service::Daemon, request).await
+        linked.call::<R>(Service::Daemon, request).await
     }
 
     /// Fail when the daemon is already known to run another release: the
@@ -846,7 +846,7 @@ impl TrayClient {
 
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
         let linked = checked(&self.link, &self.handshake, &self.events, Service::Tray).await?;
-        call_while_there::<R>(&linked, Service::Tray, request).await
+        linked.call::<R>(Service::Tray, request).await
     }
 }
 
@@ -872,49 +872,6 @@ async fn checked(
         })
         .await?;
     Ok(linked)
-}
-
-/// Calls `service`'s rpc `R` on `linked`. An [`untimed`](Unary::UNTIMED)
-/// rpc waits for its answer for as long as the service's liveliness
-/// token is on that session, and fails with [`Error::Gone`] once it
-/// isn't, at once and without asking if it isn't now. An rpc the service
-/// holds is answered once: the daemon, as it stops, answers what it
-/// holds and has queued that it is stopping ([`Error::Stopping`]) before
-/// its token goes. One that reaches it after that, and before the token
-/// goes, finds nothing to answer it, and a server that ends otherwise,
-/// as by a panic, drops what it holds: either ends the call with no
-/// answer, as [`Error::Timeout`]. So does a daemon that is killed:
-/// zenoh ends what is asked on a session it has lost before it takes
-/// that session's tokens back. A session let go of is one without its
-/// tokens. So an answer, a call dropped, or the token's going ends the
-/// wait; the protocol's caller gives up only after six hours, a limit
-/// there so that zenoh's task for the query ends. Every other rpc waits
-/// as long as the protocol's caller does.
-async fn call_while_there<R: Unary<Target = ()>>(
-    linked: &Linked,
-    service: Service,
-    request: &R::Request,
-) -> Result<R::Response> {
-    let call = async {
-        linked
-            .caller
-            .call::<R>(&(), request)
-            .await
-            .map_err(|e| Error::from_rpc(service, e))
-    };
-    if !R::UNTIMED {
-        return call.await;
-    }
-    // A service already going isn't asked what it may not finish.
-    if !linked.has(service) {
-        return Err(Error::Gone { service });
-    }
-    tokio::select! {
-        // An answer that is there with the token's going is the answer.
-        biased;
-        outcome = call => outcome,
-        () = linked.until_gone(service) => Err(Error::Gone { service }),
-    }
 }
 
 /// Watcher tuning: mirror deltas forward directly, so the one knob is

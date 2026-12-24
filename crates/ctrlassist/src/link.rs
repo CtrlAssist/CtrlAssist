@@ -53,7 +53,8 @@ use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 
-use ctrlassist_protocol::caller::{Caller, MATCHING_DEADLINE};
+use ctrlassist_protocol::caller::{Caller, MATCHING_DEADLINE, RpcError};
+use ctrlassist_protocol::endpoint::Unary;
 use ctrlassist_protocol::keys;
 use ctrlassist_protocol::payload::ClientKind;
 use tokio::sync::watch;
@@ -61,6 +62,7 @@ use tracing::{debug, error, warn};
 use zenoh::Session;
 use zenoh::pubsub::Subscriber;
 use zenoh::sample::{Sample, SampleKind};
+use zenoh::session::LinkEventsListener;
 
 use self::appearing::{Appearing, Appears};
 use self::opening::{SessionOpener, next_session};
@@ -180,8 +182,12 @@ async fn over(tokens: &mut watch::Receiver<Tokens>) {
 #[derive(Debug)]
 pub(crate) struct Linked {
     pub(crate) session: Session,
-    pub(crate) caller: Caller,
+    caller: Caller,
     tokens: watch::Receiver<Tokens>,
+    /// Whether the session's link to its daemon is lost, as zenoh says
+    /// it: before it ends what was asked on the session, and before it
+    /// takes the session's tokens back.
+    link_lost: watch::Receiver<bool>,
 }
 
 impl Linked {
@@ -197,9 +203,72 @@ impl Linked {
 
     /// Returns once `service`'s token isn't there: at once if it isn't
     /// now.
-    pub(crate) async fn until_gone(&self, service: Service) {
+    async fn until_gone(&self, service: Service) {
         // An error is the sender gone, with the session.
         let _ = self.tokens().wait_for(|tokens| !tokens.has(service)).await;
+    }
+
+    /// Returns once the session's link to its daemon is lost.
+    async fn until_link_lost(&self) {
+        if self.link_lost.clone().wait_for(|lost| *lost).await.is_err() {
+            // Its sender gone is the session let go of, with nothing
+            // said of its link.
+            std::future::pending::<()>().await;
+        }
+    }
+
+    /// Calls `service`'s rpc `R` on this session, and fails with
+    /// [`Error::Gone`] where the service went before it answered:
+    ///
+    /// - The session's link was lost, as when the daemon is killed.
+    ///   zenoh says so before it ends what was asked on the session, so
+    ///   a call that ends there with no answer is told from one the
+    ///   service let drop, which is [`Error::Timeout`].
+    /// - For an [`untimed`](Unary::UNTIMED) rpc, the service's
+    ///   liveliness token went from the session, or isn't there as the
+    ///   call is made: a service already going isn't asked what it may
+    ///   not finish.
+    ///
+    /// An answer that is there as either happens is the answer. An rpc
+    /// the service holds is answered once: the daemon, as it stops,
+    /// answers what it holds and has queued that it is stopping
+    /// ([`Error::Stopping`]) before its token goes. One that reaches it
+    /// after that, and before the token goes, finds nothing to answer
+    /// it, and a server that ends otherwise, as by a panic, drops what
+    /// it holds: either ends the call with no answer, as
+    /// [`Error::Timeout`]. An untimed rpc otherwise waits for as long
+    /// as the protocol's caller does, six hours, a limit there so that
+    /// zenoh's task for the query ends; every other rpc for the
+    /// protocol's own time.
+    pub(crate) async fn call<R: Unary<Target = ()>>(
+        &self,
+        service: Service,
+        request: &R::Request,
+    ) -> Result<R::Response> {
+        let gone = Error::Gone { service };
+        if R::UNTIMED && !self.has(service) {
+            return Err(gone);
+        }
+        let went = async {
+            tokio::select! {
+                () = self.until_link_lost() => {}
+                () = self.until_gone(service), if R::UNTIMED => {}
+            }
+        };
+        tokio::select! {
+            biased;
+            outcome = self.caller.call::<R>(&(), request) => outcome.map_err(|error| {
+                // Nothing answered, on a link that is lost: nothing was
+                // there to.
+                let unanswered = matches!(error, RpcError::NoReply { .. } | RpcError::Unavailable { .. });
+                if unanswered && *self.link_lost.borrow() {
+                    gone
+                } else {
+                    Error::from_rpc(service, error)
+                }
+            }),
+            () = went => Err(gone),
+        }
     }
 }
 
@@ -364,7 +433,9 @@ impl Drop for Ending {
 /// tokens it keeps.
 struct Subscribed {
     tokens: watch::Sender<Tokens>,
+    link_lost: watch::Sender<bool>,
     _subscriber: Subscriber<()>,
+    _link_events: LinkEventsListener<()>,
 }
 
 impl Subscribed {
@@ -372,6 +443,19 @@ impl Subscribed {
     /// which it holds, and has them whole once that is answered: see the
     /// module docs.
     async fn to(session: &Session) -> zenoh::Result<Self> {
+        let link_lost = watch::Sender::new(false);
+        let link_events = session
+            .info()
+            .link_events_listener()
+            .callback({
+                let link_lost = link_lost.clone();
+                // A session in client mode has the one link, which zenoh
+                // dials again by itself.
+                move |event| {
+                    link_lost.send_replace(event.kind() == SampleKind::Delete);
+                }
+            })
+            .await?;
         let tokens = watch::Sender::new(Tokens::Asking(Vec::new()));
         let ending = Ending(tokens.clone());
         let subscriber = session
@@ -409,7 +493,9 @@ impl Subscribed {
         tokens.send_if_modified(|tokens| tokens.answered(answered));
         Ok(Self {
             tokens,
+            link_lost,
             _subscriber: subscriber,
+            _link_events: link_events,
         })
     }
 
@@ -419,6 +505,7 @@ impl Subscribed {
             caller: Caller::new(session.clone()),
             session,
             tokens: self.tokens.subscribe(),
+            link_lost: self.link_lost.subscribe(),
         })
     }
 }

@@ -44,7 +44,7 @@ use zenoh_ext::{AdvancedSubscriber, AdvancedSubscriberBuilderExt, HistoryConfig,
 use crate::handshake::Handshake;
 use crate::link::{self, Current, Link, Linked};
 use crate::task::Task;
-use crate::{EVENT_CAPACITY, Error, Result, Service, ServiceInfo, StateEvent};
+use crate::{EVENT_CAPACITY, Result, Service, ServiceInfo, StateEvent};
 
 /// The first wait before a failed subscription is retried, doubling up
 /// to [`SUBSCRIBE_RETRY_MAX`].
@@ -501,12 +501,10 @@ impl<M: Mirror> LifetimeMirror<M> {
 
 /// `service`'s release and what it publishes, asked on `linked`.
 pub(crate) async fn service_info(linked: &Linked, service: Service) -> Result<ServiceInfo> {
-    let caller = &linked.caller;
     match service {
-        Service::Daemon => caller.call::<daemon::Info>(&(), &()).await,
-        Service::Tray => caller.call::<tray::Info>(&(), &()).await,
+        Service::Daemon => linked.call::<daemon::Info>(service, &()).await,
+        Service::Tray => linked.call::<tray::Info>(service, &()).await,
     }
-    .map_err(|e| Error::from_rpc(service, e))
 }
 
 #[cfg(test)]

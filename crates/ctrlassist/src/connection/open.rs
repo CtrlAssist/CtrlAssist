@@ -9,7 +9,7 @@ use tokio::sync::{oneshot, watch};
 use tracing::{debug, error, warn};
 use zenoh::{Config, Session};
 
-use super::Current;
+use super::ConnectionState;
 use super::socket::Appears;
 
 /// What a try for a session came to.
@@ -71,7 +71,7 @@ async fn on_own_thread<T: Send + 'static>(
     let (done, returns) = oneshot::channel();
     let runtime = tokio::runtime::Handle::current();
     let spawned = std::thread::Builder::new()
-        .name("ctrlassist-link".into())
+        .name("ctrlassist-connection".into())
         .spawn(move || {
             // Nobody is waiting once the wait was dropped, and what was
             // opened for it goes here.
@@ -149,7 +149,7 @@ enum File {
 pub(super) async fn next_session<O: Opener>(
     opener: &O,
     appearing: &mut impl Appears,
-    current: &watch::Sender<Current>,
+    state: &watch::Sender<ConnectionState>,
 ) -> O::Opened {
     // Not begun until it is first waited on.
     let trying = opener.trying();
@@ -162,12 +162,12 @@ pub(super) async fn next_session<O: Opener>(
             Tried::Unanswered => true,
             Tried::Nobody => false,
         };
-        current.send_if_modified(|current| {
-            let found = matches!(current, Current::Nobody) == somebody;
-            *current = if somebody {
-                Current::Looking
+        state.send_if_modified(|state| {
+            let found = matches!(state, ConnectionState::NoDaemon) == somebody;
+            *state = if somebody {
+                ConnectionState::Connecting
             } else {
-                Current::Nobody
+                ConnectionState::NoDaemon
             };
             found
         });
@@ -273,26 +273,26 @@ mod tests {
         }
     }
 
-    fn looking() -> watch::Sender<Current> {
-        watch::Sender::new(Current::Looking)
+    fn looking() -> watch::Sender<ConnectionState> {
+        watch::Sender::new(ConnectionState::Connecting)
     }
 
-    fn nobody(current: &watch::Sender<Current>) -> bool {
-        matches!(*current.borrow(), Current::Nobody)
+    fn nobody(state: &watch::Sender<ConnectionState>) -> bool {
+        matches!(*state.borrow(), ConnectionState::NoDaemon)
     }
 
     #[tokio::test]
     async fn a_daemon_already_there_is_linked_to_without_waiting() {
         let (_make, mut appearing) = made();
         let tries = Tries::answering([LET_IN]);
-        let current = looking();
+        let state = looking();
         assert_eq!(
-            next_session(&tries, &mut appearing, &current).await,
+            next_session(&tries, &mut appearing, &state).await,
             "at once"
         );
         assert_eq!(appearing.waited, 0);
         assert_eq!(tries.tried(), (1, 0));
-        assert!(!nobody(&current), "nobody was missing");
+        assert!(!nobody(&state), "nobody was missing");
     }
 
     /// Nothing is tried again until the file is made: no timer. Nobody
@@ -301,13 +301,13 @@ mod tests {
     async fn no_daemon_is_waited_for_by_its_socket_s_file() {
         let (make, mut appearing) = made();
         let tries = Tries::answering([Tried::Nobody, LET_IN]);
-        let current = looking();
+        let state = looking();
         {
-            let waiting = next_session(&tries, &mut appearing, &current);
+            let waiting = next_session(&tries, &mut appearing, &state);
             tokio::pin!(waiting);
             assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
             assert_eq!(tries.tried(), (1, 0));
-            assert!(nobody(&current));
+            assert!(nobody(&state));
             make.send(()).unwrap();
             assert_eq!(waiting.await, "at once");
         }
@@ -322,13 +322,13 @@ mod tests {
     async fn a_refusal_with_the_file_just_made_is_left_to_zenoh_s_trying() {
         let (make, mut appearing) = made();
         let tries = Tries::answering([Tried::Nobody, Tried::Nobody, LET_IN]);
-        let current = looking();
+        let state = looking();
         make.send(()).unwrap();
-        let waiting = next_session(&tries, &mut appearing, &current);
+        let waiting = next_session(&tries, &mut appearing, &state);
         tokio::pin!(waiting);
         assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
         assert_eq!(tries.tried(), (2, 1), "tried for by zenoh");
-        assert!(nobody(&current));
+        assert!(nobody(&state));
         make.send(()).unwrap();
         assert_eq!(waiting.await, "at once");
 
@@ -350,13 +350,10 @@ mod tests {
     async fn somebody_there_who_does_not_answer_is_left_to_zenoh_s_trying() {
         let (_make, mut appearing) = made();
         let tries = Tries::answering([Tried::Unanswered]);
-        let current = looking();
+        let state = looking();
         tries.let_in.as_ref().unwrap().notify_one();
-        assert_eq!(
-            next_session(&tries, &mut appearing, &current).await,
-            "trying"
-        );
-        assert!(!nobody(&current), "somebody is there");
+        assert_eq!(next_session(&tries, &mut appearing, &state).await, "trying");
+        assert!(!nobody(&state), "somebody is there");
     }
 
     /// A watch that fails leaves zenoh's trying, and is listened to no
@@ -382,13 +379,13 @@ mod tests {
         drop(make);
         let mut tries = Tries::answering([]);
         tries.let_in = None;
-        let current = looking();
-        let waiting = next_session(&tries, &mut appearing, &current);
+        let state = looking();
+        let waiting = next_session(&tries, &mut appearing, &state);
         assert!(tokio::time::timeout(BRIEF, waiting).await.is_err());
         // Once more as the watch failed, and once as zenoh's trying,
         // begun the one time, couldn't be.
         assert_eq!(tries.tried(), (3, 1));
-        assert!(nobody(&current));
+        assert!(nobody(&state));
     }
 
     /// zenoh's trying failing leaves the file, which is listened for
@@ -398,9 +395,9 @@ mod tests {
         let (make, mut appearing) = made();
         let mut tries = Tries::answering([Tried::Unanswered, Tried::Nobody, LET_IN]);
         tries.let_in = None;
-        let current = looking();
+        let state = looking();
         {
-            let waiting = next_session(&tries, &mut appearing, &current);
+            let waiting = next_session(&tries, &mut appearing, &state);
             tokio::pin!(waiting);
             assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
             assert_eq!(tries.tried(), (2, 1), "tried for by zenoh the once");
@@ -416,14 +413,14 @@ mod tests {
     async fn somebody_found_where_nobody_was_is_looked_for_again() {
         let (make, mut appearing) = made();
         let tries = Tries::answering([Tried::Nobody, Tried::Unanswered]);
-        let current = looking();
-        let waiting = next_session(&tries, &mut appearing, &current);
+        let state = looking();
+        let waiting = next_session(&tries, &mut appearing, &state);
         tokio::pin!(waiting);
         assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
-        assert!(nobody(&current));
+        assert!(nobody(&state));
         make.send(()).unwrap();
         assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
-        assert!(matches!(*current.borrow(), Current::Looking));
+        assert!(matches!(*state.borrow(), ConnectionState::Connecting));
         tries.let_in.as_ref().unwrap().notify_one();
         assert_eq!(waiting.await, "trying");
     }

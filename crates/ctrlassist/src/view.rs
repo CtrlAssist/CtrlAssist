@@ -5,7 +5,7 @@ use ctrlassist_protocol::payload::Mirror;
 use tokio::sync::watch;
 use tracing::warn;
 
-use crate::connection::{Each, Link};
+use crate::connection::{Connection, PerSession};
 
 /// What a pad of a running setup holds, kept at the newest state the
 /// daemon has published, for as long as this is kept. From
@@ -21,20 +21,20 @@ pub struct PadMirror {
     newest: watch::Receiver<Option<Mirror>>,
     /// Subscribes on each session of the link, and holds the
     /// subscription, whose callback has the sender.
-    _subscribing: Each,
+    _subscribing: PerSession,
 }
 
 impl PadMirror {
     /// Subscribes to `pad`'s mirror on each session `link` has: again
     /// under the daemon that comes after one went.
-    pub(crate) fn subscribe(link: &Link, pad: &str) -> Self {
+    pub(crate) fn subscribe(connection: &Connection, pad: &str) -> Self {
         let (put, newest) = watch::channel(None);
         let key = keys::mirror(&keys::pad_id(pad));
-        let subscribing = link.on_each(move |linked| {
+        let subscribing = connection.declare_per_session(move |session| {
             let (put, key) = (put.clone(), key.clone());
             async move {
-                linked
-                    .session
+                session
+                    .zenoh
                     .declare_subscriber(key)
                     .callback(move |sample| {
                         match serde_json::from_slice::<Mirror>(&sample.payload().to_bytes()) {

@@ -1,6 +1,6 @@
 //! Clients saying they are there, and the list of those that do.
 //!
-//! Each client that stays connected declares one liveliness token on its
+//! PerSession client that stays connected declares one liveliness token on its
 //! session, whose key says its kind, the instance it is and its version:
 //! there is nothing else to ask it. The daemon relays the tokens, and a
 //! client's [link](crate::link) holds every one its daemon has, so the
@@ -17,7 +17,7 @@ use tracing::warn;
 use zenoh::Session;
 use zenoh::liveliness::LivelinessToken;
 
-use crate::connection::{self, Each, Link, Tokens};
+use crate::connection::{self, Connection, LivelinessTokens, PerSession};
 use crate::task::Task;
 use crate::{Error, Result, StateEvent};
 
@@ -33,7 +33,7 @@ enum Said {
     /// On one session, whose token this is.
     On { _token: LivelinessToken },
     /// On each session of a link.
-    OnEach { _declaring: Each },
+    OnEach { _declaring: PerSession },
 }
 
 impl Announcement {
@@ -55,9 +55,9 @@ impl Announcement {
     }
 
     /// Says so on each session `link` has, for as long as this is kept.
-    pub(crate) fn on_each(link: &Link, kind: ClientKind) -> Self {
-        let declaring = link.on_each(move |linked| async move {
-            declare(&linked.session, kind)
+    pub(crate) fn declare_per_session(connection: &Connection, kind: ClientKind) -> Self {
+        let declaring = connection.declare_per_session(move |session| async move {
+            declare(&session.zenoh, kind)
                 .await
                 .map_err(|error| warn!(%error, "this client isn't listed on this session"))
                 .ok()
@@ -84,19 +84,19 @@ async fn declare(session: &Session, kind: ClientKind) -> Result<LivelinessToken>
 /// with each change of them said for as long as a copy is kept.
 #[derive(Debug, Clone)]
 pub(crate) struct Clients {
-    link: Link,
+    connection: Connection,
     _watching: Arc<Task>,
 }
 
 impl Clients {
     /// Says each change of the clients on `link` to `events`.
-    pub(crate) fn start(link: &Link, events: broadcast::Sender<StateEvent>) -> Self {
-        let mut sessions = link.sessions();
+    pub(crate) fn start(connection: &Connection, events: broadcast::Sender<StateEvent>) -> Self {
+        let mut sessions = connection.subscribe();
         let watching = Task::spawn(async move {
             let mut last = Vec::new();
             loop {
-                let linked = sessions.borrow_and_update().linked();
-                let mut tokens = linked.as_ref().map(|linked| linked.tokens());
+                let session = sessions.borrow_and_update().session();
+                let mut tokens = session.as_ref().map(|session| session.tokens());
                 // Until the link has something else.
                 let there = loop {
                     let now = tokens
@@ -110,7 +110,7 @@ impl Clients {
                     }
                     let tokens_changed = async {
                         match tokens.as_mut() {
-                            Some(tokens) => connection::changed(tokens).await,
+                            Some(tokens) => connection::wait_changed(tokens).await,
                             None => std::future::pending().await,
                         }
                     };
@@ -125,23 +125,23 @@ impl Clients {
             }
         });
         Self {
-            link: link.clone(),
+            connection: connection.clone(),
             _watching: Arc::new(watching),
         }
     }
 
     /// The clients there now, in order of kind, instance and version.
     pub(crate) fn listed(&self) -> Vec<Client> {
-        self.link
-            .now()
-            .map(|linked| clients(&linked.tokens().borrow()))
+        self.connection
+            .session()
+            .map(|session| clients(&session.tokens().borrow()))
             .unwrap_or_default()
     }
 }
 
 /// The clients among `tokens`, which are in order: a token that isn't a
 /// client's, or isn't one this release can read, is none.
-fn clients(tokens: &Tokens) -> Vec<Client> {
+fn clients(tokens: &LivelinessTokens) -> Vec<Client> {
     tokens
         .keys()
         .filter_map(|key| Client::of_key(key))

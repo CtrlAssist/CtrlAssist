@@ -41,7 +41,7 @@ use tokio::sync::broadcast;
 use tracing::warn;
 pub use view::PadMirror;
 
-use connection::{Link, Linked};
+use connection::{Connection, DaemonSession};
 use handshake::Handshake;
 use lifetime::LifetimeMirror;
 use mirror::{DaemonMirror, TrayMirror};
@@ -147,7 +147,7 @@ const EVENT_CAPACITY: usize = 256;
 /// Client for the daemon: mirror reads, rpc writes.
 #[derive(Debug, Clone)]
 pub struct DaemonClient {
-    link: Link,
+    connection: Connection,
     clients: Clients,
     mirror: LifetimeMirror<DaemonMirror>,
     events: broadcast::Sender<StateEvent>,
@@ -169,7 +169,7 @@ impl DaemonClient {
     /// Panics if not called on a tokio runtime, which the client's tasks
     /// run on.
     pub fn connect(socket: &Path) -> Result<Self> {
-        Ok(Self::over(Link::following(socket)?))
+        Ok(Self::over(Connection::connect(socket)?))
     }
 
     /// Start mirroring over a zenoh `session` the caller already holds on
@@ -186,14 +186,14 @@ impl DaemonClient {
     /// anything else has subscribed to them on it: tokens the session
     /// already knows are told in no order with what the client asks.
     pub async fn with_session(session: zenoh::Session) -> Self {
-        Self::over(Link::on(session).await)
+        Self::over(Connection::from_session(session).await)
     }
 
-    fn over(link: Link) -> Self {
-        let mirror = LifetimeMirror::<DaemonMirror>::start(&link);
+    fn over(connection: Connection) -> Self {
+        let mirror = LifetimeMirror::<DaemonMirror>::start(&connection);
         Self {
-            clients: Clients::start(&link, mirror.events().clone()),
-            link,
+            clients: Clients::start(&connection, mirror.events().clone()),
+            connection,
             events: mirror.events().clone(),
             handshake: Arc::clone(mirror.handshake()),
             mirror,
@@ -222,7 +222,9 @@ impl DaemonClient {
     /// those tokens say.
     #[must_use]
     pub fn session(&self) -> Option<zenoh::Session> {
-        self.link.now().map(|linked| linked.session.clone())
+        self.connection
+            .session()
+            .map(|session| session.zenoh.clone())
     }
 
     /// Say that a client of `kind` is there, on each session this
@@ -234,7 +236,7 @@ impl DaemonClient {
     ///
     /// Panics if not called on a tokio runtime.
     pub fn announce(&self, kind: ClientKind) -> Announcement {
-        Announcement::on_each(&self.link, kind)
+        Announcement::declare_per_session(&self.connection, kind)
     }
 
     /// The clients that say they are there now, this one among them if
@@ -278,9 +280,9 @@ impl DaemonClient {
     /// never for one that is starting.
     #[must_use]
     pub fn token_present(&self) -> bool {
-        self.link
-            .now()
-            .is_some_and(|linked| linked.has(Service::Daemon))
+        self.connection
+            .session()
+            .is_some_and(|session| session.has_token(Service::Daemon))
     }
 
     /// Whether the daemon's cached state has arrived in the mirror for
@@ -603,7 +605,7 @@ impl DaemonClient {
     ///
     /// Panics if not called on a tokio runtime.
     pub fn mirror_pad(&self, pad: &str) -> PadMirror {
-        PadMirror::subscribe(&self.link, pad)
+        PadMirror::subscribe(&self.connection, pad)
     }
 
     /// Stop remembering a pad that isn't connected. `pad` names it as for
@@ -671,19 +673,25 @@ impl DaemonClient {
     }
 
     async fn info(&self) -> Result<ServiceInfo> {
-        let linked = linked(&self.link, Service::Daemon).await?;
-        lifetime::service_info(&linked, Service::Daemon).await
+        let session = require_session(&self.connection, Service::Daemon).await?;
+        lifetime::service_info(&session, Service::Daemon).await
     }
 
     /// The session to ask the daemon on, its release known to match.
-    async fn checked(&self) -> Result<Arc<Linked>> {
-        checked(&self.link, &self.handshake, &self.events, Service::Daemon).await
+    async fn checked(&self) -> Result<Arc<DaemonSession>> {
+        checked(
+            &self.connection,
+            &self.handshake,
+            &self.events,
+            Service::Daemon,
+        )
+        .await
     }
 
     /// Call a daemon rpc, once the daemon's release is known to match.
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
-        let linked = self.checked().await?;
-        linked.call::<R>(Service::Daemon, request).await
+        let session = self.checked().await?;
+        session.call::<R>(Service::Daemon, request).await
     }
 
     /// Fail when the daemon is already known to run another release: the
@@ -702,7 +710,7 @@ impl DaemonClient {
 /// daemon, so a tray is only ever seen while a daemon runs.
 #[derive(Debug, Clone)]
 pub struct TrayClient {
-    link: Link,
+    connection: Connection,
     mirror: LifetimeMirror<TrayMirror>,
     events: broadcast::Sender<StateEvent>,
     handshake: Arc<Handshake>,
@@ -722,7 +730,7 @@ impl TrayClient {
     ///
     /// Panics if not called on a tokio runtime.
     pub fn connect(socket: &Path) -> Result<Self> {
-        Ok(Self::over(Link::following(socket)?))
+        Ok(Self::over(Connection::connect(socket)?))
     }
 
     /// Start mirroring the tray over `daemon`'s link, rather than having
@@ -733,13 +741,13 @@ impl TrayClient {
     /// Panics if not called on a tokio runtime.
     #[must_use]
     pub fn beside(daemon: &DaemonClient) -> Self {
-        Self::over(daemon.link.clone())
+        Self::over(daemon.connection.clone())
     }
 
-    fn over(link: Link) -> Self {
-        let mirror = LifetimeMirror::<TrayMirror>::start(&link);
+    fn over(connection: Connection) -> Self {
+        let mirror = LifetimeMirror::<TrayMirror>::start(&connection);
         Self {
-            link,
+            connection,
             events: mirror.events().clone(),
             handshake: Arc::clone(mirror.handshake()),
             mirror,
@@ -845,33 +853,42 @@ impl TrayClient {
     }
 
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
-        let linked = checked(&self.link, &self.handshake, &self.events, Service::Tray).await?;
-        linked.call::<R>(Service::Tray, request).await
+        let session = checked(
+            &self.connection,
+            &self.handshake,
+            &self.events,
+            Service::Tray,
+        )
+        .await?;
+        session.call::<R>(Service::Tray, request).await
     }
 }
 
 /// The session `link` has; with none, `service` is unavailable, as it is
 /// with nothing to answer a call.
-async fn linked(link: &Link, service: Service) -> Result<Arc<Linked>> {
-    link.soon().await.ok_or(Error::Unavailable { service })
+async fn require_session(connection: &Connection, service: Service) -> Result<Arc<DaemonSession>> {
+    connection
+        .wait_session()
+        .await
+        .ok_or(Error::Unavailable { service })
 }
 
 /// The session to ask `service` on, its release known to match: checked
 /// on that session, so that a call never goes to a daemon other than the
 /// one whose release was asked, as the next daemon's after an upgrade.
 async fn checked(
-    link: &Link,
+    connection: &Connection,
     handshake: &Handshake,
     events: &broadcast::Sender<StateEvent>,
     service: Service,
-) -> Result<Arc<Linked>> {
-    let linked = linked(link, service).await?;
+) -> Result<Arc<DaemonSession>> {
+    let session = require_session(connection, service).await?;
     handshake
-        .ensure(events, linked.session.zid(), || {
-            lifetime::service_info(&linked, service)
+        .ensure(events, session.zenoh.zid(), || {
+            lifetime::service_info(&session, service)
         })
         .await?;
-    Ok(linked)
+    Ok(session)
 }
 
 /// Watcher tuning: mirror deltas forward directly, so the one knob is
@@ -930,7 +947,7 @@ enum Woke {
 
 impl StateWatcher {
     /// Merge the events of `daemon` and of the optional `tray` client
-    /// into one stream. Each service already alive when the watcher is
+    /// into one stream. PerSession service already alive when the watcher is
     /// built gets its `*Appeared` event first, followed by the
     /// [`StateEvent::ReleaseChecked`] (and [`StateEvent::VersionMismatch`])
     /// of a check already settled, so a consumer driven by events alone

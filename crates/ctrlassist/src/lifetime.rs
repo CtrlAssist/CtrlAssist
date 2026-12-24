@@ -41,7 +41,7 @@ use zenoh::key_expr::KeyExpr;
 use zenoh::sample::Sample;
 use zenoh_ext::{AdvancedSubscriber, AdvancedSubscriberBuilderExt, HistoryConfig, RecoveryConfig};
 
-use crate::connection::{self, Current, Link, Linked};
+use crate::connection::{self, Connection, ConnectionState, DaemonSession};
 use crate::handshake::Handshake;
 use crate::task::Task;
 use crate::{EVENT_CAPACITY, Result, Service, ServiceInfo, StateEvent};
@@ -186,7 +186,7 @@ impl Pumps {
 impl<M: Mirror> LifetimeMirror<M> {
     /// Follow `M`'s service on each session `link` has: a lifetime for
     /// as long as a token of the service's is among the session's.
-    pub(crate) fn start(link: &Link) -> Self {
+    pub(crate) fn start(connection: &Connection) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let mut this = Self {
             tracked: Arc::new(Mutex::new(Tracked::default())),
@@ -198,7 +198,7 @@ impl<M: Mirror> LifetimeMirror<M> {
         };
         // The sessions and not the link: the task's hold on a link would
         // keep the link, and so itself.
-        let follow = Task::spawn(this.clone().follow(link.sessions()));
+        let follow = Task::spawn(this.clone().follow(connection.subscribe()));
         this.owner = Some(Arc::new(follow));
         this
     }
@@ -250,17 +250,19 @@ impl<M: Mirror> LifetimeMirror<M> {
 
     /// Follows the service through whatever the link has, until the link
     /// is let go.
-    async fn follow(self, mut sessions: watch::Receiver<Current>) {
+    async fn follow(self, mut sessions: watch::Receiver<ConnectionState>) {
         loop {
-            let current = sessions.borrow_and_update().clone();
-            let there = match current {
-                Current::Looking => sessions.changed().await.is_ok(),
-                Current::Nobody => {
+            let state = sessions.borrow_and_update().clone();
+            let there = match state {
+                ConnectionState::Connecting => sessions.changed().await.is_ok(),
+                ConnectionState::NoDaemon => {
                     // No daemon, and so nothing that is served through it.
                     self.known.send_replace(true);
                     sessions.changed().await.is_ok()
                 }
-                Current::Linked(linked) => self.follow_on(&linked, &mut sessions).await,
+                ConnectionState::Connected(session) => {
+                    self.follow_on(&session, &mut sessions).await
+                }
             };
             if !there {
                 return;
@@ -274,10 +276,10 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// goes. Returns whether the link is still there.
     async fn follow_on(
         &self,
-        linked: &Arc<Linked>,
-        sessions: &mut watch::Receiver<Current>,
+        session: &Arc<DaemonSession>,
+        sessions: &mut watch::Receiver<ConnectionState>,
     ) -> bool {
-        let mut tokens = linked.tokens();
+        let mut tokens = session.tokens();
         // A lifetime, and the service's tokens it began with: it is
         // theirs, and ends when any of them goes, though another of the
         // service is there, as a tray started as the last one went or
@@ -285,7 +287,7 @@ impl<M: Mirror> LifetimeMirror<M> {
         // one that is left has its own release to be asked.
         let mut lifetime: Option<(Lifetime, BTreeSet<String>)> = None;
         let there = loop {
-            let present = tokens.borrow_and_update().of(M::SERVICE);
+            let present = tokens.borrow_and_update().of_service(M::SERVICE);
             if let Some((ended, _)) = lifetime.take_if(|(_, with)| !with.is_subset(&present)) {
                 self.end(ended).await;
             }
@@ -294,11 +296,11 @@ impl<M: Mirror> LifetimeMirror<M> {
                     // The session's tokens are whole: it isn't there.
                     self.known.send_replace(true);
                 } else {
-                    lifetime = Some((self.begin(linked), present));
+                    lifetime = Some((self.begin(session), present));
                 }
             }
             tokio::select! {
-                () = connection::changed(&mut tokens) => {}
+                () = connection::wait_changed(&mut tokens) => {}
                 changed = sessions.changed() => break changed.is_ok(),
             }
         };
@@ -330,23 +332,23 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// for it finds the subscriptions in place, their history replaying
     /// as it arrives. Then check its release, and wait for the history
     /// to arrive.
-    fn begin(&self, linked: &Arc<Linked>) -> Lifetime {
+    fn begin(&self, session: &Arc<DaemonSession>) -> Lifetime {
         let deadline = tokio::time::Instant::now() + HYDRATE_DEADLINE;
         let pumps = Pumps::default();
         let setup = Task::spawn({
             let this = self.clone();
-            let linked = Arc::clone(linked);
+            let session = Arc::clone(session);
             let pumps = pumps.clone();
             async move {
-                this.subscribe(&linked.session, &pumps).await;
+                this.subscribe(&session.zenoh, &pumps).await;
                 // Before announcing, so the release check's settling can't
                 // be missed.
                 let events = this.events.subscribe();
                 this.lock().alive = true;
                 this.known.send_replace(true);
-                let lifetime = this.handshake.appeared(&this.events, linked.session.zid());
+                let lifetime = this.handshake.appeared(&this.events, session.zenoh.zid());
                 tokio::join!(
-                    this.check(lifetime, &linked),
+                    this.check(lifetime, &session),
                     this.hydrate(events, deadline)
                 );
             }
@@ -359,13 +361,13 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// a check that got no answer, backing off, until one settles or the
     /// lifetime ends. Runs on the lifetime's setup task, so it ends with
     /// the lifetime, and with the client.
-    async fn check(&self, lifetime: u64, linked: &Linked) {
+    async fn check(&self, lifetime: u64, session: &DaemonSession) {
         let mut backoff = CHECK_RETRY_FIRST;
         loop {
             let checked = self
                 .handshake
-                .ensure(&self.events, linked.session.zid(), || {
-                    service_info(linked, M::SERVICE)
+                .ensure(&self.events, session.zenoh.zid(), || {
+                    service_info(session, M::SERVICE)
                 })
                 .await;
             // Settled, a mismatch included; or the service went away, and
@@ -470,7 +472,7 @@ impl<M: Mirror> LifetimeMirror<M> {
                 return;
             };
             warn!(service = %M::SERVICE, %error, ?backoff, "couldn't subscribe to the service's keys; retrying");
-            // Each takes its subscription with it.
+            // PerSession takes its subscription with it.
             drop(pumps.take());
             tokio::time::sleep(backoff).await;
             backoff = (backoff * 2).min(SUBSCRIBE_RETRY_MAX);
@@ -500,10 +502,10 @@ impl<M: Mirror> LifetimeMirror<M> {
 }
 
 /// `service`'s release and what it publishes, asked on `linked`.
-pub(crate) async fn service_info(linked: &Linked, service: Service) -> Result<ServiceInfo> {
+pub(crate) async fn service_info(session: &DaemonSession, service: Service) -> Result<ServiceInfo> {
     match service {
-        Service::Daemon => linked.call::<daemon::Info>(service, &()).await,
-        Service::Tray => linked.call::<tray::Info>(service, &()).await,
+        Service::Daemon => session.call::<daemon::Info>(service, &()).await,
+        Service::Tray => session.call::<tray::Info>(service, &()).await,
     }
 }
 
@@ -547,7 +549,7 @@ mod tests {
         );
     }
 
-    /// Ending a lifetime stops every pump, and waits for each.
+    /// CloseOnDrop a lifetime stops every pump, and waits for each.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn ending_a_lifetime_stops_every_pump() {
         let pumps = Pumps::default();

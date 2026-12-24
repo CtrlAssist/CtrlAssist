@@ -115,7 +115,9 @@
             "label": "all: restart",
             "dependsOn": [
                 "all: stop",
-                "all: start"
+                "daemon: start",
+                "tray: start",
+                "gui: start"
             ],
             "dependsOrder": "sequence",
             "problemMatcher": []

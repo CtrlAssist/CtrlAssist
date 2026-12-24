@@ -5,7 +5,7 @@ use ctrlassist_protocol::payload::Mirror;
 use tokio::sync::watch;
 use tracing::warn;
 
-use crate::link::{Each, Link};
+use crate::connection::{Each, Link};
 
 /// What a pad of a running setup holds, kept at the newest state the
 /// daemon has published, for as long as this is kept. From

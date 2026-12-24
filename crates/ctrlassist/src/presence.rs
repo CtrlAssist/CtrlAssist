@@ -17,7 +17,7 @@ use tracing::warn;
 use zenoh::Session;
 use zenoh::liveliness::LivelinessToken;
 
-use crate::link::{self, Each, Link, Tokens};
+use crate::connection::{self, Each, Link, Tokens};
 use crate::task::Task;
 use crate::{Error, Result, StateEvent};
 
@@ -110,7 +110,7 @@ impl Clients {
                     }
                     let tokens_changed = async {
                         match tokens.as_mut() {
-                            Some(tokens) => link::changed(tokens).await,
+                            Some(tokens) => connection::changed(tokens).await,
                             None => std::future::pending().await,
                         }
                     };

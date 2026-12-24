@@ -41,8 +41,8 @@ use zenoh::key_expr::KeyExpr;
 use zenoh::sample::Sample;
 use zenoh_ext::{AdvancedSubscriber, AdvancedSubscriberBuilderExt, HistoryConfig, RecoveryConfig};
 
+use crate::connection::{self, Current, Link, Linked};
 use crate::handshake::Handshake;
-use crate::link::{self, Current, Link, Linked};
 use crate::task::Task;
 use crate::{EVENT_CAPACITY, Result, Service, ServiceInfo, StateEvent};
 
@@ -298,7 +298,7 @@ impl<M: Mirror> LifetimeMirror<M> {
                 }
             }
             tokio::select! {
-                () = link::changed(&mut tokens) => {}
+                () = connection::changed(&mut tokens) => {}
                 changed = sessions.changed() => break changed.is_ok(),
             }
         };

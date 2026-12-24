@@ -7,7 +7,7 @@
 //! client mode can't be opened before the router is there, so the link
 //! waits for the daemon on something that isn't zenoh: the socket's file
 //! being made, by the protocol's watch. How a session is tried for, and
-//! where zenoh's own retry is leaned on, is [`opening`]'s.
+//! where zenoh's own retry is leaned on, is [`open`]'s.
 //!
 //! A session is let go of as the daemon's liveliness token goes from it,
 //! closing once whatever was asked on it has ended, and the wait begins
@@ -45,8 +45,8 @@
 //! Everything in the SDK that reads a token reads it here, and nothing
 //! else subscribes to one.
 
-mod appearing;
-mod opening;
+mod open;
+mod socket;
 
 use std::collections::BTreeSet;
 use std::future::Future;
@@ -64,8 +64,8 @@ use zenoh::pubsub::Subscriber;
 use zenoh::sample::{Sample, SampleKind};
 use zenoh::session::LinkEventsListener;
 
-use self::appearing::{Appearing, Appears};
-use self::opening::{SessionOpener, next_session};
+use self::open::{SessionOpener, next_session};
+use self::socket::{Appearing, Appears};
 use crate::task::Task;
 use crate::{Error, Result, Service};
 

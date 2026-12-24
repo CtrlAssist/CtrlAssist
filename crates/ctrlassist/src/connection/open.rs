@@ -10,7 +10,7 @@ use tracing::{debug, error, warn};
 use zenoh::{Config, Session};
 
 use super::Current;
-use super::appearing::Appears;
+use super::socket::Appears;
 
 /// What a try for a session came to.
 #[derive(Debug)]

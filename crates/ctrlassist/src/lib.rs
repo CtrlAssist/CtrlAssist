@@ -1,11 +1,11 @@
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 
+mod connection;
 mod error;
 mod handshake;
 pub mod lanes;
 mod lifetime;
-mod link;
 mod mirror;
 pub mod picks;
 mod presence;
@@ -41,9 +41,9 @@ use tokio::sync::broadcast;
 use tracing::warn;
 pub use view::PadMirror;
 
+use connection::{Link, Linked};
 use handshake::Handshake;
 use lifetime::LifetimeMirror;
-use link::{Link, Linked};
 use mirror::{DaemonMirror, TrayMirror};
 
 /// Change notifications from the clients' mirrors and their services'

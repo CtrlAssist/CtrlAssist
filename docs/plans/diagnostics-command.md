@@ -39,9 +39,9 @@ The report that asked for it also shows what the bundle lacks. A person on X11 h
 - **The daemon doesn't render the bundle.** Besides there being no bundle without a daemon, the client's release, its session and why it can't reach the daemon are the client's to know.
 - **Masking is the library's, once, over the finished text.** The numbers that tell two pads apart hold only within one pass. The host report travels unmasked, over the socket that already carries the pads' ids to the same user.
 - **A web interface gets the finished text from its server.** A page can't read a node or reach the socket, so something on the host serves it, and that is the client here: it calls the library as the others do, and the page shows or copies what it is given, already masked. Whether that server is the daemon or a process of its own isn't decided by this. Nothing here needs the library to build for WebAssembly.
-- **The reading is in the daemon's library, not the new crate,** so that the daemon doesn't link the client SDK to read its own access. Every client links that library already. If the [runtime crate](../ideas/runtime-crate.md) comes, this moves with the rest.
+- **The reading is in the daemon's library, not the new crate,** so that the daemon doesn't link the client SDK to read its own access. Every client links that library already. Agreed by the maintainer, with the [runtime crate](../ideas/runtime-crate.md) likely next after this, as a plan of its own: this moves with the rest then.
 - **Nothing is opened to learn of a pad's node.** Access is asked with `accessat`, as `closed_to_us` asks it. Opening a Steam Controller's raw node would take its joystick from games, so raw nodes aren't touched.
-- **Schema 2, with no trace of 1.** `window` becomes `made_by`, with a `client` of `gui` or `cli`. `parts.<name>.says` goes, and a fixed `state` word takes its place. `machine` splits: the desktop and the session's type are the client's and go in `made_by`, and the rest is in `hosts.daemon` and `hosts.client`, the first null with no daemon.
+- **Schema 2, with no trace of 1,** agreed by the maintainer. `window` becomes `made_by`, with a `client` of `gui` or `cli`. `parts.<name>.says` goes, and a fixed `state` word takes its place. `machine` splits: the desktop and the session's type are the client's and go in `made_by`, and the rest is in `hosts.daemon` and `hosts.client`, the first null with no daemon.
 
 ## A pad's node
 
@@ -103,7 +103,7 @@ On hardware: one run on X11 with a pad connected, and one with a pad hidden by t
 ## Open questions
 
 1. **The window's part, from the command.** The command can't see whether a window is open. Proposed: `parts.gui` is null from the command, meaning not looked for, and not a run of `ctrlassist-gui --version`.
-2. **Where the function that reads a host report lives:** the daemon's library, as written above, a runtime crate begun for it, or a small crate of its own.
+2. **An rpc or published state** for the daemon's host report.
 
 ## Deviations
 

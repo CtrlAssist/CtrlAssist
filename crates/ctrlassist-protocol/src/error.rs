@@ -91,7 +91,7 @@ error_codes! {
     /// The pad is known but not connected, and the request needs it to
     /// be. Also a connected pad that a setup has but can't reach now:
     /// the setup is starting, is taking up a change, or hasn't taken
-    /// the pad back since it went.
+    /// the pad since it last connected.
     PadDisconnected = "pad-disconnected",
     /// The pad is connected, and the request is only for one that
     /// isn't.

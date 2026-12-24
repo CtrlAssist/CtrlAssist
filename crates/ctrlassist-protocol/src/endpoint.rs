@@ -235,8 +235,9 @@ pub mod daemon {
         rpcs: {
             /// Returns the daemon's version.
             Info = "info" (()) -> rpc::ServiceInfo, read;
-            /// Rereads the profiles' files from disk, and updates what
-            /// is running to match them.
+            /// Rereads the profiles' files from disk, updates the setups
+            /// whose profiles changed, and starts each new or changed
+            /// profile that is managed, has no setup and can start.
             Reload = "reload" (()) -> rpc::ReloadReport, untimed;
         }
     }

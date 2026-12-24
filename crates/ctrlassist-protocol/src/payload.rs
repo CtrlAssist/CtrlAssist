@@ -19,9 +19,12 @@ pub struct Daemon {
     /// daemon that doesn't report it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub config: String,
-    /// The version of the hiding service, or `None` while the daemon
-    /// is still looking for the service or can't use it: it isn't
-    /// running, can't be reached, or refused the daemon.
+    /// The version the hiding service last gave the daemon. `None`
+    /// while the daemon is still looking for the service, if the
+    /// service couldn't be reached or its connection broke when the
+    /// daemon last used it, or if it has refused the daemon and had
+    /// given no version before. A refusal after that leaves the version
+    /// as it was.
     ///
     /// The daemon asks for it on every connection to the service. Only
     /// the daemon can report it, because the daemon is the service's
@@ -550,7 +553,8 @@ pub struct SetupSink {
     /// The pads whose actuators are driven now by the sound a game
     /// plays for them, by their names in the profile. For a virtual pad
     /// with audio, these are the connected pads that its rumble would
-    /// reach; for one without, there are none.
+    /// reach; for one without, there are none. Once the setup has
+    /// failed, the names are those from before it did.
     pub haptics: Vec<String>,
     /// The battery the virtual pad reports to a game and to the
     /// desktop: the lowest of the batteries of the setup's pads. `None`

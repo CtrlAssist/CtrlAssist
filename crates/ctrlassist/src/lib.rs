@@ -64,9 +64,10 @@ pub enum StateEvent {
         /// The pad's id, which stays the same across reconnects.
         pad: String,
     },
-    /// A profile's state changed in the mirror: it was put or deleted,
-    /// a reload found its file changed or gone, or it was cleared from
-    /// the mirror because the daemon went away.
+    /// A profile's state changed in the mirror: it arrived as this
+    /// client connected to a daemon, it was put or deleted, a reload
+    /// found its file new, changed or gone, or it was cleared from the
+    /// mirror because the daemon went away.
     /// Re-read [`DaemonClient::list_profiles`].
     ProfileChanged {
         /// The profile's name.
@@ -288,10 +289,10 @@ impl DaemonClient {
     /// its instance and its version, ordered by those three. This
     /// client is among them if it [announces](Self::announce) itself.
     ///
-    /// The list is empty until this client is connected to a daemon,
-    /// which relays the announcements, and complete from then on,
-    /// unless the query for them failed, when the rest are added as
-    /// they arrive.
+    /// The list is empty while this client isn't connected to a daemon,
+    /// which relays the announcements. It is complete while this client
+    /// is connected, unless the query for them failed, when the rest
+    /// are added as they arrive.
     /// It is read from this client's connection, with no rpc.
     /// [`StateEvent::ClientsChanged`] is sent when it should be read
     /// again.
@@ -455,8 +456,8 @@ impl DaemonClient {
 
     /// Keeps `toml` as the profile `name`, creating it or replacing the
     /// one that has the name. A managed profile that has no setup is
-    /// then started if its pads are connected and free, and its
-    /// virtual pads can be made.
+    /// then started if its pads are connected, free and open to the
+    /// daemon's user, and its virtual pads can be made.
     ///
     /// The daemon writes the profile to disk before it answers. The
     /// call waits for the answer for as long as the daemon is there, up
@@ -724,8 +725,8 @@ impl DaemonClient {
     /// - [`ErrorCode::AmbiguousPad`] if more than one known pad does.
     /// - [`ErrorCode::PadDisconnected`] if the pad isn't connected, or
     ///   a setup has it but can't reach it now: the setup is starting,
-    ///   is taking up a change, or hasn't taken the pad back since it
-    ///   went.
+    ///   is taking up a change, or hasn't taken the pad since it last
+    ///   connected.
     /// - [`ErrorCode::PadWithoutRumble`] if the pad has no rumble
     ///   motors the kernel can drive, and no lights or speaker that
     ///   could identify it instead.
@@ -757,9 +758,10 @@ impl DaemonClient {
     ///   can be used on the pad now, and the message says what can't
     ///   be: for example, `by` leaves out the buzz and the pad has no
     ///   lights or speaker to use, or its lights and speaker are
-    ///   reached by a raw node that can't be opened. With the buzz
-    ///   asked for, a pad that has no rumble, lights or speaker to use
-    ///   is refused with [`ErrorCode::PadWithoutRumble`].
+    ///   reached by a raw node that can't be opened. If `by` asks for
+    ///   the buzz, a pad that has no rumble, and no lights or speaker
+    ///   to use that `by` also asks for, is refused with
+    ///   [`ErrorCode::PadWithoutRumble`] instead.
     /// - [`ErrorCode::BadRequest`] if `by` selects nothing.
     pub async fn identify_pad_by(
         &self,

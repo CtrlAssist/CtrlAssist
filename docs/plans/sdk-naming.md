@@ -2,10 +2,10 @@
 
 ## State
 
-- **Status:** built, and under review. The renames are done and the rustdoc of both crates is reworded. Eight rounds of reviewers, three in each of the first six, have read the whole change on 2026-12-24, at the maintainer's word; what each found and what was done of it is under Reviewed. The maintainer asked for rounds until one finds nothing serious, and that a job isn't left half done.
+- **Status:** built, and under review. The renames are done and the rustdoc of both crates is reworded. Nine rounds of reviewers, three in each of the first six, have read the change on 2026-12-24, at the maintainer's word; what each found and what was done of it is under Reviewed. The maintainer asked for rounds until one finds nothing serious, and that a job isn't left half done.
 - **Branch:** `refactor/sdk-naming`, from `main` as of [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)'s merge on 2026-12-24. Open as [#148](https://github.com/CtrlAssist/CtrlAssist/pull/148), marked ready.
 - **Passed here:** every gate but the tests; and of the tests the SDK's unit, client, presence and profile tests, the protocol's, the tray's, the window's, the terminal interface's unit tests, the command's of `status`, and every crate's doctests. Not run here: the tests that make pads, which CI runs.
-- **Next action:** the maintainer's word on whether the rounds go on, the eighth having found statements older than this change in files no round had read; then the branch laid down anew from `main` as a few commits that each build, and this plan retired in the last of them.
+- **Next action:** the branch laid down anew from `main` as a few commits that each build, and this plan retired in the last of them.
 - **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already, and so does `status`'s own line, its JSON's `version` and the two messages for a daemon on another version.
 
 ## Goal
@@ -22,7 +22,7 @@ Most of the public API inherited from TisVlay (`connect`, `with_session`, `is_av
 
 ## The convention
 
-The rules are in [`docs/conventions.md`](../conventions.md#names), as eight rounds of review left them. They are meant for TisVlay to take, with the words zenoh's are reserved for chosen again there, where *session* and *link* already name other things.
+The rules are in [`docs/conventions.md`](../conventions.md#names), as nine rounds of review left them. They are meant for TisVlay to take, with the words zenoh's are reserved for chosen again there, where *session* and *link* already name other things.
 
 ## Renames
 
@@ -349,6 +349,10 @@ One reviewer, on 2026-12-24, at the maintainer's word: the one who checks the do
 ### An eighth round
 
 The same one reviewer, on 2026-12-24, reading what no round had: the protocol's `payload.rs`, `form.rs` and `endpoint.rs`, the middle of `profile.rs`, and the tests that make pads. Five statements were false, four of them older than this change: a Steam Controller said to be held and never hidden, a pad's battery said to be only the kernel's, `select_choice` without the case of no other choice to move to, and a test's constants said to be in the recipes' order. The fifth was the seventh round's own clause on a tone without audio. Thirteen more were incomplete. The refusals of `identify` are now said by what they mean, with examples, and no longer by a list of the daemon's cases, which three rounds running had got wrong.
+
+### A ninth round
+
+One reviewer, on 2026-12-24, and the last at the maintainer's word: it read only what the eighth round's corrections say, clause by clause. Three were still false in a case that can happen (the hiding service's version after a refusal, the client list after a daemon goes, the architecture's sentence on `nothing-to-identify-by`), and six left a case out. Each was replaced with text whose every clause the reviewer had checked. What no round read is [a concern](../concerns/comments-unchecked-against-the-daemon.md).
 
 ## Deviations
 

@@ -135,7 +135,14 @@ pub enum Command {
     Profile(Profile),
     /// Open the terminal interface: the pads and the profiles, with
     /// start, stop, hand-over and a profile's settings.
-    Tui,
+    Tui {
+        /// Don't ask the session bus to start the daemon when none is
+        /// running; wait for one to come. For running a daemon by hand
+        /// beside an installed one, which the bus would start in its
+        /// place.
+        #[arg(long)]
+        no_autostart: bool,
+    },
     /// Become one of CtrlAssist's long-running processes.
     #[command(subcommand)]
     Service(Service),

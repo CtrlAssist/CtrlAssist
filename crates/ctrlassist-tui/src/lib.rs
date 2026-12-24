@@ -351,14 +351,16 @@ async fn ask_for_daemon(daemon: DaemonClient, socket: PathBuf) -> bool {
     bus::ask_where_absent(ctrlassist_protocol::DAEMON_BUS_NAME, &socket, absent).await
 }
 
-/// Runs the interface on the terminal until the person leaves it.
+/// Runs the interface on the terminal until the person leaves it. With
+/// `autostart`, the session bus is asked to start the daemon when none
+/// is running.
 ///
 /// # Errors
 ///
 /// Fails if standard input or output isn't a terminal, if the session
 /// to the daemon can't be opened, or if the terminal can't be drawn on
 /// or read. The terminal is given back first.
-pub async fn run(socket: &Path) -> Result<()> {
+pub async fn run(socket: &Path, autostart: bool) -> Result<()> {
     // Said here, where raw mode's own refusal is only an errno.
     if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
         anyhow::bail!(
@@ -366,7 +368,9 @@ pub async fn run(socket: &Path) -> Result<()> {
         );
     }
     let daemon = DaemonClient::connect(socket)?;
-    tokio::spawn(ask_for_daemon(daemon.clone(), socket.to_path_buf()));
+    if autostart {
+        tokio::spawn(ask_for_daemon(daemon.clone(), socket.to_path_buf()));
+    }
     // This puts the terminal back as it was on a panic as well.
     let mut terminal = ratatui::try_init()?;
     let outcome = follow(&mut terminal, daemon, EventStream::new()).await;

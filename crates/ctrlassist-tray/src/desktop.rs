@@ -78,6 +78,9 @@ pub struct TrayOptions {
     pub socket: PathBuf,
     /// The tray's own file, `tray.toml`: its notification switches.
     pub config: PathBuf,
+    /// Whether the session bus is asked to start the daemon when none
+    /// is running as the tray starts.
+    pub autostart: bool,
 }
 
 /// Runs the tray until it is interrupted or quit from its menu.
@@ -96,10 +99,14 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     let daemon = DaemonClient::connect(&options.socket)
         .map_err(|error| anyhow!("connecting to {}: {error}", options.socket.display()))?;
     // With no daemon there, the session bus is asked for one, once, as
-    // the tray starts: the client's link finds it as it comes. One that
-    // goes later is waited for, as before.
-    let (absent, at) = (daemon.clone(), options.socket.clone());
+    // the tray starts, unless it was told not to: the client's link
+    // finds it as it comes. One that goes later is waited for, as
+    // before.
+    let (absent, at, autostart) = (daemon.clone(), options.socket.clone(), options.autostart);
     let asked = async move {
+        if !autostart {
+            return;
+        }
         let absent = async {
             absent.presence_known().await;
             !absent.is_available()

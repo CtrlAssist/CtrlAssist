@@ -257,7 +257,7 @@ daemon-start:
 # Start the tray against the dev daemon
 [group('dev')]
 tray-start: i18n-compile
-    cargo run --profile {{ _dev_profile }} --bin ctrlassist -- service tray {{ _socket_flag }}
+    cargo run --profile {{ _dev_profile }} --bin ctrlassist -- service tray {{ _socket_flag }} --no-autostart
 
 # GUI_MCP and GUI_LIVE (both on unless set to "false") build with
 # Slint's MCP server, on http://127.0.0.1:9315/mcp, and with live
@@ -289,7 +289,7 @@ gui-start:
     # expansion as environment assignments.
     env "${env_prefix[@]}" \
         cargo run -p ctrlassist-gui-app "${feature_arg[@]}" --profile {{ _dev_profile }} --bin ctrlassist-gui -- \
-            {{ _socket_flag }}
+            {{ _socket_flag }} --no-autostart
 
 # The hiding service from `just hider-dev` runs as its own user and is
 # left alone: Ctrl-C in its own terminal stops it.

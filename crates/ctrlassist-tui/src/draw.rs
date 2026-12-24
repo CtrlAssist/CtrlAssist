@@ -542,7 +542,7 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
 /// none, or which of its pads have no sound card.
 fn amiss_lines(view: &View, setup: &Setup) -> Vec<String> {
     let mut lines: Vec<String> = setup
-        .seen_twice(&view.pads)
+        .sources_seen_twice(&view.pads)
         .map(|source| {
             format!(
                 "{} isn't hidden: some games see it twice and stutter",

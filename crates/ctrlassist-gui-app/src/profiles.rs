@@ -132,7 +132,7 @@ fn field_row(
         Kind::Choice { choices } => {
             row.kind = SharedString::from("choice");
             // A choice of other presets alone isn't this profile's to make.
-            let offered = || choices.iter().filter(|choice| choice.offered_in(preset));
+            let offered = || choices.iter().filter(|choice| choice.is_offered_in(preset));
             row.options = strings(offered().map(|choice| choice.label.clone()));
             row.option_values = strings(offered().map(|choice| choice.value.clone()));
             if let Some(chosen) = choices.iter().find(|choice| choice.value == value) {
@@ -270,7 +270,7 @@ fn setup_note(setup: &Setup) -> String {
 /// have no sound card. Empty for a profile with nothing amiss.
 fn amiss(setup: &Setup, known: &Known) -> String {
     let mut lines = Vec::new();
-    for source in setup.seen_twice(&known.pads) {
+    for source in setup.sources_seen_twice(&known.pads) {
         let line = if known.hiding == Some(Hiding::Service) {
             gettext(
                 "{0} isn't hidden, so some games see it twice and stutter. Set Visibility to Hidden.",
@@ -463,10 +463,9 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
             // form leaves out what the preset doesn't take, so a profile
             // wrong for that alone would read as lacking only its pads.
             let unset = match held {
-                Some(held) => !ctrlassist_protocol::profile::Profile::unchosen(&form::to_toml(
-                    &known.fields,
-                    held,
-                ))
+                Some(held) => !ctrlassist_protocol::profile::Profile::unchosen_pads(
+                    &form::to_toml(&known.fields, held),
+                )
                 .is_empty(),
                 None => kept.is_some_and(|kept| !kept.unset.is_empty()),
             };
@@ -1472,7 +1471,7 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
             // to its default as the profile written for it has it.
             values.retain(|key, held| {
                 known.fields.iter().any(|field| {
-                    field.key == *key && field.applies_to(value) && field.offers(value, held)
+                    field.key == *key && field.applies_to(value) && field.has_choice(value, held)
                 })
             });
             for field in &known.fields {
@@ -1503,7 +1502,7 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
 /// to give.
 fn change(fields: &[Field], name: &str, values: &Values) -> Option<Change> {
     let toml = form::to_toml(fields, values);
-    let unchosen = ctrlassist_protocol::profile::Profile::unchosen(&toml);
+    let unchosen = ctrlassist_protocol::profile::Profile::unchosen_pads(&toml);
     if unfinished_why(fields, values).is_some() && unchosen.is_empty() {
         return None;
     }

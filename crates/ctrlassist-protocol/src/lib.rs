@@ -19,7 +19,7 @@ pub mod socket_watch;
 
 /// This crate's release: the protocol the daemon and every client built
 /// from it speak. The daemon reports it in `rpc::ServiceInfo::version`;
-/// clients compare it with [`compatible`].
+/// clients compare it with [`is_compatible`].
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The app ID: the settings window's name on the session bus and as a
@@ -48,8 +48,8 @@ pub const TRAY_BUS_NAME: &str = "io.github.ctrlassist.CtrlAssist.Tray";
 /// `0.5.0-rc.1`) may still change before its final release, so it's
 /// compatible only with exactly itself. Build metadata (`+…`) is ignored,
 /// and a release that isn't valid semver is incompatible.
-pub fn compatible(ours: &str, theirs: &str) -> bool {
-    let (Some(ours), Some(theirs)) = (Release::parse(ours), Release::parse(theirs)) else {
+pub fn is_compatible(ours: &str, theirs: &str) -> bool {
+    let (Some(ours), Some(theirs)) = (Version::parse(ours), Version::parse(theirs)) else {
         return false;
     };
     if ours.pre.is_some() || theirs.pre.is_some() {
@@ -60,14 +60,14 @@ pub fn compatible(ours: &str, theirs: &str) -> bool {
 
 /// A semver release, build metadata dropped.
 #[derive(PartialEq, Eq)]
-struct Release<'a> {
+struct Version<'a> {
     major: u64,
     minor: u64,
     patch: u64,
     pre: Option<&'a str>,
 }
 
-impl<'a> Release<'a> {
+impl<'a> Version<'a> {
     /// Parse `major.minor.patch[-pre][+build]` strictly: numbers without
     /// leading zeros, and dot-separated identifiers of ASCII
     /// alphanumerics and hyphens, a numeric pre-release one again
@@ -125,22 +125,22 @@ mod tests {
 
     #[test]
     fn the_same_release_line_is_compatible() {
-        assert!(compatible("0.4.0", "0.4.7"));
-        assert!(compatible("0.4.0", "0.4.7+build.5"));
-        assert!(!compatible("0.4.0", "0.5.0"));
-        assert!(!compatible("0.4.0", "1.4.0"));
-        assert!(compatible(VERSION, VERSION));
+        assert!(is_compatible("0.4.0", "0.4.7"));
+        assert!(is_compatible("0.4.0", "0.4.7+build.5"));
+        assert!(!is_compatible("0.4.0", "0.5.0"));
+        assert!(!is_compatible("0.4.0", "1.4.0"));
+        assert!(is_compatible(VERSION, VERSION));
     }
 
     /// A pre-release may still change before its final release, so it
     /// talks only to exactly itself (build metadata aside).
     #[test]
     fn a_pre_release_is_compatible_only_with_itself() {
-        assert!(compatible("0.5.0-rc.1", "0.5.0-rc.1"));
-        assert!(compatible("0.5.0-rc.1", "0.5.0-rc.1+abc"));
-        assert!(!compatible("0.5.0-rc.1", "0.5.0"));
-        assert!(!compatible("0.5.3", "0.5.0-rc.1"));
-        assert!(!compatible("0.5.0-rc.1", "0.5.0-rc.2"));
+        assert!(is_compatible("0.5.0-rc.1", "0.5.0-rc.1"));
+        assert!(is_compatible("0.5.0-rc.1", "0.5.0-rc.1+abc"));
+        assert!(!is_compatible("0.5.0-rc.1", "0.5.0"));
+        assert!(!is_compatible("0.5.3", "0.5.0-rc.1"));
+        assert!(!is_compatible("0.5.0-rc.1", "0.5.0-rc.2"));
     }
 
     /// Anything that isn't valid semver is incompatible, never guessed at.
@@ -162,8 +162,14 @@ mod tests {
             "0.4.0+bu ild",
             "v0.4.0",
         ] {
-            assert!(!compatible("0.4.0", bad), "{bad:?} should be incompatible");
-            assert!(!compatible(bad, "0.4.0"), "{bad:?} should be incompatible");
+            assert!(
+                !is_compatible("0.4.0", bad),
+                "{bad:?} should be incompatible"
+            );
+            assert!(
+                !is_compatible(bad, "0.4.0"),
+                "{bad:?} should be incompatible"
+            );
         }
     }
 

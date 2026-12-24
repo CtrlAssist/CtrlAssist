@@ -11,7 +11,7 @@ use ctrlassist::{
     Audio, DaemonClient, Hiding, NotificationSettings, Pad, Profile, Setup, StateWatcher,
     StateWatcherConfig, TrayClient,
 };
-use ctrlassist_protocol::{VERSION, compatible};
+use ctrlassist_protocol::{VERSION, is_compatible};
 use gettextrs::gettext;
 use slint::{ComponentHandle, SharedString};
 use tracing::{debug, warn};
@@ -255,7 +255,9 @@ pub fn health(presence: Presence, version: Option<&str>) -> ServiceHealth {
         (Presence::Unknown, _) => ServiceHealth::Looking,
         (Presence::Away, _) => ServiceHealth::Offline,
         (Presence::Up, None) => ServiceHealth::Ok,
-        (Presence::Up, Some(theirs)) if !compatible(VERSION, theirs) => ServiceHealth::Incompatible,
+        (Presence::Up, Some(theirs)) if !is_compatible(VERSION, theirs) => {
+            ServiceHealth::Incompatible
+        }
         (Presence::Up, Some(theirs)) if theirs != VERSION => ServiceHealth::Skew,
         (Presence::Up, Some(_)) => ServiceHealth::Ok,
     }

@@ -64,7 +64,7 @@ fn snapshot(daemon: &DaemonClient, lifetime: u64) -> View {
             .service_info()
             .map(|info| info.version)
             .filter(|theirs| {
-                !ctrlassist_protocol::compatible(ctrlassist_protocol::VERSION, theirs)
+                !ctrlassist_protocol::is_compatible(ctrlassist_protocol::VERSION, theirs)
             }),
         daemon: daemon.daemon_state().ok().flatten(),
         pads: daemon.list_pads().unwrap_or_default(),

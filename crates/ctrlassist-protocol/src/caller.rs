@@ -156,11 +156,11 @@ impl Caller {
             RPC_TIMEOUT
         };
         let querier = self.querier(&key, timeout).await?;
-        self.await_matching(&querier).await?;
-        let bytes = match issue(&querier, &body).await {
+        self.wait_matching(&querier).await?;
+        let bytes = match query_once(&querier, &body).await {
             Err(RpcError::NoReply { .. }) if R::REISSUE => {
-                self.await_matching(&querier).await?;
-                issue(&querier, &body).await?
+                self.wait_matching(&querier).await?;
+                query_once(&querier, &body).await?
             }
             outcome => outcome?,
         };
@@ -206,9 +206,9 @@ impl Caller {
     /// Wait (bounded) until the querier has a matching routable
     /// queryable — the fact liveliness tokens cannot provide, since
     /// token arrival races queryable-route propagation.
-    async fn await_matching(&self, querier: &Querier<'static>) -> Result<(), RpcError> {
+    async fn wait_matching(&self, querier: &Querier<'static>) -> Result<(), RpcError> {
         let key = querier.key_expr().as_str();
-        if status(querier).await?.matching() {
+        if matching_status(querier).await?.matching() {
             return Ok(());
         }
         let listener = querier
@@ -217,7 +217,7 @@ impl Caller {
             .map_err(|source| transport(key, source))?;
         // Re-check after subscribing: the flip may have landed
         // between the status read and the listener declaration.
-        if status(querier).await?.matching() {
+        if matching_status(querier).await?.matching() {
             return Ok(());
         }
         tokio::time::timeout(MATCHING_DEADLINE, async {
@@ -235,7 +235,9 @@ impl Caller {
     }
 }
 
-async fn status(querier: &Querier<'static>) -> Result<zenoh::matching::MatchingStatus, RpcError> {
+async fn matching_status(
+    querier: &Querier<'static>,
+) -> Result<zenoh::matching::MatchingStatus, RpcError> {
     querier
         .matching_status()
         .await
@@ -243,7 +245,7 @@ async fn status(querier: &Querier<'static>) -> Result<zenoh::matching::MatchingS
 }
 
 /// Issue one query and take its first reply's payload.
-async fn issue(querier: &Querier<'static>, body: &[u8]) -> Result<Vec<u8>, RpcError> {
+async fn query_once(querier: &Querier<'static>, body: &[u8]) -> Result<Vec<u8>, RpcError> {
     let key = querier.key_expr().as_str().to_string();
     let replies = querier
         .get()

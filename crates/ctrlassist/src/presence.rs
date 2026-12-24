@@ -144,6 +144,6 @@ impl Clients {
 fn clients(tokens: &LivelinessTokens) -> Vec<Client> {
     tokens
         .keys()
-        .filter_map(|key| Client::of_key(key))
+        .filter_map(|key| Client::from_key(key))
         .collect()
 }

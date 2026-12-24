@@ -94,7 +94,7 @@ impl PendingPicks {
                 return false;
             }
             kept.toml.clone_from(last);
-            kept.unset = ctrlassist_protocol::profile::Profile::unchosen(last);
+            kept.unset = ctrlassist_protocol::profile::Profile::unchosen_pads(last);
             true
         });
     }

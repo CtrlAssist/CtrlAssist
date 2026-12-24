@@ -253,7 +253,7 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
     let cli_health = match parts.cli_version.as_str() {
         "" => ServiceHealth::Offline,
         GUI_VERSION => ServiceHealth::Ok,
-        theirs if ctrlassist_protocol::compatible(GUI_VERSION, theirs) => ServiceHealth::Skew,
+        theirs if ctrlassist_protocol::is_compatible(GUI_VERSION, theirs) => ServiceHealth::Skew,
         _ => ServiceHealth::Incompatible,
     };
     let cli = Cells {

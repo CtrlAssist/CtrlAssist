@@ -10,7 +10,7 @@ use anyhow::{Result, anyhow, bail};
 use ctrlassist::{Audio, Client};
 use ctrlassist_protocol::caller::Caller;
 use ctrlassist_protocol::endpoint::daemon;
-use ctrlassist_protocol::{VERSION, bootstrap, compatible, keys};
+use ctrlassist_protocol::{VERSION, bootstrap, is_compatible, keys};
 use serde_json::json;
 use zenoh::Session;
 
@@ -183,7 +183,7 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
     let alive = reason.is_none();
     let is_compatible = version
         .as_deref()
-        .map(|version| compatible(VERSION, version));
+        .map(|version| is_compatible(VERSION, version));
     let healthy = alive && is_compatible == Some(true);
     // Another version's state isn't one this command can read.
     let (audio, clients) = if healthy {

@@ -275,7 +275,7 @@ async fn publish(mirrors: &BTreeMap<String, Mirror>, published: &AtomicU64) {
         let Some((_, seen)) = mirror.view().and_then(View::seen) else {
             continue;
         };
-        let body = payload::Mirror::of(
+        let body = payload::Mirror::from_state(
             &seen.state,
             seen.motion,
             seen.touchpad,

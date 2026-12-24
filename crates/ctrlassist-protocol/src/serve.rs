@@ -31,12 +31,12 @@ impl<R: Rpc> Responder<R> {
 
     /// Answer with `R`'s response.
     pub async fn ok(mut self, response: &R::Response) {
-        send(&self.take(), encode(response)).await;
+        send(&self.take_query(), encode(response)).await;
     }
 
     /// Refuse the request.
     pub async fn err(mut self, error: &WireError) {
-        reply_err(&self.take(), error).await;
+        reply_err(&self.take_query(), error).await;
     }
 
     /// Answer with a handler's outcome: the response, or the refusal.
@@ -47,7 +47,7 @@ impl<R: Rpc> Responder<R> {
         }
     }
 
-    fn take(&mut self) -> Query {
+    fn take_query(&mut self) -> Query {
         self.query
             .take()
             .expect("a responder holds its query until answered, and answering consumes it")

@@ -7,7 +7,7 @@ use ctrlassist_protocol::caller::{Caller, RpcError};
 use ctrlassist_protocol::endpoint::daemon;
 use ctrlassist_protocol::error::{ErrorCode, WireError};
 use ctrlassist_protocol::rpc::ServiceInfo;
-use ctrlassist_protocol::{VERSION, bootstrap, compatible};
+use ctrlassist_protocol::{VERSION, bootstrap, is_compatible};
 use tempfile::TempDir;
 use zenoh::Session;
 
@@ -80,7 +80,7 @@ async fn a_client_asks_the_daemon_its_release_and_finds_it_compatible() {
     let caller = Caller::new(client);
     let info = caller.call::<daemon::Info>(&(), &()).await.unwrap();
     assert_eq!(info.version, VERSION);
-    assert!(compatible(VERSION, &info.version));
+    assert!(is_compatible(VERSION, &info.version));
     // A second call reuses the declared querier.
     assert_eq!(caller.call::<daemon::Info>(&(), &()).await.unwrap(), info);
 }

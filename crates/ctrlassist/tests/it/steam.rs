@@ -1034,8 +1034,8 @@ async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have(
     .with(SteamButton::UpperLeftBack)
     .with(SteamButton::RightStickTouch);
     let all = |mirror: &Mirror| {
-        mirror.holds(MirrorButton::UpperLeftBack)
-            && mirror.touches(MirrorTouch::RightStick)
+        mirror.is_held(MirrorButton::UpperLeftBack)
+            && mirror.is_touched(MirrorTouch::RightStick)
             && mirror
                 .second_touchpad
                 .is_some_and(|[contact, _]| contact.down && contact.x > 0.7 && contact.y < 0.3)
@@ -1065,8 +1065,8 @@ async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have(
             mirror.motion.is_some() && mirror.touchpad.is_some(),
             "{mirror:?}"
         );
-        assert!(!mirror.holds(MirrorButton::LowerLeftBack), "{mirror:?}");
-        assert!(!mirror.touches(MirrorTouch::LeftStick), "{mirror:?}");
+        assert!(!mirror.is_held(MirrorButton::LowerLeftBack), "{mirror:?}");
+        assert!(!mirror.is_touched(MirrorTouch::LeftStick), "{mirror:?}");
     }
 
     drop((of_pad, of_virtual));

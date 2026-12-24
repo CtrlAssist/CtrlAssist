@@ -522,14 +522,14 @@ impl<'de> Deserialize<'de> for SwitchSpec {
         /// The table form.
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields, rename_all = "kebab-case")]
-        struct On {
+        struct SwitchTable {
             button: String,
             input: String,
         }
 
-        struct Forms;
+        struct SwitchSpecVisitor;
 
-        impl<'de> serde::de::Visitor<'de> for Forms {
+        impl<'de> serde::de::Visitor<'de> for SwitchSpecVisitor {
             type Value = SwitchSpec;
 
             fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -549,13 +549,13 @@ impl<'de> Deserialize<'de> for SwitchSpec {
                 self,
                 table: A,
             ) -> Result<Self::Value, A::Error> {
-                let On { button, input } =
-                    On::deserialize(serde::de::value::MapAccessDeserializer::new(table))?;
+                let SwitchTable { button, input } =
+                    SwitchTable::deserialize(serde::de::value::MapAccessDeserializer::new(table))?;
                 Ok(SwitchSpec::On { button, input })
             }
         }
 
-        deserializer.deserialize_any(Forms)
+        deserializer.deserialize_any(SwitchSpecVisitor)
     }
 }
 
@@ -879,7 +879,7 @@ impl Profile {
     /// with its pads to choose, but not run. Empty for a profile that
     /// lacks nothing, and for one that is wrong some other way.
     #[must_use]
-    pub fn unchosen(text: &str) -> Vec<String> {
+    pub fn unchosen_pads(text: &str) -> Vec<String> {
         let Ok(mut table) = text.parse::<toml::Table>() else {
             return Vec::new();
         };
@@ -957,7 +957,7 @@ impl Profile {
     /// out something its form needs, names something that isn't there, or
     /// describes a graph that can't be built.
     pub fn plan(&self) -> Result<Plan, ProfileError> {
-        let full = self.clone().expanded()?;
+        let full = self.clone().into_expanded()?;
         let layout = Layout::gamepad();
         for (at, count, most, what) in [
             ("source", full.source.len(), MAX_SOURCES, "pads"),
@@ -1467,7 +1467,7 @@ impl Profile {
 
     /// The profile in the full form: a preset written out as the sources,
     /// node and sinks it stands for.
-    fn expanded(mut self) -> Result<Self, ProfileError> {
+    fn into_expanded(mut self) -> Result<Self, ProfileError> {
         let has_full = !(self.source.is_empty()
             && self.node.is_empty()
             && self.switch.is_empty()
@@ -1512,7 +1512,7 @@ impl Profile {
             Preset::Toggle => Ok(MuxMode::Toggle),
             Preset::Unicast => Err(Fanout::Unicast),
             Preset::Multicast => Err(Fanout::Multicast),
-            Preset::Disguise => return self.disguised(identity),
+            Preset::Disguise => return self.into_disguised(identity),
         };
         match mode {
             Ok(mode) => {
@@ -1649,7 +1649,7 @@ impl Profile {
     /// The disguise preset as the full form: one pad, a mux of that one
     /// input, there for the feedback to be switched off on, and one
     /// virtual pad.
-    fn disguised(mut self, identity: Identity) -> Result<Self, ProfileError> {
+    fn into_disguised(mut self, identity: Identity) -> Result<Self, ProfileError> {
         const ONE: &str = "a disguise has one pad, so this is `all` or `none`";
         for (key, present) in [
             ("primary", self.primary.is_some()),

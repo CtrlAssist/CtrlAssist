@@ -1155,12 +1155,12 @@ fn a_disguise_is_one_pad_a_mux_of_it_and_a_virtual_pad() {
     }
 
     // Lacking only its pad, it is kept with that still to choose.
-    assert_eq!(Profile::unchosen("mode = \"disguise\"\n"), ["pad"]);
+    assert_eq!(Profile::unchosen_pads("mode = \"disguise\"\n"), ["pad"]);
     assert_eq!(
-        Profile::unchosen("mode = \"disguise\"\nrumble = \"none\"\n"),
+        Profile::unchosen_pads("mode = \"disguise\"\nrumble = \"none\"\n"),
         ["pad"]
     );
-    assert!(Profile::unchosen("mode = \"disguise\"\noutputs = 2\n").is_empty());
+    assert!(Profile::unchosen_pads("mode = \"disguise\"\noutputs = 2\n").is_empty());
 }
 
 mod form {
@@ -1187,7 +1187,7 @@ mod form {
         };
         choices
             .iter()
-            .any(|choice| choice.value == value && choice.offered_in(preset))
+            .any(|choice| choice.value == value && choice.is_offered_in(preset))
     }
 
     /// One pad feels a game or doesn't, and is heard or isn't: a disguise
@@ -1206,7 +1206,7 @@ mod form {
             let offered = |preset: &str| -> Vec<(&str, &str)> {
                 choices
                     .iter()
-                    .filter(|choice| choice.offered_in(preset))
+                    .filter(|choice| choice.is_offered_in(preset))
                     .map(|choice| (choice.value.as_str(), choice.label.as_str()))
                     .collect()
             };
@@ -1301,7 +1301,7 @@ mod form {
             ("managed", "disguise", "perhaps", true),
         ] {
             assert_eq!(
-                field(key).offers(preset, value),
+                field(key).has_choice(preset, value),
                 offered,
                 "{key} = {value} in {preset}"
             );
@@ -1329,7 +1329,8 @@ mod form {
         for field in fields.iter().filter(|field| !field.default.is_empty()) {
             for preset in presets.iter().filter(|preset| field.applies_to(preset)) {
                 assert!(
-                    offers(field, preset, &field.default) && field.offers(preset, &field.default),
+                    offers(field, preset, &field.default)
+                        && field.has_choice(preset, &field.default),
                     "{}: {preset}",
                     field.key
                 );

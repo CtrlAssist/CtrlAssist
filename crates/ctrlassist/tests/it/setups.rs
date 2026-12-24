@@ -1948,7 +1948,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     // Running, the pad is mirrored as it is held, though it has done
     // nothing since: a pad without sensors or a touchpad says nothing
     // of them.
-    let south = |mirror: &Mirror| mirror.holds(MirrorButton::South);
+    let south = |mirror: &Mirror| mirror.is_held(MirrorButton::South);
     mirrored(&of_primary, "the pad's mirror never held south", south).await;
     let newest = of_primary.latest().unwrap();
     assert_eq!(

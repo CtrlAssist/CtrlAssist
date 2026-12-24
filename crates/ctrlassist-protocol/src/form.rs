@@ -40,7 +40,7 @@ pub struct Choice {
 impl Choice {
     /// Whether `preset` offers the choice.
     #[must_use]
-    pub fn offered_in(&self, preset: &str) -> bool {
+    pub fn is_offered_in(&self, preset: &str) -> bool {
         self.presets.is_empty() || self.presets.iter().any(|name| name == preset)
     }
 }
@@ -128,7 +128,7 @@ impl Field {
     /// that isn't of choices: what is wrong with those is for the
     /// daemon's check to say.
     #[must_use]
-    pub fn offers(&self, preset: &str, value: &str) -> bool {
+    pub fn has_choice(&self, preset: &str, value: &str) -> bool {
         let Kind::Choice { choices } = &self.kind else {
             return true;
         };
@@ -136,7 +136,7 @@ impl Field {
             .iter()
             .filter(|choice| choice.value == value)
             .peekable();
-        named.peek().is_none() || named.any(|choice| choice.offered_in(preset))
+        named.peek().is_none() || named.any(|choice| choice.is_offered_in(preset))
     }
 }
 
@@ -155,7 +155,7 @@ fn choice(value: &str, label: &str, description: &str) -> Choice {
 }
 
 /// A choice of the presets of two pads alone.
-fn of_two(value: &str, label: &str, description: &str) -> Choice {
+fn choice_for_two_pads(value: &str, label: &str, description: &str) -> Choice {
     Choice {
         presets: names(&TWO_PADS),
         ..choice(value, label, description)
@@ -219,7 +219,7 @@ fn paddle_place(name: &str) -> &'static str {
 /// A preset's fields, in the order a form shows them.
 #[must_use]
 pub fn fields() -> Vec<Field> {
-    let mut fields = described();
+    let mut fields = all_fields();
     for field in &mut fields {
         field.group = group_of(field).to_string();
     }
@@ -227,7 +227,7 @@ pub fn fields() -> Vec<Field> {
 }
 
 /// The fields, each still to be told its card.
-fn described() -> Vec<Field> {
+fn all_fields() -> Vec<Field> {
     let pad = |key: &str, label: &str, help: &str, presets: &[&str]| Field {
         key: key.to_string(),
         label: label.to_string(),
@@ -250,9 +250,9 @@ fn described() -> Vec<Field> {
                     match audio {
                         Audio::None => choice(value, "Off", none),
                         Audio::All => choice(value, "On", EVERY_PAD),
-                        Audio::Primary => of_two(value, "Primary only", ""),
-                        Audio::Assist => of_two(value, "Assist only", ""),
-                        Audio::Active => of_two(
+                        Audio::Primary => choice_for_two_pads(value, "Primary only", ""),
+                        Audio::Assist => choice_for_two_pads(value, "Assist only", ""),
+                        Audio::Active => choice_for_two_pads(
                             value,
                             "Active pad",
                             "Whoever has control: the pad a toggle is handed to, and both pads in any other mode.",
@@ -374,8 +374,8 @@ fn described() -> Vec<Field> {
                         "On",
                         "Every pad of the profile, or the pad that has control in a toggle.",
                     ),
-                    of_two(Rumble::Primary.as_str(), "Primary only", ""),
-                    of_two(Rumble::Assist.as_str(), "Assist only", ""),
+                    choice_for_two_pads(Rumble::Primary.as_str(), "Primary only", ""),
+                    choice_for_two_pads(Rumble::Assist.as_str(), "Assist only", ""),
                     choice(Rumble::None.as_str(), "Off", "Nobody feels it."),
                 ],
             },
@@ -481,7 +481,7 @@ pub fn to_toml(fields: &[Field], values: &Values) -> String {
         }
         // Nor a choice the preset doesn't offer, as one kept from another
         // preset is: it stands at its default.
-        if !field.offers(preset, value) {
+        if !field.has_choice(preset, value) {
             continue;
         }
         // A number and the two words stand bare; anything else, under any

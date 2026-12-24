@@ -325,7 +325,7 @@ pub(crate) fn virtual_name(view: &View, identity: &str) -> String {
 fn amiss_entries(view: &View, setup: &Setup, entries: &mut Vec<Entry>) {
     let audio = view.daemon.as_ref().map(|daemon| &daemon.audio);
     let mut lines = Vec::new();
-    for source in setup.seen_twice(&view.pads) {
+    for source in setup.sources_seen_twice(&view.pads) {
         lines.push(
             gettext("{0} isn't hidden: some games see it twice and stutter")
                 .replace("{0}", &capitalized(&source.name)),
@@ -673,7 +673,7 @@ fn choice_entry(
     let preset = values.get(PRESET).map(String::as_str).unwrap_or_default();
     let choices: Vec<&form::Choice> = choices
         .iter()
-        .filter(|choice| choice.offered_in(preset))
+        .filter(|choice| choice.is_offered_in(preset))
         .collect();
     // Choices that share a caption are a group under it, each by what
     // the caption leaves to say; the rest are a group by their labels.

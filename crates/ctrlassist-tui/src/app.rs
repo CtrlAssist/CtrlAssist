@@ -654,7 +654,7 @@ impl App {
                 choices
                     .iter()
                     // A choice of other presets alone isn't this profile's.
-                    .filter(|choice| choice.offered_in(&preset))
+                    .filter(|choice| choice.is_offered_in(&preset))
                     .map(|choice| Choice {
                         value: choice.value.clone(),
                         label: choice.label.clone(),

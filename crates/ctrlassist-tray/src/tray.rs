@@ -299,7 +299,7 @@ impl PadTray {
                 // a second pick made at once builds on the first.
                 self.picks.record(&profile, &was, &toml);
                 kept.toml.clone_from(&toml);
-                kept.unset = ctrlassist_protocol::profile::Profile::unchosen(&toml);
+                kept.unset = ctrlassist_protocol::profile::Profile::unchosen_pads(&toml);
                 // A setup that runs it, or comes to, may be restarted by
                 // this.
                 self.asked.entry(profile.clone()).or_default().changes += 1;

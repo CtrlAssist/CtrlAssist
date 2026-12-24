@@ -1,6 +1,6 @@
 //! The release check the client runs against the daemon. The SDK talks
 //! only to a daemon of its own release line (the same `major.minor`, see
-//! [`ctrlassist_protocol::compatible`]); the frozen `info` rpc tells it
+//! [`ctrlassist_protocol::is_compatible`]); the frozen `info` rpc tells it
 //! the daemon's release before anything else is decoded.
 //!
 //! The answer holds for one lifetime of the daemon, from its liveliness
@@ -103,7 +103,7 @@ impl Handshake {
         };
         let info = info().await?;
         let settled = CheckOutcome {
-            compatible: ctrlassist_protocol::compatible(VERSION, &info.version),
+            compatible: ctrlassist_protocol::is_compatible(VERSION, &info.version),
             info,
         };
         // Settle it only if the token was present on this session when

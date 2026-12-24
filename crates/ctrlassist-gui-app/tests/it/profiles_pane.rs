@@ -214,7 +214,7 @@ fn a_kept_profile_wrong_for_what_a_form_leaves_out_is_not_said_to_lack_its_pads(
     ] {
         // As a daemon lists it: wrong, with none of its pads to choose.
         let refused = Written::check(toml).unwrap_err();
-        assert!(Written::unchosen(toml).is_empty(), "{name}");
+        assert!(Written::unchosen_pads(toml).is_empty(), "{name}");
         known.profiles.push(Profile {
             problem: Some(Problem::from(refused)),
             ..profile(name, toml)

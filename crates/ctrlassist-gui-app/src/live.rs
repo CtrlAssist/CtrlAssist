@@ -50,8 +50,8 @@ impl Newest {
 /// A pad's state as the window draws it.
 #[must_use]
 pub fn state_of(mirror: &Mirror) -> LiveState {
-    let held = |button| mirror.holds(button);
-    let touched = |touch| mirror.touches(touch);
+    let held = |button| mirror.is_held(button);
+    let touched = |touch| mirror.is_touched(touch);
     let [first, second] = mirror.touchpad.unwrap_or_default();
     // A Steam Controller's trackpad reports one finger.
     let [left, _] = mirror.second_touchpad.unwrap_or_default();

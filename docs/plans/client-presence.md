@@ -1,0 +1,58 @@
+# Every client says it is there
+
+## State
+
+- **Status:** a draft, for the maintainer's review. Nothing is built.
+- **Next action:** the open questions below, then the spike of step 1.
+
+## Goal
+
+A client of the daemon can't tell which other clients are connected. The tray alone announces itself, by a liveliness token of its own; the settings window and the terminal interface announce nothing, so nothing can say that a window from before an upgrade is still open, or that two terminal interfaces are running. More kinds of client are coming: the terminal interface is to reach the window's features, and a web interface is thought of.
+
+Every client that stays connected declares one token, of one form, that says its kind and its release. Any client reads the list. The first to use it is [the diagnostic bundle](https://github.com/CtrlAssist/CtrlAssist/blob/refactor/diagnostic/docs/plans/diagnostics-command.md), whose plan waits on this one.
+
+## What is there now
+
+- **The tray's token** is `ctrlassist/alive/tray`, declared on a link in client mode that the tray opens while the daemon's token shows (`serve_while_daemon`), after its rpcs: a client that sees the tray alive must find them declared. The daemon, as the router, relays it.
+- **The SDK's `TrayClient`** follows that one key as a service's lifetime (`LifetimeMirror`), asks the tray's `info` rpc for its release and the keys it publishes from a cache, and refuses an incompatible tray.
+- **Every long-running client's own link** is a peer that only connects (`client_config_resilient`), so that it can be opened before the daemon is there. The tray's second link exists because what it serves had to be declared in client mode to be relayed.
+- **The window** owns a name on the session bus and nothing on zenoh. **The terminal interface** has neither.
+
+## Decisions
+
+Asked of the maintainer, 2026-12-23: a token per running instance, the release in its key, the tray moved to it, and this plan before the bundle's.
+
+- **The key is `ctrlassist/alive/client/<kind>/<instance>/<release>`.** `<kind>` is `tray`, `gui` or `tui`, and a later client's own word. `<instance>` is the id of the zenoh session that declares it, which is the instance's for as long as it lives. `<release>` is the client's release as written, checked to be a release before it is put in a key or taken from one.
+- **The token is the whole of it.** No client serves an rpc to be listed, and what is known of one is in its key: a token that is there is a client that is there, with no second question to ask it.
+- **The SDK declares it,** from the kind the client names as it connects, and holds it in a handle whose drop withdraws it. A client can't forget its own form of the key.
+- **A command that runs once declares none.** Each `ctrlassist pads`, and each press of Tab, would send every client two events for nothing. What ran a report says so in the report.
+- **The tray's old token goes, and its new one keeps the old one's promise:** declared after its rpcs, on the link they are on. `TrayClient` follows `ctrlassist/alive/client/tray/**` as the tray's lifetime, there while any tray's token is. Its `info` rpc stays whole: beside the settings file it lists the keys a client hydrates from.
+- **The list is mirrored like the rest:** the SDK keeps the tokens under `ctrlassist/alive/client/**` and says when they change, and a session opened for one question can ask for them and know when it has them all, as `status` asks for the daemon's.
+- **No compatibility with the old key.** It is a change of what the clients agree on, so a `feat`, and a tray of the release before is refused by its release already.
+
+## Steps
+
+1. **A spike: which link a token must be declared on.** Whether a token declared on a client's own link, the peer that only connects, reaches the daemon's other clients, and whether one declared before the daemon is there shows once it is. If both, the SDK declares on the link it has. If not, it does as the tray does: a link in client mode, opened as the daemon's token shows and dropped as it goes, which then moves from the tray into the SDK. The finding goes in the architecture, under what the platform does, and the maintainer reads it before step 2.
+2. **The key.** In the protocol: the kinds, the key made from its parts and parsed back, the expression for all of them and for one kind. Tests: there and back; a release that isn't one refused.
+3. **The SDK.** Declaring, by what step 1 found; the mirrored list and its event; the one question for a command. Tests over a live daemon: two instances of one kind both listed, each with its release; one leaving is gone from the list; all gone when the daemon is.
+4. **The tray.** Its token by the SDK, the old key removed from the protocol, `TrayClient` on the new expression. The tests that stand in for a tray declare the new one.
+5. **The window and the terminal interface** name their kinds. The window's About row for the tray reads as before, from the list.
+6. **The docs:** the control plane's key table and what it says of the tray's token; the guide where it names the old key, if it does. The plan retired in the PR's last commit.
+
+Nothing here needs a pad. Step 1 is run on this machine; the rest is covered by tests over a live daemon.
+
+## Not in it
+
+- **A page that shows the list.** The bundle is its first reader. Whether About, the terminal interface's daemon line or `status` name the other clients is asked below.
+- **A web interface's kind,** which comes with it.
+- **Anything a client says beyond kind and release,** such as its session's type or its settings file.
+
+## Open questions
+
+1. **Should `ctrlassist status` list the clients,** in words and in `--json`? Proposed: yes, as a step after 5, so the list can be seen without the bundle.
+2. **Should the window's About and the terminal interface show clients other than the tray?** Proposed: not here; with the terminal interface's parity work.
+3. **The kinds' words:** `tray`, `gui`, `tui`, as the crates are named. A web interface would be `web`.
+
+## Deviations
+
+None yet.

@@ -16,7 +16,7 @@ ctrlassist-core = { workspace = true }
 ctrlassist-device = { workspace = true }
 ctrlassist-hider = { workspace = true }
 ctrlassist-protocol = { workspace = true }
-ctrlassist-runtime = { workspace = true, features = ["dirs", "fs", "logging"] }
+ctrlassist-runtime = { workspace = true, features = ["bus", "dirs", "fs", "logging"] }
 opus-rs = { workspace = true }
 pipewire-native = { workspace = true }
 pipewire-native-spa = { workspace = true }
@@ -27,7 +27,6 @@ serde_json = { workspace = true }
 tokio = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
-zbus = { workspace = true }
 zenoh = { workspace = true }
 zenoh-ext = { workspace = true }
 

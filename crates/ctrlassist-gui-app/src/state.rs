@@ -438,7 +438,7 @@ pub async fn ask_for_services(
     tray: TrayClient,
     socket: std::path::PathBuf,
 ) -> (bool, bool) {
-    use ctrlassist_daemon::bus;
+    use ctrlassist_runtime::bus;
     let no_daemon = async {
         daemon.wait_presence_known().await;
         !daemon.is_available()

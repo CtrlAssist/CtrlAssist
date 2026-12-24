@@ -118,7 +118,8 @@ async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> 
     let mut daemon = Daemon::start(paths, input, reports).await?;
     // After the socket listens: the bus answers whoever asked it for a
     // daemon when the name is taken, and they connect then.
-    let name = crate::bus::take(ctrlassist_protocol::DAEMON_BUS_NAME, &paths.socket).await;
+    let name =
+        ctrlassist_runtime::bus::take(ctrlassist_protocol::DAEMON_BUS_NAME, &paths.socket).await;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let ended = tokio::select! {
@@ -131,7 +132,7 @@ async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> 
     // unit, the new daemon follows this one's end; where it runs the
     // command, as in a Flatpak, one started before this has let go of the
     // socket is refused there, and the client says there is no daemon.
-    if let crate::bus::Taken::Ours(name) = name {
+    if let ctrlassist_runtime::bus::Taken::Ours(name) = name {
         name.release().await;
     }
     daemon.stop().await;

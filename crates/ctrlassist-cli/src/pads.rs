@@ -35,7 +35,7 @@ pub(crate) async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, 
         // The bus answers once the daemon's socket listens.
         Err(_)
             if start
-                && ctrlassist_daemon::bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, socket)
+                && ctrlassist_runtime::bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, socket)
                     .await =>
         {
             open().await?

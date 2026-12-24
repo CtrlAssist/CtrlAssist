@@ -14,6 +14,10 @@ publish.workspace = true
 [dependencies]
 # `logging` and `dirs` give their binary callers anyhow's errors
 anyhow = { workspace = true, optional = true }
+# `bus`: the session bus name a service takes and a client asks for,
+# beside the socket the protocol crate names
+ctrlassist-protocol = { workspace = true, optional = true }
+zbus = { workspace = true, optional = true }
 # `logging`: tracing's start for every service, with the journal
 tracing = { workspace = true, optional = true }
 tracing-journald = { workspace = true, optional = true }
@@ -22,6 +26,7 @@ tracing-subscriber = { workspace = true, optional = true }
 
 [features]
 default = []
+bus = ["dep:ctrlassist-protocol", "dep:tracing", "dep:zbus"]
 dirs = ["dep:anyhow"]
 fs = []
 logging = [
@@ -34,6 +39,7 @@ logging = [
 
 [dev-dependencies]
 tempfile = { workspace = true }
+tokio = { workspace = true }
 
 [lints]
 workspace = true

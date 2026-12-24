@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
 use ctrlassist::{DaemonClient, StateWatcherConfig};
-use ctrlassist_daemon::bus::{self, Taken};
+use ctrlassist_runtime::bus::{self, Taken};
 use ksni::TrayMethods;
 use notify_rust::Notification;
 use tokio::sync::{Notify, mpsc};

@@ -273,7 +273,7 @@ pub(crate) mod tests {
         ASKED.set(Some(BTreeSet::new()));
         let mut shown = Vec::new();
 
-        // A daemon not heard of yet, away, another release, still read.
+        // A daemon not heard of yet, away, another version, still read.
         shown_by(View::default(), false, &mut shown);
         shown_by(View::default(), true, &mut shown);
         let mut other = view(None, Hiding::Service);

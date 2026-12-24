@@ -20,11 +20,11 @@ msgid "Not running"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/about.rs
-msgid "Release not read yet"
+msgid "Version not read yet"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/about.rs
-msgid "Same release as this window"
+msgid "Same version as this window"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/about.rs
@@ -81,7 +81,7 @@ msgid "The daemon has just started and is still looking for the hiding service"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/about.rs
-msgid "This window's release"
+msgid "This window's version"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/about.rs
@@ -432,7 +432,7 @@ msgid "The setup can't be updated"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/state.rs
-msgid "The daemon is on another release"
+msgid "The daemon is on another version"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/state.rs
@@ -580,8 +580,8 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/about_pane.slint
 msgctxt "AboutPane"
 msgid ""
-"The parts of CtrlAssist and the release each one runs. A chip that isn't "
-"green says that part runs another release than this window: restart it, or "
+"The parts of CtrlAssist and the version each one runs. A chip that isn't "
+"green says that part runs another version than this window: restart it, or "
 "the one left over from before an upgrade. The folder button opens where a "
 "part keeps its files."
 msgstr ""

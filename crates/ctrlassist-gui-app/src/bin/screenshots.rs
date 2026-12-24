@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use clap::Parser;
 use ctrlassist::{
-    Hiding, Identity, Mirror, MirrorButton, MirrorContact, MirrorMotion, NotificationSettings, Pad,
-    Phase, Profile, Setup, SetupNode, SetupSink, SetupSource,
+    Hiding, Identity, NotificationSettings, Pad, PadSnapshot, Phase, Profile, Setup, SetupNode,
+    SetupSink, SetupSource, SnapshotButton, SnapshotContact, SnapshotMotion,
 };
 use ctrlassist_gui::state::{Presence, Snapshot};
 use ctrlassist_gui::{AppWindow, Live, PadDrawing, Pads, Pane, Profiles, Theme, live};
@@ -301,18 +301,18 @@ fn running(
 /// running.
 /// Nobody's real pad, address or name.
 fn made_up() -> Snapshot {
-    let release = env!("CARGO_PKG_VERSION").to_string();
+    let version = env!("CARGO_PKG_VERSION").to_string();
     Snapshot {
         presence: Presence::Up,
         hydrated: true,
-        version: Some(release.clone()),
+        version: Some(version.clone()),
         hiding: Some(Hiding::Service),
-        hider: Some(release.clone()),
+        hider: Some(version.clone()),
         config: "/home/player/.config/ctrlassist".to_string(),
         realtime: true,
         audio: Some(ctrlassist::Audio::On),
         tray_presence: Presence::Up,
-        tray: Some(release),
+        tray: Some(version),
         tray_config: "/home/player/.config/ctrlassist/tray.toml".to_string(),
         pads: vec![
             pad(
@@ -403,33 +403,33 @@ fn made_up() -> Snapshot {
 /// its touchpad, and a Steam Controller with another on its left
 /// trackpad, to show each part its drawing has; any other has no sensors
 /// drawn.
-fn held(drawing: PadDrawing) -> Mirror {
+fn held(drawing: PadDrawing) -> PadSnapshot {
     let sensed = drawing != PadDrawing::Gamepad;
-    Mirror {
+    PadSnapshot {
         left: [0.62, -0.48],
         right: [-0.2, 0.3],
         triggers: [0.0, 0.55],
-        buttons: vec![MirrorButton::South, MirrorButton::DpadRight],
+        buttons: vec![SnapshotButton::South, SnapshotButton::DpadRight],
         touched: Vec::new(),
-        motion: sensed.then_some(MirrorMotion {
+        motion: sensed.then_some(SnapshotMotion {
             gyro: [42.0, -128.0, 15.0],
             accel: [0.31, 0.92, -0.18],
         }),
         touchpad: sensed.then_some([
-            MirrorContact {
+            SnapshotContact {
                 down: true,
                 x: 0.3,
                 y: 0.6,
             },
-            MirrorContact::default(),
+            SnapshotContact::default(),
         ]),
         second_touchpad: (drawing == PadDrawing::SteamController).then_some([
-            MirrorContact {
+            SnapshotContact {
                 down: true,
                 x: 0.55,
                 y: 0.35,
             },
-            MirrorContact::default(),
+            SnapshotContact::default(),
         ]),
     }
 }
@@ -565,10 +565,10 @@ fn main() -> Result<()> {
         .set_size(slint::LogicalSize::new(SIZE.0, SIZE.1));
     ctrlassist_gui::load_icons(&app);
     // What the window's own start reads of itself and of the command on
-    // PATH: here every part is of one release, whatever is installed.
-    let release = env!("CARGO_PKG_VERSION");
-    app.set_gui_version(release.into());
-    app.set_cli_version(release.into());
+    // PATH: here every part is of one version, whatever is installed.
+    let version = env!("CARGO_PKG_VERSION");
+    app.set_gui_version(version.into());
+    app.set_cli_version(version.into());
     made_up().show(&app);
     app.show().context("the window couldn't be shown")?;
     for shot in SHOTS {

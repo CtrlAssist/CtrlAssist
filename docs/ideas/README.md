@@ -8,6 +8,9 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`status-says-how-pads-are-hidden.md`](status-says-how-pads-are-hidden.md) — `ctrlassist status` saying how pads are hidden and whether real-time scheduling was granted, as the tray's menu does.
 - [`profile-reset-all.md`](profile-reset-all.md) — one reset for every field of a profile in the settings window.
 - [`live-view-only-while-seen.md`](live-view-only-while-seen.md) — the window following a pad's state only while it is seen, not minimized or covered.
+- [`clients-shown-in-the-uis.md`](clients-shown-in-the-uis.md) — a row for each connected client on the window's About page and in the terminal interface.
+- [`serve-without-zenoh-types.md`](serve-without-zenoh-types.md) — a client serving on each of its sessions through the SDK, without holding zenoh's session.
+- [`unanswered-state-for-a-stalled-daemon.md`](unanswered-state-for-a-stalled-daemon.md) — a state for a daemon that doesn't answer, in place of the two seconds a call waits to find out.
 - [`cli-watch.md`](cli-watch.md) — a verb that stays running and prints each change.
 - [`graph-editor.md`](graph-editor.md) — editing a graph visually.
 - [`switch-chords.md`](switch-chords.md) — a button chord as the switch.
@@ -43,6 +46,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 
 - [`survive-daemon-restart.md`](survive-daemon-restart.md) — keeping virtual pads across a daemon restart.
 - [`inputplumber.md`](inputplumber.md) — cooperating with InputPlumber.
+- [`tisvlay-sdk-names.md`](tisvlay-sdk-names.md) — the SDK's and the protocol crate's names, renamed here to the conventions, carried to TisVlay's copies of the same modules.
 - [`flatpak.md`](flatpak.md) — what the experimental Flatpak leaves out, and why it is on the releases only.
 - [`flatpak-run-in-ci.md`](flatpak-run-in-ci.md) — the Flatpak's bundle installed and run in CI, where it is only built, and the wait that needs finding first.
 - [`flatpak-start-at-login.md`](flatpak-start-at-login.md) — the Flatpak's daemon restarted when it fails, and started in a session with no desktop: user units the guide gives.

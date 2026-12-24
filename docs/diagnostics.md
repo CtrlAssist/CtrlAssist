@@ -1,6 +1,6 @@
 # Diagnostic bundle
 
-The settings window's About pane has a Diagnostics button that copies a JSON bundle to the clipboard, to paste into a bug report (the issue form has a field for it). It is a snapshot of what the window sees: the releases of CtrlAssist's parts, the machine, the known pads, the setups and the profiles, enough to answer most "what's your setup?" questions without asking. After TisVlay's diagnostic blob, with CtrlAssist's own sections.
+The settings window's About pane has a Diagnostics button that copies a JSON bundle to the clipboard, to paste into a bug report (the issue form has a field for it). It is a snapshot of what the window sees: the versions of CtrlAssist's parts, the machine, the known pads, the setups and the profiles, enough to answer most "what's your setup?" questions without asking. After TisVlay's diagnostic blob, with CtrlAssist's own sections.
 
 The renderer is [`crates/ctrlassist-gui-app/src/diagnostic.rs`](../crates/ctrlassist-gui-app/src/diagnostic.rs). It takes plain data (`Inputs`), no Slint types, so its tests need no event loop; `about.rs` gathers that data from the About rows and the SDK's mirror at the click.
 
@@ -43,8 +43,8 @@ The renderer is [`crates/ctrlassist-gui-app/src/diagnostic.rs`](../crates/ctrlas
 | `window.version` | the window's own `CARGO_PKG_VERSION` |
 | `window.profile` | `debug` or `release`, by `debug_assertions` |
 | `window.target` | the target triple, set by `ctrlassist-gui-app`'s build script |
-| `parts.<name>` | the About pane's rows, one per part: its release, whether it is there, and what its chip says |
-| `daemon` | the daemon's published state, field by field: its release, whether real-time scheduling was granted, the hiding mechanism, the hiding service's release, and how the setups' audio is, as `daemon.audio`, without the reason there is none, which can name a directory; `null` with no daemon |
+| `parts.<name>` | the About pane's rows, one per part: its version, whether it is there, and what its chip says |
+| `daemon` | the daemon's published state, field by field: its version, whether real-time scheduling was granted, the hiding mechanism, the hiding service's version, and how the setups' audio is, as `daemon.audio`, without the reason there is none, which can name a directory; `null` with no daemon |
 | `daemon.config` | whether the daemon named the directory it keeps the user's files in: a bool, the path itself being left out |
 | `machine.kernel` | `/proc/sys/kernel/osrelease` |
 | `machine.os_id`, `machine.os_version` | `ID` and `VERSION_ID` in `/etc/os-release`, read as written, so NixOS's `26.05` stays `26.05` |

@@ -1,155 +1,177 @@
-//! Request and reply bodies for the rpcs: shared by the daemon and its
-//! clients so the wire shape exists in exactly one place.
+//! Request and reply bodies for the rpcs. The daemon and its clients
+//! share them, so the wire format is defined in exactly one place.
 
 use serde::{Deserialize, Serialize};
 
-/// Reply to an rpc that only acknowledges: `{}` on the wire.
+/// The reply to an rpc that only acknowledges the request: `{}` on the
+/// wire.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ack {}
 
-/// Names a pad: by the id it is known by across reconnects, by that id's
-/// key segment, by a bare address, or as `model:<vendor>:<product>` when
-/// only one known pad is of that model.
+/// A request that names a pad.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct PadRequest {
-    /// The pad.
+    /// The pad, named in one of these ways: by the id it is known by
+    /// across reconnects, by that id's key segment, by a bare address,
+    /// or as `model:<vendor>:<product>` when only one known pad is of
+    /// that model.
     pub pad: String,
 }
 
-/// What a setup's virtual pad goes by where a pad is named: the prefix,
-/// then the setup's name, a slash, and the virtual pad's name in the
-/// setup's profile. No real pad's name starts so.
+/// The prefix of a virtual pad's name, where a request names a pad. The
+/// full name is the prefix, then the setup's name, a slash, and the
+/// virtual pad's name in the setup's profile. No real pad's name starts
+/// with this prefix.
 pub const VIRTUAL_PAD: &str = "virtual:";
 
-/// The name of the virtual pad `sink` of the setup `setup`.
+/// Returns the name of the virtual pad `sink` of the setup `setup`.
 #[must_use]
 pub fn virtual_pad(setup: &str, sink: &str) -> String {
     format!("{VIRTUAL_PAD}{setup}/{sink}")
 }
 
-/// Reads a [`virtual_pad`] name into its setup and its virtual pad;
-/// nothing for any other name.
+/// Parses a [`virtual_pad`] name into the setup's name and the virtual
+/// pad's name. Returns `None` for any other name.
 #[must_use]
 pub fn parse_virtual_pad(name: &str) -> Option<(&str, &str)> {
     name.strip_prefix(VIRTUAL_PAD)?.split_once('/')
 }
 
-/// Asks a pad to buzz, so a person can tell which one it is.
+/// A request to point out a pad by its rumble motors, its lights and
+/// its speaker, or by some of them, so that a person can tell which one
+/// it is.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct IdentifyRequest {
-    /// The pad, named as in a [`PadRequest`]; or a setup's virtual pad,
-    /// by its [`virtual_pad`] name, which buzzes the pads behind it that
-    /// the setup's profile sends a game's rumble to.
+    /// The pad, named as in a [`PadRequest`], or one of a setup's
+    /// virtual pads by its [`virtual_pad`] name. Naming a virtual pad
+    /// buzzes and blinks the pads behind it that the setup's profile
+    /// sends a game's rumble to, and plays a tone where a game's
+    /// sound for the virtual pad goes.
     pub pad: String,
-    /// How long to buzz, in milliseconds: from 1 to [`IDENTIFY_MAX_MS`].
+    /// How long to buzz and to blink the lights, in milliseconds, from
+    /// 1 to [`IDENTIFY_MAX_MS`]. The tone that a speaker plays has a
+    /// length of its own.
     pub millis: u32,
-    /// What to tell the pad by. What the pad lacks of it is left out; a
-    /// pad that has none of it is refused, and so is asking for nothing.
+    /// Which of the pad's features to use. Any that the pad lacks are
+    /// left out. The request is refused if the pad has none of them, or
+    /// if none is requested.
     pub by: IdentifyBy,
 }
 
-/// What `identify` tells a pad by: each is asked for or not.
+/// The features `identify` uses to point out a pad, each requested or
+/// not.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IdentifyBy {
-    /// Its rumble motors.
+    /// Whether to use the pad's rumble motors.
     pub buzz: bool,
-    /// Its lights.
+    /// Whether to use the pad's lights.
     pub light: bool,
-    /// Its speaker.
+    /// Whether to use the pad's speaker.
     pub sound: bool,
 }
 
 impl IdentifyBy {
-    /// Everything a pad has.
+    /// Every feature a pad may have.
     pub const ALL: Self = Self {
         buzz: true,
         light: true,
         sound: true,
     };
 
-    /// Whether anything is asked for.
+    /// Returns whether any feature is requested.
     #[must_use]
-    pub fn any(self) -> bool {
+    pub fn has_any(self) -> bool {
         self.buzz || self.light || self.sound
     }
 }
 
-/// The longest buzz `identify` accepts, in milliseconds.
+/// The longest that `identify` buzzes a pad or blinks its lights, in
+/// milliseconds. A longer request is refused.
 pub const IDENTIFY_MAX_MS: u32 = 5_000;
 
-/// A profile's text, to be checked.
+/// A request to check a profile's text.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ValidateRequest {
     /// The profile, as TOML.
     pub toml: String,
 }
 
-/// Reply to `validate`: what is wrong with the profile, or nothing.
+/// The reply to `validate`: what is wrong with the profile, if
+/// anything.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Validation {
-    /// What is wrong, and where; absent for a profile the daemon would
-    /// keep.
+    /// What is wrong, and where. Absent for a profile that could run. A
+    /// preset whose pads are still to choose has a problem here, though
+    /// the daemon keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<crate::payload::Problem>,
 }
 
-/// A profile to keep, under a name: a new one, or in place of the one
-/// that has the name.
+/// A request to keep a profile under a name. It adds a new profile, or
+/// replaces the one that has the name.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct PutProfileRequest {
-    /// The profile's name: lowercase letters, digits and hyphens.
+    /// The profile's name, in lowercase letters, digits and hyphens.
     pub name: String,
     /// The profile, as TOML.
     pub toml: String,
 }
 
-/// Reply to `schema`: a preset's fields, for a form.
+/// The reply to `schema`: the presets' fields, for a client to build a
+/// form from.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct PresetForm {
     /// The fields, in the order a form shows them.
     pub fields: Vec<crate::form::Field>,
 }
 
-/// Names a profile.
+/// A request that names a profile.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ProfileRequest {
     /// The profile's name.
     pub name: String,
 }
 
-/// Names a setup, which goes by the name of the profile it runs.
+/// A request that names a setup. A setup has the name of the profile it
+/// runs.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SetupRequest {
     /// The setup's name.
     pub name: String,
 }
 
-/// Asks a running setup to take up its profile as it is kept now.
+/// A request for a running setup to adopt its profile as the daemon
+/// keeps it now.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct UpdateRequest {
     /// The setup's name.
     pub name: String,
-    /// Whether to do it, or only to say what doing it would cost.
+    /// Whether to make the change. If false, the reply only says what
+    /// the change would cost.
     pub apply: bool,
 }
 
-/// Reply to `update`: what the change costs, or cost.
+/// The reply to `update`: what the change costs, or what it did cost if
+/// it was made.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Updated {
-    /// Whether the setup's virtual pads are made anew, which a game
+pub struct UpdateReport {
+    /// Whether the setup's virtual pads are made again, which a game
     /// sees as its pad disconnecting and another connecting.
     pub disruptive: bool,
     /// The setup's [`start`](crate::payload::Setup::start) once the
-    /// update is done: a new number after a restart, the one it had
-    /// after a change taken as it runs, and the one it has now when only
-    /// the cost was asked. A client that asked for a restart can tell by
-    /// it which start is the restart's own, whatever its state shows of
-    /// it. 0 from a daemon too old to say.
+    /// update is done. After a restart it is a new number. After a
+    /// change taken while running it is the number the setup already
+    /// had, and when only the cost was requested it is the number the
+    /// setup has now.
+    ///
+    /// A client that requested a restart can use it to tell which start
+    /// is that restart's own, whatever the client's state shows of the
+    /// setup. The number is 0 from a daemon too old to report it.
     #[serde(default)]
     pub start: u32,
 }
 
-/// Asks a node of a setup to select another input or output.
+/// A request for a node of a setup to select another input or output.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SelectRequest {
     /// The setup's name.
@@ -157,47 +179,54 @@ pub struct SelectRequest {
     /// The node's name in the profile.
     pub node: String,
     /// What to select: one of the node's choices by name, or by its
-    /// place among them, counted from 0. Absent, the node moves to its
-    /// next choice, as its switch button would move it.
+    /// index among them, counted from 0. If absent, the node moves to
+    /// its next choice, as its switch button would move it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<String>,
 }
 
-/// Reply to `reload`: what the daemon found changed in its files, and
-/// what it is doing about it.
+/// The reply to `reload`: what the daemon found changed in its
+/// profiles' files, and what it is doing about it.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Reloaded {
-    /// The profiles that are new or whose text changed, by name.
+pub struct ReloadReport {
+    /// The names of the profiles that are new or whose text changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed: Vec<String>,
-    /// The profiles whose files are gone, by name.
+    /// The names of the profiles the daemon no longer keeps: their
+    /// files are gone, or can't be read as text of at most 64 KiB.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<String>,
-    /// Of the changed profiles, those with something wrong with them,
-    /// which are kept and listed but can't be run.
+    /// The changed profiles that have something wrong with them. They
+    /// are kept and listed but can't be run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wrong: Vec<crate::payload::Profile>,
-    /// The running setups being brought up to their changed profiles:
-    /// as they run where the change allows, by a restart otherwise.
-    /// They are still changing when this reply is sent.
+    /// The names of the setups whose profiles changed, which the daemon
+    /// tries to update: while running where the change allows it, and
+    /// by a restart otherwise. The updates are still under way when
+    /// this reply is sent. A setup whose change is refused before it is
+    /// made stays as it was; one whose restart's new start is refused
+    /// is left stopped, and one that fails as it takes the change is
+    /// left failed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub updating: Vec<String>,
 }
 
-/// The tray's notification switches, one for each kind of thing it says.
-/// All are on until one is turned off.
+/// The tray's notification switches, one for each kind of notification
+/// it shows. All are on until one is turned off.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(default)]
 pub struct NotificationSettings {
-    /// Say when a setup starts or stops.
+    /// Whether to notify when a setup starts or stops.
     pub setup_started: bool,
-    /// Say when something is wrong: a setup held for a missing pad, or
-    /// failed; a setup starting with pads that are only grabbed or can't
-    /// rumble; the daemon stopping, and coming back.
+    /// Whether to notify when something is wrong: a setup is held for a
+    /// missing pad or has failed, a setup starts with pads that are
+    /// only grabbed or can't rumble, or the daemon stops. This also
+    /// covers the daemon coming back.
     pub setup_trouble: bool,
-    /// Say when a pad connects or leaves.
+    /// Whether to notify when a pad connects or disconnects.
     pub pad_connection: bool,
-    /// Say when the daemon refuses something asked from the tray's menu.
+    /// Whether to notify when something asked from the tray's menu
+    /// fails, as when the daemon refuses it.
     pub refused: bool,
 }
 
@@ -213,9 +242,10 @@ impl Default for NotificationSettings {
 }
 
 impl NotificationSettings {
-    /// These switches with those `patch` sets changed.
+    /// Returns these switches with the changes that `patch` sets
+    /// applied.
     #[must_use]
-    pub fn merged_with(self, patch: &NotificationSettingsPatch) -> Self {
+    pub fn merge(self, patch: &NotificationSettingsPatch) -> Self {
         Self {
             setup_started: patch.setup_started.unwrap_or(self.setup_started),
             setup_trouble: patch.setup_trouble.unwrap_or(self.setup_trouble),
@@ -225,7 +255,8 @@ impl NotificationSettings {
     }
 }
 
-/// Body of the tray's `update`: only the switches being changed.
+/// The body of the tray's `update` request: only the switches being
+/// changed.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NotificationSettingsPatch {
     /// See [`NotificationSettings::setup_started`].
@@ -242,35 +273,39 @@ pub struct NotificationSettingsPatch {
     pub refused: Option<bool>,
 }
 
-/// Reply to the tray's `reload`.
+/// The reply to the tray's `reload`.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ReloadReport {
-    /// Whether the file said something other than what the tray held, so
-    /// the reload changed a switch.
+pub struct SettingsReloadReport {
+    /// Whether the file differed from the switches the tray held, so
+    /// that the reload changed one.
     pub changed: bool,
 }
 
-/// Reply to a service's `info` rpc: the handshake a client runs before
-/// anything else.
+/// The reply to a service's `info` rpc, the handshake a client performs
+/// before anything else.
 ///
-/// This shape is frozen: a client of any release must still read it.
-/// Fields may be added, never changed or removed; an added field carries
-/// `#[serde(default)]`, so a newer client still reads an older daemon's
-/// reply, and unknown fields are never denied, so an older client reads a
-/// newer one's. `version` is the daemon's [`crate::VERSION`].
+/// This format is frozen: a client of any release must still be able to
+/// read it. Fields may be added, but never changed or removed. An added
+/// field carries `#[serde(default)]`, so that a newer client can still
+/// read an older daemon's reply. Unknown fields are never denied, so
+/// that an older client can read a newer daemon's reply.
+///
+/// The daemon and the tray each answer their `info` rpc with this type.
+/// `version` is the answering service's [`crate::VERSION`].
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ServiceInfo {
-    /// The daemon's release; clients check it with [`crate::compatible`].
+    /// The answering service's version. Clients check it with
+    /// [`crate::is_compatible`].
     pub version: String,
-    /// The keys the daemon publishes from a cache right now, so a client
-    /// knows when its history has arrived: once it holds a sample for
-    /// each one its subscriptions match. Empty from a daemon that
-    /// publishes none.
+    /// The keys the service publishes from a cache right now. They tell
+    /// a client when its history has arrived: once it holds a sample
+    /// for each of these keys that its subscriptions match. Empty from
+    /// a service that publishes none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<String>,
-    /// The file the service keeps its settings in, from one that has
-    /// one: the tray's. The daemon says where its files are in its own
-    /// state.
+    /// The file the service keeps its settings in, from a service that
+    /// has one, which is the tray. The daemon reports where its files
+    /// are in its own state instead.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub config: String,
 }
@@ -281,20 +316,23 @@ mod tests {
 
     #[test]
     fn an_update_s_reply_from_a_daemon_that_does_not_number_its_starts_reads_as_start_0() {
-        let older: Updated = serde_json::from_str(r#"{"disruptive":true}"#).unwrap();
+        let older: UpdateReport = serde_json::from_str(r#"{"disruptive":true}"#).unwrap();
         assert_eq!(
             older,
-            Updated {
+            UpdateReport {
                 disruptive: true,
                 start: 0
             }
         );
-        let numbered = Updated {
+        let numbered = UpdateReport {
             disruptive: true,
             start: 9,
         };
         let text = serde_json::to_string(&numbered).unwrap();
         assert_eq!(text, r#"{"disruptive":true,"start":9}"#);
-        assert_eq!(serde_json::from_str::<Updated>(&text).unwrap(), numbered);
+        assert_eq!(
+            serde_json::from_str::<UpdateReport>(&text).unwrap(),
+            numbered
+        );
     }
 }

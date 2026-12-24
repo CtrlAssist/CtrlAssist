@@ -654,7 +654,7 @@ impl App {
                 choices
                     .iter()
                     // A choice of other presets alone isn't this profile's.
-                    .filter(|choice| choice.offered_in(&preset))
+                    .filter(|choice| choice.is_offered_in(&preset))
                     .map(|choice| Choice {
                         value: choice.value.clone(),
                         label: choice.label.clone(),
@@ -687,7 +687,7 @@ impl App {
                     },
                 })
                 .collect(),
-            // A kind a later daemon serves that this release can't show.
+            // A kind a later daemon serves that this version can't show.
             _ => Vec::new(),
         };
         if choices.is_empty() {

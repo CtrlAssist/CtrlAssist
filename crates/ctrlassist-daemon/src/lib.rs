@@ -42,7 +42,7 @@ use zenoh::liveliness::LivelinessToken;
 use audio::AudioThread;
 use blacklist::Blacklist;
 use book::Book;
-use hider_socket::SocketWatch;
+use hider_socket::HiderSocketWatch;
 use hiding::Hiding;
 use hotplug::Watch;
 use profiles::Profiles;
@@ -242,7 +242,7 @@ pub struct Daemon {
     watch: Option<Watch>,
     /// The watch on where the hiding service's socket is made, if it
     /// could be started.
-    socket_watch: Option<SocketWatch>,
+    socket_watch: Option<HiderSocketWatch>,
     /// The watch on logind's seats, if it could be started.
     seat_watch: Option<seat::SeatWatch>,
     session: Session,
@@ -434,7 +434,7 @@ impl Daemon {
         // while it isn't known to be there, which is watched for from before the first look, so that one
         // made between the two is heard.
         let hiding = Hiding::new(&paths.hider);
-        let socket_watch = SocketWatch::start(&paths.hider, socket_changes)
+        let socket_watch = HiderSocketWatch::start(&paths.hider, socket_changes)
             .inspect_err(|error| {
                 warn!(%error, "the hiding service's socket can't be watched; the service is looked for only when it is next needed");
             })
@@ -445,7 +445,7 @@ impl Daemon {
             })
             .ok();
         let mechanism = hiding.mechanism();
-        let hider_version = hiding.service_release();
+        let hider_version = hiding.service_version();
         let mut reactor = Reactor::new(
             session.clone(),
             Book::new(known),

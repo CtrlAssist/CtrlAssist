@@ -62,7 +62,7 @@ async fn start_daemon(socket: &Path) -> Daemon {
 
 /// A client whose mirror holds all the daemon has published.
 async fn hydrated(socket: &Path) -> DaemonClient {
-    let client = DaemonClient::connect(socket).await.unwrap();
+    let client = DaemonClient::connect(socket).unwrap();
     eventually("the client never hydrated", || client.is_hydrated()).await;
     client
 }
@@ -142,7 +142,7 @@ struct Driven {
 impl Driven {
     /// Opens the interface on the daemon at `socket`.
     async fn open(socket: &Path) -> Self {
-        Self::on(DaemonClient::connect(socket).await.unwrap())
+        Self::on(DaemonClient::connect(socket).unwrap())
     }
 
     /// Opens the interface on `daemon`.
@@ -206,13 +206,13 @@ impl Driven {
 }
 
 /// Opened with no daemon, it says it is looking for one until its
-/// client's lookup has answered that none is there, and that the daemon
+/// client's connection has found nobody on the socket, and that the daemon
 /// isn't running only from then: no event comes with that answer, so it
 /// draws again for it. A daemon that starts after is shown as it comes.
 #[tokio::test(flavor = "multi_thread")]
 async fn with_no_daemon_it_looks_first_and_says_it_isnt_running_once_known() {
     let (_dir, socket) = socket();
-    let client = DaemonClient::connect(&socket).await.unwrap();
+    let client = DaemonClient::connect(&socket).unwrap();
     let tui = Driven::on(client.clone());
     tokio::time::timeout(CONVERGE, async {
         loop {
@@ -221,7 +221,7 @@ async fn with_no_daemon_it_looks_first_and_says_it_isnt_running_once_known() {
             let screen = tui.terminal.screen().join("\n");
             let known = client.is_presence_known();
             let away = screen.contains("daemon ○ not running");
-            assert!(known || !away, "away before the lookup answered:\n{screen}");
+            assert!(known || !away, "away before nobody was found:\n{screen}");
             if away {
                 assert!(screen.contains("The daemon isn't running."), "{screen}");
                 return;

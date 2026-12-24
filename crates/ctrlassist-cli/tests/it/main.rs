@@ -75,7 +75,7 @@ fn ctrlassist_ending(socket: &Path, arguments: &[&str]) -> Output {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn status_reports_a_running_daemon_and_its_release() {
+async fn status_reports_a_running_daemon_and_its_version() {
     let (_dir, socket) = socket();
     let daemon = start(&socket).await;
 
@@ -88,7 +88,7 @@ async fn status_reports_a_running_daemon_and_its_release() {
     );
     assert!(
         said.contains(&format!(
-            "daemon release: {VERSION} (this command: {VERSION})"
+            "daemon version: {VERSION} (this command: {VERSION})"
         )),
         "{said}"
     );
@@ -98,15 +98,29 @@ async fn status_reports_a_running_daemon_and_its_release() {
     let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(found["alive"], true);
     assert!(found["reason"].is_null());
-    assert_eq!(found["release"], VERSION);
+    assert_eq!(found["version"], VERSION);
     assert_eq!(found["compatible"], true);
     assert_eq!(
         found["audio"],
         serde_json::json!({"state": "off", "reason": "none in a test"})
     );
     assert_eq!(found["socket"], socket.to_str().unwrap());
+
+    daemon.stop().await;
+}
+
+/// `status` lists the clients that say they are there: none in so many
+/// words, then each kind with its version and how many where several
+/// are alike, and each one of them as JSON.
+#[tokio::test(flavor = "multi_thread")]
+async fn status_lists_the_clients_connected_to_the_daemon() {
+    let (_dir, socket) = socket();
+    let daemon = start(&socket).await;
+    let alone = text(&ctrlassist(&socket, &["status"]).stdout);
+    assert!(alone.contains("clients: none"), "{alone}");
+    let json = ctrlassist(&socket, &["status", "--json"]);
+    let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(found["clients"], serde_json::json!([]));
-    assert!(text(&plain.stdout).contains("clients: none"), "{said}");
 
     // A window and two terminal interfaces say they are there.
     let clients = [
@@ -116,7 +130,7 @@ async fn status_reports_a_running_daemon_and_its_release() {
     ];
     let mut there = Vec::new();
     for kind in clients {
-        let client = ctrlassist::DaemonClient::connect(&socket).await.unwrap();
+        let client = ctrlassist::DaemonClient::connect(&socket).unwrap();
         there.push((client.announce(kind), client));
     }
     let wanted = format!("clients: gui {VERSION}, tui {VERSION} (2)");
@@ -136,7 +150,7 @@ async fn status_reports_a_running_daemon_and_its_release() {
         .unwrap()
         .iter()
         .map(|client| {
-            assert_eq!(client["release"], VERSION);
+            assert_eq!(client["version"], VERSION);
             assert!(client["instance"].is_string());
             client["kind"].as_str().unwrap()
         })
@@ -164,7 +178,7 @@ fn status_reports_no_daemon_as_a_failure_that_says_so() {
     assert_eq!(found["alive"], false);
     assert_eq!(found["reason"], "unreachable");
     assert!(found["error"].is_null());
-    assert!(found["release"].is_null() && found["compatible"].is_null());
+    assert!(found["version"].is_null() && found["compatible"].is_null());
     assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
 }
 
@@ -454,7 +468,7 @@ async fn status_tells_a_socket_with_no_token_from_one_that_does_not_open() {
     let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(found["alive"], false);
     assert_eq!(found["reason"], "no-token");
-    assert!(found["release"].is_null() && found["error"].is_null());
+    assert!(found["version"].is_null() && found["error"].is_null());
     assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
 
     daemon.stop().await;
@@ -482,7 +496,7 @@ fn status_reports_a_socket_that_refuses_the_caller_as_unreachable() {
     assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
 }
 
-/// A daemon whose token is up but that doesn't say its release isn't
+/// A daemon whose token is up but that doesn't say its version isn't
 /// healthy, and `status --json` says so in its one object.
 #[tokio::test(flavor = "multi_thread")]
 async fn status_reports_a_daemon_that_does_not_answer_as_a_failure() {
@@ -497,7 +511,7 @@ async fn status_reports_a_daemon_that_does_not_answer_as_a_failure() {
         text(&plain.stdout)
     );
     assert!(
-        text(&plain.stderr).contains("the daemon didn't say its release"),
+        text(&plain.stderr).contains("the daemon didn't say its version"),
         "{}",
         text(&plain.stderr)
     );
@@ -507,12 +521,12 @@ async fn status_reports_a_daemon_that_does_not_answer_as_a_failure() {
     let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(found["alive"], true);
     assert!(found["reason"].is_null());
-    assert!(found["release"].is_null() && found["compatible"].is_null());
+    assert!(found["version"].is_null() && found["compatible"].is_null());
     assert!(
         found["error"]
             .as_str()
             .unwrap()
-            .contains("didn't say its release"),
+            .contains("didn't say its version"),
         "{found}"
     );
     assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
@@ -1032,7 +1046,7 @@ fn status_as_json_says_there_is_no_socket_without_a_runtime_directory() {
                 "alive": false,
                 "reason": "unreachable",
                 "socket": null,
-                "release": null,
+                "version": null,
                 "compatible": null,
                 "audio": null,
                 "clients": null,

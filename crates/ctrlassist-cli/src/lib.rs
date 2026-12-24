@@ -41,13 +41,13 @@ pub enum By {
 /// The verbs.
 #[derive(Subcommand, Debug)]
 pub enum Command {
-    /// Say whether the daemon is running, which release it is, whether
+    /// Say whether the daemon is running, which version it is, whether
     /// the setups' audio is on, and which clients are connected: the
     /// tray, the settings window and the terminal interface, each with
-    /// its release.
+    /// its version.
     Status {
         /// Print one JSON object, and exit with status 1 if the daemon is
-        /// missing, doesn't say its release, or is incompatible.
+        /// missing, doesn't say its version, or is incompatible.
         #[arg(long)]
         json: bool,
     },
@@ -135,7 +135,14 @@ pub enum Command {
     Profile(Profile),
     /// Open the terminal interface: the pads and the profiles, with
     /// start, stop, hand-over and a profile's settings.
-    Tui,
+    Tui {
+        /// Don't ask the session bus to start the daemon when none is
+        /// running; wait for one to come. For running a daemon by hand
+        /// beside an installed one, which the bus would start in its
+        /// place.
+        #[arg(long)]
+        no_autostart: bool,
+    },
     /// Become one of CtrlAssist's long-running processes.
     #[command(subcommand)]
     Service(Service),
@@ -310,10 +317,11 @@ fn blocking(
 /// A client whose mirror holds all the daemon on `socket` has published,
 /// or nothing if no daemon listens there or it goes away.
 async fn hydrated(socket: &Path) -> Option<DaemonClient> {
-    // A session that doesn't keep dialing, so no daemon is known at once.
+    // A session of the command's own, which fails at once when nothing
+    // listens, where a client's connection would wait.
     let config = ctrlassist_protocol::bootstrap::client_config(socket).ok()?;
     let session = zenoh::open(config).await.ok()?;
-    let client = DaemonClient::with_session(session).await.ok()?;
+    let client = DaemonClient::with_session(session).await;
     let mut config = StateWatcherConfig::default();
     config.fallback_poll_interval = Duration::ZERO;
     let mut watcher = StateWatcher::new(&client, None, config);
@@ -343,7 +351,7 @@ mod tests {
     }
 
     /// A socket that can never connect stands in for "no daemon": the
-    /// link fails fast, so completion yields nothing without approaching
+    /// open fails fast, so completion yields nothing without approaching
     /// the budget, and the prompt is never held.
     #[test]
     fn candidates_are_none_and_prompt_without_a_daemon() {

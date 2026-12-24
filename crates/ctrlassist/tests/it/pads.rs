@@ -1,9 +1,10 @@
-//! Pads through the SDK, against a live daemon and fake pads: what the
-//! daemon knows of them, what it remembers, and the two things to ask of
-//! one.
+//! Tests of pads through the SDK, against a live daemon and fake pads:
+//! what the daemon knows about them, what it remembers, and the two
+//! requests a client can make about one, to identify it and to forget
+//! it.
 //!
-//! The machine's own pads are in every list too, so each case looks only
-//! for the pad it made, by a model number no other case uses.
+//! The machine's own pads are in every list too, so each test looks
+//! only for the pad it made, by a model number that no other test uses.
 
 use std::time::{Duration, Instant};
 
@@ -16,9 +17,10 @@ use crate::client::{eventually, next_matching, socket, start_daemon};
 
 const VENDOR: u16 = 0x1209;
 
-/// A client whose mirror holds all the daemon has published.
+/// Returns a client whose mirror holds everything the daemon has
+/// published.
 async fn hydrated(socket: &std::path::Path) -> DaemonClient {
-    let client = DaemonClient::connect(socket).await.unwrap();
+    let client = DaemonClient::connect(socket).unwrap();
     eventually("the client never hydrated", async || client.is_hydrated()).await;
     client
 }
@@ -55,14 +57,15 @@ async fn a_pad_is_listed_while_connected_and_remembered_until_forgotten() {
         ErrorCode::UnknownPad
     );
 
-    // It connects: listed, with what the kernel says of it.
+    // Once connected, the pad is listed with what the kernel reports
+    // about it.
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
     let fake = FakePad::new("SDK Listed Pad", VENDOR, PRODUCT).unwrap();
     let id = format!("{model}:SDK Listed Pad");
     let changed = StateEvent::PadChanged { pad: id.clone() };
     next_matching(&mut watcher, |e| *e == changed).await;
-    // Whether it can rumble is learned after it is taken in, and follows
-    // as a change.
+    // Whether the pad can rumble is learned after it is first listed,
+    // and is published as a later change.
     while of_model(&client, PRODUCT).unwrap().rumble.is_none() {
         next_matching(&mut watcher, |e| *e == changed).await;
     }
@@ -72,8 +75,8 @@ async fn a_pad_is_listed_while_connected_and_remembered_until_forgotten() {
     assert!(pad.connected && !pad.hidden && pad.setup.is_none());
     assert_eq!(pad.rumble, Some(false));
 
-    // While connected it can't be forgotten, and it has nothing to buzz
-    // with.
+    // While connected it can't be forgotten, and it can't be identified
+    // because it has no rumble.
     assert_eq!(
         refusal(client.forget_pad(&id).await),
         ErrorCode::PadConnected
@@ -87,8 +90,9 @@ async fn a_pad_is_listed_while_connected_and_remembered_until_forgotten() {
         ErrorCode::PadWithoutRumble
     );
 
-    // It leaves: still known, no longer connected.
-    // The change that said whether it can rumble may still be queued.
+    // Once disconnected, the pad is still known but no longer
+    // connected. The change that said whether it can rumble may still
+    // be queued.
     drop(fake);
     while of_model(&client, PRODUCT).unwrap().connected {
         next_matching(&mut watcher, |e| *e == changed).await;
@@ -102,7 +106,8 @@ async fn a_pad_is_listed_while_connected_and_remembered_until_forgotten() {
         ErrorCode::PadDisconnected
     );
 
-    // A daemon that starts later still knows it, from its first state on.
+    // A daemon that starts later still knows the pad, from the first
+    // state it publishes.
     daemon.stop().await;
     let daemon = start_daemon(&socket).await;
     next_matching(&mut watcher, |e| {
@@ -114,7 +119,8 @@ async fn a_pad_is_listed_while_connected_and_remembered_until_forgotten() {
     assert!(!remembered.connected);
     assert_eq!(remembered.rumble, Some(false));
 
-    // Forgotten, it is gone from the list, and from the next daemon's.
+    // Once forgotten, the pad is gone from this daemon's list and from
+    // the next daemon's.
     client.forget_pad(&model).await.unwrap();
     next_matching(&mut watcher, |e| *e == changed).await;
     assert_eq!(of_model(&client, PRODUCT), None);
@@ -138,7 +144,8 @@ async fn a_pad_connected_before_the_daemon_is_in_its_first_state() {
     let _fake = FakePad::new("SDK Early Pad", VENDOR, PRODUCT).unwrap();
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
-    // Hydrated means all of it: no wait before the read.
+    // A hydrated client has the whole of the first state, so the read
+    // needs no wait.
     let client = hydrated(&socket).await;
     assert!(of_model(&client, PRODUCT).unwrap().connected);
     daemon.stop().await;
@@ -158,15 +165,16 @@ async fn identify_buzzes_the_pad_for_as_long_as_asked() {
     let pad = of_model(&client, PRODUCT).unwrap();
     assert_eq!(pad.rumble, Some(true));
 
-    // Named by its key segment, as a client that read the key would.
+    // The pad is named by its key segment, as a client that read the
+    // key would name it.
     let segment = ctrlassist_protocol::keys::pad_id(&pad.id);
     let asked = Instant::now();
     client
         .identify_pad(&segment, Duration::from_millis(300))
         .await
         .unwrap();
-    // The reply means the pad took the effect; a thread of the pad's own
-    // then sets the motors running.
+    // The reply means the pad accepted the effect. A thread belonging
+    // to the fake pad then starts the motors.
     eventually("the buzz never started", async || !fake.motors().is_empty()).await;
     assert_eq!(fake.motors()[..1], [(0xa000, 0xa000)]);
     eventually("the buzz never ended", async || fake.motors().len() > 1).await;
@@ -177,7 +185,7 @@ async fn identify_buzzes_the_pad_for_as_long_as_asked() {
         "a 300 ms buzz ended after {buzzed:?}"
     );
 
-    // A daemon that stops takes a buzz under way with it.
+    // A daemon that stops also ends a buzz that is under way.
     client
         .identify_pad(&pad.id, Duration::from_secs(5))
         .await
@@ -241,7 +249,8 @@ async fn the_identities_are_listed_with_whether_they_can_be_made() {
     assert_eq!(
         listed,
         [
-            // Made through uhid, which a machine may not offer.
+            // Made through uhid, which a machine may not have
+            // available.
             (
                 "dualsense",
                 0x054c,
@@ -249,8 +258,8 @@ async fn the_identities_are_listed_with_whether_they_can_be_made() {
                 ctrlassist_test::uhid_available()
             ),
             ("generic", 0x1234, 0x5678, available),
-            // Made through uhid for the kernel's own driver for the pad,
-            // which a machine may not have loaded.
+            // Made through uhid and bound by the kernel's own driver
+            // for the pad, which a machine may not have loaded.
             (
                 "steam-controller",
                 0x28de,
@@ -263,15 +272,17 @@ async fn the_identities_are_listed_with_whether_they_can_be_made() {
     );
     assert_eq!(identities[3].name, "Microsoft Xbox Series S|X Controller");
 
-    // Gone with the daemon, as everything it published is.
+    // The identities are cleared when the daemon goes, like everything
+    // else it published.
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
     daemon.stop().await;
     next_matching(&mut watcher, |e| *e == StateEvent::IdentitiesChanged).await;
     assert!(client.list_identities().unwrap().is_empty());
 }
 
-/// A daemon in use leaves the tests' fake pads alone: a test run beside
-/// it neither fills its list of pads nor starts its profiles.
+/// Checks that a daemon in normal use ignores the tests' fake pads, so
+/// that a test run beside it neither fills its list of pads nor starts
+/// its profiles.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_was_not_asked_to_takes_no_fake_pad_for_a_pad() {
     const TEST: &str = "a_daemon_that_was_not_asked_to_takes_no_fake_pad_for_a_pad";
@@ -291,16 +302,17 @@ async fn a_daemon_that_was_not_asked_to_takes_no_fake_pad_for_a_pad() {
         .unwrap();
     let _after = FakePad::new("Unseen After", 0x1209, 0x8c01).unwrap();
     let _rumble = RumblePad::new("Unseen Rumble", 0x1209, 0x8c02).unwrap();
-    // Time for the pads to have been seen, had they been taken.
+    // Long enough for the pads to have been listed, if the daemon had
+    // accepted them.
     tokio::time::sleep(Duration::from_millis(300)).await;
     let unseen = |pads: Vec<Pad>| pads.iter().all(|pad| !pad.name.starts_with("Unseen"));
     assert!(unseen(client.list_pads().unwrap()));
     assert!(client.list_setups().unwrap().is_empty());
     daemon.stop().await;
 
-    // One that was asked to takes them, under the names they had before
-    // they were marked: where a fake pad says it is plugged is its
-    // marker, and no part of what it is known by.
+    // A daemon told to accept fake pads lists them under the same ids
+    // they had before they were marked as fake. The marker is the
+    // physical location a fake pad reports, which is no part of its id.
     let other = crate::client::socket();
     let daemon = start_daemon(&other.1).await;
     let client = hydrated(&other.1).await;
@@ -316,12 +328,14 @@ async fn a_daemon_that_was_not_asked_to_takes_no_fake_pad_for_a_pad() {
     daemon.stop().await;
 }
 
-/// A DualSense no setup has is told apart by its raw node where the
-/// daemon can open it: buzzed there, its player LEDs blinked and its
-/// lightbar left alone, and all of it given back when the time asked is
-/// up. It is said to have something to be told by; asked by its lights
-/// alone it blinks, and by its speaker alone, having no sound card here,
-/// it is refused.
+/// Checks that a free DualSense is identified through its raw node,
+/// where the daemon can open it. Its player LEDs blink there and its
+/// lightbar is left alone, and once the requested time is up its
+/// motors are at rest. Where the kernel's driver gives the pad rumble
+/// it is buzzed there too, which isn't checked. The pad is published as
+/// having something to identify it by. Identified by its lights alone,
+/// it blinks. Identified by its speaker alone, it is refused, because
+/// the test's daemon has no audio to play a tone with.
 #[tokio::test(flavor = "multi_thread")]
 async fn identify_blinks_a_free_dualsense_and_buzzes_it_by_its_raw_node() {
     const TEST: &str = "identify_blinks_a_free_dualsense_and_buzzes_it_by_its_raw_node";
@@ -344,7 +358,8 @@ async fn identify_blinks_a_free_dualsense_and_buzzes_it_by_its_raw_node() {
     .await;
     assert!(of_id(&client, id).unwrap().identify);
 
-    // What a report says of the lights it marks, and of the motors.
+    // What a report says: which lights it sets, the player LEDs' value,
+    // and the motors' level.
     let said = |sent: &Vec<u8>| (sent[2] & 0x14, sent[44], sent[3] | sent[4]);
     let since = |from: usize| -> Vec<_> { fake.outputs()[from..].iter().map(said).collect() };
     let before = fake.outputs().len();
@@ -353,8 +368,9 @@ async fn identify_blinks_a_free_dualsense_and_buzzes_it_by_its_raw_node() {
         .identify_pad(id, Duration::from_millis(400))
         .await
         .unwrap();
-    // Its motors run meanwhile only where its driver has rumble, which
-    // some kernels build it without: the lights are what is looked for.
+    // The motors run during this only where the pad's driver has
+    // rumble, which some kernels build it without, so the test looks
+    // for the lights.
     let shown = |players: u8| {
         let sent = since(before);
         sent.iter()
@@ -365,8 +381,9 @@ async fn identify_blinks_a_free_dualsense_and_buzzes_it_by_its_raw_node() {
         shown(0).is_some_and(|off| Some(off) > shown(0x1f))
     })
     .await;
-    // Given back: the last it is sent has its motors stopped and the
-    // player LEDs its driver has, once the time asked is up.
+    // The pad is given back once the requested time is up: the last
+    // report it is sent sets the player LEDs and has the motors at
+    // rest.
     eventually("it never was given back", async || {
         asked.elapsed() >= Duration::from_millis(400)
             && since(before)
@@ -414,9 +431,11 @@ fn of_id(client: &DaemonClient, id: &str) -> Option<Pad> {
     pads.into_iter().find(|pad| pad.id == id)
 }
 
-/// A free DualSense on Bluetooth has no sound card: its tone goes to it
-/// in reports on its raw node, with its speaker set to play them, beside
-/// the reports that blink it; and by its speaker alone as well.
+/// Checks that a free DualSense on Bluetooth plays its identifying
+/// tone. It has no sound card, so the tone is sent in reports on its
+/// raw node, with its speaker set to play them, alongside the reports
+/// that blink its lights. The tone also plays when the pad is
+/// identified by its speaker alone.
 #[tokio::test(flavor = "multi_thread")]
 async fn identify_plays_a_free_dualsense_on_bluetooth_its_tone_in_reports() {
     const TEST: &str = "identify_plays_a_free_dualsense_on_bluetooth_its_tone_in_reports";
@@ -440,8 +459,8 @@ async fn identify_plays_a_free_dualsense_on_bluetooth_its_tone_in_reports() {
     let pad = of_id(&client, id).unwrap();
     assert_eq!((pad.bus, pad.identify), (Some(5), true));
 
-    // The reports that carry sound, and the ones that set the pad's
-    // lights or its way out, each by its number.
+    // Counts the sent reports with a given number. One number carries
+    // sound, and another sets the pad's lights or its audio output.
     let count = |from: usize, number: u8| {
         let sent = fake.outputs();
         sent[from..].iter().filter(|sent| sent[0] == number).count()
@@ -451,7 +470,7 @@ async fn identify_plays_a_free_dualsense_on_bluetooth_its_tone_in_reports() {
         .identify_pad(id, Duration::from_millis(300))
         .await
         .unwrap();
-    // 0.35 s of it, a report for each 10.7 ms.
+    // The tone lasts 0.35 s, with a report for each 10.7 ms.
     eventually("the tone never was played", async || {
         count(before, 0x36) >= 30
     })

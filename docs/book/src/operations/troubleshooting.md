@@ -2,12 +2,12 @@
 
 ## Where to look first
 
-The GUI's **About** page says which parts of CtrlAssist are running and the release each runs, and its **Diagnostics** button copies a report to paste into a bug report. The dots at the foot of the GUI's sidebar say the same at a glance.
+The GUI's **About** page says which parts of CtrlAssist are running and the version each runs, and its **Diagnostics** button copies a report to paste into a bug report. The dots at the foot of the GUI's sidebar say the same at a glance.
 
 From a terminal, which is where the logs are:
 
 ```sh
-ctrlassist status          # is the daemon there, which release, is there audio, and what is connected to it
+ctrlassist status          # is the daemon there, which version, is there audio, and what is connected to it
 ctrlassist pads            # which controllers it sees
 ctrlassist setups          # what is running, and what each is waiting for
 journalctl --user -u ctrlassist-daemon -e
@@ -127,9 +127,9 @@ journalctl --user -u ctrlassist-daemon | grep -i real-time
 
 If it was refused, the limit that allows it hasn't reached your session: log out and back in after installing. On NixOS, check `services.ctrlassist.realtime` is on.
 
-## "runs release … can't talk to"
+## "runs version … can't talk to"
 
-The daemon and the command (or the tray) are from different releases, usually just after an upgrade while the old daemon is still running. Restart it:
+The daemon and the command (or the tray) are from different release lines, usually just after an upgrade while the old daemon is still running. Restart it:
 
 ```sh
 systemctl --user restart ctrlassist-daemon ctrlassist-tray

@@ -188,7 +188,7 @@ fn draw_absent(frame: &mut Frame, area: Rect, view: &View) {
     let lines = if let Some(theirs) = &view.mismatch {
         vec![
             Line::raw(format!(
-                "The daemon is release {theirs}, and this command is {}.",
+                "The daemon is version {theirs}, and this command is {}.",
                 ctrlassist_protocol::VERSION
             )),
             Line::raw("Restart the daemon, usually one left running from before an upgrade:"),
@@ -542,7 +542,7 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
 /// none, or which of its pads have no sound card.
 fn amiss_lines(view: &View, setup: &Setup) -> Vec<String> {
     let mut lines: Vec<String> = setup
-        .seen_twice(&view.pads)
+        .sources_seen_twice(&view.pads)
         .map(|source| {
             format!(
                 "{} isn't hidden: some games see it twice and stutter",
@@ -932,7 +932,7 @@ pub(crate) mod tests {
         let mut other = view(None);
         other.mismatch = Some("0.4.0".to_string());
         let screen_other = screen(&other, &app, 100, 12);
-        assert_shows(&screen_other, "The daemon is release 0.4.0");
+        assert_shows(&screen_other, "The daemon is version 0.4.0");
         let arriving = View {
             known: true,
             alive: true,

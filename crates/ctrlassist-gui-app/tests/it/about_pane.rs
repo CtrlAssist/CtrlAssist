@@ -58,7 +58,7 @@ fn with_nothing_running_every_part_but_the_window_is_absent() {
 }
 
 #[test]
-fn a_running_daemon_says_its_release_its_files_and_how_pads_are_hidden() {
+fn a_running_daemon_says_its_version_its_files_and_how_pads_are_hidden() {
     let parts = Parts {
         daemon: ServiceHealth::Ok,
         daemon_version: VERSION.to_string(),
@@ -74,38 +74,38 @@ fn a_running_daemon_says_its_release_its_files_and_how_pads_are_hidden() {
     let all = rows(&parts);
     let daemon = row(&all, "daemon");
     assert_eq!(daemon.chip.as_str(), format!("v{VERSION}"));
-    assert_eq!(daemon.tip, "Same release as this window");
+    assert_eq!(daemon.tip, "Same version as this window");
     assert_eq!(daemon.config_path, "/home/someone/.config/ctrlassist");
     assert!(!daemon.tip.contains("real-time"));
     assert_eq!(daemon.description, "Pads, setups and profiles.");
     assert_eq!(row(&all, "hider").chip.as_str(), format!("v{VERSION}"));
     assert_eq!(row(&all, "hider").friendly_name, "Hiding");
     assert_eq!(row(&all, "gui").friendly_name, "GUI");
-    // Hiding through the service, its release not passed on.
+    // Hiding through the service, its version not passed on.
     let unsaid = rows(&Parts {
         hider_version: String::new(),
         ..parts.clone()
     });
     assert_eq!(row(&unsaid, "hider").chip, "—");
-    assert_eq!(row(&unsaid, "hider").tip, "Release not read yet");
+    assert_eq!(row(&unsaid, "hider").tip, "Version not read yet");
     assert_eq!(row(&all, "tray").chip.as_str(), format!("v{VERSION}"));
     assert_eq!(row(&all, "cli").health, ServiceHealth::Ok);
 
-    // Its release not read yet: there, with nothing against it.
+    // Its version not read yet: there, with nothing against it.
     let unread = rows(&Parts {
         daemon_version: String::new(),
         ..parts.clone()
     });
     assert_eq!(row(&unread, "daemon").chip, "—");
     assert!(row(&unread, "daemon").online);
-    // The tray's likewise, between its start and its release's check.
+    // The tray's likewise, between its start and its version's check.
     let unread = rows(&Parts {
         tray_version: String::new(),
         ..parts.clone()
     });
     let tray = row(&unread, "tray");
     assert_eq!(tray.chip, "—");
-    assert_eq!(tray.tip, "Release not read yet");
+    assert_eq!(tray.tip, "Version not read yet");
     assert!(tray.online);
 
     // The daemon just started and still looking for the hiding service:
@@ -334,7 +334,7 @@ fn a_click_on_a_chip_that_only_has_a_tip_leaves_the_keys_where_they_were() {
     assert_eq!(nav.get_focus_id(), "sidebar-about");
     assert_eq!(nav.get_column(), 0);
 
-    // The window's own row says its release on a chip with a tip.
+    // The window's own row says its version on a chip with a tip.
     let chip = ElementHandle::find_by_accessible_label(&app, &format!("v{VERSION}"))
         .next()
         .expect("the window's row has a chip");

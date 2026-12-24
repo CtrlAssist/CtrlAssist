@@ -175,7 +175,7 @@ Packages also install shell completion for the `ctrlassist` CLI (bash, zsh, fish
 
 ### Check that it works
 
-Open **CtrlAssist** from your application menu. At the foot of its sidebar, **Daemon** and **Tray** should each have a green dot, and **Hiding** too where the hiding service is installed, and the **Pads** page should list your controllers. The **About** page says which release each part runs. If something is missing, see [Troubleshooting](../operations/troubleshooting.md).
+Open **CtrlAssist** from your application menu. At the foot of its sidebar, **Daemon** and **Tray** should each have a green dot, and **Hiding** too where the hiding service is installed, and the **Pads** page should list your controllers. The **About** page says which version each part runs. If something is missing, see [Troubleshooting](../operations/troubleshooting.md).
 
 <details><summary id="check-from-a-terminal">From a terminal</summary>
 
@@ -183,7 +183,7 @@ Open **CtrlAssist** from your application menu. At the foot of its sidebar, **Da
 ctrlassist status
 ```
 
-It should say the daemon is alive and which release it runs. Then `ctrlassist pads` lists the controllers it sees.
+It should say the daemon is alive and which version it runs. Then `ctrlassist pads` lists the controllers it sees.
 
 </details>
 

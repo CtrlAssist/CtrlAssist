@@ -81,6 +81,13 @@ struct Args {
     /// required when XDG_RUNTIME_DIR is unset).
     #[arg(long)]
     socket: Option<std::path::PathBuf>,
+
+    /// Don't ask the session bus to start the daemon or the tray when
+    /// one isn't running; wait for each to come. For running them by
+    /// hand beside installed ones, which the bus would start in their
+    /// place.
+    #[arg(long)]
+    no_autostart: bool,
 }
 
 /// Process entry point. The `ctrlassist-gui` binary's `main()` is a thin
@@ -198,29 +205,28 @@ pub fn run() -> Result<()> {
     let nav = nav::wire(&app);
     icons::load(&app);
 
-    // The daemon: connected to whether or not it is there yet, and
-    // followed from then on.
-    let daemon = rt
-        .block_on(ctrlassist::DaemonClient::connect(&socket))
-        .context("couldn't open a session for the daemon's socket")?;
-    // Said to the daemon's other clients for as long as the window runs.
-    let _presence = {
+    // The daemon: a client of it whether or not it is there yet, which
+    // follows it from when it is. The tray on the same connection: it serves
+    // through the daemon. Each of these starts tasks, on the runtime.
+    let (daemon, tray, _announcement) = {
         let _on = rt.enter();
-        daemon.announce(ctrlassist::ClientKind::Gui)
+        let daemon = ctrlassist::DaemonClient::connect(&socket)
+            .context("the daemon's socket can't be named to zenoh")?;
+        let tray = ctrlassist::TrayClient::with_daemon(&daemon);
+        // Said to the daemon's other clients for as long as the window
+        // runs.
+        let announcement = daemon.announce(ctrlassist::ClientKind::Gui);
+        (daemon, tray, announcement)
     };
-    // The tray, on the same session: it serves through the daemon. With
-    // no client for it the window still works, and shows no tray.
-    let tray = rt
-        .block_on(ctrlassist::TrayClient::beside(&daemon))
-        .map_err(|error| tracing::warn!(%error, "the tray can't be followed"))
-        .ok();
-    rt.spawn(state::ask_for_services(
-        daemon.clone(),
-        tray.clone(),
-        socket,
-    ));
-    state::wire_reload(&app, &daemon, tray.as_ref());
-    settings::wire(&app, tray.as_ref());
+    if !args.no_autostart {
+        rt.spawn(state::ask_for_services(
+            daemon.clone(),
+            tray.clone(),
+            socket,
+        ));
+    }
+    state::wire_reload(&app, &daemon, &tray);
+    settings::wire(&app, &tray);
     about::wire(&app, &daemon);
     pads::wire(&app, &daemon, &nav);
     live::wire(&app, &daemon);

@@ -64,7 +64,7 @@ fn snapshot(daemon: &DaemonClient, lifetime: u64) -> View {
             .service_info()
             .map(|info| info.version)
             .filter(|theirs| {
-                !ctrlassist_protocol::compatible(ctrlassist_protocol::VERSION, theirs)
+                !ctrlassist_protocol::is_compatible(ctrlassist_protocol::VERSION, theirs)
             }),
         daemon: daemon.daemon_state().ok().flatten(),
         pads: daemon.list_pads().unwrap_or_default(),
@@ -111,14 +111,14 @@ pub(crate) async fn follow(
     let mut lifetime = 0;
     // A preset's fields, asked once of each daemon that comes.
     let mut fields = Vec::new();
-    let mut answered = std::pin::pin!(daemon.presence_known());
+    let mut answered = std::pin::pin!(daemon.wait_presence_known());
     loop {
         // Before the view is read: known first, the view then agrees.
         let known = daemon.is_presence_known();
         if !daemon.is_available() {
             fields.clear();
         } else if fields.is_empty() {
-            match daemon.preset_form().await {
+            match daemon.fetch_preset_form().await {
                 Ok(served) => fields = served,
                 Err(error) => warn!(%error, "the daemon didn't say what a preset's fields are"),
             }
@@ -356,7 +356,10 @@ async fn perform(
             setup,
             node,
             choice,
-        } => (daemon.select(&setup, &node, Some(&choice)).await, true),
+        } => (
+            daemon.select_choice(&setup, &node, Some(&choice)).await,
+            true,
+        ),
         Action::Identify(pad) => (daemon.identify_pad(&pad, BUZZ).await, false),
         Action::Forget(pad) => (daemon.forget_pad(&pad).await, false),
         Action::Put {
@@ -598,7 +601,7 @@ mod tests {
         daemon: Option<Daemon>,
         watching: StateWatcherConfig,
     ) -> Rig {
-        let client = DaemonClient::connect(&paths.socket).await.unwrap();
+        let client = DaemonClient::connect(&paths.socket).unwrap();
         let (actions, clicked) = mpsc::unbounded_channel();
         let (notifier, toasts) = Notifier::capturing(notify::NotificationSettings::default());
         let tray = Arc::new(Mutex::new(PadTray::new(actions)));
@@ -905,9 +908,7 @@ mod tests {
 
         // A tray that starts later shows what was picked: it is the
         // profile, and nothing of it is the tray's to remember.
-        let client = DaemonClient::connect(Path::new(&rig.paths.socket))
-            .await
-            .unwrap();
+        let client = DaemonClient::connect(Path::new(&rig.paths.socket)).unwrap();
         let (actions, _clicked) = mpsc::unbounded_channel();
         let (notifier, _toasts) = Notifier::capturing(notify::NotificationSettings::default());
         let later = Arc::new(Mutex::new(PadTray::new(actions)));
@@ -977,17 +978,17 @@ mod tests {
     }
 
     /// A tray started with the daemon already up never says the daemon
-    /// isn't running: its client reads no daemon until its link is up
-    /// and the daemon's keys subscribed, and until the daemon's presence
-    /// is known the tray says only that it is reading.
+    /// isn't running: its client reads no daemon until its connection has
+    /// a session and the daemon's keys subscribed, and until the daemon's
+    /// presence is known the tray says only that it is reading.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_tray_started_beside_a_running_daemon_never_says_it_is_away() {
         let (_dir, paths) = place(0);
         let _daemon = start_daemon(&paths).await;
-        // Each tray's client dials a link of its own, so each run races
+        // Each tray's client has a connection of its own, so each run races
         // the first looks against the daemon being found anew.
         for _ in 0..10 {
-            let client = DaemonClient::connect(&paths.socket).await.unwrap();
+            let client = DaemonClient::connect(&paths.socket).unwrap();
             let (actions, _clicked) = mpsc::unbounded_channel();
             let (notifier, _toasts) = Notifier::capturing(notify::NotificationSettings::default());
             let tray = Arc::new(Mutex::new(PadTray::new(actions)));
@@ -1015,12 +1016,12 @@ mod tests {
     }
 
     /// A tray started with no daemon says only that it is reading until
-    /// its client's lookup has answered that none is there, and that the
+    /// its client's connection has found nobody on the socket, and that the
     /// daemon isn't running from then. No event comes with that answer:
     /// the tray looks again for it. The daemon's coming after that is
     /// said by no notification.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_tray_with_no_daemon_says_so_once_the_lookup_has_answered_and_not_that_it_came() {
+    async fn a_tray_with_no_daemon_says_so_once_nobody_is_found_and_not_that_it_came() {
         let (dir, paths) = place(0);
         // No poll: only the answer has the tray look again.
         let mut watching = StateWatcherConfig::default();
@@ -1034,7 +1035,7 @@ mod tests {
                 let (title, menu) = said_of_the_daemon(&rig.tray).await;
                 let known = rig.client.is_presence_known();
                 let away = title == "CtrlAssist [daemon not running]";
-                assert!(known || !away, "away before the lookup answered");
+                assert!(known || !away, "away before nobody was found");
                 assert_eq!(
                     away,
                     menu.starts_with("- The CtrlAssist daemon isn't running\n"),
@@ -1088,7 +1089,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         rig.shows("Managed: On >").await;
-        let elsewhere = DaemonClient::connect(&rig.paths.socket).await.unwrap();
+        let elsewhere = DaemonClient::connect(&rig.paths.socket).unwrap();
         elsewhere.put_profile("default", &off).await.unwrap();
         rig.shows("Managed: Off >").await;
     }

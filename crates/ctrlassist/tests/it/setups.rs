@@ -1,6 +1,6 @@
-//! Setups through the SDK, against a live daemon and fake pads: a
-//! profile run end to end, from a press on a pad to the same press on
-//! the virtual pad a game would read.
+//! Tests of setups through the SDK, against a live daemon and fake
+//! pads: a profile is run end to end, from a press on a pad to the same
+//! press on the virtual pad that a game would read.
 
 use std::fs::File;
 use std::os::fd::OwnedFd;
@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use ctrlassist::{
-    DaemonClient, ErrorCode, Mirror, MirrorButton, Phase, Setup, StateEvent, StateWatcher,
+    DaemonClient, ErrorCode, PadSnapshot, Phase, Setup, SnapshotButton, StateEvent, StateWatcher,
     StateWatcherConfig,
 };
 use ctrlassist_core::gamepad;
@@ -17,38 +17,41 @@ use ctrlassist_test::{FakePad, can_make_pads, phys_connected, phys_of};
 
 use crate::client::{eventually, next_matching, socket, start_daemon};
 
-/// The fake pads' vendor. Each test makes pads of products of its own:
-/// a test's daemon sees every pad on the machine, those of the tests
-/// running beside it included, and a profile that names a model takes
-/// whichever pad of it it finds.
+/// The fake pads' vendor. Each test makes pads with product numbers of
+/// its own, because a test's daemon sees every pad on the machine,
+/// including those of the tests running beside it, and a profile that
+/// names a model takes whichever pad of that model it finds.
 const VENDOR: u16 = 0x1209;
 
-/// A priority profile over two models of fake pad.
+/// Returns a priority profile over two models of fake pad.
 fn priority(primary: u16, assist: u16) -> String {
     format!(
         "mode = \"priority\"\nprimary = \"model:{VENDOR:04x}:{primary:04x}\"\nassist = \"model:{VENDOR:04x}:{assist:04x}\"\n"
     )
 }
 
-/// What the stand-in for the hiding service was asked about setups'
-/// pads. A DualSense connected to the machine is copied by any daemon
-/// with a hiding service, which is asked for its raw node; that is no
-/// part of what these tests are about.
+/// Returns what the stand-in for the hiding service was asked about the
+/// setups' pads. It leaves out requests for a raw node: any daemon with
+/// a hiding service copies a DualSense that is connected to the
+/// machine, and asks the service for its raw node to do so, which has
+/// nothing to do with these tests.
 fn asked(hider: &ctrlassist_test::FakeHider) -> Vec<ctrlassist_test::Asked> {
     let mut asked = hider.asked();
     asked.retain(|asked| !matches!(asked, ctrlassist_test::Asked::Raw(_)));
     asked
 }
 
-/// A client whose mirror holds all the daemon has published.
+/// Returns a client whose mirror holds everything the daemon has
+/// published.
 pub(crate) async fn hydrated(socket: &Path) -> DaemonClient {
-    let client = DaemonClient::connect(socket).await.unwrap();
+    let client = DaemonClient::connect(socket).unwrap();
     eventually("the client never hydrated", async || client.is_hydrated()).await;
     client
 }
 
-/// Waits until the daemon says pads are hidden as `wanted`: it looks for
-/// the hiding service once it is up, and says it is looking until then.
+/// Waits until the daemon reports that pads are hidden as `wanted`
+/// says. The daemon looks for the hiding service once it is up, and
+/// reports that it is looking until then.
 async fn hiding_is(client: &DaemonClient, wanted: ctrlassist::Hiding) {
     eventually(
         &format!(
@@ -60,7 +63,7 @@ async fn hiding_is(client: &DaemonClient, wanted: ctrlassist::Hiding) {
     .await;
 }
 
-/// The setup, once its state is `phase`.
+/// Waits until the setup `name` is in `phase`, and returns it.
 pub(crate) async fn in_phase(client: &DaemonClient, name: &str, phase: Phase) -> Setup {
     eventually(
         &format!("{name} never was {}", phase.as_str()),
@@ -75,10 +78,10 @@ pub(crate) async fn in_phase(client: &DaemonClient, name: &str, phase: Phase) ->
     client.setup(name).unwrap().unwrap()
 }
 
-/// Waits until this client's mirror has the setup `name` as `wanted`
-/// says, and gives it. An rpc's answer and the state the daemon
-/// publishes travel apart, so a read of the mirror just after an answer
-/// may still be of what the setup was.
+/// Waits until `wanted` holds for the setup `name` in this client's
+/// mirror, and returns the setup. An rpc's reply and the state the
+/// daemon publishes arrive separately, so a read of the mirror just
+/// after a reply may still return the setup's earlier state.
 async fn setup_once(client: &DaemonClient, name: &str, wanted: impl Fn(&Setup) -> bool) -> Setup {
     eventually(
         &format!("{name} never was as the daemon answered it was"),
@@ -93,8 +96,8 @@ async fn setup_once(client: &DaemonClient, name: &str, wanted: impl Fn(&Setup) -
     client.setup(name).unwrap().unwrap()
 }
 
-/// Reads a virtual pad as a game would: once udev has announced it, by
-/// when its node can be opened.
+/// Opens the setup's first virtual pad as a game would. Its node can be
+/// opened once udev has announced it.
 pub(crate) async fn game(setup: &Setup) -> Pad {
     let node = setup.sinks[0].node.clone().unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -110,7 +113,8 @@ pub(crate) async fn game(setup: &Setup) -> Pad {
     }
 }
 
-/// Waits until the virtual pad a game reads holds `south` as wanted.
+/// Waits until south on the virtual pad that a game reads is held or
+/// not, as `wanted` says.
 async fn south_is(game: &mut Pad, wanted: bool) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     loop {
@@ -143,7 +147,8 @@ async fn a_profile_runs_from_a_press_on_a_pad_to_the_virtual_pad() {
         .unwrap();
 
     client.start_setup("couch").await.unwrap();
-    // The reply means it runs: its state says so, with what it is made of.
+    // The reply means the setup is running. Its published state says
+    // so, and lists its pads and virtual pads.
     let setup = in_phase(&client, "couch", Phase::Running).await;
     assert_eq!(setup.reason, None);
     let sources: Vec<(&str, Option<&str>, bool)> = setup
@@ -160,7 +165,7 @@ async fn a_profile_runs_from_a_press_on_a_pad_to_the_virtual_pad() {
     );
     assert_eq!(setup.sinks.len(), 1);
     assert_eq!(setup.sinks[0].identity, "generic");
-    // Each pad says whose it is.
+    // Each pad's state names the setup it is in.
     let pads = client.list_pads().unwrap();
     let ours: Vec<_> = pads.iter().filter(|pad| pad.vendor == VENDOR).collect();
     assert!(
@@ -169,7 +174,7 @@ async fn a_profile_runs_from_a_press_on_a_pad_to_the_virtual_pad() {
             .all(|pad| pad.setup.as_deref() == Some("couch"))
     );
 
-    // Either pad's press is the virtual pad's.
+    // A press on either pad reaches the virtual pad.
     let mut game = game(&setup).await;
     primary.south(true).unwrap();
     south_is(&mut game, true).await;
@@ -180,7 +185,8 @@ async fn a_profile_runs_from_a_press_on_a_pad_to_the_virtual_pad() {
     assist.south(false).unwrap();
     south_is(&mut game, false).await;
 
-    // It can't be started twice, nor its pads taken by another.
+    // The setup can't be started twice, and another setup can't take
+    // its pads.
     let twice = client.start_setup("couch").await.unwrap_err();
     assert_eq!(twice.rpc_code(), Some(ErrorCode::SetupExists));
     client
@@ -194,7 +200,8 @@ async fn a_profile_runs_from_a_press_on_a_pad_to_the_virtual_pad() {
     assert_eq!(taken.rpc_code(), Some(ErrorCode::PadInUse));
     assert_eq!(client.setup("other").unwrap(), None);
 
-    // Stopped, its virtual pad is gone and its pads are free.
+    // Once the setup is stopped, its virtual pad is gone and its pads
+    // are free.
     let phys = phys_of(Path::new(setup.sinks[0].node.as_deref().unwrap())).unwrap();
     client.stop_setup("couch").await.unwrap();
     eventually("the setup stayed listed", async || {
@@ -215,9 +222,10 @@ async fn a_profile_runs_from_a_press_on_a_pad_to_the_virtual_pad() {
     daemon.stop().await;
 }
 
-/// A disguise is one pad read as one virtual pad of the identity asked:
-/// a press and a stick barely moved reach the game, the stick having no
-/// deadzone with nobody to outrank, and nothing of it selects.
+/// Checks that a disguise reads one pad as one virtual pad of the
+/// requested identity. A press reaches the game, and so does a very
+/// small stick movement: the stick has no deadzone, because there is no
+/// other pad to outrank. No node of the setup selects.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity() {
     const TEST: &str = "a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity";
@@ -228,7 +236,8 @@ async fn a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity() {
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
-    // Kept from the first pick, with its pad still to choose.
+    // A disguise whose pad is still to be chosen is kept, and published
+    // with `pad` among the keys still unset.
     client
         .put_profile("solo", "mode = \"disguise\"\nidentity = \"xbox\"\n")
         .await
@@ -267,7 +276,7 @@ async fn a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity() {
         .map(|sink| (sink.name.as_str(), sink.identity.as_str()))
         .collect();
     assert_eq!(sinks, [("virtual", "xbox")]);
-    // Nothing selects: there is nobody to hand over to.
+    // No node selects, because there is nobody to hand over to.
     assert!(setup.nodes.is_empty(), "{:?}", setup.nodes);
 
     let mut game = game(&setup).await;
@@ -275,8 +284,8 @@ async fn a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity() {
     south_is(&mut game, true).await;
     pad.south(false).unwrap();
     south_is(&mut game, false).await;
-    // A twelfth of the stick's travel, which a deadzone of a tenth would
-    // have kept from the game.
+    // About a twelfth of the stick's travel, which a deadzone of a
+    // tenth would have kept from the game.
     pad.left_x(2700).unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     loop {
@@ -293,8 +302,9 @@ async fn a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
-    // Still nothing: a mux that selected would have said so by now.
-    let refused = client.select("solo", "mux", None).await.unwrap_err();
+    // There is still no node that selects. A mux that selects would
+    // have been published by now.
+    let refused = client.select_choice("solo", "mux", None).await.unwrap_err();
     assert!(
         refused
             .to_string()
@@ -310,7 +320,7 @@ async fn a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity() {
     daemon.stop().await;
 }
 
-/// What a game asks of a disguise's virtual pad is felt by the pad
+/// Checks that rumble sent to a disguise's virtual pad reaches the pad
 /// behind it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_disguise_s_virtual_pad_buzzes_the_pad_behind_it() {
@@ -328,8 +338,11 @@ async fn a_disguise_s_virtual_pad_buzzes_the_pad_behind_it() {
         .unwrap();
     client.start_setup("solo").await.unwrap();
     let setup = in_phase(&client, "solo", Phase::Running).await;
-    // The pad's effect is uploaded as the pad is opened, so the daemon's
-    // look at it before taking it ends in a stop: from the buzz on.
+    // The daemon opens the pad to look at it before taking it. Opening
+    // uploads a rumble effect and closing erases it, and the kernel
+    // stops an effect before erasing it, so the fake may record a stop
+    // before the buzz. Those leading stops are skipped, so this starts
+    // at the buzz.
     let felt = || -> Vec<_> {
         fake.motors()
             .into_iter()
@@ -350,8 +363,8 @@ async fn a_disguise_s_virtual_pad_buzzes_the_pad_behind_it() {
     daemon.stop().await;
 }
 
-/// Empties `watcher` of the events it holds, so that the next it gives
-/// was announced after this.
+/// Discards the events that `watcher` has queued, so that the next one
+/// it returns was announced after this call.
 fn emptied(watcher: &mut StateWatcher) {
     while watcher.try_next().is_some() {}
 }
@@ -366,8 +379,9 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
-    // Each change the setup goes through is announced: the watcher is
-    // emptied before one is brought about, and then hears of the setup.
+    // Each change to the setup is announced: the watcher's queue is
+    // emptied before each change is made, and must then receive the
+    // setup's event.
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
     let changed = StateEvent::SetupChanged {
         setup: "couch".to_string(),
@@ -377,8 +391,8 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
         .await
         .unwrap();
 
-    // Started without its assist, it is held, waiting for a pad that
-    // fits, and the primary plays alone.
+    // Started without its assist, the setup is held while it waits for
+    // a pad that matches, and the primary plays alone.
     emptied(&mut watcher);
     client.start_setup("couch").await.unwrap();
     let setup = in_phase(&client, "couch", Phase::Held).await;
@@ -391,7 +405,7 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     primary.south(false).unwrap();
     south_is(&mut game, false).await;
 
-    // The assist connects: the setup takes it and runs.
+    // The assist connects, and the setup takes it and runs.
     emptied(&mut watcher);
     let mut assist = FakePad::new("Held Assist", VENDOR, 0x7d02).unwrap();
     let setup = in_phase(&client, "couch", Phase::Running).await;
@@ -403,7 +417,8 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     assist.south(true).unwrap();
     south_is(&mut game, true).await;
 
-    // It leaves holding a button: held again, and the button is let go.
+    // The assist disconnects while holding a button: the setup is held
+    // again, and the button is released.
     emptied(&mut watcher);
     drop(assist);
     let setup = in_phase(&client, "couch", Phase::Held).await;
@@ -416,7 +431,7 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     );
     south_is(&mut game, false).await;
 
-    // It returns: the same virtual pad carries on.
+    // The assist returns, and the same virtual pad carries on.
     emptied(&mut watcher);
     let mut assist = FakePad::new("Held Assist", VENDOR, 0x7d02).unwrap();
     let setup = in_phase(&client, "couch", Phase::Running).await;
@@ -425,7 +440,7 @@ async fn a_setup_is_held_while_a_pad_is_missing_and_takes_it_back() {
     assist.south(true).unwrap();
     south_is(&mut game, true).await;
 
-    // A daemon that stops takes its setups and their virtual pads along.
+    // When a daemon stops, its setups and their virtual pads go too.
     let phys = phys_of(Path::new(setup.sinks[0].node.as_deref().unwrap())).unwrap();
     daemon.stop().await;
     eventually("the virtual pad outlived the daemon", async || {
@@ -446,7 +461,8 @@ async fn a_setup_that_cannot_start_says_why_and_leaves_nothing() {
     let unknown = client.start_setup("nothing").await.unwrap_err();
     assert_eq!(unknown.rpc_code(), Some(ErrorCode::UnknownProfile));
 
-    // The same pad named twice, two ways: wrong as a profile already.
+    // The same pad named twice, in two forms, is already refused when
+    // the profile is put.
     let refused = client
         .put_profile(
             "twice",
@@ -460,7 +476,8 @@ async fn a_setup_that_cannot_start_says_why_and_leaves_nothing() {
         "{refused}"
     );
 
-    // A pad still to choose: right as a profile, wrong to run.
+    // With a pad still to be chosen, the profile can be kept but can't
+    // be run.
     client
         .put_profile(
             "half",
@@ -471,15 +488,15 @@ async fn a_setup_that_cannot_start_says_why_and_leaves_nothing() {
     let refused = client.start_setup("half").await.unwrap_err();
     assert_eq!(refused.rpc_code(), Some(ErrorCode::InvalidProfile));
     assert!(refused.to_string().starts_with("mode: "), "{refused}");
-    // The daemon answers in the order it was asked: by this answer, all
-    // the start did is done.
+    // The daemon answers requests in order, so by the time it answers
+    // this one, everything the start did is finished.
     let after = client.update_setup("half", false).await.unwrap_err();
     assert_eq!(after.rpc_code(), Some(ErrorCode::UnknownSetup));
     assert!(client.list_setups().unwrap().is_empty());
     daemon.stop().await;
 }
 
-/// Opens a pad's node as some other program would, beside the daemon.
+/// Opens a pad's node beside the daemon, as some other program would.
 fn bystander(pad: &FakePad) -> Pad {
     let file: OwnedFd = File::open(pad.event_node()).unwrap().into();
     Pad::from_fd(file).unwrap()
@@ -494,8 +511,9 @@ async fn without_the_hiding_service_a_setup_s_pads_are_grabbed() {
     let mut primary = FakePad::new("Grab Primary", VENDOR, 0x7f01).unwrap();
     let _assist = FakePad::new("Grab Assist", VENDOR, 0x7f02).unwrap();
     let (_dir, socket) = socket();
-    // A Steam of this test's own, which already leaves one model alone
-    // by the user's doing, and has one left by a daemon that died.
+    // A Steam config file of this test's own. Its blacklist already
+    // holds one model that the user added, and one that a daemon that
+    // died left there.
     let steam = socket.with_file_name("config.vdf");
     let listing = |list: &str| {
         format!("\"InstallConfigStore\"\n{{\n\t\"controller_blacklist\"\t\t\"{list}\"\n}}\n")
@@ -523,10 +541,11 @@ async fn without_the_hiding_service_a_setup_s_pads_are_grabbed() {
 
     client.start_setup("couch").await.unwrap();
     let setup = in_phase(&client, "couch", Phase::Running).await;
-    // Grabbed isn't hidden: the pads' state doesn't claim it.
+    // Grabbed isn't hidden, so the pads aren't published as hidden.
     assert!(client.list_pads().unwrap().iter().all(|pad| !pad.hidden));
-    // Steam reads some pads another way than a grab silences, so it is
-    // told to leave the setup's models alone, beside what it was told.
+    // Steam reads some pads in a way that a grab doesn't silence, so
+    // the setup's models are added to its blacklist, beside what was
+    // already there.
     assert_eq!(
         std::fs::read_to_string(&steam).unwrap(),
         listing("28de/1142,1209/7f01,1209/7f02")
@@ -534,14 +553,15 @@ async fn without_the_hiding_service_a_setup_s_pads_are_grabbed() {
     let mut game = game(&setup).await;
     primary.south(true).unwrap();
     south_is(&mut game, true).await;
-    // The press reached the game through the virtual pad, and nobody
-    // reading the pad itself heard it.
+    // The press reached the game through the virtual pad, and a program
+    // reading the pad itself didn't receive it.
     other.read(|_| {}).unwrap();
     assert!(other.state().get(gamepad::SOUTH) < 0.5);
     primary.south(false).unwrap();
     south_is(&mut game, false).await;
 
-    // Stopped, the pad is everyone's again, Steam's too.
+    // Once the setup is stopped, every program can read the pad again,
+    // including Steam.
     client.stop_setup("couch").await.unwrap();
     primary.south(true).unwrap();
     south_is(&mut other, true).await;
@@ -549,7 +569,8 @@ async fn without_the_hiding_service_a_setup_s_pads_are_grabbed() {
         std::fs::read_to_string(&steam).unwrap(),
         listing("28de/1142")
     );
-    // A daemon that stops with a setup running leaves Steam as it was.
+    // A daemon that stops with a setup running leaves Steam's file as
+    // it was.
     client.start_setup("couch").await.unwrap();
     in_phase(&client, "couch", Phase::Running).await;
     assert_ne!(
@@ -563,11 +584,11 @@ async fn without_the_hiding_service_a_setup_s_pads_are_grabbed() {
     );
 }
 
-/// Steam's blacklist follows the pads a running setup holds only
-/// grabbed, not only those it started with: a pad that comes later is
-/// added, one a change gives up is taken out and the one it brings
-/// added, and each is taken out once the hiding service, there now,
-/// has it hidden.
+/// Checks that Steam's blacklist follows the pads a running setup has
+/// only grabbed, and not just those it started with. A pad that
+/// connects later is added. When an update replaces a pad, the old one
+/// is removed and the new one added. Once the hiding service is there
+/// and has hidden the pads, each is removed.
 #[tokio::test(flavor = "multi_thread")]
 async fn steam_s_blacklist_follows_the_pads_a_running_setup_holds_grabbed() {
     const TEST: &str = "steam_s_blacklist_follows_the_pads_a_running_setup_holds_grabbed";
@@ -591,12 +612,13 @@ async fn steam_s_blacklist_follows_the_pads_a_running_setup_holds_grabbed() {
         .await
         .unwrap();
 
-    // Started without its assist: Steam is told of the pad it has.
+    // Started without its assist: the pad the setup has is added to the
+    // blacklist.
     client.start_setup("couch").await.unwrap();
     in_phase(&client, "couch", Phase::Held).await;
     assert_eq!(listed(), listing("1209/7f21"));
 
-    // The assist connects and is grabbed: Steam is told of it too.
+    // The assist connects and is grabbed, so it is added too.
     let assist = FakePad::new("Listed Assist", VENDOR, 0x7f22).unwrap();
     in_phase(&client, "couch", Phase::Running).await;
     eventually(
@@ -605,15 +627,16 @@ async fn steam_s_blacklist_follows_the_pads_a_running_setup_holds_grabbed() {
     )
     .await;
 
-    // Away, it is waited for, and Steam's file is left as it is: by the
-    // time the setup says it is held, anything written would have been.
+    // While the assist is away the setup waits for it, and Steam's file
+    // is left as it is. Anything the daemon was going to write would
+    // have been written by the time the setup is published as held.
     drop(assist);
     in_phase(&client, "couch", Phase::Held).await;
     assert_eq!(listed(), listing("1209/7f21,1209/7f22"));
 
-    // Another pad as the assist, taken as the setup runs: by the time
-    // the update is answered Steam is told of it, and no longer of the
-    // one given up.
+    // Another pad becomes the assist while the setup runs. By the time
+    // the update is answered, the new pad is in the blacklist and the
+    // old one isn't.
     client
         .put_profile("couch", &priority(0x7f21, 0x7f23))
         .await
@@ -621,8 +644,9 @@ async fn steam_s_blacklist_follows_the_pads_a_running_setup_holds_grabbed() {
     assert!(!client.update_setup("couch", true).await.unwrap().disruptive);
     assert_eq!(listed(), listing("1209/7f21,1209/7f23"));
 
-    // The hiding service comes: each pad grabbed for want of it is
-    // hidden, and is Steam's to leave alone no more.
+    // The hiding service starts. Each pad that was grabbed because the
+    // service was missing is now hidden, and is removed from the
+    // blacklist.
     let _hider = ctrlassist_test::FakeHider::listen(&socket.with_file_name("hider.sock")).unwrap();
     eventually("a pad hidden since stayed in Steam's list", async || {
         listed() == listing("")
@@ -653,8 +677,8 @@ async fn a_hiding_service_that_starts_after_the_daemon_is_found_when_it_is_neede
     let hiding = |client: &DaemonClient| client.daemon_state().unwrap().unwrap().hiding;
     hiding_is(&client, ctrlassist::Hiding::Grab).await;
 
-    // The service comes up only now. The next setup's pads are hidden
-    // through it, and the daemon says that is how pads are hidden.
+    // The service starts only now. The next setup's pads are hidden
+    // through it, and the daemon reports that pads are hidden that way.
     let hider = ctrlassist_test::FakeHider::listen(&socket.with_file_name("hider.sock")).unwrap();
     client
         .put_profile("couch", &priority(0x8b01, 0x8b02))
@@ -667,16 +691,18 @@ async fn a_hiding_service_that_starts_after_the_daemon_is_found_when_it_is_neede
         hiding(&client) == ctrlassist::Hiding::Service
     })
     .await;
-    // And which release of it, which the service says on being found.
+    // The daemon also reports the service's version, which the service
+    // gives when it is found.
     assert_eq!(
         client.daemon_state().unwrap().unwrap().hider_version,
         Some(env!("CARGO_PKG_VERSION").to_string())
     );
     client.stop_setup("couch").await.unwrap();
 
-    // The service is restarted, which leaves nothing the daemon had of
-    // it: each pad is hidden on a connection made for it, so the next
-    // setup to start hides its pads through the service as it is now.
+    // The service is restarted, and nothing the daemon had from it
+    // remains. Each pad is hidden on a connection made for it, so the
+    // next setup to start hides its pads through the service that is
+    // running now.
     drop(hider);
     let hider = ctrlassist_test::FakeHider::listen(&socket.with_file_name("hider.sock")).unwrap();
     client.start_setup("couch").await.unwrap();
@@ -715,8 +741,8 @@ async fn with_the_hiding_service_a_setup_s_pads_are_hidden_reopened_and_restored
     let primary_id = "model:1209:8001:Hide Primary".to_string();
     let assist_id = "model:1209:8002:Hide Assist".to_string();
 
-    // Started: each pad was handed to the service, in source order, and
-    // says it is hidden.
+    // On the start, each pad was handed to the service, in the order of
+    // the sources, and is published as hidden.
     client.start_setup("couch").await.unwrap();
     let setup = in_phase(&client, "couch", Phase::Running).await;
     assert_eq!(
@@ -735,25 +761,27 @@ async fn with_the_hiding_service_a_setup_s_pads_are_hidden_reopened_and_restored
             .all(|pad| pad.hidden)
     })
     .await;
-    // It reads the pads through what the service handed back.
+    // The setup reads the pads through the descriptors the service
+    // handed back.
     let mut game = game(&setup).await;
     primary.south(true).unwrap();
     south_is(&mut game, true).await;
     primary.south(false).unwrap();
     south_is(&mut game, false).await;
 
-    // A hidden pad that leaves and returns is opened through the service
-    // again, not hidden afresh.
+    // A hidden pad that leaves and returns is opened again through the
+    // service, and isn't hidden a second time.
     drop(assist);
     in_phase(&client, "couch", Phase::Held).await;
     let mut assist = FakePad::new("Hide Assist", VENDOR, 0x8002).unwrap();
     in_phase(&client, "couch", Phase::Running).await;
-    // Almost always. The daemon can hear from the input thread that the
-    // pad went, and find a pad on its node again, before udev has told
-    // anyone the pad is back: the service then says it is absent, and
-    // the daemon hides it afresh and gives up the old name, by closing
-    // the connection it was hidden on, which the service hears a moment
-    // after: the pad is left hidden once all the same.
+    // That is almost always the case. However, the daemon can hear from
+    // the input thread that the pad went, and find a pad on its node
+    // again, before udev has announced that the pad is back. The
+    // service then says the pad is absent. The daemon hides it again
+    // and gives up the earlier hide by closing the connection it was
+    // made on, which the service notices a moment later. Either way,
+    // the pad ends up hidden once.
     let as_it_should = |all: &[Asked]| {
         let reopened = all.last() == Some(&Asked::Reopen(assist_id.clone()));
         let afresh = all.ends_with(&[
@@ -770,10 +798,11 @@ async fn with_the_hiding_service_a_setup_s_pads_are_hidden_reopened_and_restored
     assist.south(true).unwrap();
     south_is(&mut game, true).await;
 
-    // Stopped: each pad is restored, and no longer says it is hidden.
-    // The stop is answered once the setup's virtual pads are gone, not
-    // once the hiding service has shown its pads again: each says it is
-    // hidden until the service has said so.
+    // Once the setup is stopped, each pad is restored and no longer
+    // published as hidden. The stop is answered once the setup's
+    // virtual pads are gone, without waiting for the hiding service to
+    // show the pads again. Each is published as hidden until the
+    // service has confirmed that.
     client.stop_setup("couch").await.unwrap();
     eventually("the pads still said they were hidden", async || {
         client.list_pads().unwrap().iter().all(|pad| !pad.hidden)
@@ -785,15 +814,16 @@ async fn with_the_hiding_service_a_setup_s_pads_are_hidden_reopened_and_restored
         .filter(|asked| matches!(asked, Asked::Restore(_)))
         .collect();
     restored.sort_by_key(|asked| format!("{asked:?}"));
-    // The assist twice, if it was hidden afresh above.
+    // The assist is restored twice if it was hidden again above.
     restored.dedup();
     assert_eq!(
         restored,
         [Asked::Restore(primary_id), Asked::Restore(assist_id)]
     );
 
-    // A daemon that stops, however it stops, closes its connection, which
-    // is what restores anything it still had hidden.
+    // A daemon that stops closes its connection to the service, which
+    // is what makes the real service restore anything still hidden. The
+    // stand-in records the close.
     client.start_setup("couch").await.unwrap();
     in_phase(&client, "couch", Phase::Running).await;
     daemon.stop().await;
@@ -803,10 +833,11 @@ async fn with_the_hiding_service_a_setup_s_pads_are_hidden_reopened_and_restored
     .await;
 }
 
-/// A profile may ask for less than hiding, with the hiding service
-/// there to be asked: only a grab, or nothing, so that a game reads the
-/// pad beside the virtual one. Neither has the service or Steam told
-/// anything, and going from one to the other is another start.
+/// Checks that a profile can ask for less than hiding even when the
+/// hiding service is there. It can ask for a grab only, or for nothing,
+/// so that a game reads the pad beside the virtual one. In neither case
+/// is the service asked to hide a pad, or Steam's blacklist changed,
+/// and changing from the grab to nothing restarts the setup.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_profile_that_asks_for_less_than_hiding_is_left_with_what_it_asks() {
     use ctrlassist_test::Asked;
@@ -829,8 +860,8 @@ async fn a_profile_that_asks_for_less_than_hiding_is_left_with_what_it_asks() {
             .any(|asked| matches!(asked, Asked::Hide(_)))
     };
 
-    // Grabbed only: nobody else hears the pad, and the service that
-    // could have hidden it isn't asked to.
+    // With a grab only, no other program receives the pad's input, and
+    // the service that could have hidden the pad isn't asked to.
     let grabbed = format!("{}hide = \"grab\"\n", priority(0x7f11, 0x7f12));
     client.put_profile("couch", &grabbed).await.unwrap();
     let mut other = bystander(&primary);
@@ -846,7 +877,7 @@ async fn a_profile_that_asks_for_less_than_hiding_is_left_with_what_it_asks() {
     primary.south(false).unwrap();
     south_is(&mut seen, false).await;
 
-    // Not at all: taken up by a start afresh, and then a press is heard
+    // With neither, which takes a restart of the setup, a press is read
     // both through the virtual pad and on the pad itself.
     let visible = format!("{}hide = \"none\"\n", priority(0x7f11, 0x7f12));
     client.put_profile("couch", &visible).await.unwrap();
@@ -865,15 +896,15 @@ async fn a_profile_that_asks_for_less_than_hiding_is_left_with_what_it_asks() {
     south_is(&mut other, true).await;
     assert!(!hid(&hider), "{:?}", asked(&hider));
 
-    // Steam was told nothing either time: that is for a pad that was to
-    // be hidden and couldn't be.
+    // Steam's blacklist was left as it was both times. It is only for a
+    // pad that was meant to be hidden and couldn't be.
     assert_eq!(std::fs::read_to_string(&steam).unwrap(), untouched);
     client.stop_setup("couch").await.unwrap();
     daemon.stop().await;
 }
 
-/// The one node of `setup` that selects: what it selects between, and
-/// which is selected.
+/// Returns the choices of the one node of `setup` that selects, and the
+/// number of the selected one.
 fn selecting(setup: &Setup) -> (Vec<&str>, usize) {
     assert_eq!(setup.nodes.len(), 1, "{:?}", setup.nodes);
     let node = &setup.nodes[0];
@@ -909,7 +940,7 @@ async fn a_toggle_hands_over_when_asked_and_says_who_has_it() {
         .await;
     };
 
-    // It starts with the primary, and says what there is to choose from.
+    // It starts with the primary, and publishes the choices there are.
     selected(0).await;
     let setup = in_phase(&client, "turns", Phase::Running).await;
     assert_eq!(setup.nodes[0].name, "mux");
@@ -936,32 +967,52 @@ async fn a_toggle_hands_over_when_asked_and_says_who_has_it() {
     };
     primary_has_it(&mut game, true).await;
 
-    // Asked for the assist by name: its held button arrives, and the
-    // primary's stick is let go.
-    client.select("turns", "mux", Some("assist")).await.unwrap();
+    // The assist is selected by name: the button it holds arrives, and
+    // the primary's stick is released.
+    client
+        .select_choice("turns", "mux", Some("assist"))
+        .await
+        .unwrap();
     selected(1).await;
     primary_has_it(&mut game, false).await;
-    // Asked again, nothing changes; asked for the next, it goes round.
-    client.select("turns", "mux", Some("assist")).await.unwrap();
-    client.select("turns", "mux", None).await.unwrap();
+    // Selecting it again changes nothing. Selecting without naming a
+    // choice moves to the next one, and wraps around.
+    client
+        .select_choice("turns", "mux", Some("assist"))
+        .await
+        .unwrap();
+    client.select_choice("turns", "mux", None).await.unwrap();
     selected(0).await;
     primary_has_it(&mut game, true).await;
-    // By place, too.
-    client.select("turns", "mux", Some("1")).await.unwrap();
+    // A choice can also be selected by its number.
+    client
+        .select_choice("turns", "mux", Some("1"))
+        .await
+        .unwrap();
     selected(1).await;
 
-    // What can't be selected is refused with what can.
+    // A choice that doesn't exist is refused, and the refusal says what
+    // can be selected.
     let refused = client
-        .select("turns", "mux", Some("nobody"))
+        .select_choice("turns", "mux", Some("nobody"))
         .await
         .unwrap_err();
     assert_eq!(refused.rpc_code(), Some(ErrorCode::BadRequest));
     assert!(refused.to_string().contains("primary, assist"), "{refused}");
-    let refused = client.select("turns", "mux", Some("2")).await.unwrap_err();
+    let refused = client
+        .select_choice("turns", "mux", Some("2"))
+        .await
+        .unwrap_err();
     assert_eq!(refused.rpc_code(), Some(ErrorCode::BadRequest));
-    let refused = client.select("turns", "other", None).await.unwrap_err();
+    let refused = client
+        .select_choice("turns", "other", None)
+        .await
+        .unwrap_err();
     assert!(refused.to_string().contains("those are mux"), "{refused}");
-    let refused = client.select("nothing", "mux", None).await.unwrap_err();
+    let refused = client
+        .select_choice("nothing", "mux", None)
+        .await
+        .unwrap_err();
     assert_eq!(refused.rpc_code(), Some(ErrorCode::UnknownSetup));
 
     // A setup that blends its pads has nothing to select.
@@ -973,7 +1024,7 @@ async fn a_toggle_hands_over_when_asked_and_says_who_has_it() {
     client.start_setup("both").await.unwrap();
     let setup = in_phase(&client, "both", Phase::Running).await;
     assert!(setup.nodes.is_empty());
-    let refused = client.select("both", "mux", None).await.unwrap_err();
+    let refused = client.select_choice("both", "mux", None).await.unwrap_err();
     assert!(
         refused
             .to_string()
@@ -994,9 +1045,9 @@ async fn a_profile_that_asks_to_starts_by_itself_once_its_pads_are_there() {
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
     let profile = format!("{}managed = true\n", priority(0x8201, 0x8202));
-    // The daemon answers in the order it was asked, and starts what a
-    // put or a pad lets it before it takes the next request: its answer
-    // here says whether it started anything.
+    // The daemon answers requests in order, and before it takes the
+    // next request it starts whatever a put or a new pad allows it to.
+    // Its answer here therefore says whether it started anything.
     let absent = async |client: &DaemonClient| {
         let asked = client.update_setup("couch", false).await.unwrap_err();
         assert_eq!(asked.rpc_code(), Some(ErrorCode::UnknownSetup));
@@ -1007,11 +1058,11 @@ async fn a_profile_that_asks_to_starts_by_itself_once_its_pads_are_there() {
         .await;
     };
 
-    // Put with a pad missing, it waits: started by hand it would be held,
-    // but by itself it starts only when it can run.
+    // Put with a pad missing, the profile waits. Started by hand it
+    // would be held, but it starts by itself only when it can run.
     client.put_profile("couch", &profile).await.unwrap();
     absent(&client).await;
-    // A pad it doesn't name changes nothing.
+    // A pad the profile doesn't name changes nothing.
     let _bystander = FakePad::new("Auto Bystander", VENDOR, 0x8203).unwrap();
     eventually("the bystander never was listed", async || {
         let pads = client.list_pads().unwrap();
@@ -1020,16 +1071,17 @@ async fn a_profile_that_asks_to_starts_by_itself_once_its_pads_are_there() {
     .await;
     absent(&client).await;
 
-    // Its last pad connects: it starts, and runs.
+    // When the last of its pads connects, it starts and runs.
     let assist = FakePad::new("Auto Assist", VENDOR, 0x8202).unwrap();
     in_phase(&client, "couch", Phase::Running).await;
 
-    // Stopped by hand, it stays stopped, whatever else connects.
+    // Once stopped by hand it stays stopped, whatever other pads
+    // connect.
     client.stop_setup("couch").await.unwrap();
     let _another = FakePad::new("Auto Another", VENDOR, 0x8204).unwrap();
     absent(&client).await;
 
-    // One of its pads plugged in again is the cue to start again.
+    // When one of its own pads is plugged in again, it starts again.
     drop(assist);
     eventually("the assist never left", async || {
         client
@@ -1042,7 +1094,8 @@ async fn a_profile_that_asks_to_starts_by_itself_once_its_pads_are_there() {
     let _assist = FakePad::new("Auto Assist", VENDOR, 0x8202).unwrap();
     in_phase(&client, "couch", Phase::Running).await;
 
-    // A daemon that starts with the pads there starts it at once.
+    // A daemon that starts with the pads already there starts it at
+    // once.
     daemon.stop().await;
     eventually("the setup outlived the daemon", async || {
         client.setup("couch").unwrap().is_none()
@@ -1051,8 +1104,9 @@ async fn a_profile_that_asks_to_starts_by_itself_once_its_pads_are_there() {
     let daemon = start_daemon(&socket).await;
     in_phase(&client, "couch", Phase::Running).await;
 
-    // Put again while it runs, nothing starts twice; put without the
-    // asking, and stopped, it no longer starts by itself.
+    // Putting the profile again while it runs doesn't start it twice.
+    // Put without `managed` and then stopped, it no longer starts by
+    // itself.
     client.put_profile("couch", &profile).await.unwrap();
     client.stop_setup("couch").await.unwrap();
     client
@@ -1060,7 +1114,8 @@ async fn a_profile_that_asks_to_starts_by_itself_once_its_pads_are_there() {
         .await
         .unwrap();
     absent(&client).await;
-    // Put with the asking and its pads there, it starts at the put.
+    // Put with `managed` while its pads are there, it starts right
+    // away.
     client.put_profile("couch", &profile).await.unwrap();
     in_phase(&client, "couch", Phase::Running).await;
     daemon.stop().await;
@@ -1090,15 +1145,16 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     south_is(&mut game_before, true).await;
 
     assert!(!before.stale);
-    // Putting a profile changes nothing that runs.
+    // Putting a profile doesn't change a setup that is running.
     let toggle = blended.replace("priority", "toggle");
     client.put_profile("couch", &toggle).await.unwrap();
-    // But the setup now says the kept profile is another than it runs.
-    // It says so once the put is done with, and what it runs with it.
+    // The setup is now published as stale, because the kept profile
+    // differs from the one it runs. That is published once the put is
+    // finished, together with what the setup runs.
     let stale = setup_once(&client, "couch", |setup| setup.stale).await;
     assert!(stale.nodes.is_empty());
-    // Asked what an update would cost, the daemon says, and does nothing:
-    // the same pads into the same virtual pad is no restart.
+    // Asked what an update would do, the daemon answers without doing
+    // it. The same pads into the same virtual pad needs no restart.
     assert!(
         !client
             .update_setup("couch", false)
@@ -1108,9 +1164,9 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     );
     assert!(client.setup("couch").unwrap().unwrap().nodes.is_empty());
 
-    // Asked to, the setup takes the profile as it runs: the game's pad
-    // is the one it had, still holding what the primary holds, and the
-    // setup now has a node that selects.
+    // When the update is applied, the setup takes the profile while it
+    // runs. The game keeps the same virtual pad, which still holds what
+    // the primary holds, and the setup now has a node that selects.
     assert!(!client.update_setup("couch", true).await.unwrap().disruptive);
     eventually(
         "the setup never said what its new node selects",
@@ -1127,11 +1183,15 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     assert!(!taken.stale, "it runs the kept profile again");
     assert!(phys_connected(&phys));
     south_is(&mut game_before, true).await;
-    // The new graph is what plays: handed to the assist, the primary's
-    // press is no longer the game's, on the same virtual pad.
-    client.select("couch", "mux", Some("assist")).await.unwrap();
+    // The new graph is the one in use: once the assist is selected, the
+    // primary's press no longer reaches the game, on the same virtual
+    // pad.
+    client
+        .select_choice("couch", "mux", Some("assist"))
+        .await
+        .unwrap();
     south_is(&mut game_before, false).await;
-    // A further update keeps who had control.
+    // A further update keeps whoever was selected.
     client
         .put_profile("couch", &format!("{toggle}managed = true\n"))
         .await
@@ -1146,9 +1206,10 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     .await;
     south_is(&mut game_before, false).await;
 
-    // Another identity is another virtual pad: that restarts the setup
-    // on the profile as kept now. The old virtual pad is gone by the
-    // reply, and the new setup selects.
+    // Another identity needs another virtual pad, so the update
+    // restarts the setup on the profile as it is kept now. The old
+    // virtual pad is gone by the time of the reply, and the new setup
+    // has a node that selects.
     client
         .put_profile("couch", &format!("{toggle}identity = \"xbox\"\n"))
         .await
@@ -1176,7 +1237,7 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     .await;
     assert!(after.sources.iter().all(|source| source.present));
     assert_eq!(after.sinks[0].identity, "xbox");
-    // The game's old pad is gone for good.
+    // The game's old virtual pad is gone for good.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     while game_before.read(|_| {}).is_ok() {
         assert!(
@@ -1186,12 +1247,14 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
-    // A profile that is wrong now, or gone, leaves what runs as it was.
+    // If the profile is now invalid, or gone, the running setup is left
+    // as it was.
     let node = after.sinks[0].node.clone();
     client.delete_profile("couch").await.unwrap();
     let gone = client.update_setup("couch", true).await.unwrap_err();
     assert_eq!(gone.rpc_code(), Some(ErrorCode::UnknownProfile));
-    // Its profile is gone, which it says once the daemon has published it.
+    // Its profile is gone, so the setup is stale once the daemon has
+    // published that.
     let stale = setup_once(&client, "couch", |setup| setup.stale).await;
     assert_eq!(stale.sinks[0].node, node);
     daemon.stop().await;
@@ -1225,9 +1288,10 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
         (pad.setup.clone(), pad.hidden)
     };
 
-    // The third pad as the assist: no restart, on the virtual pad the
-    // game has. The third is hidden, the primary is left as it is, and
-    // the old assist is shown again only once nothing of ours reads it.
+    // The third pad becomes the assist without a restart, on the
+    // virtual pad the game already has. The third pad is hidden, the
+    // primary is left as it is, and the old assist is shown again only
+    // once nothing of the daemon's reads it.
     client
         .put_profile("couch", &priority(0x8901, 0x8903))
         .await
@@ -1253,8 +1317,9 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
         .map(|source| source.pad.as_deref())
         .collect();
     assert_eq!(pads, [Some(third_id.as_str()), Some(primary_id.as_str())]);
-    // The update is answered once the old assist is let go, and the
-    // assist says it is hidden until the service has shown it again.
+    // The update is answered once the old assist has been released.
+    // That pad is still published as hidden until the service has shown
+    // it again.
     eventually("the pads never said whose they are", async || {
         user(&third_id) == (Some("couch".to_string()), true)
             && user(&id(0x8902, "Change Assist")) == (None, false)
@@ -1268,7 +1333,8 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
         ]
     );
 
-    // The pad given up is no longer the game's; the other two are.
+    // The pad that was given up no longer reaches the game, and the
+    // other two do.
     assist.south(true).unwrap();
     third.south(true).unwrap();
     south_is(&mut game, true).await;
@@ -1279,7 +1345,8 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
     primary.south(false).unwrap();
     south_is(&mut game, false).await;
 
-    // The two change parts: nothing is opened or shown again for that.
+    // The two pads swap roles, and no pad is opened or shown again for
+    // that.
     let before = asked(&hider).len();
     client
         .put_profile("couch", &priority(0x8903, 0x8901))
@@ -1294,7 +1361,8 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
     .await;
     assert!(swapped.sources.iter().all(|source| source.present));
 
-    // A pad another setup has can't be taken, and the setup stays as it is.
+    // A pad that another setup has can't be taken, and the setup stays
+    // as it is.
     client
         .put_profile("solo", "mode = \"multicast\"\npad = \"model:1209:8902\"\n")
         .await
@@ -1315,11 +1383,12 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
     daemon.stop().await;
 }
 
-/// The input devices of the pad a raw node is of, by their names in
-/// sysfs: the kernel's Steam Controller driver takes them away while the
-/// raw node is open and makes them again, under new names, as it closes.
-/// The raw node is of a second HID device the driver makes beside the
-/// pad's own, which says the same place the pad is at.
+/// Returns the names in sysfs of the input devices that belong to the
+/// same pad as a raw node. The kernel's Steam Controller driver removes
+/// them while the raw node is open, and makes them again under new
+/// names when it closes. The raw node belongs to a second HID device
+/// that the driver makes beside the pad's own, and both report the same
+/// physical location.
 fn input_devices_beside(raw: &str) -> Vec<String> {
     let name = Path::new(raw).file_name().unwrap();
     let client = Path::new("/sys/class/hidraw").join(name).join("device");
@@ -1351,11 +1420,13 @@ fn input_devices_beside(raw: &str) -> Vec<String> {
     found
 }
 
-/// A virtual pad is identified by the pads behind it, whatever it passes
-/// as: the buzz goes through the input thread and not by the virtual
-/// pad's own node, which a Steam Controller's driver would take the
-/// gamepad from games for, and which has no rumble for a DualSense
-/// where the kernel's driver was built without it.
+/// Checks that identifying a virtual pad of each identity this machine
+/// can make buzzes the pad behind it, and that a virtual Steam
+/// Controller's gamepad isn't taken away from games by it. The daemon
+/// buzzes through the input thread and doesn't open the virtual pad's
+/// own node: opening it would make a Steam Controller's driver take
+/// the gamepad away, and a DualSense's node has no rumble where the
+/// kernel's driver was built without it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_virtual_pad_of_any_identity_is_identified_by_the_pad_behind_it() {
     const TEST: &str = "a_virtual_pad_of_any_identity_is_identified_by_the_pad_behind_it";
@@ -1401,7 +1472,7 @@ async fn a_virtual_pad_of_any_identity_is_identified_by_the_pad_behind_it() {
             felt.contains(&(0xa000, 0xa000)) && felt.last() == Some(&(0, 0))
         })
         .await;
-        // Its gamepad wasn't taken from games for it.
+        // Identifying it didn't take its gamepad away from games.
         assert_eq!(raw.then(|| input_devices_beside(&node)), beside);
         client.stop_setup("solo").await.unwrap();
         eventually("the setup never stopped", async || {
@@ -1420,8 +1491,9 @@ async fn a_pad_in_a_setup_is_buzzed_through_the_setup() {
     }
     let fake = ctrlassist_test::RumblePad::new("Setup Rumble Pad", VENDOR, 0x8501).unwrap();
     let (_dir, socket) = socket();
-    // With the hiding service: the daemon's only way to the pad is the
-    // descriptor its setup holds.
+    // With the real hiding service, the daemon's only way to reach the
+    // pad would be the descriptor its setup holds. The stand-in hides
+    // nothing.
     let _hider = ctrlassist_test::FakeHider::listen(&socket.with_file_name("hider.sock")).unwrap();
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
@@ -1441,8 +1513,11 @@ async fn a_pad_in_a_setup_is_buzzed_through_the_setup() {
         .identify_pad("model:1209:8501", Duration::from_millis(200))
         .await
         .unwrap();
-    // The pad's effect is uploaded as the pad is opened, so the daemon's
-    // look at it before taking it ends in a stop: from the buzz on.
+    // The daemon opens the pad to look at it before taking it. Opening
+    // uploads a rumble effect and closing erases it, and the kernel
+    // stops an effect before erasing it, so the fake may record a stop
+    // before the buzz. Those leading stops are skipped, so this starts
+    // at the buzz.
     let felt = || -> Vec<_> {
         fake.motors()
             .into_iter()
@@ -1453,8 +1528,8 @@ async fn a_pad_in_a_setup_is_buzzed_through_the_setup() {
     assert_eq!(felt(), [(0xa000, 0xa000), (0, 0)]);
     assert!(asked.elapsed() >= Duration::from_millis(200));
 
-    // A virtual pad of the setup buzzes the pad behind it, where the
-    // setup sends what a game asks of it.
+    // Identifying a virtual pad of the setup buzzes the pad behind it,
+    // which is where the setup sends a game's rumble.
     let virtual_pad = ctrlassist_protocol::rpc::virtual_pad("solo", &setup.sinks[0].name);
     client
         .identify_pad(&virtual_pad, Duration::from_millis(200))
@@ -1467,7 +1542,7 @@ async fn a_pad_in_a_setup_is_buzzed_through_the_setup() {
     let felt = felt();
     assert_ne!(felt[2], (0, 0), "{felt:?}");
     assert_eq!(felt.last(), Some(&(0, 0)), "{felt:?}");
-    // One that no setup has is refused.
+    // A virtual pad that no setup has is refused.
     let none = client
         .identify_pad("virtual:solo/nothing", Duration::from_millis(200))
         .await
@@ -1476,9 +1551,10 @@ async fn a_pad_in_a_setup_is_buzzed_through_the_setup() {
     daemon.stop().await;
 }
 
-/// The kernel hands a freed node to the next pad to connect, so the node
-/// a pad was last seen on can be another pad's before its leaving has
-/// been heard of. A setup takes only the pad it wants.
+/// Checks that a setup takes only the pad it is waiting for. The kernel
+/// gives a freed node to the next pad that connects, so the node a pad
+/// was last seen on can belong to another pad before the daemon has
+/// heard that the first one left.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_setup_never_takes_another_pad_that_got_its_pad_s_node() {
     const TEST: &str = "a_setup_never_takes_another_pad_that_got_its_pad_s_node";
@@ -1496,8 +1572,9 @@ async fn a_setup_never_takes_another_pad_that_got_its_pad_s_node() {
     client.start_setup("couch").await.unwrap();
     in_phase(&client, "couch", Phase::Held).await;
 
-    // Pads of other models come and go as fast as they can, taking and
-    // freeing node numbers, while the assist does the same.
+    // In each round the assist connects and leaves, and a pad of
+    // another model connects at once, which the kernel may give the
+    // node number the assist had.
     for round in 0..12 {
         let assist = FakePad::new("Node Assist", VENDOR, 0x8602).unwrap();
         in_phase(&client, "couch", Phase::Running).await;
@@ -1508,7 +1585,8 @@ async fn a_setup_never_takes_another_pad_that_got_its_pad_s_node() {
             setup.sources[0].pad.as_deref(),
             Some("model:1209:8602:Node Assist")
         );
-        // Long enough for a wrong pad to have been taken, had one been.
+        // Long enough for a wrong pad to have been taken, if one were
+        // going to be.
         tokio::time::sleep(Duration::from_millis(50)).await;
         let setup = client.setup("couch").unwrap().unwrap();
         assert!(!setup.sources[0].present, "round {round}: {setup:?}");
@@ -1534,7 +1612,7 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
     }
     let real = ctrlassist_test::FakeDualSense::new(0x01).unwrap();
     // The stand-in service hands over a raw node only if this user can
-    // open it, which a machine's own rules decide.
+    // open it, which depends on the machine's own rules.
     let raw = ctrlassist_test::raw_node_of(real.event_node());
     let raw = raw.expect("a DualSense its driver has bound has a raw node");
     if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
@@ -1553,9 +1631,9 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
         dualsense.is_some_and(|identity| identity.available)
     };
 
-    // A DualSense is something a virtual pad can be from the start. The
+    // A virtual pad can have the DualSense identity from the start. The
     // pad was connected when the daemon started, so it is copied, and
-    // virtual ones are made from its data in place of the shipped.
+    // virtual ones are made from its data instead of the shipped data.
     assert!(offered(&client));
     let kept = socket
         .with_file_name("state")
@@ -1563,15 +1641,16 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
     eventually("the DualSense never was copied", async || kept.exists()).await;
     let copied = std::fs::read_to_string(&kept).unwrap();
     // One pad is copied: this one, or a real one if the machine has one
-    // connected. A real one that can't be, as when something has it
-    // hidden, is asked about first and then this one is.
+    // connected. If a real one can't be copied, for example because
+    // something has it hidden, the service is asked about it first and
+    // then about this one.
     let asked = hider.asked();
     assert!(
         !asked.is_empty() && asked.iter().all(|asked| matches!(asked, Asked::Raw(_))),
         "{asked:?}"
     );
 
-    // One pad as two virtual DualSenses.
+    // One pad is played as two virtual DualSenses.
     client
         .put_profile(
             "twin",
@@ -1584,8 +1663,8 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
     assert_eq!(setup.sinks.len(), 2);
     assert!(setup.sinks.iter().all(|sink| sink.identity == "dualsense"));
     assert_ne!(setup.sinks[0].node, setup.sinks[1].node);
-    // Each is a pad of the kernel's driver with an address of its own,
-    // and neither is taken for a pad to play with.
+    // Each is bound by the kernel's driver and has an address of its
+    // own, and the daemon doesn't list either as a pad.
     let mut games = Vec::new();
     for sink in &setup.sinks {
         let file = File::open(sink.node.as_deref().unwrap()).unwrap();
@@ -1605,7 +1684,7 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
         "{known:?}"
     );
 
-    // What the pad does, both games see.
+    // Both games see what the pad does.
     real.south(true);
     for (game, _) in &mut games {
         south_is(game, true).await;
@@ -1615,14 +1694,15 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
         south_is(game, false).await;
     }
 
-    // A pad whose raw node the daemon reads is mirrored with its sensors
-    // and its touchpad, and so is a virtual pad that passes as one.
-    // A DualSense has one touchpad, and touches nothing it senses.
-    let sensed = |mirror: &Mirror| {
-        mirror.motion.is_some()
-            && mirror.touchpad.is_some()
-            && mirror.second_touchpad.is_none()
-            && mirror.touched.is_empty()
+    // A pad whose raw node the daemon reads is mirrored with its
+    // sensors and its touchpad, and so is a virtual pad with that pad's
+    // identity. A DualSense has one touchpad, and no stick or grip that
+    // senses a touch.
+    let sensed = |snapshot: &PadSnapshot| {
+        snapshot.motion.is_some()
+            && snapshot.touchpad.is_some()
+            && snapshot.second_touchpad.is_none()
+            && snapshot.touched.is_empty()
     };
     let of_pad = client.mirror_pad(id);
     mirrored(&of_pad, "the pad's mirror never had its sensors", sensed).await;
@@ -1640,13 +1720,13 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
     drop(hider);
     drop(real);
 
-    // What was copied is kept for the next daemon, which has no
+    // The copied data is kept for the next daemon, which has no
     // DualSense to ask the service about.
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
     assert!(offered(&client));
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), copied);
-    // Without one ever copied, a virtual DualSense is made from the
+    // If no DualSense was ever copied, a virtual one is made from the
     // shipped data.
     let _pad = FakePad::new("Shipped Pad", VENDOR, 0x8a01).unwrap();
     let (_other_dir, other) = crate::client::socket();
@@ -1671,8 +1751,9 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
     daemon.stop().await;
 }
 
-/// What a game sends a virtual DualSense beyond rumble reaches a real
-/// DualSense behind it, with the rumble that pad should be at.
+/// Checks that what a game sends a virtual DualSense beyond rumble
+/// reaches a real DualSense behind it, together with the rumble that
+/// pad should have at that moment.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_game_s_lights_reach_a_dualsense_behind_a_virtual_one() {
     use std::io::Write as _;
@@ -1706,7 +1787,7 @@ async fn a_game_s_lights_reach_a_dualsense_behind_a_virtual_one() {
         hider.asked()
     );
 
-    // A game sets the lightbar and rumbles, through the virtual pad's
+    // A game rumbles and sets the lightbar through the virtual pad's
     // raw node, as SDL does.
     let node = setup.sinks[0].node.as_deref().unwrap();
     let virtual_raw = ctrlassist_test::raw_node_of(Path::new(node)).unwrap();
@@ -1716,8 +1797,9 @@ async fn a_game_s_lights_reach_a_dualsense_behind_a_virtual_one() {
         .unwrap();
     let mut report = [0u8; 48];
     report[0] = 0x02;
-    // First a rumble, in the older marking. It reaches the pad marked
-    // the way that pad's firmware takes it, which is the newer one.
+    // First a rumble, marked with the older flags. It reaches the pad
+    // marked the way that pad's firmware expects, which is the newer
+    // way.
     (report[1], report[3], report[4]) = (0x03, 0x40, 0x80);
     game.write_all(&report).unwrap();
     let rumbling =
@@ -1726,8 +1808,9 @@ async fn a_game_s_lights_reach_a_dualsense_behind_a_virtual_one() {
         real.outputs().last().is_some_and(|sent| rumbling(sent))
     })
     .await;
-    // Then the lightbar's color, with the flag that says to take it and
-    // the rumble as it was: the pad gets the color, still rumbling.
+    // Then the lightbar's color, with the flag that says to apply it
+    // and with the rumble unchanged. The pad gets the color and keeps
+    // rumbling.
     report[2] = 0x04;
     (report[45], report[46], report[47]) = (0xff, 0x80, 0x10);
     game.write_all(&report).unwrap();
@@ -1737,7 +1820,8 @@ async fn a_game_s_lights_reach_a_dualsense_behind_a_virtual_one() {
         })
     })
     .await;
-    // And the rumble ends when the game's does: a report that marks none.
+    // The rumble ends when the game ends it, with a report whose flags
+    // mark no rumble.
     report[1] = 0;
     game.write_all(&report).unwrap();
     eventually("the real pad's rumble never ended", async || {
@@ -1750,11 +1834,11 @@ async fn a_game_s_lights_reach_a_dualsense_behind_a_virtual_one() {
     daemon.stop().await;
 }
 
-/// A DualSense behind a virtual one is left at rest before the hiding
-/// service is asked to show it again: the report that turns a game's
-/// trigger effects off is written, and the pad's raw node closed, before
-/// the service would re-bind its driver, which cuts off a write not yet
-/// made and leaves the triggers as they were.
+/// Checks that the daemon has closed a DualSense's raw node before it
+/// asks the hiding service to show the pad again, and that the last
+/// report the pad got turns off a game's trigger effects. The order
+/// matters because a re-bind cuts off a write that hasn't been made
+/// yet, and would leave the triggers as they were.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dualsense_is_left_at_rest_before_it_is_shown_again() {
     use std::io::Write as _;
@@ -1771,9 +1855,10 @@ async fn a_dualsense_is_left_at_rest_before_it_is_shown_again() {
     }
     let (_dir, socket) = socket();
     let hider = ctrlassist_test::FakeHider::listen(&socket.with_file_name("hider.sock")).unwrap();
-    // Whether anything in this process, where the daemon runs, still had
-    // the pad's raw node open as each restore was asked: the daemon's
-    // writer closes it once it has written its last report.
+    // Records, at each restore request, whether anything in this
+    // process still had the pad's raw node open. The daemon runs in
+    // this process, and its writer closes the node once it has written
+    // its last report.
     let open_at_restore = Arc::new(Mutex::new(Vec::new()));
     let noted = Arc::clone(&open_at_restore);
     hider.before_restore(move || {
@@ -1796,8 +1881,9 @@ async fn a_dualsense_is_left_at_rest_before_it_is_shown_again() {
     client.start_setup("solo").await.unwrap();
     let setup = in_phase(&client, "solo", Phase::Running).await;
 
-    // A game stiffens the right trigger, through the virtual pad's raw
-    // node, as SDL does: a resistance from the start of its travel.
+    // A game stiffens the right trigger through the virtual pad's raw
+    // node, as SDL does, with a resistance from the start of its
+    // travel.
     let node = setup.sinks[0].node.as_deref().unwrap();
     let virtual_raw = ctrlassist_test::raw_node_of(Path::new(node)).unwrap();
     let mut game = std::fs::OpenOptions::new()
@@ -1828,7 +1914,7 @@ async fn a_dualsense_is_left_at_rest_before_it_is_shown_again() {
         [false],
         "the writer was through before the pad was shown again"
     );
-    // Its last report turned both triggers' effects off.
+    // The last report the pad got turned off both triggers' effects.
     eventually("the real pad was never left at rest", async || {
         real.outputs()
             .last()
@@ -1838,9 +1924,9 @@ async fn a_dualsense_is_left_at_rest_before_it_is_shown_again() {
     daemon.stop().await;
 }
 
-/// A reload brings a running setup up to its profile as it is on disk:
-/// as it runs where the virtual pads stay, and by a restart where one
-/// must be made anew.
+/// Checks that a reload updates a running setup to its profile as it is
+/// on disk: while the setup runs if its virtual pads stay the same, and
+/// by a restart if one must be made again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reload_brings_a_running_setup_up_to_its_profile() {
     const TEST: &str = "a_reload_brings_a_running_setup_up_to_its_profile";
@@ -1856,14 +1942,15 @@ async fn a_reload_brings_a_running_setup_up_to_its_profile() {
     client.put_profile("couch", &blended).await.unwrap();
     client.start_setup("couch").await.unwrap();
     let before = in_phase(&client, "couch", Phase::Running).await;
-    // Once udev has announced the virtual pad, which is when it can be
-    // asked where it is.
+    // Wait until udev has announced the virtual pad, because only then
+    // can its physical location be read.
     let _game = game(&before).await;
     let phys = phys_of(Path::new(before.sinks[0].node.as_deref().unwrap())).unwrap();
     assert!(before.nodes.is_empty());
     let file = socket.with_file_name("config").join("profiles/couch.toml");
 
-    // The same virtual pad: taken as the setup runs.
+    // The virtual pad stays the same, so the setup takes the profile
+    // while it runs.
     let toggle = blended.replace("priority", "toggle");
     std::fs::write(&file, &toggle).unwrap();
     let reloaded = client.reload().await.unwrap();
@@ -1882,7 +1969,7 @@ async fn a_reload_brings_a_running_setup_up_to_its_profile() {
     );
     assert!(phys_connected(&phys));
 
-    // Another identity: the setup is restarted on it.
+    // Another identity restarts the setup.
     std::fs::write(&file, format!("{toggle}identity = \"xbox\"\n")).unwrap();
     assert_eq!(client.reload().await.unwrap().updating, ["couch"]);
     eventually(
@@ -1903,22 +1990,28 @@ async fn a_reload_brings_a_running_setup_up_to_its_profile() {
         "the old virtual pad outlived the reload"
     );
 
-    // A profile that is wrong now leaves what runs as it was.
+    // If the profile is now invalid, the running setup is left as it
+    // was.
     std::fs::write(&file, "mode = \"priority\"\npad = \"model:1209:8d01\"\n").unwrap();
     let reloaded = client.reload().await.unwrap();
     assert_eq!(reloaded.wrong.len(), 1);
-    // The last the reload does to the setup is to say that it runs
-    // another text than is kept, and what it runs goes out with that.
+    // The last thing the reload does to the setup is to publish it as
+    // stale, because the kept text differs from the one it runs. What
+    // the setup runs is published with that.
     let still = setup_once(&client, "couch", |setup| setup.stale).await;
     assert_eq!(still.phase, Phase::Running);
     assert_eq!(still.sinks[0].identity, "xbox");
     daemon.stop().await;
 }
 
-/// Waits until the mirror's newest state is as `wanted` says.
-async fn mirrored(mirror: &ctrlassist::PadMirror, what: &str, wanted: impl Fn(&Mirror) -> bool) {
+/// Waits until `wanted` holds for the mirror's latest snapshot.
+async fn mirrored(
+    mirror: &ctrlassist::PadMirror,
+    what: &str,
+    wanted: impl Fn(&PadSnapshot) -> bool,
+) {
     eventually(what, async || {
-        mirror.newest().is_some_and(|newest| wanted(&newest))
+        mirror.latest().is_some_and(|newest| wanted(&newest))
     })
     .await;
 }
@@ -1939,66 +2032,69 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
         .await
         .unwrap();
 
-    // Before any setup has it, a pad's mirror holds nothing.
+    // A pad's mirror holds nothing before a setup uses the pad.
     let of_primary = client.mirror_pad("model:1209:9501:Mirror Primary");
     primary.south(true).unwrap();
     client.start_setup("couch").await.unwrap();
     in_phase(&client, "couch", Phase::Running).await;
 
-    // Running, the pad is mirrored as it is held, though it has done
-    // nothing since: a pad without sensors or a touchpad says nothing
-    // of them.
-    let south = |mirror: &Mirror| mirror.holds(MirrorButton::South);
+    // Once the setup is running, the mirror shows what the pad holds,
+    // even though nothing on the pad has changed since the start. A pad
+    // without sensors or a touchpad has no values for them.
+    let south = |snapshot: &PadSnapshot| snapshot.is_held(SnapshotButton::South);
     mirrored(&of_primary, "the pad's mirror never held south", south).await;
-    let newest = of_primary.newest().unwrap();
+    let newest = of_primary.latest().unwrap();
     assert_eq!(
         (newest.motion, newest.touchpad, newest.second_touchpad),
         (None, None, None)
     );
 
-    // The virtual pad's is what a game is given: either pad's doing.
+    // The virtual pad's mirror shows what a game is given, from either
+    // pad.
     let of_virtual = client.mirror_pad("virtual:couch/virtual");
     mirrored(&of_virtual, "the virtual pad never held south", south).await;
     assist.left_x(i16::MAX).unwrap();
     mirrored(
         &of_virtual,
         "the virtual pad's stick never moved",
-        |mirror| mirror.left[0] > 0.9,
+        |snapshot| snapshot.left[0] > 0.9,
     )
     .await;
-    assert!(of_primary.newest().unwrap().left[0].abs() < 0.1);
+    assert!(of_primary.latest().unwrap().left[0].abs() < 0.1);
     primary.south(false).unwrap();
     mirrored(
         &of_primary,
         "the pad's mirror never let south go",
-        |mirror| !south(mirror),
+        |snapshot| !south(snapshot),
     )
     .await;
 
-    // A second watcher of the same pad is given it too, and one that
-    // goes takes nothing from the other.
+    // A second watcher of the same pad receives its state too, and
+    // dropping one watcher doesn't affect the other.
     let mut second = client.mirror_pad("model:1209:9501:Mirror Primary");
-    tokio::time::timeout(Duration::from_secs(20), second.changed())
+    tokio::time::timeout(Duration::from_secs(20), second.wait_changed())
         .await
         .expect("a second watcher is given the pad's state");
     drop(of_primary);
     primary.south(true).unwrap();
     mirrored(&second, "the second watcher never saw south", south).await;
 
-    // Stopped, nothing more comes: the mirror is as it last was.
+    // Once the setup is stopped, no more snapshots arrive, and the
+    // mirror keeps the last one.
     client.stop_setup("couch").await.unwrap();
     eventually("the setup stayed listed", async || {
         client.setup("couch").unwrap().is_none()
     })
     .await;
     primary.south(false).unwrap();
-    assert!(south(&second.newest().unwrap()));
+    assert!(south(&second.latest().unwrap()));
     drop(daemon);
 }
 
-/// A virtual DualSense says the lowest of the batteries behind it: two
-/// fake DualSenses, each saying its own to its driver, and the kernel's
-/// reading of the virtual pad's, which is what a game is given.
+/// Checks that a virtual DualSense reports the lowest of the batteries
+/// behind it. Two fake DualSenses each report a battery to their
+/// driver, and the test reads the virtual pad's battery as the kernel
+/// does, which is what a game is given.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_virtual_dualsense_says_the_lowest_battery_behind_it() {
     use ctrlassist_device::{Battery, BatteryState, battery_of, connected};
@@ -2015,7 +2111,8 @@ async fn a_virtual_dualsense_says_the_lowest_battery_behind_it() {
             .find(|found| found.node == node)
             .map(|found| found.syspath)
     };
-    // Each as its driver reads it, before the setup looks.
+    // Wait until each fake's driver has read its battery, before the
+    // setup looks at it.
     let says = |pad: &ctrlassist_test::FakeDualSense, battery: Battery| {
         pad.set_battery(Some(battery));
         let syspath = place(pad.event_node()).expect("the fake is connected");
@@ -2078,7 +2175,8 @@ async fn a_virtual_dualsense_says_the_lowest_battery_behind_it() {
         place(low.event_node()).and_then(|at| battery_of(&at)),
         place(high.event_node()).and_then(|at| battery_of(&at)),
     );
-    // Published too: what the virtual pad says, and each pad's own.
+    // Both are published too: the virtual pad's battery and each pad's
+    // own.
     let said = in_phase(&client, "couch", Phase::Running).await.sinks[0].battery;
     assert_eq!(
         said,

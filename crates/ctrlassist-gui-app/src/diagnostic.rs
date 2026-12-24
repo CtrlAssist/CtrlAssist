@@ -2,7 +2,7 @@
 //! the clipboard, for pasting into a bug report: JSON, so it can be
 //! read by a person and by a script.
 //!
-//! It holds what a report usually has to be asked for: the releases of
+//! It holds what a report usually has to be asked for: the versions of
 //! the parts, the desktop session, facts of the kernel and of input on
 //! this machine, the known pads, the running setups and the profiles'
 //! text. A pad's address is masked throughout: its vendor half stays,
@@ -26,11 +26,11 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub struct Part {
     /// The row's identifier: `daemon`, `hider`, `tray`, `gui`, `cli`.
     pub name: String,
-    /// Its release, when known.
+    /// Its version, when known.
     pub version: String,
     /// Whether it is there.
     pub running: bool,
-    /// What its chip says: a release, or how it is.
+    /// What its chip says: a version, or how it is.
     pub chip: String,
 }
 

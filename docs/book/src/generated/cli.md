@@ -31,7 +31,7 @@ Controller assist: let several game controllers act as one, or one as several
 
 ###### **Subcommands:**
 
-* `status` — Say whether the daemon is running, which release it is, whether the setups' audio is on, and which clients are connected: the tray, the settings window and the terminal interface, each with its release
+* `status` — Say whether the daemon is running, which version it is, whether the setups' audio is on, and which clients are connected: the tray, the settings window and the terminal interface, each with its version
 * `pads` — List the pads the daemon knows: those connected, and those it remembers
 * `identities` — List what a virtual pad can present itself as
 * `identify` — Buzz, blink and beep a pad to tell which one it is
@@ -54,13 +54,13 @@ Controller assist: let several game controllers act as one, or one as several
 
 ## `ctrlassist status`
 
-Say whether the daemon is running, which release it is, whether the setups' audio is on, and which clients are connected: the tray, the settings window and the terminal interface, each with its release
+Say whether the daemon is running, which version it is, whether the setups' audio is on, and which clients are connected: the tray, the settings window and the terminal interface, each with its version
 
 **Usage:** `ctrlassist status [OPTIONS]`
 
 ###### **Options:**
 
-* `--json` — Print one JSON object, and exit with status 1 if the daemon is missing, doesn't say its release, or is incompatible
+* `--json` — Print one JSON object, and exit with status 1 if the daemon is missing, doesn't say its version, or is incompatible
 
 
 
@@ -286,7 +286,11 @@ Have the daemon stop keeping a profile
 
 Open the terminal interface: the pads and the profiles, with start, stop, hand-over and a profile's settings
 
-**Usage:** `ctrlassist tui`
+**Usage:** `ctrlassist tui [OPTIONS]`
+
+###### **Options:**
+
+* `--no-autostart` — Don't ask the session bus to start the daemon when none is running; wait for one to come. For running a daemon by hand beside an installed one, which the bus would start in its place
 
 
 
@@ -328,3 +332,4 @@ The system tray: what is running, start and stop, each profile's settings, and n
 
 * `--socket <SOCKET>` — The daemon's socket, in place of the one in the user's runtime directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no other default
 * `--config <CONFIG>` — The tray's own file, which keeps its notification switches, in place of `tray.toml` beside the daemon's files
+* `--no-autostart` — Don't ask the session bus to start the daemon when none is running; wait for one to come. For running a daemon by hand beside an installed one, which the bus would start in its place

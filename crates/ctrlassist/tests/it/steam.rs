@@ -1,12 +1,13 @@
-//! A Steam Controller in a setup, against a live daemon and the fake
-//! the kernel's own `hid-steam` binds: read through its raw node, which
-//! takes its event node away while the setup holds it, and never said to
-//! have left for that.
+//! Tests of a Steam Controller in a setup, against a live daemon and
+//! the fake that the kernel's own `hid-steam` driver binds. The setup
+//! reads the pad through its raw node, which takes its event node away
+//! for as long as the setup uses it. The pad is never reported as
+//! disconnected because of that.
 //!
-//! Each test skips where the machine can't make the fake (a kernel older
-//! than 7.3, Steam running, no uhid), and where the fake's raw node isn't
-//! this user's to open, as on a machine with neither CtrlAssist's udev
-//! rule nor Steam's.
+//! Each test skips where the machine can't make the fake (a kernel
+//! older than 7.3, Steam running, no uhid), and where this user can't
+//! open the fake's raw node, as on a machine with neither CtrlAssist's
+//! udev rule nor Steam's.
 
 use std::io::Write as _;
 use std::sync::{Arc, Mutex};
@@ -27,10 +28,11 @@ use zenoh::Session;
 use crate::client::{eventually, socket, start_daemon};
 use crate::setups::{game, hydrated, in_phase};
 
-/// A fake Steam Controller made by `builder` whose nodes are this user's
-/// to open, or none, with why said, where the machine can't give one.
-/// Whether they are is asked of the kernel without opening them: the raw
-/// node opened would take the fake's gamepad away.
+/// Returns a fake Steam Controller made by `builder` whose nodes this
+/// user can open. Where the machine can't provide one, it returns
+/// `None` and prints why. It asks the kernel whether the nodes can be
+/// opened without opening them, because opening the raw node would take
+/// the fake's gamepad away.
 fn fake_made(test: &str, builder: SteamControllerBuilder) -> Option<FakeSteamController> {
     if !(can_make_steam_pads(test) && can_make_pads(test)) {
         return None;
@@ -49,29 +51,29 @@ fn fake_made(test: &str, builder: SteamControllerBuilder) -> Option<FakeSteamCon
     Some(fake)
 }
 
-/// A fake on a cable, as [`fake_made`].
+/// Returns a fake connected by cable, as [`fake_made`] does.
 fn fake(test: &str) -> Option<FakeSteamController> {
     fake_made(test, FakeSteamController::builder())
 }
 
-/// What the daemon calls the fake: its address, which its driver gives
-/// as the controller's serial.
+/// Returns the daemon's id for the fake: its address, which its driver
+/// reports as the pad's serial.
 fn id_of(fake: &FakeSteamController) -> String {
     format!("address:{}", fake.serial())
 }
 
-/// A state of a pad as published: whether it was connected, and the
+/// One published state of a pad: whether it was connected, and the
 /// setup it was in.
 type State = (bool, Option<String>);
 
-/// Every state of the pad `id` the daemon publishes from now on: whether
-/// it was connected in each, and the setup it was in.
+/// Records every state of the pad `id` that the daemon publishes from
+/// now on: whether the pad was connected, and the setup it was in.
 struct Published {
     _session: Session,
     _subscriber: zenoh::pubsub::Subscriber<()>,
     _barrier: zenoh::pubsub::Subscriber<()>,
     states: Arc<Mutex<Vec<State>>>,
-    /// How many times the profile `barrier` was heard put.
+    /// How many times a put of the profile `barrier` was received.
     barriers: Arc<std::sync::atomic::AtomicUsize>,
 }
 
@@ -120,11 +122,14 @@ impl Published {
         self.states.lock().unwrap().clone()
     }
 
-    /// Has the daemon publish something after all it published of the
-    /// pad, a profile put, and waits for that to arrive here, the daemon's
-    /// samples reaching this session in the order they were put; then
-    /// asserts the pad was published connected every time, at least
-    /// `least` times, and last free.
+    /// Checks that every published state of the pad had it connected,
+    /// that there were at least `least` of them, and that the last has
+    /// it in no setup.
+    ///
+    /// To know that all of them have arrived, it first has the daemon
+    /// publish something later, by putting a profile, and waits for
+    /// that to arrive here. The daemon's samples reach this session in
+    /// the order they were put.
     async fn never_left(&self, client: &DaemonClient, least: usize) {
         let before = self.barriers.load(std::sync::atomic::Ordering::Acquire);
         let toml = format!(
@@ -145,7 +150,8 @@ impl Published {
     }
 }
 
-/// The pad `id` as the daemon lists it, once and only once.
+/// Returns the pad `id` as the daemon lists it, and checks that it is
+/// listed exactly once.
 fn listed(client: &DaemonClient, id: &str) -> ctrlassist::Pad {
     let pads: Vec<_> = client
         .list_pads()
@@ -157,9 +163,10 @@ fn listed(client: &DaemonClient, id: &str) -> ctrlassist::Pad {
     pads.into_iter().next().unwrap()
 }
 
-/// Presses or releases south on the fake until the virtual pad a game
-/// reads holds it so: a report is read once, and the reader may start
-/// after the first is sent.
+/// Presses or releases south on the fake until the virtual pad that a
+/// game reads shows the same. The report is sent repeatedly because
+/// each one is read only once, and the reader may start after the first
+/// is sent.
 async fn south_through(fake: &FakeSteamController, game: &mut Pad, pressed: bool) {
     let state = if pressed {
         SteamState::default().with(SteamButton::South)
@@ -181,8 +188,10 @@ async fn south_through(fake: &FakeSteamController, game: &mut Pad, pressed: bool
     }
 }
 
-/// Whether the daemon has the pad on a node again, as an `identify`
-/// says: one away, with no node to buzz it through, is refused as away.
+/// Returns whether the daemon has a node for the pad again. It asks to
+/// identify the pad: while there is no node, that is refused with a
+/// message saying the pad is away. Any other answer counts as having
+/// one.
 async fn on_a_node(client: &DaemonClient, id: &str) -> bool {
     match client.identify_pad(id, Duration::from_millis(1)).await {
         Ok(()) => true,
@@ -190,12 +199,13 @@ async fn on_a_node(client: &DaemonClient, id: &str) -> bool {
     }
 }
 
-/// A profile that has a fake Steam Controller starts, and its presses
-/// reach the virtual pad, read through its raw node, which takes its
-/// joystick away from games; the pad is in the setup, connected and
-/// listed once throughout, and nothing ever says it left. Stopped, its
-/// joystick is back, and it is free, one pad still. Started again, and
-/// stopped again, the same.
+/// Checks that a profile with a fake Steam Controller starts, and that
+/// the pad's presses reach the virtual pad. The setup reads the pad
+/// through its raw node, which takes its joystick away from games. The
+/// pad is in the setup, connected and listed once throughout, and is
+/// never reported as disconnected. Once the setup is stopped, the
+/// joystick is back, and the pad is free and still listed once.
+/// Starting and stopping a second time gives the same result.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_plays_through_a_setup_and_never_leaves() {
     const TEST: &str = "a_steam_controller_plays_through_a_setup_and_never_leaves";
@@ -217,7 +227,8 @@ async fn a_steam_controller_plays_through_a_setup_and_never_leaves() {
     let pad = listed(&client, &id);
     assert_eq!((pad.vendor, pad.product), (0x28de, 0x1302));
     let published = Published::watch(&socket, &id).await;
-    // Named by its id, which is its serial and no MAC address.
+    // The profile names the pad by its id, which is its serial and not
+    // a MAC address.
     client
         .put_profile("couch", &format!("mode = \"unicast\"\npad = \"{id}\"\n"))
         .await
@@ -228,8 +239,8 @@ async fn a_steam_controller_plays_through_a_setup_and_never_leaves() {
         let setup = in_phase(&client, "couch", Phase::Running).await;
         assert_eq!(setup.sources[0].pad.as_deref(), Some(id.as_str()));
         assert!(setup.sources[0].present, "{setup:?}");
-        // Its driver has taken its gamepad away: games that read event
-        // nodes see nothing of it, as of a pad grabbed.
+        // Its driver has taken its gamepad away, so games that read
+        // event nodes see nothing of it, as with a grabbed pad.
         assert!(fake.inputs_gone(), "round {round}");
         let pad = listed(&client, &id);
         assert!(pad.connected && !pad.hidden, "{pad:?}");
@@ -240,7 +251,8 @@ async fn a_steam_controller_plays_through_a_setup_and_never_leaves() {
         south_through(&fake, &mut game, false).await;
 
         client.stop_setup("couch").await.unwrap();
-        // Given back to its driver, which makes its gamepad again.
+        // The pad is given back to its driver, which makes its gamepad
+        // again.
         assert!(fake.gamepad().is_some(), "round {round}");
         eventually("the daemon never had the pad on a node again", async || {
             on_a_node(&client, &id).await
@@ -253,9 +265,10 @@ async fn a_steam_controller_plays_through_a_setup_and_never_leaves() {
     daemon.stop().await;
 }
 
-/// A Steam Controller a setup holds has its battery published as the pad
-/// itself says it, its driver having taken the battery away with the
-/// gamepad: the report reaches the daemon through the input thread.
+/// Checks that while a setup uses a Steam Controller, its battery is
+/// published as the pad itself reports it. Its driver has taken the
+/// battery away along with the gamepad, so the report reaches the
+/// daemon through the input thread.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_held_steam_controller_s_own_battery_is_published() {
     const TEST: &str = "a_held_steam_controller_s_own_battery_is_published";
@@ -276,8 +289,9 @@ async fn a_held_steam_controller_s_own_battery_is_published() {
         percent: 42,
         state: ctrlassist::BatteryState::Charging,
     });
-    // Said again until it is taken, as a pad says it every so often: a
-    // report from before the input thread first listened is read away.
+    // Sent again until it is taken, as a real pad reports its battery
+    // every so often. A report sent before the input thread first
+    // listens is read and discarded.
     eventually(
         "the held pad's own battery was never published",
         async || {
@@ -304,9 +318,10 @@ async fn a_held_steam_controller_s_own_battery_is_published() {
     daemon.stop().await;
 }
 
-/// A profile that starts by itself, once its Steam Controller is there,
-/// and is stopped by hand, stays stopped as the pad's node comes back:
-/// that is no pad plugged in.
+/// Checks that a managed profile, which starts by itself once its Steam
+/// Controller is there, stays stopped after it is stopped by hand. The
+/// pad's node comes back at that point, and that must not count as a
+/// pad being plugged in.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_managed_profile_stopped_by_hand_stays_stopped_as_the_node_returns() {
     const TEST: &str = "a_managed_profile_stopped_by_hand_stays_stopped_as_the_node_returns";
@@ -337,16 +352,17 @@ async fn a_managed_profile_stopped_by_hand_stays_stopped_as_the_node_returns() {
         on_a_node(&client, &id).await
     })
     .await;
-    // Asked of the reactor, which has taken in the node's return by now:
-    // a start then would have made the setup at once.
+    // The reactor answers this, and by now it has processed the node's
+    // return. If that had started the profile, the setup would already
+    // exist.
     let stopped = client.update_setup("couch", false).await.unwrap_err();
     assert_eq!(stopped.rpc_code(), Some(ErrorCode::UnknownSetup));
     assert!(client.setup("couch").unwrap().is_none());
     daemon.stop().await;
 }
 
-/// A daemon with `fake` listed, and a client of it, with `toml` put as
-/// the profile `couch`.
+/// Starts a daemon that has `fake` listed, connects a client to it, and
+/// puts `toml` as the profile `couch`.
 async fn with_couch(
     fake: &FakeSteamController,
     toml: &str,
@@ -367,12 +383,13 @@ async fn with_couch(
     (dir, daemon, client)
 }
 
-/// The profile `couch` over the pad `id` alone.
+/// Returns a unicast profile of the pad `id` alone.
 fn unicast(id: &str) -> String {
     format!("mode = \"unicast\"\npad = \"{id}\"\n")
 }
 
-/// Its setup taking the pad back and playing it once it is there again.
+/// Checks that the setup `couch` has taken the pad and plays it, once
+/// the pad is there.
 async fn plays_again(client: &DaemonClient, fake: &FakeSteamController) {
     let setup = in_phase(client, "couch", Phase::Running).await;
     assert!(setup.sources[0].present, "{setup:?}");
@@ -382,9 +399,10 @@ async fn plays_again(client: &DaemonClient, fake: &FakeSteamController) {
     south_through(fake, &mut game, false).await;
 }
 
-/// A Steam Controller unplugged while its setup holds it is the pad gone,
-/// as what reads it says, and the setup is held for it; plugged in again,
-/// the same pad, it is a pad plugged in, and the setup takes it back.
+/// Checks that a Steam Controller unplugged while its setup uses it is
+/// reported as disconnected, and that the setup is held for it. The
+/// input thread, which reads the pad, is what reports it gone. When the
+/// same pad is plugged in again, the setup takes it back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_unplugged_while_held_is_gone_and_taken_back() {
     const TEST: &str = "a_steam_controller_unplugged_while_held_is_gone_and_taken_back";
@@ -415,11 +433,13 @@ async fn a_steam_controller_unplugged_while_held_is_gone_and_taken_back() {
     daemon.stop().await;
 }
 
-/// A Steam Controller in a Puck's slot that leaves the slot while its
-/// setup holds it: the slot's HID device stays, so nothing udev says
-/// tells the pad has gone, and what reads it, saying so, is what the book
-/// acts on. The pad is gone and the setup held; back in the slot, it is a
-/// pad plugged in, and the setup takes it back.
+/// Checks that a Steam Controller that leaves its Puck's slot while its
+/// setup uses it is reported as disconnected, and that the setup is
+/// held. The slot's HID device stays, so no udev event says that the
+/// pad has gone. The daemon's record of pads relies on the input
+/// thread, which reads the pad, to report it. When the pad is back in
+/// the slot, the setup takes it back and the pad is published as
+/// connected.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_leaving_a_puck_while_held_is_gone_and_taken_back() {
     const TEST: &str = "a_steam_controller_leaving_a_puck_while_held_is_gone_and_taken_back";
@@ -432,7 +452,7 @@ async fn a_steam_controller_leaving_a_puck_while_held_is_gone_and_taken_back() {
     let published = Published::watch(&dir.path().join("zenoh.sock"), &id).await;
     client.start_setup("couch").await.unwrap();
     plays_again(&client, &fake).await;
-    // Never said to have left as it was taken.
+    // The pad wasn't reported as disconnected when the setup took it.
     let before = published.states().len();
     assert!(
         published.states().iter().all(|(connected, _)| *connected),
@@ -463,9 +483,11 @@ async fn a_steam_controller_leaving_a_puck_while_held_is_gone_and_taken_back() {
     daemon.stop().await;
 }
 
-/// A profile that asks for its pads to be left to games, naming a Steam
-/// Controller the daemon has never seen, starts held; the pad, plugged
-/// in, is refused, and the setup says why, the pad left as it was.
+/// Checks that a profile with `hide = "none"`, which leaves its pads to
+/// games, refuses a Steam Controller that connects after the start. The
+/// daemon has never seen the pad the profile names, so the setup starts
+/// held. When the pad is plugged in it is refused, the setup says why,
+/// and the pad is left as it was.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_left_to_games_is_refused_as_it_comes() {
     const TEST: &str = "a_steam_controller_left_to_games_is_refused_as_it_comes";
@@ -508,12 +530,16 @@ async fn a_steam_controller_left_to_games_is_refused_as_it_comes() {
     daemon.stop().await;
 }
 
-/// A Steam Controller and a DualSense in one setup: the one read through
-/// its raw node, the other grabbed, there being no hiding service here;
-/// each one's press reaches the virtual pad. A change that gives the
-/// Steam Controller up for another pad gives it back to its driver as the
-/// setup runs, and one that brings it takes it again, its node going and
-/// coming back each time with nothing said of it.
+/// Checks that a Steam Controller and a DualSense work in one setup,
+/// and that the Steam Controller can be swapped out and in while the
+/// setup runs. The Steam Controller is read through its raw node, and
+/// the DualSense is grabbed, because there is no hiding service here. A
+/// press on each reaches the virtual pad.
+///
+/// An update that replaces the Steam Controller with another pad gives
+/// it back to its driver while the setup runs, and an update that
+/// brings it back takes it again. Its node goes and comes back each
+/// time, and the pad is never reported as disconnected.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_beside_a_dualsense_and_swapped_in_and_out() {
     const TEST: &str = "a_steam_controller_beside_a_dualsense_and_swapped_in_and_out";
@@ -562,7 +588,8 @@ async fn a_steam_controller_beside_a_dualsense_and_swapped_in_and_out() {
     }
     dualsense.south(false);
 
-    // Another pad in its place: the Steam Controller is given back.
+    // Another pad takes its place, and the Steam Controller is given
+    // back to its driver.
     client
         .put_profile(
             "couch",
@@ -578,7 +605,8 @@ async fn a_steam_controller_beside_a_dualsense_and_swapped_in_and_out() {
     })
     .await;
 
-    // And both again: taken as the setup runs.
+    // Then both pads again: the Steam Controller is taken while the
+    // setup runs.
     client.put_profile("couch", &both).await.unwrap();
     let updated = client.update_setup("couch", true).await.unwrap();
     assert!(!updated.disruptive, "{updated:?}");
@@ -600,9 +628,10 @@ async fn a_steam_controller_beside_a_dualsense_and_swapped_in_and_out() {
     daemon.stop().await;
 }
 
-/// A profile that asks for its pads to be left to games can't have a
-/// Steam Controller: reading it takes it away from them. The start is
-/// refused with why, and the pad is left as it was.
+/// Checks that a profile with `hide = "none"`, which leaves its pads to
+/// games, can't start with a Steam Controller, because reading one
+/// takes it away from games. The start is refused with the reason, and
+/// the pad is left as it was.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_can_t_be_left_to_games() {
     const TEST: &str = "a_steam_controller_can_t_be_left_to_games";
@@ -627,8 +656,8 @@ async fn a_steam_controller_can_t_be_left_to_games() {
     let refused = client.start_setup("couch").await.unwrap_err();
     assert_eq!(refused.rpc_code(), Some(ErrorCode::SetupFailed));
     assert!(refused.to_string().contains("hide"), "{refused}");
-    // Published as starting, and then withdrawn, which the mirror may
-    // hear after the refusal.
+    // The setup was published as starting and then withdrawn, and the
+    // withdrawal may reach the mirror after the refusal.
     eventually("the setup stayed listed", async || {
         client.setup("couch").unwrap().is_none()
     })
@@ -643,11 +672,12 @@ async fn a_steam_controller_can_t_be_left_to_games() {
     daemon.stop().await;
 }
 
-/// A Steam Controller a setup uses can always be identified, buzzed
-/// through its raw node, and is published as able to rumble; free, it
-/// can be only where its kernel driver has force feedback, which a
-/// kernel built without `CONFIG_STEAM_FF` doesn't give it, and the
-/// refusal then says when it can.
+/// Checks that a Steam Controller in a setup can always be identified:
+/// it is buzzed through its raw node, and published as able to rumble.
+/// While it is free, it can be identified only where its kernel driver
+/// has force feedback, which a kernel built without `CONFIG_STEAM_FF`
+/// doesn't give it. The refusal then says when the pad can be
+/// identified.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_is_identified_through_its_raw_node_while_a_setup_uses_it() {
     const TEST: &str =
@@ -706,9 +736,9 @@ async fn a_steam_controller_is_identified_through_its_raw_node_while_a_setup_use
     daemon.stop().await;
 }
 
-/// A virtual DualSense's input report, read from its raw node as a game
-/// reads it, `fake` sending `state` before each read, until `wanted` says
-/// what is waited for, or twenty seconds at most; the last report.
+/// Reads a virtual DualSense's input reports from its raw node, as a
+/// game does, until `wanted` accepts one or twenty seconds have passed.
+/// `fake` sends `state` before each read. Returns the last report read.
 fn dualsense_after(
     fake: &FakeSteamController,
     state: &SteamState,
@@ -720,7 +750,8 @@ fn dualsense_after(
     let mut report = [0u8; 64];
     while started.elapsed() < Duration::from_secs(20) {
         fake.send_state(state, StateReport::Full).unwrap();
-        // It reports every 10 ms whatever happens behind it.
+        // The virtual pad sends a report every 10 ms, whatever the pads
+        // behind it do.
         assert_eq!(game.read(&mut report).unwrap(), 64);
         if wanted(&report) {
             break;
@@ -729,15 +760,18 @@ fn dualsense_after(
     report
 }
 
-/// The gyroscope's pitch count of a DualSense's input report.
+/// Returns the gyroscope's raw pitch value from a DualSense's input
+/// report.
 fn pitch(report: &[u8; 64]) -> i16 {
     i16::from_le_bytes([report[16], report[17]])
 }
 
-/// A profile of two Steam Controllers behind a virtual DualSense, with
-/// the assist's first back button as its Gyro button: the game turns as
-/// the primary does until the assist holds the paddle, and as the assist
-/// does while they hold it, and never sees the paddle.
+/// Checks that the assist's Gyro button hands the motion over. The
+/// profile puts two Steam Controllers behind a virtual DualSense, with
+/// the assist's first back button as its Gyro button. The game gets the
+/// primary's motion until the assist holds that paddle, and the
+/// assist's motion while they hold it, and never sees the paddle
+/// itself.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_paddle_named_as_the_gyro_button_hands_the_motion_over() {
     const TEST: &str = "a_paddle_named_as_the_gyro_button_hands_the_motion_over";
@@ -775,8 +809,8 @@ async fn a_paddle_named_as_the_gyro_button_hands_the_motion_over() {
     }
     let mut game = std::fs::File::open(&raw).unwrap();
 
-    // The primary turns one way, the assist the other, each a fresh
-    // reading.
+    // The primary turns one way and the assist the other. A new sensor
+    // clock makes each a new reading.
     let turning = |pitch: i16, clock: u32| SteamState {
         gyro: [pitch, 0, 0],
         accel: [0, 0, 16384],
@@ -794,7 +828,8 @@ async fn a_paddle_named_as_the_gyro_button_hands_the_motion_over() {
     let held = turning(-8192, 8000).with(SteamButton::UpperRightBack);
     let report = dualsense_after(&assist, &held, &mut game, |report| pitch(report) < 0);
     assert!(pitch(&report) < 0, "the assist's motion: {report:?}");
-    // No button down: the D-pad at none, and nothing else.
+    // No button is down: the D-pad is at its neutral value, and nothing
+    // else is set.
     assert_eq!(report[8..=10], [8, 0, 0], "the paddle shown: {report:?}");
 
     let report = dualsense_after(&assist, &turning(-8192, 12000), &mut game, |report| {
@@ -806,11 +841,12 @@ async fn a_paddle_named_as_the_gyro_button_hands_the_motion_over() {
     daemon.stop().await;
 }
 
-/// A profile that asks for the Steam Controller identity makes a virtual
-/// one, bound by the kernel's own driver, whose node is its raw node: a
-/// Steam Controller behind it is read there whole, its back buttons and
-/// both trackpads in the places the real one has them, and the virtual
-/// pad is none of the daemon's pads.
+/// Checks that a profile with the Steam Controller identity makes a
+/// virtual one whose published node is its raw node, and that a game
+/// reads there what the pad behind it holds: here south, the upper
+/// right back button, the left stick, and the touch and position on
+/// the left trackpad. The virtual pad isn't listed among the daemon's
+/// pads.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_behind_a_virtual_one_is_read_whole_at_its_raw_node() {
     use std::io::Read as _;
@@ -832,8 +868,9 @@ async fn a_steam_controller_behind_a_virtual_one_is_read_whole_at_its_raw_node()
     assert_eq!(setup.sinks[0].identity, "steam-controller");
     let raw = std::path::PathBuf::from(setup.sinks[0].node.clone().unwrap());
     assert!(raw.to_string_lossy().starts_with("/dev/hidraw"), "{raw:?}");
-    // The daemon lists the pad behind it and not its own virtual one,
-    // whose serial is `F` and twelve hex digits, as no fake's is.
+    // The daemon lists the pad behind the virtual one, and not the
+    // virtual one itself. A virtual one's serial is `F` and twelve hex
+    // digits, which no fake's serial is.
     let pads = client.list_pads().unwrap();
     assert!(pads.iter().any(|pad| pad.id == id_of(&fake)), "{pads:?}");
     let own = |id: &str| {
@@ -871,14 +908,16 @@ async fn a_steam_controller_behind_a_virtual_one_is_read_whole_at_its_raw_node()
     }
     .with(SteamButton::South)
     .with(SteamButton::UpperRightBack);
-    // South, the upper right back button, and the left trackpad's touch.
+    // South, the upper right back button, and the touch on the left
+    // trackpad.
     let wanted = 0x1 | 0x80 | 0x0200_0000;
     let started = std::time::Instant::now();
     let mut report = [0u8; 64];
     let mut buttons = 0;
     let mut clock = 4000;
     while buttons != wanted && started.elapsed() < Duration::from_secs(20) {
-        // A fresh reading each time, so that each is one more report.
+        // The sensor clock changes each time, so that each state
+        // produces another report.
         clock += 4000;
         fake.send_state(
             &SteamState {
@@ -888,8 +927,9 @@ async fn a_steam_controller_behind_a_virtual_one_is_read_whole_at_its_raw_node()
             StateReport::Full,
         )
         .unwrap();
-        // It reports only as the pad behind it does, so a read could wait
-        // forever for a pad that was never heard.
+        // The virtual pad reports only when the pad behind it does, so
+        // a plain read could wait forever if nothing from the fake had
+        // arrived.
         assert!(
             readable_within(
                 &game,
@@ -923,11 +963,11 @@ async fn a_steam_controller_behind_a_virtual_one_is_read_whole_at_its_raw_node()
     daemon.stop().await;
 }
 
-/// The haptic reports a reader writes a virtual Steam Controller, past
-/// rumble, reach the Steam Controllers behind it that the profile's
-/// Rumble choice names, each whole and as written, and no other: here
-/// the assist's alone gets a pulse and a report of sound, and the
-/// primary's neither.
+/// Checks that haptic reports other than rumble, written to a virtual
+/// Steam Controller, reach only the Steam Controllers behind it that
+/// the profile's `rumble` setting names, each report whole and as
+/// written. Here only the assist gets a pulse and a report of sound,
+/// and the primary gets neither.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_virtual_steam_controller_s_haptics_go_where_its_rumble_goes() {
     use std::io::Write as _;
@@ -968,7 +1008,8 @@ async fn a_virtual_steam_controller_s_haptics_go_where_its_rumble_goes() {
     sound.extend((1..64u8).map(|byte| byte.wrapping_mul(3)));
     game.write_all(&pulse).unwrap();
     game.write_all(&sound).unwrap();
-    // And a level, which the assist's gets too, after them.
+    // Then a rumble level, which the assist also gets, after the other
+    // two.
     game.write_all(&[0x80, 0, 0, 0, 0x00, 0x80, 0, 0, 0, 0])
         .unwrap();
 
@@ -978,7 +1019,8 @@ async fn a_virtual_steam_controller_s_haptics_go_where_its_rumble_goes() {
     let received = assist.received();
     let at = |wanted: &Received| received.iter().position(|sent| sent == wanted).unwrap();
     assert!(at(&wanted[0]) < at(&wanted[1]), "in the order written");
-    // The assist has rumbled by now, so the primary has had its chance.
+    // The rumble was written after the other two reports, so once the
+    // assist has it the daemon has read all three.
     assert!(
         assist.wait_for(|received| received.iter().any(
             |sent| matches!(sent, Received::Output(report) if report.first() == Some(&0x80)
@@ -998,12 +1040,13 @@ async fn a_virtual_steam_controller_s_haptics_go_where_its_rumble_goes() {
     daemon.stop().await;
 }
 
-/// Watched, a Steam Controller in a setup is mirrored with its left
-/// trackpad, its back buttons and the touch of a thumb on a stick, as is
-/// the virtual Steam Controller behind it, which gives a game all of it.
+/// Checks that a watched Steam Controller in a setup is mirrored with
+/// its left trackpad, a back button and the touch of a thumb on the
+/// right stick, as well as its motion and right trackpad, and that the
+/// setup's virtual Steam Controller is mirrored with the same.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have() {
-    use ctrlassist::{Mirror, MirrorButton, MirrorTouch};
+    use ctrlassist::{PadSnapshot, SnapshotButton, SnapshotTouch};
 
     const TEST: &str = "a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have";
     let Some(fake) = fake(TEST) else {
@@ -1020,8 +1063,8 @@ async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have(
     let of_pad = client.mirror_pad(&id);
     let of_virtual = client.mirror_pad(&format!("virtual:couch/{}", setup.sinks[0].name));
 
-    // A thumb on the left trackpad's upper right, and resting on the
-    // right stick; the upper left back button held.
+    // A thumb touches the left trackpad's upper right, another rests on
+    // the right stick, and the upper left back button is held.
     let held = SteamState {
         left_pad: ctrlassist_test::Trackpad {
             touched: true,
@@ -1033,10 +1076,10 @@ async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have(
     }
     .with(SteamButton::UpperLeftBack)
     .with(SteamButton::RightStickTouch);
-    let all = |mirror: &Mirror| {
-        mirror.holds(MirrorButton::UpperLeftBack)
-            && mirror.touches(MirrorTouch::RightStick)
-            && mirror
+    let all = |snapshot: &PadSnapshot| {
+        snapshot.is_held(SnapshotButton::UpperLeftBack)
+            && snapshot.is_touched(SnapshotTouch::RightStick)
+            && snapshot
                 .second_touchpad
                 .is_some_and(|[contact, _]| contact.down && contact.x > 0.7 && contact.y < 0.3)
     };
@@ -1044,8 +1087,8 @@ async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have(
     eventually(
         "the mirrors never had the left trackpad, the back button and the touch",
         async || {
-            // Sent again until it is seen: the setup's first reports may
-            // come before the pad is read.
+            // Sent again until it is seen, because the first reports
+            // may be sent before the setup reads the pad.
             clock.set(clock.get() + 4000);
             fake.send_state(
                 &SteamState {
@@ -1055,18 +1098,24 @@ async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have(
                 StateReport::Full,
             )
             .unwrap();
-            of_pad.newest().is_some_and(|mirror| all(&mirror))
-                && of_virtual.newest().is_some_and(|mirror| all(&mirror))
+            of_pad.latest().is_some_and(|snapshot| all(&snapshot))
+                && of_virtual.latest().is_some_and(|snapshot| all(&snapshot))
         },
     )
     .await;
-    for mirror in [of_pad.newest().unwrap(), of_virtual.newest().unwrap()] {
+    for snapshot in [of_pad.latest().unwrap(), of_virtual.latest().unwrap()] {
         assert!(
-            mirror.motion.is_some() && mirror.touchpad.is_some(),
-            "{mirror:?}"
+            snapshot.motion.is_some() && snapshot.touchpad.is_some(),
+            "{snapshot:?}"
         );
-        assert!(!mirror.holds(MirrorButton::LowerLeftBack), "{mirror:?}");
-        assert!(!mirror.touches(MirrorTouch::LeftStick), "{mirror:?}");
+        assert!(
+            !snapshot.is_held(SnapshotButton::LowerLeftBack),
+            "{snapshot:?}"
+        );
+        assert!(
+            !snapshot.is_touched(SnapshotTouch::LeftStick),
+            "{snapshot:?}"
+        );
     }
 
     drop((of_pad, of_virtual));

@@ -10,8 +10,9 @@
 //! file's appearing is waited for and it is tried again. Nothing is
 //! tried on a timer.
 //!
-//! A session is dropped as the daemon's liveliness token goes from it,
-//! and the wait begins again: a session left to itself redials on
+//! A session is let go of as the daemon's liveliness token goes from it,
+//! closing once whatever was asked on it has ended, and the wait begins
+//! again: a session left to itself redials on
 //! zenoh's own timer, seconds after the daemon is back. One let in by a
 //! daemon that shows no token, as one that is stopping, is dropped as
 //! the socket's file is made anew, by the daemon that comes next.
@@ -440,7 +441,7 @@ async fn follow(
             Ok(subscriber) => subscriber,
             Err(error) => {
                 warn!(%error, "a link to the daemon couldn't be told of its token; waiting for the next daemon");
-                close(session);
+                drop((linked, session));
                 made = appearing.appeared().await;
                 continue;
             }
@@ -450,19 +451,12 @@ async fn follow(
         asked.send_replace(true);
         made = kept_while(&mut tokens, &mut appearing).await;
         debug!("the link to the daemon's socket is let go");
+        // Let go of, and not closed: a call that took the session a
+        // moment ago is answered on it, or ends as its daemon does, and
+        // the session closes as the last to hold it lets go.
         current.send_replace(None);
-        drop(subscriber);
-        close(session);
+        drop((subscriber, session));
     }
-}
-
-/// Closes `session` beside whatever waits on the next one.
-fn close(session: Session) {
-    tokio::spawn(async move {
-        if let Err(error) = session.close().await {
-            debug!(%error, "a link to the daemon didn't close cleanly");
-        }
-    });
 }
 
 #[cfg(test)]

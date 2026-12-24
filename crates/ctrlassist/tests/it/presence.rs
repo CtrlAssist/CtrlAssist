@@ -65,7 +65,7 @@ async fn each_client_that_says_it_is_there_is_listed_by_the_others() {
         async || kinds(&window) == ["gui", "tui"],
     )
     .await;
-    let [first, _second] = terminals;
+    let [first, _stayed] = terminals;
     drop(there);
     drop(first);
     eventually("a client that went stayed listed", async || {
@@ -87,6 +87,12 @@ async fn each_client_that_says_it_is_there_is_listed_by_the_others() {
     })
     .await;
     assert_ne!(window.clients(), before, "a session is one daemon's");
+    // One link for each client still there, and none left over from the
+    // daemon before: the window, the terminal that stayed, the quiet one.
+    eventually("a client has other than its one link", async || {
+        daemon.links().await == 3
+    })
+    .await;
     daemon.stop().await;
 }
 

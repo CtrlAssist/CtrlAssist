@@ -23,11 +23,6 @@ pub fn client_alive(kind: &str, instance: &str, release: &str) -> Option<String>
         .then(|| format!("ctrlassist/alive/client/{kind}/{instance}/{release}"))
 }
 
-/// Every client's liveliness token.
-pub fn client_alive_wild() -> String {
-    "ctrlassist/alive/client/**".to_string()
-}
-
 /// The liveliness token of every running client of `kind`.
 pub fn client_alive_of(kind: &str) -> String {
     format!("ctrlassist/alive/client/{kind}/**")
@@ -262,7 +257,7 @@ mod tests {
         assert_eq!(key, "ctrlassist/alive/client/gui/3f9a01/0.6.0");
         assert_eq!(parse_client_alive(&key), Some(("gui", "3f9a01", "0.6.0")));
         assert!(key.starts_with(client_alive_of("gui").trim_end_matches("**")));
-        assert!(key.starts_with(client_alive_wild().trim_end_matches("**")));
+        assert!(key.starts_with(alive_wild().trim_end_matches("**")));
         // A kind from a later release is read all the same.
         assert_eq!(
             parse_client_alive("ctrlassist/alive/client/web/a1/1.0.0-rc.1+build"),

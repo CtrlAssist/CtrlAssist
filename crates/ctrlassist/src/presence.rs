@@ -17,7 +17,7 @@ use tracing::warn;
 use zenoh::Session;
 use zenoh::liveliness::LivelinessToken;
 
-use crate::link::{Current, Link};
+use crate::link::{Each, Link};
 use crate::task::Task;
 use crate::{Error, Result, StateEvent};
 
@@ -32,9 +32,8 @@ pub struct Announcement {
 enum Said {
     /// On one session, whose token this is.
     On { _token: LivelinessToken },
-    /// On each session of a link, which is kept so that the saying
-    /// outlasts the client it was asked of.
-    OnEach { _declaring: Task, _link: Link },
+    /// On each session of a link.
+    OnEach { _declaring: Each },
 }
 
 impl Announcement {
@@ -66,7 +65,6 @@ impl Announcement {
         Self {
             _said: Said::OnEach {
                 _declaring: declaring,
-                _link: link.clone(),
             },
         }
     }
@@ -97,11 +95,8 @@ impl Clients {
         let watching = Task::spawn(async move {
             let mut last = Vec::new();
             loop {
-                let current = sessions.borrow_and_update().clone();
-                let mut tokens = match &current {
-                    Current::Linked(linked) => Some(linked.tokens()),
-                    Current::Looking | Current::Nobody => None,
-                };
+                let linked = sessions.borrow_and_update().linked();
+                let mut tokens = linked.as_ref().map(|linked| linked.tokens());
                 // Until the link has something else.
                 let there = loop {
                     let now = tokens
@@ -114,8 +109,8 @@ impl Clients {
                         let _ = events.send(StateEvent::ClientsChanged);
                     }
                     tokio::select! {
-                        // Its tokens ending is the session let go of,
-                        // which the link says next.
+                        // Its tokens' sender gone is the session let
+                        // go of, which the link has said or says next.
                         changed = async { tokens.as_mut()?.changed().await.ok() }, if tokens.is_some() => {
                             if changed.is_none() {
                                 tokens = None;

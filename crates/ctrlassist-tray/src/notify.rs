@@ -14,7 +14,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
-use ctrlassist::{DaemonClient, StateEvent, StateWatcher, StateWatcherConfig};
+use ctrlassist::{
+    Announcement, ClientKind, DaemonClient, StateEvent, StateWatcher, StateWatcherConfig,
+};
 use ctrlassist_protocol::endpoint::tray;
 use ctrlassist_protocol::error::{ErrorCode, WireError};
 pub use ctrlassist_protocol::rpc::NotificationSettings;
@@ -336,7 +338,7 @@ pub async fn serve_settings(session: Session, config: PathBuf, notifier: Notifie
 
     // After the rpcs: a client that sees the tray alive must find them
     // declared.
-    let _alive = ctrlassist::Announcement::on(&session, ctrlassist::ClientKind::Tray)
+    let _alive = Announcement::on(&session, ClientKind::Tray)
         .await
         .map_err(|error| anyhow!("declaring the tray's liveliness: {error}"))?;
 
@@ -432,7 +434,7 @@ pub async fn serve_while_daemon(daemon: DaemonClient, config: PathBuf, notifier:
 /// Whether the session the settings are served on goes, woken by `event`
 /// with the daemon `available` or not: when the daemon isn't there, and
 /// when it went, though another may be there by now, since the session
-/// was the one that went's. Events lost on the way may have been its
+/// was with the one that went. Events lost on the way may have been its
 /// going. One whose task `ended` by itself is done with, whatever the
 /// daemon.
 fn session_goes(event: Option<&StateEvent>, available: bool, ended: bool) -> bool {
@@ -504,14 +506,14 @@ mod tests {
     /// A daemon that went and came back between two looks is served
     /// through a new session: the old one was the daemon's that went.
     #[test]
-    fn the_session_goes_with_the_daemon_it_was_to() {
+    fn the_session_goes_with_its_daemon() {
         let gone = Some(&StateEvent::DaemonDisappeared);
         assert!(session_goes(gone, true, false), "another is there already");
         assert!(session_goes(gone, false, false));
         assert!(session_goes(None, false, false));
         assert!(session_goes(Some(&StateEvent::FallbackPoll), true, false));
         assert!(session_goes(Some(&StateEvent::DaemonAppeared), true, true));
-        // The daemon it is to, still there.
+        // Its daemon, still there.
         assert!(!session_goes(
             Some(&StateEvent::DaemonAppeared),
             true,

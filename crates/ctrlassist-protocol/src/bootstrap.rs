@@ -90,8 +90,8 @@ pub fn default_socket_path() -> std::result::Result<PathBuf, NoRuntimeDirectory>
 }
 
 /// Router-mode config listening on `socket` — the daemon side. A
-/// router relays what a client on a client-mode link serves to the
-/// daemon's other clients, which is how the window reaches the tray.
+/// router relays what one client declares to the others, which is how
+/// the window reaches the tray.
 /// Timestamping is on: the advanced-publisher caches order and replay
 /// samples by timestamp.
 pub fn router_config(socket: &Path) -> Result<Config> {

@@ -84,9 +84,10 @@ pub enum StateEvent {
     /// rpcs, and the client is subscribed to its state. Sent once per
     /// lifetime; a watcher built while the daemon is up gets it on start.
     DaemonAppeared,
-    /// The daemon's liveliness token went away (stopped, crashed, or the
-    /// link dropped). Its state has already left the mirror, announced
-    /// before this event, and [`DaemonClient::service_info`] has cleared.
+    /// The daemon's liveliness token went away: it stopped or crashed,
+    /// or the session to it was lost. Its state has already left the
+    /// mirror, announced before this event, and
+    /// [`DaemonClient::service_info`] has cleared.
     /// Can come with no [`Self::DaemonAppeared`] before it, for a token
     /// that went while the client was still subscribing.
     DaemonDisappeared,
@@ -156,17 +157,19 @@ pub struct DaemonClient {
 impl DaemonClient {
     /// A client of the daemon on `socket`, mirroring it from when it is
     /// there. This succeeds whether or not the daemon is running (see
-    /// the crate docs), and returns at once: called on a runtime, which
-    /// the client's tasks run on.
+    /// the crate docs), and returns at once.
     ///
     /// # Errors
     ///
     /// Fails only with [`Error::Transport`], when `socket`'s path can't
     /// be a zenoh endpoint.
+    ///
+    /// # Panics
+    ///
+    /// Panics if not called on a tokio runtime, which the client's tasks
+    /// run on.
     pub fn connect(socket: &Path) -> Result<Self> {
-        let link =
-            Link::following(socket).map_err(|e| Error::transport("name the daemon's socket", e))?;
-        Ok(Self::over(link))
+        Ok(Self::over(Link::following(socket)?))
     }
 
     /// Start mirroring over a zenoh `session` the caller already holds on
@@ -175,9 +178,11 @@ impl DaemonClient {
     /// daemon, for as long as the client lives; a command that runs once
     /// and wants to fail at once when no daemon is listening opens its
     /// own, with `ctrlassist_protocol::bootstrap::client_config`, and
-    /// hands it over before subscribing to any liveliness on it. That
-    /// session is the client's for good: nothing opens another when its
-    /// daemon goes.
+    /// hands it over. That session is the client's for good: nothing
+    /// opens another when its daemon goes, and the client reads as
+    /// having no daemon from then. The client subscribes to the
+    /// daemon's liveliness tokens on it; see [`Self::session`] for what
+    /// that asks of whoever else has the session.
     pub async fn with_session(session: zenoh::Session) -> Self {
         Self::over(Link::kept(session).await)
     }
@@ -207,6 +212,13 @@ impl DaemonClient {
     /// itself, as the tray serves its settings, declares it on, for the
     /// daemon to relay. It goes with its daemon, and what was declared on
     /// it with it: declare again on the session the next daemon has.
+    ///
+    /// Declare no liveliness subscriber on it for the keys the client
+    /// follows itself, `ctrlassist/alive/**`: zenoh keeps one interest
+    /// for a session's subscribers to the same keys, and one of them
+    /// dropped takes the client's with it, which then hears of no token
+    /// again. [`Self::clients`] and the two clients' own reads say what
+    /// those tokens say.
     #[must_use]
     pub fn session(&self) -> Option<zenoh::Session> {
         self.link.now().map(|linked| linked.session.clone())
@@ -215,8 +227,11 @@ impl DaemonClient {
     /// Say that a client of `kind` is there, on each session this
     /// client's link has, for as long as the [`Announcement`] is kept:
     /// the daemon's other clients list it, with its release. Said again
-    /// by itself to each daemon that comes. Called on the runtime the
-    /// client was made on.
+    /// by itself to each daemon that comes.
+    ///
+    /// # Panics
+    ///
+    /// Panics if not called on a tokio runtime.
     pub fn announce(&self, kind: ClientKind) -> Announcement {
         Announcement::on_each(&self.link, kind)
     }
@@ -256,15 +271,15 @@ impl DaemonClient {
     /// subscribed to the daemon's state. A daemon declares its token
     /// before anything it serves can answer, and as it stops answers
     /// what it holds that it is stopping ([`Error::Stopping`]) before it
-    /// withdraws it. A session is the client's only once the tokens its
-    /// daemon holds are known, so once a call has been answered this is
-    /// false only for a daemon that is going away, never for one that is
-    /// starting.
+    /// withdraws it. The token is taken in as the session is sent it,
+    /// in order with the session's replies, so once a call has been
+    /// answered this is false only for a daemon that is going away,
+    /// never for one that is starting.
     #[must_use]
     pub fn token_present(&self) -> bool {
         self.link
             .now()
-            .is_some_and(|linked| linked.has(|key| lifetime::says(Service::Daemon, key)))
+            .is_some_and(|linked| linked.has(Service::Daemon))
     }
 
     /// Whether the daemon's cached state has arrived in the mirror for
@@ -581,7 +596,11 @@ impl DaemonClient {
     /// kept and stops when it is dropped. A pad no running setup has is
     /// read by nobody: its mirror stays empty, or as it last was. Kept
     /// through a daemon's restart, it is the pad's again under the next
-    /// daemon. Called on the runtime the client was made on.
+    /// daemon.
+    ///
+    /// # Panics
+    ///
+    /// Panics if not called on a tokio runtime.
     pub fn mirror_pad(&self, pad: &str) -> PadMirror {
         PadMirror::subscribe(&self.link, pad)
     }
@@ -652,7 +671,7 @@ impl DaemonClient {
 
     async fn info(&self) -> Result<ServiceInfo> {
         let linked = linked(&self.link, Service::Daemon).await?;
-        info_on(&linked, Service::Daemon).await
+        lifetime::service_info(&linked, Service::Daemon).await
     }
 
     /// The session to ask the daemon on, its release known to match.
@@ -691,21 +710,26 @@ pub struct TrayClient {
 impl TrayClient {
     /// A client of the tray through the daemon on `socket`. Like
     /// [`DaemonClient::connect`], this needs neither the daemon nor the
-    /// tray running, and is called on a runtime.
+    /// tray running.
     ///
     /// # Errors
     ///
     /// Fails only with [`Error::Transport`], when `socket`'s path can't
     /// be a zenoh endpoint.
+    ///
+    /// # Panics
+    ///
+    /// Panics if not called on a tokio runtime.
     pub fn connect(socket: &Path) -> Result<Self> {
-        let link =
-            Link::following(socket).map_err(|e| Error::transport("name the daemon's socket", e))?;
-        Ok(Self::over(link))
+        Ok(Self::over(Link::following(socket)?))
     }
 
     /// Start mirroring the tray over `daemon`'s link, rather than having
-    /// another to the same socket. Called on the runtime `daemon` was
-    /// made on.
+    /// another to the same socket.
+    ///
+    /// # Panics
+    ///
+    /// Panics if not called on a tokio runtime.
     #[must_use]
     pub fn beside(daemon: &DaemonClient) -> Self {
         Self::over(daemon.link.clone())
@@ -831,13 +855,6 @@ async fn linked(link: &Link, service: Service) -> Result<Arc<Linked>> {
     link.soon().await.ok_or(Error::Unavailable { service })
 }
 
-/// `service`'s release, asked on `linked`.
-async fn info_on(linked: &Linked, service: Service) -> Result<ServiceInfo> {
-    lifetime::service_info(&linked.caller, service)
-        .await
-        .map_err(|e| Error::from_rpc(service, e))
-}
-
 /// The session to ask `service` on, its release known to match: checked
 /// on that session, so that a call never goes to a daemon other than the
 /// one whose release was asked, as the next daemon's after an upgrade.
@@ -849,7 +866,9 @@ async fn checked(
 ) -> Result<Arc<Linked>> {
     let linked = linked(link, service).await?;
     handshake
-        .ensure(events, linked.session.zid(), || info_on(&linked, service))
+        .ensure(events, linked.session.zid(), || {
+            lifetime::service_info(&linked, service)
+        })
         .await?;
     Ok(linked)
 }
@@ -883,16 +902,15 @@ async fn call_while_there<R: Unary<Target = ()>>(
     if !R::UNTIMED {
         return call.await;
     }
-    let there = |key: &str| lifetime::says(service, key);
     // A service already going isn't asked what it may not finish.
-    if !linked.has(there) {
+    if !linked.has(service) {
         return Err(Error::Gone { service });
     }
     tokio::select! {
         // An answer that is there with the token's going is the answer.
         biased;
         outcome = call => outcome,
-        () = linked.lacks(there) => Err(Error::Gone { service }),
+        () = linked.gone(service) => Err(Error::Gone { service }),
     }
 }
 

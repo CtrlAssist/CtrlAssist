@@ -35,6 +35,21 @@ pub(crate) fn socket() -> (TempDir, PathBuf) {
     (dir, socket)
 }
 
+/// A bare zenoh router on `socket`, as a daemon that serves nothing.
+pub(crate) async fn router(socket: &std::path::Path) -> Session {
+    zenoh::open(ctrlassist_protocol::bootstrap::router_config(socket).unwrap())
+        .await
+        .unwrap()
+}
+
+/// A session in client mode on `socket`, as a command opens its own and
+/// a tray has its client's.
+pub(crate) async fn session(socket: &std::path::Path) -> Session {
+    zenoh::open(ctrlassist_protocol::bootstrap::client_config(socket).unwrap())
+        .await
+        .unwrap()
+}
+
 /// Poll `check` until it holds, failing with `what` at the deadline.
 pub(crate) async fn eventually<F, Fut>(what: &str, mut check: F)
 where
@@ -175,18 +190,18 @@ async fn a_watcher_built_late_hears_what_already_happened() {
 /// Dropping every copy of a client releases its session: its link, and
 /// the tasks that follow the daemon, don't outlive it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_dropped_client_closes_its_link() {
+async fn a_dropped_client_closes_its_session() {
     let (_dir, socket) = socket();
     let mut daemon = FakeDaemon::start(&socket, VERSION).await;
     let client = DaemonClient::connect(&socket).unwrap();
     let copy = client.clone();
-    eventually("the client never linked", async || {
-        client.is_hydrated() && daemon.links().await != 0
+    eventually("the client never had a session", async || {
+        client.is_hydrated() && daemon.sessions().await != 0
     })
     .await;
 
     // What the daemon publishes once the first copy has gone still
-    // reaches the other: the link is up, and followed.
+    // reaches the other: the session is there, and followed.
     drop(client);
     assert_eq!(copy.daemon_state().unwrap(), None);
     daemon
@@ -199,10 +214,14 @@ async fn a_dropped_client_closes_its_link() {
         copy.daemon_state().unwrap().is_some()
     })
     .await;
-    assert_eq!(daemon.links().await, 1, "a remaining copy keeps the link");
+    assert_eq!(
+        daemon.sessions().await,
+        1,
+        "a remaining copy keeps the session"
+    );
     drop(copy);
-    eventually("the dropped client's link stayed up", async || {
-        daemon.links().await == 0
+    eventually("the dropped client's session stayed open", async || {
+        daemon.sessions().await == 0
     })
     .await;
 }
@@ -305,9 +324,7 @@ async fn a_watcher_built_late_still_hears_of_a_known_mismatch() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_release_check_is_retried() {
     let (_dir, socket) = socket();
-    let session = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
-        .await
-        .unwrap();
+    let session = router(&socket).await;
     let _token = session
         .liveliness()
         .declare_token(keys::daemon_alive())
@@ -352,9 +369,7 @@ async fn hydration_ends_at_the_deadline_without_a_listed_key() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_draining_daemon_s_release_is_not_kept_for_the_next() {
     let (_dir, socket) = socket();
-    let session = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
-        .await
-        .unwrap();
+    let session = router(&socket).await;
     let release = Arc::new(Mutex::new("99.0.0".to_string()));
     let _serve = answer_info_from(&session, &release, &Arc::default()).await;
     let token = session
@@ -414,11 +429,9 @@ async fn a_draining_daemon_s_release_is_not_kept_for_the_next() {
 /// A client dropped while its release check still retries lets go of
 /// its link: the retrying ends with the client.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_client_dropped_before_its_release_check_settles_closes_its_link() {
+async fn a_client_dropped_before_its_release_check_settles_closes_its_session() {
     let (_dir, socket) = socket();
-    let session = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
-        .await
-        .unwrap();
+    let session = router(&socket).await;
     // Present, but never answering `info`.
     let _token = session
         .liveliness()
@@ -430,7 +443,7 @@ async fn a_client_dropped_before_its_release_check_settles_closes_its_link() {
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonAppeared).await;
     assert!(client.service_info().is_none());
     drop(client);
-    eventually("the dropped client's link stayed up", async || {
+    eventually("the dropped client's session stayed open", async || {
         session.info().transports().await.count() == 0
     })
     .await;
@@ -442,7 +455,7 @@ async fn a_client_dropped_before_its_release_check_settles_closes_its_link() {
 /// subscriptions half declared included, lets go of its link: no task
 /// that reads them outlives it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_client_dropped_as_it_subscribes_closes_its_link() {
+async fn a_client_dropped_as_it_subscribes_closes_its_session() {
     let (_dir, socket) = socket();
     let mut daemon = FakeDaemon::start(&socket, VERSION).await;
     daemon
@@ -455,8 +468,8 @@ async fn a_client_dropped_as_it_subscribes_closes_its_link() {
         let client = DaemonClient::connect(&socket).unwrap();
         tokio::time::sleep(Duration::from_millis(wait)).await;
         drop(client);
-        eventually("a dropped client's link stayed up", async || {
-            daemon.links().await == 0
+        eventually("a dropped client's session stayed open", async || {
+            daemon.sessions().await == 0
         })
         .await;
     }
@@ -682,9 +695,7 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
     let _daemon = start_daemon(&socket).await;
     // As a tray says so: on a session of its own, in client mode, which
     // the daemon relays to its other clients.
-    let serving = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
-        .await
-        .unwrap();
+    let serving = session(&socket).await;
     let _there = ctrlassist::Announcement::on(&serving, ctrlassist::ClientKind::Tray)
         .await
         .unwrap();
@@ -714,12 +725,8 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_over_its_callers_session_knows_no_daemon_is_behind_it() {
     let (_dir, socket) = socket();
-    let _nobody = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
-        .await
-        .unwrap();
-    let session = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
-        .await
-        .unwrap();
+    let _router = router(&socket).await;
+    let session = session(&socket).await;
     let daemon = DaemonClient::with_session(session).await;
     tokio::time::timeout(CONVERGE, daemon.presence_known())
         .await
@@ -746,8 +753,8 @@ async fn a_socket_left_behind_is_waited_past() {
         async || client.is_hydrated(),
     )
     .await;
-    eventually("the client has other than its one link", async || {
-        daemon.links().await == 1
+    eventually("the client has other than its one session", async || {
+        daemon.sessions().await == 1
     })
     .await;
     daemon.stop().await;
@@ -773,10 +780,9 @@ async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
         touchpad: None,
         second_touchpad: None,
     };
+    let mut sessions = Vec::new();
     for lifetime in [1.0, 0.5] {
-        let daemon = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
-            .await
-            .unwrap();
+        let daemon = router(&socket).await;
         let _token = daemon
             .liveliness()
             .declare_token(keys::daemon_alive())
@@ -793,87 +799,129 @@ async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
             mirror.newest() == Some(held(lifetime))
         })
         .await;
+        sessions.push(client.session().unwrap().zid());
         daemon.close().await.unwrap();
+        eventually("the session outlived its daemon", async || {
+            client.session().is_none()
+        })
+        .await;
     }
+    assert_ne!(
+        sessions[0], sessions[1],
+        "subscribed again, on the session the next daemon has"
+    );
 }
 
 /// What the client's link rests on, held to. A session that subscribes
-/// to liveliness tokens asking for none there already, and then asks
-/// which there are, is told rightly, and hears nothing of a token it was
-/// told of: so the link's set is whole from its answer and kept current
-/// by its subscription, with nothing between the two. Asked instead
-/// right after a subscription that did ask for those there already,
-/// zenoh answers that there are none, though there are: its router
-/// takes each for already sent on that session. Seen of zenoh 1.10.2,
-/// and promised by nothing. If a release changes either, this says so.
+/// to liveliness tokens, asking for those there already, and then asks
+/// which there are, has heard every one of them by the time the answer
+/// ends: the answer comes on the same link after them, so its end is
+/// theirs, which a subscription's history has none of its own to say.
+/// The answer itself holds none of them, zenoh passing over in the
+/// client's own process what it has already handed that session. Seen
+/// of zenoh 1.10.2, and promised by nothing. If a release changes
+/// either, this says so; that a token so heard is said to go when its
+/// daemon is killed is `a_daemon_that_dies_is_gone_to_a_client_that_found_it_there`.
 #[tokio::test(flavor = "multi_thread")]
-async fn zenoh_tells_a_session_its_tokens_after_a_subscription_that_asked_for_none() {
+async fn zenoh_has_told_a_session_its_tokens_by_the_time_it_answers_which_there_are() {
     let (_dir, socket) = socket();
-    let daemon = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
-        .await
-        .unwrap();
-    let _token = daemon
+    let daemon = router(&socket).await;
+    let _daemons = daemon
         .liveliness()
         .declare_token(keys::daemon_alive())
         .await
         .unwrap();
-    let told = async |session: &Session| {
-        let replies = session.liveliness().get(keys::alive_wild()).await.unwrap();
-        let mut found = false;
+    // One the daemon relays, as well as its own.
+    let other = session(&socket).await;
+    let _others = ctrlassist::Announcement::on(&other, ctrlassist::ClientKind::Tui)
+        .await
+        .unwrap();
+    eventually("the other's token never reached the daemon", async || {
+        let replies = daemon.liveliness().get(keys::alive_wild()).await.unwrap();
+        let mut told = 0;
         while let Ok(reply) = replies.recv_async().await {
-            found |= reply.result().is_ok();
+            told += usize::from(reply.result().is_ok());
         }
-        found
-    };
-    let subscribed = async |session: &Session, history: bool| {
-        let heard = Arc::new(Mutex::new(Vec::new()));
-        let subscriber = session
-            .liveliness()
-            .declare_subscriber(keys::alive_wild())
-            .history(history)
-            .callback({
-                let heard = Arc::clone(&heard);
-                move |sample| heard.lock().unwrap().push(sample.kind())
-            })
-            .await
-            .unwrap();
-        (heard, subscriber)
-    };
-    let client = async || {
-        zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
-            .await
-            .unwrap()
-    };
-
-    // As the link does, several times over: each is a session anew.
-    for _ in 0..10 {
-        let session = client().await;
-        let (heard, _subscriber) = subscribed(&session, false).await;
-        assert!(told(&session).await, "told of the token that is there");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        assert_eq!(*heard.lock().unwrap(), [], "and hears nothing of it");
-    }
-    // And its going is heard after that.
-    let session = client().await;
-    let (heard, _subscriber) = subscribed(&session, false).await;
-    assert!(told(&session).await);
-    drop(_token);
-    eventually("a token's going wasn't heard", async || {
-        *heard.lock().unwrap() == [zenoh::sample::SampleKind::Delete]
+        told == 2
     })
     .await;
 
-    let _token = daemon
-        .liveliness()
-        .declare_token(keys::daemon_alive())
-        .await
-        .unwrap();
-    let with_history = client().await;
-    let (_heard, _subscriber) = subscribed(&with_history, true).await;
+    // As the link does, several times over: each is a session anew.
+    for _ in 0..20 {
+        let asking = session(&socket).await;
+        let heard = Arc::new(Mutex::new(0));
+        let _subscriber = asking
+            .liveliness()
+            .declare_subscriber(keys::alive_wild())
+            .history(true)
+            .callback({
+                let heard = Arc::clone(&heard);
+                move |_| *heard.lock().unwrap() += 1
+            })
+            .await
+            .unwrap();
+        let replies = asking.liveliness().get(keys::alive_wild()).await.unwrap();
+        let mut told = 0;
+        while let Ok(reply) = replies.recv_async().await {
+            told += usize::from(reply.result().is_ok());
+        }
+        // With no wait: the answer's end is the history's.
+        assert_eq!(*heard.lock().unwrap(), 2, "heard by the answer's end");
+        assert_eq!(
+            told, 0,
+            "zenoh now answers a session that has just been sent its tokens as history"
+        );
+    }
+}
+
+/// A session the caller gave that is closed later is no daemon from
+/// then: the client says so, and what it keeps on the session, its own
+/// token and a pad's mirror, is kept by nothing and fails nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_whose_own_session_closes_has_no_daemon_from_then() {
+    let (_dir, socket) = socket();
+    let daemon = FakeDaemon::start(&socket, VERSION).await;
+    let given = session(&socket).await;
+    let client = DaemonClient::with_session(given.clone()).await;
+    let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
+    next_matching(&mut watcher, |e| *e == StateEvent::DaemonAppeared).await;
+    assert!(client.token_present());
+
+    given.close().await.unwrap();
+    next_matching(&mut watcher, |e| *e == StateEvent::DaemonDisappeared).await;
+    assert!(!client.is_available() && !client.token_present());
+    assert_eq!(client.session().map(|session| session.zid()), None);
+    // Asked of nobody.
+    let _there = client.announce(ctrlassist::ClientKind::Tui);
+    let mirror = client.mirror_pad("address:0a:1b:2c:3d:4e:14");
+    assert_eq!(mirror.newest(), None);
+    assert!(matches!(
+        client.version().await,
+        Err(Error::Unavailable { .. })
+    ));
+    daemon.stop().await;
+}
+
+/// Somebody at the socket who takes a connection and says nothing, as a
+/// daemon that is stalled, is neither a daemon nor nobody: its presence
+/// isn't known, and a call gives it the time a service has to be found
+/// in, and no longer.
+#[tokio::test(flavor = "multi_thread")]
+async fn somebody_who_says_nothing_is_neither_there_nor_known_absent() {
+    let (_dir, socket) = socket();
+    let _silent = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let client = DaemonClient::connect(&socket).unwrap();
+    let asked = std::time::Instant::now();
+    assert!(matches!(
+        client.version().await,
+        Err(Error::Unavailable { .. })
+    ));
     assert!(
-        !told(&with_history).await,
-        "zenoh now answers a session that has just been sent its tokens as history"
+        asked.elapsed() >= ctrlassist_protocol::caller::MATCHING_DEADLINE,
+        "given up on before a service's time to be found"
     );
+    assert!(asked.elapsed() < RPC_TIMEOUT + ctrlassist_protocol::caller::MATCHING_DEADLINE);
+    assert!(!client.is_presence_known() && !client.is_available());
 }
 
 /// A session that is closed when it is handed over is no daemon: the
@@ -882,12 +930,8 @@ async fn zenoh_tells_a_session_its_tokens_after_a_subscription_that_asked_for_no
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_over_a_closed_session_has_no_daemon() {
     let (_dir, socket) = socket();
-    let router = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
-        .await
-        .unwrap();
-    let session = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
-        .await
-        .unwrap();
+    let router = router(&socket).await;
+    let session = session(&socket).await;
     session.close().await.unwrap();
     assert!(
         ctrlassist::Announcement::on(&session, ctrlassist::ClientKind::Tray)
@@ -926,4 +970,80 @@ async fn a_socket_path_zenoh_can_t_be_given_is_refused() {
         ctrlassist::TrayClient::connect(path),
         Err(Error::Transport { .. })
     ));
+}
+
+/// A daemon that dies takes its token with it, for a client that found
+/// it already there: killed, it withdraws nothing, and it is the lost
+/// session that says it went. The daemon here is a process of its own,
+/// so that it can be killed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_dies_is_gone_to_a_client_that_found_it_there() {
+    let (_dir, socket) = socket();
+    let mut daemon = dying_daemon(&socket);
+    let client = DaemonClient::connect(&socket).unwrap();
+    let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
+    next_matching(&mut watcher, |e| *e == StateEvent::DaemonAppeared).await;
+    assert!(client.token_present());
+
+    daemon.kill().unwrap();
+    daemon.wait().unwrap();
+    next_matching(&mut watcher, |e| *e == StateEvent::DaemonDisappeared).await;
+    assert!(!client.is_available() && !client.token_present());
+    assert_eq!(client.clients(), Vec::new());
+
+    // And the next one is found, as a daemon of its own.
+    let mut next = dying_daemon(&socket);
+    next_matching(&mut watcher, |e| *e == StateEvent::DaemonAppeared).await;
+    next.kill().unwrap();
+    next.wait().unwrap();
+}
+
+/// This test binary run again as a stand-in daemon on `socket`, to be
+/// killed: it holds a daemon's token and answers nothing.
+fn dying_daemon(socket: &std::path::Path) -> std::process::Child {
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "client::a_stand_in_daemon_to_be_killed",
+            "--ignored",
+        ])
+        .env("CTRLASSIST_TEST_DYING_DAEMON", socket)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    // Its token declared, and so there to be found already holding it:
+    // it says so by a file beside its socket.
+    let ready = socket.with_extension("ready");
+    let deadline = std::time::Instant::now() + CONVERGE;
+    while !ready.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the stand-in never came up"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::fs::remove_file(ready).unwrap();
+    child
+}
+
+/// Not a test: what [`dying_daemon`] runs, until it is killed.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "run by another test, as a process to kill"]
+async fn a_stand_in_daemon_to_be_killed() {
+    let Some(socket) = std::env::var_os("CTRLASSIST_TEST_DYING_DAEMON") else {
+        return;
+    };
+    let session = zenoh::open(
+        ctrlassist_protocol::bootstrap::router_config(std::path::Path::new(&socket)).unwrap(),
+    )
+    .await
+    .unwrap();
+    let _token = session
+        .liveliness()
+        .declare_token(keys::daemon_alive())
+        .await
+        .unwrap();
+    std::fs::write(std::path::Path::new(&socket).with_extension("ready"), "").unwrap();
+    std::future::pending::<()>().await;
 }

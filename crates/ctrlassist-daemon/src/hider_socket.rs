@@ -1,21 +1,15 @@
 //! Hearing the hiding service's socket made, or made to take
-//! connections, so that the daemon looks for the service again then, if it
-//! isn't known to be there, and not only when it next needs it: a pad grabbed for want of the service
-//! is hidden once it is back.
+//! connections, so that the daemon looks for the service again then, if
+//! it isn't known to be there, and not only when it next needs it: a pad
+//! grabbed for want of the service is hidden once it is back.
 //!
-//! systemd makes a socket unit's socket by binding it, which makes its
-//! file, then listening on it, and then touching the file, so that
-//! whoever waits for it to take connections hears so: a connection made
-//! between the bind and the listen is refused, and the touch follows.
-//! The service run by hand with `--listen` does the same. So the socket's
-//! directory is watched for the socket's file being made, moved there or
-//! touched. The directory may not be there yet, as before the package is
-//! installed, or be made again: then the nearest directory above it that
-//! is there is watched for the next one down being made, and once it is,
-//! the watch moves down to it.
+//! systemd binds a socket unit's socket, which makes its file, then
+//! listens on it, and then touches the file: a connection made between
+//! the bind and the listen is refused, and the touch follows. The
+//! service run by hand with `--listen` does the same.
 //!
-//! The watch itself is the protocol's, shared with the clients, which
-//! wait for the daemon's socket by it. Here it has a thread of its own,
+//! The watch itself is the protocol's ([`Watched`]), by which a client
+//! waits for the daemon's socket too. Here it has a thread of its own,
 //! which sleeps until the kernel or the daemon has something for it.
 
 use std::io;

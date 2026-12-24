@@ -20,7 +20,7 @@ opus-rs = { workspace = true }
 pipewire-native = { workspace = true }
 pipewire-native-spa = { workspace = true }
 pulseaudio = { workspace = true }
-rustix = { workspace = true, features = ["event", "fs", "net"] }
+rustix = { workspace = true, features = ["event", "fs"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
@@ -38,6 +38,7 @@ pkg-config = { workspace = true }
 
 [dev-dependencies]
 ctrlassist-test = { workspace = true }
+rustix = { workspace = true, features = ["net"] }
 tempfile = { workspace = true }
 
 [[test]]

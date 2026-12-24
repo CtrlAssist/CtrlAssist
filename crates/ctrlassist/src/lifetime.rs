@@ -9,8 +9,8 @@
 //! advanced subscriber keeps each publisher's last delivered sequence
 //! number and drops replayed samples at or below it, so a mirror that
 //! cleared would never get an unchanged value back. A token that returns,
-//! a restarted daemon's or the same one's after its links dropped (the
-//! PC woke with this process frozen past the link lease), gets fresh
+//! a restarted daemon's or the same one's after the session to it was
+//! lost (the PC woke with this process frozen past zenoh's lease), gets fresh
 //! subscriptions that hydrate from the caches again.
 //!
 //! Within a lifetime, recovery retransmits a sample lost on the way from
@@ -29,14 +29,12 @@
 //! among them isn't there. One whose token is there is known once its
 //! keys are subscribed, and it reads as available from that moment.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ctrlassist_protocol::caller::{Caller, RpcError};
 use ctrlassist_protocol::endpoint::{daemon, tray};
-use ctrlassist_protocol::keys;
-use ctrlassist_protocol::payload::{Client, ClientKind};
+
 use tokio::sync::{Notify, broadcast, mpsc, watch};
 
 use tracing::{debug, warn};
@@ -48,7 +46,7 @@ use zenoh_ext::{AdvancedSubscriber, AdvancedSubscriberBuilderExt, HistoryConfig,
 use crate::handshake::Handshake;
 use crate::link::{self, Current, Link, Linked};
 use crate::task::Task;
-use crate::{EVENT_CAPACITY, Error, Service, ServiceInfo, StateEvent};
+use crate::{EVENT_CAPACITY, Error, Result, Service, ServiceInfo, StateEvent};
 
 /// The first wait before a failed subscription is retried, doubling up
 /// to [`SUBSCRIBE_RETRY_MAX`].
@@ -282,28 +280,38 @@ impl<M: Mirror> LifetimeMirror<M> {
         sessions: &mut watch::Receiver<Current>,
     ) -> bool {
         let mut tokens = linked.tokens();
-        let mut lifetime: Option<Lifetime> = None;
+        // A lifetime, and the service's tokens it began with: it is
+        // theirs, and ends when none of them is left, though another of
+        // the service has come meanwhile, as a tray started as the last
+        // one went. That one's release is its own to be asked.
+        let mut lifetime: Option<(Lifetime, BTreeSet<String>)> = None;
         let there = loop {
-            let present = link::any(&tokens.borrow_and_update(), |key| says(M::SERVICE, key));
-            match (present, lifetime.take()) {
-                (true, None) => lifetime = Some(self.begin(linked)),
-                (true, begun) => lifetime = begun,
-                (false, Some(begun)) => self.end(begun).await,
-                // The session's tokens are whole: it isn't there.
-                (false, None) => {
+            let present = link::of(&tokens.borrow_and_update(), M::SERVICE);
+            if let Some((begun, with)) = lifetime.take() {
+                if with.is_disjoint(&present) {
+                    self.end(begun).await;
+                } else {
+                    lifetime = Some((begun, with));
+                }
+            }
+            if lifetime.is_none() {
+                if present.is_empty() {
+                    // The session's tokens are whole: it isn't there.
                     self.known.send_replace(true);
+                } else {
+                    lifetime = Some((self.begin(linked), present));
                 }
             }
             tokio::select! {
-                // Its tokens ending is the session let go of, which the
-                // link says next.
+                // Its tokens' sender gone is the session let go of, which
+                // the link has said or says next.
                 changed = tokens.changed() => if changed.is_err() {
                     break sessions.changed().await.is_ok();
                 },
                 changed = sessions.changed() => break changed.is_ok(),
             }
         };
-        if let Some(begun) = lifetime {
+        if let Some((begun, _)) = lifetime {
             self.end(begun).await;
         }
         there
@@ -365,10 +373,8 @@ impl<M: Mirror> LifetimeMirror<M> {
         loop {
             let checked = self
                 .handshake
-                .ensure(&self.events, linked.session.zid(), || async {
-                    service_info(&linked.caller, M::SERVICE)
-                        .await
-                        .map_err(|e| Error::from_rpc(M::SERVICE, e))
+                .ensure(&self.events, linked.session.zid(), || {
+                    service_info(linked, M::SERVICE)
                 })
                 .await;
             // Settled, a mismatch included; or the service went away, and
@@ -502,26 +508,14 @@ impl<M: Mirror> LifetimeMirror<M> {
     }
 }
 
-/// Whether the liveliness token `key` says `service` is there: the
-/// daemon's own, or a tray's, read as the list of clients reads it, so
-/// that what isn't a client's token is no tray.
-pub(crate) fn says(service: Service, key: &str) -> bool {
-    match service {
-        Service::Daemon => key == keys::daemon_alive(),
-        Service::Tray => {
-            Client::of_key(key).is_some_and(|client| client.kind == ClientKind::Tray.as_str())
-        }
-    }
-}
-
-pub(crate) async fn service_info(
-    caller: &Caller,
-    service: Service,
-) -> Result<ServiceInfo, RpcError> {
+/// `service`'s release and what it publishes, asked on `linked`.
+pub(crate) async fn service_info(linked: &Linked, service: Service) -> Result<ServiceInfo> {
+    let caller = &linked.caller;
     match service {
         Service::Daemon => caller.call::<daemon::Info>(&(), &()).await,
         Service::Tray => caller.call::<tray::Info>(&(), &()).await,
     }
+    .map_err(|e| Error::from_rpc(service, e))
 }
 
 #[cfg(test)]

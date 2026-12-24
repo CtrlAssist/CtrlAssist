@@ -54,10 +54,11 @@ pub enum Error {
         /// The service the call went to.
         service: Service,
     },
-    /// The local link failed: opening the session, a subscription, or a
-    /// stream that ended early.
+    /// The client's own side failed: the socket's path can't be a zenoh
+    /// endpoint, its token couldn't be declared, or its session failed a
+    /// call.
     Transport {
-        /// What the SDK was doing when the link failed.
+        /// What the SDK was doing when it failed.
         what: &'static str,
         /// The underlying failure, when there is one.
         source: Option<BoxError>,
@@ -157,7 +158,7 @@ impl Error {
         }
     }
 
-    /// A local-link failure with its cause.
+    /// A failure of the client's own side, with its cause.
     pub(crate) fn transport(what: &'static str, source: impl Into<BoxError>) -> Self {
         Self::Transport {
             what,

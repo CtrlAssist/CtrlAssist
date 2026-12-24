@@ -8,9 +8,9 @@ use ctrlassist::{
     Announcement, Client, ClientKind, DaemonClient, StateEvent, StateWatcher, StateWatcherConfig,
     TrayClient,
 };
-use ctrlassist_protocol::{VERSION, bootstrap};
+use ctrlassist_protocol::VERSION;
 
-use crate::client::{eventually, next_matching, socket};
+use crate::client::{eventually, next_matching, session, socket};
 use crate::fake::FakeDaemon;
 
 /// The kinds listed, one for each instance.
@@ -87,10 +87,11 @@ async fn each_client_that_says_it_is_there_is_listed_by_the_others() {
     })
     .await;
     assert_ne!(window.clients(), before, "a session is one daemon's");
-    // One link for each client still there, and none left over from the
-    // daemon before: the window, the terminal that stayed, the quiet one.
-    eventually("a client has other than its one link", async || {
-        daemon.links().await == 3
+    // One session for each client still there, and none left over from
+    // the daemon before: the window, the terminal that stayed, the quiet
+    // one.
+    eventually("a client has other than its one session", async || {
+        daemon.sessions().await == 3
     })
     .await;
     daemon.stop().await;
@@ -112,18 +113,17 @@ async fn a_command_reads_the_whole_list_at_once() {
     })
     .await;
 
-    let session = zenoh::open(bootstrap::client_config(&socket).unwrap())
-        .await
-        .unwrap();
-    let command = DaemonClient::with_session(session).await;
+    let command = DaemonClient::with_session(session(&socket).await).await;
     assert_eq!(command.clients(), window.clients(), "with no wait");
     daemon.stop().await;
 }
 
-/// The tray is there while any tray says so: a second tray's coming and
-/// the first one's going are neither its coming nor its going.
+/// The tray a client follows is the one it found. A second tray's
+/// coming is nothing to it. The first one's going, with the second
+/// still there, is that tray gone and another come, whose release is
+/// its own to be asked; and the second's going is the tray gone.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_tray_is_there_while_any_tray_is() {
+async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
     let (_dir, socket) = socket();
     let daemon = FakeDaemon::start(&socket, VERSION).await;
     let client = DaemonClient::connect(&socket).unwrap();
@@ -132,11 +132,9 @@ async fn the_tray_is_there_while_any_tray_is() {
 
     // As a tray says so: on its own session, once it serves.
     let serving = async || {
-        let session = zenoh::open(bootstrap::client_config(&socket).unwrap())
-            .await
-            .unwrap();
-        let there = Announcement::on(&session, ClientKind::Tray).await.unwrap();
-        (session, there)
+        let serving = session(&socket).await;
+        let there = Announcement::on(&serving, ClientKind::Tray).await.unwrap();
+        (serving, there)
     };
     let (first, first_there) = serving().await;
     next_matching(&mut watcher, |e| *e == StateEvent::TrayAppeared).await;
@@ -156,34 +154,35 @@ async fn the_tray_is_there_while_any_tray_is() {
         kinds(&client) == ["tray", "tray"]
     })
     .await;
-    drop(first_there);
-    eventually("the first tray stayed listed", async || {
-        kinds(&client) == ["tray"]
-    })
-    .await;
-    assert!(tray.is_available(), "one tray is still there");
-    // What isn't a client's token, under the clients' own keys, is none.
+    // What isn't a client's token, under the clients' own keys, is no
+    // client and no tray.
     let _odd = first
         .liveliness()
         .declare_token("ctrlassist/alive/client/tray/NOT-AN-ID/0.0.0")
         .await
         .unwrap();
 
+    // Every event from here to the end, in order: the second tray's
+    // coming said nothing, and each going is said once.
+    drop(first_there);
+    next_matching(&mut watcher, |e| *e == StateEvent::TrayDisappeared).await;
+    next_matching(&mut watcher, |e| *e == StateEvent::TrayAppeared).await;
+    assert!(tray.is_available(), "the second tray is there");
+    assert_eq!(kinds(&client), ["tray"]);
     drop(second_there);
-    // Every event up to the tray's going: it went once, and only now.
-    let mut went = 0;
+    let mut came_again = 0;
     loop {
         match next_matching(&mut watcher, |_| true).await {
             StateEvent::TrayDisappeared => break,
-            StateEvent::TrayAppeared => went += 1,
+            StateEvent::TrayAppeared => came_again += 1,
             _ => {}
         }
     }
-    assert_eq!(went, 0, "the tray came again without having gone");
+    assert_eq!(
+        came_again, 0,
+        "the token that is no tray's was taken for one"
+    );
     assert!(!tray.is_available());
-    eventually("a tray that went stayed listed", async || {
-        client.clients().is_empty()
-    })
-    .await;
+    assert_eq!(client.clients(), Vec::new());
     daemon.stop().await;
 }

@@ -109,15 +109,12 @@ async fn ask(socket: &Path) -> Found {
 /// daemon has gone since it was asked its release, and no audio where
 /// it publishes no state.
 async fn published(socket: &Path) -> (Option<Audio>, Option<Vec<Client>>) {
-    let Ok(client) = hydrated(socket).await else {
-        return (None, None);
-    };
+    let client = hydrated(socket).await.ok();
     let audio = client
-        .daemon_state()
-        .ok()
-        .flatten()
+        .as_ref()
+        .and_then(|client| client.daemon_state().ok().flatten())
         .map(|state| state.audio);
-    (audio, Some(client.clients()))
+    (audio, client.map(|client| client.clients()))
 }
 
 /// `clients` in a line: each kind with its release, in the list's order,

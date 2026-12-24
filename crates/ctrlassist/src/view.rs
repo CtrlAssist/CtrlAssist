@@ -5,8 +5,7 @@ use ctrlassist_protocol::payload::Mirror;
 use tokio::sync::watch;
 use tracing::warn;
 
-use crate::link::Link;
-use crate::task::Task;
+use crate::link::{Each, Link};
 
 /// What a pad of a running setup holds, kept at the newest state the
 /// daemon has published, for as long as this is kept. From
@@ -22,9 +21,7 @@ pub struct PadMirror {
     newest: watch::Receiver<Option<Mirror>>,
     /// Subscribes on each session of the link, and holds the
     /// subscription, whose callback has the sender.
-    _subscribing: Task,
-    /// Kept so that the subscribing outlasts the client it was asked of.
-    _link: Link,
+    _subscribing: Each,
 }
 
 impl PadMirror {
@@ -57,7 +54,6 @@ impl PadMirror {
         Self {
             newest,
             _subscribing: subscribing,
-            _link: link.clone(),
         }
     }
 

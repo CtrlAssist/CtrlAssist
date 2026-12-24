@@ -84,7 +84,7 @@ pub struct TrayOptions {
 ///
 /// # Errors
 ///
-/// Fails if the session on the daemon's socket can't be set up. A
+/// Fails if the socket's path can't be a zenoh endpoint. A
 /// daemon that isn't running is not a failure: the tray waits for it.
 pub async fn run(options: TrayOptions) -> Result<()> {
     // The name the bus starts a tray by, for a window that finds none,

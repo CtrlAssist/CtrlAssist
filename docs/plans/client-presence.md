@@ -2,12 +2,12 @@
 
 ## State
 
-- **Status:** built, and reworked after a review. Every step is done: both spikes, the SDK's link, the tray on it, the token and its list, `status`, and the docs. Three reviewers read the whole change on 2026-12-24, at the maintainer's word, for correctness, for what the reworking had left behind, and for the design, its claims and what the tests reach; what they found and what was done of it is under Reviewed.
-- **Open:** [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147), a draft. It holds the change as it was before the review; what the review changed is committed here and not pushed.
-- **Passed here:** every gate but the tests; and of the tests the SDK's, the protocol's, the tray's and the window's, the daemon's of its socket's watch, and the command's of `status`. Not run here, the maintainer's own session being in use: the tests that make pads, in the SDK, the command and the terminal interface, which CI runs once the pull request is marked ready.
+- **Status:** built, and reworked after two rounds of review. Every step is done: both spikes, the SDK's link, the tray on it, the token and its list, `status`, and the docs. Three reviewers read the whole change on 2026-12-24, at the maintainer's word, for correctness, for what the reworking had left behind, and for the design, its claims and what the tests reach; and read it again after it was reworked. What they found each time and what was done of it is under Reviewed and Reviewed again.
+- **Open:** [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147), a draft. It holds the change as it was before the reviews; what they changed is committed here and not pushed.
+- **Passed here:** every gate but the tests; and of the tests the SDK's, the protocol's, the tray's and the window's, the daemon's of its socket's watch, and the command's of `status`; the SDK's client and presence tests 40 times over. Not run here, the maintainer's own session being in use: the tests that make pads, in the SDK, the command and the terminal interface, which CI runs once the pull request is marked ready.
 - **Seen on the maintainer's session, 2026-12-24,** before the review: this branch's daemon, tray and window started by the dev recipes in place of the installed ones, and `ctrlassist status` saying `clients: gui 0.5.1, tray 0.5.1`.
 - **Left:** the maintainer's own session through a daemon's restart, a suspend and a log out, with the tray, the window and the terminal interface open, on the reworked build. The plan is retired after it.
-- **Next action:** the maintainer's reading of Reviewed, and the hands-on session.
+- **Next action:** the maintainer's reading of Reviewed and Reviewed again, and the hands-on session.
 
 ## Goal
 
@@ -38,7 +38,7 @@ Asked of the maintainer, 2026-12-23: a token per running instance, the release i
 - **A client given a link by its caller keeps that one,** as a command does that opened its own to fail at once: nothing is watched or reopened for it.
 - **A command that runs once declares none.** Each `ctrlassist pads`, and each press of Tab, would send every client two events for nothing. What ran a report says so in the report.
 - **The tray's old token goes, and its new one keeps the old one's promise:** declared after its rpcs, on the link they are on. `TrayClient` follows `ctrlassist/alive/client/tray/**` as the tray's lifetime, there while any tray's token is. Its `info` rpc stays whole: beside the settings file it lists the keys a client hydrates from.
-- **A session holds its daemon's liveliness tokens, whole and current,** from one subscription that asks for none there already and then one question, in that order. The daemon's presence, the tray's, a call's giving up and the list of clients are all read from that set, and nothing else subscribes to a token.
+- **A session holds its daemon's liveliness tokens, whole and current,** from one subscription that asks for those there already, and one question after it whose answer's end is the history's. The daemon's presence, the tray's, a call's giving up and the list of clients are all read from that set, and nothing else in the SDK subscribes to a token. A session's tokens are over once its daemon's has gone.
 - **No compatibility with the old key.** It is a change of what the clients agree on, so a `feat`, and a tray of the release before is refused by its release already.
 
 ## Steps
@@ -105,6 +105,27 @@ Left as it is, and why:
 - **The instant between a socket bound and listened on, where the client's watch was placed after the bind:** a refusal then has no file made after it to be heard. zenoh keeps a lock beside its socket that would tell a daemon coming up from a file left behind, and testing it means taking that lock for a moment, which a daemon starting just then would find held and fail on.
 - **Two trays on one socket** still serve the same rpcs and publish one key, as before this change. The session bus keeps a second from starting wherever there is one. The list now tells them apart, which is said in the architecture.
 - **A future client's token of another shape,** with more parts or other characters, is listed by no release that came before it: its key isn't read. A kind's word alone is free.
+
+## Reviewed again
+
+The same three reviewers, on the reworked change, each told to take the account above for claims and not facts. What was wrong in the rework:
+
+- **A daemon that was killed was never noticed,** by a client that found it already there. The rework had subscribed asking for no tokens already there, and asked for them instead; zenoh, in the client's process, remembers a token to take back at a lost session only if it came by a subscription. The token stayed, the next daemon was redialed on the same session, and a call went to it on the dead one's release. Two reviewers traced it in zenoh's source, and a test with a daemon killed as a process of its own failed 5 times of 5: the first form of that test passed, its client having connected before the token was declared. Subscribed to with their history, with the question kept only for the end of its answer, the tokens go as the session is lost.
+- **A daemon just started could still read as absent after it answered,** the set being changed by a task a moment after the session was sent the token. The subscription's own callback keeps the set.
+- **A daemon that dies and one that comes in its place could be taken for one,** where both were heard before anything looked. A session's tokens are over once its daemon's has gone.
+- **The link could stay looking with nobody there,** on zenoh's timer, where the socket's file had been heard made while a session was had, or a daemon made its socket and died. Nobody is said whenever nobody is found, and the file is listened for while zenoh tries.
+- **The watch, moved from the daemon, had two gaps that matter to a client:** a directory made between the try at it and the watch on the one above was never heard, as at a first login with the tray and the daemon starting together; and a watch that couldn't be placed again waited for nothing.
+- **A session its caller gave, closed later, still read as a daemon.** Its tokens end with its subscription, and the client reads nobody from then.
+- **One tray replacing another kept the first one's release.** A client follows the tray whose token it found, and begins again with the next.
+- **The first open held a thread of the runtime's** for as long as zenoh took to give up on a daemon that was stalled. Every open has a thread of its own.
+- **What the architecture said of where zenoh passes over a token was wrong:** it is the session's own side, in the client's process, and not the router. And a watch for the file made doesn't hear it going.
+- **Of the rework's own shape:** a flag that only repeated the set, a pair for a coming or a going, a closure for saying nobody, a predicate nobody passed but one way, a module of 870 lines under one allowance for one `unsafe` call, "link" for a session in a dozen places, and tests named for what they didn't count.
+
+Left as it is, and why:
+
+- **`ctrlassist status` asks zenoh for the daemon's token itself,** on a session of its own before a client is made on it, and says what it found where a client would only read. The architecture says everything in the SDK reads the link's set, which it does.
+- **Lines of the watch no test reaches:** its queue overflowing, which takes more files than a test should make, and its being interrupted as it reads.
+- **The window's reload and its start,** which need a window.
 
 ## Deviations
 

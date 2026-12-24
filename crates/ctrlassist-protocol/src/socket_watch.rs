@@ -66,6 +66,32 @@ impl Watched {
     /// that is there. Returns whether the socket is there now: made
     /// before the watch was, it is heard of no other way.
     fn place(&mut self) -> bool {
+        loop {
+            let there = self.place_once();
+            // A directory made between the try at it and the watch on
+            // the one above was made unheard, and what is made in it
+            // would be: placed again, the watch moves down to it.
+            if !self.below_is_there() {
+                return there;
+            }
+        }
+    }
+
+    /// Whether the watch is on a directory above the socket's own whose
+    /// next one down, towards the socket, is there.
+    fn below_is_there(&self) -> bool {
+        let Some((_, watched)) = &self.dir else {
+            return false;
+        };
+        Some(watched.as_path()) != self.socket.parent()
+            && self
+                .next_down(watched)
+                .is_some_and(|name| watched.join(std::ffi::OsStr::from_bytes(name)).is_dir())
+    }
+
+    /// One placing: on the socket's directory, or the nearest above it
+    /// that is there. Returns whether the socket is there now.
+    fn place_once(&mut self) -> bool {
         if let Some((watch, _)) = self.dir.take() {
             // Gone already where its directory went.
             let _ = inotify::remove_watch(&self.inotify, watch);
@@ -302,6 +328,26 @@ mod tests {
         std::fs::create_dir(&own).unwrap();
         let _listener = bound(&path);
         assert!(hears(&mut watched), "made in it again");
+    }
+
+    /// A directory made after it was tried and before the one above was
+    /// watched is made unheard: the placing sees it there, and does not
+    /// take one that isn't, or the socket's own, for it.
+    #[test]
+    fn a_directory_made_as_the_watch_is_placed_is_seen_there() {
+        let dir = a_dir();
+        let own = dir.path().join("ctrlassist");
+        let path = own.join("zenoh.sock");
+        let mut watched = Watched::new(&path).unwrap();
+        assert_eq!(watched.dir.as_ref().unwrap().1, dir.path());
+        assert!(!watched.below_is_there(), "not made yet");
+        std::fs::create_dir(&own).unwrap();
+        assert!(watched.below_is_there());
+        assert!(!watched.place(), "no socket in it yet");
+        assert_eq!(watched.dir.as_ref().unwrap().1, own);
+        assert!(!watched.below_is_there(), "on the socket's own");
+        let _listener = bound(&path);
+        assert!(hears(&mut watched), "and what is made in it is heard");
     }
 
     /// A socket made before its directory's watch is in place, as one

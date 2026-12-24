@@ -88,8 +88,8 @@ impl FakeDaemon {
         }
     }
 
-    /// How many links this daemon's session has: its clients'.
-    pub(crate) async fn links(&self) -> usize {
+    /// How many sessions its clients have on it.
+    pub(crate) async fn sessions(&self) -> usize {
         self.session.info().transports().await.count()
     }
 

@@ -2085,7 +2085,7 @@ mod tests {
             update: false,
             identify: Some("address:00:00:00:00:00:00".to_string()),
         };
-        // The client's link comes up after it connects.
+        // The client's link has a session only some time after this.
         let mut kept = apply(&client, &slint::Weak::default(), &change).await;
         for _ in 0..200 {
             if kept.is_ok() {

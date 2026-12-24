@@ -213,8 +213,8 @@ impl DaemonSession {
     /// Waits until `service`'s token is absent. Returns at once if it
     /// already is.
     async fn wait_gone(&self, service: Service) {
-        // An error means the tokens' sender was dropped with the
-        // session.
+        // An error means the tokens' sender was dropped, because the
+        // connection released the session.
         let _ = self
             .tokens()
             .wait_for(|tokens| !tokens.has_token(service))
@@ -345,18 +345,18 @@ impl Connection {
     /// It is `Connected` while that session's tokens are open and
     /// `NoDaemon` afterward: no other session is opened.
     pub(crate) async fn with_session(session: Session) -> Self {
-        let subscribed = TokenSubscription::declare(&session)
+        let subscription = TokenSubscription::declare(&session)
             .await
             .inspect_err(|error| warn!(%error, "couldn't subscribe to liveliness tokens on the supplied session; treating it as having no daemon"))
             .ok();
-        let state = watch::Sender::new(match &subscribed {
-            Some(subscribed) => ConnectionState::Connected(subscribed.daemon_session(session)),
+        let state = watch::Sender::new(match &subscription {
+            Some(subscription) => ConnectionState::Connected(subscription.daemon_session(session)),
             None => ConnectionState::NoDaemon,
         });
         let ended = state.clone();
         let task = Task::spawn(async move {
-            if let Some(subscribed) = subscribed {
-                wait_closed(&mut subscribed.tokens.subscribe()).await;
+            if let Some(subscription) = subscription {
+                wait_closed(&mut subscription.tokens.subscribe()).await;
                 ended.send_replace(ConnectionState::NoDaemon);
             }
         });
@@ -391,8 +391,8 @@ impl Connection {
         .await;
         match found {
             Ok(Ok(state)) => state.session(),
-            // Still connecting at the deadline, or the connection was
-            // dropped.
+            // Still connecting at the deadline. The wait itself can't
+            // fail, because this connection holds the state's sender.
             _ => None,
         }
     }
@@ -419,9 +419,9 @@ impl Connection {
                 };
                 // Keep the declaration until the connection's state
                 // changes or the connection is dropped.
-                let there = states.changed().await.is_ok();
+                let alive = states.changed().await.is_ok();
                 drop(declared);
-                if !there {
+                if !alive {
                     return;
                 }
             }
@@ -436,7 +436,7 @@ impl Connection {
 /// A handle to something declared on each session of a connection. See
 /// [`Connection::declare_per_session`].
 #[derive(Debug)]
-#[must_use = "dropping it lets go of what it keeps on each session"]
+#[must_use = "dropping it undeclares what was declared on each session"]
 pub(crate) struct PerSessionHandle {
     _declaring: Task,
     /// Keeps the connection alive for as long as this handle, even after
@@ -486,7 +486,7 @@ impl TokenSubscription {
             })
             .await?;
         let tokens = watch::Sender::new(LivelinessTokens::Pending(Vec::new()));
-        let ending = CloseGuard(tokens.clone());
+        let guard = CloseGuard(tokens.clone());
         let subscriber = session
             .liveliness()
             .declare_subscriber(keys::alive_wild())
@@ -497,7 +497,7 @@ impl TokenSubscription {
                     kind: sample.kind(),
                     key,
                 };
-                ending.0.send_if_modified(|tokens| tokens.apply(change));
+                guard.0.send_if_modified(|tokens| tokens.apply(change));
             })
             .await?;
         let replies = session.liveliness().get(keys::alive_wild()).await?;
@@ -575,8 +575,8 @@ async fn run(
 ) {
     loop {
         let session = open_next_session(&opener, &mut socket, &state).await;
-        let subscribed = match TokenSubscription::declare(&session).await {
-            Ok(subscribed) => subscribed,
+        let subscription = match TokenSubscription::declare(&session).await {
+            Ok(subscription) => subscription,
             // Only a closed session refuses a subscription or a query,
             // and nothing closes a session that was just opened here.
             Err(error) => {
@@ -597,15 +597,15 @@ async fn run(
         };
         debug!("connected to the daemon's socket");
         state.send_replace(ConnectionState::Connected(
-            subscribed.daemon_session(session.clone()),
+            subscription.daemon_session(session.clone()),
         ));
-        wait_released(&mut subscribed.tokens.subscribe(), &mut socket).await;
+        wait_released(&mut subscription.tokens.subscribe(), &mut socket).await;
         debug!("released the session on the daemon's socket");
         // The session is released, not closed. A call that took it a
         // moment ago is still answered on it, or ends when its daemon
         // does, and the session closes when its last holder drops it.
         state.send_replace(ConnectionState::Connecting);
-        drop((subscribed, session));
+        drop((subscription, session));
     }
 }
 
@@ -634,8 +634,8 @@ mod tests {
         (create, FakeSocket(created))
     }
 
-    fn complete(held: &[&str]) -> LivelinessTokens {
-        LivelinessTokens::Complete(held.iter().map(ToString::to_string).collect())
+    fn complete(keys: &[&str]) -> LivelinessTokens {
+        LivelinessTokens::Complete(keys.iter().map(ToString::to_string).collect())
     }
 
     fn put(key: &str) -> TokenChange {
@@ -696,7 +696,7 @@ mod tests {
         assert_eq!(tokens, LivelinessTokens::Closed);
         assert!(!tokens.apply(put(&daemon)));
         assert!(!tokens.apply(put(TRAY)));
-        assert_eq!(tokens.keys().count(), 0, "over stays over");
+        assert_eq!(tokens.keys().count(), 0, "closed stays closed");
 
         // The daemon's token goes before the answer arrives, and the
         // answer then adds nothing.
@@ -709,24 +709,24 @@ mod tests {
         // The tokens also close when the subscription is dropped with
         // its session, whether before the answer, which then changes
         // nothing, or after it.
-        for held in [
+        for initial in [
             LivelinessTokens::Pending(vec![put(&daemon)]),
             complete(&[&daemon]),
         ] {
-            let tokens = watch::Sender::new(held);
-            let mut heard = tokens.subscribe();
+            let tokens = watch::Sender::new(initial);
+            let mut receiver = tokens.subscribe();
             drop(CloseGuard(tokens.clone()));
-            assert!(heard.has_changed().unwrap());
+            assert!(receiver.has_changed().unwrap());
             assert!(
                 !tokens.send_if_modified(|tokens| {
                     tokens.complete(BTreeSet::from([TUI.to_string()]))
                 })
             );
-            assert_eq!(*heard.borrow_and_update(), LivelinessTokens::Closed);
+            assert_eq!(*receiver.borrow_and_update(), LivelinessTokens::Closed);
             drop(CloseGuard(tokens));
             assert!(
-                !heard.has_changed().is_ok_and(|changed| changed),
-                "over once"
+                !receiver.has_changed().is_ok_and(|changed| changed),
+                "closed once"
             );
         }
     }
@@ -736,18 +736,18 @@ mod tests {
         let daemon = keys::daemon_alive();
         let (create, mut socket) = fake_socket();
         let tokens = watch::Sender::new(complete(&[&daemon]));
-        let mut held = tokens.subscribe();
-        let kept = wait_released(&mut held, &mut socket);
-        tokio::pin!(kept);
-        assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
+        let mut receiver = tokens.subscribe();
+        let waiting = wait_released(&mut receiver, &mut socket);
+        tokio::pin!(waiting);
+        assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
         // If the file is created again while the daemon's token is
         // there, it is that daemon's own file, reported late, so the
         // session is kept.
         create.send(()).unwrap();
         apply(&tokens, put(TUI));
-        assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
+        assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
         apply(&tokens, delete(&daemon));
-        kept.await;
+        waiting.await;
     }
 
     #[tokio::test]
@@ -763,14 +763,14 @@ mod tests {
         // deleted.
         let (create, mut socket) = fake_socket();
         drop(create);
-        let mut held = tokens.subscribe();
-        let kept = wait_released(&mut held, &mut socket);
-        tokio::pin!(kept);
-        assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
+        let mut receiver = tokens.subscribe();
+        let waiting = wait_released(&mut receiver, &mut socket);
+        tokio::pin!(waiting);
+        assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
         apply(&tokens, put(&daemon));
-        assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
+        assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
         apply(&tokens, delete(&daemon));
-        kept.await;
+        waiting.await;
     }
 
     /// Checks that `wait_changed` never returns once the tokens' sender
@@ -779,12 +779,12 @@ mod tests {
     #[tokio::test]
     async fn tokens_that_can_change_no_more_are_waited_on_for_good() {
         let tokens = watch::Sender::new(complete(&[]));
-        let mut held = tokens.subscribe();
+        let mut receiver = tokens.subscribe();
         apply(&tokens, put(TUI));
-        wait_changed(&mut held).await;
+        wait_changed(&mut receiver).await;
         drop(tokens);
         assert!(
-            tokio::time::timeout(BRIEF, wait_changed(&mut held))
+            tokio::time::timeout(BRIEF, wait_changed(&mut receiver))
                 .await
                 .is_err()
         );
@@ -800,10 +800,10 @@ mod tests {
             Service::Tray,
             "ctrlassist/alive/client/tray/NOT-AN-ID/0.6.0"
         ));
-        let held = complete(&[&keys::daemon_alive(), TRAY, TUI]);
-        assert!(held.has_token(Service::Tray) && held.has_token(Service::Daemon));
+        let tokens = complete(&[&keys::daemon_alive(), TRAY, TUI]);
+        assert!(tokens.has_token(Service::Tray) && tokens.has_token(Service::Daemon));
         assert_eq!(
-            held.of_service(Service::Tray),
+            tokens.of_service(Service::Tray),
             BTreeSet::from([TRAY.to_string()])
         );
         assert!(!LivelinessTokens::Closed.has_token(Service::Daemon));
@@ -833,7 +833,7 @@ mod tests {
                 .await
                 .expect("the task outlived its connection")
                 .is_err(),
-            "the task that follows the socket says no more"
+            "the connection's task still holds its state"
         );
     }
 }

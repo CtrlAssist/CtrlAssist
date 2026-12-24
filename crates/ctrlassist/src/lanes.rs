@@ -109,8 +109,8 @@ impl<K: Ord, T> Lanes<K, T> {
     }
 
     /// Returns whether a stop is under way on `lane`, or has been since
-    /// nothing was last under way there. When asked as an item other than a stop
-    /// ends, this tells whether a stop was sent ahead of it.
+    /// nothing was last under way there. When asked as an item other than a
+    /// stop ends, this tells whether a stop was sent ahead of it.
     pub fn is_preempted(&self, lane: &K) -> bool {
         self.busy.get(lane).is_some_and(|busy| busy.preempted)
     }

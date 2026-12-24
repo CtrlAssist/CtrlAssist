@@ -119,10 +119,10 @@ pub(crate) struct LifetimeMirror<M> {
     /// Whether it is known if the service is present. See the module
     /// docs. Once set, it is never cleared.
     known: Arc<watch::Sender<bool>>,
-    /// The follow task, held by each of the client's clones of this
-    /// mirror. When the last clone is dropped, the task ends and releases
-    /// the session it holds. The task's own clones hold `None`, because
-    /// otherwise the task would keep itself alive.
+    /// The task that follows the service, held by each of the client's
+    /// clones of this mirror. When the last clone is dropped, the task ends
+    /// and releases the session it holds. The task's own clones hold
+    /// `None`, because otherwise the task would keep itself alive.
     owner: Option<Arc<Task>>,
 }
 
@@ -156,8 +156,9 @@ impl Lifetime {
         self.setup.wait_stopped().await;
         let mut pumps = self.pumps.take();
         // Abort every pump before waiting for any. If this future is
-        // dropped between two waits, because its follow task ended, the
-        // remaining pumps have been aborted all the same.
+        // dropped between two waits, because the task that follows the
+        // service ended, the remaining pumps have been aborted all the
+        // same.
         for pump in &pumps {
             pump.abort();
         }
@@ -167,9 +168,9 @@ impl Lifetime {
     }
 }
 
-/// Ends the tasks of a lifetime dropped without [`Lifetime::end`], as
-/// when its follow task ended, so their subscriptions and session are
-/// released too.
+/// Ends the tasks of a lifetime dropped without [`Lifetime::end`], as when
+/// the task that follows the service ended, so their subscriptions and
+/// session are released too.
 ///
 /// The setup task may still register pumps after this, while it
 /// finishes what it was doing when it was aborted. They end when the
@@ -221,8 +222,8 @@ impl<M: Mirror> LifetimeMirror<M> {
         // The task is given the connection's state and not the
         // connection: a task that held the connection would keep it
         // alive, and so keep itself running.
-        let follow = Task::spawn(this.clone().run(connection.subscribe()));
-        this.owner = Some(Arc::new(follow));
+        let task = Task::spawn(this.clone().run(connection.subscribe()));
+        this.owner = Some(Arc::new(task));
         this
     }
 

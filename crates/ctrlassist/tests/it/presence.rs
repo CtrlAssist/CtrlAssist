@@ -191,7 +191,10 @@ async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
         Duration::from_millis(100),
         next_matching(&mut watcher, of_a_tray),
     );
-    assert!(said.await.is_err(), "a second tray's coming was said");
+    assert!(
+        said.await.is_err(),
+        "a second tray appearing sent a tray event"
+    );
 
     // Every tray event from here to the end, in order. Each
     // disappearance is reported once. The first, with a tray left, is
@@ -224,7 +227,7 @@ async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
     }
     assert_eq!(
         came_again, 0,
-        "the token that is no tray's was taken for one"
+        "a token that isn't a tray's was taken for a tray"
     );
     assert!(!tray.is_available());
     assert_eq!(client.list_clients(), Vec::new());

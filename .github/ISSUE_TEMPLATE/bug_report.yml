@@ -67,7 +67,7 @@ body:
     attributes:
       label: Diagnostics
       description: >-
-        If the settings window opens, the Diagnostics button on its About page copies a report of the releases, the system, the controllers, the setups and the profiles.
+        If the settings window opens, the Diagnostics button on its About page copies a report of the versions, the system, the controllers, the setups and the profiles.
         Controller addresses in it are shortened already.
       render: json
   - type: textarea

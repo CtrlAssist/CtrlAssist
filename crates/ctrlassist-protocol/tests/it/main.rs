@@ -944,8 +944,8 @@ fn text_that_is_not_a_profile_is_refused_with_its_line() {
     );
     assert_eq!(refused("schema = 0\n").at, "schema");
     // A newer schema is reported as such even if the file has keys that
-    // this version doesn't know, as a newer file may well have, and
-    // wherever in the file the schema is written.
+    // this version doesn't know, as a newer file may well have, at the
+    // top level or in a table.
     for newer in [
         "schema = 2\nmode = \"priority\"\nfuture = true\n",
         "mode = \"priority\"\n[node.m]\nnew-key = 1\n",
@@ -1186,7 +1186,8 @@ mod form {
     use ctrlassist_protocol::form::{self, Kind, Values};
     use ctrlassist_protocol::profile::Profile;
 
-    /// Returns a value that the field could hold, and another one.
+    /// Returns values that the field could hold: each of its choices,
+    /// one pad, the ends of its range, or both settings of a switch.
     fn samples(field: &form::Field) -> Vec<String> {
         match &field.kind {
             Kind::Choice { choices } => choices.iter().map(|choice| choice.value.clone()).collect(),
@@ -1660,8 +1661,9 @@ fn a_named_switch_that_could_not_work_is_refused_with_where() {
             "switch.mode",
             "is a button's name",
         ),
-        // A button that doesn't exist, and a key that the table doesn't
-        // have.
+        // A button that doesn't exist, and a `button` that isn't a name.
+        // The second is refused as the text is read, so only the refusal
+        // is checked.
         (
             swap("[switch.swap]\nbutton = \"nope\"\n", FOLLOWS, FOLLOWS),
             "switch.swap.button",

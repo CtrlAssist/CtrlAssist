@@ -134,11 +134,11 @@ pub enum StateEvent {
     /// present settles. A watcher built after the check settled
     /// receives this event on start.
     VersionChecked(Service),
-    /// A service's cached state has arrived in the mirror for its
-    /// current lifetime, or is no longer waited for: the deadline for
-    /// it passed with whatever had arrived, or the service's version is
-    /// incompatible and nothing it publishes is read. From now on an empty read means there is
-    /// nothing; before this event it means not yet known, and the
+    /// A service's cached state has arrived in the mirror for its current
+    /// lifetime, or is no longer waited for: the deadline for it passed
+    /// with whatever had arrived, or the service's version is incompatible
+    /// and nothing it publishes is read. From now on an empty read means
+    /// there is nothing; before this event it means not yet known, and the
     /// service should be shown as loading.
     ///
     /// Sent once per lifetime of the service, after its `*Appeared`
@@ -205,7 +205,7 @@ impl DaemonClient {
     /// here.
     ///
     /// The client uses no other session. None is opened when its daemon
-    /// goes: the client lets go of this one and reports no daemon from
+    /// goes: the client releases this one and reports no daemon from
     /// then on.
     ///
     /// The client subscribes to the daemon's liveliness tokens on the
@@ -336,10 +336,10 @@ impl DaemonClient {
             .is_some_and(|session| session.has_token(Service::Daemon))
     }
 
-    /// Returns whether the daemon's cached state has arrived in the
-    /// mirror for its current lifetime, or is no longer waited for
-    /// ([`StateEvent::Hydrated`]), read from the mirror. While the daemon is up and this is `false`, an
-    /// empty read means not yet known.
+    /// Returns whether the daemon's cached state has arrived in the mirror
+    /// for its current lifetime, or is no longer waited for
+    /// ([`StateEvent::Hydrated`]), read from the mirror. While the daemon
+    /// is up and this is `false`, an empty read means not yet known.
     #[must_use]
     pub fn is_hydrated(&self) -> bool {
         self.mirror.is_hydrated()
@@ -456,8 +456,8 @@ impl DaemonClient {
     ///
     /// The daemon refuses with:
     ///
-    /// - [`ErrorCode::InvalidProfile`] if the profile is wrong, or is larger than 64 KiB. The
-    ///   message says where and what.
+    /// - [`ErrorCode::InvalidProfile`] if the profile is wrong, or is
+    ///   larger than 64 KiB. The message says where and what.
     /// - [`ErrorCode::BadRequest`] if the name isn't 1 to 32 lowercase
     ///   letters, digits and hyphens.
     /// - [`ErrorCode::Internal`] if the profile couldn't be written to
@@ -736,7 +736,8 @@ impl DaemonClient {
     ///
     /// - [`ErrorCode::NothingToIdentifyBy`] if `by` leaves out the buzz
     ///   and the pad has none of the rest, or if its lights and speaker
-    ///   are reached by a raw node that can't be opened. With the buzz
+    ///   are reached by a raw node that can't be opened and it isn't
+    ///   buzzed. With the buzz
     ///   asked for, a pad with nothing to use is refused with
     ///   [`ErrorCode::PadWithoutRumble`].
     /// - [`ErrorCode::BadRequest`] if `by` selects nothing.

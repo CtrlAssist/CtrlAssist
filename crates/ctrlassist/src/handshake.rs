@@ -56,7 +56,7 @@ struct HandshakeState {
     /// it isn't present. An answer is kept only while this is set, and
     /// holds only for this session: a client's connection has another
     /// session for the next daemon.
-    on: Option<ZenohId>,
+    session: Option<ZenohId>,
     outcome: Option<CheckOutcome>,
 }
 
@@ -112,7 +112,7 @@ impl Handshake {
         let _checking = self.checking.lock().await;
         let (lifetime, alive) = {
             let state = self.lock();
-            let alive = state.on == Some(session);
+            let alive = state.session == Some(session);
             if alive && let Some(outcome) = state.outcome.clone() {
                 return self.result_of(&outcome);
             }
@@ -149,7 +149,7 @@ impl Handshake {
     ) -> u64 {
         let mut state = self.lock();
         state.lifetime += 1;
-        state.on = Some(session);
+        state.session = Some(session);
         state.outcome = None;
         let _ = events.send(appeared(self.service));
         state.lifetime
@@ -163,7 +163,7 @@ impl Handshake {
     pub(crate) fn end_lifetime(&self, events: &broadcast::Sender<StateEvent>) {
         let mut state = self.lock();
         state.lifetime += 1;
-        state.on = None;
+        state.session = None;
         state.outcome = None;
         let _ = events.send(disappeared(self.service));
     }
@@ -202,7 +202,7 @@ impl Handshake {
         let state = self.lock();
         let receiver = events.subscribe();
         let mut replay = Vec::new();
-        if state.on.is_some() {
+        if state.session.is_some() {
             replay.push(appeared(self.service));
             if let Some(outcome) = &state.outcome {
                 replay.extend(self.events(outcome));
@@ -224,7 +224,7 @@ impl Handshake {
     /// Returns the settled answer, if it is for `session`.
     fn outcome_for(&self, session: ZenohId) -> Option<CheckOutcome> {
         let state = self.lock();
-        (state.on == Some(session))
+        (state.session == Some(session))
             .then(|| state.outcome.clone())
             .flatten()
     }

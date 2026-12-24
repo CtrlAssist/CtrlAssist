@@ -2,10 +2,10 @@
 
 ## State
 
-- **Status:** built, and under review. The renames are done and the rustdoc of both crates is reworded. A first round of three reviewers read the whole change on 2026-12-24, at the maintainer's word; what they found and what was done of it is under Reviewed. The maintainer asked for rounds until one finds nothing serious.
+- **Status:** built, and under review. The renames are done and the rustdoc of both crates is reworded. Four rounds of three reviewers have read the whole change on 2026-12-24, at the maintainer's word; what each found and what was done of it is under Reviewed. The maintainer asked for rounds until one finds nothing serious, and that a job isn't left half done.
 - **Branch:** `refactor/sdk-naming`, from `main` as of [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)'s merge on 2026-12-24. Open as [#148](https://github.com/CtrlAssist/CtrlAssist/pull/148), marked ready.
 - **Passed here:** every gate but the tests; and of the tests the SDK's unit, client, presence and profile tests, the protocol's, the tray's, the window's, the terminal interface's unit tests, the command's of `status`, and every crate's doctests. Not run here: the tests that make pads, which CI runs.
-- **Next action:** a fourth round of review; then, once one is clean, the branch laid down anew from `main` as a few commits that each build, and this plan retired in the last of them.
+- **Next action:** a fifth round of review; then, once one is clean, the branch laid down anew from `main` as a few commits that each build, and this plan retired in the last of them.
 - **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already, and so does `status`'s own line, its JSON's `version` and the two messages for a daemon on another version.
 
 ## Goal
@@ -153,7 +153,7 @@ The rules are in [`docs/conventions.md`](../conventions.md#names), as two rounds
 | `described()`, `of_two(...)` | `all_fields()`, `choice_for_two_pads(...)` | `form.rs` |
 | `Watched`, `Heard`, `is_placed()` | `SocketWatch`, `WatchEvents`, `is_active()` | `socket_watch.rs`, as in the table above. |
 
-Kept as they are: the `keys` module's builders (`keys::pad(id)`, `keys::setup_rpc(verb)`, `parse_*`), which read as the key they build; `Caller`, `Responder`, `RpcError`, `WireError`, `ErrorCode`; the rpc markers and the payload and request types, which are nouns already. Two private serde helpers in `profile.rs`, `On` and `Forms`, are renamed for what they turn out to be when that step reads them.
+Kept as they are: the `keys` module's builders (`keys::pad(id)`, `keys::setup_rpc(verb)`, `parse_*`), which read as the key they build; `Caller`, `Responder`, `RpcError`, `WireError`, `ErrorCode`; the rpc markers and the payload and request types that are nouns already; `Updated`, `Reloaded`, `Hide` and the payload `Mirror` weren't, and are under Reviewed. The two private serde helpers in `profile.rs`, `On` and `Forms`, are `SwitchTable` and `SwitchSpecVisitor`.
 
 ### Version and release
 
@@ -168,17 +168,13 @@ Already version, and unchanged: `status`'s line and its JSON, the crate's `VERSI
 
 ## The Terms table
 
-The *link* row becomes:
-
-| Term | Meaning |
-|---|---|
-| connection | What a client reaches the daemon by, for as long as the client lives: it waits for a daemon and has a session whenever one is there. |
+The *link* row became *connection*, which says whose is meant and that it isn't zenoh's link; *mirror* says a client's copy of what a service publishes, and what the daemon publishes of a pad for it; *snapshot* is new, one value read from a mirror; and *version* and *release* have a row each. The rows are in [the architecture](../architecture.md#terms).
 
 *session* keeps its row, with "A client's link" reworded. Where the docs say "link" for the client's connection (`docs/architecture.md`, the SDK's README, the user guide's troubleshooting page), they say "connection"; where they mean zenoh's link, as in "A router and its clients", they keep it.
 
 ## Rustdoc
 
-The docs of both crates are reworded item by item to the convention's last rule. For example, on what is now `Link::soon`:
+The docs of both crates are reworded item by item to the convention's last rule. For example, on what was `Link::soon` and is `Connection::wait_session`:
 
 Before:
 
@@ -194,7 +190,7 @@ This covers every module of the SDK crate and the protocol crate. Docs elsewhere
 
 ## Not in it
 
-- **Any change in behavior.** Each commit is a rename or a rewording, and the tests change only in the names they use.
+- **Any change in behavior.** Each commit is a rename, a rewording or the correction of a comment, and the tests change only in their names, their comments and the messages of their assertions. What a person reads did change: strings that said release for a version's number, and the two crates' log lines.
 - **The other crates' own names:** the daemon, the device crate, the tray, the window, the TUI and the CLI change only where they call something renamed here.
 - **The wire.** Its keys, rpc verbs and payload fields follow one pattern already, and the one field that said release was #147's own, which says version there.
 - **The prose of plans, concerns, the architecture and commit messages** beyond the words "link" and "release".
@@ -214,7 +210,7 @@ Each step is one commit that passes `prek run -a`.
 9. Rename the protocol crate's, with the callers in the daemon and the clients.
 10. Say version for the number: the identifiers left, the rustdoc and the user guide.
 11. Reword the rustdoc of both crates.
-12. Regenerate what is generated (`just docs-gen`, and `just i18n-extract` if a shown string moved) and retire this plan into `docs/conventions.md`.
+12. Regenerate what is generated (`just docs-gen`, and `just i18n-extract` if a shown string moved), which was done as each string changed, and retire this plan into `docs/conventions.md`, which is left for the last commit.
 
 Verified by the gates and the full test suite on CI. Since nothing behaves differently, a failing test means a rename was wrong.
 
@@ -243,7 +239,7 @@ So the two SDKs stay comparable in the modules they share, and not line for line
 
 ## Open questions
 
-- **"Release line"** stays as a phrase. "Minor version" would be the other way to say it.
+None. "Release line" stays as a phrase, and the Terms have it.
 
 ## Reviewed
 
@@ -298,7 +294,17 @@ Three reviewers once more, on 2026-12-24. The first was to prove or disprove tha
 - **The rules were short by four clauses:** what wraps a zenoh thing may carry its word, an error's constructor, a stream's `next`, and an rpc that judges what it is given. Added, with that the other crates keep their names and that nothing checks the rules but review.
 - **Two comments weren't true:** what `setup-failed` covers, and that `identify_pad` can't be refused for nothing to identify by. And several of the tests' comments claimed more than their tests check.
 
-Renamed in these two rounds, beyond the tables above:
+### A fourth round
+
+Three reviewers, on 2026-12-24. The first again found no damage and no change of behavior, of the wire or of a key. The second read what had just been written and found it wrong in places. The third found that part of what the third round listed had been recorded here as done and wasn't. What was wrong:
+
+- **Six files of the SDK's and the protocol's tests had never had their comments reworded,** 515 lines of them, the list given to whoever reworded the tests' comments having been too short. Done, and every test file of the two crates checked for it.
+- **The README as just rewritten said two things that aren't so:** that an untimed call times out only after six hours, where the version check before it can in five seconds and a dropped call ends at once; and that such a call fails as gone where the token is absent, where with no daemon it is unavailable. Corrected, with when a call is unavailable, which it had never said.
+- **Three of the reworded log lines promised what doesn't always follow.**
+- **A snapshot was still a `mirror` in the tests of four crates,** and locals, fields and the messages of assertions still spoke of states that are gone. Each renamed at its line.
+- **The Terms' snapshot was narrower than the word's use:** it is one value read from a mirror, a pad's or all a client has.
+
+Renamed in the third and fourth rounds, beyond the tables above:
 
 | Was | Is | Where |
 |---|---|---|
@@ -307,6 +313,7 @@ Renamed in these two rounds, beyond the tables above:
 | `Handshake`'s `known`, `settled`, `outcome()`, `settled()` | `state`, `outcome`, `result_of()`, `current_outcome()` | SDK, private |
 | `lifetime::service_info`, `DaemonClient::info` | `fetch_service_info` | SDK, private |
 | `pack_release`, `unpack_release`, `service_release` | `pack_version`, `unpack_version`, `service_version` | the hiding service and the daemon |
+| `HandshakeState`'s `on`; `WatchEvents`' `made` | `session`; `created` | SDK and protocol, private |
 
 ## Deviations
 

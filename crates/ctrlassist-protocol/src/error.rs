@@ -98,7 +98,7 @@ error_codes! {
     PadWithoutRumble = "pad-without-rumble",
     /// The pad has none of the features `identify` was asked to use,
     /// the buzz not being among them, or its lights and speaker are
-    /// reached by a raw node that can't be opened.
+    /// reached by a raw node that can't be opened and it isn't buzzed.
     NothingToIdentifyBy = "nothing-to-identify-by",
     /// The pad couldn't be opened, or it refused the operation.
     PadRefused = "pad-refused",

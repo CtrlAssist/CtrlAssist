@@ -28,14 +28,14 @@ impl SocketWatcher {
     /// Starts watching for `socket`. If the watch can't be created, the
     /// connection falls back to zenoh's retrying open.
     pub(super) fn new(socket: &Path) -> Self {
-        let watched = SocketWatch::new(socket).and_then(|watched| {
+        let watcher = SocketWatch::new(socket).and_then(|watch| {
             // SAFETY: the descriptor belongs to the watch, which keeps
             // the same one open for as long as it lives, and the watch
             // is moved into the `AsyncFd`, which drops it.
-            unsafe { AsyncFd::register(watched) }.map_err(std::io::Error::from)
+            unsafe { AsyncFd::register(watch) }.map_err(std::io::Error::from)
         });
-        match watched {
-            Ok(watched) => Self(Some(watched)),
+        match watcher {
+            Ok(watcher) => Self(Some(watcher)),
             Err(error) => {
                 warn!(%error, socket = %socket.display(), "can't watch for the daemon's socket; a daemon that starts will be found by zenoh's own retry");
                 Self(None)
@@ -46,17 +46,17 @@ impl SocketWatcher {
 
 impl WatchSocket for SocketWatcher {
     async fn wait_created(&mut self) -> bool {
-        let Some(watched) = &mut self.0 else {
+        let Some(watcher) = &mut self.0 else {
             return false;
         };
         let failed = loop {
             // With no directory watched, no event ever arrives, as when
             // the directory was created again and can't be watched. The
             // watch itself has logged why.
-            if !watched.get_ref().is_active() {
+            if !watcher.get_ref().is_active() {
                 break None;
             }
-            let mut ready = match watched.readable_mut().await {
+            let mut ready = match watcher.readable_mut().await {
                 Ok(ready) => ready,
                 Err(error) => break Some(error),
             };
@@ -114,16 +114,16 @@ mod tests {
         let own = dir.path().join("closed");
         std::fs::create_dir(&own).unwrap();
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o000)).unwrap();
-        // A user who may read anything can read it all the same, and
+        // A user who may read anything can read it anyway, and
         // the test then has nothing to check.
         let readable = std::fs::read_dir(&own).is_ok();
         let mut watcher = SocketWatcher::new(&own.join("zenoh.sock"));
-        let heard = tokio::time::timeout(BRIEF, watcher.wait_created()).await;
+        let reported = tokio::time::timeout(BRIEF, watcher.wait_created()).await;
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o700)).unwrap();
         if readable {
             return;
         }
-        assert_eq!(heard.ok(), Some(false));
+        assert_eq!(reported.ok(), Some(false));
         assert!(!watcher.wait_created().await);
     }
 }

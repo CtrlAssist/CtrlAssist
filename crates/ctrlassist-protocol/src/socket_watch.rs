@@ -43,7 +43,7 @@ pub struct SocketWatch {
 struct WatchEvents {
     /// Whether the socket may now accept connections where it didn't
     /// before.
-    made: bool,
+    created: bool,
     /// Whether the watch has to be placed again: on the directory
     /// below, which was created; on one above, because the watched one
     /// is gone; or from scratch, because events were lost.
@@ -138,14 +138,14 @@ impl SocketWatch {
                 // A watch on the one above would wait for it to be
                 // created, which never happens.
                 Err(error) => {
-                    warn!(dir = %at.display(), socket = %self.socket.display(), %error, "can't watch a socket's directory; a socket created there won't be noticed");
+                    warn!(dir = %at.display(), socket = %self.socket.display(), %error, "can't watch a directory for a socket; the watch won't report the socket being created");
                     return self.socket.symlink_metadata().is_ok();
                 }
             }
             dir = at.parent();
         }
         if self.dir.is_none() {
-            warn!(socket = %self.socket.display(), "can't watch any directory above a socket; its creation won't be noticed");
+            warn!(socket = %self.socket.display(), "can't watch any directory above a socket; the watch won't report the socket being created");
         }
         self.socket.symlink_metadata().is_ok()
     }
@@ -168,7 +168,7 @@ impl SocketWatch {
         if events.contains(ReadFlags::QUEUE_OVERFLOW) {
             // Any event may have been lost, including the one for the
             // socket being created.
-            seen.made = true;
+            seen.created = true;
             seen.move_watch = true;
             return;
         }
@@ -191,7 +191,7 @@ impl SocketWatch {
         }
         let own = self.socket.parent() == Some(dir.as_path());
         if own && events.intersects(ReadFlags::CREATE | ReadFlags::MOVED_TO | ReadFlags::ATTRIB) {
-            seen.made = true;
+            seen.created = true;
         } else if !own && events.intersects(ReadFlags::CREATE | ReadFlags::MOVED_TO) {
             seen.move_watch = true;
         }
@@ -221,21 +221,21 @@ impl SocketWatch {
     ///
     /// Fails if the watch can't be read.
     pub fn read(&mut self) -> io::Result<bool> {
-        let mut heard = WatchEvents::default();
+        let mut seen = WatchEvents::default();
         let mut buffer = [MaybeUninit::uninit(); 4096];
         let mut events = inotify::Reader::new(&self.inotify, &mut buffer);
         loop {
             match events.next() {
-                Ok(event) => self.record_event(&event, &mut heard),
+                Ok(event) => self.record_event(&event, &mut seen),
                 Err(rustix::io::Errno::WOULDBLOCK) => break,
                 Err(rustix::io::Errno::INTR) => {}
                 Err(error) => return Err(error.into()),
             }
         }
-        if heard.move_watch {
-            heard.made |= self.place();
+        if seen.move_watch {
+            seen.created |= self.place();
         }
-        Ok(heard.made)
+        Ok(seen.created)
     }
 }
 
@@ -326,9 +326,9 @@ mod tests {
         assert!(!hears(&mut watch), "nothing yet");
         std::fs::write(dir.path().join("other"), "").unwrap();
         touch(&dir.path().join("other"));
-        assert!(!hears(&mut watch), "another file is nothing");
+        assert!(!hears(&mut watch), "another file is not reported");
         let listener = bound(&path);
-        assert!(hears(&mut watch), "made");
+        assert!(hears(&mut watch), "the socket was created");
         assert!(!connects(&path), "not listening yet");
         listen(&listener, 1).unwrap();
         touch(&path);
@@ -346,18 +346,18 @@ mod tests {
         let path = own.join("hider.sock");
         let mut watch = SocketWatch::new(&path).unwrap();
         std::fs::create_dir(dir.path().join("elsewhere")).unwrap();
-        assert!(!hears(&mut watch), "another directory is nothing");
+        assert!(!hears(&mut watch), "another directory is not reported");
         std::fs::create_dir(&own).unwrap();
-        assert!(!hears(&mut watch), "the directory alone is nothing");
+        assert!(!hears(&mut watch), "the directory alone is not reported");
         let listener = bound(&path);
-        assert!(hears(&mut watch), "made in it");
+        assert!(hears(&mut watch), "created in the new directory");
 
         drop(listener);
         std::fs::remove_dir_all(&own).unwrap();
-        assert!(!hears(&mut watch), "gone is nothing");
+        assert!(!hears(&mut watch), "a removal is not reported");
         std::fs::create_dir(&own).unwrap();
         let _listener = bound(&path);
-        assert!(hears(&mut watch), "made in it again");
+        assert!(hears(&mut watch), "created there again");
     }
 
     /// Checks that placing the watch finds a directory that was created
@@ -371,14 +371,14 @@ mod tests {
         let path = own.join("zenoh.sock");
         let mut watch = SocketWatch::new(&path).unwrap();
         assert_eq!(watch.dir.as_ref().unwrap().1, dir.path());
-        assert!(!watch.is_next_dir_present(), "not made yet");
+        assert!(!watch.is_next_dir_present(), "not created yet");
         std::fs::create_dir(&own).unwrap();
         assert!(watch.is_next_dir_present());
         assert!(!watch.place(), "no socket in it yet");
         assert_eq!(watch.dir.as_ref().unwrap().1, own);
         assert!(!watch.is_next_dir_present(), "on the socket's own");
         let _listener = bound(&path);
-        assert!(hears(&mut watch), "and what is made in it is heard");
+        assert!(hears(&mut watch), "and a socket created in it is reported");
     }
 
     /// Checks that a socket created before its directory's watch is in

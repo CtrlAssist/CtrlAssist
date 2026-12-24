@@ -266,7 +266,7 @@ mod tests {
         async fn open_retrying(&self) -> Option<&'static str> {
             self.retried.fetch_add(1, Ordering::Relaxed);
             self.admit.as_ref()?.notified().await;
-            Some("trying")
+            Some("retrying")
         }
     }
 
@@ -299,7 +299,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_daemon_already_there_is_connected_to_without_waiting() {
-        let (_make, mut socket) = fake_socket();
+        let (_create, mut socket) = fake_socket();
         let opener = FakeOpener::answering([OPENED]);
         let state = connecting();
         assert_eq!(
@@ -308,7 +308,7 @@ mod tests {
         );
         assert_eq!(socket.waited, 0);
         assert_eq!(opener.counts(), (1, 0));
-        assert!(!is_no_daemon(&state), "nobody was missing");
+        assert!(!is_no_daemon(&state), "the state was not set to no daemon");
     }
 
     /// Checks that when nothing is listening, no further attempt is
@@ -346,7 +346,7 @@ mod tests {
         let waiting = open_next_session(&opener, &mut socket, &state);
         tokio::pin!(waiting);
         assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
-        assert_eq!(opener.counts(), (2, 1), "tried for by zenoh");
+        assert_eq!(opener.counts(), (2, 1), "zenoh's retrying open was started");
         assert!(is_no_daemon(&state));
         create.send(()).unwrap();
         assert_eq!(waiting.await, "at once");
@@ -358,7 +358,7 @@ mod tests {
         opener.admit.as_ref().unwrap().notify_one();
         assert_eq!(
             open_next_session(&opener, &mut socket, &connecting()).await,
-            "trying"
+            "retrying"
         );
     }
 
@@ -369,15 +369,15 @@ mod tests {
     /// session.
     #[tokio::test]
     async fn an_unresponsive_listener_is_left_to_zenoh_s_retrying_open() {
-        let (_make, mut socket) = fake_socket();
+        let (_create, mut socket) = fake_socket();
         let opener = FakeOpener::answering([OpenOutcome::Unresponsive]);
         let state = connecting();
         opener.admit.as_ref().unwrap().notify_one();
         assert_eq!(
             open_next_session(&opener, &mut socket, &state).await,
-            "trying"
+            "retrying"
         );
-        assert!(!is_no_daemon(&state), "somebody is there");
+        assert!(!is_no_daemon(&state), "something is listening");
     }
 
     /// Checks that when the watch fails, zenoh's retrying open is used,
@@ -390,7 +390,7 @@ mod tests {
         opener.admit.as_ref().unwrap().notify_one();
         assert_eq!(
             open_next_session(&opener, &mut socket, &connecting()).await,
-            "trying"
+            "retrying"
         );
         assert_eq!(socket.waited, 1);
     }
@@ -427,7 +427,11 @@ mod tests {
             let waiting = open_next_session(&opener, &mut socket, &state);
             tokio::pin!(waiting);
             assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
-            assert_eq!(opener.counts(), (2, 1), "tried for by zenoh the once");
+            assert_eq!(
+                opener.counts(),
+                (2, 1),
+                "zenoh's retrying open was started once"
+            );
             create.send(()).unwrap();
             assert_eq!(waiting.await, "at once");
         }
@@ -451,7 +455,7 @@ mod tests {
         assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
         assert!(matches!(*state.borrow(), ConnectionState::Connecting));
         opener.admit.as_ref().unwrap().notify_one();
-        assert_eq!(waiting.await, "trying");
+        assert_eq!(waiting.await, "retrying");
     }
 
     /// Checks the real opener. An attempt finds no listener where there
@@ -483,15 +487,15 @@ mod tests {
             OpenOutcome::Unresponsive
         ));
 
-        let trying = opener.open_retrying();
-        tokio::pin!(trying);
-        assert!(tokio::time::timeout(BRIEF, &mut trying).await.is_err());
+        let retrying = opener.open_retrying();
+        tokio::pin!(retrying);
+        assert!(tokio::time::timeout(BRIEF, &mut retrying).await.is_err());
         let _router = zenoh::open(bootstrap::router_config(&socket).unwrap())
             .await
             .unwrap();
-        let session = tokio::time::timeout(Duration::from_secs(20), trying)
+        let session = tokio::time::timeout(Duration::from_secs(20), retrying)
             .await
-            .expect("let in at zenoh's next try");
+            .expect("admitted at zenoh's next retry");
         assert!(session.is_some());
         assert!(matches!(opener.try_open().await, OpenOutcome::Opened(_)));
     }

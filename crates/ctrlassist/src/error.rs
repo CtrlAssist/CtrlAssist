@@ -123,7 +123,10 @@ impl fmt::Display for Error {
             Self::Timeout { service } => write!(f, "the {service} didn't answer"),
             Self::Gone { service } => write!(f, "the {service} went away before it answered"),
             Self::Stopping { service } => {
-                write!(f, "the {service} was stopping, and gave up what was asked")
+                write!(
+                    f,
+                    "the {service} was stopping, and didn't do what was asked"
+                )
             }
             Self::Transport { what, .. } => f.write_str(what),
             Self::VersionMismatch {
@@ -260,7 +263,7 @@ mod tests {
         assert_eq!(stopping.rpc_code(), None);
         assert_eq!(
             stopping.to_string(),
-            "the daemon was stopping, and gave up what was asked"
+            "the daemon was stopping, and didn't do what was asked"
         );
 
         let absent = from_rpc(RpcError::Unavailable { key: key() });

@@ -6,4 +6,4 @@ The idea is a method that takes a closure and runs it on each session the client
 
 **Why deferred.** It is more than the change that introduced one session per daemon lifetime needed, and the tray is the only client that serves.
 
-**Would bring it in.** A second client that serves; a change of transport, which the public `Session` would otherwise make a breaking one; or a renaming of the SDK's API that reaches these three methods anyway.
+**Would bring it in.** A second client that serves; a change of transport, which the public `Session` would otherwise make a breaking one; or the SDK's API being reshaped, which the renaming of its names to the conventions was not: it kept these three methods as they were.

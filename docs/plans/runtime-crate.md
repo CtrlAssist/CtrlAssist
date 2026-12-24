@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-24, by question and answer; the decisions below are theirs but where one is marked open. Nothing is built.
 - **Branch:** `refactor/runtime-crate`, from `main` as of [#150](https://github.com/CtrlAssist/CtrlAssist/pull/150)'s merge.
-- **Next action:** the maintainer's reading of this; then step 1. Pushed as a branch, with no pull request yet, at the maintainer's word.
+- **Next action:** steps 1 to 6, the first pull request, at the maintainer's word; a draft is opened once step 1 exists.
 
 ## Goal
 
@@ -90,7 +90,7 @@ The first pull request, the runtime crate:
 
 The second pull request, the snapshot:
 
-7. **The SDK keeps a preset's fields.** Asked once the version check has settled in each lifetime, cleared with the lifetime, and read by `DaemonClient::preset_form()`; `fetch_preset_form` stays for a caller that wants to ask. To settle as it is built: what tells a client the fields have arrived, the hydration they could be part of or an event of their own; and how a refusal is asked again, where the version check's own retry is the model and no new timeout is wanted. Verified by tests over a live daemon and a stand-in that refuses.
+7. **The SDK keeps a preset's fields.** Asked once the version check has settled in each lifetime, cleared with the lifetime, and read by `DaemonClient::preset_form()`; `fetch_preset_form` stays for a caller that wants to ask. They are asked for before the mirror is called hydrated, so a client has them by the `Hydrated` event and no event is added; a request that is refused or unanswered is made again with the backoff the version check already has, so no duration is new; and `preset_form()` gives the fields or why there are none yet, the last error among the reasons, which the terminal interface shows as it does today. Verified by tests over a live daemon and a stand-in that refuses.
 8. **`Snapshot` and `Pad::tag`,** in the SDK and the protocol crate, with tests: a snapshot of a live daemon holds what each list read holds, and a tag is empty for a pad known only by its model.
 9. **The terminal interface on them,** its `View` around a `Snapshot`, and its `tag_of` and its asking for the fields gone. What it shows for fields that were refused changes with where the reason is kept, and is recorded here when it is built.
 10. **The window on them,** likewise.
@@ -115,7 +115,7 @@ By the maintainer, 2026-12-24.
 - **Features:** one per module, as TisVlay.
 - **The clients' copies:** both the snapshot and the tag, after a survey of the three; in the SDK; as a second pull request.
 - **The hiding service's socket path:** no second statement of it anywhere. The daemon publishes the one it uses.
-- **A preset's fields:** kept by the SDK, so the snapshot has them.
+- **A preset's fields:** kept by the SDK, so the snapshot has them; there by hydration, asked again with the version check's backoff, and with the last error kept for a client to show.
 
 ## Deviations
 

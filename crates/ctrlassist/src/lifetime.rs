@@ -87,7 +87,7 @@ pub(crate) trait Mirror: Default + std::fmt::Debug + Send + 'static {
     /// watchers, if there is one.
     fn apply(&mut self, sample: &Sample) -> Option<StateEvent>;
 
-    /// Clears the mirror when the daemon has gone, and returns one event
+    /// Clears the mirror when the service has gone, and returns one event
     /// for each thing that was showing.
     fn clear(&mut self) -> Vec<StateEvent>;
 }
@@ -95,11 +95,13 @@ pub(crate) trait Mirror: Default + std::fmt::Debug + Send + 'static {
 #[derive(Debug, Default)]
 struct MirrorState<M> {
     mirror: M,
-    /// Whether the daemon's token is present and every subscription is
+    /// Whether the service's token is present and every subscription is
     /// declared.
     alive: bool,
-    /// Whether this lifetime's history has arrived. The module docs say
-    /// when it counts as arrived.
+    /// Whether this lifetime counts as hydrated: its history has
+    /// arrived, the deadline for it has passed, or the service's version
+    /// is incompatible, in which case nothing it publishes is read. The
+    /// module docs have the detail.
     hydrated: bool,
     /// The keys on which a sample has arrived during this lifetime.
     seen: HashSet<String>,
@@ -241,14 +243,15 @@ impl<M: Mirror> LifetimeMirror<M> {
         read(&self.lock().mirror)
     }
 
-    /// Returns whether the daemon's token is present and its keys are
+    /// Returns whether the service's token is present and its keys are
     /// subscribed.
     pub(crate) fn is_available(&self) -> bool {
         self.lock().alive
     }
 
-    /// Returns whether this lifetime's history has arrived. `false`
-    /// while the daemon is down.
+    /// Returns whether this lifetime counts as hydrated: its history has
+    /// arrived, the deadline for it has passed, or the service's version
+    /// is incompatible. `false` while the service is down.
     pub(crate) fn is_hydrated(&self) -> bool {
         self.lock().hydrated
     }

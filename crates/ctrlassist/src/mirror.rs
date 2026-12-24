@@ -27,8 +27,10 @@ pub(crate) struct DaemonMirror {
     pub setups: BTreeMap<String, payload::Setup>,
 }
 
-/// Applies a sample to the row it is for, and returns whether anything
-/// changed.
+/// Applies a sample to the row it is for. Returns `true` for a put that
+/// decodes, whether or not the row differs from the one it replaces, and
+/// for a delete of a row that existed; `false` for a put that doesn't
+/// decode and for a delete of a row that wasn't there.
 fn assign<T: serde::de::DeserializeOwned>(
     rows: &mut BTreeMap<String, T>,
     id: &str,

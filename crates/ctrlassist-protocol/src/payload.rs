@@ -179,7 +179,8 @@ pub struct Pad {
     pub hidden: bool,
     /// Whether the pad is connected but closed to the daemon's user,
     /// because it belongs to another user. That includes a pad made for
-    /// another user's game stream.
+    /// another user's game stream. Reported only for a pad that no setup
+    /// uses and that isn't hidden: `false` for any other.
     ///
     /// No setup can use such a pad, and a profile that starts by itself
     /// doesn't start for it.
@@ -421,9 +422,9 @@ impl Setup {
     }
 
     /// Returns the setup's sources whose pad, looked up in `pads`, a
-    /// game may see beside a virtual pad: a PlayStation pad that is
-    /// present and not hidden, in a setup where a virtual pad is a
-    /// DualSense.
+    /// game may see beside a virtual pad: a pad with Sony's vendor
+    /// number that is present and not hidden, in a setup where a virtual
+    /// pad is a DualSense.
     ///
     /// A game that talks to a DualSense through its raw node, which a
     /// grab doesn't close, then receives each press from both pads, and

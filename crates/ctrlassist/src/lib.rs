@@ -135,7 +135,9 @@ pub enum StateEvent {
     /// receives this event on start.
     VersionChecked(Service),
     /// A service's cached state has arrived in the mirror for its
-    /// current lifetime. From now on an empty read means there is
+    /// current lifetime, or is no longer waited for: the deadline for
+    /// it passed with whatever had arrived, or the service's version is
+    /// incompatible and nothing it publishes is read. From now on an empty read means there is
     /// nothing; before this event it means not yet known, and the
     /// service should be shown as loading.
     ///
@@ -144,7 +146,8 @@ pub enum StateEvent {
     /// client's `is_hydrated` instead.
     Hydrated(Service),
     /// A service runs a version this client can't talk to. Every rpc to
-    /// it fails until it is restarted on a compatible version.
+    /// it fails until it is restarted on a compatible version, except
+    /// the ones that ask its version, which aren't gated.
     ///
     /// Sent once per lifetime of the service, right after its
     /// [`Self::VersionChecked`]. A watcher built when the mismatch is
@@ -331,8 +334,8 @@ impl DaemonClient {
     }
 
     /// Returns whether the daemon's cached state has arrived in the
-    /// mirror for its current lifetime ([`StateEvent::Hydrated`]), read
-    /// from the mirror. While the daemon is up and this is `false`, an
+    /// mirror for its current lifetime, or is no longer waited for
+    /// ([`StateEvent::Hydrated`]), read from the mirror. While the daemon is up and this is `false`, an
     /// empty read means not yet known.
     #[must_use]
     pub fn is_hydrated(&self) -> bool {
@@ -607,7 +610,8 @@ impl DaemonClient {
     ///   if what is kept now can't be run. The setup then carries on as
     ///   it was.
     /// - [`ErrorCode::SetupBusy`] while the setup is starting or
-    ///   stopping.
+    ///   stopping, or if it stops before the change is made. The
+    ///   message says which.
     ///
     /// Otherwise fails as [`Self::start_setup`] does, including with
     /// [`Error::Gone`], and as any rpc can.
@@ -640,7 +644,8 @@ impl DaemonClient {
     /// The daemon refuses with:
     ///
     /// - [`ErrorCode::UnknownSetup`] if there is no setup of that name.
-    /// - [`ErrorCode::SetupBusy`] if the setup isn't running.
+    /// - [`ErrorCode::SetupBusy`] if the setup is neither running nor
+    ///   held, or is taking up a change to its profile.
     /// - [`ErrorCode::BadRequest`] if `node` isn't a node of the setup
     ///   that selects, or `choice` isn't one of the node's. The message
     ///   says which there are.
@@ -655,8 +660,10 @@ impl DaemonClient {
         self.call::<setup::Select>(&request).await.map(|_| ())
     }
 
-    /// Buzzes a pad for `duration`, so that a person can tell which one
-    /// it is. Returns once the buzz has started.
+    /// Points out a pad for `duration`, by its rumble, its lights and
+    /// its speaker, whichever it has, so that a person can tell which
+    /// one it is. Returns once it has started. [`Self::identify_pad_by`]
+    /// chooses among the three.
     ///
     /// `pad` is one of:
     ///
@@ -678,7 +685,8 @@ impl DaemonClient {
     /// - [`ErrorCode::AmbiguousPad`] if more than one known pad does.
     /// - [`ErrorCode::PadDisconnected`] if the pad isn't connected.
     /// - [`ErrorCode::PadWithoutRumble`] if the pad has no rumble
-    ///   motors the kernel can drive.
+    ///   motors the kernel can drive, and no lights or speaker to be
+    ///   told by instead.
     /// - [`ErrorCode::PadRefused`] if the pad couldn't be opened, or
     ///   refused the request.
     /// - [`ErrorCode::BadRequest`] if `duration` is zero or more than

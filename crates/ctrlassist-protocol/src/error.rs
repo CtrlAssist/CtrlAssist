@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// the parsing of a code read from the wire.
 macro_rules! error_codes {
         ($( $(#[$meta:meta])* $name:ident = $code:literal, )*) => {
-            /// The reason the daemon refused an rpc: the `code` of
+            /// The reason a service refused an rpc: the `code` of
             /// every [`WireError`]. Serialized as its kebab-case
             /// string.
             ///
@@ -141,7 +141,7 @@ impl std::fmt::Display for ErrorCode {
 /// zenoh's `reply_err`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireError {
-    /// Why the daemon refused. Clients branch on this.
+    /// Why the service refused. Clients branch on this.
     pub code: ErrorCode,
     /// The refusal as text for a person to read.
     pub message: String,

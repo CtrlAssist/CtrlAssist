@@ -281,16 +281,17 @@ pub struct ReloadReport {
 /// read an older daemon's reply. Unknown fields are never denied, so
 /// that an older client can read a newer daemon's reply.
 ///
-/// `version` is the daemon's [`crate::VERSION`].
+/// The daemon and the tray each answer their `info` rpc with this type.
+/// `version` is the answering service's [`crate::VERSION`].
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ServiceInfo {
-    /// The daemon's version. Clients check it with
+    /// The answering service's version. Clients check it with
     /// [`crate::is_compatible`].
     pub version: String,
-    /// The keys the daemon publishes from a cache right now. They tell
+    /// The keys the service publishes from a cache right now. They tell
     /// a client when its history has arrived: once it holds a sample
     /// for each of these keys that its subscriptions match. Empty from
-    /// a daemon that publishes none.
+    /// a service that publishes none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<String>,
     /// The file the service keeps its settings in, from a service that

@@ -19,7 +19,7 @@ struct Lane<T> {
     /// that went ahead runs beside the item it passed.
     under_way: usize,
     /// Whether a stop is among the items under way, or has been since
-    /// the lane was last idle.
+    /// nothing was last under way on the lane.
     cut: bool,
     /// The waiting items, each with whether it is a stop.
     waiting: VecDeque<(T, bool)>,
@@ -74,8 +74,9 @@ impl<K: Ord, T> Lanes<K, T> {
     /// settle first, without doing them. The other items keep waiting,
     /// now for the stop as well.
     ///
-    /// If another stop is under way, or one has gone ahead since the
-    /// lane was last idle, this stop is queued like any other item.
+    /// If another stop is under way, or one has gone ahead since
+    /// nothing was last under way on the lane, this stop is queued like
+    /// any other item.
     pub fn preempt(&mut self, lane: K, item: T, ends: impl Fn(&T) -> bool) -> (Vec<T>, Option<T>) {
         match self.busy.entry(lane) {
             Entry::Occupied(mut busy) => {
@@ -108,7 +109,7 @@ impl<K: Ord, T> Lanes<K, T> {
     }
 
     /// Returns whether a stop is under way on `lane`, or has been since
-    /// the lane was last idle. When asked as an item other than a stop
+    /// nothing was last under way there. When asked as an item other than a stop
     /// ends, this tells whether a stop was sent ahead of it.
     pub fn is_preempted(&self, lane: &K) -> bool {
         self.busy.get(lane).is_some_and(|busy| busy.cut)

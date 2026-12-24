@@ -59,10 +59,10 @@ fn is_instance(instance: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// Returns whether `version` has the form of a version as cargo writes
-/// it: digits and dots, with a pre-release after a hyphen or a build
-/// after a plus. None of these characters has a meaning in a key
-/// expression.
+/// Returns whether `version` could be a version as cargo writes one:
+/// it starts with a digit and holds only ASCII letters and digits, dots,
+/// hyphens and pluses. It isn't a full check of the format. None of
+/// these characters has a meaning in a key expression.
 fn is_version(version: &str) -> bool {
     version.starts_with(|first: char| first.is_ascii_digit())
         && version

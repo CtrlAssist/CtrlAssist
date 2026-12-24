@@ -2,8 +2,8 @@
 //! daemon.
 //!
 //! The SDK talks only to a daemon whose version has the same
-//! `major.minor` as its own (see
-//! [`ctrlassist_protocol::is_compatible`]). The `info` rpc, whose format
+//! `major.minor` as its own, and a pre-release only to exactly itself
+//! (see [`ctrlassist_protocol::is_compatible`]). The `info` rpc, whose format
 //! is frozen, gives the daemon's version before anything else is
 //! decoded.
 //!
@@ -39,9 +39,10 @@ pub(crate) struct Handshake {
     /// Serializes checks, so that calls wait for the one in flight and
     /// don't each ask. Never held while `known` is locked.
     checking: tokio::sync::Mutex<()>,
-    /// The settled answer for the current lifetime. This is a plain
-    /// mutex that is never held across an await, so a reader always sees
-    /// a settled answer.
+    /// The settled answer for the current lifetime, if there is one.
+    /// This is a plain mutex that is never held across an await, so a
+    /// reader never waits on a check in flight: it sees the last settled
+    /// answer, or none.
     known: Mutex<HandshakeState>,
 }
 

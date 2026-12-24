@@ -517,9 +517,11 @@ pub enum FeedbackName {
 /// What switches a node.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SwitchSpec {
-    /// `false`: no button. Only a client can switch the node.
+    /// A boolean. `false` means no button: only a client can switch the
+    /// node. `true` is read and then refused when the profile is
+    /// planned.
     Off(bool),
-    /// A button, on any input.
+    /// A button, on any input, or the name of a named switch.
     Button(String),
     /// A button on one of a mux's inputs.
     On {

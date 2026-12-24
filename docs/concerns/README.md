@@ -15,6 +15,7 @@ Things the design depends on that have not been observed, or risks accepted for 
 - [`suspend-and-reconnect.md`](suspend-and-reconnect.md) — a suspend and resume is untested, for a setup and for the clients' connections, and a pad's reconnect was seen to hold and hide again with no game running.
 - [`zenoh-behavior-held-by-tests.md`](zenoh-behavior-held-by-tests.md) — a client's connection depends on three things zenoh does and doesn't promise, one through its unstable API; a test holds it to each.
 - [`client-listed-after-it-went.md`](client-listed-after-it-went.md) — a client could stay in another's list after it has gone, by a race read in zenoh's source and never seen.
+- [`comments-unchecked-against-the-daemon.md`](comments-unchecked-against-the-daemon.md) — the SDK's and the protocol crate's docs say what the daemon does, by hand; review found older ones wrong, and some files weren't read in full.
 - [`realtime-refused.md`](realtime-refused.md) — without real-time scheduling the latency tail is not dependable under load.
 - [`slide-text-right-to-left.md`](slide-text-right-to-left.md) — a name too long for its place slides the wrong way in a right-to-left script.
 - [`identity-unverified-input.md`](identity-unverified-input.md) — virtual pad identities were detected, not played.

@@ -276,13 +276,14 @@ mod tests {
         assert_eq!(parse_client_alive(&key), Some(("gui", "3f9a01", "0.6.0")));
         assert!(key.starts_with(client_alive_of("gui").trim_end_matches("**")));
         assert!(key.starts_with(alive_wild().trim_end_matches("**")));
-        // A kind from a later release is read all the same.
+        // A kind from a later release is still parsed.
         assert_eq!(
             parse_client_alive("ctrlassist/alive/client/web/a1/1.0.0-rc.1+build"),
             Some(("web", "a1", "1.0.0-rc.1+build"))
         );
-        // A version, an instance or a kind that a key would give another
-        // meaning, or that isn't one, makes no key and is read from none.
+        // A kind, an instance or a version that isn't valid, or that
+        // would give a key another meaning, makes no key and is parsed
+        // from none.
         for (kind, instance, version) in [
             ("gui", "3f9a01", ""),
             ("gui", "3f9a01", "*"),
@@ -368,8 +369,9 @@ mod tests {
         assert!(identity("xbox").starts_with(identity_wild().trim_end_matches('*')));
     }
 
-    /// Whatever a pad calls itself, its key segment is 16 hex digits, the
-    /// same each time, and different for a different name.
+    /// Checks that a pad's key segment is 16 hex digits whatever the
+    /// pad calls itself, the same each time, and different for a
+    /// different name.
     #[test]
     fn a_pad_s_key_segment_is_safe_whatever_its_name() {
         let hostile = pad_id("model:1234:5678:a/b**/$*\u{0} pad");

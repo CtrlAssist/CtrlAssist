@@ -164,8 +164,9 @@ impl<K: Ord, T> Lanes<K, T> {
 mod tests {
     use super::*;
 
-    /// Even numbers stand for changes, each carrying the one before it
-    /// when that is a change too; odd ones for anything else.
+    /// Returns whether `b` carries `a`. Even numbers stand for changes,
+    /// each of which carries the one before it if that is a change too.
+    /// Odd numbers stand for anything else.
     fn carried(a: &u32, b: &u32) -> bool {
         a.is_multiple_of(2) && b.is_multiple_of(2)
     }
@@ -184,8 +185,9 @@ mod tests {
         assert_eq!(lanes.enqueue("couch", 8), None);
         // Another lane doesn't wait.
         assert_eq!(lanes.enqueue("desk", 10), Some(10));
-        // 4 is carried by 6; the delete, 7, isn't passed over, nor is
-        // the change after it, 8, carried by anything before.
+        // 4 is passed over because 6 carries it. 7, the delete, isn't
+        // passed over, and 8, the change after it, isn't carried by
+        // anything before it.
         assert_eq!(lanes.finish(&"couch", carried), (vec![4], Some(6)));
         assert_eq!(lanes.finish(&"couch", carried), (vec![], Some(7)));
         assert_eq!(lanes.finish(&"couch", carried), (vec![], Some(8)));
@@ -197,8 +199,9 @@ mod tests {
         assert_eq!(lanes.enqueue("couch", 12), Some(12));
     }
 
-    /// A stop, 0 here, starts beside what is under way; of what waits,
-    /// the odd ones end with it and the rest waits for both.
+    /// Checks that a stop, 0 here, starts beside the item under way. Of
+    /// the waiting items, the odd ones end with the stop, and the rest
+    /// wait for both the stop and the item it passed.
     #[test]
     fn a_stop_cuts_through_and_what_waits_for_its_setup_ends() {
         let ends = |item: &u32| !item.is_multiple_of(2);
@@ -211,8 +214,8 @@ mod tests {
         assert_eq!(lanes.preempt("couch", 0, ends), (vec![3, 5], Some(0)));
         assert!(lanes.is_preempted(&"couch"));
         assert!(!lanes.is_preempted(&"desk"));
-        // What is asked after the stop waits for it and for what it
-        // passed, a second stop among it.
+        // What is added after the stop, a second stop included, waits
+        // for the stop and for the item it passed.
         assert_eq!(lanes.enqueue("couch", 7), None);
         assert_eq!(lanes.preempt("couch", 0, ends), (vec![], None));
         assert_eq!(lanes.finish(&"couch", never), (vec![], None));
@@ -225,8 +228,8 @@ mod tests {
         assert!(lanes.is_idle());
     }
 
-    /// A stop on an idle lane is under way as anything is, and each stop
-    /// after it waits for the one before.
+    /// Checks that a stop on an idle lane is under way like any other
+    /// item, and that each later stop waits for the one before it.
     #[test]
     fn a_stop_with_nothing_to_pass_starts_and_a_later_one_waits_for_it() {
         let ends = |_: &u32| true;

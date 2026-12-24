@@ -531,11 +531,16 @@ pub fn to_toml(fields: &[Field], values: &Values) -> String {
 /// - isn't written as a preset;
 /// - holds a key that isn't a field, as a profile in the full form
 ///   does;
+/// - gives a field a value that isn't a string, a whole number or a
+///   boolean;
 /// - is for a schema other than this version's.
 ///
 /// The schema matters because the profile a form writes doesn't state
 /// one. Showing a newer profile's values and writing them back would
 /// silently turn it into a profile of this version's schema.
+///
+/// The values aren't checked against their fields: a number out of
+/// range or a string where a number belongs is returned as it is.
 #[must_use]
 pub fn from_toml(fields: &[Field], toml: &str) -> Option<Values> {
     let table: toml::Table = toml.parse().ok()?;

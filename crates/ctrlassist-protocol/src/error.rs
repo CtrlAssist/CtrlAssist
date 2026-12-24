@@ -110,8 +110,14 @@ error_codes! {
     SetupExists = "setup-exists",
     /// No setup has the given name.
     UnknownSetup = "unknown-setup",
-    /// The setup is changing from one phase to another, and the request
-    /// has to wait until it settles.
+    /// The setup can't take the request in the state it is in, for one
+    /// of these reasons:
+    ///
+    /// - it is starting, stopping or taking up a change to its profile,
+    ///   and the request can be made again once it has;
+    /// - it stopped before the change that was requested could be made;
+    /// - it has failed, and so selects nothing until it is started
+    ///   again.
     SetupBusy = "setup-busy",
     /// The setup couldn't be started. The message says why.
     SetupFailed = "setup-failed",

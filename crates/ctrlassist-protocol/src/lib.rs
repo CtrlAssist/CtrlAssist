@@ -146,8 +146,9 @@ mod tests {
         assert!(is_compatible(VERSION, VERSION));
     }
 
-    /// A pre-release may still change before its final release, so it
-    /// talks only to exactly itself (build metadata aside).
+    /// Checks that a pre-release is compatible only with exactly
+    /// itself, build metadata aside, because it may still change before
+    /// its final release.
     #[test]
     fn a_pre_release_is_compatible_only_with_itself() {
         assert!(is_compatible("0.5.0-rc.1", "0.5.0-rc.1"));
@@ -157,7 +158,8 @@ mod tests {
         assert!(!is_compatible("0.5.0-rc.1", "0.5.0-rc.2"));
     }
 
-    /// Anything that isn't valid semver is incompatible, never guessed at.
+    /// Checks that anything that isn't valid semver is incompatible,
+    /// and is never guessed at.
     #[test]
     fn malformed_versions_are_incompatible() {
         for bad in [
@@ -187,8 +189,8 @@ mod tests {
         }
     }
 
-    /// The handshake surface is frozen: a `ServiceInfo` with fields a
-    /// later release added still decodes.
+    /// Checks that a `ServiceInfo` with fields added by a later release
+    /// still decodes, because the handshake's format is frozen.
     #[test]
     fn service_info_decodes_with_fields_it_doesnt_know() {
         let info: rpc::ServiceInfo =

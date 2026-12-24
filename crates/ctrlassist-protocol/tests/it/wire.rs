@@ -1,5 +1,5 @@
-//! The rpc table on a real link: a stand-in daemon on a temporary socket
-//! and a client calling it.
+//! Tests of the rpc table over a real zenoh link: a stand-in daemon on
+//! a temporary socket, and a client that calls it.
 
 use std::path::PathBuf;
 
@@ -11,8 +11,8 @@ use ctrlassist_protocol::{VERSION, bootstrap, is_compatible};
 use tempfile::TempDir;
 use zenoh::Session;
 
-/// A socket path short enough for the kernel's limit, which a path under
-/// the build tree may not be.
+/// Returns a socket path short enough for the kernel's limit, which a
+/// path under the build tree may not be.
 fn socket() -> (TempDir, PathBuf) {
     let dir = tempfile::Builder::new()
         .prefix("ca")
@@ -22,7 +22,7 @@ fn socket() -> (TempDir, PathBuf) {
     (dir, socket)
 }
 
-/// A stand-in daemon that answers `info` with `answer`.
+/// Runs a stand-in daemon that answers `info` with `answer`.
 async fn serve(
     socket: &std::path::Path,
     answer: fn() -> Result<ServiceInfo, WireError>,
@@ -45,7 +45,7 @@ async fn serve(
                         .ok(&ctrlassist_protocol::rpc::ReloadReport::default())
                         .await;
                 }
-                // Refused already, with a typed error.
+                // Already refused, with a typed error.
                 None => {}
             }
         }
@@ -61,8 +61,8 @@ fn this_version() -> Result<ServiceInfo, WireError> {
     })
 }
 
-/// The refusal a raw query on `key` gets, for requests no typed call can
-/// make.
+/// Returns the refusal that a raw query on `key` gets, for requests
+/// that no typed call can make.
 async fn refusal(client: &Session, key: &str, body: &str) -> WireError {
     let replies = client.get(key).payload(body.to_string()).await.unwrap();
     let reply = replies.recv_async().await.unwrap();
@@ -123,11 +123,11 @@ async fn a_request_the_table_does_not_hold_is_refused_before_any_handler() {
     assert_eq!(garbled.code, ErrorCode::BadRequest);
 }
 
-/// The querier-matching law: a call made with nothing to answer it
-/// fails as unavailable, a service being given a moment to be found,
-/// and one made once the service has declared its rpcs is answered. The
-/// service here is another client's, as the tray's is, relayed by the
-/// router.
+/// Checks how a call waits for a matching service. A call made when
+/// nothing can answer it fails as unavailable, after the service has
+/// been given a moment to be found. A call made once the service has
+/// declared its rpcs is answered. The service here is another client's,
+/// as the tray's is, and the router relays it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_waits_for_its_service_and_is_answered_once_it_is_there() {
     let (_dir, socket) = socket();
@@ -175,8 +175,8 @@ async fn a_one_shot_client_fails_at_once_when_no_daemon_is_listening() {
     );
 }
 
-/// A stand-in daemon that handles each `info` query with `handle`, for
-/// the ways a real one can misbehave.
+/// Runs a stand-in daemon that handles each `info` query with `handle`,
+/// for the ways a real one can misbehave.
 async fn misbehave<F, Fut>(socket: &std::path::Path, handle: F) -> Session
 where
     F: Fn(zenoh::query::Query) -> Fut + Send + 'static,
@@ -200,8 +200,8 @@ where
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_drops_a_request_unanswered_is_reported_as_no_reply() {
     let (_dir, socket) = socket();
-    // The typed responder is dropped without answering; the daemon logs
-    // it, and the caller's query closes empty.
+    // The typed responder is dropped without answering. The daemon logs
+    // that, and the caller's query ends with no reply.
     let _server = misbehave(&socket, |query| async move {
         let received = daemon::Incoming::receive(query).await;
         assert!(format!("{received:?}").contains("ctrlassist/rpc/daemon/info"));
@@ -280,8 +280,9 @@ fn every_way_a_call_can_fail_says_which_rpc_and_how() {
 
 #[test]
 fn the_daemon_s_socket_is_in_the_user_s_runtime_directory() {
-    // Whatever this run was given: the socket is under the runtime
-    // directory if there is one, and there is none otherwise.
+    // This holds whatever environment the test runs in: the socket is
+    // under the runtime directory if there is one, and there is no
+    // default path otherwise.
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|directory| directory.is_absolute());
@@ -294,7 +295,8 @@ fn the_daemon_s_socket_is_in_the_user_s_runtime_directory() {
         }
         (found, runtime) => unreachable!("{found:?} with the runtime directory {runtime:?}"),
     }
-    // A path zenoh can't name is a typed error that says so.
+    // A path that zenoh can't name is refused with a typed error that
+    // says so.
     use std::os::unix::ffi::OsStrExt;
     let odd = std::path::Path::new(std::ffi::OsStr::from_bytes(b"/tmp/\xff.sock"));
     let error = bootstrap::router_config(odd).unwrap_err();

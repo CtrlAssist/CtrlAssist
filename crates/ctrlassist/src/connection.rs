@@ -610,7 +610,8 @@ mod tests {
 
     const BRIEF: Duration = Duration::from_millis(50);
 
-    /// A file made each time a test says so.
+    /// A stand-in for the socket's watch, whose file is created each
+    /// time a test says so.
     struct Made(mpsc::UnboundedReceiver<()>);
 
     impl WatchSocket for Made {
@@ -642,7 +643,7 @@ mod tests {
         }
     }
 
-    /// What a subscription's callback does with what it hears.
+    /// Applies `change` to `tokens` as a subscription's callback does.
     fn apply(tokens: &watch::Sender<LivelinessTokens>, change: TokenChange) {
         tokens.send_if_modified(|tokens| tokens.apply(change));
     }
@@ -650,9 +651,10 @@ mod tests {
     const TUI: &str = "ctrlassist/alive/client/tui/a1/0.6.0";
     const TRAY: &str = "ctrlassist/alive/client/tray/b2/0.6.0";
 
-    /// What is heard before the daemon's answer is put by, and taken in
-    /// after it, in order: a token that went meanwhile is gone, one that
-    /// came is there, and one only the answer has is there too.
+    /// Checks that changes received before the daemon's answer are held
+    /// back and applied after it, in order: a token deleted meanwhile
+    /// is gone, one put meanwhile is held, and one that only the answer
+    /// has is held too.
     #[test]
     fn what_is_heard_before_the_answer_comes_after_it() {
         let daemon = keys::daemon_alive();
@@ -664,18 +666,19 @@ mod tests {
         assert!(tokens.complete(BTreeSet::from([TUI.to_string(), TRAY.to_string()])));
         assert_eq!(tokens, complete(&[&daemon, TRAY]));
 
-        // From then on, as it is heard, and said only where it changes
-        // what is held.
+        // After that, each change is applied as it is received, and
+        // reported only if it changes what is held.
         assert!(tokens.apply(delete(TRAY)));
         assert!(!tokens.apply(delete("ctrlassist/alive/client/gui/never/0.6.0")));
         assert!(!tokens.apply(put(&daemon)));
         assert_eq!(tokens, complete(&[&daemon]));
     }
 
-    /// The daemon's token going is the session's tokens over: none is
-    /// held from then, whatever comes after, a daemon's token on the
-    /// same session among it. So a daemon that dies and one that comes
-    /// in its place are never taken for one.
+    /// Checks that the daemon's own token going closes the session's
+    /// tokens: none is held from then on, whatever is received
+    /// afterward, including a daemon's token put on the same session. A
+    /// daemon that dies and the one that replaces it are therefore
+    /// never taken for the same one.
     #[test]
     fn a_session_s_tokens_are_over_once_its_daemon_s_has_gone() {
         let daemon = keys::daemon_alive();
@@ -686,15 +689,17 @@ mod tests {
         assert!(!tokens.apply(put(TRAY)));
         assert_eq!(tokens.keys().count(), 0, "over stays over");
 
-        // Gone before it answered, with what it then answers.
+        // The daemon's token goes before the answer arrives, and the
+        // answer then adds nothing.
         let mut tokens = LivelinessTokens::Pending(Vec::new());
         tokens.apply(put(&daemon));
         tokens.apply(delete(&daemon));
         tokens.complete(BTreeSet::from([TUI.to_string()]));
         assert_eq!(tokens, LivelinessTokens::Closed);
 
-        // And as the subscription goes, with its session: before the
-        // answer, which then changes nothing, or after it.
+        // The tokens also close when the subscription is dropped with
+        // its session, whether before the answer, which then changes
+        // nothing, or after it.
         for held in [
             LivelinessTokens::Pending(vec![put(&daemon)]),
             complete(&[&daemon]),
@@ -726,8 +731,9 @@ mod tests {
         let kept = wait_released(&mut held, &mut socket);
         tokio::pin!(kept);
         assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
-        // The file made anew while the daemon's token is there is its
-        // own, heard late: kept.
+        // If the file is created again while the daemon's token is
+        // there, it is that daemon's own file, reported late, so the
+        // session is kept.
         make.send(()).unwrap();
         apply(&tokens, put(TUI));
         assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
@@ -743,8 +749,9 @@ mod tests {
         make.send(()).unwrap();
         wait_released(&mut tokens.subscribe(), &mut socket).await;
 
-        // A watch that failed is listened to no more, and the tokens
-        // are: the daemon's, which comes after all, and then goes.
+        // A watch that has failed isn't waited on again, but the tokens
+        // are. Here the daemon's token is put after all, and then
+        // deleted.
         let (make, mut socket) = made();
         drop(make);
         let mut held = tokens.subscribe();
@@ -757,8 +764,9 @@ mod tests {
         kept.await;
     }
 
-    /// Tokens whose sender has gone change no more, and say so to
-    /// nobody: the connection says what comes next.
+    /// Checks that `wait_changed` never returns once the tokens' sender
+    /// is dropped: they can't change again, and the connection's own
+    /// state reports what comes next.
     #[tokio::test]
     async fn tokens_that_can_change_no_more_are_waited_on_for_good() {
         let tokens = watch::Sender::new(complete(&[]));
@@ -792,8 +800,8 @@ mod tests {
         assert!(!LivelinessTokens::Closed.has_token(Service::Daemon));
     }
 
-    /// The last copy of a connection dropped ends its task, and with it the
-    /// watch and any session.
+    /// Checks that dropping the last clone of a connection ends its
+    /// task, and with it the watch and any session.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_connection_dropped_while_it_waits_lets_go() {
         let dir = tempfile::tempdir().unwrap();
@@ -801,8 +809,8 @@ mod tests {
         let mut states = connection.subscribe();
         let copy = connection.clone();
         drop(connection);
-        // Nobody is found there, and no more is said while a copy keeps
-        // the connection.
+        // No daemon is found there, and the state doesn't change again
+        // while a clone keeps the connection alive.
         states
             .wait_for(|state| matches!(state, ConnectionState::NoDaemon))
             .await

@@ -564,7 +564,7 @@ mod tests {
 
     use super::*;
 
-    /// A pump that holds `alive` for as long as its task lives.
+    /// Spawns a pump that holds `alive` for as long as its task lives.
     fn pump(alive: oneshot::Sender<()>) -> Task {
         Task::spawn(async move {
             let _alive = alive;
@@ -572,9 +572,10 @@ mod tests {
         })
     }
 
-    /// A lifetime dropped while its setup task is busy declaring (zenoh
-    /// declares without yielding, so an abort can't stop it there) still
-    /// stops the pumps that task goes on to spawn.
+    /// Checks that dropping a lifetime while its setup task is busy
+    /// declaring still stops the pumps that task goes on to spawn.
+    /// zenoh declares without yielding, so an abort can't stop the task
+    /// there.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_lifetime_dropped_while_subscribing_stops_its_pumps() {
         let pumps = PumpTasks::default();
@@ -598,7 +599,8 @@ mod tests {
         );
     }
 
-    /// Ending a lifetime stops every pump, and waits for each.
+    /// Checks that ending a lifetime stops every pump, and waits for
+    /// each.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn ending_a_lifetime_stops_every_pump() {
         let pumps = PumpTasks::default();

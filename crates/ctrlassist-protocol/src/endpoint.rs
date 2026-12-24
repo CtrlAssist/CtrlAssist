@@ -286,8 +286,9 @@ pub mod profile {
             Validate = "validate" (rpc::ValidateRequest) -> rpc::Validation, read;
             /// Returns the presets' fields, for a client's form.
             Schema = "schema" (()) -> rpc::PresetForm, read;
-            /// Keeps a profile durably, once it has been checked and
-            /// found valid.
+            /// Keeps a profile durably, once it has been checked: one that
+            /// could run, or a preset whose pads are still to choose. One
+            /// over 64 KiB is refused.
             Put = "put" (rpc::PutProfileRequest) -> rpc::Ack, untimed;
             /// Deletes a kept profile.
             Delete = "delete" (rpc::ProfileRequest) -> rpc::Ack, untimed;
@@ -314,7 +315,7 @@ pub mod setup {
             Stop = "stop" (rpc::SetupRequest) -> rpc::Ack, untimed;
             /// Updates a setup to its profile as it is kept now, or
             /// reports what doing so would cost. Replies once the setup
-            /// is running again.
+            /// is running or held again.
             Update = "update" (rpc::UpdateRequest) -> rpc::UpdateReport, untimed;
             /// Makes a node select another input or output. Replies
             /// once the input thread has been asked; the setup's state
@@ -335,8 +336,10 @@ pub mod pad {
         parse: keys::parse_pad_rpc,
         wild: keys::pad_rpc_wild,
         rpcs: {
-            /// Buzzes a pad, so that a person can tell which one it is.
-            /// Replies once the buzz has started.
+            /// Points out a pad by its rumble motors, its lights and
+            /// its speaker, whichever are requested and it has, so that
+            /// a person can tell which one it is. Replies once that has
+            /// started.
             Identify = "identify" (rpc::IdentifyRequest) -> rpc::Ack, write;
             /// Forgets a remembered pad that isn't connected.
             Forget = "forget" (rpc::PadRequest) -> rpc::Ack, untimed;

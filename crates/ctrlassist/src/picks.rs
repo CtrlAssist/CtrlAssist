@@ -140,7 +140,8 @@ mod tests {
         }]
     }
 
-    /// What `picks` shows of the profile the daemon keeps as `toml`.
+    /// Returns the text `picks` shows for the profile the daemon keeps
+    /// as `toml`.
     fn shown(picks: &mut PendingPicks, toml: &str) -> String {
         let mut profiles = kept(toml);
         picks.apply_to(&mut profiles);
@@ -153,16 +154,17 @@ mod tests {
         assert_eq!(shown(&mut picks, WAS), WAS);
         picks.record("den", WAS, FIRST);
         picks.record("den", FIRST, SECOND);
-        // Over the profile as it was, and as the first pick left it.
+        // The last pick is shown in place of the profile as it was, and
+        // as the first pick left it.
         assert_eq!(shown(&mut picks, WAS), SECOND);
         picks.mark_answered("den");
         assert_eq!(shown(&mut picks, FIRST), SECOND);
-        // The pads still to choose are the shown text's.
+        // The pads still to be chosen are those of the text shown.
         let mut profiles = kept(FIRST);
         picks.apply_to(&mut profiles);
         assert_eq!(profiles[0].unset, ["assist"]);
-        // Kept as the last left it, nothing is held, whatever is seen
-        // after.
+        // Once the daemon keeps the text of the last pick, no pick is
+        // held, whatever is read afterward.
         assert_eq!(shown(&mut picks, SECOND), SECOND);
         picks.mark_answered("den");
         assert!(picks.is_empty() && picks.all_answered());
@@ -174,8 +176,9 @@ mod tests {
         let mut picks = PendingPicks::default();
         picks.record("den", WAS, FIRST);
         picks.record("den", FIRST, WAS);
-        // The text the last pick sent is also how it was: seeing it
-        // settles nothing while a pick is unanswered.
+        // The text the last pick sent is also the text before the
+        // picks, so reading it settles nothing while a pick is
+        // unanswered.
         assert_eq!(shown(&mut picks, WAS), WAS);
         assert_eq!(shown(&mut picks, FIRST), WAS);
         picks.mark_answered("den");

@@ -27,7 +27,7 @@ pub(crate) struct FakeDaemon {
     listed: Arc<Mutex<BTreeSet<String>>>,
 }
 
-/// Answer `info` on `session` with `version` and the `listed` keys.
+/// Answers `info` on `session` with `version` and the `listed` keys.
 pub(crate) async fn answer_info(
     session: &Session,
     version: &str,
@@ -37,8 +37,8 @@ pub(crate) async fn answer_info(
     answer_info_from(session, &version, listed).await
 }
 
-/// Answer `info` on `session` with whatever `version` holds when asked,
-/// and the `listed` keys.
+/// Answers `info` on `session` with whatever `version` holds when
+/// asked, and with the `listed` keys.
 pub(crate) async fn answer_info_from(
     session: &Session,
     version: &Arc<Mutex<String>>,
@@ -67,7 +67,7 @@ pub(crate) async fn answer_info_from(
 }
 
 impl FakeDaemon {
-    /// Serve on `socket`, reporting `version`.
+    /// Starts a fake daemon on `socket` that reports `version`.
     pub(crate) async fn start(socket: &Path, version: &str) -> Self {
         let session = zenoh::open(ctrlassist_protocol::bootstrap::router_config(socket).unwrap())
             .await
@@ -88,12 +88,12 @@ impl FakeDaemon {
         }
     }
 
-    /// How many sessions its clients have on it.
+    /// Returns the number of sessions its clients have open to it.
     pub(crate) async fn sessions(&self) -> usize {
         self.session.info().transports().await.count()
     }
 
-    /// Publish `body` on `key`, declaring its publisher on first use.
+    /// Publishes `body` on `key`, declaring its publisher on first use.
     pub(crate) async fn put(&mut self, key: &str, body: &Value) {
         if !self.publishers.contains_key(key) {
             let publisher = self
@@ -115,21 +115,22 @@ impl FakeDaemon {
             .unwrap();
     }
 
-    /// Delete `key` through its publisher, then drop the publisher, as
-    /// the real daemon does.
+    /// Deletes `key` through its publisher, then drops the publisher,
+    /// as the real daemon does.
     pub(crate) async fn delete(&mut self, key: &str) {
         let publisher = self.publishers.remove(key).unwrap();
         self.listed.lock().unwrap().remove(key);
         publisher.delete().await.unwrap();
     }
 
-    /// List `key` in the `info` reply without publishing it: a key the
-    /// daemon published, then deleted after the reply.
+    /// Lists `key` in the `info` reply without publishing it, like a
+    /// key the daemon published and then deleted after the reply.
     pub(crate) fn list_unpublished(&self, key: &str) {
         self.listed.lock().unwrap().insert(key.to_string());
     }
 
-    /// Stop: the token, the rpcs and the publishers go with the session.
+    /// Stops the daemon. The token, the rpcs and the publishers end
+    /// with the session.
     pub(crate) async fn stop(self) {
         self.serve.abort();
         drop(self.publishers);

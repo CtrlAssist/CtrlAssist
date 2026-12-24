@@ -254,8 +254,8 @@ mod tests {
 
     use super::*;
 
-    /// Long enough for an event that came to have been heard; how long
-    /// only bounds how long a failing test takes to fail.
+    /// Long enough for an event that was sent to have been received.
+    /// The length only bounds how long a failing test takes to fail.
     const SETTLE: Timespec = Timespec {
         tv_sec: 0,
         tv_nsec: 200_000_000,
@@ -268,7 +268,8 @@ mod tests {
             .unwrap()
     }
 
-    /// Whether the watch hears the socket made, within a moment.
+    /// Returns whether the watch reports the socket created, within a
+    /// moment.
     fn hears(watch: &mut SocketWatch) -> bool {
         loop {
             let mut fds = [PollFd::new(&watch.inotify, PollFlags::IN)];
@@ -281,8 +282,8 @@ mod tests {
         }
     }
 
-    /// A socket bound at `path` and not yet listened on, as systemd's is
-    /// between its bind and its listen.
+    /// Returns a socket that is bound at `path` and not yet listening,
+    /// as systemd's is between its bind and its listen.
     fn bound(path: &Path) -> OwnedFd {
         let listener = socket(AddressFamily::UNIX, SocketType::SEQPACKET, None).unwrap();
         bind(&listener, &SocketAddrUnix::new(path).unwrap()).unwrap();
@@ -307,10 +308,11 @@ mod tests {
         utimensat(CWD, path, &times, AtFlags::empty()).unwrap();
     }
 
-    /// The socket made is heard; a connection between its bind and its
-    /// listen is refused, and the touch after the listen is heard too,
-    /// after which a connection is taken. Nothing else in the directory
-    /// is heard.
+    /// Checks that the watch reports a socket being created, and
+    /// reports it again when its file is touched after it starts
+    /// listening. A connection is refused between the bind and the
+    /// listen, and accepted after the touch. Nothing else in the
+    /// directory is reported.
     #[test]
     fn a_socket_made_and_then_listened_on_is_heard_each_time() {
         let dir = a_dir();
@@ -329,8 +331,9 @@ mod tests {
         assert!(connects(&path));
     }
 
-    /// With the socket's directory not there yet, the directory above is
-    /// watched until it is made; and made again, it is watched afresh.
+    /// Checks that if the socket's directory doesn't exist yet, the
+    /// directory above it is watched until it is created, and that a
+    /// directory deleted and created again is watched afresh.
     #[test]
     fn a_directory_made_later_or_made_again_is_watched_once_it_is() {
         let dir = a_dir();
@@ -352,9 +355,10 @@ mod tests {
         assert!(hears(&mut watch), "made in it again");
     }
 
-    /// A directory made after it was tried and before the one above was
-    /// watched is made unheard: the placing sees it there, and does not
-    /// take one that isn't, or the socket's own, for it.
+    /// Checks that placing the watch finds a directory that was created
+    /// after the attempt to watch it and before the one above was
+    /// watched, which no event reports. A directory that doesn't exist,
+    /// or the socket's own, isn't taken for such a directory.
     #[test]
     fn a_directory_made_as_the_watch_is_placed_is_seen_there() {
         let dir = a_dir();
@@ -372,8 +376,9 @@ mod tests {
         assert!(hears(&mut watch), "and what is made in it is heard");
     }
 
-    /// A socket made before its directory's watch is in place, as one
-    /// made just as the directory is, is found as the watch moves to it.
+    /// Checks that a socket created before its directory's watch is in
+    /// place, such as one created together with the directory, is found
+    /// when the watch moves there.
     #[test]
     fn a_socket_made_with_its_directory_is_found_there() {
         let dir = a_dir();
@@ -385,9 +390,8 @@ mod tests {
         assert!(hears(&mut watch));
     }
 
-    /// A socket given by a bare file name is in the working
-    /// directory, which is watched for it, as connecting to it finds it
-    /// there.
+    /// Checks that a socket given by a bare file name is watched for in
+    /// the working directory, which is where connecting to it finds it.
     #[test]
     fn a_socket_given_relative_is_watched_for_where_it_is_connected_to() {
         let watch = SocketWatch::new(Path::new("hider.sock")).unwrap();
@@ -396,9 +400,10 @@ mod tests {
         assert_eq!(watch.dir.map(|(_, dir)| dir), Some(here));
     }
 
-    /// A socket's directory that is there and can't be watched, here for
-    /// want of permission to read it, isn't waited for from above, where
-    /// it would never be made: nothing is watched.
+    /// Checks that a socket's directory that exists but can't be
+    /// watched, here for lack of permission to read it, isn't waited
+    /// for from the directory above, because it would never be created
+    /// there. Nothing is watched.
     #[test]
     fn a_directory_there_that_can_t_be_watched_is_not_waited_for_from_above() {
         use std::os::unix::fs::PermissionsExt;
@@ -407,12 +412,14 @@ mod tests {
         let own = dir.path().join("ctrlassist");
         std::fs::create_dir(&own).unwrap();
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o000)).unwrap();
-        // Read all the same by a user who may read anything.
+        // A user who may read anything can read it all the same, and
+        // the test then has nothing to check.
         if std::fs::read_dir(&own).is_ok() {
             return;
         }
         let watch = SocketWatch::new(&own.join("hider.sock")).unwrap();
-        // Readable again, for the directory to be removed with the test.
+        // Made readable again, so the directory can be removed when the
+        // test ends.
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(watch.dir.is_none(), "{:?}", watch.dir);
     }

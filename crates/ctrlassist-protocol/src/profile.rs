@@ -33,10 +33,16 @@ pub const SCHEMA: u32 = 1;
 const DEADZONE: f32 = 0.1;
 
 /// A profile as written in its file.
+///
+/// `schema`, `managed` and `hide` belong to both forms. The other keys
+/// belong to one form, and some of a preset's keys only to the presets
+/// that their fields name. [`plan`](Self::plan) refuses a key that the
+/// profile's form or preset doesn't take.
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Profile {
-    /// The schema version the file was written for.
+    /// The schema version the file was written for, from 1 to
+    /// [`SCHEMA`]. If absent, it is [`SCHEMA`].
     #[serde(default = "schema")]
     pub schema: u32,
     /// Whether the daemon manages when this profile runs. The daemon
@@ -59,19 +65,23 @@ pub struct Profile {
     /// The pad of a demux preset or of a disguise.
     #[serde(default)]
     pub pad: Option<String>,
-    /// How many virtual pads a demux preset makes.
+    /// How many virtual pads a demux preset makes, from 1 to 8. If
+    /// absent, it makes 2.
     #[serde(default)]
     pub outputs: Option<usize>,
-    /// The identity that a preset's virtual pads present.
+    /// The identity that a preset's virtual pads present. If absent, it
+    /// is [`Identity::Generic`].
     #[serde(default)]
     pub identity: Option<Identity>,
     /// Which pads feel a game's rumble, for a mux preset or a disguise.
+    /// If absent, it is [`Rumble::All`].
     #[serde(default)]
     pub rumble: Option<Rumble>,
-    /// The button on the assist that hands the assist's motion sensors
-    /// to the virtual pad while it is held, for the priority and
-    /// average presets. It is a button's name, or `none`, which is also
-    /// what leaving it out means.
+    /// The button or the capacitive touch on the assist that hands the
+    /// assist's motion sensors to the virtual pad while it is held, for
+    /// the priority and average presets. It is one of the names that
+    /// [`gyro_button_names`] returns, or [`none`](NO_BUTTON), which is
+    /// also what leaving it out means.
     #[serde(default)]
     pub assist_gyro: Option<String>,
     /// Which pads' speakers play the sound of the virtual pad of a mux
@@ -83,7 +93,8 @@ pub struct Profile {
     /// disguise hears. If absent, it hears none.
     #[serde(default)]
     pub microphone: Option<Audio>,
-    /// How the setup's pads are kept from games.
+    /// How the setup's pads are kept from games. If absent, it is
+    /// [`HideMode::Full`].
     #[serde(default)]
     pub hide: Option<HideMode>,
 
@@ -93,8 +104,9 @@ pub struct Profile {
     /// The nodes, by name.
     #[serde(default)]
     pub node: BTreeMap<String, Node>,
-    /// The named switches. Each is followed by the nodes whose `switch`
-    /// is its name.
+    /// The named switches. Each is followed by the nodes and the audio
+    /// nodes whose `switch` is its name. A switch that nothing follows
+    /// is refused, and so is one with a button's name.
     #[serde(default)]
     pub switch: BTreeMap<String, NamedSwitchTable>,
     /// The audio nodes, by name.
@@ -109,9 +121,14 @@ fn schema() -> u32 {
     SCHEMA
 }
 
-/// A switch with a name of its own, in the full form. The toggles that
-/// follow it hand over together, at one press of its button on any of
-/// their pads, and no virtual pad sees that button.
+/// A switch with a name of its own, in the full form. What follows it
+/// hands over together, at one press of its button on any of the
+/// followers' pads, and no virtual pad sees that button.
+///
+/// Two kinds of node can follow it: a toggle without `rules`, and an
+/// audio node in the `selected` mode. A demux can't. All the followers
+/// of one switch need the same number of inputs or pads, and at least
+/// one of them needs a pad among its inputs.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct NamedSwitchTable {
@@ -181,7 +198,8 @@ pub struct AudioTable {
     /// microphone, or that of a headset plugged into it.
     #[serde(default)]
     pub microphone: Option<String>,
-    /// The pads, by the names of their sources.
+    /// The pads, by the names of their sources: from 1 to 8 of them,
+    /// each named once.
     #[serde(default)]
     pub pads: Vec<String>,
     /// Which of the pads are joined. If absent, all of them are.
@@ -380,8 +398,10 @@ impl Identity {
 pub struct Source {
     /// Which pad the source is. See [`PadRef`].
     pub pad: String,
-    /// The source's deadzone: a stick resting inside it reads as at
-    /// rest. It is at least 0 and less than 1.
+    /// The source's deadzone, as a part of the whole travel: a stick or
+    /// a trigger resting inside it reads as at rest. It is at least 0
+    /// and less than 1. If absent, it is 0.1. The presets that take one
+    /// pad set it to 0, and those that take two leave it at 0.1.
     #[serde(default)]
     pub deadzone: Option<f32>,
 }
@@ -397,21 +417,25 @@ pub struct Node {
     /// The mode, for a demux.
     #[serde(default)]
     pub demux: Option<Fanout>,
-    /// A mux's inputs. Later inputs outrank earlier ones.
+    /// A mux's inputs, from 1 to 8 of them. Later inputs outrank
+    /// earlier ones.
     #[serde(default)]
     pub inputs: Vec<String>,
-    /// A demux's input.
+    /// A demux's input, which a demux must have.
     #[serde(default)]
     pub input: Option<String>,
-    /// How many outputs a demux has.
+    /// How many outputs a demux has, from 1 to 16. A demux must say.
     #[serde(default)]
     pub outputs: Option<usize>,
     /// The level at or above which a mux input becomes active on a
-    /// group.
+    /// group: more than 0 and at most 1, which is all the way. If
+    /// absent, it is 0.1.
     #[serde(default)]
     pub engage: Option<f32>,
     /// The level below which an active mux input stops being active on
-    /// a group.
+    /// a group: more than 0 and at most `engage`. If absent, it is
+    /// 0.05, so an `engage` below that is refused unless `release` is
+    /// lowered too.
     #[serde(default)]
     pub release: Option<f32>,
     /// A mux's rules, by kind of group, for the kinds whose rule
@@ -419,17 +443,25 @@ pub struct Node {
     #[serde(default)]
     pub rules: BTreeMap<GroupKind, RuleName>,
     /// Where feedback goes: `"active"`, `"none"`, or for a mux a list
-    /// of its inputs.
+    /// of its inputs. If absent, it is `"active"`.
     #[serde(default)]
     pub feedback: Option<Feedback>,
     /// The button that switches the node: a button's name, or `false`
     /// for none. A mux may use a table to say which input's button it
     /// is. A toggle may instead name one of the profile's named
     /// switches, and follow it.
+    ///
+    /// If absent, a toggle's is the Mode button of its second input, or
+    /// of its only one, and a unicast's is the Mode button. A button is
+    /// refused on a node that never selects: a mux with no `switched`
+    /// rule, or a multicast.
     #[serde(default)]
     pub switch: Option<SwitchSpec>,
     /// The button that hands a mux's motion over. While the named input
-    /// holds the button, the motion sensors are that input's.
+    /// holds the button, the motion sensors are that input's. If
+    /// absent, no button does. It is refused on a mux that selects an
+    /// input, as a toggle does, because the motion follows the
+    /// selection there.
     #[serde(default)]
     pub gyro: Option<GyroSpec>,
 }
@@ -438,7 +470,8 @@ pub struct Node {
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct GyroSpec {
-    /// The button's name.
+    /// The name of the button or of the capacitive touch: one of those
+    /// that [`gyro_button_names`] returns.
     pub button: String,
     /// The input whose button it is, and whose motion it hands over.
     pub input: String,
@@ -583,7 +616,8 @@ impl<'de> Deserialize<'de> for SwitchSpec {
 pub struct Sink {
     /// The source or node output that the virtual pad follows.
     pub input: String,
-    /// The identity the virtual pad presents.
+    /// The identity the virtual pad presents. If absent, it is
+    /// [`Identity::Generic`].
     #[serde(default)]
     pub identity: Identity,
 }
@@ -610,15 +644,17 @@ impl PadRef {
     /// Parses a pad reference. Returns `None` if `text` isn't one of
     /// these:
     ///
-    /// - a bare address
+    /// - a MAC address, such as `0a:1b:2c:3d:4e:14`
     /// - one of the `address:`, `serial:`, `port:` or `model:` ids a
     ///   pad is known by
     /// - `model:<vendor>:<product>`, for any pad of that model
     ///
-    /// An address is either a MAC address, accepted in upper or lower
-    /// case, or whatever a pad's driver gives as the pad's own address,
-    /// whose letters and digits are kept as written. [Twelve hex
-    /// digits](is_bare_mac) are refused as an address.
+    /// A MAC address is accepted in upper or lower case, with or
+    /// without `address:` before it. After `address:` may also come
+    /// whatever else a pad's driver gives as the pad's own address, such
+    /// as a Steam Controller's serial number. It is letters and digits,
+    /// kept as written, and it isn't recognized without the prefix.
+    /// [Twelve hex digits](is_bare_mac) are refused as an address.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         // Four hex digits; `from_str_radix` alone would take a sign.
@@ -950,8 +986,16 @@ impl Profile {
     ///
     /// # Errors
     ///
-    /// Fails if the text isn't TOML, has a key that isn't in the
-    /// schema, or was written for a newer schema.
+    /// Fails if the text:
+    ///
+    /// - isn't TOML;
+    /// - has a key that isn't in the schema;
+    /// - gives a key a value of the wrong type, or a word that isn't
+    ///   one of the key's choices;
+    /// - has a table without a key that the table requires, such as a
+    ///   source without `pad`;
+    /// - was written for a newer schema, or for schema 0, the first
+    ///   being 1.
     pub fn from_toml(text: &str) -> Result<Self, ProfileError> {
         // The schema first: a file for a newer one may well have a key
         // this version doesn't know, which the strict read below would

@@ -216,12 +216,12 @@ mod tests {
 
     const BRIEF: Duration = Duration::from_millis(50);
 
-    /// An opener that answers each try at once as a test says, and
-    /// counts the tries; its trying is let in when a test says so, or
-    /// can't be tried at all.
+    /// An opener whose single attempts have the outcomes a test gives
+    /// it, and which counts the attempts. Its retrying open is admitted
+    /// when the test says so, or can't be started at all.
     struct Tries {
-        /// What each try at once comes to, in order; nobody past the
-        /// last.
+        /// The outcome of each single attempt, in order. Any attempt
+        /// after the last finds no listener.
         at_once: Mutex<Vec<OpenOutcome<&'static str>>>,
         tried_at_once: AtomicUsize,
         kept_trying: AtomicUsize,
@@ -269,7 +269,8 @@ mod tests {
         }
     }
 
-    /// A file made each time a test says so.
+    /// A stand-in for the socket's watch, whose file is created each
+    /// time a test says so.
     struct Made {
         makings: mpsc::UnboundedReceiver<()>,
         waited: usize,
@@ -309,8 +310,9 @@ mod tests {
         assert!(!is_no_daemon(&state), "nobody was missing");
     }
 
-    /// Nothing is tried again until the file is made: no timer. Nobody
-    /// there is known while it is waited for.
+    /// Checks that when nothing is listening, no further attempt is
+    /// made until the socket's file is created: there is no timer. The
+    /// state is `NoDaemon` during the wait.
     #[tokio::test]
     async fn no_daemon_is_waited_for_by_its_socket_s_file() {
         let (make, mut socket) = made();
@@ -329,9 +331,10 @@ mod tests {
         assert_eq!(tries.tried(), (2, 0));
     }
 
-    /// A refusal with the file only just made is left to zenoh's trying,
-    /// with nobody said to be there meanwhile, and the file still
-    /// listened for: made again, it is tried at once.
+    /// Checks that a refusal just after the file was created is left to
+    /// zenoh's retrying open. The state is `NoDaemon` meanwhile, and
+    /// the file is still watched: when it is created again, another
+    /// attempt is made at once.
     #[tokio::test]
     async fn a_refusal_with_the_file_just_made_is_left_to_zenoh_s_trying() {
         let (make, mut socket) = made();
@@ -346,7 +349,7 @@ mod tests {
         make.send(()).unwrap();
         assert_eq!(waiting.await, "at once");
 
-        // And where zenoh's trying is let in first.
+        // The same, with zenoh's retrying open admitted first.
         let (make, mut socket) = made();
         let tries = Tries::answering([OpenOutcome::NoListener, OpenOutcome::NoListener]);
         make.send(()).unwrap();
@@ -357,9 +360,11 @@ mod tests {
         );
     }
 
-    /// Somebody at the socket who doesn't let the session in, as a
-    /// daemon that is stalled, makes no file for anybody to hear: it is
-    /// tried for until it does, and never taken for nobody.
+    /// Checks that something at the socket that doesn't admit the
+    /// session, such as a stalled daemon, is left to zenoh's retrying
+    /// open and is never taken for no daemon. It creates no file that
+    /// could be waited for, so zenoh retries until it admits the
+    /// session.
     #[tokio::test]
     async fn somebody_there_who_does_not_answer_is_left_to_zenoh_s_trying() {
         let (_make, mut socket) = made();
@@ -373,8 +378,8 @@ mod tests {
         assert!(!is_no_daemon(&state), "somebody is there");
     }
 
-    /// A watch that fails leaves zenoh's trying, and is listened to no
-    /// more.
+    /// Checks that when the watch fails, zenoh's retrying open is used,
+    /// and the watch isn't waited on again.
     #[tokio::test]
     async fn a_watch_that_fails_leaves_zenoh_s_trying() {
         let (make, mut socket) = made();
@@ -388,8 +393,9 @@ mod tests {
         assert_eq!(socket.waited, 1);
     }
 
-    /// With neither an event nor zenoh to wait by, the client stays
-    /// without a daemon, and nothing is tried over and over.
+    /// Checks that with neither the file's watch nor zenoh's retrying
+    /// open to wait on, the client stays without a daemon and doesn't
+    /// keep making attempts.
     #[tokio::test]
     async fn with_nothing_to_wait_by_nothing_is_tried_again() {
         let (make, mut socket) = made();
@@ -399,14 +405,15 @@ mod tests {
         let state = connecting();
         let waiting = open_next_session(&tries, &mut socket, &state);
         assert!(tokio::time::timeout(BRIEF, waiting).await.is_err());
-        // Once more as the watch failed, and once as zenoh's trying,
-        // begun the one time, couldn't be.
+        // The first attempt, one more after the watch failed, and one
+        // after zenoh's retrying open, which is started only once,
+        // couldn't be started.
         assert_eq!(tries.tried(), (3, 1));
         assert!(is_no_daemon(&state));
     }
 
-    /// zenoh's trying failing leaves the file, which is listened for
-    /// still: a daemon that comes is connected to.
+    /// Checks that when zenoh's retrying open fails, the file is still
+    /// watched, and a daemon that starts later is connected to.
     #[tokio::test]
     async fn with_no_trying_by_zenoh_the_file_is_still_waited_for() {
         let (make, mut socket) = made();
@@ -425,8 +432,10 @@ mod tests {
         assert_eq!(tries.tried(), (3, 1));
     }
 
-    /// Somebody who doesn't let the session in, found where nobody was,
-    /// is not found out yet: a call is given its time to find them.
+    /// Checks that the state returns to `Connecting` when something
+    /// that doesn't admit the session is found where nothing was
+    /// listening before. Whether it is a daemon isn't known yet, so a
+    /// call is given its time to find one.
     #[tokio::test]
     async fn somebody_found_where_nobody_was_is_looked_for_again() {
         let (make, mut socket) = made();
@@ -443,10 +452,11 @@ mod tests {
         assert_eq!(waiting.await, "trying");
     }
 
-    /// The real opener: nobody where there is no file or none behind
-    /// it, somebody where a connection is taken and nothing said or the
-    /// path can't be gone down, and zenoh's own trying let in once a
-    /// router comes.
+    /// Checks the real opener. An attempt finds no listener where there
+    /// is no file, or no process behind it. It finds something
+    /// unresponsive where a connection is accepted and never answered,
+    /// or where the path can't be followed. zenoh's own retrying open
+    /// is admitted once a router starts.
     #[tokio::test(flavor = "multi_thread")]
     async fn zenoh_is_tried_at_once_and_by_its_own_trying() {
         let dir = tempfile::Builder::new()
@@ -462,7 +472,8 @@ mod tests {
             "a file left behind"
         );
         std::fs::remove_file(&socket).unwrap();
-        // A path through a file is neither there nor refused.
+        // A path that goes through a regular file is neither absent nor
+        // refused.
         std::fs::write(dir.path().join("file"), "").unwrap();
         let through = ZenohOpener::new(&dir.path().join("file/zenoh.sock")).unwrap();
         assert!(matches!(
@@ -483,8 +494,8 @@ mod tests {
         assert!(matches!(opener.try_open().await, OpenOutcome::Opened(_)));
     }
 
-    /// A path that can't be an endpoint is refused before anything is
-    /// tried.
+    /// Checks that a path that can't be a zenoh endpoint is refused
+    /// before any attempt is made.
     #[test]
     fn a_socket_path_that_is_no_endpoint_is_refused() {
         use std::os::unix::ffi::OsStrExt;

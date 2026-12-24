@@ -404,6 +404,13 @@ pub struct Setup {
     /// The setup's nodes that select one input or one output, with the
     /// current selection of each. A node that blends its inputs, or
     /// that sends to every output, isn't listed.
+    ///
+    /// Nor is an audio node, though one in the `selected` mode takes a
+    /// `select` too. Its choices are the
+    /// [`pads`](crate::profile::AudioTable::pads) of its table in the
+    /// profile, and the pads it joins now are among the
+    /// [`speakers`](SetupSink::speakers) or the
+    /// [`microphones`](SetupSink::microphones) of its virtual pad.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nodes: Vec<SetupNode>,
     /// Whether the profile the daemon keeps now differs from the one
@@ -526,7 +533,9 @@ pub struct SetupSink {
     pub name: String,
     /// The name of the identity the virtual pad presents.
     pub identity: String,
-    /// The virtual pad's event node, once it has been made.
+    /// The node a game opens to read the virtual pad: its event node,
+    /// or for a virtual Steam Controller its raw node. Absent until the
+    /// virtual pad has been made, and once the setup has failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
     /// The pads whose speakers the virtual pad's sound reaches now, by
@@ -822,8 +831,8 @@ mod tests {
         let older = r#"{"id":"address:aa","name":"Pad","vendor":1356,"product":3302,"connected":true,"hidden":false,"identify":true}"#;
         let pad: Pad = serde_json::from_str(older).unwrap();
         assert!(!pad.closed);
-        // An open pad says nothing of it, as before; its battery is said
-        // always, a pad with none saying so.
+        // An open pad's JSON leaves out `closed`, as before. Its
+        // battery is always there, as null for a pad that has none.
         assert_eq!(
             serde_json::to_string(&pad).unwrap(),
             older.replace('}', r#","battery":null}"#)
@@ -837,8 +846,8 @@ mod tests {
         assert_eq!(serde_json::from_str::<Pad>(&text).unwrap(), closed);
     }
 
-    /// The icon's level is Plasma's: each of its thresholds, read from
-    /// its applet.
+    /// Checks that the icon's level matches Plasma's at each of the
+    /// thresholds read from Plasma's applet.
     #[test]
     fn a_battery_s_icon_level_is_the_nearest_ten_as_plasma_picks_it() {
         let level = |percent| {
@@ -940,8 +949,8 @@ mod mirror_tests {
     }
 
     /// A Steam Controller in someone's hands: a thumb on the left
-    /// trackpad, pressing it, an upper back button held, and a hand on
-    /// the right grip.
+    /// trackpad and pressing it, an upper back button held, and a hand
+    /// on the right grip.
     fn steam() -> PadState {
         busy()
             .with(gamepad::SECOND_TOUCHPAD, 1.0)

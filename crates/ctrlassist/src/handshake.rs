@@ -276,7 +276,7 @@ fn disappeared(service: Service) -> StateEvent {
 mod tests {
     use super::*;
 
-    /// A session's id, one for each `which`.
+    /// Returns a session id, a different one for each `which`.
     fn session(which: u8) -> ZenohId {
         format!("{which:x}").parse().unwrap()
     }
@@ -293,9 +293,9 @@ mod tests {
         std::iter::from_fn(|| events.try_recv().ok()).collect()
     }
 
-    /// A daemon that has withdrawn its token still answers while it
-    /// drains: what it says passes for that call, and isn't kept for the
-    /// daemon that comes next, which is checked afresh.
+    /// Checks that the answer of a daemon that has withdrawn its token,
+    /// and still answers while it drains, stands for that call only. It
+    /// isn't kept for the next daemon, which is checked afresh.
     #[tokio::test]
     async fn an_answer_got_with_no_token_is_not_kept_for_the_next_daemon() {
         let handshake = Handshake::new(Service::Daemon);
@@ -333,8 +333,8 @@ mod tests {
         );
     }
 
-    /// A check that began before the token appeared doesn't settle the
-    /// lifetime that began while it was asking.
+    /// Checks that a version check that began before the token appeared
+    /// doesn't settle the lifetime that began while it was in flight.
     #[tokio::test]
     async fn a_check_begun_before_the_token_does_not_settle_its_lifetime() {
         let handshake = Handshake::new(Service::Daemon);
@@ -349,8 +349,8 @@ mod tests {
         assert!(handshake.info().is_none());
     }
 
-    /// What a late subscriber is handed and what it then hears add up to
-    /// each announcement once.
+    /// Checks that a late subscriber gets each announcement exactly
+    /// once, either in the replay it is handed or through its receiver.
     #[tokio::test]
     async fn a_late_subscriber_hears_each_announcement_once() {
         let handshake = Handshake::new(Service::Daemon);
@@ -383,10 +383,10 @@ mod tests {
         assert!(replay.is_empty(), "nothing holds once it went");
     }
 
-    /// An answer settled on one session doesn't pass for a call on
-    /// another, as the daemon that came next has: that call is asked on
+    /// Checks that an answer settled on one session isn't used for a
+    /// call on another, such as the next daemon's. That call asks on
     /// its own session, and its answer settles nothing while the
-    /// lifetime is still the first one's.
+    /// lifetime is still the first session's.
     #[tokio::test]
     async fn an_answer_is_the_session_s_it_was_got_on() {
         let handshake = Handshake::new(Service::Daemon);
@@ -396,8 +396,8 @@ mod tests {
             .ensure_checked(&events, session(1), || async { Ok(info(VERSION)) })
             .await
             .unwrap();
-        // A call that has the next daemon's session, before this client
-        // has taken the first one's going.
+        // A call on the next daemon's session, made before this client
+        // has recorded that the first daemon went.
         let refused = handshake
             .ensure_checked(&events, session(2), || async { Ok(info("99.0.0")) })
             .await;

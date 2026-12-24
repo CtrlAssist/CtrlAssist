@@ -85,8 +85,9 @@ mod tests {
 
     const BRIEF: Duration = Duration::from_millis(50);
 
-    /// The socket's file made is heard, by a directory that wasn't
-    /// there, which the watch doesn't make.
+    /// Checks that the creation of the socket's file is observed even
+    /// if its directory didn't exist when the watch began. The watch
+    /// doesn't create the directory.
     #[tokio::test]
     async fn the_socket_s_file_made_is_waited_for_on_the_runtime() {
         let dir = tempfile::tempdir().unwrap();
@@ -101,8 +102,9 @@ mod tests {
         assert!(waiting.await);
     }
 
-    /// A directory that is there and may not be read can't be watched:
-    /// said at once, and again, with nothing waited for.
+    /// Checks that a directory that exists but can't be read, and so
+    /// can't be watched, is reported at once, without waiting, and
+    /// again on the next call.
     #[tokio::test]
     async fn a_socket_that_can_t_be_watched_for_is_said_so() {
         use std::os::unix::fs::PermissionsExt;
@@ -111,7 +113,8 @@ mod tests {
         let own = dir.path().join("closed");
         std::fs::create_dir(&own).unwrap();
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o000)).unwrap();
-        // Read all the same by a user who may read anything.
+        // A user who may read anything can read it all the same, and
+        // the test then has nothing to check.
         let readable = std::fs::read_dir(&own).is_ok();
         let mut watcher = SocketWatcher::new(&own.join("zenoh.sock"));
         let heard = tokio::time::timeout(BRIEF, watcher.wait_created()).await;

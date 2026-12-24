@@ -15,8 +15,10 @@ pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 #[derive(Debug)]
 pub enum Error {
     /// The service refused the request. Nothing was applied, except
-    /// where a setup's update needed a restart and the new start was
-    /// refused: the setup is then stopped. Branch on `code`.
+    /// for a setup's update: where it needed a restart and the new
+    /// start was refused, the setup is stopped, and where the setup
+    /// failed as it took up the change, it is left failed. Branch on
+    /// `code`.
     Rpc {
         /// The reason for the refusal, for a caller to branch on. It is
         /// [`ErrorCode::Unknown`] for a code added in a later release,

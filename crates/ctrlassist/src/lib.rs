@@ -456,10 +456,12 @@ impl DaemonClient {
     ///
     /// The daemon refuses with:
     ///
-    /// - [`ErrorCode::InvalidProfile`] if the profile is wrong. The
+    /// - [`ErrorCode::InvalidProfile`] if the profile is wrong, or is larger than 64 KiB. The
     ///   message says where and what.
     /// - [`ErrorCode::BadRequest`] if the name isn't 1 to 32 lowercase
     ///   letters, digits and hyphens.
+    /// - [`ErrorCode::Internal`] if the profile couldn't be written to
+    ///   disk. The daemon then goes on with what it kept before.
     ///
     /// Fails with [`Error::Gone`] if the daemon goes before it answers,
     /// and otherwise as any rpc can.
@@ -485,6 +487,9 @@ impl DaemonClient {
     ///   name.
     /// - [`ErrorCode::ProfileReserved`] for the default profile, which
     ///   is always kept.
+    /// - [`ErrorCode::Internal`] if the profile's file couldn't be
+    ///   removed, as when it is gone already. The daemon then still
+    ///   keeps the profile.
     ///
     /// Fails with [`Error::Gone`] if the daemon goes before it answers,
     /// and otherwise as any rpc can.
@@ -537,7 +542,8 @@ impl DaemonClient {
     ///
     /// - [`ErrorCode::UnknownProfile`] if it keeps no profile of that
     ///   name.
-    /// - [`ErrorCode::InvalidProfile`] if the profile is wrong.
+    /// - [`ErrorCode::InvalidProfile`] if the profile is wrong, or is a
+    ///   preset whose pads are still to choose.
     /// - [`ErrorCode::SetupExists`] if a setup of that name exists
     ///   already.
     /// - [`ErrorCode::PadInUse`] if another setup uses a pad it needs.
@@ -596,7 +602,8 @@ impl DaemonClient {
     /// its way of hiding pads is applied live, without that. Any other
     /// change, or a setup that has failed, needs a restart.
     ///
-    /// With `apply`, returns once the setup runs again.
+    /// With `apply`, returns once the setup is running again, or held
+    /// if a pad it needs isn't connected.
     /// [`UpdateReport::start`] is then the number of the start it runs as.
     /// After a restart, that is the number the new start is published
     /// under, which distinguishes it from any other start of the same
@@ -613,12 +620,14 @@ impl DaemonClient {
     /// - [`ErrorCode::InvalidProfile`] or [`ErrorCode::UnknownProfile`]
     ///   if what is kept now can't be run. The setup then carries on as
     ///   it was.
-    /// - [`ErrorCode::SetupBusy`] while the setup is starting or
-    ///   stopping, or if it stops before the change is made. The
-    ///   message says which.
+    /// - [`ErrorCode::SetupBusy`], with `apply`, while the setup is
+    ///   starting, stopping or taking up an earlier change, or if it
+    ///   stops before the change is made.
     ///
     /// Otherwise fails as [`Self::start_setup`] does, including with
-    /// [`Error::Gone`], and as any rpc can.
+    /// [`Error::Gone`], and as any rpc can. An update that needs a
+    /// restart stops the setup before it starts it again, so if the new
+    /// start is refused, the setup is left stopped.
     pub async fn update_setup(&self, name: &str, apply: bool) -> Result<UpdateReport> {
         let request = rpc::UpdateRequest {
             name: name.to_string(),
@@ -635,13 +644,19 @@ impl DaemonClient {
     /// its name or by its position among them. `None` moves to the next
     /// choice, as the node's switch button would.
     ///
+    /// `node` can also be an audio node in the `selected` mode, which
+    /// [`Setup::nodes`] doesn't list. Its choices are the pads that the
+    /// `pads` key of its table in the profile lists, given by those
+    /// names or by their position in that list.
+    ///
     /// Returns once the daemon has passed the request on. The setup's
     /// state shows when the node has moved. The request is passed on
     /// but changes nothing in two cases:
     ///
     /// - the choice is already selected;
-    /// - the choice is a mux's input whose pad isn't connected, unless
-    ///   the mux follows a named switch.
+    /// - the choice is a mux's input whose pad isn't connected, or an
+    ///   audio node's pad that isn't, unless the node follows a named
+    ///   switch.
     ///
     /// # Errors
     ///
@@ -677,8 +692,9 @@ impl DaemonClient {
     /// - `model:<vendor>:<product>`, if exactly one known pad is of
     ///   that model;
     /// - `virtual:<setup>/<name>` for a running setup's virtual pad,
-    ///   which buzzes the pads behind it that the setup's profile sends
-    ///   a game's rumble to.
+    ///   which buzzes and blinks the pads behind it that the setup's
+    ///   profile sends a game's rumble to, and plays a tone where a
+    ///   game's sound for the virtual pad goes.
     ///
     /// # Errors
     ///
@@ -757,8 +773,11 @@ impl DaemonClient {
     /// virtual pad.
     ///
     /// The daemon writes the pads it remembers to disk before it
-    /// answers. The call waits for the answer for as long as the daemon
-    /// is there, up to six hours.
+    /// answers. If they can't be written, the call still succeeds and
+    /// the daemon only logs the failure: the pad is forgotten until the
+    /// daemon next starts, which may then remember it again. The call
+    /// waits for the answer for as long as the daemon is there, up to
+    /// six hours.
     ///
     /// # Errors
     ///
@@ -1296,9 +1315,9 @@ mod tests {
         }
     }
 
-    /// A watcher that fell behind is told to re-read everything, rather
-    /// than queuing what it hasn't read, and its stream ends with the
-    /// client.
+    /// Checks that a watcher that fell behind is told to read
+    /// everything again, and the events it hasn't read aren't queued
+    /// for it. Its stream ends with the client.
     #[tokio::test]
     async fn a_lagging_watcher_is_told_to_refresh() {
         let (events, behind) = broadcast::channel(2);
@@ -1314,15 +1333,16 @@ mod tests {
             events.send(StateEvent::DaemonStateChanged).unwrap();
         }
         assert_eq!(watcher.try_next(), Some(StateEvent::FallbackPoll));
-        // The client gone, the stream ends once drained.
+        // With the client gone, the stream ends once it is drained.
         drop(events);
         assert_eq!(watcher.next().await, Some(StateEvent::DaemonStateChanged));
         assert_eq!(watcher.next().await, Some(StateEvent::DaemonStateChanged));
         assert_eq!(watcher.next().await, None);
     }
 
-    /// What a watcher is handed on start comes before anything it then
-    /// hears; with the poll on, it still ends with its clients.
+    /// Checks that the events a watcher is handed when it starts come
+    /// before any it receives afterward. With the fallback poll on, its
+    /// stream still ends with its clients.
     #[tokio::test]
     async fn a_watcher_hands_over_what_already_holds_first() {
         let (events, heard) = broadcast::channel(4);
@@ -1343,8 +1363,9 @@ mod tests {
         assert_eq!(watcher.next().await, None);
     }
 
-    /// The poll fires once for a stretch the watcher wasn't read, and is
-    /// seen by `try_next` too.
+    /// Checks that the fallback poll fires once for a period in which
+    /// the watcher wasn't read, however long, and that `try_next`
+    /// returns it too.
     #[tokio::test]
     async fn the_poll_fires_once_however_long_it_waited() {
         let (_events, heard) = broadcast::channel(4);
@@ -1359,8 +1380,9 @@ mod tests {
         assert_eq!(watcher.next().await, Some(StateEvent::FallbackPoll));
     }
 
-    /// An interval longer than the clock can count ahead is the poll off,
-    /// as zero is, in a watcher that otherwise works as any other.
+    /// Checks that an interval too long for the clock to count ahead
+    /// turns the fallback poll off, as zero does, and that the watcher
+    /// otherwise works like any other.
     #[tokio::test]
     async fn an_interval_too_long_to_count_is_the_poll_off() {
         let (events, heard) = broadcast::channel(4);
@@ -1375,8 +1397,8 @@ mod tests {
         assert_eq!(watcher.next().await, None);
     }
 
-    /// A poll that fires when the clock can't count to the next is the
-    /// last.
+    /// Checks that a fallback poll is the last one if the clock can't
+    /// count ahead to the next.
     #[tokio::test]
     async fn a_poll_with_no_time_for_another_is_the_last() {
         let (_events, heard) = broadcast::channel(4);

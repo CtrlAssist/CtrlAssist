@@ -37,17 +37,20 @@ pub fn parse_virtual_pad(name: &str) -> Option<(&str, &str)> {
     name.strip_prefix(VIRTUAL_PAD)?.split_once('/')
 }
 
-/// A request for a pad to buzz, so that a person can tell which one it
-/// is.
+/// A request to point out a pad by its rumble motors, its lights and
+/// its speaker, or by some of them, so that a person can tell which one
+/// it is.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct IdentifyRequest {
     /// The pad, named as in a [`PadRequest`], or one of a setup's
     /// virtual pads by its [`virtual_pad`] name. Naming a virtual pad
-    /// buzzes the pads behind it that the setup's profile sends a
-    /// game's rumble to.
+    /// buzzes and blinks the pads behind it that the setup's profile
+    /// sends a game's rumble to, and plays a tone where a game's
+    /// sound for the virtual pad goes.
     pub pad: String,
-    /// How long to buzz, in milliseconds, from 1 to
-    /// [`IDENTIFY_MAX_MS`].
+    /// How long to buzz and to blink the lights, in milliseconds, from
+    /// 1 to [`IDENTIFY_MAX_MS`]. The tone that a speaker plays has a
+    /// length of its own.
     pub millis: u32,
     /// Which of the pad's features to use. Any that the pad lacks are
     /// left out. The request is refused if the pad has none of them, or
@@ -82,7 +85,8 @@ impl IdentifyBy {
     }
 }
 
-/// The longest buzz `identify` accepts, in milliseconds.
+/// The longest that `identify` buzzes a pad or blinks its lights, in
+/// milliseconds. A longer request is refused.
 pub const IDENTIFY_MAX_MS: u32 = 5_000;
 
 /// A request to check a profile's text.

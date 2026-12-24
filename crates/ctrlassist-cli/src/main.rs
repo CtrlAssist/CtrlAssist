@@ -10,6 +10,7 @@
     reason = "the services must start before any thread exists"
 )]
 
+mod diagnostics;
 mod pads;
 mod profiles;
 mod setups;
@@ -79,6 +80,13 @@ fn run() -> Result<()> {
         ctrlassist_protocol::bootstrap::default_socket_path,
         "--socket",
     );
+    // The one verb that needs no socket: its bundle says there was none.
+    if matches!(command, Command::Diagnostics) {
+        return tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?
+            .block_on(diagnostics::diagnostics(socket.ok().as_deref()));
+    }
     let socket = match (socket, &command) {
         (Ok(socket), _) => socket,
         // The one verb whose answer is an object whatever it found.
@@ -111,7 +119,7 @@ fn run() -> Result<()> {
                 } => setups::select(&socket, &setup, &node, choice.as_deref()).await,
                 Command::Reload => setups::reload(&socket).await,
                 Command::Tui { no_autostart } => ctrlassist_tui::run(&socket, !no_autostart).await,
-                Command::Service(_) => Ok(()),
+                Command::Service(_) | Command::Diagnostics => Ok(()),
             }
         })
 }

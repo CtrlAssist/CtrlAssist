@@ -1216,6 +1216,7 @@ dependencies = [
  "clap_complete",
  "ctrlassist",
  "ctrlassist-daemon",
+ "ctrlassist-diagnostic",
  "ctrlassist-protocol",
  "ctrlassist-test",
  "ctrlassist-tray",

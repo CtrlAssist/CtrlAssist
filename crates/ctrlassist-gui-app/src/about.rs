@@ -418,7 +418,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
     app.on_copy_diagnostic_clicked(move || {
         let (weak, client) = (weak.clone(), client.clone());
         tokio::spawn(async move {
-            let inputs = Inputs::collect(&client, MadeBy::Gui).await;
+            let inputs = Inputs::collect(Some(&client), MadeBy::Gui).await;
             let bundle = ctrlassist_diagnostic::bundle(&inputs);
             on_ui(&weak, move |app| {
                 app.global::<Clipboard>().invoke_copy(

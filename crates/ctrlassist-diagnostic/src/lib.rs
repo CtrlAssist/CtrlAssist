@@ -110,9 +110,9 @@ impl Inputs {
     /// its report of its host, the clients connected and what the
     /// mirror has. Waits for the daemon's published state to arrive, so
     /// that a client made a moment ago gives all of it. Starts no
-    /// daemon: with none, the bundle says so and holds the client's
-    /// side alone.
-    pub async fn collect(daemon: &DaemonClient, made_by: MadeBy) -> Self {
+    /// daemon: with none, or with no client to ask one by, the bundle
+    /// says so and holds the client's side alone.
+    pub async fn collect(daemon: Option<&DaemonClient>, made_by: MadeBy) -> Self {
         let env = |key: &str| {
             std::env::var(key)
                 .ok()
@@ -122,6 +122,16 @@ impl Inputs {
         let client_host = tokio::task::spawn_blocking(ctrlassist_daemon::host::read)
             .await
             .unwrap_or_default();
+        let Some(daemon) = daemon else {
+            return Self {
+                made_by,
+                desktop: env("XDG_CURRENT_DESKTOP"),
+                session_type: env("XDG_SESSION_TYPE"),
+                daemon_problem: Some(DaemonProblem::Unreachable),
+                client_host,
+                ..Self::default()
+            };
+        };
         // The watcher before anything is asked, so the state arriving
         // or the daemon going after that can't be missed.
         let mut config = StateWatcherConfig::default();

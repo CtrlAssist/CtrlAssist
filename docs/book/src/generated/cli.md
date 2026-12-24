@@ -2,6 +2,7 @@
 
 * [`ctrlassist`↴](#ctrlassist)
 * [`ctrlassist status`↴](#ctrlassist-status)
+* [`ctrlassist diagnostics`↴](#ctrlassist-diagnostics)
 * [`ctrlassist pads`↴](#ctrlassist-pads)
 * [`ctrlassist identities`↴](#ctrlassist-identities)
 * [`ctrlassist identify`↴](#ctrlassist-identify)
@@ -32,6 +33,7 @@ Controller assist: let several game controllers act as one, or one as several
 ###### **Subcommands:**
 
 * `status` — Say whether the daemon is running, which version it is, whether the setups' audio is on, and which clients are connected: the tray, the settings window and the terminal interface, each with its version
+* `diagnostics` — Print the diagnostic bundle for a bug report, as JSON: the versions of CtrlAssist's parts, the machine, who may open each pad's nodes, the known pads, the setups and the profiles, with pads' addresses and serial numbers masked. It is the bundle the settings window's About pane copies, and is printed with or without a daemon running
 * `pads` — List the pads the daemon knows: those connected, and those it remembers
 * `identities` — List what a virtual pad can present itself as
 * `identify` — Buzz, blink and beep a pad to tell which one it is
@@ -61,6 +63,14 @@ Say whether the daemon is running, which version it is, whether the setups' audi
 ###### **Options:**
 
 * `--json` — Print one JSON object, and exit with status 1 if the daemon is missing, doesn't say its version, or is incompatible
+
+
+
+## `ctrlassist diagnostics`
+
+Print the diagnostic bundle for a bug report, as JSON: the versions of CtrlAssist's parts, the machine, who may open each pad's nodes, the known pads, the setups and the profiles, with pads' addresses and serial numbers masked. It is the bundle the settings window's About pane copies, and is printed with or without a daemon running
+
+**Usage:** `ctrlassist diagnostics`
 
 
 

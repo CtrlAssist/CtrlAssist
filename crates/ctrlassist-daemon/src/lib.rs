@@ -394,6 +394,7 @@ impl Daemon {
             hiding: mechanism,
             config: paths.config.display().to_string(),
             hider_version,
+            hider_socket: paths.hider.display().to_string(),
             audio,
         };
         // Whether this process may make a virtual pad at all: every

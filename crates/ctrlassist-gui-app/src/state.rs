@@ -79,6 +79,9 @@ pub struct Snapshot {
     /// The hiding service's version, as the daemon passes it on; none
     /// with no service.
     pub hider: Option<String>,
+    /// The socket the daemon reaches the hiding service by; empty until
+    /// the daemon's own state has arrived.
+    pub hider_socket: String,
     /// Where it keeps the user's files, when it says.
     pub config: String,
     /// Whether its input thread has real-time scheduling.
@@ -123,6 +126,10 @@ impl Snapshot {
             version: daemon.service_info().map(|info| info.version),
             hiding: state.as_ref().map(|state| state.hiding),
             hider: state.as_ref().and_then(|state| state.hider_version.clone()),
+            hider_socket: state
+                .as_ref()
+                .map(|state| state.hider_socket.clone())
+                .unwrap_or_default(),
             config: state
                 .as_ref()
                 .map(|state| state.config.clone())
@@ -185,6 +192,7 @@ impl Snapshot {
         app.set_daemon_health(self.daemon_health());
         app.set_hider_health(self.hider_health());
         app.set_hider_version(SharedString::from(self.hider.clone().unwrap_or_default()));
+        app.set_hider_socket(SharedString::from(self.hider_socket.as_str()));
         app.set_daemon_version(SharedString::from(self.version.clone().unwrap_or_default()));
         app.set_daemon_config(SharedString::from(self.config.as_str()));
         app.set_daemon_realtime(self.realtime);

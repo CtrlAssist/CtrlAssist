@@ -31,6 +31,10 @@ pub struct Daemon {
     /// only client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hider_version: Option<String>,
+    /// The socket the daemon reaches the hiding service by, whether or
+    /// not the service is there: the default, or the one the daemon was
+    /// started with. Only the daemon opens it; a client has it to show.
+    pub hider_socket: String,
     /// The state of the setups' audio.
     pub audio: Audio,
 }

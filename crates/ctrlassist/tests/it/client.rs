@@ -135,6 +135,12 @@ async fn a_client_follows_the_daemon_through_its_lifetimes() {
         let state = client.daemon_state().unwrap().expect("hydrated");
         assert_eq!(state.version, VERSION);
         assert_eq!(state.realtime, daemon.is_realtime());
+        // The socket it was started with for the hiding service, which
+        // only it can name.
+        assert_eq!(
+            state.hider_socket,
+            socket.with_file_name("hider.sock").display().to_string()
+        );
         assert_eq!(client.service_info().unwrap().version, VERSION);
         assert_eq!(client.fetch_version().await.unwrap(), VERSION);
         client.check_version().await.unwrap();
@@ -180,7 +186,7 @@ async fn a_watcher_built_late_hears_what_already_happened() {
     daemon
         .put(
             &keys::daemon(),
-            &json!({"version": VERSION, "realtime": false, "hiding": "grab", "audio": {"state": "idle"}}),
+            &json!({"version": VERSION, "realtime": false, "hiding": "grab", "hider_socket": "/run/ctrlassist/hider.sock", "audio": {"state": "idle"}}),
         )
         .await;
     let client = DaemonClient::connect(&socket).unwrap();
@@ -198,7 +204,7 @@ async fn a_watcher_built_late_hears_what_already_happened() {
     daemon
         .put(
             &keys::daemon(),
-            &json!({"version": VERSION, "realtime": true, "hiding": "grab", "audio": {"state": "idle"}}),
+            &json!({"version": VERSION, "realtime": true, "hiding": "grab", "hider_socket": "/run/ctrlassist/hider.sock", "audio": {"state": "idle"}}),
         )
         .await;
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonStateChanged).await;
@@ -231,7 +237,7 @@ async fn a_dropped_client_closes_its_session() {
     daemon
         .put(
             &keys::daemon(),
-            &json!({"version": VERSION, "realtime": false, "hiding": "grab", "audio": {"state": "idle"}}),
+            &json!({"version": VERSION, "realtime": false, "hiding": "grab", "hider_socket": "/run/ctrlassist/hider.sock", "audio": {"state": "idle"}}),
         )
         .await;
     eventually("the remaining copy stopped following", async || {
@@ -489,7 +495,7 @@ async fn a_client_dropped_as_it_subscribes_closes_its_session() {
     daemon
         .put(
             &keys::daemon(),
-            &json!({"version": VERSION, "realtime": false, "hiding": "grab", "audio": {"state": "idle"}}),
+            &json!({"version": VERSION, "realtime": false, "hiding": "grab", "hider_socket": "/run/ctrlassist/hider.sock", "audio": {"state": "idle"}}),
         )
         .await;
     // The number of clients dropped with a session open. If there were

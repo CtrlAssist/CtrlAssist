@@ -181,7 +181,7 @@ async fn a_dropped_client_closes_its_link() {
     let client = DaemonClient::connect(&socket).await.unwrap();
     let copy = client.clone();
     eventually("the client never linked", async || {
-        client.is_hydrated() && daemon.peers().await != 0
+        client.is_hydrated() && daemon.links().await != 0
     })
     .await;
 
@@ -199,10 +199,10 @@ async fn a_dropped_client_closes_its_link() {
         copy.daemon_state().unwrap().is_some()
     })
     .await;
-    assert_eq!(daemon.peers().await, 1, "a remaining copy keeps the link");
+    assert_eq!(daemon.links().await, 1, "a remaining copy keeps the link");
     drop(copy);
     eventually("the dropped client's link stayed up", async || {
-        daemon.peers().await == 0
+        daemon.links().await == 0
     })
     .await;
 }
@@ -431,7 +431,7 @@ async fn a_client_dropped_before_its_release_check_settles_closes_its_link() {
     assert!(client.service_info().is_none());
     drop(client);
     eventually("the dropped client's link stayed up", async || {
-        session.info().peers_zid().await.count() == 0
+        session.info().transports().await.count() == 0
     })
     .await;
     let ended = tokio::time::timeout(CONVERGE, watcher.next()).await;
@@ -456,7 +456,7 @@ async fn a_client_dropped_as_it_subscribes_closes_its_link() {
         tokio::time::sleep(Duration::from_millis(wait)).await;
         drop(client);
         eventually("a dropped client's link stayed up", async || {
-            daemon.peers().await == 0
+            daemon.links().await == 0
         })
         .await;
     }
@@ -738,4 +738,75 @@ async fn a_client_over_its_callers_session_looks_up_where_told() {
         .await
         .expect("the lookup answers for a daemon that isn't there");
     assert!(!daemon.is_available());
+}
+
+/// A socket file left by a daemon that died is nobody: the client
+/// reads as not available on it, and takes up the daemon that starts
+/// over it, on one link.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_socket_left_behind_is_waited_past() {
+    let (_dir, socket) = socket();
+    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+    let client = DaemonClient::connect(&socket).await.unwrap();
+    tokio::time::timeout(CONVERGE, client.presence_known())
+        .await
+        .expect("a socket with nobody behind it is no daemon");
+    assert!(!client.is_available());
+
+    let daemon = FakeDaemon::start(&socket, VERSION).await;
+    eventually(
+        "the daemon that started over it was never found",
+        async || client.is_hydrated(),
+    )
+    .await;
+    eventually("the client has other than its one link", async || {
+        daemon.links().await == 1
+    })
+    .await;
+    daemon.stop().await;
+}
+
+/// A pad's mirror kept through a daemon's restart is the pad's again
+/// under the next daemon, without being asked for again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
+    let (_dir, socket) = socket();
+    let client = DaemonClient::connect(&socket).await.unwrap();
+    // Asked for with no daemon there: it waits for one, as the client does.
+    let mirror = client
+        .mirror_pad("address:0a:1b:2c:3d:4e:14")
+        .await
+        .unwrap();
+    assert_eq!(mirror.newest(), None);
+    let key = keys::mirror(&keys::pad_id("address:0a:1b:2c:3d:4e:14"));
+    let held = |left: f32| ctrlassist::Mirror {
+        left: [left, 0.0],
+        right: [0.0, 0.0],
+        triggers: [0.0, 0.0],
+        buttons: Vec::new(),
+        touched: Vec::new(),
+        motion: None,
+        touchpad: None,
+        second_touchpad: None,
+    };
+    for lifetime in [1.0, 0.5] {
+        let daemon = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
+            .await
+            .unwrap();
+        let _token = daemon
+            .liveliness()
+            .declare_token(keys::daemon_alive())
+            .await
+            .unwrap();
+        // Published as the daemon does, to whoever subscribes by then.
+        eventually("the pad's mirror never reached the client", async || {
+            daemon
+                .put(&key, serde_json::to_vec(&held(lifetime)).unwrap())
+                .await
+                .unwrap();
+            mirror.newest() == Some(held(lifetime))
+        })
+        .await;
+        daemon.close().await.unwrap();
+    }
 }

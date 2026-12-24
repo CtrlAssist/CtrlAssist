@@ -3,7 +3,8 @@
 ## State
 
 - **Status:** both spikes are run and written up, under Found and Found of one link, and the maintainer chose from them on 2026-12-24. On 2026-12-24 the maintainer chose to fold the move to one link in client mode into this plan, breaking changes being made anyway. Nothing else is built.
-- **Next action:** step 3, the SDK's link, and the maintainer's review of it before the tray is moved.
+- **Built:** step 3. `link.rs` in the SDK is the link: the watch on the socket's directory, the open, and the session dropped as the daemon's token goes. The daemon's and the tray's mirrors, the rpcs and a pad's mirror follow whichever session the link has. The tray still serves on a second link of its own, and each client still opens a session to ask whether a daemon is there: both are step 4's. Passed here on 2026-12-24: every gate but the tests, and of the tests the SDK's own (30 in the crate, the 20 of its client and 3 of its profiles over a live or a stand-in daemon), the protocol's, the tray's and the window's. Not run here, the maintainer's own daemon being up: the tests that make pads, in the SDK, the command and the terminal interface.
+- **Next action:** the maintainer's review of step 3, then step 4, the tray on the link.
 
 ## Goal
 
@@ -117,5 +118,10 @@ By the maintainer, 2026-12-23 and 24.
 - **The kinds' words** are `tray`, `gui` and `tui`, as the crates are named; nobody objected.
 
 ## Deviations
+
+- **One `unsafe` call in the SDK,** in `link.rs`: tokio takes a descriptor to wait on only through `AsyncFd::register`, its safe form being deprecated as unsound. The descriptor is the watch's own. The other way was a thread that polls, as the daemon's watch on logind's seats is built, with a second descriptor to wake it as the link is dropped.
+- **An rpc asked with no link waits for one** for as long as a call already gives a service to be found in, two seconds, and is then unavailable: a client that asks as the daemon starts was answered before, and still is.
+- **A pad's mirror follows the link too,** which the plan didn't say: kept through a daemon's restart, it is subscribed again on the next session. `mirror_pad` no longer fails where it couldn't subscribe; it says so in the log and tries on the next session.
+- **The tests that proved a dropped client lets go of its link counted the daemon's peers,** which a client in client mode isn't: one of them passed with nothing behind it once the link changed. They count the daemon's links now.
 
 - **The plan grew on 2026-12-24** from the token alone to the link it is declared on, after the first spike found that a client's own link can't carry it and a second showed that a link in client mode carries everything. The decision that the SDK would open a second link for the token, written on 2026-12-23, is replaced by one link.

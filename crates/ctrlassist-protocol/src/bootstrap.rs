@@ -113,6 +113,19 @@ pub fn client_config(socket: &Path) -> Result<Config> {
     Ok(config)
 }
 
+/// Client-mode config that is let in whenever a daemon comes to listen
+/// on `socket`: zenoh tries again on its own timer, after a second and
+/// then at longer waits up to four. `zenoh::open` holds its thread until
+/// it is let in, so it is given a thread of its own. What a client's
+/// link falls back to for the instant between a socket bound and
+/// listened on.
+pub fn client_config_trying(socket: &Path) -> Result<Config> {
+    let mut config = client_config(socket)?;
+    insert(&mut config, "connect/timeout_ms", "-1")?;
+    insert(&mut config, "connect/exit_on_failure", "false")?;
+    Ok(config)
+}
+
 /// Config for long-running clients (the tray): `zenoh::open` returns
 /// immediately and the link dials in the background forever, so no start
 /// or restart order is assumed — liveliness tokens are the availability

@@ -12,6 +12,7 @@ readme = "README.md"
 
 [dependencies]
 ctrlassist-protocol = { workspace = true }
+rustix = { workspace = true, features = ["fs"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

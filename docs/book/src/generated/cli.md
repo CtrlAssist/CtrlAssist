@@ -286,7 +286,11 @@ Have the daemon stop keeping a profile
 
 Open the terminal interface: the pads and the profiles, with start, stop, hand-over and a profile's settings
 
-**Usage:** `ctrlassist tui`
+**Usage:** `ctrlassist tui [OPTIONS]`
+
+###### **Options:**
+
+* `--no-autostart` — Don't ask the session bus to start the daemon when none is running; wait for one to come. For running a daemon by hand beside an installed one, which the bus would start in its place
 
 
 
@@ -328,3 +332,4 @@ The system tray: what is running, start and stop, each profile's settings, and n
 
 * `--socket <SOCKET>` — The daemon's socket, in place of the one in the user's runtime directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no other default
 * `--config <CONFIG>` — The tray's own file, which keeps its notification switches, in place of `tray.toml` beside the daemon's files
+* `--no-autostart` — Don't ask the session bus to start the daemon when none is running; wait for one to come. For running a daemon by hand beside an installed one, which the bus would start in its place

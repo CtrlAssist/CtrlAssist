@@ -81,6 +81,13 @@ struct Args {
     /// required when XDG_RUNTIME_DIR is unset).
     #[arg(long)]
     socket: Option<std::path::PathBuf>,
+
+    /// Don't ask the session bus to start the daemon or the tray when
+    /// one isn't running; wait for each to come. For running them by
+    /// hand beside installed ones, which the bus would start in their
+    /// place.
+    #[arg(long)]
+    no_autostart: bool,
 }
 
 /// Process entry point. The `ctrlassist-gui` binary's `main()` is a thin
@@ -211,11 +218,13 @@ pub fn run() -> Result<()> {
         let announcement = daemon.announce(ctrlassist::ClientKind::Gui);
         (daemon, tray, announcement)
     };
-    rt.spawn(state::ask_for_services(
-        daemon.clone(),
-        tray.clone(),
-        socket,
-    ));
+    if !args.no_autostart {
+        rt.spawn(state::ask_for_services(
+            daemon.clone(),
+            tray.clone(),
+            socket,
+        ));
+    }
     state::wire_reload(&app, &daemon, &tray);
     settings::wire(&app, &tray);
     about::wire(&app, &daemon);

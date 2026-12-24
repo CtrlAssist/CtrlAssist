@@ -1,7 +1,7 @@
 //! Clients saying they are there, and the list of those that do.
 //!
 //! Each client that stays connected declares one liveliness token on its
-//! session, whose key says its kind, the instance it is and its release:
+//! session, whose key says its kind, the instance it is and its version:
 //! there is nothing else to ask it. The daemon relays the tokens, and a
 //! client's [link](crate::link) holds every one its daemon has, so the
 //! list is read from there. A token is one session's, and so one
@@ -72,7 +72,7 @@ impl Announcement {
 
 async fn declare(session: &Session, kind: ClientKind) -> Result<LivelinessToken> {
     let key = keys::client_alive(kind.as_str(), &session.zid().to_string(), VERSION)
-        .expect("a kind's word, a session's id and this release are each a key's segment");
+        .expect("a kind's word, a session's id and this version are each a key's segment");
     session
         .liveliness()
         .declare_token(key)
@@ -130,7 +130,7 @@ impl Clients {
         }
     }
 
-    /// The clients there now, in order of kind, instance and release.
+    /// The clients there now, in order of kind, instance and version.
     pub(crate) fn listed(&self) -> Vec<Client> {
         self.link
             .now()

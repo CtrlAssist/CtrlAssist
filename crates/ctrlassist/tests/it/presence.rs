@@ -55,7 +55,7 @@ async fn each_client_that_says_it_is_there_is_listed_by_the_others() {
     }
     next_matching(&mut watcher, |e| *e == StateEvent::ClientsChanged).await;
     let listed = window.clients();
-    assert!(listed.iter().all(|client| client.release == VERSION));
+    assert!(listed.iter().all(|client| client.version == VERSION));
     let instances: BTreeSet<&str> = listed.iter().map(|c| c.instance.as_str()).collect();
     assert_eq!(instances.len(), 3, "each is an instance of its own");
 
@@ -147,7 +147,7 @@ async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
         [Client {
             kind: "tray".into(),
             instance: first.zid().to_string(),
-            release: VERSION.into(),
+            version: VERSION.into(),
         }]
     );
     let (_second, second_there) = serving().await;

@@ -119,21 +119,21 @@ async fn published(socket: &Path) -> (Option<Audio>, Option<Vec<Client>>) {
     (audio, client.map(|client| client.clients()))
 }
 
-/// `clients` in a line: each kind with its release, in order of both,
+/// `clients` in a line: each kind with its version, in order of both,
 /// and how many where several are alike.
 fn listed(clients: &[Client]) -> String {
     let mut alike: BTreeMap<(&str, &str), usize> = BTreeMap::new();
     for client in clients {
-        *alike.entry((&client.kind, &client.release)).or_default() += 1;
+        *alike.entry((&client.kind, &client.version)).or_default() += 1;
     }
     if alike.is_empty() {
         return "none".to_string();
     }
     alike
         .iter()
-        .map(|((kind, release), count)| match count {
-            1 => format!("{kind} {release}"),
-            count => format!("{kind} {release} ({count})"),
+        .map(|((kind, version), count)| match count {
+            1 => format!("{kind} {version}"),
+            count => format!("{kind} {version} ({count})"),
         })
         .collect::<Vec<_>>()
         .join(", ")
@@ -259,11 +259,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_clients_are_said_by_kind_and_release_and_counted_where_alike() {
-        let client = |kind: &str, instance: &str, release: &str| Client {
+    fn the_clients_are_said_by_kind_and_version_and_counted_where_alike() {
+        let client = |kind: &str, instance: &str, version: &str| Client {
             kind: kind.into(),
             instance: instance.into(),
-            release: release.into(),
+            version: version.into(),
         };
         assert_eq!(listed(&[]), "none");
         assert_eq!(

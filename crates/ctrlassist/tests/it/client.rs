@@ -809,3 +809,66 @@ async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
         daemon.close().await.unwrap();
     }
 }
+
+/// What the client's link rests on, held to: a session asked which
+/// liveliness tokens there are before it subscribes to any is told
+/// rightly, and its subscription still hears them; one asked right
+/// after it subscribed is told there are none, though there are. Seen
+/// of zenoh 1.10.2. If a release changes either, this says so: the link
+/// asks as each session opens, before anything subscribes on it, for
+/// the second's sake.
+#[tokio::test(flavor = "multi_thread")]
+async fn zenoh_tells_a_session_its_tokens_only_when_asked_before_it_subscribes() {
+    let (_dir, socket) = socket();
+    let daemon = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
+        .await
+        .unwrap();
+    let _token = daemon
+        .liveliness()
+        .declare_token(keys::daemon_alive())
+        .await
+        .unwrap();
+    let told = async |session: &Session| {
+        let replies = session.liveliness().get(keys::alive_wild()).await.unwrap();
+        let mut found = false;
+        while let Ok(reply) = replies.recv_async().await {
+            found |= reply.result().is_ok();
+        }
+        found
+    };
+    let subscribed = async |session: &Session| {
+        let heard = Arc::new(Mutex::new(false));
+        let subscriber = session
+            .liveliness()
+            .declare_subscriber(keys::alive_wild())
+            .history(true)
+            .callback({
+                let heard = Arc::clone(&heard);
+                move |_| *heard.lock().unwrap() = true
+            })
+            .await
+            .unwrap();
+        (heard, subscriber)
+    };
+    let client = async || {
+        zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
+            .await
+            .unwrap()
+    };
+
+    let asked_first = client().await;
+    assert!(told(&asked_first).await, "asked first, it is told");
+    let (heard, _subscriber) = subscribed(&asked_first).await;
+    eventually(
+        "a subscription made after asking heard nothing",
+        async || *heard.lock().unwrap(),
+    )
+    .await;
+
+    let subscribed_first = client().await;
+    let (_heard, _subscriber) = subscribed(&subscribed_first).await;
+    assert!(
+        !told(&subscribed_first).await,
+        "zenoh now answers a session that has just subscribed: the link may no longer need to ask first"
+    );
+}

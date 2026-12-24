@@ -19,7 +19,6 @@ tracing = { workspace = true }
 zenoh = { workspace = true }
 
 [dev-dependencies]
-rustix = { workspace = true, features = ["fs"] }
 tempfile = { workspace = true }
 
 [[test]]

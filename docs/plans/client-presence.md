@@ -7,7 +7,9 @@
 - **Built:** step 4, the same day. The tray declares its settings, its rpcs and its token on its client's own session, which `DaemonClient::session` hands it; its second link, the session each client opened to ask whether a daemon was there, and `client_config_resilient` are gone. Whether a service is there is known from the link: no session once one was tried for, or a session whose daemon held no such token as it opened. The same gates and tests passed, with one of the daemon's own that used the removed config.
 - **Open:** [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147), a draft, pushed after step 3 so that CI's fast checks run; the tests that make pads run once it is marked ready.
 - **Built:** steps 5 to 8, the same day. The key is in the protocol. The SDK declares a client's token (`DaemonClient::announce`, and `Presence::on` for the tray, which says so only once its rpcs are declared), keeps the list (`DaemonClient::clients`, `StateEvent::ClientsChanged`), and takes the tray for there while any tray's token is. The tray, the window and the terminal interface each say so; `ctrlassist/alive/tray` is gone. `mirror_pad` returns its mirror with no failure to handle, as the maintainer chose. The same gates and tests passed, with three new ones over a stand-in daemon.
-- **Next action:** the maintainer's review of steps 5 to 8, then step 9, `status`, and step 10, the docs. Nothing is pushed past step 3 until the plan is built, as the maintainer chose.
+- **Built:** steps 9 and 10, the same day. `ctrlassist status` says the clients in a line, by kind and release with a count where several are alike, and lists them under `clients` in `--json`. The architecture has the link, the token's key and what zenoh was seen to do; the SDK's README and the guide follow. The two spike files are deleted, one check of theirs kept in the SDK's tests as the maintainer chose: that zenoh tells a session its tokens rightly only when asked before it subscribes.
+- **Left:** the maintainer's own session through a daemon's restart, a suspend and a log out, with the tray, the window and the terminal interface open, on this branch's build; the tests that make pads, which CI runs once #147 is marked ready; the window's About screenshot, whose line for the tray names the new key. The plan is retired after the first.
+- **Next action:** the hands-on session, started by the dev stack's recipes when the maintainer says. Nothing is pushed past step 3 until the maintainer says so.
 
 ## Goal
 
@@ -52,61 +54,22 @@ Asked of the maintainer, 2026-12-23: a token per running instance, the release i
 7. **The tray's token** by the SDK, the old key removed from the protocol, `TrayClient` on the new expression. The tests that stand in for a tray declare the new one.
 8. **The window and the terminal interface** name their kinds. The window's About row for the tray reads as before, from the list.
 9. **`ctrlassist status` lists the clients:** each kind with its release and how many, in words, and one object each under `clients` in `--json`. Tests over a live daemon with stand-in clients. `just docs-gen` if the reference changes.
-10. **The docs:** the control plane's key table, and what it says of the tray's token, of clients that keep trying to connect and of the session opened for one question; Found, moved to the architecture under what the platform does; the spike's test deleted; the guide where it names the old key, if it does. The plan retired in the PR's last commit.
+10. **The docs:** the control plane's key table, and what it says of the tray's token, of clients that keep trying to connect and of the session opened for one question; Found, moved to the architecture under what the platform does; the spikes' tests deleted, but for the one check the SDK keeps; the guide where it names the old key, if it does. The plan retired in the PR's last commit.
 
 Nothing here needs a pad. The spikes are run on this machine; the rest is covered by tests over a live daemon. Before it merges, the maintainer's own session through a daemon's restart, a suspend and a log out, with the tray, the window and the terminal interface open: what the tests can't stand in for.
 
 ## Found
 
-Seen on 2026-12-23 with zenoh as pinned, by `presence_spike.rs` in the protocol crate's tests: a bare router on a temporary socket for the daemon, sessions opened as a long-running client's own link is (a peer that only connects) and as a command's is (client mode).
+Both spikes' findings are in the architecture, under [A router and its clients](../architecture.md#a-router-and-its-clients): which link a token reaches the others from, what zenoh 1.10 removed, how a link in client mode waits and comes back, and the order in which a session may ask and subscribe. The spikes themselves, `presence_spike.rs` and `link_spike.rs` in the protocol crate's tests, are in this branch's history and deleted in its last commits.
 
-| A token declared on | A session that asks is told of it | A peer's subscriber hears it |
-|---|---|---|
-| a peer's link | yes | no, neither as it is declared nor as history, nor its going |
-| a link in client mode | yes | yes, both ways |
+**What they left to choose,** and what was chosen:
 
-- **A router relays a client's token to peers and doesn't relay a peer's.** So the window and the terminal interface, whose own links are peers, can't announce on them: every other long-running client reads by a subscriber. This is why the tray opens a second link, and the same is needed here.
-- **Reading needs nothing new.** A peer's subscriber hears a token on a client link as it comes and as history, so the SDK's mirror reads the list on the link it has.
-- **A peer's token declared before the router is told once the router is there,** within two seconds of it. It doesn't help, a subscriber still not hearing it.
-- **Gossip changes none of it.** Asked for by the maintainer and run the same day: with `scouting/gossip/enabled` on in the router and in every session, each line of the table and of this list came out as without it. A peer here listens nowhere, so gossip gives the others nothing to connect to, and the router still doesn't pass one peer's token to another.
-- **This is zenoh as it is meant, not a fault.** A router takes peers joined to it for able to reach each other, and passes nothing between them; they are meant to learn of each other from its gossip and connect directly, which ours can't, listening nowhere. zenoh's guides for earlier releases give two ways for peers that can't reach each other: the router's `peers_failover_brokering`, or client mode for the one that must be relayed. The first was removed on purpose by zenoh's Regions work ([its issue 2224](https://github.com/eclipse-zenoh/zenoh/issues/2224), closed as done on 2026-04-01, which lists the removal among its breaking changes and points to "multiple peer subregions" in its place): in 1.10.2, pinned here, the setting is read, warned of and without effect. That leaves client mode, or a subregion for each peer.
-- **A client's own link in client mode would do both jobs, and can't be opened before the daemon.** Asked about by the maintainer and run the same day, the own link set to client mode with everything else as it is: with a router there first, its token is told, heard by another such link's subscriber, heard as history and heard going, all on the one link. With no router, `zenoh::open` never returns, and a time limit put on it never runs either, so the open holds its thread. This is what `client_config_resilient` already says of client mode, still true in 1.10.2. So one link would serve only a client that knows the daemon is there before it opens anything, which today it learns from its peer link.
-- **What a second link costs,** from the processes running on this machine: the tray, which holds two sessions, had 39 threads and 21 MB resident; the terminal interface, which holds one, 40 threads and 18 MB. zenoh's threads are the process's and not a session's, so a second link is a socket and a few megabytes at most.
-- **Not tried:** a subregion for each peer (`gateway.south`), which zenoh now points to. A subregion is an entry of the router's own settings, matched by a peer's id, mode or region name, and our clients come and go with ids of their own, so each would need a region name of its own and the daemon an entry for it before it connects.
-- **The spike is held to five seconds a run,** at the maintainer's word: over a Unix socket what is coming comes in milliseconds, so it waits a third of a second for each thing and takes what hasn't come as not coming. An earlier form of it waited three seconds for each, and also took the router away and brought it back, which this one doesn't: the peer redialed, and its token was told again, later than 3 seconds and within 30.
-
-## Found of one link
-
-Seen on 2026-12-24 with zenoh 1.10.2, by `link_spike.rs` in the protocol crate's tests, run three times with the same answers; a bare router on a temporary socket for the daemon, each test held to five seconds.
-
-**Waiting for a daemon that isn't there yet**
-
-- **A link told to keep trying returns open once the router comes,** opened on a thread of its own, since the open holds its thread. It comes back at zenoh's next try and not at the router's coming: zenoh tries again after a second, then two, then four at most, a setting of its own (`connect/retry`). With that set to 50 ms it returned within a millisecond of the router.
-- **The socket's file appearing is an event,** heard by a watch on its directory. A link that gives up at once, opened the moment the file was heard, was let in every time: 300 of 300, in 3 ms at the middle and 12 at most. The file is made as the socket is bound and the router listens on it in the same call, so a link opened in between would be refused; none was.
-- **A file left by a router that died** is still there, and a link to it is refused at once. A router starts over it all the same, zenoh keeping a lock file beside the socket and making the socket's file anew, which the watch hears as the file going and coming. A router that closes takes its file away, and that is heard too.
-
-**A daemon gone and back**
-
-- **Every link in client mode redials by itself,** one told to give up at once included: that setting is of the first open alone. Nothing closed, opened or declared again by the client.
-- **Its token and its subscriptions are there again without being declared again.** Another client hears the token go as the router goes and come as it is back; the client hears the router's own token go, within a millisecond, and come; each once more and no oftener.
-- **How soon is zenoh's timer again:** a second after the router went, in what was seen, the router having been back for half of it; 11 ms after it was back with the retry set to 50 ms.
-
-**Asking and subscribing on one session,** found while step 4 was built, by the same file:
-
-- **A session asked which tokens there are right after it subscribed to them is told there are none,** 10 times of 10, wrongly: the token was there. Asked a third of a second later it is told rightly. `status.rs` already said as much of the daemon's token.
-- **Asked first and subscribed after, both are right,** 10 of 10: the token is told, and the subscription made after still hears it.
-- **So the question is asked as a session opens, before anything subscribes on it,** by the link, of every token at once; each mirror reads its own from the answer. That is what let the session opened only to ask go.
-
-**What it leaves to choose,** between two ways that both work:
-
-| | The link for the client's life | A link for each lifetime of the daemon |
+| | The link for the client's life | A link for each lifetime of the daemon (chosen) |
 |---|---|---|
 | Waits for the daemon by | a blocked open on a thread of its own | a watch on the socket's directory, then an open that gives up at once |
 | After a restart | zenoh redials | the link is dropped as the daemon's token goes, and the watch is waited on again |
 | How soon | zenoh's retry: up to a second, then up to four, or as short as it is set | milliseconds, by the event |
 | Timers | zenoh's own, none of ours | none |
-| Code of ours | least | the watch, and its directory not being there yet |
-| Fits the SDK as it is | its mirror already makes its subscriptions anew for each lifetime, which a link that brings them back by itself would have to be squared with | a new link for each lifetime is that same rule, one level down |
 
 ## Not in it
 

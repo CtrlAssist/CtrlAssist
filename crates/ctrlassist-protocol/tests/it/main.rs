@@ -4,8 +4,6 @@
 #![expect(clippy::unwrap_used, reason = "tests fail loudly")]
 
 mod audio;
-mod link_spike;
-mod presence_spike;
 mod recipes;
 mod wire;
 

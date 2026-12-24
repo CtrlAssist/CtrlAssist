@@ -122,7 +122,7 @@ The rules are in [`docs/conventions.md`](../conventions.md#names), as two rounds
 | `Known` | `HandshakeState` | `handshake.rs` |
 | `Settled` | `CheckOutcome` | `handshake.rs` |
 | `Handshake::ensure(...)` | `Handshake::ensure_checked(...)` | `handshake.rs` |
-| `Known::settled_on(session)` | `HandshakeState::outcome_for(session)` | `handshake.rs` |
+| `Handshake::settled_on(session)` | `Handshake::outcome_for(session)` | `handshake.rs` |
 | `Tracked` | `MirrorState` | `lifetime.rs` |
 | `Pumps` | `PumpTasks` | `lifetime.rs` |
 | `LifetimeMirror::known()` | `LifetimeMirror::wait_known()` | `lifetime.rs` |

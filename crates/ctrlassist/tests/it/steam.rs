@@ -1033,10 +1033,10 @@ async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have(
     }
     .with(SteamButton::UpperLeftBack)
     .with(SteamButton::RightStickTouch);
-    let all = |mirror: &PadSnapshot| {
-        mirror.is_held(SnapshotButton::UpperLeftBack)
-            && mirror.is_touched(SnapshotTouch::RightStick)
-            && mirror
+    let all = |snapshot: &PadSnapshot| {
+        snapshot.is_held(SnapshotButton::UpperLeftBack)
+            && snapshot.is_touched(SnapshotTouch::RightStick)
+            && snapshot
                 .second_touchpad
                 .is_some_and(|[contact, _]| contact.down && contact.x > 0.7 && contact.y < 0.3)
     };
@@ -1055,18 +1055,24 @@ async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have(
                 StateReport::Full,
             )
             .unwrap();
-            of_pad.latest().is_some_and(|mirror| all(&mirror))
-                && of_virtual.latest().is_some_and(|mirror| all(&mirror))
+            of_pad.latest().is_some_and(|snapshot| all(&snapshot))
+                && of_virtual.latest().is_some_and(|snapshot| all(&snapshot))
         },
     )
     .await;
-    for mirror in [of_pad.latest().unwrap(), of_virtual.latest().unwrap()] {
+    for snapshot in [of_pad.latest().unwrap(), of_virtual.latest().unwrap()] {
         assert!(
-            mirror.motion.is_some() && mirror.touchpad.is_some(),
-            "{mirror:?}"
+            snapshot.motion.is_some() && snapshot.touchpad.is_some(),
+            "{snapshot:?}"
         );
-        assert!(!mirror.is_held(SnapshotButton::LowerLeftBack), "{mirror:?}");
-        assert!(!mirror.is_touched(SnapshotTouch::LeftStick), "{mirror:?}");
+        assert!(
+            !snapshot.is_held(SnapshotButton::LowerLeftBack),
+            "{snapshot:?}"
+        );
+        assert!(
+            !snapshot.is_touched(SnapshotTouch::LeftStick),
+            "{snapshot:?}"
+        );
     }
 
     drop((of_pad, of_virtual));

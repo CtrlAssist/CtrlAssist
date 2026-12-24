@@ -551,8 +551,8 @@ async fn wait_released(
     loop {
         tokio::select! {
             () = wait_closed(tokens) => return,
-            made = socket.wait_created() => {
-                if !made {
+            created = socket.wait_created() => {
+                if !created {
                     // The file's creation can no longer be observed.
                     return wait_closed(tokens).await;
                 }

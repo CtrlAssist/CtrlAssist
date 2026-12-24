@@ -62,9 +62,9 @@ impl WatchSocket for SocketWatcher {
             };
             // The read takes every queued event, so clearing the
             // readiness can't lose the notice of one still unread.
-            let made = ready.get_inner_mut().read();
+            let created = ready.get_inner_mut().read();
             ready.clear_ready();
-            match made {
+            match created {
                 Ok(true) => return true,
                 Ok(false) => {}
                 Err(error) => break Some(error),

@@ -194,7 +194,7 @@ pub(super) async fn open_next_session<O: OpenSession>(
             opened = &mut retrying, if wait_on_zenoh => match opened {
                 Some(opened) => return opened,
                 None => {
-                    warn!("zenoh's retrying open failed; waiting for the socket's file instead");
+                    warn!("zenoh's retrying open failed; it won't be tried again for this session");
                     can_retry = false;
                 }
             },

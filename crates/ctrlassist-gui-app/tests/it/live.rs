@@ -474,7 +474,7 @@ fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
     // touchpad, then a Steam Controller's.
     let mut steam_drawn = vec!["pads-live-pad"];
     steam_drawn.extend(STEAM_PARTS);
-    for (pad, mirror, drawn) in [
+    for (pad, snapshot, drawn) in [
         (
             PRIMARY,
             everything(),
@@ -484,7 +484,7 @@ fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
         (STEAM, steam(), steam_drawn),
     ] {
         select(&app, pad);
-        draw(&app, pad, &mirror);
+        draw(&app, pad, &snapshot);
         // The window at its opening width, wider, and at the least a
         // couch has it, where the detail takes the list's place.
         for (couch, width) in [

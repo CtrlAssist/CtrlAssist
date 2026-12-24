@@ -1639,11 +1639,11 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
     // A pad whose raw node the daemon reads is mirrored with its sensors
     // and its touchpad, and so is a virtual pad that passes as one.
     // A DualSense has one touchpad, and touches nothing it senses.
-    let sensed = |mirror: &PadSnapshot| {
-        mirror.motion.is_some()
-            && mirror.touchpad.is_some()
-            && mirror.second_touchpad.is_none()
-            && mirror.touched.is_empty()
+    let sensed = |snapshot: &PadSnapshot| {
+        snapshot.motion.is_some()
+            && snapshot.touchpad.is_some()
+            && snapshot.second_touchpad.is_none()
+            && snapshot.touched.is_empty()
     };
     let of_pad = client.mirror_pad(id);
     mirrored(&of_pad, "the pad's mirror never had its sensors", sensed).await;
@@ -1973,7 +1973,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     // Running, the pad is mirrored as it is held, though it has done
     // nothing since: a pad without sensors or a touchpad says nothing
     // of them.
-    let south = |mirror: &PadSnapshot| mirror.is_held(SnapshotButton::South);
+    let south = |snapshot: &PadSnapshot| snapshot.is_held(SnapshotButton::South);
     mirrored(&of_primary, "the pad's mirror never held south", south).await;
     let newest = of_primary.latest().unwrap();
     assert_eq!(
@@ -1988,7 +1988,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     mirrored(
         &of_virtual,
         "the virtual pad's stick never moved",
-        |mirror| mirror.left[0] > 0.9,
+        |snapshot| snapshot.left[0] > 0.9,
     )
     .await;
     assert!(of_primary.latest().unwrap().left[0].abs() < 0.1);
@@ -1996,7 +1996,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     mirrored(
         &of_primary,
         "the pad's mirror never let south go",
-        |mirror| !south(mirror),
+        |snapshot| !south(snapshot),
     )
     .await;
 

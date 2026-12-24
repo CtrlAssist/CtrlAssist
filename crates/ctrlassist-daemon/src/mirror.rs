@@ -383,8 +383,8 @@ mod tests {
         let subscriber = session
             .declare_subscriber(key.to_string())
             .callback(move |sample| {
-                let mirror = serde_json::from_slice(&sample.payload().to_bytes()).unwrap();
-                let _ = got.send(mirror);
+                let snapshot = serde_json::from_slice(&sample.payload().to_bytes()).unwrap();
+                let _ = got.send(snapshot);
             })
             .await
             .unwrap();

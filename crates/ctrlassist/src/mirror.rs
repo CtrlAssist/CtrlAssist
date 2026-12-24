@@ -1,5 +1,5 @@
 //! The client-side mirrors: every cached key a client renders from, kept
-//! current by subscriber tasks and readable as a snapshot. Changes are
+//! current by subscriber tasks and readable at any time. Changes are
 //! sent as [`StateEvent`](crate::StateEvent)s on a broadcast channel.
 
 use std::collections::BTreeMap;

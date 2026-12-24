@@ -98,7 +98,7 @@ impl Store {
             outcome => {
                 let reason = match outcome {
                     Ok(stored) => format!(
-                        "it is schema {}, and this release reads {SCHEMA}",
+                        "it is schema {}, and this version reads {SCHEMA}",
                         stored.schema
                     ),
                     Err(error) => error.to_string(),

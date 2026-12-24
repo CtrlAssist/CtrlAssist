@@ -967,17 +967,20 @@ mod snapshot_tests {
             (false, false, false),
             (true, false, false),
         ] {
-            let mirror = PadSnapshot::from_state(&steam(), motion, touchpad, second);
-            let text = serde_json::to_string(&mirror).unwrap();
-            assert_eq!(serde_json::from_str::<PadSnapshot>(&text).unwrap(), mirror);
+            let snapshot = PadSnapshot::from_state(&steam(), motion, touchpad, second);
+            let text = serde_json::to_string(&snapshot).unwrap();
+            assert_eq!(
+                serde_json::from_str::<PadSnapshot>(&text).unwrap(),
+                snapshot
+            );
         }
     }
 
     #[test]
     fn a_snapshot_is_what_the_pad_holds_by_name() {
-        let mirror = PadSnapshot::from_state(&busy(), true, true, false);
+        let snapshot = PadSnapshot::from_state(&busy(), true, true, false);
         assert_eq!(
-            serde_json::to_value(&mirror).unwrap(),
+            serde_json::to_value(&snapshot).unwrap(),
             serde_json::json!({
                 "left": [-0.5, 0.25],
                 "right": [0.0, 1.0],
@@ -991,13 +994,13 @@ mod snapshot_tests {
                 ],
             })
         );
-        assert!(mirror.is_held(SnapshotButton::South) && !mirror.is_held(SnapshotButton::East));
+        assert!(snapshot.is_held(SnapshotButton::South) && !snapshot.is_held(SnapshotButton::East));
     }
 
     #[test]
     fn a_steam_controller_s_snapshot_has_its_left_trackpad_back_buttons_and_touch() {
-        let mirror = PadSnapshot::from_state(&steam(), true, true, true);
-        let value = serde_json::to_value(&mirror).unwrap();
+        let snapshot = PadSnapshot::from_state(&steam(), true, true, true);
+        let value = serde_json::to_value(&snapshot).unwrap();
         assert_eq!(
             value["buttons"],
             serde_json::json!([
@@ -1017,24 +1020,24 @@ mod snapshot_tests {
             ])
         );
         assert!(
-            mirror.is_held(SnapshotButton::UpperLeftBack)
-                && !mirror.is_held(SnapshotButton::LowerLeftBack)
+            snapshot.is_held(SnapshotButton::UpperLeftBack)
+                && !snapshot.is_held(SnapshotButton::LowerLeftBack)
         );
         assert!(
-            mirror.is_touched(SnapshotTouch::RightGrip)
-                && !mirror.is_touched(SnapshotTouch::LeftStick)
+            snapshot.is_touched(SnapshotTouch::RightGrip)
+                && !snapshot.is_touched(SnapshotTouch::LeftStick)
         );
     }
 
     #[test]
     fn a_pad_without_sensors_or_a_touchpad_says_nothing_of_them() {
-        let mirror = PadSnapshot::from_state(&steam(), false, false, false);
-        let value = serde_json::to_value(&mirror).unwrap();
+        let snapshot = PadSnapshot::from_state(&steam(), false, false, false);
+        let value = serde_json::to_value(&snapshot).unwrap();
         for absent in ["motion", "touchpad", "second_touchpad"] {
             assert!(value.get(absent).is_none(), "{absent}: {value}");
         }
         assert_eq!(
-            (mirror.motion, mirror.touchpad, mirror.second_touchpad),
+            (snapshot.motion, snapshot.touchpad, snapshot.second_touchpad),
             (None, None, None)
         );
     }
@@ -1055,12 +1058,12 @@ mod snapshot_tests {
         for control in buttons.into_iter().chain(touches) {
             all.set(control, 1.0);
         }
-        let mirror = PadSnapshot::from_state(&all, false, false, false);
-        assert_eq!(mirror.buttons.len(), SnapshotButton::ALL.len());
-        assert!(mirror.buttons.is_sorted());
-        assert!(mirror.buttons.windows(2).all(|pair| pair[0] != pair[1]));
-        assert_eq!(mirror.touched.len(), SnapshotTouch::ALL.len());
-        assert!(mirror.touched.is_sorted());
-        assert!(mirror.touched.windows(2).all(|pair| pair[0] != pair[1]));
+        let snapshot = PadSnapshot::from_state(&all, false, false, false);
+        assert_eq!(snapshot.buttons.len(), SnapshotButton::ALL.len());
+        assert!(snapshot.buttons.is_sorted());
+        assert!(snapshot.buttons.windows(2).all(|pair| pair[0] != pair[1]));
+        assert_eq!(snapshot.touched.len(), SnapshotTouch::ALL.len());
+        assert!(snapshot.touched.is_sorted());
+        assert!(snapshot.touched.windows(2).all(|pair| pair[0] != pair[1]));
     }
 }

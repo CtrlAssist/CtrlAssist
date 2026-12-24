@@ -810,7 +810,7 @@ async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
             .await
             .unwrap();
         // A payload that isn't a pad's state is ignored.
-        daemon.put(&key, "not a mirror").await.unwrap();
+        daemon.put(&key, "not a snapshot").await.unwrap();
         // Published as the daemon does, to whoever has subscribed by
         // then.
         eventually("the pad's mirror never reached the client", async || {

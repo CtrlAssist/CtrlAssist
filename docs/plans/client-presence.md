@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** a draft, its questions answered by the maintainer on 2026-12-23. Nothing is built.
-- **Next action:** the spike of step 1, and the maintainer's reading of what it finds.
+- **Status:** the spike of step 1 is run and written up under Found. Nothing else is built.
+- **Next action:** the maintainer's reading of Found, then step 2.
 
 ## Goal
 
@@ -24,7 +24,7 @@ Asked of the maintainer, 2026-12-23: a token per running instance, the release i
 
 - **The key is `ctrlassist/alive/client/<kind>/<instance>/<release>`.** `<kind>` is `tray`, `gui` or `tui`, and a later client's own word. `<instance>` is the id of the zenoh session that declares it, which is the instance's for as long as it lives. `<release>` is the client's release as written, checked to be a release before it is put in a key or taken from one.
 - **The token is the whole of it.** No client serves an rpc to be listed, and what is known of one is in its key: a token that is there is a client that is there, with no second question to ask it.
-- **The SDK declares it,** from the kind the client names as it connects, and holds it in a handle whose drop withdraws it. A client can't forget its own form of the key.
+- **The SDK declares it,** from the kind the client names as it connects, and holds it in a handle whose drop withdraws it. A client can't forget its own form of the key. It is declared on a link in client mode, opened as the daemon's token shows and dropped as it goes, which is what the spike found is needed and what the tray does today: `serve_while_daemon` moves from the tray into the SDK, and the tray declares its rpcs on the link the SDK gives it.
 - **A command that runs once declares none.** Each `ctrlassist pads`, and each press of Tab, would send every client two events for nothing. What ran a report says so in the report.
 - **The tray's old token goes, and its new one keeps the old one's promise:** declared after its rpcs, on the link they are on. `TrayClient` follows `ctrlassist/alive/client/tray/**` as the tray's lifetime, there while any tray's token is. Its `info` rpc stays whole: beside the settings file it lists the keys a client hydrates from.
 - **The list is mirrored like the rest:** the SDK keeps the tokens under `ctrlassist/alive/client/**` and says when they change, and a session opened for one question can ask for them and know when it has them all, as `status` asks for the daemon's.
@@ -32,15 +32,29 @@ Asked of the maintainer, 2026-12-23: a token per running instance, the release i
 
 ## Steps
 
-1. **A spike: which link a token must be declared on.** Whether a token declared on a client's own link, the peer that only connects, reaches the daemon's other clients, and whether one declared before the daemon is there shows once it is. If both, the SDK declares on the link it has. If not, it does as the tray does: a link in client mode, opened as the daemon's token shows and dropped as it goes, which then moves from the tray into the SDK. The finding goes in the architecture, under what the platform does, and the maintainer reads it before step 2.
+1. **A spike: which link a token must be declared on.** Done; see Found.
 2. **The key.** In the protocol: the kinds, the key made from its parts and parsed back, the expression for all of them and for one kind. Tests: there and back; a release that isn't one refused.
-3. **The SDK.** Declaring, by what step 1 found; the mirrored list and its event; the one question for a command. Tests over a live daemon: two instances of one kind both listed, each with its release; one leaving is gone from the list; all gone when the daemon is.
+3. **The SDK.** Declaring, on a link in client mode held while the daemon is there, taken from the tray; the mirrored list and its event; the one question for a command. Tests over a live daemon: two instances of one kind both listed, each with its release; one leaving is gone from the list; all gone when the daemon is.
 4. **The tray.** Its token by the SDK, the old key removed from the protocol, `TrayClient` on the new expression. The tests that stand in for a tray declare the new one.
 5. **The window and the terminal interface** name their kinds. The window's About row for the tray reads as before, from the list.
 6. **`ctrlassist status` lists the clients:** each kind with its release and how many, in words, and one object each under `clients` in `--json`. Tests over a live daemon with stand-in clients. `just docs-gen` if the reference changes.
-7. **The docs:** the control plane's key table and what it says of the tray's token; the guide where it names the old key, if it does. The plan retired in the PR's last commit.
+7. **The docs:** the control plane's key table and what it says of the tray's token; Found, moved to the architecture under what the platform does; the spike's test deleted; the guide where it names the old key, if it does. The plan retired in the PR's last commit.
 
-Nothing here needs a pad. Step 1 is run on this machine; the rest is covered by tests over a live daemon.
+Nothing here needs a pad. Step 1 was run on this machine; the rest is covered by tests over a live daemon.
+
+## Found
+
+Seen on 2026-12-23 with zenoh as pinned, by `presence_spike.rs` in the protocol crate's tests: a bare router on a temporary socket for the daemon, sessions opened as a long-running client's own link is (a peer that only connects) and as a command's is (client mode).
+
+| A token declared on | A session that asks is told of it | A peer's subscriber hears it |
+|---|---|---|
+| a peer's link | yes | no, neither as it is declared nor as history, nor its going |
+| a link in client mode | yes | yes, both ways |
+
+- **A router relays a client's token to peers and doesn't relay a peer's.** So the window and the terminal interface, whose own links are peers, can't announce on them: every other long-running client reads by a subscriber. This is why the tray opens a second link, and the same is needed here.
+- **Reading needs nothing new.** A peer's subscriber hears a token on a client link as it comes and as history, so the SDK's mirror reads the list on the link it has.
+- **A peer's token declared before the router is told once the router is there,** and again by a router that went and came back, the peer redialing: seen within 30 seconds and not within 3. It doesn't help, a subscriber still not hearing it.
+- **Not tried:** gossip, which this project's sessions turn off, and which may be what a router needs to pass one peer's token to another. Turning it on would change every session for the sake of one token.
 
 ## Not in it
 

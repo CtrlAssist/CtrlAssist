@@ -12,7 +12,7 @@ use ctrlassist_core::{
     NamedSwitch, NodeId, NodeSpec, PadState, Rule, SinkId, SourceId, SourceSpec, Switch, gamepad,
 };
 use ctrlassist_protocol::profile::{
-    Hide, Identity, PadRef, Plan, Profile, ProfileError, button_names,
+    HideMode, Identity, PadRef, Plan, Profile, ProfileError, button_names,
 };
 
 fn plan(text: &str) -> Result<Plan, ProfileError> {
@@ -331,11 +331,11 @@ fn a_pad_is_an_address_a_known_name_or_a_model() {
     let typed = PadRef::parse("address:fx12ab34cd").unwrap();
     assert!(typed.matches("address:FX12AB34CD", 0x28de, 0x1302));
     assert!(!typed.matches("address:FX12AB34CE", 0x28de, 0x1302));
-    assert!(PadRef::names(
+    assert!(PadRef::is_same_id(
         "address:0a:1b:2c:3d:4e:14",
         "address:0a:1b:2c:3d:4e:14"
     ));
-    assert!(!PadRef::names(
+    assert!(!PadRef::is_same_id(
         "serial:054c:09cc:abc",
         "serial:054c:09cc:ABC"
     ));
@@ -1010,13 +1010,13 @@ fn a_profile_says_how_its_pads_are_hidden() {
             "mode = \"priority\"\nprimary = \"model:0001:0001\"\nassist = \"model:0002:0002\"\n{hide}"
         )
     };
-    assert_eq!(plan(&preset("")).unwrap().hide, Hide::Full);
-    for hide in Hide::ALL {
+    assert_eq!(plan(&preset("")).unwrap().hide, HideMode::Full);
+    for hide in HideMode::ALL {
         let said = format!("hide = \"{}\"\n", hide.as_str());
         assert_eq!(plan(&preset(&said)).unwrap().hide, hide);
         assert_eq!(plan(&format!("{said}{FULL}")).unwrap().hide, hide);
     }
-    assert_eq!(plan(FULL).unwrap().hide, Hide::Full);
+    assert_eq!(plan(FULL).unwrap().hide, HideMode::Full);
     assert!(plan(&preset("hide = \"somewhat\"\n")).is_err());
 }
 
@@ -1091,7 +1091,7 @@ fn a_disguise_is_one_pad_a_mux_of_it_and_a_virtual_pad() {
         assert_eq!(preset, full);
         assert_eq!(
             (preset.sinks[0].identity, preset.managed, preset.hide),
-            (Identity::DualSense, true, Hide::Grab)
+            (Identity::DualSense, true, HideMode::Grab)
         );
         Graph::build(preset.graph).unwrap();
     };
@@ -1301,7 +1301,7 @@ mod form {
             ("managed", "disguise", "perhaps", true),
         ] {
             assert_eq!(
-                field(key).has_choice(preset, value),
+                field(key).accepts(preset, value),
                 offered,
                 "{key} = {value} in {preset}"
             );
@@ -1329,8 +1329,7 @@ mod form {
         for field in fields.iter().filter(|field| !field.default.is_empty()) {
             for preset in presets.iter().filter(|preset| field.applies_to(preset)) {
                 assert!(
-                    offers(field, preset, &field.default)
-                        && field.has_choice(preset, &field.default),
+                    offers(field, preset, &field.default) && field.accepts(preset, &field.default),
                     "{}: {preset}",
                     field.key
                 );

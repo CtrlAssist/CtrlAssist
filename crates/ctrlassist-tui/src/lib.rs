@@ -280,7 +280,7 @@ where
             let (daemon, served) = (daemon.clone(), served.clone());
             tokio::spawn(async move {
                 let fields = daemon
-                    .preset_form()
+                    .fetch_preset_form()
                     .await
                     .map_err(|error| error.to_string());
                 // The loop having left is no failure.

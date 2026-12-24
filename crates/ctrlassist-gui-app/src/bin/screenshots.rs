@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use clap::Parser;
 use ctrlassist::{
-    Hiding, Identity, Mirror, MirrorButton, MirrorContact, MirrorMotion, NotificationSettings, Pad,
-    Phase, Profile, Setup, SetupNode, SetupSink, SetupSource,
+    Hiding, Identity, NotificationSettings, Pad, PadSnapshot, Phase, Profile, Setup, SetupNode,
+    SetupSink, SetupSource, SnapshotButton, SnapshotContact, SnapshotMotion,
 };
 use ctrlassist_gui::state::{Presence, Snapshot};
 use ctrlassist_gui::{AppWindow, Live, PadDrawing, Pads, Pane, Profiles, Theme, live};
@@ -403,33 +403,33 @@ fn made_up() -> Snapshot {
 /// its touchpad, and a Steam Controller with another on its left
 /// trackpad, to show each part its drawing has; any other has no sensors
 /// drawn.
-fn held(drawing: PadDrawing) -> Mirror {
+fn held(drawing: PadDrawing) -> PadSnapshot {
     let sensed = drawing != PadDrawing::Gamepad;
-    Mirror {
+    PadSnapshot {
         left: [0.62, -0.48],
         right: [-0.2, 0.3],
         triggers: [0.0, 0.55],
-        buttons: vec![MirrorButton::South, MirrorButton::DpadRight],
+        buttons: vec![SnapshotButton::South, SnapshotButton::DpadRight],
         touched: Vec::new(),
-        motion: sensed.then_some(MirrorMotion {
+        motion: sensed.then_some(SnapshotMotion {
             gyro: [42.0, -128.0, 15.0],
             accel: [0.31, 0.92, -0.18],
         }),
         touchpad: sensed.then_some([
-            MirrorContact {
+            SnapshotContact {
                 down: true,
                 x: 0.3,
                 y: 0.6,
             },
-            MirrorContact::default(),
+            SnapshotContact::default(),
         ]),
         second_touchpad: (drawing == PadDrawing::SteamController).then_some([
-            MirrorContact {
+            SnapshotContact {
                 down: true,
                 x: 0.55,
                 y: 0.35,
             },
-            MirrorContact::default(),
+            SnapshotContact::default(),
         ]),
     }
 }

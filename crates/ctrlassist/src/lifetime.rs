@@ -357,7 +357,7 @@ impl<M: Mirror> LifetimeMirror<M> {
         for event in removed {
             let _ = self.events.send(event);
         }
-        self.handshake.disappeared(&self.events);
+        self.handshake.end_lifetime(&self.events);
     }
 
     /// Starts a lifetime on `session`, and returns its tasks.
@@ -381,10 +381,12 @@ impl<M: Mirror> LifetimeMirror<M> {
                 let events = this.events.subscribe();
                 this.lock().alive = true;
                 this.known.send_replace(true);
-                let lifetime = this.handshake.appeared(&this.events, session.zenoh.zid());
+                let lifetime = this
+                    .handshake
+                    .begin_lifetime(&this.events, session.zenoh.zid());
                 tokio::join!(
                     this.check_version(lifetime, &session),
-                    this.hydrate(events, deadline)
+                    this.wait_hydrated(events, deadline)
                 );
             }
         });
@@ -429,7 +431,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// subscribes to. Both waits stop at `deadline`. A daemon with a
     /// mismatched version lists nothing this client can read, so the
     /// mirror is hydrated at once.
-    async fn hydrate(
+    async fn wait_hydrated(
         &self,
         mut events: broadcast::Receiver<StateEvent>,
         deadline: tokio::time::Instant,

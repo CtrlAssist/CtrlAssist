@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ctrlassist::{DaemonClient, Mirror, MirrorButton, MirrorTouch};
+use ctrlassist::{DaemonClient, PadSnapshot, SnapshotButton, SnapshotTouch};
 use slint::{ComponentHandle, SharedString};
 
 use crate::{AppWindow, Live, LiveState, on_ui};
@@ -21,7 +21,7 @@ use crate::{AppWindow, Live, LiveState, on_ui};
 /// the window's thread, which draws.
 #[derive(Debug, Default)]
 pub struct Newest {
-    state: Mutex<Option<Mirror>>,
+    state: Mutex<Option<PadSnapshot>>,
     /// Whether the window's thread has been asked to draw and hasn't
     /// yet.
     asked: AtomicBool,
@@ -31,14 +31,14 @@ impl Newest {
     /// Keeps `state` in place of any not yet drawn, and says whether the
     /// window's thread is to be asked to draw: not while it has been
     /// asked already, so a burst of states asks once.
-    pub fn offer(&self, state: Mirror) -> bool {
+    pub fn offer(&self, state: PadSnapshot) -> bool {
         *self.state.lock().unwrap_or_else(PoisonError::into_inner) = Some(state);
         !self.asked.swap(true, Ordering::AcqRel)
     }
 
     /// The state to draw, for the window's thread: the newest offered
     /// since the last one taken.
-    pub fn take(&self) -> Option<Mirror> {
+    pub fn take(&self) -> Option<PadSnapshot> {
         self.asked.store(false, Ordering::Release);
         self.state
             .lock()
@@ -49,7 +49,7 @@ impl Newest {
 
 /// A pad's state as the window draws it.
 #[must_use]
-pub fn state_of(mirror: &Mirror) -> LiveState {
+pub fn state_of(mirror: &PadSnapshot) -> LiveState {
     let held = |button| mirror.is_held(button);
     let touched = |touch| mirror.is_touched(touch);
     let [first, second] = mirror.touchpad.unwrap_or_default();
@@ -63,22 +63,22 @@ pub fn state_of(mirror: &Mirror) -> LiveState {
         right_y: mirror.right[1],
         left_trigger: mirror.triggers[0],
         right_trigger: mirror.triggers[1],
-        south: held(MirrorButton::South),
-        east: held(MirrorButton::East),
-        north: held(MirrorButton::North),
-        west: held(MirrorButton::West),
-        left_bumper: held(MirrorButton::LeftBumper),
-        right_bumper: held(MirrorButton::RightBumper),
-        select: held(MirrorButton::Select),
-        start: held(MirrorButton::Start),
-        mode: held(MirrorButton::Mode),
-        left_thumb: held(MirrorButton::LeftThumb),
-        right_thumb: held(MirrorButton::RightThumb),
-        dpad_up: held(MirrorButton::DpadUp),
-        dpad_down: held(MirrorButton::DpadDown),
-        dpad_left: held(MirrorButton::DpadLeft),
-        dpad_right: held(MirrorButton::DpadRight),
-        touchpad_click: held(MirrorButton::Touchpad),
+        south: held(SnapshotButton::South),
+        east: held(SnapshotButton::East),
+        north: held(SnapshotButton::North),
+        west: held(SnapshotButton::West),
+        left_bumper: held(SnapshotButton::LeftBumper),
+        right_bumper: held(SnapshotButton::RightBumper),
+        select: held(SnapshotButton::Select),
+        start: held(SnapshotButton::Start),
+        mode: held(SnapshotButton::Mode),
+        left_thumb: held(SnapshotButton::LeftThumb),
+        right_thumb: held(SnapshotButton::RightThumb),
+        dpad_up: held(SnapshotButton::DpadUp),
+        dpad_down: held(SnapshotButton::DpadDown),
+        dpad_left: held(SnapshotButton::DpadLeft),
+        dpad_right: held(SnapshotButton::DpadRight),
+        touchpad_click: held(SnapshotButton::Touchpad),
         has_motion: mirror.motion.is_some(),
         gyro_x: motion.gyro[0],
         gyro_y: motion.gyro[1],
@@ -96,22 +96,22 @@ pub fn state_of(mirror: &Mirror) -> LiveState {
         second_touch: left.down,
         second_touch_x: left.x,
         second_touch_y: left.y,
-        second_touchpad_click: held(MirrorButton::SecondTouchpad),
-        upper_left_back: held(MirrorButton::UpperLeftBack),
-        upper_right_back: held(MirrorButton::UpperRightBack),
-        lower_left_back: held(MirrorButton::LowerLeftBack),
-        lower_right_back: held(MirrorButton::LowerRightBack),
-        left_stick_touch: touched(MirrorTouch::LeftStick),
-        right_stick_touch: touched(MirrorTouch::RightStick),
-        left_grip_touch: touched(MirrorTouch::LeftGrip),
-        right_grip_touch: touched(MirrorTouch::RightGrip),
+        second_touchpad_click: held(SnapshotButton::SecondTouchpad),
+        upper_left_back: held(SnapshotButton::UpperLeftBack),
+        upper_right_back: held(SnapshotButton::UpperRightBack),
+        lower_left_back: held(SnapshotButton::LowerLeftBack),
+        lower_right_back: held(SnapshotButton::LowerRightBack),
+        left_stick_touch: touched(SnapshotTouch::LeftStick),
+        right_stick_touch: touched(SnapshotTouch::RightStick),
+        left_grip_touch: touched(SnapshotTouch::LeftGrip),
+        right_grip_touch: touched(SnapshotTouch::RightGrip),
     }
 }
 
 /// Draws `mirror` as the state of the pad `pad`, if that is still the
 /// pad followed: a state on its way as the detail closed is another
 /// pad's by the time it would be drawn.
-pub fn draw(app: &AppWindow, pad: &str, mirror: &Mirror) {
+pub fn draw(app: &AppWindow, pad: &str, mirror: &PadSnapshot) {
     let live = app.global::<Live>();
     if live.get_pad() == pad {
         live.set_state(state_of(mirror));

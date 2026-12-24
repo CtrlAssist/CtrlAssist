@@ -120,7 +120,7 @@ async fn the_tray_s_switches_are_read_and_set_through_the_daemon() {
         client.notification_settings() == Some(wanted)
     })
     .await;
-    assert_eq!(client.notification_settings_status().await.unwrap(), wanted);
+    assert_eq!(client.fetch_notification_settings().await.unwrap(), wanted);
     let kept = std::fs::read_to_string(&tray.config).unwrap();
     assert!(kept.contains("pad_connection = false"), "{kept}");
     assert!(kept.contains("refused = true"), "{kept}");

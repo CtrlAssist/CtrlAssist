@@ -166,7 +166,7 @@ async fn the_daemon_serves_a_preset_s_fields_and_keeps_what_they_write() {
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
     let client = DaemonClient::connect(&socket).unwrap();
-    let fields = client.preset_form().await.unwrap();
+    let fields = client.fetch_preset_form().await.unwrap();
     assert_eq!(fields, form::fields());
     assert_eq!(fields[0].key, form::PRESET);
 

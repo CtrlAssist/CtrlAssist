@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use ctrlassist::{
-    DaemonClient, ErrorCode, Mirror, MirrorButton, Phase, Setup, StateEvent, StateWatcher,
+    DaemonClient, ErrorCode, PadSnapshot, Phase, Setup, SnapshotButton, StateEvent, StateWatcher,
     StateWatcherConfig,
 };
 use ctrlassist_core::gamepad;
@@ -1618,7 +1618,7 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
     // A pad whose raw node the daemon reads is mirrored with its sensors
     // and its touchpad, and so is a virtual pad that passes as one.
     // A DualSense has one touchpad, and touches nothing it senses.
-    let sensed = |mirror: &Mirror| {
+    let sensed = |mirror: &PadSnapshot| {
         mirror.motion.is_some()
             && mirror.touchpad.is_some()
             && mirror.second_touchpad.is_none()
@@ -1916,7 +1916,11 @@ async fn a_reload_brings_a_running_setup_up_to_its_profile() {
 }
 
 /// Waits until the mirror's newest state is as `wanted` says.
-async fn mirrored(mirror: &ctrlassist::PadMirror, what: &str, wanted: impl Fn(&Mirror) -> bool) {
+async fn mirrored(
+    mirror: &ctrlassist::PadMirror,
+    what: &str,
+    wanted: impl Fn(&PadSnapshot) -> bool,
+) {
     eventually(what, async || {
         mirror.latest().is_some_and(|newest| wanted(&newest))
     })
@@ -1929,8 +1933,8 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     if !can_make_pads(TEST) {
         return;
     }
-    let mut primary = FakePad::new("Mirror Primary", VENDOR, 0x9501).unwrap();
-    let mut assist = FakePad::new("Mirror Assist", VENDOR, 0x9502).unwrap();
+    let mut primary = FakePad::new("PadSnapshot Primary", VENDOR, 0x9501).unwrap();
+    let mut assist = FakePad::new("PadSnapshot Assist", VENDOR, 0x9502).unwrap();
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
@@ -1940,7 +1944,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
         .unwrap();
 
     // Before any setup has it, a pad's mirror holds nothing.
-    let of_primary = client.mirror_pad("model:1209:9501:Mirror Primary");
+    let of_primary = client.mirror_pad("model:1209:9501:PadSnapshot Primary");
     primary.south(true).unwrap();
     client.start_setup("couch").await.unwrap();
     in_phase(&client, "couch", Phase::Running).await;
@@ -1948,7 +1952,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     // Running, the pad is mirrored as it is held, though it has done
     // nothing since: a pad without sensors or a touchpad says nothing
     // of them.
-    let south = |mirror: &Mirror| mirror.is_held(MirrorButton::South);
+    let south = |mirror: &PadSnapshot| mirror.is_held(SnapshotButton::South);
     mirrored(&of_primary, "the pad's mirror never held south", south).await;
     let newest = of_primary.latest().unwrap();
     assert_eq!(
@@ -1977,7 +1981,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
 
     // A second watcher of the same pad is given it too, and one that
     // goes takes nothing from the other.
-    let mut second = client.mirror_pad("model:1209:9501:Mirror Primary");
+    let mut second = client.mirror_pad("model:1209:9501:PadSnapshot Primary");
     tokio::time::timeout(Duration::from_secs(20), second.wait_changed())
         .await
         .expect("a second watcher is given the pad's state");

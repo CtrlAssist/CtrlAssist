@@ -2,7 +2,7 @@
 //! client watches it.
 
 use ctrlassist_protocol::keys;
-use ctrlassist_protocol::payload::Mirror;
+use ctrlassist_protocol::payload::PadSnapshot;
 use tokio::sync::watch;
 use tracing::warn;
 
@@ -19,7 +19,7 @@ use crate::connection::{Connection, PerSession};
 #[derive(Debug)]
 #[must_use = "dropping it stops the mirror: the daemon publishes the pad's state only while one is kept"]
 pub struct PadMirror {
-    latest: watch::Receiver<Option<Mirror>>,
+    latest: watch::Receiver<Option<PadSnapshot>>,
     /// Declares the subscriber on each session of the connection and
     /// holds it. The subscriber's callback owns the sender.
     _subscribing: PerSession,
@@ -38,7 +38,7 @@ impl PadMirror {
                     .zenoh
                     .declare_subscriber(key)
                     .callback(move |sample| {
-                        match serde_json::from_slice::<Mirror>(&sample.payload().to_bytes()) {
+                        match serde_json::from_slice::<PadSnapshot>(&sample.payload().to_bytes()) {
                             Ok(mirror) => {
                                 sender.send_replace(Some(mirror));
                             }
@@ -62,7 +62,7 @@ impl PadMirror {
     /// until the first arrives; nothing newer arrives while no running
     /// setup has the pad.
     #[must_use]
-    pub fn latest(&self) -> Option<Mirror> {
+    pub fn latest(&self) -> Option<PadSnapshot> {
         self.latest.borrow().clone()
     }
 

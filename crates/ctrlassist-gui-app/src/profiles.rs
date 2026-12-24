@@ -1471,7 +1471,7 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
             // to its default as the profile written for it has it.
             values.retain(|key, held| {
                 known.fields.iter().any(|field| {
-                    field.key == *key && field.applies_to(value) && field.has_choice(value, held)
+                    field.key == *key && field.applies_to(value) && field.accepts(value, held)
                 })
             });
             for field in &known.fields {

@@ -5,7 +5,7 @@
 - **Status:** built, and under review. The renames are done and the rustdoc of both crates is reworded. A first round of three reviewers read the whole change on 2026-12-24, at the maintainer's word; what they found and what was done of it is under Reviewed. The maintainer asked for rounds until one finds nothing serious.
 - **Branch:** `refactor/sdk-naming`, from `main` as of [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)'s merge on 2026-12-24. Open as [#148](https://github.com/CtrlAssist/CtrlAssist/pull/148), marked ready.
 - **Passed here:** every gate but the tests; and of the tests the SDK's unit, client, presence and profile tests, the protocol's, the tray's, the window's, the terminal interface's unit tests, the command's of `status`, and every crate's doctests. Not run here: the tests that make pads, which CI runs.
-- **Next action:** the maintainer's word on the names the review found still breaking the rules, listed under Reviewed; then the next round.
+- **Next action:** a second round of review.
 - **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already, and so does `status`'s own line, its JSON's `version` and the two messages for a daemon on another version.
 
 ## Goal
@@ -237,7 +237,6 @@ TisVlay would take the convention's text into its own `docs/conventions.md`, and
 ## Open questions
 
 - **"Release line"** stays as a phrase. "Minor version" would be the other way to say it.
-- The names the review left open are under Reviewed.
 
 ## Reviewed
 
@@ -250,12 +249,25 @@ Three reviewers on 2026-12-24, on the renames, on the reworded rustdoc against w
 - **The rules disagreed with names the code keeps on purpose:** a function a verb, where a getter is a noun; every `bool` method `is_` or `has_`, where `matches` reads; a type a noun, where a trait may be a verb; zenoh's words reserved everywhere, where the daemon's audio has links of its own. Rewritten to say what is meant.
 - **About twenty comments said other than the code does,** found by those who reworded them and not caused by this change: corrected, each checked against the code.
 
-Still open, for the maintainer:
+Renamed after it, at the maintainer's word, being names that broke the rules and weren't in the tables:
 
-- **Names that break the rules and aren't in the tables.** Participles as public types, `Updated` and `Reloaded`; a verb as a type, `profile::Hide`; `bool` queries without a predicate's form, `Battery::icon_charging`, `IdentifyBy::any`, `PadRef::names`; functions that aren't verbs, `Handshake::appeared` and `disappeared`, `profile::thresholds`; a constructor, `StateWatcher::merging`; and `LifetimeMirror::hydrate`, which mostly waits.
-- **`Field::has_choice` misleads:** it is true of a value that is none of a field's choices, and of a field with none. `accepts` was proposed.
-- **Whether a call reads the mirror or asks the service can't be told from its name:** `service_info()` reads and `version()` asks; `notification_settings()` reads and `notification_settings_status()` asks; `preset_form()` asks.
-- **`Mirror` names four things:** the payload of a pad's state, the trait a mirrored service implements, the daemon's and the tray's mirrors, and a pad's `PadMirror`.
+| Was | Is | Where |
+|---|---|---|
+| `rpc::Updated`, `rpc::Reloaded` | `UpdateReport`, `ReloadReport` | protocol, re-exported by the SDK |
+| `rpc::ReloadReport` (the tray's) | `SettingsReloadReport` | protocol, re-exported by the SDK |
+| `profile::Hide` | `HideMode` | protocol |
+| `payload::Mirror` | `PadSnapshot` | protocol, re-exported by the SDK; the key `ctrlassist/mirror/<id>` and the Terms' *mirror* stay |
+| `MirrorButton`, `MirrorTouch`, `MirrorContact`, `MirrorMotion` | `SnapshotButton`, `SnapshotTouch`, `SnapshotContact`, `SnapshotMotion` | protocol, with it |
+| `Battery::icon_charging`, `IdentifyBy::any`, `PadRef::names` | `has_charging_icon`, `has_any`, `is_same_id` | protocol |
+| `Field::has_choice` | `accepts` | protocol: true of a value that is none of a field's choices, which `has_choice` didn't say |
+| `DaemonClient::version`, `preset_form` | `fetch_version`, `fetch_preset_form` | SDK: an rpc, where a noun reads the mirror |
+| `TrayClient::notification_settings_status` | `fetch_notification_settings` | SDK, likewise |
+| `StateWatcher::merging` | `from_receivers` | SDK, private |
+| `Handshake::appeared`, `disappeared` | `begin_lifetime`, `end_lifetime` | SDK, private |
+| `LifetimeMirror::hydrate` | `wait_hydrated` | SDK, private |
+| `profile::thresholds`, `identifiers`, `below_is_there` | `check_thresholds`, `is_identifier_list`, `is_next_dir_present` | protocol, private |
+
+`PadRef::matches` and `Field::applies_to` stay, as the rule for a `bool` query allows.
 
 ## Deviations
 

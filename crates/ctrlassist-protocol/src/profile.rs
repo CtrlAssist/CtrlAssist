@@ -85,7 +85,7 @@ pub struct Profile {
     pub microphone: Option<Audio>,
     /// How the setup's pads are kept from games.
     #[serde(default)]
-    pub hide: Option<Hide>,
+    pub hide: Option<HideMode>,
 
     /// The pads, by name, for a profile in the full form.
     #[serde(default)]
@@ -255,7 +255,7 @@ impl Rumble {
 /// reads the virtual pad and not the pads behind it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Hide {
+pub enum HideMode {
     /// Hidden as well as possible: by the hiding service, or by
     /// grabbing the pads where the daemon can't use the service.
     #[default]
@@ -267,7 +267,7 @@ pub enum Hide {
     None,
 }
 
-impl Hide {
+impl HideMode {
     /// Every choice, in the order a menu lists them.
     pub const ALL: [Self; 3] = [Self::Full, Self::Grab, Self::None];
 
@@ -687,7 +687,7 @@ impl PadRef {
     /// capitals from the ones the pad's driver gives therefore still
     /// refers to that pad.
     #[must_use]
-    pub fn names(exact: &str, id: &str) -> bool {
+    pub fn is_same_id(exact: &str, id: &str) -> bool {
         exact == id
             || matches!(
                 (exact.strip_prefix("address:"), id.strip_prefix("address:")),
@@ -700,7 +700,7 @@ impl PadRef {
     #[must_use]
     pub fn matches(&self, id: &str, vendor: u16, product: u16) -> bool {
         match self {
-            Self::Exact(exact) => Self::names(exact, id),
+            Self::Exact(exact) => Self::is_same_id(exact, id),
             Self::Model(want_vendor, want_product) => {
                 (*want_vendor, *want_product) == (vendor, product)
             }
@@ -778,7 +778,7 @@ pub struct Plan {
     /// Whether to start the profile without being asked.
     pub managed: bool,
     /// How the profile's pads are kept from games.
-    pub hide: Hide,
+    pub hide: HideMode,
 }
 
 /// The buttons' names, as profiles write them, with the control each
@@ -1047,7 +1047,9 @@ impl Profile {
                     sources
                         .iter()
                         .find(|other: &&PlannedSource| match (&other.pad, &pad) {
-                            (PadRef::Exact(one), PadRef::Exact(two)) => PadRef::names(one, two),
+                            (PadRef::Exact(one), PadRef::Exact(two)) => {
+                                PadRef::is_same_id(one, two)
+                            }
                             (one, two) => one == two,
                         })
                 })
@@ -1870,7 +1872,7 @@ fn mux(
     if let Some(release) = node.release {
         config.release = release;
     }
-    thresholds(at, node, &config)?;
+    check_thresholds(at, node, &config)?;
     config.feedback = match &node.feedback {
         None | Some(Feedback::Named(FeedbackName::Active)) => MuxFeedback::Active,
         Some(Feedback::Named(FeedbackName::None)) => MuxFeedback::None,
@@ -1965,7 +1967,7 @@ fn mux(
 
 /// Checks a mux's thresholds, whether given or defaulted, by the same
 /// rules as the core, so that a refusal can say which key is wrong.
-fn thresholds(at: &str, node: &Node, config: &MuxConfig) -> Result<(), ProfileError> {
+fn check_thresholds(at: &str, node: &Node, config: &MuxConfig) -> Result<(), ProfileError> {
     let (engage, release) = (config.engage, config.release);
     // Written so that a value that isn't a number fails.
     let between = |value: f32| value > 0.0 && value <= 1.0;

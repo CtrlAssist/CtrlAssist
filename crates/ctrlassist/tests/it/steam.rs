@@ -1003,7 +1003,7 @@ async fn a_virtual_steam_controller_s_haptics_go_where_its_rumble_goes() {
 /// the virtual Steam Controller behind it, which gives a game all of it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have() {
-    use ctrlassist::{Mirror, MirrorButton, MirrorTouch};
+    use ctrlassist::{PadSnapshot, SnapshotButton, SnapshotTouch};
 
     const TEST: &str = "a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have";
     let Some(fake) = fake(TEST) else {
@@ -1033,9 +1033,9 @@ async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have(
     }
     .with(SteamButton::UpperLeftBack)
     .with(SteamButton::RightStickTouch);
-    let all = |mirror: &Mirror| {
-        mirror.is_held(MirrorButton::UpperLeftBack)
-            && mirror.is_touched(MirrorTouch::RightStick)
+    let all = |mirror: &PadSnapshot| {
+        mirror.is_held(SnapshotButton::UpperLeftBack)
+            && mirror.is_touched(SnapshotTouch::RightStick)
             && mirror
                 .second_touchpad
                 .is_some_and(|[contact, _]| contact.down && contact.x > 0.7 && contact.y < 0.3)
@@ -1065,8 +1065,8 @@ async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have(
             mirror.motion.is_some() && mirror.touchpad.is_some(),
             "{mirror:?}"
         );
-        assert!(!mirror.is_held(MirrorButton::LowerLeftBack), "{mirror:?}");
-        assert!(!mirror.is_touched(MirrorTouch::LeftStick), "{mirror:?}");
+        assert!(!mirror.is_held(SnapshotButton::LowerLeftBack), "{mirror:?}");
+        assert!(!mirror.is_touched(SnapshotTouch::LeftStick), "{mirror:?}");
     }
 
     drop((of_pad, of_virtual));

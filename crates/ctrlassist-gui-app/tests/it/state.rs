@@ -1,7 +1,7 @@
 //! The daemon's state in the window: what a snapshot of the mirror
 //! says, and what the window shows of it.
 
-use ctrlassist::{DaemonClient, Hiding, Problem, Profile, Reloaded, TrayClient};
+use ctrlassist::{DaemonClient, Hiding, Problem, Profile, ReloadReport, TrayClient};
 use ctrlassist_daemon::{Daemon, Paths};
 use ctrlassist_gui::state::{
     Presence, Snapshot, ask_for_services, health, reload_banner, reload_summary, watch,
@@ -165,10 +165,10 @@ fn the_window_shows_a_snapshot_and_the_banner_for_another_version() {
 #[test]
 fn a_reload_is_summed_up_and_its_wrong_profiles_listed() {
     assert_eq!(
-        reload_summary(&Reloaded::default()),
+        reload_summary(&ReloadReport::default()),
         "Nothing changed on disk"
     );
-    let reloaded = Reloaded {
+    let reloaded = ReloadReport {
         changed: vec!["couch".into(), "den".into()],
         removed: vec!["desk".into()],
         wrong: vec![Profile {
@@ -186,7 +186,7 @@ fn a_reload_is_summed_up_and_its_wrong_profiles_listed() {
         reload_summary(&reloaded),
         "Profiles: 2 read again, 1 gone, 1 running updated"
     );
-    assert_eq!(reload_banner(&Reloaded::default()).title, "");
+    assert_eq!(reload_banner(&ReloadReport::default()).title, "");
     let banner = reload_banner(&reloaded);
     assert_eq!(banner.message, "den.toml: mode: needs a primary");
 }

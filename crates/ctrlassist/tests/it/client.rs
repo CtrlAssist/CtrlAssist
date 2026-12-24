@@ -114,7 +114,7 @@ async fn a_client_follows_the_daemon_through_its_lifetimes() {
     assert!(client.service_info().is_none());
     assert_eq!(client.daemon_state().unwrap(), None);
     assert!(matches!(
-        client.version().await,
+        client.fetch_version().await,
         Err(Error::Unavailable { .. })
     ));
 
@@ -132,7 +132,7 @@ async fn a_client_follows_the_daemon_through_its_lifetimes() {
         assert_eq!(state.version, VERSION);
         assert_eq!(state.realtime, daemon.is_realtime());
         assert_eq!(client.service_info().unwrap().version, VERSION);
-        assert_eq!(client.version().await.unwrap(), VERSION);
+        assert_eq!(client.fetch_version().await.unwrap(), VERSION);
         client.check_version().await.unwrap();
 
         daemon.stop().await;
@@ -261,7 +261,7 @@ async fn a_daemon_on_another_version_is_refused_until_it_restarts() {
         client.daemon_state(),
         Err(Error::VersionMismatch { .. })
     ));
-    assert_eq!(client.version().await.unwrap(), "99.0.0", "ungated");
+    assert_eq!(client.fetch_version().await.unwrap(), "99.0.0", "ungated");
     assert_eq!(client.service_info().unwrap().version, "99.0.0", "ungated");
     // A mismatched daemon lists nothing this client can read, so there is
     // nothing to wait for.
@@ -773,7 +773,7 @@ async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
     let mirror = client.mirror_pad("address:0a:1b:2c:3d:4e:14");
     assert_eq!(mirror.latest(), None);
     let key = keys::mirror(&keys::pad_id("address:0a:1b:2c:3d:4e:14"));
-    let held = |left: f32| ctrlassist::Mirror {
+    let held = |left: f32| ctrlassist::PadSnapshot {
         left: [left, 0.0],
         right: [0.0, 0.0],
         triggers: [0.0, 0.0],
@@ -895,7 +895,7 @@ async fn a_client_whose_own_session_closes_has_no_daemon_from_then() {
     let mirror = client.mirror_pad("address:0a:1b:2c:3d:4e:14");
     assert_eq!(mirror.latest(), None);
     assert!(matches!(
-        client.version().await,
+        client.fetch_version().await,
         Err(Error::Unavailable { .. })
     ));
     daemon.stop().await;
@@ -912,7 +912,7 @@ async fn somebody_who_says_nothing_is_neither_there_nor_known_absent() {
     let client = DaemonClient::connect(&socket).unwrap();
     let asked = std::time::Instant::now();
     assert!(matches!(
-        client.version().await,
+        client.fetch_version().await,
         Err(Error::Unavailable { .. })
     ));
     assert!(
@@ -948,7 +948,7 @@ async fn a_client_over_a_closed_session_has_no_daemon() {
     assert_eq!(mirror.latest(), None);
     assert_eq!(client.clients(), Vec::new());
     assert!(matches!(
-        client.version().await,
+        client.fetch_version().await,
         Err(Error::Unavailable { .. })
     ));
     drop(router);

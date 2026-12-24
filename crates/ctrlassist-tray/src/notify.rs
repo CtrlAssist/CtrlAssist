@@ -387,7 +387,7 @@ pub async fn serve_settings(session: Session, config: PathBuf, notifier: Notifie
                     publish(settings).await;
                 }
                 responder
-                    .answer(reloaded.map(|changed| rpc::ReloadReport { changed }))
+                    .answer(reloaded.map(|changed| rpc::SettingsReloadReport { changed }))
                     .await;
             }
         }

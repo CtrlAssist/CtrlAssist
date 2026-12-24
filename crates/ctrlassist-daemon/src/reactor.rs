@@ -852,7 +852,7 @@ impl Reactor {
     /// Reads the daemon's files again, publishes what changed, starts
     /// what can now start by itself, and sets the running setups whose
     /// profiles changed to taking them up.
-    async fn reload(&mut self) -> rpc::Reloaded {
+    async fn reload(&mut self) -> rpc::ReloadReport {
         let (changed, removed) = self
             .change_profiles(Profiles::reload)
             .await
@@ -883,7 +883,7 @@ impl Reactor {
                 self.start_if_it_can(name).await;
             }
         }
-        rpc::Reloaded {
+        rpc::ReloadReport {
             changed,
             removed,
             wrong,
@@ -905,7 +905,7 @@ impl Reactor {
                 request.millis
             )));
         }
-        if !request.by.any() {
+        if !request.by.has_any() {
             return Err(WireError::bad_request(
                 "nothing to identify the pad by was asked for",
             ));

@@ -161,7 +161,7 @@ pub mod icon {
                 "battery",
             ],
         ];
-        let steps = if battery.icon_charging() {
+        let steps = if battery.has_charging_icon() {
             &CHARGING
         } else {
             &PLAIN

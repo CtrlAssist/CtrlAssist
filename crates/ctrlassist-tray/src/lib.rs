@@ -118,7 +118,7 @@ pub(crate) async fn follow(
         if !daemon.is_available() {
             fields.clear();
         } else if fields.is_empty() {
-            match daemon.preset_form().await {
+            match daemon.fetch_preset_form().await {
                 Ok(served) => fields = served,
                 Err(error) => warn!(%error, "the daemon didn't say what a preset's fields are"),
             }

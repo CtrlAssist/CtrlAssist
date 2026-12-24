@@ -12,7 +12,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::profile::{Audio, Hide, Identity, NO_BUTTON, Preset, Rumble, SCHEMA, gyro_button_names};
+use crate::profile::{
+    Audio, HideMode, Identity, NO_BUTTON, Preset, Rumble, SCHEMA, gyro_button_names,
+};
 
 /// One choice of a field that offers choices.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -135,7 +137,7 @@ impl Field {
     /// Reporting what is wrong with those is left to the daemon's
     /// check.
     #[must_use]
-    pub fn has_choice(&self, preset: &str, value: &str) -> bool {
+    pub fn accepts(&self, preset: &str, value: &str) -> bool {
         let Kind::Choice { choices } = &self.kind else {
             return true;
         };
@@ -428,24 +430,24 @@ fn all_fields() -> Vec<Field> {
             kind: Kind::Choice {
                 choices: vec![
                     choice(
-                        Hide::Full.as_str(),
+                        HideMode::Full.as_str(),
                         "Hidden",
                         "Games don't see them: the hiding service takes them away, or they are grabbed where it isn't there, as a Steam Controller off its cable is.",
                     ),
                     choice(
-                        Hide::Grab.as_str(),
+                        HideMode::Grab.as_str(),
                         "Grabbed",
                         "Most games don't see them. A program that reads pads another way, as Steam does, still does.",
                     ),
                     choice(
-                        Hide::None.as_str(),
+                        HideMode::None.as_str(),
                         "Visible",
                         "Games see them beside the virtual pad, and may take what is pressed twice.",
                     ),
                 ],
             },
             presets: Vec::new(),
-            default: Hide::default().as_str().to_string(),
+            default: HideMode::default().as_str().to_string(),
             group: String::new(),
         },
         audio(
@@ -503,7 +505,7 @@ pub fn to_toml(fields: &[Field], values: &Values) -> String {
         }
         // Nor a choice the preset doesn't offer, as one kept from another
         // preset is: it stands at its default.
-        if !field.has_choice(preset, value) {
+        if !field.accepts(preset, value) {
             continue;
         }
         // A number and the two words stand bare; anything else, under any

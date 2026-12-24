@@ -84,7 +84,7 @@ impl SocketWatch {
             // A directory made between the try at it and the watch on
             // the one above was made unheard, and what is made in it
             // would be: placed again, the watch moves down to it.
-            if !self.below_is_there() {
+            if !self.is_next_dir_present() {
                 return there;
             }
         }
@@ -93,7 +93,7 @@ impl SocketWatch {
     /// Returns whether the watch is on a directory above the socket's
     /// own while the next directory down, toward the socket, already
     /// exists.
-    fn below_is_there(&self) -> bool {
+    fn is_next_dir_present(&self) -> bool {
         let Some((_, watch)) = &self.dir else {
             return false;
         };
@@ -362,12 +362,12 @@ mod tests {
         let path = own.join("zenoh.sock");
         let mut watch = SocketWatch::new(&path).unwrap();
         assert_eq!(watch.dir.as_ref().unwrap().1, dir.path());
-        assert!(!watch.below_is_there(), "not made yet");
+        assert!(!watch.is_next_dir_present(), "not made yet");
         std::fs::create_dir(&own).unwrap();
-        assert!(watch.below_is_there());
+        assert!(watch.is_next_dir_present());
         assert!(!watch.place(), "no socket in it yet");
         assert_eq!(watch.dir.as_ref().unwrap().1, own);
-        assert!(!watch.below_is_there(), "on the socket's own");
+        assert!(!watch.is_next_dir_present(), "on the socket's own");
         let _listener = bound(&path);
         assert!(hears(&mut watch), "and what is made in it is heard");
     }

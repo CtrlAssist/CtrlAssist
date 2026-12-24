@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use ctrlassist::{DaemonClient, Pad, Profile, Setup};
 use ctrlassist_protocol::payload;
-use ctrlassist_protocol::profile::{Hide, Plan};
+use ctrlassist_protocol::profile::{HideMode, Plan};
 use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tracing::warn;
@@ -236,7 +236,7 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                     .map(|(_, plan, _)| plan.hide)
             });
             let visibility = match (pad.setup.is_some(), pad.hidden, asked) {
-                (false, ..) | (true, false, Some(Hide::None)) => gettext("Visible"),
+                (false, ..) | (true, false, Some(HideMode::None)) => gettext("Visible"),
                 (true, true, _) => gettext("Hidden"),
                 (true, false, _) => gettext("Grabbed"),
             };

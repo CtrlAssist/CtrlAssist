@@ -90,14 +90,14 @@ impl<'a> Version<'a> {
             Some((version, build)) => (version, Some(build)),
             None => (version, None),
         };
-        if build.is_some_and(|build| !identifiers(build, false)) {
+        if build.is_some_and(|build| !is_identifier_list(build, false)) {
             return None;
         }
         let (core, pre) = match version.split_once('-') {
             Some((core, pre)) => (core, Some(pre)),
             None => (version, None),
         };
-        if pre.is_some_and(|pre| !identifiers(pre, true)) {
+        if pre.is_some_and(|pre| !is_identifier_list(pre, true)) {
             return None;
         }
         let mut numbers = core.split('.').map(number);
@@ -125,7 +125,7 @@ fn number(part: &str) -> Option<u64> {
 /// Returns whether `list` consists of dot-separated, non-empty
 /// identifiers of ASCII alphanumerics and hyphens. In a pre-release, a
 /// numeric identifier must also have no leading zero.
-fn identifiers(list: &str, pre_release: bool) -> bool {
+fn is_identifier_list(list: &str, pre_release: bool) -> bool {
     list.split('.').all(|id| {
         let charset = !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
         let numeric = id.bytes().all(|b| b.is_ascii_digit());

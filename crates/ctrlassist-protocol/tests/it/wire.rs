@@ -42,7 +42,7 @@ async fn serve(
                 }
                 Some(((), daemon::Incoming::Reload((), responder))) => {
                     responder
-                        .ok(&ctrlassist_protocol::rpc::Reloaded::default())
+                        .ok(&ctrlassist_protocol::rpc::ReloadReport::default())
                         .await;
                 }
                 // Refused already, with a typed error.

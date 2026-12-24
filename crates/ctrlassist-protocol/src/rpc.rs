@@ -77,7 +77,7 @@ impl IdentifyBy {
 
     /// Returns whether any feature is requested.
     #[must_use]
-    pub fn any(self) -> bool {
+    pub fn has_any(self) -> bool {
         self.buzz || self.light || self.sound
     }
 }
@@ -149,7 +149,7 @@ pub struct UpdateRequest {
 /// The reply to `update`: what the change costs, or what it did cost if
 /// it was made.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Updated {
+pub struct UpdateReport {
     /// Whether the setup's virtual pads are made anew, which a game
     /// sees as its pad disconnecting and another connecting.
     pub disruptive: bool,
@@ -183,7 +183,7 @@ pub struct SelectRequest {
 /// The reply to `reload`: what the daemon found changed in its files,
 /// and what it is doing about it.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Reloaded {
+pub struct ReloadReport {
     /// The names of the profiles that are new or whose text changed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed: Vec<String>,
@@ -266,7 +266,7 @@ pub struct NotificationSettingsPatch {
 
 /// The reply to the tray's `reload`.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ReloadReport {
+pub struct SettingsReloadReport {
     /// Whether the file differed from the switches the tray held, so
     /// that the reload changed one.
     pub changed: bool,
@@ -307,20 +307,23 @@ mod tests {
 
     #[test]
     fn an_update_s_reply_from_a_daemon_that_does_not_number_its_starts_reads_as_start_0() {
-        let older: Updated = serde_json::from_str(r#"{"disruptive":true}"#).unwrap();
+        let older: UpdateReport = serde_json::from_str(r#"{"disruptive":true}"#).unwrap();
         assert_eq!(
             older,
-            Updated {
+            UpdateReport {
                 disruptive: true,
                 start: 0
             }
         );
-        let numbered = Updated {
+        let numbered = UpdateReport {
             disruptive: true,
             start: 9,
         };
         let text = serde_json::to_string(&numbered).unwrap();
         assert_eq!(text, r#"{"disruptive":true,"start":9}"#);
-        assert_eq!(serde_json::from_str::<Updated>(&text).unwrap(), numbered);
+        assert_eq!(
+            serde_json::from_str::<UpdateReport>(&text).unwrap(),
+            numbered
+        );
     }
 }

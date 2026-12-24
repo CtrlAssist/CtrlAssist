@@ -237,7 +237,7 @@ pub mod daemon {
             Info = "info" (()) -> rpc::ServiceInfo, read;
             /// Rereads the daemon's files from disk, and updates what
             /// is running to match them.
-            Reload = "reload" (()) -> rpc::Reloaded, untimed;
+            Reload = "reload" (()) -> rpc::ReloadReport, untimed;
         }
     }
 }
@@ -265,7 +265,7 @@ pub mod tray {
             /// file.
             Info = "info" (()) -> rpc::ServiceInfo, read;
             /// Applies a hand edit of the tray's settings file.
-            Reload = "reload" (()) -> rpc::ReloadReport, write;
+            Reload = "reload" (()) -> rpc::SettingsReloadReport, write;
         }
     }
 }
@@ -315,7 +315,7 @@ pub mod setup {
             /// Updates a setup to its profile as it is saved now, or
             /// reports what doing so would cost. Replies once the setup
             /// is running again.
-            Update = "update" (rpc::UpdateRequest) -> rpc::Updated, untimed;
+            Update = "update" (rpc::UpdateRequest) -> rpc::UpdateReport, untimed;
             /// Makes a node select another input or output. Replies
             /// once the input thread has been asked; the setup's state
             /// shows when the change has been made.

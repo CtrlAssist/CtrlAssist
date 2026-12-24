@@ -25,14 +25,14 @@ use ctrlassist_protocol::endpoint::{Unary, daemon, pad, profile, setup, tray};
 pub use ctrlassist_protocol::error::ErrorCode;
 pub use ctrlassist_protocol::form;
 pub use ctrlassist_protocol::payload::{
-    Audio, Battery, BatteryState, Client, ClientKind, Daemon as DaemonState, Hiding, Identity,
-    Mirror, MirrorButton, MirrorContact, MirrorMotion, MirrorTouch, Pad, Phase, Problem, Profile,
-    Setup, SetupNode, SetupSink, SetupSource,
+    Audio, Battery, BatteryState, Client, ClientKind, Daemon as DaemonState, Hiding, Identity, Pad,
+    PadSnapshot, Phase, Problem, Profile, Setup, SetupNode, SetupSink, SetupSource, SnapshotButton,
+    SnapshotContact, SnapshotMotion, SnapshotTouch,
 };
 use ctrlassist_protocol::rpc;
 pub use ctrlassist_protocol::rpc::{
-    IdentifyBy, NotificationSettings, NotificationSettingsPatch, ReloadReport, Reloaded,
-    ServiceInfo, Updated,
+    IdentifyBy, NotificationSettings, NotificationSettingsPatch, ReloadReport, ServiceInfo,
+    SettingsReloadReport, UpdateReport,
 };
 pub use error::{BoxError, Error, Result, Service};
 pub use presence::Announcement;
@@ -344,7 +344,7 @@ impl DaemonClient {
 
     /// Returns what the version check learned in the daemon's current
     /// lifetime, which includes the daemon's version. Read from the
-    /// mirror; [`Self::version`] asks the daemon instead.
+    /// mirror; [`Self::fetch_version`] asks the daemon instead.
     ///
     /// `None` while the daemon is down and until the check settles
     /// ([`StateEvent::VersionChecked`]). An incompatible version is
@@ -586,14 +586,14 @@ impl DaemonClient {
     /// now, for use after [`Self::put_profile`]. With `apply` set to
     /// `false`, only reports what the update would cost.
     ///
-    /// [`Updated::disruptive`] in the result says whether the setup's
+    /// [`UpdateReport::disruptive`] in the result says whether the setup's
     /// virtual pads are created anew, which a game sees as its pad
     /// disconnecting. A profile that keeps the setup's virtual pads and
     /// its way of hiding pads is applied live, without that. Any other
     /// change, or a setup that has failed, needs a restart.
     ///
     /// With `apply`, returns once the setup runs again.
-    /// [`Updated::start`] is then the number of the start it runs as.
+    /// [`UpdateReport::start`] is then the number of the start it runs as.
     /// After a restart, that is the number the new start is published
     /// under, which distinguishes it from any other start of the same
     /// name, whatever this client's mirror has seen of it.
@@ -615,7 +615,7 @@ impl DaemonClient {
     ///
     /// Otherwise fails as [`Self::start_setup`] does, including with
     /// [`Error::Gone`], and as any rpc can.
-    pub async fn update_setup(&self, name: &str, apply: bool) -> Result<Updated> {
+    pub async fn update_setup(&self, name: &str, apply: bool) -> Result<UpdateReport> {
         let request = rpc::UpdateRequest {
             name: name.to_string(),
             apply,
@@ -778,7 +778,7 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Fails as any rpc can.
-    pub async fn preset_form(&self) -> Result<Vec<form::Field>> {
+    pub async fn fetch_preset_form(&self) -> Result<Vec<form::Field>> {
         Ok(self.call::<profile::Schema>(&()).await?.fields)
     }
 
@@ -796,7 +796,7 @@ impl DaemonClient {
     ///
     /// Fails with [`Error::Gone`] if the daemon goes before it answers,
     /// and otherwise as any rpc can.
-    pub async fn reload(&self) -> Result<Reloaded> {
+    pub async fn reload(&self) -> Result<ReloadReport> {
         self.call::<daemon::Reload>(&()).await
     }
 
@@ -807,13 +807,13 @@ impl DaemonClient {
     /// # Errors
     ///
     /// Fails as any rpc can, except with [`Error::VersionMismatch`].
-    pub async fn version(&self) -> Result<String> {
+    pub async fn fetch_version(&self) -> Result<String> {
         Ok(self.info().await?.version)
     }
 
     /// Checks that the daemon is there and runs a version this client
     /// can talk to. This is the check that every rpc but
-    /// [`Self::version`] makes first, on its own.
+    /// [`Self::fetch_version`] makes first, on its own.
     ///
     /// # Errors
     ///
@@ -978,7 +978,7 @@ impl TrayClient {
     /// # Errors
     ///
     /// Fails as any rpc can.
-    pub async fn notification_settings_status(&self) -> Result<NotificationSettings> {
+    pub async fn fetch_notification_settings(&self) -> Result<NotificationSettings> {
         self.call::<tray::Get>(&()).await
     }
 
@@ -1017,7 +1017,7 @@ impl TrayClient {
     /// The tray refuses with [`ErrorCode::SettingsUnreadable`] if the
     /// file is missing or doesn't hold valid settings. The message says
     /// why. Also fails as any rpc can.
-    pub async fn reload_config(&self) -> Result<ReloadReport> {
+    pub async fn reload_config(&self) -> Result<SettingsReloadReport> {
         self.call::<tray::Reload>(&()).await
     }
 
@@ -1145,10 +1145,10 @@ impl StateWatcher {
             replay.extend(announced);
             events
         });
-        Self::merging(replay, daemon, tray, &config)
+        Self::from_receivers(replay, daemon, tray, &config)
     }
 
-    fn merging(
+    fn from_receivers(
         replay: Vec<StateEvent>,
         daemon: broadcast::Receiver<StateEvent>,
         tray: Option<broadcast::Receiver<StateEvent>>,
@@ -1289,7 +1289,7 @@ mod tests {
     #[tokio::test]
     async fn a_lagging_watcher_is_told_to_refresh() {
         let (events, behind) = broadcast::channel(2);
-        let mut watcher = StateWatcher::merging(Vec::new(), behind, None, &quiet());
+        let mut watcher = StateWatcher::from_receivers(Vec::new(), behind, None, &quiet());
         for _ in 0..5 {
             events.send(StateEvent::DaemonStateChanged).unwrap();
         }
@@ -1314,7 +1314,7 @@ mod tests {
     async fn a_watcher_hands_over_what_already_holds_first() {
         let (events, heard) = broadcast::channel(4);
         let (tray_events, tray_heard) = broadcast::channel(4);
-        let mut watcher = StateWatcher::merging(
+        let mut watcher = StateWatcher::from_receivers(
             vec![StateEvent::DaemonAppeared],
             heard,
             Some(tray_heard),
@@ -1338,7 +1338,7 @@ mod tests {
         let config = StateWatcherConfig {
             fallback_poll_interval: Duration::from_millis(50),
         };
-        let mut watcher = StateWatcher::merging(Vec::new(), heard, None, &config);
+        let mut watcher = StateWatcher::from_receivers(Vec::new(), heard, None, &config);
         assert_eq!(watcher.try_next(), None);
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(watcher.try_next(), Some(StateEvent::FallbackPoll));
@@ -1354,7 +1354,7 @@ mod tests {
         let config = StateWatcherConfig {
             fallback_poll_interval: Duration::MAX,
         };
-        let mut watcher = StateWatcher::merging(Vec::new(), heard, None, &config);
+        let mut watcher = StateWatcher::from_receivers(Vec::new(), heard, None, &config);
         assert_eq!(watcher.try_next(), None);
         events.send(StateEvent::DaemonStateChanged).unwrap();
         assert_eq!(watcher.next().await, Some(StateEvent::DaemonStateChanged));

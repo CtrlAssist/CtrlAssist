@@ -142,7 +142,11 @@ impl Handshake {
     ///
     /// Returns the lifetime's number. A check that retries stops when
     /// that number changes.
-    pub(crate) fn appeared(&self, events: &broadcast::Sender<StateEvent>, session: ZenohId) -> u64 {
+    pub(crate) fn begin_lifetime(
+        &self,
+        events: &broadcast::Sender<StateEvent>,
+        session: ZenohId,
+    ) -> u64 {
         let mut known = self.lock();
         known.lifetime += 1;
         known.on = Some(session);
@@ -156,7 +160,7 @@ impl Handshake {
     /// acting on the announcement finds none.
     ///
     /// Doesn't wait for a check in flight, whose answer won't be kept.
-    pub(crate) fn disappeared(&self, events: &broadcast::Sender<StateEvent>) {
+    pub(crate) fn end_lifetime(&self, events: &broadcast::Sender<StateEvent>) {
         let mut known = self.lock();
         known.lifetime += 1;
         known.on = None;
@@ -296,8 +300,8 @@ mod tests {
     async fn an_answer_got_with_no_token_is_not_kept_for_the_next_daemon() {
         let handshake = Handshake::new(Service::Daemon);
         let (events, mut heard) = broadcast::channel(16);
-        handshake.appeared(&events, session(1));
-        handshake.disappeared(&events);
+        handshake.begin_lifetime(&events, session(1));
+        handshake.end_lifetime(&events);
         // The old daemon, draining, on another version.
         let old = handshake
             .ensure_checked(&events, session(1), || async { Ok(info("99.0.0")) })
@@ -307,7 +311,7 @@ mod tests {
         assert!(handshake.known_mismatch().is_none());
 
         // The new daemon, on this version: its own check settles.
-        handshake.appeared(&events, session(1));
+        handshake.begin_lifetime(&events, session(1));
         assert!(
             handshake.info().is_none(),
             "the new lifetime starts unchecked"
@@ -337,7 +341,7 @@ mod tests {
         let (events, _heard) = broadcast::channel(16);
         handshake
             .ensure_checked(&events, session(1), || async {
-                handshake.appeared(&events, session(1));
+                handshake.begin_lifetime(&events, session(1));
                 Ok(info(VERSION))
             })
             .await
@@ -354,7 +358,7 @@ mod tests {
         let (_, replay) = handshake.subscribe(&events);
         assert!(replay.is_empty(), "nothing is up");
 
-        handshake.appeared(&events, session(1));
+        handshake.begin_lifetime(&events, session(1));
         handshake
             .ensure_checked(&events, session(1), || async { Ok(info("99.0.0")) })
             .await
@@ -373,7 +377,7 @@ mod tests {
             ]
         );
         assert!(drain(&mut late).is_empty(), "not heard again");
-        handshake.disappeared(&events);
+        handshake.end_lifetime(&events);
         assert_eq!(drain(&mut late), [StateEvent::DaemonDisappeared]);
         let (_, replay) = handshake.subscribe(&events);
         assert!(replay.is_empty(), "nothing holds once it went");
@@ -387,7 +391,7 @@ mod tests {
     async fn an_answer_is_the_session_s_it_was_got_on() {
         let handshake = Handshake::new(Service::Daemon);
         let (events, _) = broadcast::channel(16);
-        handshake.appeared(&events, session(1));
+        handshake.begin_lifetime(&events, session(1));
         handshake
             .ensure_checked(&events, session(1), || async { Ok(info(VERSION)) })
             .await

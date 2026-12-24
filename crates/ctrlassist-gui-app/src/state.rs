@@ -292,7 +292,7 @@ pub async fn watch(daemon: DaemonClient, tray: TrayClient, mut show: impl FnMut(
         if !snapshot.presence.is_up() {
             fields.clear();
         } else if fields.is_empty() {
-            match daemon.preset_form().await {
+            match daemon.fetch_preset_form().await {
                 Ok(served) => fields = served,
                 Err(error) => warn!(%error, "the daemon didn't say what a preset's fields are"),
             }
@@ -317,7 +317,7 @@ pub async fn watch(daemon: DaemonClient, tray: TrayClient, mut show: impl FnMut(
 
 /// What a reload found, in a line for the toast.
 #[must_use]
-pub fn reload_summary(reloaded: &ctrlassist::Reloaded) -> String {
+pub fn reload_summary(reloaded: &ctrlassist::ReloadReport) -> String {
     let read = reloaded.changed.len();
     let gone = reloaded.removed.len();
     if read == 0 && gone == 0 {
@@ -341,7 +341,7 @@ pub fn reload_summary(reloaded: &ctrlassist::Reloaded) -> String {
 /// The reload banner for profiles a reload found wrong, one per line as
 /// the daemon reports them; empty when none is.
 #[must_use]
-pub fn reload_banner(reloaded: &ctrlassist::Reloaded) -> ErrorState {
+pub fn reload_banner(reloaded: &ctrlassist::ReloadReport) -> ErrorState {
     let lines: Vec<String> = reloaded
         .wrong
         .iter()

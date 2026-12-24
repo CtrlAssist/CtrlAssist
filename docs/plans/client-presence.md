@@ -2,12 +2,12 @@
 
 ## State
 
-- **Status:** built, and reworked after two rounds of review. Every step is done: both spikes, the SDK's link, the tray on it, the token and its list, `status`, and the docs. Three reviewers read the whole change on 2026-12-24, at the maintainer's word, for correctness, for what the reworking had left behind, and for the design, its claims and what the tests reach; and read it again after it was reworked. What they found each time and what was done of it is under Reviewed and Reviewed again.
-- **Open:** [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147), a draft. It holds the change as it was before the reviews; what they changed is committed here and not pushed.
-- **Passed here:** every gate but the tests; and of the tests the SDK's, the protocol's, the tray's and the window's, the daemon's of its socket's watch, and the command's of `status`; the SDK's client and presence tests 40 times over. Not run here, the maintainer's own session being in use: the tests that make pads, in the SDK, the command and the terminal interface, which CI runs once the pull request is marked ready.
+- **Status:** built, and reworked after three rounds of review. Every step is done: both spikes, the SDK's link, the tray on it, the token and its list, `status`, and the docs. Three reviewers read the whole change on 2026-12-24, at the maintainer's word, for correctness, for what the reworking had left behind, and for the design, its claims and what the tests reach; and read it again after each time it was reworked. What they found each time and what was done of it is under Reviewed, Reviewed again and Reviewed a third time.
+- **Open:** [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147), marked ready, with the first two reviews' changes pushed. The run that followed its being marked ready skipped the tests, the packages and the Flatpak all the same, so nothing there has run the tests that make pads yet; the next push is the first that does.
+- **Passed here:** every gate but the tests, the doctests among them, which is how the README's example went unbuilt until the third review ran it; and of the tests the SDK's, the protocol's, the tray's and the window's, the daemon's of its socket's watch, and the command's of `status`; the SDK's client and presence tests 40 times over. Not run here, the maintainer's own session being in use: the tests that make pads, in the SDK, the command and the terminal interface, which CI runs once the pull request is marked ready.
 - **Seen on the maintainer's session, 2026-12-24,** before the review: this branch's daemon, tray and window started by the dev recipes in place of the installed ones, and `ctrlassist status` saying `clients: gui 0.5.1, tray 0.5.1`.
 - **Left:** the maintainer's own session through a daemon's restart, a suspend and a log out, with the tray, the window and the terminal interface open, on the reworked build. The plan is retired after it.
-- **Next action:** the maintainer's reading of Reviewed and Reviewed again, and the hands-on session.
+- **Next action:** the maintainer's reading of the three reviews, and the hands-on session.
 
 ## Goal
 
@@ -127,19 +127,44 @@ Left as it is, and why:
 - **Lines of the watch no test reaches:** its queue overflowing, which takes more files than a test should make, and its being interrupted as it reads.
 - **The window's reload and its start,** which need a window.
 
+## Reviewed a third time
+
+Three reviewers again, on 2026-12-24 at the maintainer's word, on the change as the second review left it. One of them put the link through 70 lifetimes of a daemon of 0 to 150 ms each, with the socket's directory removed after every third, and through 200 clients connecting while four others came and went: every client converged, with no event doubled or out of order and no client listed that wasn't there. What was wrong:
+
+- **A daemon that let a session in and was then ten seconds late with its tokens was taken for nobody,** and the client waited for a file that a running daemon never makes again: 2 runs of 19 behind a stand-in that passed zenoh's keepalives and held the rest back. An answer that ends in an error is taken with what came, and the subscription brings the rest; that is what the other 17 runs had come to by zenoh's own timer.
+- **zenoh's trying failing once stopped the file being listened for,** for good, where the watch still worked. The file is waited for alone from then.
+- **The README's example didn't build,** `connect` no longer being awaited, and the doctests hadn't been run.
+- **The test that holds zenoh to the order was wrong one run in three on a busy processor:** it also asserted that the answer holds nothing, which is a matter of timing. It asserts the order alone, and passed 60 times of 60 on one processor.
+- **A thread left trying for each wait that was dropped,** and one for each try while a file came and went. One open is begun for each session waited for and waited on through every try; the one thread it can leave is said where it is made.
+- **A client that found two trays there kept the first one's release** as that one went. A lifetime ends as any token it began with goes.
+- **Somebody found where nobody was read as nobody still,** so a call was refused at once where it is given its time.
+- **`status` listed two releases of one kind in the order of their sessions' ids,** which no two runs share. In order of kind and release.
+- **Of the shape:** a session's tokens kept in three places and in step by hand, which is one channel of one state now, with the lock, the second channel and a type parameter that was there for tests gone; two waits run by flags; an `Arc` around what is shared already, twice; a task that did nothing, to fill a field; a wait for tokens whose sender has gone, written out twice; and names that said one word five ways or nothing at the call (`says`, `of`, `apart`, `kept`, `Zenoh`, `next`).
+- **Of the tests:** one that could pass with no session ever open; a stand-in process left running by a test that failed; one that polled for what is an event; a tray's coming said to say nothing and not looked at.
+- **Of what is written:** where zenoh passes over a token, in the command's own comment; why another subscriber on the client's session costs it its tokens, which is zenoh ending every interest in those keys and not one interest shared; and this plan's own State and Deviations.
+
+Left as it is, and why:
+
+- **A call to a daemon that is killed ends as one that wasn't answered, and not as one whose daemon went:** zenoh ends what is asked on a lost session before it takes the session's tokens back. It did before this change too, 12 runs of 12 on `main`. Which error it should be is the maintainer's to say; what the call's own docs say of it is right now.
+- **The two seconds a call waits while nobody is found out yet** are the protocol's own, for a service to be found, and are in the README's table. A state for somebody who doesn't answer would make it an event, at the cost of a first call to a stalled daemon waiting zenoh's ten.
+- **The lines that take an answer ended in an error** are reached only behind a daemon stalled for ten seconds, which no test here waits out.
+- **`session`, `with_session` and `Announcement::on` hand zenoh's own types across the SDK's edge.** A way to serve on each session without them would hide it, and is more than this change.
+- **Two tests that pass in silence for a user who may read anything,** where they should say they skipped.
+
 ## Deviations
 
 - **Steps 6 to 8 are one commit:** the tray's lifetime following the new key, the tray declaring it and the old key's removal don't pass the gates apart.
-- **A client says so by `announce`, after it connects,** and not by naming its kind as it connects: the tray has to say so on the session it serves on, after its rpcs, which only it knows the moment of. So there are two ways in, `DaemonClient::announce` for a client that only reads and `Presence::on` for one that serves.
+- **A client says so by `announce`, after it connects,** and not by naming its kind as it connects: the tray has to say so on the session it serves on, after its rpcs, which only it knows the moment of. So there are two ways in, `DaemonClient::announce` for a client that only reads and `Announcement::on` for one that serves.
 - **The list of clients is read from the link's tokens,** which every session has whole: the plan's separate subscription for it, and the two ways it was first filled for a client that is followed and for a command's, went with the review.
 - **The About page's line for the tray names the new key,** `ctrlassist/alive/client/tray/**`, and its screenshot was made anew for it.
 - **A session let go of is dropped and not closed:** closing it as the daemon's token went failed a call that had just taken it as a closed link, where it should have said the daemon went away, once in 25 runs of one test. It closes as the last to hold it lets go.
 
 - **`serve_while_daemon` stays, on the client's session:** the plan had it removed with the tray's second link. What it does, serve while a daemon is there, is still the tray's to do; what went is the link it opened.
 - **`DaemonClient::session` is new and public,** for a client that serves something itself, which today is the tray. It hands over zenoh's own session, as `with_session` already takes one.
+- **Nothing makes the socket's directory,** where the answer first chosen was that the client does: the protocol's watch waits for it from the directory above, and makes nothing.
 - **`look_up` is gone from both clients** with nothing in its place to call: presence is known from the link by itself. A client over a session its caller gives must be given it before the caller subscribes to liveliness on it.
 
-- **One `unsafe` call in the SDK,** in `link.rs`: tokio takes a descriptor to wait on only through `AsyncFd::register`, its safe form being deprecated as unsound. The descriptor is the watch's own. The other way was a thread that polls, as the daemon's watch on logind's seats is built, with a second descriptor to wake it as the link is dropped.
+- **One `unsafe` call in the SDK,** in `link/appearing.rs`: tokio takes a descriptor to wait on only through `AsyncFd::register`, its safe form being deprecated as unsound. The descriptor is the watch's own. The other way was a thread that polls, as the daemon's watch on logind's seats is built, with a second descriptor to wake it as the link is dropped.
 - **An rpc asked with nobody on the socket is unavailable at once,** where it waited two seconds for a service to be found: nobody listening is known. Only while that isn't found out yet is it waited for, for as long as a call gives a service to be found in.
 - **A pad's mirror follows the link too,** which the plan didn't say: kept through a daemon's restart, it is subscribed again on the next session. `mirror_pad` no longer fails where it couldn't subscribe; it says so in the log and tries on the next session.
 - **The tests that proved a dropped client lets go of its link counted the daemon's peers,** which a client in client mode isn't: one of them passed with nothing behind it once the link changed. They count the daemon's links now.

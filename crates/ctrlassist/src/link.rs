@@ -18,20 +18,29 @@
 //! Each session holds the liveliness tokens the daemon has, kept whole
 //! from the moment it is the link's: the daemon's own and every
 //! client's. One subscription to them is declared, asking for those
-//! there already, and then the daemon is asked which it holds. A
-//! subscription's history doesn't say when it has all arrived; the
-//! answer to the question does end, and it comes on the same link after
-//! the history, so its end is the history's too. What the answer itself
-//! holds can't be gone by: zenoh, in the client's own process, passes
-//! over a token it has already handed that session, so the answer to a
-//! session that has just been sent its tokens as history is that there
-//! are none. And only a token that came by the subscription is one whose
-//! going is said when the session is lost, as when the daemon is killed:
-//! one learned from an answer alone is forgotten by zenoh, and would
-//! stay. The set is kept by the subscription's own callback, so it is as
-//! current as what the session has been sent. A session's tokens are
-//! over once its daemon's has gone: none is held from then, whatever
-//! comes after, the session being one the link lets go of.
+//! there already, and then the daemon is asked which it holds; the two
+//! are taken together once the answer has ended. That is for what zenoh
+//! does, which the architecture's "A router and its clients" has in
+//! full:
+//!
+//! - A subscription's history doesn't say when it has all arrived. The
+//!   answer to the question does end, and it comes on the same link
+//!   after the history, so its end is the history's too.
+//! - What the answer itself holds can't be gone by. zenoh, in the
+//!   client's own process, passes over a token it has already handed
+//!   that session, so a session that is being sent its tokens as
+//!   history is answered with none of them, some or all.
+//! - Only a token that came by the subscription is one whose going is
+//!   said when the session is lost, as when the daemon is killed: one
+//!   learned from an answer alone is forgotten by zenoh, and would stay.
+//!
+//! An answer that ends in an error, as one a stalled daemon is late
+//! with, is taken with what did come, and the subscription brings the
+//! rest as the daemon sends it. The set is kept by the subscription's
+//! own callback, so it is as current as what the session has been sent.
+//! A session's tokens are over once its daemon's has gone: none is held
+//! from then, whatever comes after, the session being one the link lets
+//! go of.
 //!
 //! Everything in the SDK that reads a token reads it here, and nothing
 //! else subscribes to one.
@@ -42,11 +51,11 @@ mod opening;
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use ctrlassist_protocol::caller::{Caller, MATCHING_DEADLINE};
 use ctrlassist_protocol::keys;
-use ctrlassist_protocol::payload::{Client, ClientKind};
+use ctrlassist_protocol::payload::ClientKind;
 use tokio::sync::watch;
 use tracing::{debug, error, warn};
 use zenoh::Session;
@@ -54,28 +63,116 @@ use zenoh::pubsub::Subscriber;
 use zenoh::sample::{Sample, SampleKind};
 
 use self::appearing::{Appearing, Appears};
-use self::opening::{Zenoh, next};
+use self::opening::{SessionOpener, next_session};
 use crate::task::Task;
 use crate::{Error, Result, Service};
 
-/// Whether the liveliness token `key` says `service` is there: the
-/// daemon's own, or a tray's, read as the list of clients reads it, so
-/// that what isn't a client's token is no tray.
-pub(crate) fn says(service: Service, key: &str) -> bool {
+/// Whether the liveliness token `key` is `service`'s: the daemon's own,
+/// or a tray's, read as the list of clients reads it, so that what isn't
+/// a client's token is no tray.
+fn is_token_of(service: Service, key: &str) -> bool {
     match service {
         Service::Daemon => key == keys::daemon_alive(),
-        Service::Tray => {
-            Client::of_key(key).is_some_and(|client| client.kind == ClientKind::Tray.as_str())
-        }
+        Service::Tray => keys::parse_client_alive(key)
+            .is_some_and(|(kind, ..)| kind == ClientKind::Tray.as_str()),
     }
 }
 
-/// The tokens among `held` that say `service` is there.
-pub(crate) fn of(held: &BTreeSet<String>, service: Service) -> BTreeSet<String> {
-    held.iter()
-        .filter(|key| says(service, key))
-        .cloned()
-        .collect()
+/// A token's coming or going.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Edge {
+    Came(String),
+    Went(String),
+}
+
+/// The liveliness tokens a session's daemon holds, as the session's
+/// subscription keeps them: see the module docs.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Tokens {
+    /// Until the daemon has answered which it holds: what has come and
+    /// gone meanwhile, in order.
+    Asking(Vec<Edge>),
+    /// Every token the daemon holds.
+    Whole(BTreeSet<String>),
+    /// The daemon's own went, or the subscription did, with its session.
+    Over,
+}
+
+impl Tokens {
+    /// The tokens held: none until they are whole, and none once over.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &String> {
+        let whole = match self {
+            Self::Whole(keys) => Some(keys),
+            Self::Asking(_) | Self::Over => None,
+        };
+        whole.into_iter().flatten()
+    }
+
+    /// Whether a token of `service`'s is held.
+    pub(crate) fn has(&self, service: Service) -> bool {
+        self.keys().any(|key| is_token_of(service, key))
+    }
+
+    /// The tokens held that are `service`'s.
+    pub(crate) fn of(&self, service: Service) -> BTreeSet<String> {
+        self.keys()
+            .filter(|key| is_token_of(service, key))
+            .cloned()
+            .collect()
+    }
+
+    /// Takes in what the subscription heard; whether what is held
+    /// changed. The daemon's own going is the tokens over.
+    fn hear(&mut self, edge: Edge) -> bool {
+        match (&mut *self, edge) {
+            (Self::Asking(edges), edge) => {
+                edges.push(edge);
+                false
+            }
+            (Self::Whole(keys), Edge::Came(key)) => keys.insert(key),
+            (Self::Whole(_), Edge::Went(key)) if key == keys::daemon_alive() => self.end(),
+            (Self::Whole(keys), Edge::Went(key)) => keys.remove(&key),
+            (Self::Over, _) => false,
+        }
+    }
+
+    /// The daemon has answered with `answered`: with what was heard
+    /// meanwhile, taken in after it and in order, that is every token it
+    /// holds. Whether what is held changed.
+    fn answered(&mut self, answered: BTreeSet<String>) -> bool {
+        let Self::Asking(edges) = self else {
+            // Over already, the session having gone as it was asked.
+            return false;
+        };
+        let edges = std::mem::take(edges);
+        *self = Self::Whole(answered);
+        for edge in edges {
+            self.hear(edge);
+        }
+        true
+    }
+
+    /// Ends them; whether they weren't over already.
+    fn end(&mut self) -> bool {
+        !matches!(std::mem::replace(self, Self::Over), Self::Over)
+    }
+}
+
+/// Returns as `tokens` change, and never once they can't any more: their
+/// sender gone is the session let go of, which its link has said or says
+/// next.
+pub(crate) async fn changed(tokens: &mut watch::Receiver<Tokens>) {
+    if tokens.changed().await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Returns once `tokens` are over.
+async fn over(tokens: &mut watch::Receiver<Tokens>) {
+    // Their sender gone is the subscription gone, which ended them.
+    let _ = tokens
+        .wait_for(|tokens| matches!(tokens, Tokens::Over))
+        .await;
 }
 
 /// A session on the daemon's socket, with the rpcs' caller over it and
@@ -83,31 +180,26 @@ pub(crate) fn of(held: &BTreeSet<String>, service: Service) -> BTreeSet<String> 
 #[derive(Debug)]
 pub(crate) struct Linked {
     pub(crate) session: Session,
-    pub(crate) caller: Arc<Caller>,
-    /// Every token the daemon holds, whole and kept current: see the
-    /// module docs. None once its daemon's has gone, or the session has.
-    tokens: watch::Receiver<BTreeSet<String>>,
+    pub(crate) caller: Caller,
+    tokens: watch::Receiver<Tokens>,
 }
 
 impl Linked {
     /// The tokens the daemon holds, as they come and go.
-    pub(crate) fn tokens(&self) -> watch::Receiver<BTreeSet<String>> {
+    pub(crate) fn tokens(&self) -> watch::Receiver<Tokens> {
         self.tokens.clone()
     }
 
     /// Whether `service`'s token is there now.
     pub(crate) fn has(&self, service: Service) -> bool {
-        self.tokens.borrow().iter().any(|key| says(service, key))
+        self.tokens.borrow().has(service)
     }
 
     /// Returns once `service`'s token isn't there: at once if it isn't
     /// now.
-    pub(crate) async fn gone(&self, service: Service) {
-        let mut held = self.tokens();
+    pub(crate) async fn until_gone(&self, service: Service) {
         // An error is the sender gone, with the session.
-        let _ = held
-            .wait_for(|held| !held.iter().any(|key| says(service, key)))
-            .await;
+        let _ = self.tokens().wait_for(|tokens| !tokens.has(service)).await;
     }
 }
 
@@ -116,7 +208,8 @@ impl Linked {
 pub(crate) enum Current {
     /// Not found out yet: a session is being tried for.
     Looking,
-    /// Nobody is listening on the socket.
+    /// Nobody is listening on the socket, or a session a caller gave is
+    /// over.
     Nobody,
     /// A session.
     Linked(Arc<Linked>),
@@ -136,10 +229,10 @@ impl Current {
 /// which is let go with the last.
 #[derive(Debug, Clone)]
 pub(crate) struct Link {
-    current: Arc<watch::Sender<Current>>,
+    current: watch::Sender<Current>,
     /// What keeps `current`: the task that follows the socket, or the
     /// one that waits for a caller's own session to be over.
-    _keeping: Arc<Task>,
+    _task: Arc<Task>,
 }
 
 impl Link {
@@ -151,41 +244,38 @@ impl Link {
     /// Fails with [`Error::Transport`] if `socket` can't be a zenoh
     /// endpoint.
     pub(crate) fn following(socket: &Path) -> Result<Self> {
-        let opener =
-            Zenoh::on(socket).map_err(|e| Error::transport("name the daemon's socket", e))?;
-        let current = Arc::new(watch::Sender::new(Current::Looking));
-        let keeping = Task::spawn(follow(opener, Appearing::of(socket), Arc::clone(&current)));
+        let opener = SessionOpener::on(socket)
+            .map_err(|e| Error::transport("name the daemon's socket", e))?;
+        let current = watch::Sender::new(Current::Looking);
+        let task = Task::spawn(follow(opener, Appearing::of(socket), current.clone()));
         Ok(Self {
             current,
-            _keeping: Arc::new(keeping),
+            _task: Arc::new(task),
         })
     }
 
     /// A link that is `session` for as long as it is kept, and nobody
     /// once that session's tokens are over: the caller's own, which
     /// nothing here opens again.
-    pub(crate) async fn kept(session: Session) -> Self {
-        let (current, keeping) = match Tokens::of(&session).await {
-            Ok(tokens) => {
-                let current = Arc::new(watch::Sender::new(Current::Linked(tokens.linked(session))));
-                let over = Arc::clone(&current);
-                let keeping = Task::spawn(async move {
-                    tokens.over().await;
-                    over.send_replace(Current::Nobody);
-                });
-                (current, keeping)
+    pub(crate) async fn on(session: Session) -> Self {
+        let subscribed = Subscribed::to(&session)
+            .await
+            .inspect_err(|error| warn!(%error, "the session given can't be told of the daemon's tokens: no daemon is taken to be behind it"))
+            .ok();
+        let current = watch::Sender::new(match &subscribed {
+            Some(subscribed) => Current::Linked(subscribed.linked(session)),
+            None => Current::Nobody,
+        });
+        let ended = current.clone();
+        let task = Task::spawn(async move {
+            if let Some(subscribed) = subscribed {
+                over(&mut subscribed.tokens.subscribe()).await;
+                ended.send_replace(Current::Nobody);
             }
-            Err(error) => {
-                warn!(%error, "the session given can't be told of the daemon's tokens: no daemon is taken to be behind it");
-                (
-                    Arc::new(watch::Sender::new(Current::Nobody)),
-                    Task::spawn(async {}),
-                )
-            }
-        };
+        });
         Self {
             current,
-            _keeping: Arc::new(keeping),
+            _task: Arc::new(task),
         }
     }
 
@@ -260,136 +350,41 @@ pub(crate) struct Each {
     _link: Link,
 }
 
-/// A token's coming or going.
-#[derive(Debug)]
-enum Edge {
-    Came(String),
-    Went(String),
-}
-
-/// A session's tokens, as its subscription's callback keeps them.
-#[derive(Debug)]
-struct Keeping {
-    /// Where the session is: until the daemon has answered, what the
-    /// subscription hears is put by for after its answer.
-    heard: Mutex<Heard>,
-    held: watch::Sender<BTreeSet<String>>,
-    /// Whether the session's tokens are over: its daemon's went, or the
-    /// subscription did, with the session.
-    over: watch::Sender<bool>,
-}
-
-#[derive(Debug)]
-enum Heard {
-    /// What has come and gone, in order, before the daemon's answer.
-    Before(Vec<Edge>),
-    During,
-    Over,
-}
-
-impl Keeping {
-    fn new(heard: Heard, held: BTreeSet<String>) -> Self {
-        Self {
-            heard: Mutex::new(heard),
-            held: watch::Sender::new(held),
-            over: watch::Sender::new(false),
-        }
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Heard> {
-        self.heard
-            .lock()
-            .expect("nothing panics while a session's tokens are held")
-    }
-
-    /// Takes in what the subscription heard.
-    fn hear(&self, edge: Edge) {
-        let mut heard = self.lock();
-        match &mut *heard {
-            Heard::Before(edges) => edges.push(edge),
-            Heard::During => self.take(&mut heard, edge),
-            Heard::Over => {}
-        }
-    }
-
-    /// The daemon has answered with `answered`: with what was heard
-    /// before, that is every token it holds.
-    fn answered(&self, answered: BTreeSet<String>) {
-        let mut heard = self.lock();
-        let Heard::Before(edges) = std::mem::replace(&mut *heard, Heard::During) else {
-            // Over already, the session having gone as it was asked.
-            *heard = Heard::Over;
-            return;
-        };
-        self.held.send_modify(|held| held.extend(answered));
-        for edge in edges {
-            self.take(&mut heard, edge);
-        }
-    }
-
-    /// Takes in one coming or going, under the lock, so that none is
-    /// taken out of order. The daemon's own going is the session's
-    /// tokens over.
-    fn take(&self, heard: &mut Heard, edge: Edge) {
-        if matches!(heard, Heard::Over) {
-            return;
-        }
-        match edge {
-            Edge::Came(key) => {
-                self.held.send_if_modified(|held| held.insert(key));
-            }
-            Edge::Went(key) if key == keys::daemon_alive() => self.end(heard),
-            Edge::Went(key) => {
-                self.held.send_if_modified(|held| held.remove(&key));
-            }
-        }
-    }
-
-    fn end(&self, heard: &mut Heard) {
-        *heard = Heard::Over;
-        self.held.send_if_modified(|held| {
-            let any = !held.is_empty();
-            held.clear();
-            any
-        });
-        self.over.send_replace(true);
-    }
-}
-
 /// Ends a session's tokens as its subscription's callback is dropped,
 /// which zenoh does as the subscription or its session goes.
-struct Ending(Arc<Keeping>);
+struct Ending(watch::Sender<Tokens>);
 
 impl Drop for Ending {
     fn drop(&mut self) {
-        let keeping = &self.0;
-        keeping.end(&mut keeping.lock());
+        self.0.send_if_modified(Tokens::end);
     }
 }
 
-/// A session's liveliness tokens, and the subscription that keeps them.
-struct Tokens<S = Subscriber<()>> {
-    keeping: Arc<Keeping>,
-    _subscriber: S,
+/// A session's subscription to its daemon's liveliness tokens, and the
+/// tokens it keeps.
+struct Subscribed {
+    tokens: watch::Sender<Tokens>,
+    _subscriber: Subscriber<()>,
 }
 
-impl Tokens {
+impl Subscribed {
     /// Subscribes to every token on `session`, then asks its daemon
     /// which it holds, and has them whole once that is answered: see the
     /// module docs.
-    async fn of(session: &Session) -> zenoh::Result<Self> {
-        let keeping = Arc::new(Keeping::new(Heard::Before(Vec::new()), BTreeSet::new()));
-        let ending = Ending(Arc::clone(&keeping));
+    async fn to(session: &Session) -> zenoh::Result<Self> {
+        let tokens = watch::Sender::new(Tokens::Asking(Vec::new()));
+        let ending = Ending(tokens.clone());
         let subscriber = session
             .liveliness()
             .declare_subscriber(keys::alive_wild())
             .history(true)
             .callback(move |sample: Sample| {
                 let key = sample.key_expr().to_string();
-                ending.0.hear(match sample.kind() {
+                let edge = match sample.kind() {
                     SampleKind::Put => Edge::Came(key),
                     SampleKind::Delete => Edge::Went(key),
-                });
+                };
+                ending.0.send_if_modified(|tokens| tokens.hear(edge));
             })
             .await?;
         let replies = session.liveliness().get(keys::alive_wild()).await?;
@@ -399,56 +394,48 @@ impl Tokens {
                 Ok(sample) => {
                     answered.insert(sample.key_expr().to_string());
                 }
-                // Not an answer that ended: what was heard may not be all.
+                // The session is kept: the subscription brings what the
+                // answer didn't, and a session let go of here would be
+                // waited for by a file its running daemon never makes
+                // again.
                 Err(error) => {
-                    return Err(
-                        format!("the daemon wasn't heard out on its tokens: {error:?}").into(),
+                    warn!(
+                        ?error,
+                        "the daemon wasn't heard out on its tokens: they come as it sends them"
                     );
                 }
             }
         }
-        keeping.answered(answered);
+        tokens.send_if_modified(|tokens| tokens.answered(answered));
         Ok(Self {
-            keeping,
+            tokens,
             _subscriber: subscriber,
         })
     }
-}
 
-impl<S> Tokens<S> {
     /// `session` with these tokens, for the link to have.
     fn linked(&self, session: Session) -> Arc<Linked> {
         Arc::new(Linked {
-            caller: Arc::new(Caller::new(session.clone())),
+            caller: Caller::new(session.clone()),
             session,
-            tokens: self.keeping.held.subscribe(),
+            tokens: self.tokens.subscribe(),
         })
-    }
-
-    fn has_the_daemons(&self) -> bool {
-        self.keeping.held.borrow().contains(&keys::daemon_alive())
-    }
-
-    /// Returns once the session's tokens are over.
-    async fn over(&self) {
-        let mut over = self.keeping.over.subscribe();
-        // The sender is kept with these tokens, which are borrowed.
-        let _ = over.wait_for(|over| *over).await;
     }
 }
 
 /// Returns when the session of `tokens` is to be let go of: its tokens
 /// are over, or the socket's file was made anew while its daemon held
 /// no token, as by the daemon that comes after one that was stopping.
-async fn kept_while<S>(tokens: &Tokens<S>, appearing: &mut impl Appears) {
-    let mut heard = true;
+async fn until_let_go(tokens: &mut watch::Receiver<Tokens>, appearing: &mut impl Appears) {
     loop {
         tokio::select! {
-            () = tokens.over() => return,
-            made = appearing.appeared(), if heard => {
+            () = over(tokens) => return,
+            made = appearing.appeared() => {
                 if !made {
-                    heard = false;
-                } else if !tokens.has_the_daemons() {
+                    // The file can't be heard made any more.
+                    return over(tokens).await;
+                }
+                if !tokens.borrow().has(Service::Daemon) {
                     return;
                 }
             }
@@ -458,13 +445,15 @@ async fn kept_while<S>(tokens: &Tokens<S>, appearing: &mut impl Appears) {
 
 /// Keeps `current` at what there is of the daemon, for as long as it is
 /// polled.
-async fn follow(opener: Zenoh, mut appearing: Appearing, current: Arc<watch::Sender<Current>>) {
+async fn follow(opener: SessionOpener, mut appearing: Appearing, current: watch::Sender<Current>) {
     loop {
-        let session = next(&opener, &mut appearing, &current).await;
-        let tokens = match Tokens::of(&session).await {
-            Ok(tokens) => tokens,
+        let session = next_session(&opener, &mut appearing, &current).await;
+        let subscribed = match Subscribed::to(&session).await {
+            Ok(subscribed) => subscribed,
+            // Only a session that has closed refuses a subscription or a
+            // question, and none closes that this has just opened.
             Err(error) => {
-                warn!(%error, "a session on the daemon's socket couldn't be told of its tokens; waiting for the next daemon");
+                warn!(%error, "a session on the daemon's socket took no subscription to its tokens; waiting for the next daemon");
                 drop(session);
                 current.send_replace(Current::Nobody);
                 if !appearing.appeared().await {
@@ -477,14 +466,14 @@ async fn follow(opener: Zenoh, mut appearing: Appearing, current: Arc<watch::Sen
             }
         };
         debug!("linked to the daemon's socket");
-        current.send_replace(Current::Linked(tokens.linked(session.clone())));
-        kept_while(&tokens, &mut appearing).await;
+        current.send_replace(Current::Linked(subscribed.linked(session.clone())));
+        until_let_go(&mut subscribed.tokens.subscribe(), &mut appearing).await;
         debug!("the session on the daemon's socket is let go of");
         // Let go of, and not closed: a call that took the session a
         // moment ago is answered on it, or ends as its daemon does, and
         // the session closes as the last to hold it lets go.
         current.send_replace(Current::Looking);
-        drop((tokens, session));
+        drop((subscribed, session));
     }
 }
 
@@ -512,16 +501,8 @@ mod tests {
         (make, Made(makings))
     }
 
-    /// Tokens the daemon has answered with `held`, fed by a test in
-    /// place of a subscription.
-    fn fed(held: &[&str]) -> Tokens<()> {
-        Tokens {
-            keeping: Arc::new(Keeping::new(
-                Heard::During,
-                held.iter().map(ToString::to_string).collect(),
-            )),
-            _subscriber: (),
-        }
+    fn whole(held: &[&str]) -> Tokens {
+        Tokens::Whole(held.iter().map(ToString::to_string).collect())
     }
 
     fn came(key: &str) -> Edge {
@@ -530,6 +511,11 @@ mod tests {
 
     fn went(key: &str) -> Edge {
         Edge::Went(key.to_string())
+    }
+
+    /// What a subscription's callback does with what it hears.
+    fn hear(tokens: &watch::Sender<Tokens>, edge: Edge) {
+        tokens.send_if_modified(|tokens| tokens.hear(edge));
     }
 
     const TUI: &str = "ctrlassist/alive/client/tui/a1/0.6.0";
@@ -541,22 +527,20 @@ mod tests {
     #[test]
     fn what_is_heard_before_the_answer_comes_after_it() {
         let daemon = keys::daemon_alive();
-        let keeping = Keeping::new(Heard::Before(Vec::new()), BTreeSet::new());
-        keeping.hear(came(&daemon));
-        keeping.hear(came(TUI));
-        keeping.hear(went(TUI));
-        assert!(keeping.held.borrow().is_empty(), "not the link's yet");
-        keeping.answered(BTreeSet::from([TUI.to_string(), TRAY.to_string()]));
-        assert_eq!(
-            *keeping.held.borrow(),
-            BTreeSet::from([daemon.clone(), TRAY.to_string()])
-        );
-        assert!(!*keeping.over.borrow());
+        let mut tokens = Tokens::Asking(Vec::new());
+        assert!(!tokens.hear(came(&daemon)));
+        tokens.hear(came(TUI));
+        tokens.hear(went(TUI));
+        assert_eq!(tokens.keys().count(), 0, "not whole yet");
+        assert!(tokens.answered(BTreeSet::from([TUI.to_string(), TRAY.to_string()])));
+        assert_eq!(tokens, whole(&[&daemon, TRAY]));
 
-        // From then on, as it is heard.
-        keeping.hear(went(TRAY));
-        keeping.hear(went("ctrlassist/alive/client/gui/never/0.6.0"));
-        assert_eq!(*keeping.held.borrow(), BTreeSet::from([daemon]));
+        // From then on, as it is heard, and said only where it changes
+        // what is held.
+        assert!(tokens.hear(went(TRAY)));
+        assert!(!tokens.hear(went("ctrlassist/alive/client/gui/never/0.6.0")));
+        assert!(!tokens.hear(came(&daemon)));
+        assert_eq!(tokens, whole(&[&daemon]));
     }
 
     /// The daemon's token going is the session's tokens over: none is
@@ -566,44 +550,56 @@ mod tests {
     #[test]
     fn a_session_s_tokens_are_over_once_its_daemon_s_has_gone() {
         let daemon = keys::daemon_alive();
-        let tokens = fed(&[&daemon, TUI]);
-        let held = tokens.keeping.held.subscribe();
-        tokens.keeping.hear(went(&daemon));
-        assert!(held.borrow().is_empty());
-        assert!(*tokens.keeping.over.borrow());
-        tokens.keeping.hear(came(&daemon));
-        tokens.keeping.hear(came(TRAY));
-        assert!(held.borrow().is_empty(), "over stays over");
+        let mut tokens = whole(&[&daemon, TUI]);
+        assert!(tokens.hear(went(&daemon)));
+        assert_eq!(tokens, Tokens::Over);
+        assert!(!tokens.hear(came(&daemon)));
+        assert!(!tokens.hear(came(TRAY)));
+        assert_eq!(tokens.keys().count(), 0, "over stays over");
 
         // Gone before it answered, with what it then answers.
-        let keeping = Keeping::new(Heard::Before(Vec::new()), BTreeSet::new());
-        keeping.hear(came(&daemon));
-        keeping.hear(went(&daemon));
-        keeping.answered(BTreeSet::from([TUI.to_string()]));
-        assert!(keeping.held.borrow().is_empty() && *keeping.over.borrow());
+        let mut tokens = Tokens::Asking(Vec::new());
+        tokens.hear(came(&daemon));
+        tokens.hear(went(&daemon));
+        tokens.answered(BTreeSet::from([TUI.to_string()]));
+        assert_eq!(tokens, Tokens::Over);
 
-        // And as the subscription goes, with its session.
-        let keeping = Arc::new(Keeping::new(Heard::During, BTreeSet::from([daemon])));
-        drop(Ending(Arc::clone(&keeping)));
-        assert!(keeping.held.borrow().is_empty() && *keeping.over.borrow());
-        keeping.answered(BTreeSet::from([TUI.to_string()]));
-        assert!(keeping.held.borrow().is_empty());
+        // And as the subscription goes, with its session: before the
+        // answer, which then changes nothing, or after it.
+        for held in [Tokens::Asking(vec![came(&daemon)]), whole(&[&daemon])] {
+            let tokens = watch::Sender::new(held);
+            let mut heard = tokens.subscribe();
+            drop(Ending(tokens.clone()));
+            assert!(heard.has_changed().unwrap());
+            assert!(
+                !tokens.send_if_modified(|tokens| {
+                    tokens.answered(BTreeSet::from([TUI.to_string()]))
+                })
+            );
+            assert_eq!(*heard.borrow_and_update(), Tokens::Over);
+            drop(Ending(tokens));
+            assert!(
+                !heard.has_changed().is_ok_and(|changed| changed),
+                "over once"
+            );
+        }
     }
 
     #[tokio::test]
     async fn a_session_is_kept_until_its_tokens_are_over() {
         let daemon = keys::daemon_alive();
         let (make, mut appearing) = made();
-        let tokens = fed(&[&daemon]);
-        let kept = kept_while(&tokens, &mut appearing);
+        let tokens = watch::Sender::new(whole(&[&daemon]));
+        let mut held = tokens.subscribe();
+        let kept = until_let_go(&mut held, &mut appearing);
         tokio::pin!(kept);
         assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
         // The file made anew while the daemon's token is there is its
         // own, heard late: kept.
         make.send(()).unwrap();
-        tokens.keeping.hear(came(TUI));
+        hear(&tokens, came(TUI));
         assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
-        tokens.keeping.hear(went(&daemon));
+        hear(&tokens, went(&daemon));
         kept.await;
     }
 
@@ -611,36 +607,54 @@ mod tests {
     async fn a_session_whose_daemon_holds_no_token_goes_as_the_file_is_made_anew() {
         let daemon = keys::daemon_alive();
         let (make, mut appearing) = made();
-        let tokens = fed(&[]);
+        let tokens = watch::Sender::new(whole(&[]));
         make.send(()).unwrap();
-        kept_while(&tokens, &mut appearing).await;
+        until_let_go(&mut tokens.subscribe(), &mut appearing).await;
 
         // A watch that failed is listened to no more, and the tokens
         // are: the daemon's, which comes after all, and then goes.
         let (make, mut appearing) = made();
         drop(make);
-        let tokens = fed(&[]);
-        let kept = kept_while(&tokens, &mut appearing);
+        let mut held = tokens.subscribe();
+        let kept = until_let_go(&mut held, &mut appearing);
         tokio::pin!(kept);
         assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
-        tokens.keeping.hear(came(&daemon));
+        hear(&tokens, came(&daemon));
         assert!(tokio::time::timeout(BRIEF, &mut kept).await.is_err());
-        tokens.keeping.hear(went(&daemon));
+        hear(&tokens, went(&daemon));
         kept.await;
+    }
+
+    /// Tokens whose sender has gone change no more, and say so to
+    /// nobody: the link says what comes next.
+    #[tokio::test]
+    async fn tokens_that_can_change_no_more_are_waited_on_for_good() {
+        let tokens = watch::Sender::new(whole(&[]));
+        let mut held = tokens.subscribe();
+        hear(&tokens, came(TUI));
+        changed(&mut held).await;
+        drop(tokens);
+        assert!(
+            tokio::time::timeout(BRIEF, changed(&mut held))
+                .await
+                .is_err()
+        );
     }
 
     #[test]
     fn a_tray_s_token_is_one_that_reads_as_a_tray_s() {
-        assert!(says(Service::Daemon, &keys::daemon_alive()));
-        assert!(!says(Service::Daemon, TRAY));
-        assert!(says(Service::Tray, TRAY));
-        assert!(!says(Service::Tray, TUI));
-        assert!(!says(
+        assert!(is_token_of(Service::Daemon, &keys::daemon_alive()));
+        assert!(!is_token_of(Service::Daemon, TRAY));
+        assert!(is_token_of(Service::Tray, TRAY));
+        assert!(!is_token_of(Service::Tray, TUI));
+        assert!(!is_token_of(
             Service::Tray,
             "ctrlassist/alive/client/tray/NOT-AN-ID/0.6.0"
         ));
-        let held = BTreeSet::from([keys::daemon_alive(), TRAY.to_string(), TUI.to_string()]);
-        assert_eq!(of(&held, Service::Tray), BTreeSet::from([TRAY.to_string()]));
+        let held = whole(&[&keys::daemon_alive(), TRAY, TUI]);
+        assert!(held.has(Service::Tray) && held.has(Service::Daemon));
+        assert_eq!(held.of(Service::Tray), BTreeSet::from([TRAY.to_string()]));
+        assert!(!Tokens::Over.has(Service::Daemon));
     }
 
     /// The last copy of a link dropped ends its task, and with it the
@@ -649,19 +663,25 @@ mod tests {
     async fn a_link_dropped_while_it_waits_lets_go() {
         let dir = tempfile::tempdir().unwrap();
         let link = Link::following(&dir.path().join("zenoh.sock")).unwrap();
-        let held = Arc::downgrade(&link.current);
+        let mut sessions = link.sessions();
         let copy = link.clone();
         drop(link);
-        assert!(held.upgrade().is_some(), "a copy keeps it");
-        drop(copy);
-        let ended = tokio::time::timeout(Duration::from_secs(10), async {
-            while held.upgrade().is_some() {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        });
+        // Nobody is found there, and no more is said while a copy keeps
+        // the link.
+        sessions
+            .wait_for(|current| matches!(current, Current::Nobody))
+            .await
+            .unwrap();
         assert!(
-            ended.await.is_ok(),
-            "the task that follows the socket outlived its link"
+            tokio::time::timeout(BRIEF, sessions.changed())
+                .await
+                .is_err()
+        );
+        drop(copy);
+        let ended = tokio::time::timeout(Duration::from_secs(10), sessions.changed());
+        assert!(
+            ended.await.expect("the task outlived its link").is_err(),
+            "the task that follows the socket says no more"
         );
     }
 }

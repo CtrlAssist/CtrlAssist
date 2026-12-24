@@ -26,18 +26,16 @@ impl Appearing {
     /// Watches for `socket`. Where it can't be, the daemon is waited for
     /// by zenoh's own trying.
     pub(super) fn of(socket: &Path) -> Self {
-        let watched = Watched::new(socket)
-            .map_err(|error| error.to_string())
-            .and_then(|watched| {
-                // SAFETY: the descriptor is the watch's own, open for as
-                // long as the watch is and never another, and the watch
-                // is moved into the `AsyncFd`, which drops it.
-                unsafe { AsyncFd::register(watched) }.map_err(|error| error.to_string())
-            });
+        let watched = Watched::new(socket).and_then(|watched| {
+            // SAFETY: the descriptor is the watch's own, open for as
+            // long as the watch is and never another, and the watch
+            // is moved into the `AsyncFd`, which drops it.
+            unsafe { AsyncFd::register(watched) }.map_err(std::io::Error::from)
+        });
         match watched {
             Ok(watched) => Self(Some(watched)),
             Err(error) => {
-                warn!(error, socket = %socket.display(), "the daemon's socket can't be watched for: a daemon that comes is found on zenoh's own retry");
+                warn!(%error, socket = %socket.display(), "the daemon's socket can't be watched for: a daemon that comes is found on zenoh's own retry");
                 Self(None)
             }
         }

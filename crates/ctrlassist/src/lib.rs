@@ -182,9 +182,11 @@ impl DaemonClient {
     /// opens another when its daemon goes, and the client reads as
     /// having no daemon from then. The client subscribes to the
     /// daemon's liveliness tokens on it; see [`Self::session`] for what
-    /// that asks of whoever else has the session.
+    /// that asks of whoever else has the session. Hand it over before
+    /// anything else has subscribed to them on it: tokens the session
+    /// already knows are told in no order with what the client asks.
     pub async fn with_session(session: zenoh::Session) -> Self {
-        Self::over(Link::kept(session).await)
+        Self::over(Link::on(session).await)
     }
 
     fn over(link: Link) -> Self {
@@ -214,10 +216,9 @@ impl DaemonClient {
     /// it with it: declare again on the session the next daemon has.
     ///
     /// Declare no liveliness subscriber on it for the keys the client
-    /// follows itself, `ctrlassist/alive/**`: zenoh keeps one interest
-    /// for a session's subscribers to the same keys, and one of them
-    /// dropped takes the client's with it, which then hears of no token
-    /// again. [`Self::clients`] and the two clients' own reads say what
+    /// follows itself, `ctrlassist/alive/**`: as one is dropped, zenoh
+    /// ends the session's every interest in those keys, the client's
+    /// among them, which then hears of no token again. [`Self::clients`] and the two clients' own reads say what
     /// those tokens say.
     #[must_use]
     pub fn session(&self) -> Option<zenoh::Session> {
@@ -756,8 +757,8 @@ impl TrayClient {
     /// [`DaemonClient::is_presence_known`]: `true`, and staying so, once
     /// the tray was found (and [`Self::is_available`] is `true` from that
     /// moment), or none was found there: no tray on a daemon's socket,
-    /// or no daemon serving the socket at all. Read it before `is_available`, so the two agree. A mirror
-    /// read.
+    /// or no daemon serving the socket at all. Read it before
+    /// `is_available`, so the two agree. A mirror read.
     #[must_use]
     pub fn is_presence_known(&self) -> bool {
         self.mirror.is_known()
@@ -873,7 +874,7 @@ async fn checked(
     Ok(linked)
 }
 
-/// Calls `R` of `service`'s on `linked`. An [`untimed`](Unary::UNTIMED)
+/// Calls `service`'s rpc `R` on `linked`. An [`untimed`](Unary::UNTIMED)
 /// rpc waits for its answer for as long as the service's liveliness
 /// token is on that session, and fails with [`Error::Gone`] once it
 /// isn't, at once and without asking if it isn't now. An rpc the service
@@ -882,7 +883,9 @@ async fn checked(
 /// its token goes. One that reaches it after that, and before the token
 /// goes, finds nothing to answer it, and a server that ends otherwise,
 /// as by a panic, drops what it holds: either ends the call with no
-/// answer, as [`Error::Timeout`]. A session let go of is one without its
+/// answer, as [`Error::Timeout`]. So does a daemon that is killed:
+/// zenoh ends what is asked on a session it has lost before it takes
+/// that session's tokens back. A session let go of is one without its
 /// tokens. So an answer, a call dropped, or the token's going ends the
 /// wait; the protocol's caller gives up only after six hours, a limit
 /// there so that zenoh's task for the query ends. Every other rpc waits
@@ -910,7 +913,7 @@ async fn call_while_there<R: Unary<Target = ()>>(
         // An answer that is there with the token's going is the answer.
         biased;
         outcome = call => outcome,
-        () = linked.gone(service) => Err(Error::Gone { service }),
+        () = linked.until_gone(service) => Err(Error::Gone { service }),
     }
 }
 

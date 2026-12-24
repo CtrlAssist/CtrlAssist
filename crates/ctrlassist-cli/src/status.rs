@@ -1,6 +1,7 @@
 //! `status`: the daemon's liveliness and release, its audio, and the
 //! clients connected to it.
 
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
@@ -25,7 +26,8 @@ const ALIVE_WINDOW: Duration = Duration::from_secs(2);
 /// the other end of `session` says. A daemon that is stopping has
 /// withdrawn its token while it may still answer rpcs. Asked on a session
 /// in client mode with no liveliness subscription of its own: with one,
-/// the daemon leaves out of the answer a token it has already sent.
+/// zenoh passes over, in this process, a token it has already handed
+/// the session.
 async fn present(session: &Session) -> Result<bool> {
     let replies = session
         .liveliness()
@@ -117,25 +119,19 @@ async fn published(socket: &Path) -> (Option<Audio>, Option<Vec<Client>>) {
     (audio, client.map(|client| client.clients()))
 }
 
-/// `clients` in a line: each kind with its release, in the list's order,
+/// `clients` in a line: each kind with its release, in order of both,
 /// and how many where several are alike.
 fn listed(clients: &[Client]) -> String {
-    let mut alike: Vec<(&str, &str, usize)> = Vec::new();
+    let mut alike: BTreeMap<(&str, &str), usize> = BTreeMap::new();
     for client in clients {
-        match alike
-            .iter_mut()
-            .find(|(kind, release, _)| (*kind, *release) == (&client.kind, &client.release))
-        {
-            Some((_, _, count)) => *count += 1,
-            None => alike.push((&client.kind, &client.release, 1)),
-        }
+        *alike.entry((&client.kind, &client.release)).or_default() += 1;
     }
     if alike.is_empty() {
         return "none".to_string();
     }
     alike
         .iter()
-        .map(|(kind, release, count)| match count {
+        .map(|((kind, release), count)| match count {
             1 => format!("{kind} {release}"),
             count => format!("{kind} {release} ({count})"),
         })
@@ -278,7 +274,7 @@ mod tests {
                 client("tui", "d4", "0.5.1"),
                 client("tui", "e5", "0.6.0"),
             ]),
-            "gui 0.6.0, tray 0.6.0, tui 0.6.0 (2), tui 0.5.1"
+            "gui 0.6.0, tray 0.6.0, tui 0.5.1, tui 0.6.0 (2)"
         );
     }
 

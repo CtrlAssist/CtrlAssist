@@ -34,9 +34,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ctrlassist_protocol::endpoint::{daemon, tray};
-
 use tokio::sync::{Notify, broadcast, mpsc, watch};
-
 use tracing::{debug, warn};
 use zenoh::Session;
 use zenoh::key_expr::KeyExpr;
@@ -281,18 +279,15 @@ impl<M: Mirror> LifetimeMirror<M> {
     ) -> bool {
         let mut tokens = linked.tokens();
         // A lifetime, and the service's tokens it began with: it is
-        // theirs, and ends when none of them is left, though another of
-        // the service has come meanwhile, as a tray started as the last
-        // one went. That one's release is its own to be asked.
+        // theirs, and ends when any of them goes, though another of the
+        // service is there, as a tray started as the last one went or
+        // two found at once. Which of them answered isn't known, and the
+        // one that is left has its own release to be asked.
         let mut lifetime: Option<(Lifetime, BTreeSet<String>)> = None;
         let there = loop {
-            let present = link::of(&tokens.borrow_and_update(), M::SERVICE);
-            if let Some((begun, with)) = lifetime.take() {
-                if with.is_disjoint(&present) {
-                    self.end(begun).await;
-                } else {
-                    lifetime = Some((begun, with));
-                }
+            let present = tokens.borrow_and_update().of(M::SERVICE);
+            if let Some((ended, _)) = lifetime.take_if(|(_, with)| !with.is_subset(&present)) {
+                self.end(ended).await;
             }
             if lifetime.is_none() {
                 if present.is_empty() {
@@ -303,11 +298,7 @@ impl<M: Mirror> LifetimeMirror<M> {
                 }
             }
             tokio::select! {
-                // Its tokens' sender gone is the session let go of, which
-                // the link has said or says next.
-                changed = tokens.changed() => if changed.is_err() {
-                    break sessions.changed().await.is_ok();
-                },
+                () = link::changed(&mut tokens) => {}
                 changed = sessions.changed() => break changed.is_ok(),
             }
         };

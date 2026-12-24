@@ -3,6 +3,7 @@
 //! tray's lifetime where more than one tray runs.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use ctrlassist::{
     Announcement, Client, ClientKind, DaemonClient, StateEvent, StateWatcher, StateWatcherConfig,
@@ -162,12 +163,42 @@ async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
         .await
         .unwrap();
 
-    // Every event from here to the end, in order: the second tray's
-    // coming said nothing, and each going is said once.
+    // A client that finds the two of them there follows them as one
+    // tray, whichever of them answered it.
+    let late = DaemonClient::connect(&socket).unwrap();
+    let late_tray = TrayClient::beside(&late);
+    let mut late_watcher =
+        StateWatcher::new(&late, Some(&late_tray), StateWatcherConfig::default());
+    next_matching(&mut late_watcher, |e| *e == StateEvent::TrayAppeared).await;
+
+    // The second tray's coming said nothing: no event of a tray's is
+    // waiting, the list having had it since.
+    let of_a_tray =
+        |e: &StateEvent| matches!(e, StateEvent::TrayAppeared | StateEvent::TrayDisappeared);
+    let said = tokio::time::timeout(
+        Duration::from_millis(100),
+        next_matching(&mut watcher, of_a_tray),
+    );
+    assert!(said.await.is_err(), "a second tray's coming was said");
+
+    // Every event of a tray's from here to the end, in order: each
+    // going is said once, and the first, with a tray left, is followed
+    // by that one's coming, for the client that found both too.
     drop(first_there);
-    next_matching(&mut watcher, |e| *e == StateEvent::TrayDisappeared).await;
-    next_matching(&mut watcher, |e| *e == StateEvent::TrayAppeared).await;
-    assert!(tray.is_available(), "the second tray is there");
+    for watcher in [&mut watcher, &mut late_watcher] {
+        assert_eq!(
+            next_matching(watcher, of_a_tray).await,
+            StateEvent::TrayDisappeared
+        );
+        assert_eq!(
+            next_matching(watcher, of_a_tray).await,
+            StateEvent::TrayAppeared
+        );
+    }
+    assert!(
+        tray.is_available() && late_tray.is_available(),
+        "the second tray is there"
+    );
     assert_eq!(kinds(&client), ["tray"]);
     drop(second_there);
     let mut came_again = 0;

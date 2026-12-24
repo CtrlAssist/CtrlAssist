@@ -17,7 +17,7 @@ use tracing::warn;
 use zenoh::Session;
 use zenoh::liveliness::LivelinessToken;
 
-use crate::link::{Each, Link};
+use crate::link::{self, Each, Link, Tokens};
 use crate::task::Task;
 use crate::{Error, Result, StateEvent};
 
@@ -101,21 +101,21 @@ impl Clients {
                 let there = loop {
                     let now = tokens
                         .as_mut()
-                        .map(|tokens| clients(tokens.borrow_and_update().iter()))
+                        .map(|tokens| clients(&tokens.borrow_and_update()))
                         .unwrap_or_default();
                     if now != last {
                         last = now;
                         // Nobody may be watching.
                         let _ = events.send(StateEvent::ClientsChanged);
                     }
-                    tokio::select! {
-                        // Its tokens' sender gone is the session let
-                        // go of, which the link has said or says next.
-                        changed = async { tokens.as_mut()?.changed().await.ok() }, if tokens.is_some() => {
-                            if changed.is_none() {
-                                tokens = None;
-                            }
+                    let tokens_changed = async {
+                        match tokens.as_mut() {
+                            Some(tokens) => link::changed(tokens).await,
+                            None => std::future::pending().await,
                         }
+                    };
+                    tokio::select! {
+                        () = tokens_changed => {}
                         changed = sessions.changed() => break changed.is_ok(),
                     }
                 };
@@ -134,13 +134,16 @@ impl Clients {
     pub(crate) fn listed(&self) -> Vec<Client> {
         self.link
             .now()
-            .map(|linked| clients(linked.tokens().borrow().iter()))
+            .map(|linked| clients(&linked.tokens().borrow()))
             .unwrap_or_default()
     }
 }
 
 /// The clients among `tokens`, which are in order: a token that isn't a
 /// client's, or isn't one this release can read, is none.
-fn clients<'a>(tokens: impl Iterator<Item = &'a String>) -> Vec<Client> {
-    tokens.filter_map(|key| Client::of_key(key)).collect()
+fn clients(tokens: &Tokens) -> Vec<Client> {
+    tokens
+        .keys()
+        .filter_map(|key| Client::of_key(key))
+        .collect()
 }

@@ -11,7 +11,7 @@ use ctrlassist::{DaemonClient, StateWatcher, StateWatcherConfig, default_socket_
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let daemon = DaemonClient::connect(&default_socket_path()?).await?;
+    let daemon = DaemonClient::connect(&default_socket_path()?)?;
     // The client mirrors the daemon's published state in the background;
     // wait for that state to arrive (`StateEvent::Hydrated`) before
     // reading it, so an absent value means absent.
@@ -47,7 +47,7 @@ A client talks only to a daemon of its own release line, the same `major.minor`:
 
 ## Durations
 
-The client waits on four durations of its own, all inherited from TisVlay's SDK, whose mirror this is:
+The client waits on five durations of its own. The first four are inherited from TisVlay's SDK, whose mirror this is:
 
 | Duration | What it bounds |
 |---|---|
@@ -55,3 +55,4 @@ The client waits on four durations of its own, all inherited from TisVlay's SDK,
 | 100 ms to 5 s | The backoff between attempts to subscribe to the daemon's keys. |
 | 1 s to 30 s | The backoff between release checks that got no answer, while the daemon stays up. |
 | 300 s | The watcher's fallback tick, a safety net for a missed change; zero turns it off. |
+| 2 s | How long a call waits for the link to find out whether anybody is at the socket, while a session is being opened to somebody who is slow to let it in. It is the protocol's own wait for a service to be found. |

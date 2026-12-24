@@ -464,15 +464,20 @@ async fn a_client_dropped_as_it_subscribes_closes_its_session() {
             &json!({"version": VERSION, "realtime": false, "hiding": "grab", "audio": {"state": "idle"}}),
         )
         .await;
+    // How many were dropped with a session open: with none, nothing
+    // here was tried.
+    let mut linked = 0;
     for wait in 0..20 {
         let client = DaemonClient::connect(&socket).unwrap();
         tokio::time::sleep(Duration::from_millis(wait)).await;
+        linked += usize::from(client.session().is_some());
         drop(client);
         eventually("a dropped client's session stayed open", async || {
             daemon.sessions().await == 0
         })
         .await;
     }
+    assert!(linked > 0, "no client had a session to close");
     daemon.stop().await;
 }
 
@@ -481,9 +486,7 @@ async fn a_client_dropped_as_it_subscribes_closes_its_session() {
 /// dropping takes the token, the rpcs and the link) and the setup rpcs
 /// as they arrive.
 async fn stand_in(socket: &std::path::Path) -> (Session, LivelinessToken, Queryable) {
-    let session = zenoh::open(ctrlassist_protocol::bootstrap::router_config(socket).unwrap())
-        .await
-        .unwrap();
+    let session = router(socket).await;
     // Answers for as long as the session is open.
     drop(answer_info(&session, VERSION, &Arc::default()).await);
     let setups = session
@@ -817,11 +820,12 @@ async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
 /// which there are, has heard every one of them by the time the answer
 /// ends: the answer comes on the same link after them, so its end is
 /// theirs, which a subscription's history has none of its own to say.
-/// The answer itself holds none of them, zenoh passing over in the
-/// client's own process what it has already handed that session. Seen
-/// of zenoh 1.10.2, and promised by nothing. If a release changes
-/// either, this says so; that a token so heard is said to go when its
-/// daemon is killed is `a_daemon_that_dies_is_gone_to_a_client_that_found_it_there`.
+/// What the answer itself holds can't be gone by: zenoh, in the
+/// client's own process, passes over what it has already handed that
+/// session, so it holds none of them, some or all as the history
+/// arrives. Seen of zenoh 1.10.2, and promised by nothing. If a release
+/// changes it, this says so; that a token so heard is said to go when
+/// its daemon is killed is `a_daemon_that_dies_is_gone_to_a_client_that_found_it_there`.
 #[tokio::test(flavor = "multi_thread")]
 async fn zenoh_has_told_a_session_its_tokens_by_the_time_it_answers_which_there_are() {
     let (_dir, socket) = socket();
@@ -849,28 +853,23 @@ async fn zenoh_has_told_a_session_its_tokens_by_the_time_it_answers_which_there_
     // As the link does, several times over: each is a session anew.
     for _ in 0..20 {
         let asking = session(&socket).await;
-        let heard = Arc::new(Mutex::new(0));
+        let heard = Arc::new(Mutex::new(BTreeSet::new()));
         let _subscriber = asking
             .liveliness()
             .declare_subscriber(keys::alive_wild())
             .history(true)
             .callback({
                 let heard = Arc::clone(&heard);
-                move |_| *heard.lock().unwrap() += 1
+                move |sample| {
+                    heard.lock().unwrap().insert(sample.key_expr().to_string());
+                }
             })
             .await
             .unwrap();
         let replies = asking.liveliness().get(keys::alive_wild()).await.unwrap();
-        let mut told = 0;
-        while let Ok(reply) = replies.recv_async().await {
-            told += usize::from(reply.result().is_ok());
-        }
+        while replies.recv_async().await.is_ok() {}
         // With no wait: the answer's end is the history's.
-        assert_eq!(*heard.lock().unwrap(), 2, "heard by the answer's end");
-        assert_eq!(
-            told, 0,
-            "zenoh now answers a session that has just been sent its tokens as history"
-        );
+        assert_eq!(heard.lock().unwrap().len(), 2, "heard by the answer's end");
     }
 }
 
@@ -979,55 +978,72 @@ async fn a_socket_path_zenoh_can_t_be_given_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_dies_is_gone_to_a_client_that_found_it_there() {
     let (_dir, socket) = socket();
-    let mut daemon = dying_daemon(&socket);
+    let daemon = Dying::on(&socket);
     let client = DaemonClient::connect(&socket).unwrap();
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonAppeared).await;
     assert!(client.token_present());
+    let first = client.session().unwrap().zid();
 
-    daemon.kill().unwrap();
-    daemon.wait().unwrap();
+    drop(daemon);
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonDisappeared).await;
     assert!(!client.is_available() && !client.token_present());
     assert_eq!(client.clients(), Vec::new());
 
     // And the next one is found, as a daemon of its own.
-    let mut next = dying_daemon(&socket);
+    let _next = Dying::on(&socket);
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonAppeared).await;
-    next.kill().unwrap();
-    next.wait().unwrap();
+    assert_ne!(client.session().unwrap().zid(), first);
 }
 
-/// This test binary run again as a stand-in daemon on `socket`, to be
-/// killed: it holds a daemon's token and answers nothing.
-fn dying_daemon(socket: &std::path::Path) -> std::process::Child {
-    let child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "client::a_stand_in_daemon_to_be_killed",
-            "--ignored",
-        ])
-        .env("CTRLASSIST_TEST_DYING_DAEMON", socket)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    // Its token declared, and so there to be found already holding it:
-    // it says so by a file beside its socket.
-    let ready = socket.with_extension("ready");
-    let deadline = std::time::Instant::now() + CONVERGE;
-    while !ready.exists() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the stand-in never came up"
-        );
-        std::thread::sleep(Duration::from_millis(20));
+/// This test binary run again as a stand-in daemon, which holds a
+/// daemon's token and answers nothing: killed as this is dropped, by a
+/// test that fails as by one that is done with it.
+struct Dying(std::process::Child);
+
+impl Drop for Dying {
+    fn drop(&mut self) {
+        // Gone already is as good.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
-    std::fs::remove_file(ready).unwrap();
-    child
 }
 
-/// Not a test: what [`dying_daemon`] runs, until it is killed.
+impl Dying {
+    fn on(socket: &std::path::Path) -> Self {
+        let child = Self::spawned(socket);
+        // Its token declared, and so there to be found already holding
+        // it: it says so by a file beside its socket.
+        let ready = socket.with_extension("ready");
+        let deadline = std::time::Instant::now() + CONVERGE;
+        while !ready.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the stand-in never came up"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::fs::remove_file(ready).unwrap();
+        child
+    }
+
+    fn spawned(socket: &std::path::Path) -> Self {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "client::a_stand_in_daemon_to_be_killed",
+                "--ignored",
+            ])
+            .env("CTRLASSIST_TEST_DYING_DAEMON", socket)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        Self(child)
+    }
+}
+
+/// Not a test: what [`Dying`] runs, until it is killed.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "run by another test, as a process to kill"]
 async fn a_stand_in_daemon_to_be_killed() {

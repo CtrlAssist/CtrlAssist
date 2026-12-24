@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-24, by question and answer; the decisions below are theirs but where one is marked open. Nothing is built.
 - **Branch:** `refactor/runtime-crate`, from `main` as of [#150](https://github.com/CtrlAssist/CtrlAssist/pull/150)'s merge.
-- **Next action:** the maintainer's reading of this, and their word on the two under [Open questions](#open-questions); then step 1.
+- **Next action:** the maintainer's reading of this; then step 1. Pushed as a branch, with no pull request yet, at the maintainer's word.
 
 ## Goal
 
@@ -40,18 +40,22 @@ The modules, all in `crates/ctrlassist-daemon/src`:
 |---|---|---|
 | `logging.rs` | 170 | `tracing-subscriber`, `tracing-journald`, `tracing-log`, `anyhow` |
 | `durable.rs` | 75 | the standard library |
-| the directories and `given_or`, in `lib.rs` | about 100 | the standard library; `default_hider_socket` reads a constant of the hiding service's crate |
+| the directories and `given_or`, in `lib.rs` | about 100 | the standard library; `default_hider_socket` reads a constant of the hiding service's crate, and stays |
 | `bus.rs` | 372 | `zbus`, `tokio`, the protocol crate |
 | `host.rs`, `sessions.rs` | 399 | the protocol crate, the device crate, `rustix`, and systemd's login library, which `seat.rs` links too |
 
 The clients' own copies:
 
 - **The mirror read at one moment** is the terminal interface's `View` (`view.rs`), the tray's `View` (`state.rs`) and the window's `Snapshot` (`state.rs`). All three hold whether the mirror is hydrated, the pads, the profiles, the setups and a preset's fields. The tray's and the terminal interface's also hold the daemon's state whole, whether it is there and a version it can't talk to; the window's holds a presence of three states and the daemon's state field by field, with the tray's presence, version and settings beside. The tray's counts the daemon's lifetimes and the terminal interface's says whether the presence is known.
+- **A preset's fields** are asked for by each of the three in a loop of its own: cleared when the daemon isn't there, asked once of each daemon that comes, and asked again on a later turn if the daemon didn't say. The terminal interface asks off its loop and keeps why it was refused, to show it; the other two log it.
 - **A pad's tag,** the last five characters of what a pad is known by when that is its own, is `tag_of` in the window's `pads.rs` and in the terminal interface's `view.rs`, the same eight lines.
 
 ## Decisions
 
 - **`ctrlassist-runtime` holds what the services share by linking:** the logging, the durable write, the directories and `given_or`, the bus name, and the host report's reader. `Paths` stays in the daemon, describing a daemon.
+- **A fact has one source.** Where moving something would have it stated twice, what needs it is changed to read it from who knows it. Two cases follow.
+- **The daemon says where it reaches the hiding service.** The window prints that socket's path in its About pane and does nothing else with it, and prints the built-in default even for a daemon started with `--hider-socket`. The daemon's published state gains the path it uses, a required field beside the hiding mechanism and the service's version; the window shows that, and nothing with no daemon, as it says of the service's version that only the daemon can say. `default_hider_socket` and the constant behind it stay with the daemon and the hiding service, the only two that open the socket, and no client holds either.
+- **The SDK asks for a preset's fields and keeps them,** once for each lifetime of the daemon, as it keeps the answer to the version check. A client reads them without a call, and its own loop for them goes. Nothing changes on the wire.
 - **A feature per module, none by default,** as TisVlay's runtime crate has it, so the two stay comparable and a program builds only what it calls:
 
   | Feature | Module | Turned on by |
@@ -66,7 +70,7 @@ The clients' own copies:
 - **The daemon uses the runtime crate and doesn't keep the modules under its own name.** No re-export stands in for a moved module: each caller names the new crate, this project keeping no shims.
 - **The names move as they are,** but for what [the naming rules](../conventions.md#names) ask of new code in a crate that is new: the modules are `logging`, `fs`, `dirs`, `bus` and `host`, after their features, and what is in them keeps its name.
 - **The clients' shared snapshot and the tag go in the SDK,** not in a `client` module of the runtime crate as TisVlay has one. The SDK here already holds what TisVlay keeps there: `lanes` is its coalescer and `picks` its reconciler. And [the Terms](../architecture.md#terms) already say what a snapshot is: all a client has mirrored at one moment.
-  - `DaemonClient::snapshot()` returns a `Snapshot`: whether the mirror is hydrated, the daemon's state, the pads, the profiles and the setups, read together.
+  - `DaemonClient::snapshot()` returns a `Snapshot`: whether the mirror is hydrated, the daemon's state, the pads, the profiles, the setups and a preset's fields, read together. It is all the SDK holds of the daemon at one moment, what it was sent and what it asked for itself, and the Terms' row for *snapshot* says so.
   - `Pad::tag()` in the protocol crate is the tag.
   - Each client's own type keeps what only it has, the tray's lifetime count and the window's presence among it, around a `Snapshot`.
 - **Two pull requests under this one plan,** the moves first. The second changes three clients' state code, and a problem there shouldn't hold up the first.
@@ -79,19 +83,21 @@ The first pull request, the runtime crate:
 
 1. **The crate, with `logging` and `fs`.** `crates/ctrlassist-runtime`, its two modules moved with their tests, and the daemon, the tray and the window calling it. Verified by the moved tests and each caller's own.
 2. **`dirs`.** The directories, `NoUserDirectory` and `given_or`, with the command calling it too. Verified by the command's tests of a missing runtime directory, which read these errors' text.
-3. **`bus`.** With the terminal interface calling it, which then depends on the daemon for its tests alone. Verified by the tray's and the window's tests of a name taken and a daemon asked for.
-4. **`host`.** The reader and the sessions, with the daemon's rpc and the bundle's library calling it. Verified by the reader's own tests, the rpc's test over a live daemon, and the command's `diagnostics` tests.
-5. **The dependency moves to the tests.** `ctrlassist-daemon` becomes a dev-dependency of the tray, the window, the terminal interface and the bundle's library. Verified by `cargo tree` for each: the window's has no PipeWire, Opus or hiding client; the tray's and the terminal interface's have no device crate either. The architecture's crates table, the project's structure list and the idea doc follow in this commit.
+3. **The daemon publishes the hiding service's socket.** The field in its state, the window's About row reading it, and the bundle saying whether the daemon named one, as it does of the directory, a path under `/run` naming nobody but the rule being no path but a node's. The architecture's account of the daemon's state and the bundle's doc follow. Verified by the daemon's test of its first state, with the default and with a socket given, and the window's `about_pane` tests with and without a daemon.
+4. **`bus`.** With the terminal interface calling it, which then depends on the daemon for its tests alone. Verified by the tray's and the window's tests of a name taken and a daemon asked for.
+5. **`host`.** The reader and the sessions, with the daemon's rpc and the bundle's library calling it. Verified by the reader's own tests, the rpc's test over a live daemon, and the command's `diagnostics` tests.
+6. **The dependency moves to the tests.** `ctrlassist-daemon` becomes a dev-dependency of the tray, the window, the terminal interface and the bundle's library. Verified by `cargo tree` for each: the window's has no PipeWire, Opus or hiding client; the tray's and the terminal interface's have no device crate either. The architecture's crates table, the project's structure list and the idea doc follow in this commit.
 
 The second pull request, the snapshot:
 
-6. **`Snapshot` and `Pad::tag`,** in the SDK and the protocol crate, with tests: a snapshot of a live daemon holds what each list read holds, and a tag is empty for a pad known only by its model.
-7. **The terminal interface on them,** its `View` around a `Snapshot` and its `tag_of` gone.
-8. **The window on them,** likewise.
-9. **The tray on the snapshot.** It has no tag.
-10. **The plan retired,** with what lasts in the architecture and the idea doc removed or cut down to what is left.
+7. **The SDK keeps a preset's fields.** Asked once the version check has settled in each lifetime, cleared with the lifetime, and read by `DaemonClient::preset_form()`; `fetch_preset_form` stays for a caller that wants to ask. To settle as it is built: what tells a client the fields have arrived, the hydration they could be part of or an event of their own; and how a refusal is asked again, where the version check's own retry is the model and no new timeout is wanted. Verified by tests over a live daemon and a stand-in that refuses.
+8. **`Snapshot` and `Pad::tag`,** in the SDK and the protocol crate, with tests: a snapshot of a live daemon holds what each list read holds, and a tag is empty for a pad known only by its model.
+9. **The terminal interface on them,** its `View` around a `Snapshot`, and its `tag_of` and its asking for the fields gone. What it shows for fields that were refused changes with where the reason is kept, and is recorded here when it is built.
+10. **The window on them,** likewise.
+11. **The tray on the snapshot,** its asking for the fields gone. It has no tag.
+12. **The plan retired,** with what lasts in the architecture and the idea doc removed or cut down to what is left.
 
-No step changes what a program does, so none needs a look on a screen. What is owed on hardware is none.
+One thing changes on a screen: the About pane's Hiding row shows the socket the daemon uses, and nothing with no daemon, which the maintainer looks at once. Nothing is owed on hardware.
 
 ## Not in it
 
@@ -100,10 +106,16 @@ No step changes what a program does, so none needs a look on a screen. What is o
 - **The command's dependency on the daemon,** which it runs: `ctrlassist service daemon` is the daemon.
 - **A Flatpak of the window alone,** which this makes possible to think about and doesn't attempt.
 
-## Open questions
+## Answered
 
-- **Where the hiding service's socket path lives.** `default_hider_socket` reads `ctrlassist_hider::SOCKET_PATH`, so moving it as it is would have the runtime crate, and so the window, depend on the hiding service's crate. Proposed: the constant moves to the protocol crate, which the hiding service doesn't use today and would for this one word; or it stays in the hiding service's crate and `dirs` repeats it, with a test in the daemon that the two agree. The second adds no dependency to a program that runs as root.
-- **Whether a preset's fields belong in `Snapshot`.** All three clients hold them, but they are asked for by an rpc and aren't mirrored, so a read of the mirror can't fill them. Proposed: they stay beside the snapshot in each client, as they are.
+By the maintainer, 2026-12-24.
+
+- **What moves:** all four of the logging, the durable write, the directories and the bus name.
+- **The host report's reader:** into the runtime crate, behind a feature.
+- **Features:** one per module, as TisVlay.
+- **The clients' copies:** both the snapshot and the tag, after a survey of the three; in the SDK; as a second pull request.
+- **The hiding service's socket path:** no second statement of it anywhere. The daemon publishes the one it uses.
+- **A preset's fields:** kept by the SDK, so the snapshot has them.
 
 ## Deviations
 

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 use ctrlassist_device::InputThread;
+use ctrlassist_runtime::dirs::{default_config_dir, default_state_dir, given_or};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::info;
 
@@ -54,13 +55,13 @@ impl Args {
         // leaves Steam's files alone.
         let test_pads = self.test_pads || std::env::var_os("CTRLASSIST_TEST_PADS").is_some();
         Ok(Paths {
-            socket: crate::given_or(
+            socket: given_or(
                 self.socket,
                 ctrlassist_protocol::bootstrap::default_socket_path,
                 "--socket",
             )?,
-            state: crate::given_or(self.state_dir, crate::default_state_dir, "--state-dir")?,
-            config: crate::given_or(self.config_dir, crate::default_config_dir, "--config-dir")?,
+            state: given_or(self.state_dir, default_state_dir, "--state-dir")?,
+            config: given_or(self.config_dir, default_config_dir, "--config-dir")?,
             hider: self
                 .hider_socket
                 .unwrap_or_else(crate::default_hider_socket),

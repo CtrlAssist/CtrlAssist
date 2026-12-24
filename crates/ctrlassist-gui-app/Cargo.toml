@@ -42,7 +42,7 @@ ctrlassist-diagnostic = { workspace = true }
 ctrlassist-gui = { workspace = true }
 ctrlassist-icons = { workspace = true }
 ctrlassist-protocol = { workspace = true }
-ctrlassist-runtime = { workspace = true, features = ["fs", "logging"] }
+ctrlassist-runtime = { workspace = true, features = ["dirs", "fs", "logging"] }
 fontique = { workspace = true }
 futures-util = { workspace = true }
 gettext-rs = { workspace = true }

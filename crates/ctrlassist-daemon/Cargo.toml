@@ -16,7 +16,7 @@ ctrlassist-core = { workspace = true }
 ctrlassist-device = { workspace = true }
 ctrlassist-hider = { workspace = true }
 ctrlassist-protocol = { workspace = true }
-ctrlassist-runtime = { workspace = true, features = ["fs", "logging"] }
+ctrlassist-runtime = { workspace = true, features = ["dirs", "fs", "logging"] }
 opus-rs = { workspace = true }
 pipewire-native = { workspace = true }
 pipewire-native-spa = { workspace = true }

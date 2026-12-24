@@ -1218,6 +1218,7 @@ dependencies = [
  "ctrlassist-daemon",
  "ctrlassist-diagnostic",
  "ctrlassist-protocol",
+ "ctrlassist-runtime",
  "ctrlassist-test",
  "ctrlassist-tray",
  "ctrlassist-tui",

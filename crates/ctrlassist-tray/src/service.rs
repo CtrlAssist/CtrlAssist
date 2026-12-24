@@ -43,12 +43,12 @@ impl Args {
     /// it has nowhere of the user's alone to be.
     fn options(self) -> anyhow::Result<crate::TrayOptions> {
         Ok(crate::TrayOptions {
-            socket: ctrlassist_daemon::given_or(
+            socket: ctrlassist_runtime::dirs::given_or(
                 self.socket,
                 ctrlassist::default_socket_path,
                 "--socket",
             )?,
-            config: ctrlassist_daemon::given_or(
+            config: ctrlassist_runtime::dirs::given_or(
                 self.config,
                 crate::notify::default_config_path,
                 "--config",

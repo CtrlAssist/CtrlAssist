@@ -16,7 +16,7 @@ ctrlassist = { workspace = true }
 ctrlassist-daemon = { workspace = true }
 ctrlassist-icons = { workspace = true }
 ctrlassist-protocol = { workspace = true }
-ctrlassist-runtime = { workspace = true, features = ["fs", "logging"] }
+ctrlassist-runtime = { workspace = true, features = ["dirs", "fs", "logging"] }
 gettext-rs = { workspace = true }
 ksni = { workspace = true }
 notify-rust = { workspace = true }

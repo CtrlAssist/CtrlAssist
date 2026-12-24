@@ -15,13 +15,15 @@ flake.nix, rust-toolchain.toml # the dev shell every tool comes from, and the to
 crates/
   ctrlassist/                 # the client SDK
   ctrlassist-core/            # the routing model; no dependencies
-  ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`, `pads`,
-                              # `identities`, `identify`, `forget`, `profile`, `start`,
-                              # `stop`, `update`, `reload`, `select`, `setups`, `tui`; shell completions
+  ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`,
+                              # `diagnostics`, `pads`, `identities`, `identify`, `forget`, `profile`,
+                              # `start`, `stop`, `update`, `reload`, `select`, `setups`, `tui`;
+                              # shell completions
   ctrlassist-daemon/          # the control side, the setups' audio (audio/), and the
                               # logging every service shares
   ctrlassist-device/          # the kernel side: pads, virtual pads, the input thread,
                               # a Steam Controller through its raw node (steam/)
+  ctrlassist-diagnostic/      # the diagnostic bundle, made alike by the window and the command
   ctrlassist-docgen/          # writes the user guide's generated pages
   ctrlassist-gui/             # the settings window's compiled Slint UI (ui/*.slint;
                               # lib name ctrlassist_gui_ui)
@@ -39,7 +41,8 @@ docs/
   build.md                    # gates, toolchain, lint policy, CI, dependency review triggers
   testing.md                  # the test layers, the fake pads, the VM checks
   i18n.md                     # the settings window's and the tray's translations
-  diagnostics.md              # the bundle the window's About pane copies for a bug report
+  diagnostics.md              # the bundle for a bug report, which the window's About pane copies
+                              # and `ctrlassist diagnostics` prints
   conventions.md              # code conventions (imported below)
   book/                       # the user guide, an mdBook; src/generated is written by
                               # `just docs-gen`, and README.md has its rules

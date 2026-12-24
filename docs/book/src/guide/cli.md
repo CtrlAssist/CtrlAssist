@@ -67,6 +67,8 @@ A remote that sends arrows, OK and Back drives it. What the daemon refuses is sa
 | **Pads** | `ctrlassist pads` |
 | **Identify**, **Forget** | `ctrlassist identify <pad>`, `ctrlassist forget <pad>` |
 
+`ctrlassist diagnostics` prints the report that the GUI's **Diagnostics** button copies, to paste into a bug report. It needs no daemon and no GUI, so it is the way to a report on a machine where either doesn't start.
+
 ## For scripts
 
 Each command that lists takes `--json` and prints one JSON value, as `status` does; the reference below says which.

@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** planned, its questions answered by the maintainer on 2026-12-23, and brought up on 2026-12-24 to the client presence change ([#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)) and the SDK's renaming ([#149](https://github.com/CtrlAssist/CtrlAssist/pull/149)), both merged to `main` and `main` merged into this branch. Steps 1 to 4 are built: the renderer is the crate `ctrlassist-diagnostic`, which the window calls with its bundle unchanged; and the daemon serves its host report by the `host` rpc, read by `ctrlassist_daemon::host::read`, which a client calls of itself. The bundle is schema 2, gathered by `Inputs::collect`, and the window's button copies it when it is done; `ctrlassist diagnostics` prints it, with or without a daemon. Open as draft [#150](https://github.com/CtrlAssist/CtrlAssist/pull/150).
-- **Next action:** step 5, where people are sent.
+- **Status:** planned, its questions answered by the maintainer on 2026-12-23, and brought up on 2026-12-24 to the client presence change ([#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)) and the SDK's renaming ([#149](https://github.com/CtrlAssist/CtrlAssist/pull/149)), both merged to `main` and `main` merged into this branch. All five steps are built: the renderer is the crate `ctrlassist-diagnostic`, which the window calls with its bundle unchanged; and the daemon serves its host report by the `host` rpc, read by `ctrlassist_daemon::host::read`, which a client calls of itself. The bundle is schema 2, gathered by `Inputs::collect`, and the window's button copies it when it is done; `ctrlassist diagnostics` prints it, with or without a daemon. Open as draft [#150](https://github.com/CtrlAssist/CtrlAssist/pull/150).
+- **Next action:** the two runs on hardware that the plan owes, which are the maintainer's: one on X11 with a pad connected, and the window's button. A pad hidden by the hiding service was seen on 2026-12-24, on Wayland: its event node and its raw node both in the group `ctrlassist-hider`, with no ACL, closed to the client. Then the pull request marked ready, CI's verdict on the tests that make pads, and this plan retired.
 
 ## Goal
 

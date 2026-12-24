@@ -102,7 +102,7 @@ pub(crate) async fn reply_err(query: &Query, error: &WireError) {
         .encoding(Encoding::APPLICATION_JSON)
         .await
     {
-        tracing::warn!(key = %query.key_expr(), %e, "rpc refusal failed");
+        tracing::warn!(key = %query.key_expr(), error = %e, "couldn't send an rpc's refusal");
     }
 }
 
@@ -113,6 +113,6 @@ async fn send(query: &Query, bytes: Vec<u8>) {
         .encoding(Encoding::APPLICATION_JSON)
         .await
     {
-        tracing::warn!(key = %query.key_expr(), %e, "rpc reply failed");
+        tracing::warn!(key = %query.key_expr(), error = %e, "couldn't send an rpc's reply");
     }
 }

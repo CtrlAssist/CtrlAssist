@@ -155,7 +155,7 @@ pub struct UpdateRequest {
 /// it was made.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UpdateReport {
-    /// Whether the setup's virtual pads are made anew, which a game
+    /// Whether the setup's virtual pads are made again, which a game
     /// sees as its pad disconnecting and another connecting.
     pub disruptive: bool,
     /// The setup's [`start`](crate::payload::Setup::start) once the

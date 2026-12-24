@@ -2,10 +2,10 @@
 
 ## State
 
-- **Status:** built, and under review. The renames are done and the rustdoc of both crates is reworded. Four rounds of three reviewers have read the whole change on 2026-12-24, at the maintainer's word; what each found and what was done of it is under Reviewed. The maintainer asked for rounds until one finds nothing serious, and that a job isn't left half done.
+- **Status:** built, and under review. The renames are done and the rustdoc of both crates is reworded. Five rounds of three reviewers have read the whole change on 2026-12-24, at the maintainer's word; what each found and what was done of it is under Reviewed. The maintainer asked for rounds until one finds nothing serious, and that a job isn't left half done.
 - **Branch:** `refactor/sdk-naming`, from `main` as of [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)'s merge on 2026-12-24. Open as [#148](https://github.com/CtrlAssist/CtrlAssist/pull/148), marked ready.
 - **Passed here:** every gate but the tests; and of the tests the SDK's unit, client, presence and profile tests, the protocol's, the tray's, the window's, the terminal interface's unit tests, the command's of `status`, and every crate's doctests. Not run here: the tests that make pads, which CI runs.
-- **Next action:** a fifth round of review; then, once one is clean, the branch laid down anew from `main` as a few commits that each build, and this plan retired in the last of them.
+- **Next action:** a sixth round of review, the fifth having found statements that weren't so; then, once one is clean, the branch laid down anew from `main` as a few commits that each build, and this plan retired in the last of them.
 - **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already, and so does `status`'s own line, its JSON's `version` and the two messages for a daemon on another version.
 
 ## Goal
@@ -22,7 +22,7 @@ Most of the public API inherited from TisVlay (`connect`, `with_session`, `is_av
 
 ## The convention
 
-The rules are in [`docs/conventions.md`](../conventions.md#names), as two rounds of review left them. They are meant for TisVlay to take, with the words zenoh's are reserved for chosen again there, where *session* and *link* already name other things.
+The rules are in [`docs/conventions.md`](../conventions.md#names), as five rounds of review left them. They are meant for TisVlay to take, with the words zenoh's are reserved for chosen again there, where *session* and *link* already name other things.
 
 ## Renames
 
@@ -153,7 +153,7 @@ The rules are in [`docs/conventions.md`](../conventions.md#names), as two rounds
 | `described()`, `of_two(...)` | `all_fields()`, `choice_for_two_pads(...)` | `form.rs` |
 | `Watched`, `Heard`, `is_placed()` | `SocketWatch`, `WatchEvents`, `is_active()` | `socket_watch.rs`, as in the table above. |
 
-Kept as they are: the `keys` module's builders (`keys::pad(id)`, `keys::setup_rpc(verb)`, `parse_*`), which read as the key they build; `Caller`, `Responder`, `RpcError`, `WireError`, `ErrorCode`; the rpc markers and the payload and request types that are nouns already; `Updated`, `Reloaded`, `Hide` and the payload `Mirror` weren't, and are under Reviewed. The two private serde helpers in `profile.rs`, `On` and `Forms`, are `SwitchTable` and `SwitchSpecVisitor`.
+Kept as they are: the `keys` module's builders (`keys::pad(id)`, `keys::setup_rpc(verb)`, `parse_*`), which read as the key they build; `Caller`, `Responder`, `RpcError`, `WireError`, `ErrorCode`; the rpc markers, which are their rpcs' verbs, and the payload and request types that are nouns already; `Updated`, `Reloaded`, `Hide` and the payload `Mirror` weren't, and are under Reviewed. The two private serde helpers in `profile.rs`, `On` and `Forms`, are `SwitchTable` and `SwitchSpecVisitor`.
 
 ### Version and release
 
@@ -164,7 +164,7 @@ Kept as they are: the `keys` module's builders (`keys::pad(id)`, `keys::setup_rp
 | `check_release`, `ReleaseChecked`, `Release` | `check_version`, `VersionChecked`, `Version` | In the tables above. |
 | Rustdoc, messages and the user guide where "release" means the number | "version" | "A later release added this code" and "cutting a release" stay. |
 
-Already version, and unchanged: `status`'s line and its JSON, the crate's `VERSION`, `ServiceInfo.version`, the daemon state's `version` and `hider_version`, `Error::VersionMismatch`, `DaemonClient::version()`. Nothing else on the wire changes: the keys, the rpc verbs and the payload fields follow one pattern already.
+Already version, and unchanged: `status`'s line and its JSON, the crate's `VERSION`, `ServiceInfo.version`, the daemon state's `version` and `hider_version`, `Error::VersionMismatch`. `DaemonClient::version()` kept the word and is `fetch_version()`. Nothing else on the wire changes: the keys, the rpc verbs and the payload fields follow one pattern already.
 
 ## The Terms table
 
@@ -190,14 +190,14 @@ This covers every module of the SDK crate and the protocol crate. Docs elsewhere
 
 ## Not in it
 
-- **Any change in behavior.** Each commit is a rename, a rewording or the correction of a comment, and the tests change only in their names, their comments and the messages of their assertions. What a person reads did change: strings that said release for a version's number, and the two crates' log lines.
-- **The other crates' own names:** the daemon, the device crate, the tray, the window, the TUI and the CLI change only where they call something renamed here.
+- **Any change in behavior.** Each commit is a rename, a rewording or the correction of a comment, and the tests change only in their names, their comments, the messages of their assertions and two strings of test data. What a person reads did change: strings that said release for a version's number, the two crates' log lines, and the text of the two crates' errors (`Error::Stopping` and `Error::Transport`, `RpcError`, `ConfigError::Rejected`).
+- **The other crates' own names:** the daemon, the device crate, the tray, the window, the TUI and the CLI change where they call something renamed here, and where they said release for a version's number: the hiding service's `pack_version`, the daemon's `service_version`, the window's `version_tip`.
 - **The wire.** Its keys, rpc verbs and payload fields follow one pattern already, and the one field that said release was #147's own, which says version there.
-- **The prose of plans, concerns, the architecture and commit messages** beyond the words "link" and "release".
+- **The prose of plans, concerns, the architecture and commit messages** beyond the words "link" and "release", the Terms' rows, and what the architecture says of a refusal that was found untrue.
 
 ## Steps
 
-Each step is one commit that passes `prek run -a`.
+Each step was to be one commit that passes `prek run -a`; Deviations has where it wasn't.
 
 1. Add the convention to `docs/conventions.md`.
 2. Rename the Terms row *link* to *connection* and reword the docs that use it.
@@ -315,6 +315,21 @@ Renamed in the third and fourth rounds, beyond the tables above:
 | `pack_release`, `unpack_release`, `service_release` | `pack_version`, `unpack_version`, `service_version` | the hiding service and the daemon |
 | `HandshakeState`'s `on`; `WatchEvents`' `made` | `session`; `created` | SDK and protocol, private |
 
+### A fifth round
+
+Three reviewers, on 2026-12-24. The first compared the code of both crates with `main`'s token by token, comments and names apart, and found no damage and no change of behavior. The second found the code finished, and statements in this plan and the pull request's description that had gone stale; corrected. The third checked what the docs say against the code, and found:
+
+- **`Error::Stopping` said nothing asked was done,** where a setup that was being stopped is stopped as the daemon stops. Its text now says the request wasn't finished, and the rustdoc says which writes are undone.
+- **The README said every dropped call times out.** A read is sent once more, and is unavailable if nothing serves it by then. It also read as if the SDK declared `Announcement::declare`'s token again on the next session, which is the caller's to do, and said a call is unavailable only after two seconds, where with nothing listening it is at once.
+- **Two log lines promised that zenoh's retry would find a daemon,** which it doesn't once that retry has failed. Two more logged an `Error::Transport` without its cause, and now log the chain.
+- **A test's comment, used twice, said opening a pad stops its motors.** Closing does, the kernel stopping an effect before it erases it. Seventeen more comments in the tests claimed more than their tests check, as they had before the rewording; each now says what is checked.
+- **`nothing-to-identify-by` has a third case** the docs left out: a pad a setup has without hiding it. `Error::Gone` and `StateEvent::Hydrated` each lacked a caveat the README has.
+- **The errors' own texts were imperatives or fragments** (`"name the daemon's socket"`, `"rpc …: no reply"`, `"zenoh config k = v"`). Each is a sentence's worth now.
+- **The first rule contradicted the rpc markers,** which are structs named for their verbs. The rule says so now, and that a state's variants may be participles.
+- **The Terms' snapshot left out what the daemon publishes and the controller database's.** Reworded.
+
+Left as it was: the wording of `ProfileError`'s messages, which a person reads when a profile is refused and which this change didn't touch.
+
 ## Deviations
 
 - **`Subscribed::linked` is `TokenSubscription::daemon_session`,** not `into_session`: it borrows the subscription, and `into_` is for what consumes.
@@ -328,6 +343,6 @@ Renamed in the third and fourth rounds, beyond the tables above:
 - **The renames by pattern reached into prose,** where a sentence began with a word that was also a type's old name ("Each session", "Picks that undo"), and were put back by hand; and comments that called the connection a link were reworded in the same pass, which the plan had under the rustdoc step.
 - **The rustdoc of both crates was reworded in this change,** by four writers in parallel at the maintainer's word, each given the connection layer's as the model; that no line of code changed with it was checked by comparing each file with its comments taken out.
 - **One commit doesn't build:** "docs: one more of a client's connection" took the three file moves with it, staged for the commit after, which then holds only the `mod` and `use` lines. Fixes are new commits here, so it stands, and a bisect has to step over it.
-- **`reschedule` is `StateWatcher`'s,** not `FallbackPoll`'s as the table has it; and renamed with their surroundings though no table names them: `Connection`'s field `state`, `ZenohOpener`'s `once` and `retrying`, the private `declare_token`, `SocketWatch::record_event`, `Lanes`' field `preempted`, and the variables and test helpers that were named for the old types.
+- **`reschedule` is `StateWatcher`'s,** where the table first had it `FallbackPoll`'s; and renamed with their surroundings though no table names them: `Connection`'s field `state`, `ZenohOpener`'s `once` and `retrying`, the private `declare_token`, `SocketWatch::record_event`, `Lanes`' field `preempted`, and the variables and test helpers that were named for the old types.
 - **A rename of public protocol names went in without the `!`** its siblings carry: `client_config_retrying`, `SocketWatch` and `is_active`, in "opening a session and watching for the socket".
 - **The command's help for `status` says version too,** with the window's and the terminal interface's strings.

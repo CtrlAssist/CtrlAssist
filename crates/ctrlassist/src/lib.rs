@@ -138,8 +138,9 @@ pub enum StateEvent {
     /// lifetime, or is no longer waited for: the deadline for it passed
     /// with whatever had arrived, or the service's version is incompatible
     /// and nothing it publishes is read. From now on an empty read means
-    /// there is nothing; before this event it means not yet known, and the
-    /// service should be shown as loading.
+    /// there is nothing, unless the wait ended at its deadline, when
+    /// something may still be on its way; before this event it means not
+    /// yet known, and the service should be shown as loading.
     ///
     /// Sent once per lifetime of the service, after its `*Appeared`
     /// event. A watcher built later doesn't receive it, and reads its
@@ -597,14 +598,14 @@ impl DaemonClient {
     /// `false`, only reports what the update would cost.
     ///
     /// [`UpdateReport::disruptive`] in the result says whether the setup's
-    /// virtual pads are created anew, which a game sees as its pad
+    /// virtual pads are created again, which a game sees as its pad
     /// disconnecting. A profile that keeps the setup's virtual pads and
     /// its way of hiding pads is applied live, without that. Any other
     /// change, or a setup that has failed, needs a restart.
     ///
     /// With `apply`, returns once the setup is running again, or held
-    /// if a pad it needs isn't connected.
-    /// [`UpdateReport::start`] is then the number of the start it runs as.
+    /// if a pad it needs isn't connected. [`UpdateReport::start`] is then
+    /// the number of the start it runs as.
     /// After a restart, that is the number the new start is published
     /// under, which distinguishes it from any other start of the same
     /// name, whatever this client's mirror has seen of it.
@@ -710,13 +711,14 @@ impl DaemonClient {
     /// - [`ErrorCode::AmbiguousPad`] if more than one known pad does.
     /// - [`ErrorCode::PadDisconnected`] if the pad isn't connected.
     /// - [`ErrorCode::PadWithoutRumble`] if the pad has no rumble
-    ///   motors the kernel can drive, and no lights or speaker to be
-    ///   told by instead.
+    ///   motors the kernel can drive, and no lights or speaker that
+    ///   could identify it instead.
     /// - [`ErrorCode::NothingToIdentifyBy`] if the pad has no rumble,
     ///   and its lights and speaker are reached by a raw node that
     ///   can't be opened.
-    /// - [`ErrorCode::PadRefused`] if the pad couldn't be opened, or
-    ///   refused the request.
+    /// - [`ErrorCode::PadRefused`] if the pad couldn't be opened,
+    ///   refused the request, or is away while its driver is re-bound
+    ///   or another program holds its raw node.
     /// - [`ErrorCode::BadRequest`] if `duration` is zero or more than
     ///   five seconds.
     ///
@@ -735,11 +737,11 @@ impl DaemonClient {
     /// with:
     ///
     /// - [`ErrorCode::NothingToIdentifyBy`] if `by` leaves out the buzz
-    ///   and the pad has none of the rest, or if its lights and speaker
-    ///   are reached by a raw node that can't be opened and it isn't
-    ///   buzzed. With the buzz
-    ///   asked for, a pad with nothing to use is refused with
-    ///   [`ErrorCode::PadWithoutRumble`].
+    ///   and nothing of the rest can be used on the pad now: the pad
+    ///   lacks it, a setup has the pad without hiding it, or its lights
+    ///   and speaker are reached by a raw node that can't be opened.
+    ///   With the buzz asked for, a pad with nothing to use is refused
+    ///   with [`ErrorCode::PadWithoutRumble`].
     /// - [`ErrorCode::BadRequest`] if `by` selects nothing.
     pub async fn identify_pad_by(
         &self,
@@ -1241,7 +1243,10 @@ impl StateWatcher {
             match got {
                 Ok(event) => return Some(event),
                 Err(broadcast::error::RecvError::Lagged(missed)) => {
-                    warn!(missed, "state events lagged; forcing a refresh");
+                    warn!(
+                        missed,
+                        "a watcher fell behind and lost state events; telling it to read everything again"
+                    );
                     return Some(StateEvent::FallbackPoll);
                 }
                 Err(broadcast::error::RecvError::Closed) => *source = None,
@@ -1264,7 +1269,10 @@ impl StateWatcher {
             match events.try_recv() {
                 Ok(event) => return Some(event),
                 Err(broadcast::error::TryRecvError::Lagged(missed)) => {
-                    warn!(missed, "state events lagged; forcing a refresh");
+                    warn!(
+                        missed,
+                        "a watcher fell behind and lost state events; telling it to read everything again"
+                    );
                     return Some(StateEvent::FallbackPoll);
                 }
                 Err(broadcast::error::TryRecvError::Empty) => {}
@@ -1356,11 +1364,11 @@ mod tests {
     /// stream still ends with its clients.
     #[tokio::test]
     async fn a_watcher_hands_over_what_already_holds_first() {
-        let (events, heard) = broadcast::channel(4);
+        let (events, receiver) = broadcast::channel(4);
         let (tray_events, tray_heard) = broadcast::channel(4);
         let mut watcher = StateWatcher::from_receivers(
             vec![StateEvent::DaemonAppeared],
-            heard,
+            receiver,
             Some(tray_heard),
             &StateWatcherConfig::default(),
         );
@@ -1379,11 +1387,11 @@ mod tests {
     /// returns it too.
     #[tokio::test]
     async fn the_poll_fires_once_however_long_it_waited() {
-        let (_events, heard) = broadcast::channel(4);
+        let (_events, receiver) = broadcast::channel(4);
         let config = StateWatcherConfig {
             fallback_poll_interval: Duration::from_millis(50),
         };
-        let mut watcher = StateWatcher::from_receivers(Vec::new(), heard, None, &config);
+        let mut watcher = StateWatcher::from_receivers(Vec::new(), receiver, None, &config);
         assert_eq!(watcher.try_next(), None);
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(watcher.try_next(), Some(StateEvent::FallbackPoll));
@@ -1396,11 +1404,11 @@ mod tests {
     /// otherwise works like any other.
     #[tokio::test]
     async fn an_interval_too_long_to_count_is_the_poll_off() {
-        let (events, heard) = broadcast::channel(4);
+        let (events, receiver) = broadcast::channel(4);
         let config = StateWatcherConfig {
             fallback_poll_interval: Duration::MAX,
         };
-        let mut watcher = StateWatcher::from_receivers(Vec::new(), heard, None, &config);
+        let mut watcher = StateWatcher::from_receivers(Vec::new(), receiver, None, &config);
         assert_eq!(watcher.try_next(), None);
         events.send(StateEvent::DaemonStateChanged).unwrap();
         assert_eq!(watcher.next().await, Some(StateEvent::DaemonStateChanged));
@@ -1412,10 +1420,10 @@ mod tests {
     /// count ahead to the next.
     #[tokio::test]
     async fn a_poll_with_no_time_for_another_is_the_last() {
-        let (_events, heard) = broadcast::channel(4);
+        let (_events, receiver) = broadcast::channel(4);
         let mut watcher = StateWatcher {
             replay: VecDeque::new(),
-            daemon: Some(heard),
+            daemon: Some(receiver),
             tray: None,
             poll: Some(FallbackPoll {
                 every: Duration::MAX,

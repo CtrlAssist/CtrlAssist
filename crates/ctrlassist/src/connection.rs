@@ -113,7 +113,7 @@ impl LivelinessTokens {
         complete.into_iter().flatten()
     }
 
-    /// Whether a token of `service`'s is held.
+    /// Returns whether a token of `service`'s is held.
     pub(crate) fn has_token(&self, service: Service) -> bool {
         self.keys().any(|key| is_token_of(service, key))
     }
@@ -205,7 +205,7 @@ impl DaemonSession {
         self.tokens.clone()
     }
 
-    /// Whether `service`'s token is there now.
+    /// Returns whether `service`'s token is present now.
     pub(crate) fn has_token(&self, service: Service) -> bool {
         self.tokens.borrow().has_token(service)
     }
@@ -251,7 +251,9 @@ impl DaemonSession {
     /// A stopping daemon answers the rpcs it holds and has queued with
     /// [`Error::Stopping`] before its token goes. An rpc that reaches it
     /// after that and before the token goes, or one held by a server
-    /// that panics, ends with no answer, as [`Error::Timeout`].
+    /// that panics, ends with no answer. A write then fails with
+    /// [`Error::Timeout`]. A read is sent once more, and fails with
+    /// [`Error::Unavailable`] if nothing serves it by then.
     ///
     /// An untimed rpc otherwise waits as long as the protocol's caller
     /// does, six hours, a limit that exists so zenoh's task for the
@@ -301,7 +303,7 @@ pub(crate) enum ConnectionState {
 }
 
 impl ConnectionState {
-    /// The session, if there is one.
+    /// Returns the session, if there is one.
     pub(crate) fn session(&self) -> Option<Arc<DaemonSession>> {
         match self {
             Self::Connected(session) => Some(Arc::clone(session)),
@@ -331,8 +333,9 @@ impl Connection {
     /// Fails with [`Error::Transport`] if `socket` can't be a zenoh
     /// endpoint.
     pub(crate) fn connect(socket: &Path) -> Result<Self> {
-        let opener = ZenohOpener::new(socket)
-            .map_err(|e| Error::transport("name the daemon's socket", e))?;
+        let opener = ZenohOpener::new(socket).map_err(|e| {
+            Error::transport("couldn't make a zenoh config for the daemon's socket", e)
+        })?;
         let state = watch::Sender::new(ConnectionState::Connecting);
         let task = Task::spawn(run(opener, SocketWatcher::new(socket), state.clone()));
         Ok(Self {
@@ -371,7 +374,7 @@ impl Connection {
         self.state.subscribe()
     }
 
-    /// The session there is now.
+    /// Returns the current session, if there is one.
     pub(crate) fn session(&self) -> Option<Arc<DaemonSession>> {
         self.state.borrow().session()
     }

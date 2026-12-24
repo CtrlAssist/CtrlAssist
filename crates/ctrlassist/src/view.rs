@@ -36,18 +36,18 @@ impl PadMirror {
             async move {
                 session
                     .zenoh
-                    .declare_subscriber(key)
+                    .declare_subscriber(key.clone())
                     .callback(move |sample| {
                         match serde_json::from_slice::<PadSnapshot>(&sample.payload().to_bytes()) {
                             Ok(snapshot) => {
                                 sender.send_replace(Some(snapshot));
                             }
-                            Err(error) => warn!(%error, "couldn't decode a pad's snapshot"),
+                            Err(error) => warn!(key = %sample.key_expr(), %error, "couldn't decode a pad's snapshot"),
                         }
                     })
                     .await
                     .map_err(
-                        |error| warn!(%error, "couldn't subscribe to a pad's mirror on this session"),
+                        |error| warn!(%key, %error, "couldn't subscribe to a pad's mirror on this session"),
                     )
                     .ok()
             }

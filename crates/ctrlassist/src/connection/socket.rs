@@ -37,7 +37,7 @@ impl SocketWatcher {
         match watcher {
             Ok(watcher) => Self(Some(watcher)),
             Err(error) => {
-                warn!(%error, socket = %socket.display(), "can't watch for the daemon's socket; a daemon that starts will be found by zenoh's own retry");
+                warn!(%error, socket = %socket.display(), "can't watch for the daemon's socket being created");
                 Self(None)
             }
         }
@@ -71,7 +71,7 @@ impl WatchSocket for SocketWatcher {
             }
         };
         if let Some(error) = failed {
-            warn!(%error, "can no longer watch for the daemon's socket; a daemon that starts will be found by zenoh's own retry");
+            warn!(%error, "can no longer watch for the daemon's socket being created");
         }
         self.0 = None;
         false

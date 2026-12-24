@@ -106,10 +106,12 @@ impl std::fmt::Display for RpcError {
             Self::Unavailable { key } => {
                 write!(f, "no rpc service for {key} within {MATCHING_DEADLINE:?}")
             }
-            Self::Timeout { key } => write!(f, "rpc {key}: timed out"),
-            Self::NoReply { key } => write!(f, "rpc {key}: no reply"),
-            Self::Transport { key, .. } => write!(f, "rpc {key}: transport failure"),
-            Self::Undecodable { key, .. } => write!(f, "rpc {key}: undecodable reply"),
+            Self::Timeout { key } => write!(f, "rpc {key} wasn't answered in time"),
+            Self::NoReply { key } => write!(f, "the service dropped rpc {key} without a reply"),
+            Self::Transport { key, .. } => write!(f, "the zenoh session failed rpc {key}"),
+            Self::Undecodable { key, .. } => {
+                write!(f, "the reply to rpc {key} couldn't be decoded")
+            }
         }
     }
 }

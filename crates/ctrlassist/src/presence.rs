@@ -67,7 +67,12 @@ impl Announcement {
         let declaring = connection.declare_per_session(move |session| async move {
             declare_token(&session.zenoh, kind)
                 .await
-                .map_err(|error| warn!(%error, "couldn't declare this client's liveliness token; it isn't listed on this session"))
+                .map_err(|error| {
+                    warn!(
+                        error = &error as &(dyn std::error::Error + 'static),
+                        "this client isn't listed on this session"
+                    );
+                })
                 .ok()
         });
         Self {
@@ -85,7 +90,7 @@ async fn declare_token(session: &Session, kind: ClientKind) -> Result<Liveliness
         .liveliness()
         .declare_token(key)
         .await
-        .map_err(|e| Error::transport("declare this client's liveliness token", e))
+        .map_err(|e| Error::transport("couldn't declare this client's liveliness token", e))
 }
 
 /// The announced clients, read from the connection's liveliness tokens.

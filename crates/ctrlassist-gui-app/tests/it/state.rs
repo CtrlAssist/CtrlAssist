@@ -312,8 +312,9 @@ async fn watched(socket: &std::path::Path) -> mpsc::UnboundedReceiver<Snapshot> 
 }
 
 /// A window opened beside a running daemon and tray never shows either
-/// as away: its clients read neither until their connection has a session and the
-/// services' keys subscribed, and until then each is being looked for.
+/// as away: its clients read neither until their connection has a session
+/// and the services' keys subscribed, and until then each is being looked
+/// for.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away() {
     let dir = tempfile::Builder::new()

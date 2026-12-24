@@ -4105,7 +4105,7 @@ impl Reactor {
                         .placed_node(&id)
                         .and_then(|(_, syspath)| ctrlassist_device::battery_of(syspath)),
                     ctrlassist_device::BatterySaid::Level(level) => level,
-                    // A way of saying it this release doesn't know.
+                    // A way of saying it this version doesn't know.
                     _ => return,
                 };
                 let battery = battery.and_then(crate::hotplug::on_the_wire);
@@ -4148,7 +4148,7 @@ impl Reactor {
                 }
                 self.publish_setup(&name).await;
             }
-            // A report this release doesn't know says nothing it can act
+            // A report this version doesn't know says nothing it can act
             // on.
             _ => {}
         }

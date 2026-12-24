@@ -423,7 +423,7 @@ impl<M: Mirror> LifetimeMirror<M> {
                 return;
             }
             if let Err(e) = checked {
-                debug!(service = %M::SERVICE, error = %e, ?backoff, "version check failed; retrying");
+                debug!(service = %M::SERVICE, error = &e as &(dyn std::error::Error + 'static), ?backoff, "version check failed; retrying");
             }
             tokio::time::sleep(backoff).await;
             backoff = (backoff * 2).min(CHECK_RETRY_MAX);

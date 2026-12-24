@@ -299,7 +299,7 @@ mod tests {
     #[tokio::test]
     async fn an_answer_got_with_no_token_is_not_kept_for_the_next_daemon() {
         let handshake = Handshake::new(Service::Daemon);
-        let (events, mut heard) = broadcast::channel(16);
+        let (events, mut receiver) = broadcast::channel(16);
         handshake.begin_lifetime(&events, session(1));
         handshake.end_lifetime(&events);
         // The old daemon runs another version, and still answers while
@@ -323,7 +323,7 @@ mod tests {
             .unwrap();
         assert_eq!(handshake.info().unwrap().version, VERSION);
         assert_eq!(
-            drain(&mut heard),
+            drain(&mut receiver),
             [
                 StateEvent::DaemonAppeared,
                 StateEvent::DaemonDisappeared,
@@ -377,7 +377,7 @@ mod tests {
                 },
             ]
         );
-        assert!(drain(&mut late).is_empty(), "not heard again");
+        assert!(drain(&mut late).is_empty(), "not sent again");
         handshake.end_lifetime(&events);
         assert_eq!(drain(&mut late), [StateEvent::DaemonDisappeared]);
         let (_, replay) = handshake.subscribe(&events);

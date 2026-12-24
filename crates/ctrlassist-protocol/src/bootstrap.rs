@@ -37,7 +37,9 @@ impl fmt::Display for ConfigError {
                 "socket path {} isn't valid UTF-8, which a zenoh endpoint needs",
                 path.display()
             ),
-            Self::Rejected { key, value, .. } => write!(f, "zenoh config {key} = {value}"),
+            Self::Rejected { key, value, .. } => {
+                write!(f, "zenoh rejected the config value {value} for {key}")
+            }
         }
     }
 }

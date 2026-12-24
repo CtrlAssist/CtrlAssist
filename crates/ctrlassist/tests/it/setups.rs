@@ -236,8 +236,8 @@ async fn a_disguise_is_one_pad_read_as_one_virtual_pad_of_another_identity() {
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
-    // The profile is kept as soon as its mode and identity are picked,
-    // with its pad still to be chosen.
+    // A disguise whose pad is still to be chosen is kept, and published
+    // with `pad` among the keys still unset.
     client
         .put_profile("solo", "mode = \"disguise\"\nidentity = \"xbox\"\n")
         .await
@@ -338,9 +338,10 @@ async fn a_disguise_s_virtual_pad_buzzes_the_pad_behind_it() {
         .unwrap();
     client.start_setup("solo").await.unwrap();
     let setup = in_phase(&client, "solo", Phase::Running).await;
-    // Opening a pad uploads its rumble effect at rest, so when the
-    // daemon opens the pad to look at it before taking it, the motors
-    // are told to stop. Those leading stops are skipped, so this starts
+    // The daemon opens the pad to look at it before taking it. Opening
+    // uploads a rumble effect and closing erases it, and the kernel
+    // stops an effect before erasing it, so the fake may record a stop
+    // before the buzz. Those leading stops are skipped, so this starts
     // at the buzz.
     let felt = || -> Vec<_> {
         fake.motors()
@@ -820,9 +821,9 @@ async fn with_the_hiding_service_a_setup_s_pads_are_hidden_reopened_and_restored
         [Asked::Restore(primary_id), Asked::Restore(assist_id)]
     );
 
-    // A daemon that stops, however it stops, closes its connection to
-    // the service, and that is what restores anything it still had
-    // hidden.
+    // A daemon that stops closes its connection to the service, which
+    // is what makes the real service restore anything still hidden. The
+    // stand-in records the close.
     client.start_setup("couch").await.unwrap();
     in_phase(&client, "couch", Phase::Running).await;
     daemon.stop().await;
@@ -835,8 +836,8 @@ async fn with_the_hiding_service_a_setup_s_pads_are_hidden_reopened_and_restored
 /// Checks that a profile can ask for less than hiding even when the
 /// hiding service is there. It can ask for a grab only, or for nothing,
 /// so that a game reads the pad beside the virtual one. In neither case
-/// is the service or Steam told anything, and changing from one to the
-/// other restarts the setup.
+/// is the service asked to hide a pad, or Steam's blacklist changed,
+/// and changing from the grab to nothing restarts the setup.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_profile_that_asks_for_less_than_hiding_is_left_with_what_it_asks() {
     use ctrlassist_test::Asked;
@@ -895,7 +896,7 @@ async fn a_profile_that_asks_for_less_than_hiding_is_left_with_what_it_asks() {
     south_is(&mut other, true).await;
     assert!(!hid(&hider), "{:?}", asked(&hider));
 
-    // Steam was told nothing either time. Its blacklist is only for a
+    // Steam's blacklist was left as it was both times. It is only for a
     // pad that was meant to be hidden and couldn't be.
     assert_eq!(std::fs::read_to_string(&steam).unwrap(), untouched);
     client.stop_setup("couch").await.unwrap();
@@ -1419,12 +1420,13 @@ fn input_devices_beside(raw: &str) -> Vec<String> {
     found
 }
 
-/// Checks that a virtual pad of any identity is identified by buzzing
-/// the pads behind it. The buzz goes through the input thread and not
-/// through the virtual pad's own node. Opening that node would make a
-/// Steam Controller's driver take the gamepad away from games, and a
-/// DualSense's node has no rumble where the kernel's driver was built
-/// without it.
+/// Checks that identifying a virtual pad of each identity this machine
+/// can make buzzes the pad behind it, and that a virtual Steam
+/// Controller's gamepad isn't taken away from games by it. The daemon
+/// buzzes through the input thread and doesn't open the virtual pad's
+/// own node: opening it would make a Steam Controller's driver take
+/// the gamepad away, and a DualSense's node has no rumble where the
+/// kernel's driver was built without it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_virtual_pad_of_any_identity_is_identified_by_the_pad_behind_it() {
     const TEST: &str = "a_virtual_pad_of_any_identity_is_identified_by_the_pad_behind_it";
@@ -1510,9 +1512,10 @@ async fn a_pad_in_a_setup_is_buzzed_through_the_setup() {
         .identify_pad("model:1209:8501", Duration::from_millis(200))
         .await
         .unwrap();
-    // Opening a pad uploads its rumble effect at rest, so when the
-    // daemon opens the pad to look at it before taking it, the motors
-    // are told to stop. Those leading stops are skipped, so this starts
+    // The daemon opens the pad to look at it before taking it. Opening
+    // uploads a rumble effect and closing erases it, and the kernel
+    // stops an effect before erasing it, so the fake may record a stop
+    // before the buzz. Those leading stops are skipped, so this starts
     // at the buzz.
     let felt = || -> Vec<_> {
         fake.motors()
@@ -1568,8 +1571,9 @@ async fn a_setup_never_takes_another_pad_that_got_its_pad_s_node() {
     client.start_setup("couch").await.unwrap();
     in_phase(&client, "couch", Phase::Held).await;
 
-    // Pads of other models come and go as fast as they can, taking and
-    // freeing node numbers, while the assist does the same.
+    // In each round the assist connects and leaves, and a pad of
+    // another model connects at once, which the kernel may give the
+    // node number the assist had.
     for round in 0..12 {
         let assist = FakePad::new("Node Assist", VENDOR, 0x8602).unwrap();
         in_phase(&client, "couch", Phase::Running).await;
@@ -1691,8 +1695,8 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
 
     // A pad whose raw node the daemon reads is mirrored with its
     // sensors and its touchpad, and so is a virtual pad with that pad's
-    // identity. A DualSense has one touchpad, and none of the controls
-    // that sense a touch.
+    // identity. A DualSense has one touchpad, and no stick or grip that
+    // senses a touch.
     let sensed = |snapshot: &PadSnapshot| {
         snapshot.motion.is_some()
             && snapshot.touchpad.is_some()
@@ -1829,12 +1833,11 @@ async fn a_game_s_lights_reach_a_dualsense_behind_a_virtual_one() {
     daemon.stop().await;
 }
 
-/// Checks that a DualSense behind a virtual one is left at rest before
-/// the hiding service is asked to show it again. The report that turns
-/// off a game's trigger effects must be written, and the pad's raw node
-/// closed, before the service re-binds the pad's driver. A re-bind cuts
-/// off a write that hasn't been made yet, and leaves the triggers as
-/// they were.
+/// Checks that the daemon has closed a DualSense's raw node before it
+/// asks the hiding service to show the pad again, and that the last
+/// report the pad got turns off a game's trigger effects. The order
+/// matters because a re-bind cuts off a write that hasn't been made
+/// yet, and would leave the triggers as they were.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dualsense_is_left_at_rest_before_it_is_shown_again() {
     use std::io::Write as _;

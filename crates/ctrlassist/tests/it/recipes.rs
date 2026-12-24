@@ -334,8 +334,9 @@ async fn two_players_swap_virtual_pads_at_one_press_from_either() {
     let client = hydrated(&socket).await;
     let profile = recipe(CO_OP_SWAP, &[(FIRST, 0x9201), (SECOND, 0x9202)]);
     started(&client, NAME, &profile).await;
-    // The setup's nodes that select are published once the input thread
-    // has reported which choice each has selected.
+    // Wait until both toggles are published with their first choice
+    // selected. The daemon publishes them once the input thread has
+    // reported it.
     selected(&client, NAME, "first", 0).await;
     selected(&client, NAME, "second", 0).await;
     let setup = client.setup(NAME).unwrap().unwrap();

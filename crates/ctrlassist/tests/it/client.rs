@@ -848,9 +848,8 @@ async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
 ///
 /// This was seen with zenoh 1.10.2, and nothing promises it. If a zenoh
 /// release changes it, this test fails. The test
-/// `a_daemon_that_dies_is_gone_to_a_client_that_found_it_there` checks
-/// that a token received this way is reported gone when its daemon is
-/// killed.
+/// `a_daemon_that_dies_is_gone_to_a_client_that_found_it_there` checks that
+/// a token received this way is reported gone when its daemon is killed.
 #[tokio::test(flavor = "multi_thread")]
 async fn zenoh_has_told_a_session_its_tokens_by_the_time_it_answers_which_there_are() {
     let (_dir, socket) = socket();
@@ -901,9 +900,8 @@ async fn zenoh_has_told_a_session_its_tokens_by_the_time_it_answers_which_there_
 }
 
 /// Checks that once a session supplied by the caller is closed, the
-/// client has no daemon and reports so. Announcing the
-/// client or mirroring a pad from then on reaches no daemon, and fails
-/// nothing.
+/// client has no daemon and reports so. Announcing the client or
+/// mirroring a pad from then on reaches no daemon, and fails nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_whose_own_session_closes_has_no_daemon_from_then() {
     let (_dir, socket) = socket();
@@ -1182,9 +1180,8 @@ const HELD: &str = "ctrlassist/test/held";
 /// Checks that zenoh reports a session's link lost before it ends the
 /// queries pending on that session. A call that ends with no answer
 /// because its daemon is gone can therefore be told from one its daemon
-/// dropped by the state of the link. This was seen
-/// with zenoh 1.10.2, through an API it calls unstable, and nothing
-/// promises it.
+/// dropped by the state of the link. This was seen with zenoh 1.10.2,
+/// through an API it calls unstable, and nothing promises it.
 #[tokio::test(flavor = "multi_thread")]
 async fn zenoh_says_a_link_is_lost_before_it_ends_what_was_asked_on_it() {
     use std::sync::atomic::{AtomicBool, Ordering};

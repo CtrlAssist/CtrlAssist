@@ -978,9 +978,9 @@ mod tests {
     }
 
     /// A tray started with the daemon already up never says the daemon
-    /// isn't running: its client reads no daemon until its connection has a session
-    /// and the daemon's keys subscribed, and until the daemon's presence
-    /// is known the tray says only that it is reading.
+    /// isn't running: its client reads no daemon until its connection has
+    /// a session and the daemon's keys subscribed, and until the daemon's
+    /// presence is known the tray says only that it is reading.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_tray_started_beside_a_running_daemon_never_says_it_is_away() {
         let (_dir, paths) = place(0);

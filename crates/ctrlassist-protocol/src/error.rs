@@ -96,11 +96,14 @@ error_codes! {
     PadConnected = "pad-connected",
     /// The pad has no rumble motors that the kernel can drive.
     PadWithoutRumble = "pad-without-rumble",
-    /// The pad has none of the features `identify` was asked to use,
-    /// the buzz not being among them, or its lights and speaker are
-    /// reached by a raw node that can't be opened and it isn't buzzed.
+    /// Nothing `identify` was asked to use can be used on the pad now,
+    /// the buzz not being among what was asked: the pad lacks it, a
+    /// setup has the pad without hiding it, or its lights and speaker
+    /// are reached by a raw node that can't be opened.
     NothingToIdentifyBy = "nothing-to-identify-by",
-    /// The pad couldn't be opened, or it refused the operation.
+    /// The pad couldn't be opened, it refused the operation, or it is
+    /// away while its driver is re-bound or another program holds its
+    /// raw node.
     PadRefused = "pad-refused",
     /// The profile is invalid. The message says where and why.
     InvalidProfile = "invalid-profile",
@@ -134,7 +137,7 @@ error_codes! {
     /// wasn't made. The message says which file and why.
     SettingsUnwritable = "settings-unwritable",
     /// The daemon is stopping. It answers the requests it held or had
-    /// queued with this code instead of carrying them out.
+    /// queued with this code instead of finishing them.
     DaemonShuttingDown = "daemon-shutting-down",
     /// The daemon failed on its side. The request itself may be valid.
     Internal = "internal",

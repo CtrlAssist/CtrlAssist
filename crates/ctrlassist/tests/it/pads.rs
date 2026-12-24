@@ -329,9 +329,10 @@ async fn a_daemon_that_was_not_asked_to_takes_no_fake_pad_for_a_pad() {
 }
 
 /// Checks that a free DualSense is identified through its raw node,
-/// where the daemon can open it. The pad is buzzed there and its player
-/// LEDs are blinked, the lightbar is left alone, and everything is
-/// given back when the requested time is up. The pad is published as
+/// where the daemon can open it. Its player LEDs blink there and its
+/// lightbar is left alone, and once the requested time is up its
+/// motors are at rest. Where the kernel's driver gives the pad rumble
+/// it is buzzed there too, which isn't checked. The pad is published as
 /// having something to identify it by. Identified by its lights alone,
 /// it blinks. Identified by its speaker alone, it is refused, because
 /// it has no sound card here.
@@ -381,8 +382,8 @@ async fn identify_blinks_a_free_dualsense_and_buzzes_it_by_its_raw_node() {
     })
     .await;
     // The pad is given back once the requested time is up: the last
-    // report it is sent stops its motors and restores the player LEDs
-    // its driver had set.
+    // report it is sent sets the player LEDs and has the motors at
+    // rest.
     eventually("it never was given back", async || {
         asked.elapsed() >= Duration::from_millis(400)
             && since(before)

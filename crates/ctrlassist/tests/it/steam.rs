@@ -188,9 +188,10 @@ async fn south_through(fake: &FakeSteamController, game: &mut Pad, pressed: bool
     }
 }
 
-/// Returns whether the daemon has a node for the pad again. It finds
-/// out with `identify_pad`, which is refused because the pad is away
-/// while there is no node to buzz it through.
+/// Returns whether the daemon has a node for the pad again. It asks to
+/// identify the pad: while there is no node, that is refused with a
+/// message saying the pad is away. Any other answer counts as having
+/// one.
 async fn on_a_node(client: &DaemonClient, id: &str) -> bool {
     match client.identify_pad(id, Duration::from_millis(1)).await {
         Ok(()) => true,
@@ -401,8 +402,7 @@ async fn plays_again(client: &DaemonClient, fake: &FakeSteamController) {
 /// Checks that a Steam Controller unplugged while its setup uses it is
 /// reported as disconnected, and that the setup is held for it. The
 /// input thread, which reads the pad, is what reports it gone. When the
-/// same pad is plugged in again, it counts as a pad being plugged in,
-/// and the setup takes it back.
+/// same pad is plugged in again, the setup takes it back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_unplugged_while_held_is_gone_and_taken_back() {
     const TEST: &str = "a_steam_controller_unplugged_while_held_is_gone_and_taken_back";
@@ -438,8 +438,8 @@ async fn a_steam_controller_unplugged_while_held_is_gone_and_taken_back() {
 /// held. The slot's HID device stays, so no udev event says that the
 /// pad has gone. The daemon's record of pads relies on the input
 /// thread, which reads the pad, to report it. When the pad is back in
-/// the slot, it counts as a pad being plugged in, and the setup takes
-/// it back.
+/// the slot, the setup takes it back and the pad is published as
+/// connected.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_leaving_a_puck_while_held_is_gone_and_taken_back() {
     const TEST: &str = "a_steam_controller_leaving_a_puck_while_held_is_gone_and_taken_back";
@@ -842,11 +842,10 @@ async fn a_paddle_named_as_the_gyro_button_hands_the_motion_over() {
 }
 
 /// Checks that a profile with the Steam Controller identity makes a
-/// virtual one that carries everything a Steam Controller behind it
-/// has. The kernel's own driver binds the virtual pad, and the node
-/// published for it is its raw node. A game reads the pad there in
-/// full, with its back buttons and both trackpads in the places the
-/// real one has them. The virtual pad isn't listed among the daemon's
+/// virtual one whose published node is its raw node, and that a game
+/// reads there what the pad behind it holds: here south, the upper
+/// right back button, the left stick, and the touch and position on
+/// the left trackpad. The virtual pad isn't listed among the daemon's
 /// pads.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_behind_a_virtual_one_is_read_whole_at_its_raw_node() {
@@ -1020,8 +1019,8 @@ async fn a_virtual_steam_controller_s_haptics_go_where_its_rumble_goes() {
     let received = assist.received();
     let at = |wanted: &Received| received.iter().position(|sent| sent == wanted).unwrap();
     assert!(at(&wanted[0]) < at(&wanted[1]), "in the order written");
-    // Once the assist has rumbled, anything meant for the primary would
-    // have reached it too.
+    // The rumble was written after the other two reports, so once the
+    // assist has it the daemon has read all three.
     assert!(
         assist.wait_for(|received| received.iter().any(
             |sent| matches!(sent, Received::Output(report) if report.first() == Some(&0x80)
@@ -1042,9 +1041,9 @@ async fn a_virtual_steam_controller_s_haptics_go_where_its_rumble_goes() {
 }
 
 /// Checks that a watched Steam Controller in a setup is mirrored with
-/// its left trackpad, its back buttons and the touch of a thumb on a
-/// stick. The setup's virtual Steam Controller, which gives a game all
-/// of these, is mirrored with them too.
+/// its left trackpad, a back button and the touch of a thumb on the
+/// right stick, as well as its motion and right trackpad, and that the
+/// setup's virtual Steam Controller is mirrored with the same.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steam_controller_and_its_virtual_one_are_mirrored_with_all_they_have() {
     use ctrlassist::{PadSnapshot, SnapshotButton, SnapshotTouch};

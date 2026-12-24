@@ -218,7 +218,7 @@ async fn a_daemon_that_drops_a_request_unanswered_is_reported_as_no_reply() {
     assert!(matches!(error, RpcError::NoReply { .. }), "{error:?}");
     assert_eq!(
         error.to_string(),
-        "rpc ctrlassist/rpc/daemon/info: no reply"
+        "the service dropped rpc ctrlassist/rpc/daemon/info without a reply"
     );
     assert!(std::error::Error::source(&error).is_none());
 }
@@ -247,7 +247,7 @@ async fn a_reply_or_a_refusal_of_the_wrong_shape_is_reported_as_undecodable() {
         assert!(matches!(error, RpcError::Undecodable { .. }), "{error:?}");
         assert_eq!(
             error.to_string(),
-            "rpc ctrlassist/rpc/daemon/info: undecodable reply"
+            "the reply to rpc ctrlassist/rpc/daemon/info couldn't be decoded"
         );
         assert!(std::error::Error::source(&error).is_some());
     }
@@ -263,7 +263,7 @@ fn every_way_a_call_can_fail_says_which_rpc_and_how() {
     );
     assert_eq!(
         said(RpcError::Timeout { key: key() }),
-        "rpc ctrlassist/rpc/daemon/info: timed out"
+        "rpc ctrlassist/rpc/daemon/info wasn't answered in time"
     );
     let transport = RpcError::Transport {
         key: key(),
@@ -272,7 +272,7 @@ fn every_way_a_call_can_fail_says_which_rpc_and_how() {
     assert!(std::error::Error::source(&transport).is_some());
     assert_eq!(
         said(transport),
-        "rpc ctrlassist/rpc/daemon/info: transport failure"
+        "the zenoh session failed rpc ctrlassist/rpc/daemon/info"
     );
     let refused = RpcError::Service(WireError::bad_request("no"));
     assert!(std::error::Error::source(&refused).is_none());

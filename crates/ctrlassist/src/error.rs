@@ -49,7 +49,9 @@ pub enum Error {
     /// killed, or the service's liveliness token was gone. The token
     /// matters only to a call that waits for as long as the service is
     /// there: the call fails if the token goes before the answer
-    /// arrives, or is absent when the call is made.
+    /// arrives, or is absent once the service's version has been
+    /// checked. With no service there at all, a call fails with
+    /// [`Self::Unavailable`].
     Gone {
         /// The service that was called.
         service: Service,
@@ -59,8 +61,9 @@ pub enum Error {
     ///
     /// The call was either one the service held when it began to stop,
     /// such as a start waiting on the hiding service, or one that
-    /// reached it while it was stopping. Whatever a write had begun is
-    /// undone as the service stops, and the service goes away next.
+    /// reached it while it was stopping. A start or an update that had
+    /// begun is undone as the service stops, and a setup that was being
+    /// stopped is stopped with it. The service goes away next.
     Stopping {
         /// The service that was called.
         service: Service,
@@ -125,7 +128,7 @@ impl fmt::Display for Error {
             Self::Stopping { service } => {
                 write!(
                     f,
-                    "the {service} was stopping, and didn't do what was asked"
+                    "the {service} was stopping, and didn't finish what was asked"
                 )
             }
             Self::Transport { what, .. } => f.write_str(what),
@@ -200,7 +203,7 @@ impl Error {
             // A transport failure, or one the protocol added later: keep
             // it as the source.
             error => Self::Transport {
-                what: "rpc transport failure",
+                what: "the zenoh session failed the rpc",
                 source: Some(Box::new(error)),
             },
         }
@@ -263,7 +266,7 @@ mod tests {
         assert_eq!(stopping.rpc_code(), None);
         assert_eq!(
             stopping.to_string(),
-            "the daemon was stopping, and didn't do what was asked"
+            "the daemon was stopping, and didn't finish what was asked"
         );
 
         let absent = from_rpc(RpcError::Unavailable { key: key() });
@@ -294,7 +297,7 @@ mod tests {
             key: key(),
             source: "the session closed".into(),
         });
-        assert_eq!(broken.to_string(), "rpc transport failure");
+        assert_eq!(broken.to_string(), "the zenoh session failed the rpc");
         assert!(matches!(broken, Error::Transport { .. }));
         let cause = std::error::Error::source(&broken).expect("the call's error is kept");
         assert!(cause.to_string().contains("daemon/info"), "{cause}");

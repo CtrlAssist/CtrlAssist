@@ -138,14 +138,14 @@ impl SocketWatch {
                 // A watch on the one above would wait for it to be
                 // created, which never happens.
                 Err(error) => {
-                    warn!(dir = %at.display(), socket = %self.socket.display(), %error, "can't watch a directory for a socket; the watch won't report the socket being created");
+                    warn!(dir = %at.display(), socket = %self.socket.display(), %error, "can't watch a directory for a socket; the watch won't report the socket being created later");
                     return self.socket.symlink_metadata().is_ok();
                 }
             }
             dir = at.parent();
         }
         if self.dir.is_none() {
-            warn!(socket = %self.socket.display(), "can't watch any directory above a socket; the watch won't report the socket being created");
+            warn!(socket = %self.socket.display(), "can't watch a socket's directory or any above it; the watch won't report the socket being created later");
         }
         self.socket.symlink_metadata().is_ok()
     }
@@ -275,7 +275,7 @@ mod tests {
 
     /// Returns whether the watch reports the socket created, within a
     /// moment.
-    fn hears(watch: &mut SocketWatch) -> bool {
+    fn reports(watch: &mut SocketWatch) -> bool {
         loop {
             let mut fds = [PollFd::new(&watch.inotify, PollFlags::IN)];
             if poll(&mut fds, Some(&SETTLE)).unwrap() == 0 {
@@ -323,16 +323,16 @@ mod tests {
         let dir = a_dir();
         let path = dir.path().join("hider.sock");
         let mut watch = SocketWatch::new(&path).unwrap();
-        assert!(!hears(&mut watch), "nothing yet");
+        assert!(!reports(&mut watch), "nothing yet");
         std::fs::write(dir.path().join("other"), "").unwrap();
         touch(&dir.path().join("other"));
-        assert!(!hears(&mut watch), "another file is not reported");
+        assert!(!reports(&mut watch), "another file is not reported");
         let listener = bound(&path);
-        assert!(hears(&mut watch), "the socket was created");
+        assert!(reports(&mut watch), "the socket was created");
         assert!(!connects(&path), "not listening yet");
         listen(&listener, 1).unwrap();
         touch(&path);
-        assert!(hears(&mut watch), "touched once it listens");
+        assert!(reports(&mut watch), "touched once it listens");
         assert!(connects(&path));
     }
 
@@ -346,18 +346,18 @@ mod tests {
         let path = own.join("hider.sock");
         let mut watch = SocketWatch::new(&path).unwrap();
         std::fs::create_dir(dir.path().join("elsewhere")).unwrap();
-        assert!(!hears(&mut watch), "another directory is not reported");
+        assert!(!reports(&mut watch), "another directory is not reported");
         std::fs::create_dir(&own).unwrap();
-        assert!(!hears(&mut watch), "the directory alone is not reported");
+        assert!(!reports(&mut watch), "the directory alone is not reported");
         let listener = bound(&path);
-        assert!(hears(&mut watch), "created in the new directory");
+        assert!(reports(&mut watch), "created in the new directory");
 
         drop(listener);
         std::fs::remove_dir_all(&own).unwrap();
-        assert!(!hears(&mut watch), "a removal is not reported");
+        assert!(!reports(&mut watch), "a removal is not reported");
         std::fs::create_dir(&own).unwrap();
         let _listener = bound(&path);
-        assert!(hears(&mut watch), "created there again");
+        assert!(reports(&mut watch), "created there again");
     }
 
     /// Checks that placing the watch finds a directory that was created
@@ -378,7 +378,10 @@ mod tests {
         assert_eq!(watch.dir.as_ref().unwrap().1, own);
         assert!(!watch.is_next_dir_present(), "on the socket's own");
         let _listener = bound(&path);
-        assert!(hears(&mut watch), "and a socket created in it is reported");
+        assert!(
+            reports(&mut watch),
+            "and a socket created in it is reported"
+        );
     }
 
     /// Checks that a socket created before its directory's watch is in
@@ -392,7 +395,7 @@ mod tests {
         let mut watch = SocketWatch::new(&path).unwrap();
         std::fs::create_dir(&own).unwrap();
         let _listener = bound(&path);
-        assert!(hears(&mut watch));
+        assert!(reports(&mut watch));
     }
 
     /// Checks that a socket given by a bare file name is watched for in

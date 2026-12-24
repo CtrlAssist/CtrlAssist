@@ -687,7 +687,7 @@ impl App {
                     },
                 })
                 .collect(),
-            // A kind a later daemon serves that this release can't show.
+            // A kind a later daemon serves that this version can't show.
             _ => Vec::new(),
         };
         if choices.is_empty() {

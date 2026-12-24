@@ -194,7 +194,7 @@ pub(super) async fn open_next_session<O: OpenSession>(
             opened = &mut retrying, if wait_on_zenoh => match opened {
                 Some(opened) => return opened,
                 None => {
-                    warn!("zenoh's retrying open failed; it won't be tried again for this session");
+                    warn!("zenoh's retrying open failed; it won't be tried again until a session has been opened another way");
                     can_retry = false;
                 }
             },
@@ -461,8 +461,8 @@ mod tests {
     /// Checks the real opener. An attempt finds no listener where there
     /// is no file, or no process behind it. It finds something
     /// unresponsive where the path can't be followed, as through a
-    /// regular file. zenoh's own retrying open
-    /// is admitted once a router starts.
+    /// regular file. zenoh's own retrying open is admitted once a router
+    /// starts.
     #[tokio::test(flavor = "multi_thread")]
     async fn zenoh_is_opened_once_and_by_its_own_retrying_open() {
         let dir = tempfile::Builder::new()

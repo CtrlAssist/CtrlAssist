@@ -117,8 +117,8 @@
                 "all: stop",
                 "daemon: start",
                 "tray: start",
-                "gui: start"
-                "hider: start",
+                "gui: start",
+                "hider: start"
             ],
             "dependsOrder": "sequence",
             "problemMatcher": []

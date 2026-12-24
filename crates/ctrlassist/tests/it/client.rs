@@ -187,7 +187,7 @@ async fn a_watcher_built_late_hears_what_already_happened() {
     daemon.stop().await;
 }
 
-/// Dropping every copy of a client releases its session: its link, and
+/// Dropping every copy of a client releases its session: its connection, and
 /// the tasks that follow the daemon, don't outlive it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dropped_client_closes_its_session() {
@@ -427,7 +427,7 @@ async fn a_draining_daemon_s_release_is_not_kept_for_the_next() {
 }
 
 /// A client dropped while its version check still retries lets go of
-/// its link: the retrying ends with the client.
+/// its connection: the retrying ends with the client.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_dropped_before_its_release_check_settles_closes_its_session() {
     let (_dir, socket) = socket();
@@ -452,7 +452,7 @@ async fn a_client_dropped_before_its_release_check_settles_closes_its_session() 
 }
 
 /// A client dropped at any point while it takes up a daemon, its
-/// subscriptions half declared included, lets go of its link: no task
+/// subscriptions half declared included, lets go of its connection: no task
 /// that reads them outlives it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_dropped_as_it_subscribes_closes_its_session() {
@@ -466,24 +466,24 @@ async fn a_client_dropped_as_it_subscribes_closes_its_session() {
         .await;
     // How many were dropped with a session open: with none, nothing
     // here was tried.
-    let mut linked = 0;
+    let mut connected = 0;
     for wait in 0..20 {
         let client = DaemonClient::connect(&socket).unwrap();
         tokio::time::sleep(Duration::from_millis(wait)).await;
-        linked += usize::from(client.session().is_some());
+        connected += usize::from(client.session().is_some());
         drop(client);
         eventually("a dropped client's session stayed open", async || {
             daemon.sessions().await == 0
         })
         .await;
     }
-    assert!(linked > 0, "no client had a session to close");
+    assert!(connected > 0, "no client had a session to close");
     daemon.stop().await;
 }
 
 /// A stand-in daemon on this version with its token up, which answers
 /// `info` and hands each setup rpc to the test: the session (whose
-/// dropping takes the token, the rpcs and the link) and the setup rpcs
+/// dropping takes the token, the rpcs and the connection) and the setup rpcs
 /// as they arrive.
 async fn stand_in(socket: &std::path::Path) -> (Session, LivelinessToken, Queryable) {
     let session = router(socket).await;
@@ -629,7 +629,7 @@ async fn try_next_drains_without_waiting() {
 }
 
 /// A new client reads as not available before it has found out either
-/// way. With no daemon, its presence is known once the client's link has
+/// way. With no daemon, its presence is known once the client's connection has
 /// found nobody on the socket, and the client reads as not available
 /// from then; a tray's client at the same socket finds out the same way.
 #[tokio::test(flavor = "multi_thread")]
@@ -658,13 +658,13 @@ async fn presence_is_known_once_nobody_is_found_on_the_socket() {
 /// With a daemon up before the client, its presence is never known as
 /// absent: the moment it is known, the client reads as available. A
 /// tray that isn't on that daemon's socket is known as absent from the
-/// tokens the daemon holds, whether its client has a link of its own or
+/// tokens the daemon holds, whether its client has a connection of its own or
 /// shares the daemon client's.
 #[tokio::test(flavor = "multi_thread")]
 async fn presence_is_known_as_available_for_a_daemon_already_up() {
     let (_dir, socket) = socket();
     let _daemon = start_daemon(&socket).await;
-    // Each client has a link of its own, so each run races its first
+    // Each client has a connection of its own, so each run races its first
     // session against the mirror's first lifetime anew.
     for _ in 0..20 {
         let daemon = DaemonClient::connect(&socket).unwrap();
@@ -739,7 +739,7 @@ async fn a_client_over_its_callers_session_knows_no_daemon_is_behind_it() {
 
 /// A socket file left by a daemon that died is nobody: the client
 /// reads as not available on it, and takes up the daemon that starts
-/// over it, on one link.
+/// over it, on one connection.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_socket_left_behind_is_waited_past() {
     let (_dir, socket) = socket();
@@ -815,10 +815,10 @@ async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
     );
 }
 
-/// What the client's link rests on, held to. A session that subscribes
+/// What the client's connection rests on, held to. A session that subscribes
 /// to liveliness tokens, asking for those there already, and then asks
 /// which there are, has heard every one of them by the time the answer
-/// ends: the answer comes on the same link after them, so its end is
+/// ends: the answer comes on the same connection after them, so its end is
 /// theirs, which a subscription's history has none of its own to say.
 /// What the answer itself holds can't be gone by: zenoh, in the
 /// client's own process, passes over what it has already handed that
@@ -850,7 +850,7 @@ async fn zenoh_has_told_a_session_its_tokens_by_the_time_it_answers_which_there_
     })
     .await;
 
-    // As the link does, several times over: each is a session anew.
+    // As the connection does, several times over: each is a session anew.
     for _ in 0..20 {
         let asking = session(&socket).await;
         let heard = Arc::new(Mutex::new(BTreeSet::new()));
@@ -1145,10 +1145,10 @@ async fn a_call_held_by_a_daemon_that_is_killed_fails_as_its_daemon_gone() {
 /// What the stand-in daemon holds and never answers.
 const HELD: &str = "ctrlassist/test/held";
 
-/// zenoh says a session's link is lost before it ends what was asked
+/// zenoh says a session's connection is lost before it ends what was asked
 /// on that session, and takes the session's tokens back only after: so
 /// a call that ends with no answer can be told from one its daemon let
-/// drop, by the link, and not by the daemon's token. Seen of zenoh
+/// drop, by the connection, and not by the daemon's token. Seen of zenoh
 /// 1.10.2 through an API it calls unstable, and promised by nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn zenoh_says_a_link_is_lost_before_it_ends_what_was_asked_on_it() {

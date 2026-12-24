@@ -206,7 +206,7 @@ pub fn run() -> Result<()> {
     icons::load(&app);
 
     // The daemon: a client of it whether or not it is there yet, which
-    // follows it from when it is. The tray on the same link: it serves
+    // follows it from when it is. The tray on the same connection: it serves
     // through the daemon. Each of these starts tasks, on the runtime.
     let (daemon, tray, _announcement) = {
         let _on = rt.enter();

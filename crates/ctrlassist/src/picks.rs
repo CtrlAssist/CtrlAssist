@@ -1,4 +1,4 @@
-//! PendingPicks a client shows as made before the daemon publishes them. A pick
+//! Picks a client shows as made before the daemon publishes them. A pick
 //! is the profile's whole text, worked out from the profile as the
 //! client shows it; a view read before the daemon published the pick
 //! would undo it, and the next pick would be built on the profile

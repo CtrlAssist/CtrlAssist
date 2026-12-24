@@ -99,7 +99,7 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     let daemon = DaemonClient::connect(&options.socket)
         .map_err(|error| anyhow!("connecting to {}: {error}", options.socket.display()))?;
     // With no daemon there, the session bus is asked for one, once, as
-    // the tray starts, unless it was told not to: the client's link
+    // the tray starts, unless it was told not to: the client's connection
     // finds it as it comes. One that goes later is waited for, as
     // before.
     let (absent, at, autostart) = (daemon.clone(), options.socket.clone(), options.autostart);

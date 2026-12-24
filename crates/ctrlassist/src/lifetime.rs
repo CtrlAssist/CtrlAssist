@@ -23,9 +23,9 @@
 //! its subscriptions match, or at a deadline, since keys can change
 //! between the reply and the history.
 //!
-//! A service's presence is known from the link: nobody listening on the
+//! A service's presence is known from the connection: nobody listening on the
 //! socket is no service; and a session holds its daemon's tokens whole
-//! from the moment it is the link's, so the service whose token isn't
+//! from the moment it is the connection's, so the service whose token isn't
 //! among them isn't there. One whose token is there is known once its
 //! keys are subscribed, and it reads as available from that moment.
 
@@ -184,7 +184,7 @@ impl PumpTasks {
 }
 
 impl<M: Mirror> LifetimeMirror<M> {
-    /// Follow `M`'s service on each session `link` has: a lifetime for
+    /// Follow `M`'s service on each session `connection` has: a lifetime for
     /// as long as a token of the service's is among the session's.
     pub(crate) fn start(connection: &Connection) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
@@ -196,8 +196,8 @@ impl<M: Mirror> LifetimeMirror<M> {
             known: Arc::new(watch::Sender::new(false)),
             owner: None,
         };
-        // The sessions and not the link: the task's hold on a link would
-        // keep the link, and so itself.
+        // The sessions and not the connection: the task's hold on a connection would
+        // keep the connection, and so itself.
         let follow = Task::spawn(this.clone().run(connection.subscribe()));
         this.owner = Some(Arc::new(follow));
         this
@@ -248,7 +248,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             .expect("nothing panics while the mirror lock is held")
     }
 
-    /// Follows the service through whatever the link has, until the link
+    /// Follows the service through whatever the connection has, until the connection
     /// is let go.
     async fn run(self, mut sessions: watch::Receiver<ConnectionState>) {
         loop {
@@ -271,9 +271,9 @@ impl<M: Mirror> LifetimeMirror<M> {
     }
 
     /// Follows the service on one session, for as long as it is the
-    /// link's: a lifetime while any token of the service's is among the
+    /// connection's: a lifetime while any token of the service's is among the
     /// session's, as two trays' may be, the last ended as the session
-    /// goes. Returns whether the link is still there.
+    /// goes. Returns whether the connection is still there.
     async fn run_on_session(
         &self,
         session: &Arc<DaemonSession>,
@@ -472,7 +472,7 @@ impl<M: Mirror> LifetimeMirror<M> {
                 return;
             };
             warn!(service = %M::SERVICE, %error, ?backoff, "couldn't subscribe to the service's keys; retrying");
-            // PerSession takes its subscription with it.
+            // Each takes its subscription with it.
             drop(pumps.take());
             tokio::time::sleep(backoff).await;
             backoff = (backoff * 2).min(SUBSCRIBE_RETRY_MAX);
@@ -501,7 +501,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     }
 }
 
-/// `service`'s version and what it publishes, asked on `linked`.
+/// `service`'s version and what it publishes, asked on `session`.
 pub(crate) async fn service_info(session: &DaemonSession, service: Service) -> Result<ServiceInfo> {
     match service {
         Service::Daemon => session.call::<daemon::Info>(service, &()).await,
@@ -549,7 +549,7 @@ mod tests {
         );
     }
 
-    /// CloseOnDrop a lifetime stops every pump, and waits for each.
+    /// Ending a lifetime stops every pump, and waits for each.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn ending_a_lifetime_stops_every_pump() {
         let pumps = PumpTasks::default();

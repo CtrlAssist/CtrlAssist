@@ -1,4 +1,5 @@
-//! A pad's mirror: what it holds now, for as long as a client watches.
+//! A pad's mirror: the pad's latest published state, for as long as a
+//! client watches it.
 
 use ctrlassist_protocol::keys;
 use ctrlassist_protocol::payload::Mirror;
@@ -7,28 +8,28 @@ use tracing::warn;
 
 use crate::connection::{Connection, PerSession};
 
-/// What a pad of a running setup holds, kept at the newest state the
-/// daemon has published, for as long as this is kept. From
+/// The latest state the daemon has published for a pad of a running
+/// setup, kept up to date for as long as this is held. Returned by
 /// [`DaemonClient::mirror_pad`](crate::DaemonClient::mirror_pad).
 ///
-/// The daemon publishes a pad's state only while something subscribes
-/// it, once for each frame a display draws. Only the newest is kept
-/// here: a client that looks seldom, or was held up, is never handed the
-/// states it missed.
+/// The daemon publishes a pad's state only while something subscribes to
+/// it, once for each frame a display draws. Only the latest is kept: a
+/// client that reads seldom, or was delayed, never receives the states
+/// it missed.
 #[derive(Debug)]
 #[must_use = "dropping it stops the mirror: the daemon publishes the pad's state only while one is kept"]
 pub struct PadMirror {
-    newest: watch::Receiver<Option<Mirror>>,
-    /// Subscribes on each session of the link, and holds the
-    /// subscription, whose callback has the sender.
+    latest: watch::Receiver<Option<Mirror>>,
+    /// Declares the subscriber on each session of the connection and
+    /// holds it. The subscriber's callback owns the sender.
     _subscribing: PerSession,
 }
 
 impl PadMirror {
-    /// Subscribes to `pad`'s mirror on each session `link` has: again
-    /// under the daemon that comes after one went.
+    /// Subscribes to `pad`'s mirror on each session `connection` has, so
+    /// it is subscribed again after a daemon restart.
     pub(crate) fn subscribe(connection: &Connection, pad: &str) -> Self {
-        let (put, newest) = watch::channel(None);
+        let (put, latest) = watch::channel(None);
         let key = keys::mirror(&keys::pad_id(pad));
         let subscribing = connection.declare_per_session(move |session| {
             let (put, key) = (put.clone(), key.clone());
@@ -52,24 +53,24 @@ impl PadMirror {
             }
         });
         Self {
-            newest,
+            latest,
             _subscribing: subscribing,
         }
     }
 
-    /// The newest state the daemon has published since this was made;
-    /// none until the first, and nothing newer comes while no running
+    /// Returns the latest state published since this was created. `None`
+    /// until the first arrives; nothing newer arrives while no running
     /// setup has the pad.
     #[must_use]
     pub fn latest(&self) -> Option<Mirror> {
-        self.newest.borrow().clone()
+        self.latest.borrow().clone()
     }
 
-    /// Waits until a state newer than the last one waited for has come,
-    /// however many came meanwhile.
+    /// Waits until a state newer than the last one waited for has
+    /// arrived, however many arrived meanwhile.
     pub async fn wait_changed(&mut self) {
         // The sender is the subscribing task's, which this holds with
-        // the link it follows: it is there for as long as this is.
-        let _ = self.newest.changed().await;
+        // the connection it follows: it is there for as long as this is.
+        let _ = self.latest.changed().await;
     }
 }

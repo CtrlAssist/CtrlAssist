@@ -341,7 +341,7 @@ where
 }
 
 /// With no daemon on `socket`, asks the session bus for one, once, as
-/// the interface starts: the client's link finds it as it comes. Returns
+/// the interface starts: the client's connection finds it as it comes. Returns
 /// whether a daemon then holds its name.
 async fn ask_for_daemon(daemon: DaemonClient, socket: PathBuf) -> bool {
     let absent = async {
@@ -577,7 +577,7 @@ mod tests {
         assert!(rig.app.message.as_ref().is_some_and(|said| said.error));
     }
 
-    /// PendingPicks that wait behind a start are shown, and are still shown and
+    /// Picks that wait behind a start are shown, and are still shown and
     /// then kept when a stop is sent past the start.
     #[tokio::test]
     async fn a_stop_leaves_the_picks_that_waited_held_and_then_kept() {

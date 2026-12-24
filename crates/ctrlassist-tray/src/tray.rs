@@ -1069,7 +1069,7 @@ mod tests {
         }
     }
 
-    /// PendingPicks made one after another are shown until the daemon has
+    /// Picks made one after another are shown until the daemon has
     /// published the last: one it publishes on the way, as it takes them
     /// in turn, neither undoes the later ones nor is built on in their
     /// place.

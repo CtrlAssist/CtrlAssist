@@ -1,4 +1,5 @@
-//! Hearing the daemon's socket made, on the runtime.
+//! Waiting for the daemon's socket file to be created, on the tokio
+//! runtime.
 
 #![expect(
     unsafe_code,
@@ -11,20 +12,21 @@ use ctrlassist_protocol::socket_watch::SocketWatch;
 use tokio::io::unix::AsyncFd;
 use tracing::warn;
 
-/// The socket's file being made, as it happens.
+/// Waits for the socket's file to be created. A trait so the
+/// connection's logic can be tested without inotify.
 pub(super) trait WatchSocket {
-    /// Returns as the file is made; `false` if that can't be heard, now
-    /// or any more.
+    /// Waits until the file is created. Returns `false` if its creation
+    /// can't be observed, now or any longer.
     async fn wait_created(&mut self) -> bool;
 }
 
-/// The protocol's watch for the socket, waited on by the runtime; none
-/// where it couldn't be made, or has failed.
+/// The protocol's [`SocketWatch`] registered with the runtime, or `None`
+/// if it couldn't be created or has failed.
 pub(super) struct SocketWatcher(Option<AsyncFd<SocketWatch>>);
 
 impl SocketWatcher {
-    /// Watches for `socket`. Where it can't be, the daemon is waited for
-    /// by zenoh's own trying.
+    /// Starts watching for `socket`. If the watch can't be created, the
+    /// connection falls back to zenoh's retrying open.
     pub(super) fn new(socket: &Path) -> Self {
         let watched = SocketWatch::new(socket).and_then(|watched| {
             // SAFETY: the descriptor is the watch's own, open for as

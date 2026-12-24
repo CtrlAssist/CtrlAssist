@@ -2,8 +2,10 @@
 
 ## State
 
-- **Status:** proposed. Nothing is renamed yet.
-- **Branch:** `refactor/sdk-naming`, from `main` as of [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)'s merge on 2026-12-24. The plan and the renames are one pull request.
+- **Status:** the renames are done, and the rustdoc is reworded for the connection layer alone. Steps 1 to 10 are committed; of step 11, the `connection` module with `open` and `socket`, `presence.rs`, `view.rs` and `task.rs` are reworded, and the rest of the SDK crate and the whole protocol crate are not.
+- **Branch:** `refactor/sdk-naming`, from `main` as of [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)'s merge on 2026-12-24. Open as a draft, [#148](https://github.com/CtrlAssist/CtrlAssist/pull/148).
+- **Passed here:** every gate but the tests; and of the tests the SDK's unit, client, presence and profile tests, the protocol's, the tray's, the window's, the terminal interface's unit tests, the command's of `status`, and every crate's doctests. Not run here: the tests that make pads, which CI runs once the pull request is marked ready.
+- **Next action:** the maintainer's word on the rustdoc that is left: reworded here, module by module, or left for a pull request of its own.
 - **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already, and so does `status`'s own line, its JSON's `version` and the two messages for a daemon on another version.
 - **Next action:** the maintainer's revision of the rename tables, and the open questions below.
 
@@ -241,4 +243,13 @@ TisVlay would take the convention's text into its own `docs/conventions.md`, and
 
 ## Deviations
 
-None yet.
+- **`Subscribed::linked` is `TokenSubscription::daemon_session`,** not `into_session`: it borrows the subscription, and `into_` is for what consumes.
+- **`DaemonSession`'s zenoh session is its field `zenoh`,** which the plan didn't name: with the type called a session, `session.session` read badly.
+- **`LivelinessTokens::has` is `has_token`,** as `DaemonSession`'s is, though the table listed only the latter.
+- **`Field::offers` is `has_choice`,** not `is_offered`: its callers ask whether a field has a choice for a preset, and it is the choice, not the field, that is offered. `Choice::offered_in` is `is_offered_in` as planned.
+- **`Lanes::is_cut` is `is_preempted`,** to go with `preempt`, and `PendingPicks::all_answered` keeps its name, there being no `is_` form of it that reads.
+- **The private helpers in `profile.rs` are `SwitchTable` and `SwitchSpecVisitor`,** named once read: the table form of a switch, and serde's visitor for both forms.
+- **The window's and the terminal interface's shown strings say version too,** "Same version as this window" and "The daemon is version …" among them, with the window's translation template extracted again. The plan named the SDK's and the protocol crate's messages; a user reads these beside `status`, which says version.
+- **The steps that renamed the public API and the protocol crate didn't pass the `doc` gate when committed,** three doc links pointing at the old names of the lanes' and the picks' methods: the targeted tests were run after each step and the full gates only later. The commit that says version fixed them.
+- **The renames by pattern reached into prose,** where a sentence began with a word that was also a type's old name ("Each session", "Picks that undo"), and were put back by hand; and comments that called the connection a link were reworded in the same pass, which the plan had under the rustdoc step.
+- **The rustdoc is reworded for the connection layer alone.** Every module of both crates is some thousands of lines of prose to rewrite without changing what it says; the connection layer is where the names changed most and where the old prose was newest. The rest is the maintainer's to place.

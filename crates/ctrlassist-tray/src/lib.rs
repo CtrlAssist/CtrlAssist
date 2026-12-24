@@ -975,14 +975,14 @@ mod tests {
     }
 
     /// A tray started with the daemon already up never says the daemon
-    /// isn't running: its client reads no daemon until its link has a session
+    /// isn't running: its client reads no daemon until its connection has a session
     /// and the daemon's keys subscribed, and until the daemon's presence
     /// is known the tray says only that it is reading.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_tray_started_beside_a_running_daemon_never_says_it_is_away() {
         let (_dir, paths) = place(0);
         let _daemon = start_daemon(&paths).await;
-        // Each tray's client has a link of its own, so each run races
+        // Each tray's client has a connection of its own, so each run races
         // the first looks against the daemon being found anew.
         for _ in 0..10 {
             let client = DaemonClient::connect(&paths.socket).unwrap();
@@ -1013,7 +1013,7 @@ mod tests {
     }
 
     /// A tray started with no daemon says only that it is reading until
-    /// its client's link has found nobody on the socket, and that the
+    /// its client's connection has found nobody on the socket, and that the
     /// daemon isn't running from then. No event comes with that answer:
     /// the tray looks again for it. The daemon's coming after that is
     /// said by no notification.
@@ -1059,7 +1059,7 @@ mod tests {
         );
     }
 
-    /// PendingPicks that undo each other send a text twice, so only the daemon's
+    /// Picks that undo each other send a text twice, so only the daemon's
     /// answers say when it keeps the last. Once they have, a change from
     /// elsewhere to a text sent on the way is shown: it isn't taken for
     /// a pick's own that the last is still to follow.

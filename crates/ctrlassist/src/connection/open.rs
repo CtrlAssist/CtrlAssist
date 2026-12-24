@@ -1,5 +1,5 @@
-//! Opening a session on the daemon's socket: one try, zenoh's own
-//! trying, and which of them when.
+//! Opening a session on the daemon's socket: a single attempt, zenoh's
+//! own retrying open, and the rule for choosing between them.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -12,29 +12,32 @@ use zenoh::{Config, Session};
 use super::ConnectionState;
 use super::socket::WatchSocket;
 
-/// What a try for a session came to.
+/// The outcome of one attempt to open a session.
 #[derive(Debug)]
 pub(super) enum OpenOutcome<S> {
     Opened(S),
-    /// Nobody is listening: there is no socket, or none behind its file.
+    /// Nothing is listening: the socket's file is absent, or no process
+    /// is behind it.
     NoListener,
-    /// Something is there and didn't let the session in, or the try
-    /// failed some other way.
+    /// Something accepted the socket connection but didn't admit the
+    /// session, or the attempt failed some other way.
     Unresponsive,
 }
 
-/// How a session is opened, so the waiting can be tried without zenoh.
+/// Opens sessions. A trait so the waiting logic can be tested without
+/// zenoh.
 pub(super) trait OpenSession {
     type Opened;
 
-    /// One try.
+    /// Makes one attempt, which fails at once if nothing is listening.
     async fn try_open(&self) -> OpenOutcome<Self::Opened>;
 
-    /// OpenOutcome until something lets it in; none if it can't be tried.
+    /// Opens with zenoh's own retry, returning when a router admits the
+    /// session. Returns `None` if the open can't be started.
     async fn open_retrying(&self) -> Option<Self::Opened>;
 }
 
-/// Sessions in client mode on the daemon's socket.
+/// Opens zenoh sessions in client mode on the daemon's socket.
 pub(super) struct ZenohOpener {
     socket: PathBuf,
     once: Config,
@@ -42,7 +45,7 @@ pub(super) struct ZenohOpener {
 }
 
 impl ZenohOpener {
-    /// Sessions on `socket`.
+    /// Creates an opener for `socket`.
     ///
     /// # Errors
     ///
@@ -56,15 +59,17 @@ impl ZenohOpener {
     }
 }
 
-/// Runs `work` on a thread of its own and hands back what it came to;
-/// none if there is no thread to be had. `zenoh::open` holds its thread
-/// until it has its answer, which a daemon that is stalled gives late
-/// and nobody listening, told to be waited for, never: a thread of the
-/// runtime's would be held with it, and waited for as the runtime ends.
+/// Runs `work` on a dedicated thread and returns its result, or `None`
+/// if the thread can't be spawned.
 ///
-/// The thread outlives a wait that is dropped, there being no way to
-/// call an open back: one told to wait for a daemon stays, trying, until
-/// a daemon lets it in, and the session it then has closes at once.
+/// `zenoh::open` blocks its thread until it has an answer. A stalled
+/// daemon answers late, and an open told to wait for a daemon that
+/// isn't there never answers. On a runtime thread that would hold the
+/// thread, and the runtime would wait for it at shutdown.
+///
+/// The thread outlives a caller that stops waiting, because an open
+/// can't be canceled. One told to wait keeps retrying until a daemon
+/// admits it, and the session it then opens is closed at once.
 async fn run_on_thread<T: Send + 'static>(
     work: impl Future<Output = T> + Send + 'static,
 ) -> Option<T> {
@@ -124,28 +129,32 @@ impl OpenSession for ZenohOpener {
     }
 }
 
-/// Whether the socket's file was made since the last try.
+/// What is known of the socket's file since the last attempt.
 enum SocketFile {
     Absent,
     Created,
-    /// Its being made can't be heard, the watch having failed.
+    /// The watch has failed, so the file's creation can't be observed.
     Unwatched,
 }
 
-/// The next session, with `current` told what each try found: nobody,
-/// or somebody who didn't let the session in, which is not found out
-/// yet.
+/// Opens the next session, updating `state` after each attempt:
+/// `NoDaemon` if nothing is listening, `Connecting` if something is
+/// there but didn't admit the session.
 ///
-/// One that gives up at once is tried, and where nobody is listening the
-/// socket's file being made is waited for and it is tried again. zenoh's
-/// own trying takes over where no event says when to try: where somebody
-/// is there and didn't let the session in; where the file was made since
-/// the last try, which a refusal then follows too closely for nobody to
-/// be there; and where the file can't be heard made. The file is
-/// listened for meanwhile, so a daemon that comes is tried at once and
-/// not at zenoh's next turn. zenoh's trying is begun once and waited on
-/// through every try that follows; left as a session is opened another
-/// way, it carries on by itself, as [`run_on_thread`] says.
+/// Makes a single attempt first. If nothing is listening, waits for the
+/// socket's file to be created and tries again. zenoh's retrying open
+/// is used where no event says when to try next:
+///
+/// - something is there but didn't admit the session;
+/// - the file was created since the last attempt, so a refusal came too
+///   soon after it for the daemon to be absent;
+/// - the file's creation can't be observed.
+///
+/// The file is still watched meanwhile, so a daemon that starts is
+/// tried at once and not at zenoh's next retry. The retrying open is
+/// started once and awaited across every later attempt. If a session
+/// is opened another way first, it carries on alone, as
+/// [`run_on_thread`] describes.
 pub(super) async fn open_next_session<O: OpenSession>(
     opener: &O,
     appearing: &mut impl WatchSocket,
@@ -396,7 +405,7 @@ mod tests {
     }
 
     /// zenoh's trying failing leaves the file, which is listened for
-    /// still: a daemon that comes is linked to.
+    /// still: a daemon that comes is connected to.
     #[tokio::test]
     async fn with_no_trying_by_zenoh_the_file_is_still_waited_for() {
         let (make, mut appearing) = made();

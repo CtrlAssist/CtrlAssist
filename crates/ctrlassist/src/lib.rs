@@ -228,7 +228,7 @@ impl DaemonClient {
     }
 
     /// Say that a client of `kind` is there, on each session this
-    /// client's link has, for as long as the [`Announcement`] is kept:
+    /// client's connection has, for as long as the [`Announcement`] is kept:
     /// the daemon's other clients list it, with its version. Said again
     /// by itself to each daemon that comes.
     ///
@@ -244,7 +244,7 @@ impl DaemonClient {
     /// instance it is and its version, in that order. None while no
     /// daemon is there to relay them, and all of them from the moment
     /// one is: the list is never part of what is there. Read from this
-    /// client's link, with no rpc: [`StateEvent::ClientsChanged`] says
+    /// client's connection, with no rpc: [`StateEvent::ClientsChanged`] says
     /// when to read it again.
     #[must_use]
     pub fn clients(&self) -> Vec<Client> {
@@ -269,7 +269,7 @@ impl DaemonClient {
     }
 
     /// Whether the daemon's liveliness token is present on the session
-    /// this client has: read from the client's link, which unlike
+    /// this client has: read from the client's connection, which unlike
     /// [`Self::is_available`] doesn't wait for the client to have
     /// subscribed to the daemon's state. A daemon declares its token
     /// before anything it serves can answer, and as it stops answers
@@ -733,7 +733,7 @@ impl TrayClient {
         Ok(Self::from_connection(Connection::connect(socket)?))
     }
 
-    /// Start mirroring the tray over `daemon`'s link, rather than having
+    /// Start mirroring the tray over `daemon`'s connection, rather than having
     /// another to the same socket.
     ///
     /// # Panics
@@ -864,7 +864,7 @@ impl TrayClient {
     }
 }
 
-/// The session `link` has; with none, `service` is unavailable, as it is
+/// The session `connection` has; with none, `service` is unavailable, as it is
 /// with nothing to answer a call.
 async fn require_session(connection: &Connection, service: Service) -> Result<Arc<DaemonSession>> {
     connection
@@ -947,7 +947,7 @@ enum WakeReason {
 
 impl StateWatcher {
     /// Merge the events of `daemon` and of the optional `tray` client
-    /// into one stream. PerSession service already alive when the watcher is
+    /// into one stream. Each service already alive when the watcher is
     /// built gets its `*Appeared` event first, followed by the
     /// [`StateEvent::VersionChecked`] (and [`StateEvent::VersionMismatch`])
     /// of a check already settled, so a consumer driven by events alone

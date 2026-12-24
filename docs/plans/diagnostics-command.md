@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** planned, its questions answered by the maintainer on 2026-12-23, and brought up on 2026-12-24 to the client presence change ([#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)) and the SDK's renaming ([#149](https://github.com/CtrlAssist/CtrlAssist/pull/149)), both merged to `main` and `main` merged into this branch. Nothing of this plan is built.
-- **Next action:** step 1.
+- **Status:** planned, its questions answered by the maintainer on 2026-12-23, and brought up on 2026-12-24 to the client presence change ([#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)) and the SDK's renaming ([#149](https://github.com/CtrlAssist/CtrlAssist/pull/149)), both merged to `main` and `main` merged into this branch. Step 1 is built: the renderer is the crate `ctrlassist-diagnostic`, the window calls it, and its bundle is unchanged.
+- **Next action:** step 2, the host report.
 
 ## Goal
 

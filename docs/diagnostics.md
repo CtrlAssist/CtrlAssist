@@ -2,7 +2,7 @@
 
 The settings window's About pane has a Diagnostics button that copies a JSON bundle to the clipboard, to paste into a bug report (the issue form has a field for it). It is a snapshot of what the window sees: the versions of CtrlAssist's parts, the machine, the known pads, the setups and the profiles, enough to answer most "what's your setup?" questions without asking. After TisVlay's diagnostic blob, with CtrlAssist's own sections.
 
-The renderer is [`crates/ctrlassist-gui-app/src/diagnostic.rs`](../crates/ctrlassist-gui-app/src/diagnostic.rs). It takes plain data (`Inputs`), no Slint types, so its tests need no event loop; `about.rs` gathers that data from the About rows and the SDK's mirror at the click.
+The renderer is [`crates/ctrlassist-diagnostic/src/lib.rs`](../crates/ctrlassist-diagnostic/src/lib.rs). It takes plain data (`Inputs`), no Slint types, so its tests need no event loop; `about.rs` gathers that data from the About rows and the SDK's mirror at the click.
 
 ## Schema (1)
 

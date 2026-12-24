@@ -1,6 +1,7 @@
-//! The diagnostic bundle the About pane's Diagnostics button puts on
-//! the clipboard, for pasting into a bug report: JSON, so it can be
-//! read by a person and by a script.
+//! The diagnostic bundle a client makes for pasting into a bug report,
+//! as the About pane's Diagnostics button puts it on the clipboard:
+//! JSON, so it can be read by a person and by a script. Every client
+//! makes it here, so that it is the same from each.
 //!
 //! It holds what a report usually has to be asked for: the versions of
 //! the parts, the desktop session, facts of the kernel and of input on
@@ -14,7 +15,7 @@
 //! directory names the user, so the daemon's section says only whether
 //! the daemon named the directory it keeps the user's files in.
 
-use ctrlassist::{DaemonState, Pad, Profile, Setup};
+use ctrlassist::{DaemonClient, DaemonState, Pad, Profile, Setup};
 use serde_json::{Value, json};
 
 /// Bumped when a field is renamed or removed, so a reader goes by the
@@ -72,6 +73,24 @@ pub struct Machine {
     pub uhid: bool,
     /// Whether a Steam client is running.
     pub steam: bool,
+}
+
+impl Inputs {
+    /// Reads what the bundle holds of the daemon from `daemon`'s mirror
+    /// and of this machine from the machine, around the `parts` the
+    /// client gives. Sends nothing: what the mirror doesn't have, as
+    /// with no daemon, is left empty.
+    #[must_use]
+    pub fn from_client(parts: Vec<Part>, daemon: &DaemonClient) -> Self {
+        Self {
+            parts,
+            daemon: daemon.daemon_state().ok().flatten(),
+            pads: daemon.list_pads().unwrap_or_default(),
+            setups: daemon.list_setups().unwrap_or_default(),
+            profiles: daemon.list_profiles().unwrap_or_default(),
+            machine: Machine::read(),
+        }
+    }
 }
 
 impl Machine {

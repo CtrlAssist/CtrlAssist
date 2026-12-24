@@ -9,12 +9,13 @@
 use std::path::Path;
 
 use ctrlassist::DaemonClient;
+use ctrlassist_diagnostic::{Inputs, Part};
 use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, SharedString};
 use tracing::warn;
 
 use crate::toast::show_toast;
-use crate::{AboutComponentRow, AppWindow, Clipboard, ServiceHealth, diagnostic, on_ui};
+use crate::{AboutComponentRow, AppWindow, Clipboard, ServiceHealth, on_ui};
 
 /// This window's version, shown in the header's chip, and the one each
 /// part's health is judged against.
@@ -379,21 +380,14 @@ fn diagnostic_bundle(app: &AppWindow, daemon: &DaemonClient) -> String {
     let parts = app
         .get_about_components()
         .iter()
-        .map(|row| diagnostic::Part {
+        .map(|row| Part {
             name: row.name.to_string(),
             version: row.version.to_string(),
             running: row.online,
             chip: row.chip.to_string(),
         })
         .collect();
-    diagnostic::bundle(&diagnostic::Inputs {
-        parts,
-        daemon: daemon.daemon_state().ok().flatten(),
-        pads: daemon.list_pads().unwrap_or_default(),
-        setups: daemon.list_setups().unwrap_or_default(),
-        profiles: daemon.list_profiles().unwrap_or_default(),
-        machine: diagnostic::Machine::read(),
-    })
+    ctrlassist_diagnostic::bundle(&Inputs::from_client(parts, daemon))
 }
 
 /// The toast for a Copy that failed: what wasn't copied, and why.

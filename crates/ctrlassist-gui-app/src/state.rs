@@ -422,7 +422,7 @@ pub(crate) fn wire_reload(app: &AppWindow, daemon: &DaemonClient, tray: &TrayCli
 /// With no daemon on `socket`, asks the session bus for one, and then
 /// for a tray where there is none: each once, as the window opens, so a
 /// tray that goes while the window is open stays gone until the next.
-/// The clients' link finds each as it comes. A tray that was up and
+/// The clients' connection finds each as it comes. A tray that was up and
 /// waiting for a daemon holds its name, and the bus starts no second.
 /// Returns whether a daemon, and a tray, then holds its name.
 pub async fn ask_for_services(

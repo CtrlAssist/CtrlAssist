@@ -257,7 +257,7 @@ impl Rumble {
 #[serde(rename_all = "kebab-case")]
 pub enum Hide {
     /// Hidden as well as possible: by the hiding service, or by
-    /// grabbing the pads where the service isn't running.
+    /// grabbing the pads where the daemon can't use the service.
     #[default]
     Full,
     /// Grabbed only, which hides a pad from most games but not from a

@@ -110,7 +110,7 @@ struct MirrorState<M> {
 /// A mirror that follows the daemon's lifetime. See the module docs.
 #[derive(Debug)]
 pub(crate) struct LifetimeMirror<M> {
-    tracked: Arc<Mutex<MirrorState<M>>>,
+    state: Arc<Mutex<MirrorState<M>>>,
     events: broadcast::Sender<StateEvent>,
     handshake: Arc<Handshake>,
     /// Notified whenever a sample arrives, for the task waiting for
@@ -129,7 +129,7 @@ pub(crate) struct LifetimeMirror<M> {
 impl<M> Clone for LifetimeMirror<M> {
     fn clone(&self) -> Self {
         Self {
-            tracked: Arc::clone(&self.tracked),
+            state: Arc::clone(&self.state),
             events: self.events.clone(),
             handshake: Arc::clone(&self.handshake),
             arrived: Arc::clone(&self.arrived),
@@ -170,9 +170,9 @@ impl Lifetime {
 /// when its follow task ended, so their subscriptions and session are
 /// released too.
 ///
-/// The setup task may register one more pump after this, while it
-/// finishes what it was doing when it was aborted. That pump ends when
-/// the setup task drops its own handle to the list.
+/// The setup task may still register pumps after this, while it
+/// finishes what it was doing when it was aborted. They end when the
+/// setup task drops its own handle to the list.
 impl Drop for Lifetime {
     fn drop(&mut self) {
         self.setup.abort();
@@ -210,7 +210,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     pub(crate) fn start(connection: &Connection) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let mut this = Self {
-            tracked: Arc::new(Mutex::new(MirrorState::default())),
+            state: Arc::new(Mutex::new(MirrorState::default())),
             events,
             handshake: Arc::new(Handshake::new(M::SERVICE)),
             arrived: Arc::new(Notify::new()),
@@ -269,25 +269,25 @@ impl<M: Mirror> LifetimeMirror<M> {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, MirrorState<M>> {
-        self.tracked
+        self.state
             .lock()
             .expect("nothing panics while the mirror lock is held")
     }
 
     /// Follows the service through each state of the connection, until
     /// the connection ends.
-    async fn run(self, mut sessions: watch::Receiver<ConnectionState>) {
+    async fn run(self, mut states: watch::Receiver<ConnectionState>) {
         loop {
-            let state = sessions.borrow_and_update().clone();
+            let state = states.borrow_and_update().clone();
             let there = match state {
-                ConnectionState::Connecting => sessions.changed().await.is_ok(),
+                ConnectionState::Connecting => states.changed().await.is_ok(),
                 ConnectionState::NoDaemon => {
                     // No daemon, and so nothing that is served through it.
                     self.known.send_replace(true);
-                    sessions.changed().await.is_ok()
+                    states.changed().await.is_ok()
                 }
                 ConnectionState::Connected(session) => {
-                    self.run_on_session(&session, &mut sessions).await
+                    self.run_on_session(&session, &mut states).await
                 }
             };
             if !there {
@@ -308,7 +308,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     async fn run_on_session(
         &self,
         session: &Arc<DaemonSession>,
-        sessions: &mut watch::Receiver<ConnectionState>,
+        states: &mut watch::Receiver<ConnectionState>,
     ) -> bool {
         let mut tokens = session.tokens();
         // A lifetime, and the service's tokens it began with: it is
@@ -332,7 +332,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             }
             tokio::select! {
                 () = connection::wait_changed(&mut tokens) => {}
-                changed = sessions.changed() => break changed.is_ok(),
+                changed = states.changed() => break changed.is_ok(),
             }
         };
         if let Some((begun, _)) = lifetime {
@@ -348,11 +348,11 @@ impl<M: Mirror> LifetimeMirror<M> {
     async fn end_lifetime(&self, lifetime: Lifetime) {
         lifetime.end().await;
         let removed = {
-            let mut tracked = self.lock();
-            tracked.alive = false;
-            tracked.hydrated = false;
-            tracked.seen.clear();
-            tracked.mirror.clear()
+            let mut state = self.lock();
+            state.alive = false;
+            state.hydrated = false;
+            state.seen.clear();
+            state.mirror.clear()
         };
         for event in removed {
             let _ = self.events.send(event);
@@ -391,7 +391,7 @@ impl<M: Mirror> LifetimeMirror<M> {
         Lifetime { setup, pumps }
     }
 
-    /// Checks the service's version as soon as a lifetime begins, so
+    /// Checks the service's version as soon as its keys are subscribed, so
     /// that the version, and any mismatch, reaches a watcher without
     /// waiting for a call.
     ///
@@ -533,9 +533,9 @@ impl<M: Mirror> LifetimeMirror<M> {
         let _subscriber = subscriber;
         while let Some(sample) = arriving.recv().await {
             let event = {
-                let mut tracked = self.lock();
-                tracked.seen.insert(sample.key_expr().to_string());
-                tracked.mirror.apply(&sample)
+                let mut state = self.lock();
+                state.seen.insert(sample.key_expr().to_string());
+                state.mirror.apply(&sample)
             };
             self.arrived.notify_one();
             if let Some(event) = event {

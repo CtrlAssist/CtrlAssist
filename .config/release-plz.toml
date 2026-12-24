@@ -12,7 +12,7 @@
 [workspace]
 git_release_enable = false
 # Every `feat` bumps the minor, at 0.x too. The daemon and its clients
-# check each other's release on `major.minor`
-# (`ctrlassist_protocol::compatible`), so a protocol change must never
+# check each other's version on `major.minor`
+# (`ctrlassist_protocol::is_compatible`), so a protocol change must never
 # ship as a patch.
 features_always_increment_minor = true

@@ -398,7 +398,7 @@ pub async fn serve_settings(session: Session, config: PathBuf, notifier: Notifie
 /// Serves the settings for as long as a daemon is there to serve them
 /// through, and only then.
 ///
-/// What the tray serves is declared on the session `daemon`'s link has,
+/// What the tray serves is declared on the session `daemon`'s connection has,
 /// in client mode, whose declarations the daemon relays. That session
 /// is one daemon's: it comes as the daemon does and goes with it, and
 /// what was declared on it with it, so a daemon that comes back is

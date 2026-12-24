@@ -106,11 +106,11 @@ impl LivelinessTokens {
     /// Returns the keys of the tokens held. Empty unless the set is
     /// `Complete`.
     pub(crate) fn keys(&self) -> impl Iterator<Item = &String> {
-        let whole = match self {
+        let complete = match self {
             Self::Complete(keys) => Some(keys),
             Self::Pending(_) | Self::Closed => None,
         };
-        whole.into_iter().flatten()
+        complete.into_iter().flatten()
     }
 
     /// Whether a token of `service`'s is held.
@@ -380,10 +380,10 @@ impl Connection {
     /// The wait covers a daemon that accepts the socket connection but
     /// is slow to admit the zenoh session.
     pub(crate) async fn wait_session(&self) -> Option<Arc<DaemonSession>> {
-        let mut sessions = self.subscribe();
+        let mut states = self.subscribe();
         let found = tokio::time::timeout(
             MATCHING_DEADLINE,
-            sessions.wait_for(|state| !matches!(state, ConnectionState::Connecting)),
+            states.wait_for(|state| !matches!(state, ConnectionState::Connecting)),
         )
         .await;
         match found {
@@ -405,16 +405,16 @@ impl Connection {
         F: FnMut(Arc<DaemonSession>) -> Fut + Send + 'static,
         Fut: Future<Output = Option<T>> + Send + 'static,
     {
-        let mut sessions = self.subscribe();
+        let mut states = self.subscribe();
         let declaring = Task::spawn(async move {
             loop {
-                let session = sessions.borrow_and_update().session();
+                let session = states.borrow_and_update().session();
                 let declared = match session {
                     Some(session) => declare(session).await,
                     None => None,
                 };
                 // Held until the connection has something else, or is let go.
-                let there = sessions.changed().await.is_ok();
+                let there = states.changed().await.is_ok();
                 drop(declared);
                 if !there {
                     return;
@@ -559,8 +559,9 @@ async fn wait_until_released(
 }
 
 /// Runs a connection: keeps `state` up to date with whether a daemon is
-/// there, opening a session for each one. Never returns unless neither
-/// the socket watch nor zenoh can wait for a daemon.
+/// there, opening a session for each one. Returns only if a newly opened
+/// session refuses the token subscription and the socket's file can't
+/// be watched for the next daemon.
 async fn run(
     opener: ZenohOpener,
     mut socket: SocketWatcher,
@@ -585,7 +586,7 @@ async fn run(
                 continue;
             }
         };
-        debug!("session to the daemon's socket");
+        debug!("connected to the daemon's socket");
         state.send_replace(ConnectionState::Connected(
             subscribed.daemon_session(session.clone()),
         ));
@@ -659,7 +660,7 @@ mod tests {
         assert!(!tokens.apply(put(&daemon)));
         tokens.apply(put(TUI));
         tokens.apply(delete(TUI));
-        assert_eq!(tokens.keys().count(), 0, "not whole yet");
+        assert_eq!(tokens.keys().count(), 0, "not complete yet");
         assert!(tokens.complete(BTreeSet::from([TUI.to_string(), TRAY.to_string()])));
         assert_eq!(tokens, complete(&[&daemon, TRAY]));
 
@@ -797,22 +798,18 @@ mod tests {
     async fn a_connection_dropped_while_it_waits_lets_go() {
         let dir = tempfile::tempdir().unwrap();
         let connection = Connection::connect(&dir.path().join("zenoh.sock")).unwrap();
-        let mut sessions = connection.subscribe();
+        let mut states = connection.subscribe();
         let copy = connection.clone();
         drop(connection);
         // Nobody is found there, and no more is said while a copy keeps
         // the connection.
-        sessions
+        states
             .wait_for(|state| matches!(state, ConnectionState::NoDaemon))
             .await
             .unwrap();
-        assert!(
-            tokio::time::timeout(BRIEF, sessions.changed())
-                .await
-                .is_err()
-        );
+        assert!(tokio::time::timeout(BRIEF, states.changed()).await.is_err());
         drop(copy);
-        let ended = tokio::time::timeout(Duration::from_secs(10), sessions.changed());
+        let ended = tokio::time::timeout(Duration::from_secs(10), states.changed());
         assert!(
             ended
                 .await

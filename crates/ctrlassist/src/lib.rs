@@ -770,7 +770,7 @@ impl DaemonClient {
         self.call::<pad::Forget>(&request).await.map(|_| ())
     }
 
-    /// Returns the fields of a preset, as the daemon describes them. A
+    /// Returns the presets' fields, as the daemon describes them. A
     /// form shows these fields; [`form::to_toml`] turns their values
     /// into a profile, and [`form::from_toml`] reads them back from
     /// one.
@@ -812,8 +812,8 @@ impl DaemonClient {
     }
 
     /// Checks that the daemon is there and runs a version this client
-    /// can talk to. This is the check that every other rpc makes first,
-    /// on its own.
+    /// can talk to. This is the check that every rpc but
+    /// [`Self::version`] makes first, on its own.
     ///
     /// # Errors
     ///
@@ -848,7 +848,7 @@ impl DaemonClient {
     }
 
     /// Fails if the daemon is already known to run an incompatible
-    /// version. Every mirror read of the daemon's state checks this
+    /// version. The mirror reads that return a `Result` check this
     /// first. It doesn't ask the daemon.
     fn refuse_known_mismatch(&self) -> Result<()> {
         match self.handshake.known_mismatch() {

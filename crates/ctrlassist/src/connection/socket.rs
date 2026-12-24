@@ -91,8 +91,8 @@ mod tests {
     async fn the_socket_s_file_made_is_waited_for_on_the_runtime() {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("later/zenoh.sock");
-        let mut appearing = SocketWatcher::new(&socket);
-        let waiting = appearing.wait_created();
+        let mut watcher = SocketWatcher::new(&socket);
+        let waiting = watcher.wait_created();
         tokio::pin!(waiting);
         assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
         assert!(!socket.parent().unwrap().exists(), "nothing is made by it");
@@ -113,13 +113,13 @@ mod tests {
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o000)).unwrap();
         // Read all the same by a user who may read anything.
         let readable = std::fs::read_dir(&own).is_ok();
-        let mut appearing = SocketWatcher::new(&own.join("zenoh.sock"));
-        let heard = tokio::time::timeout(BRIEF, appearing.wait_created()).await;
+        let mut watcher = SocketWatcher::new(&own.join("zenoh.sock"));
+        let heard = tokio::time::timeout(BRIEF, watcher.wait_created()).await;
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o700)).unwrap();
         if readable {
             return;
         }
         assert_eq!(heard.ok(), Some(false));
-        assert!(!appearing.wait_created().await);
+        assert!(!watcher.wait_created().await);
     }
 }

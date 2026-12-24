@@ -5,7 +5,7 @@ How CtrlAssist is put on a machine. After TisVlay's packaging, which has the lon
 | Channel | Where | What it is |
 |---|---|---|
 | NixOS | [`nix/package.nix`](nix/package.nix), [`nix/module.nix`](nix/module.nix) | The flake's `packages.default`, `overlays.default` and `nixosModules.default`. `services.ctrlassist.enable = true` is the whole installation. [`nix/README.md`](nix/README.md) has how it builds. |
-| Flatpak, experimental | [`flatpak/`](flatpak/) | A bundle built by `just flatpak-bundle` and attached to each version, for x86_64: the window, the daemon, the tray and the command, without the hiding service. On the releases only, not on Flathub. [Flatpak](#flatpak) has what it is and isn't. |
+| Flatpak, experimental | [`flatpak/`](flatpak/) | A bundle built by `just flatpak-bundle` and attached to each release, for x86_64: the window, the daemon, the tray and the command, without the hiding service. On the releases only, not on Flathub. [Flatpak](#flatpak) has what it is and isn't. |
 | deb, rpm, Arch | `[package.metadata.nfpm]` in [`crates/ctrlassist-cli/Cargo.toml`](../crates/ctrlassist-cli/Cargo.toml) | One package per format from the same list of contents, by `just package-deb`, `package-rpm`, `package-archlinux` or `package-all`. |
 
 ## What a package installs
@@ -97,7 +97,7 @@ The bundle is generated, not committed.
 
 Workflows after TisVlay's, without its crates.io phase: nothing here is published to crates.io.
 
-1. **Bump.** `just release-bump` runs version-plz, which picks the version from the commit history and writes the CHANGELOGs; merge that as a `chore(release)` change. The release-PR workflow (`release-plz.yml`) runs only when started by hand (`workflow_dispatch` is its one trigger): a pull request opened with the workflow's own token doesn't trigger CI, so nothing would check the bump it proposes. It is kept for when it has a GitHub App token, which is what running it on pushes to `main` takes.
+1. **Bump.** `just release-bump` runs release-plz, which picks the version from the commit history and writes the CHANGELOGs; merge that as a `chore(release)` change. The release-PR workflow (`release-plz.yml`) runs only when started by hand (`workflow_dispatch` is its one trigger): a pull request opened with the workflow's own token doesn't trigger CI, so nothing would check the bump it proposes. It is kept for when it has a GitHub App token, which is what running it on pushes to `main` takes.
 2. **Tag.** Pushing `vX.Y.Z` runs `release.yml`. It calls `build-packages.yml`, which builds the three packages and one SBOM per binary for x86_64 and arm64, checks each SBOM against what its binary embeds, and signs them through Sigstore: a provenance attestation over the packages and binaries, and an SBOM attestation per binary. It also builds the [Flatpak](#flatpak)'s bundle, for x86_64, and signs a provenance attestation over it. Building and signing are separate jobs, so the job that runs every dependency's build scripts holds no signing token.
 3. **Verify.** The workflow then checks every signature as a user would (`just verify-assets`), and only then attaches everything, with a checksum file, to a draft release.
 4. **Publish.** `just verify-release vX.Y.Z` repeats the check on the draft from your own machine. Test the packages, and install the Flatpak's bundle and open the window from it, which no check does; then publish the draft by hand. The tag's run also builds the Nix package and waits for your approval before pushing it to the [binary cache](nix/README.md#binary-cache).

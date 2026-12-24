@@ -200,7 +200,7 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
     let socket = dir.path().join("zenoh.sock");
     let client = DaemonClient::connect(&socket).unwrap();
     let tray = TrayClient::with_daemon(&client);
-    // Not known to be away until the client's link has found nobody.
+    // Not known to be away until the client's connection has found nobody.
     let first = Snapshot::read(&client, &tray);
     assert!(first.presence != Presence::Up);
     tokio::time::timeout(std::time::Duration::from_secs(20), async {
@@ -312,7 +312,7 @@ async fn watched(socket: &std::path::Path) -> mpsc::UnboundedReceiver<Snapshot> 
 }
 
 /// A window opened beside a running daemon and tray never shows either
-/// as away: its clients read neither until their link has a session and the
+/// as away: its clients read neither until their connection has a session and the
 /// services' keys subscribed, and until then each is being looked for.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away() {
@@ -340,7 +340,7 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
     })
     .await
     .expect("the tray's token reaches the daemon");
-    // Each window's clients have a link of their own, so each run races
+    // Each window's clients have a connection of their own, so each run races
     // the first snapshots against the services being found anew.
     for _ in 0..10 {
         let mut snapshots = watched(&socket).await;
@@ -365,7 +365,7 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
 }
 
 /// With no daemon, the window shows the daemon and the tray as being
-/// looked for until the clients' link has found nobody on the socket,
+/// looked for until the clients' connection has found nobody on the socket,
 /// and as away from then. No event comes with those answers: the
 /// loop reads again for them.
 #[tokio::test(flavor = "multi_thread")]

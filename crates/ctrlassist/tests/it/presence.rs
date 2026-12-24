@@ -142,7 +142,7 @@ async fn a_tray_that_goes_with_another_there_is_followed_by_that_one() {
     let (first, first_there) = serving().await;
     next_matching(&mut watcher, |e| *e == StateEvent::TrayAppeared).await;
     assert!(tray.is_available());
-    // The list is the link's, read at once; the tray's coming is said by
+    // The list is the connection's, read at once; the tray's coming is said by
     // the tray's mirror, after it.
     assert_eq!(
         client.clients(),

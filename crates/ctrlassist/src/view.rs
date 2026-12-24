@@ -29,10 +29,10 @@ impl PadMirror {
     /// Subscribes to `pad`'s mirror on each session `connection` has, so
     /// it is subscribed again after a daemon restart.
     pub(crate) fn subscribe(connection: &Connection, pad: &str) -> Self {
-        let (put, latest) = watch::channel(None);
+        let (sender, latest) = watch::channel(None);
         let key = keys::mirror(&keys::pad_id(pad));
         let subscribing = connection.declare_per_session(move |session| {
-            let (put, key) = (put.clone(), key.clone());
+            let (sender, key) = (sender.clone(), key.clone());
             async move {
                 session
                     .zenoh
@@ -40,7 +40,7 @@ impl PadMirror {
                     .callback(move |sample| {
                         match serde_json::from_slice::<Mirror>(&sample.payload().to_bytes()) {
                             Ok(mirror) => {
-                                put.send_replace(Some(mirror));
+                                sender.send_replace(Some(mirror));
                             }
                             Err(error) => warn!(%error, "a pad's mirror couldn't be read"),
                         }

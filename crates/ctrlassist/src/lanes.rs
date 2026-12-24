@@ -20,7 +20,7 @@ struct Lane<T> {
     under_way: usize,
     /// Whether a stop is among the items under way, or has been since
     /// nothing was last under way on the lane.
-    cut: bool,
+    preempted: bool,
     /// The waiting items, each with whether it is a stop.
     waiting: VecDeque<(T, bool)>,
 }
@@ -56,7 +56,7 @@ impl<K: Ord, T> Lanes<K, T> {
             Entry::Vacant(idle) => {
                 idle.insert(Lane {
                     under_way: 1,
-                    cut: false,
+                    preempted: false,
                     waiting: VecDeque::new(),
                 });
                 Some(item)
@@ -81,11 +81,11 @@ impl<K: Ord, T> Lanes<K, T> {
         match self.busy.entry(lane) {
             Entry::Occupied(mut busy) => {
                 let busy = busy.get_mut();
-                if busy.cut {
+                if busy.preempted {
                     busy.waiting.push_back((item, true));
                     return (Vec::new(), None);
                 }
-                busy.cut = true;
+                busy.preempted = true;
                 busy.under_way += 1;
                 let mut ended = Vec::new();
                 for (waited, stop) in std::mem::take(&mut busy.waiting) {
@@ -100,7 +100,7 @@ impl<K: Ord, T> Lanes<K, T> {
             Entry::Vacant(idle) => {
                 idle.insert(Lane {
                     under_way: 1,
-                    cut: true,
+                    preempted: true,
                     waiting: VecDeque::new(),
                 });
                 (Vec::new(), Some(item))
@@ -112,7 +112,7 @@ impl<K: Ord, T> Lanes<K, T> {
     /// nothing was last under way there. When asked as an item other than a stop
     /// ends, this tells whether a stop was sent ahead of it.
     pub fn is_preempted(&self, lane: &K) -> bool {
-        self.busy.get(lane).is_some_and(|busy| busy.cut)
+        self.busy.get(lane).is_some_and(|busy| busy.preempted)
     }
 
     /// Records that one item under way on `lane` has ended. Returns the
@@ -134,7 +134,7 @@ impl<K: Ord, T> Lanes<K, T> {
         if busy.under_way > 0 {
             return (Vec::new(), None);
         }
-        busy.cut = false;
+        busy.preempted = false;
         let mut passed = Vec::new();
         while let Some((next, stop)) = busy.waiting.pop_front() {
             if busy
@@ -146,7 +146,7 @@ impl<K: Ord, T> Lanes<K, T> {
                 continue;
             }
             busy.under_way = 1;
-            busy.cut = stop;
+            busy.preempted = stop;
             return (passed, Some(next));
         }
         self.busy.remove(lane);

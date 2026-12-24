@@ -101,13 +101,13 @@ impl Clients {
     /// Starts watching the clients on `connection`, sending each change
     /// to `events`.
     pub(crate) fn start(connection: &Connection, events: broadcast::Sender<StateEvent>) -> Self {
-        let mut sessions = connection.subscribe();
+        let mut states = connection.subscribe();
         let watching = Task::spawn(async move {
             let mut last = Vec::new();
             loop {
-                let session = sessions.borrow_and_update().session();
+                let session = states.borrow_and_update().session();
                 let mut tokens = session.as_ref().map(|session| session.tokens());
-                // Until the link has something else.
+                // Until the connection has something else.
                 let there = loop {
                     let now = tokens
                         .as_mut()
@@ -126,7 +126,7 @@ impl Clients {
                     };
                     tokio::select! {
                         () = tokens_changed => {}
-                        changed = sessions.changed() => break changed.is_ok(),
+                        changed = states.changed() => break changed.is_ok(),
                     }
                 };
                 if !there {

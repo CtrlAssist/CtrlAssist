@@ -20,7 +20,8 @@ pub struct Daemon {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub config: String,
     /// The version of the hiding service, or `None` while the daemon
-    /// doesn't find the service running.
+    /// can't use the service: it isn't running, can't be reached,
+    /// or refused the daemon.
     ///
     /// The daemon asks for it on every connection to the service. Only
     /// the daemon can report it, because the daemon is the service's
@@ -57,7 +58,8 @@ pub enum Hiding {
     /// The hiding service makes the pads absent: nothing but the daemon
     /// can open them.
     Service,
-    /// The hiding service isn't running, so each pad is grabbed.
+    /// The daemon can't use the hiding service, which isn't running,
+    /// can't be reached or refused the daemon, so each pad is grabbed.
     ///
     /// Programs that read a grabbed pad's event or joystick node
     /// receive nothing from it. A program that reads the pad some other
@@ -306,8 +308,8 @@ pub const fn is_steam_controller(vendor: u16, product: u16) -> bool {
 }
 
 /// Returns whether `vendor` and `product` are those of a PlayStation
-/// pad, which has that shape and which the settings window draws that
-/// way: a DualSense or a DualSense Edge, either model of the DualShock
+/// pad, which the settings window draws with a PlayStation pad's
+/// shape: a DualSense or a DualSense Edge, either model of the DualShock
 /// 4, or Sony's USB wireless adapter for a DualShock 4.
 ///
 /// The device crate reads and writes the raw node of only some of

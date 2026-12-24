@@ -112,7 +112,7 @@ pub struct PutProfileRequest {
     pub toml: String,
 }
 
-/// The reply to `schema`: a preset's fields, for a client to build a
+/// The reply to `schema`: the presets' fields, for a client to build a
 /// form from.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct PresetForm {

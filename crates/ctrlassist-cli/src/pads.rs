@@ -24,7 +24,7 @@ pub(crate) async fn connect(socket: &Path) -> Result<(DaemonClient, StateWatcher
 /// brings one up.
 pub(crate) async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, StateWatcher)> {
     // A session of the command's own, which fails at once when nothing
-    // listens, where a client's link would wait.
+    // listens, where a client's connection would wait.
     let open = || async {
         zenoh::open(ctrlassist_protocol::bootstrap::client_config(socket)?)
             .await

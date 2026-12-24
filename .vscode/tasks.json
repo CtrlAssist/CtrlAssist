@@ -5,6 +5,9 @@
             "label": "daemon: start",
             "type": "shell",
             "command": "just daemon-start",
+            "runOptions": {
+                "instancePolicy": "terminateOldest"
+            },
             "isBackground": true,
             "problemMatcher": [],
             "presentation": {
@@ -17,6 +20,9 @@
             "label": "tray: start",
             "type": "shell",
             "command": "just tray-start",
+            "runOptions": {
+                "instancePolicy": "terminateOldest"
+            },
             "isBackground": true,
             "problemMatcher": [],
             "presentation": {
@@ -29,6 +35,9 @@
             "label": "gui: start",
             "type": "shell",
             "command": "just gui-start",
+            "runOptions": {
+                "instancePolicy": "terminateOldest"
+            },
             "isBackground": true,
             "problemMatcher": [],
             "presentation": {
@@ -74,10 +83,11 @@
         {
             "label": "all: restart",
             "dependsOn": [
-                "all: stop",
-                "all: start"
+                "daemon: start",
+                "tray: start",
+                "gui: start"
             ],
-            "dependsOrder": "sequence",
+            "dependsOrder": "parallel",
             "problemMatcher": []
         }
     ]

@@ -246,9 +246,13 @@ gui_live := env("GUI_LIVE", "true")
 # With `just hider-dev` running in another terminal, a setup's pads are
 # hidden through it; without, they are grabbed.
 #
+# Each of the three start recipes stops the one it starts first, where
+# one is running: started again, it takes the place of the last, which
+# would otherwise hold the socket, the tray's name or the window's.
+#
 # Start the daemon
 [group('dev')]
-daemon-start:
+daemon-start: (_stop "ctrlassist service daemon")
     RUST_LOG="{{ _daemon_log }}" \
         cargo run --profile {{ _dev_profile }} --bin ctrlassist -- service daemon \
         {{ _socket_flag }} --state-dir "{{ state_dir }}" --config-dir "{{ config_dir }}" \
@@ -256,7 +260,7 @@ daemon-start:
 
 # Start the tray against the dev daemon
 [group('dev')]
-tray-start: i18n-compile
+tray-start: i18n-compile (_stop "ctrlassist service tray")
     cargo run --profile {{ _dev_profile }} --bin ctrlassist -- service tray {{ _socket_flag }} --no-autostart
 
 # GUI_MCP and GUI_LIVE (both on unless set to "false") build with
@@ -268,7 +272,7 @@ tray-start: i18n-compile
 #
 # Start the settings window against the dev daemon
 [group('dev')]
-gui-start:
+gui-start: (_stop "ctrlassist-gui")
     #!/usr/bin/env bash
     set -euo pipefail
     env_prefix=(RUST_LOG="{{ _gui_log }}")
@@ -296,15 +300,18 @@ gui-start:
 #
 # Kill the dev daemon, tray and settings window
 [group('dev')]
-stop-all:
+stop-all: (_stop "ctrlassist service (daemon|tray)") (_stop "ctrlassist-gui")
+
+# Stop the dev stack's processes that `process` matches, and wait for them
+[private]
+_stop process:
     # Matched on the dev build's path, so an installed daemon keeps running.
-    -pkill -f 'target/(debug|release)/ctrlassist service (daemon|tray)'
-    -pkill -f 'target/(debug|release)/ctrlassist-gui'
+    -pkill -f 'target/(debug|release)/{{ process }}'
     # SIGTERM returns at once; wait until the processes are gone so a
     # start that follows can't race the exit. The daemon stops its setups
     # and restores their pads on the way out. Five seconds at most, so a
     # stuck process can't wedge the recipe.
-    @timeout 5 sh -c 'while pgrep -f "target/(debug|release)/(ctrlassist service (daemon|tray)|ctrlassist-gui)" > /dev/null; do sleep 0.1; done' || true
+    @timeout 5 sh -c 'while pgrep -f "target/(debug|release)/{{ process }}" > /dev/null; do sleep 0.1; done' || true
 
 # Run the CLI against the dev daemon, such as `just cli status`
 [group('dev')]

@@ -301,6 +301,10 @@ gui-start: (_stop "ctrlassist-gui")
 # Kill the dev daemon, tray and settings window
 [group('dev')]
 stop-all: (_stop "ctrlassist service (daemon|tray)") (_stop "ctrlassist-gui")
+    # And until the recipes that ran them have ended too: the editor
+    # counts a task as running until its recipe is gone, and doesn't run
+    # again one it counts as running.
+    @timeout 5 sh -c 'while pgrep -f "just (daemon|tray|gui)-start" > /dev/null; do sleep 0.1; done' || true
 
 # Stop the dev stack's processes that `process` matches, and wait for them
 [private]

@@ -13,7 +13,6 @@ publish.workspace = true
 anyhow = { workspace = true }
 clap = { workspace = true }
 ctrlassist = { workspace = true }
-ctrlassist-daemon = { workspace = true }
 ctrlassist-icons = { workspace = true }
 ctrlassist-protocol = { workspace = true }
 ctrlassist-runtime = { workspace = true, features = ["bus", "dirs", "fs", "logging"] }
@@ -31,6 +30,8 @@ zenoh = { workspace = true }
 zenoh-ext = { workspace = true }
 
 [dev-dependencies]
+# A daemon started in a test's own process.
+ctrlassist-daemon = { workspace = true }
 ctrlassist-test = { workspace = true }
 tempfile = { workspace = true }
 

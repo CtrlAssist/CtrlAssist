@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** planned with the maintainer on 2026-12-24, by question and answer; the decisions below are theirs. Steps 1 to 5 are built: the crate, with `logging`, `fs`, `dirs`, `bus` and `host`, and the daemon saying where it reaches the hiding service.
+- **Status:** planned with the maintainer on 2026-12-24, by question and answer; the decisions below are theirs. Steps 1 to 6, the first pull request, are built: the crate, with `logging`, `fs`, `dirs`, `bus` and `host`; the daemon saying where it reaches the hiding service; and the daemon's crate a dev-dependency of the tray, the window and the terminal interface, and gone from the bundle's library. The tray and the terminal interface link no daemon, device crate, hiding client, PipeWire or Opus; the window links the device crate alone of those, through the bundle's library.
 - **Branch:** `refactor/runtime-crate`, from `main` as of [#150](https://github.com/CtrlAssist/CtrlAssist/pull/150)'s merge.
-- **Next action:** step 6, the first pull request, which is open as a draft.
+- **Next action:** the maintainer's look at the About pane's Hiding row, and CI's full run, which the draft doesn't get until it is marked ready; then the merge, and step 7 on a branch of its own, the first pull request, which is open as a draft.
 
 ## Goal
 
@@ -119,4 +119,5 @@ By the maintainer, 2026-12-24.
 
 ## Deviations
 
+- **The daemon's crate left each client's dependencies as its last use went,** and not in one step at the end: the gate that finds a dependency only tests use fails the commit that leaves one behind.
 - **The durable writes are `fs::write_durable` and `fs::remove_durable`,** where the plan had what is in a module keep its name: `fs::write` beside `std::fs::write` in one file reads as the wrong one. TisVlay's is `fs::write_atomic`.

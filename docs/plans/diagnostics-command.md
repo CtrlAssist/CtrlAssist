@@ -103,6 +103,7 @@ What the presence change and the SDK's renaming changed for this one, 2026-12-24
 - **A client has one connection, with a session in client mode,** a new session for each lifetime of the daemon. The bundle's library asks through `DaemonClient` and never holds a session of its own, so nothing here changes with it; the window's bundle, made by a client that is followed, reads the list its subscription has heard, and the command's reads it whole at once.
 - **With no daemon, a command's session doesn't open at all,** which is the `unreachable` of `daemon_problem`. `no-token` is a socket that opens with no daemon's token behind it, and `incompatible` a daemon of another release line, as `status` tells them.
 - **Both are merged,** and this branch has `main`. A release before this one merges is not expected: all three change what the clients agree on, and go out as one minor release.
+- **The host report's reader has since moved** to `ctrlassist_runtime::host`, with [the runtime crate](runtime-crate.md); where this plan says the daemon's library, read that.
 - **The names here are the SDK's new ones:** `list_clients`, a client's *connection*, a build's *version*. New code follows [the naming rules](../conventions.md#names): the rpc's method is `fetch_host_report`, as an rpc that only returns what the service has.
 
 ## Not in it

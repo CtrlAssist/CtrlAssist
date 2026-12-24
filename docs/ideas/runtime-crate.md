@@ -1,9 +1,11 @@
-# A runtime crate for what the binaries share
+# What is left for the clients to share
 
-The tray and the settings window depend on the daemon crate for three things: its `Paths`, its durable write and its logging. That brings the device crate, the hiding service's client, evdev, udev and the journal's tracing layer into their builds, none of which they use. TisVlay keeps what its services share in a runtime crate of its own.
+The runtime crate is there: `ctrlassist-runtime` holds the logging, the durable writes, the user's directories, the session bus name and the host report's reader, each behind a feature, and the tray, the settings window and the terminal interface no longer build the daemon to use them. [The plan](../plans/runtime-crate.md) that made it has a second half still to build, and this is what that half is for.
 
-**Why deferred.** When the tray was built the plan said that crate arrives when a third thing needs it. The window was that third thing and took the same dependency. Nothing is wrong at run time: the cost is build time, and a dependency graph that says the window can open a pad.
+The three clients each read the mirror into a type of their own, each ask the daemon for a preset's fields in a loop of their own, and two of them have the same function for a pad's tag. The plan puts what they have in common in the SDK: a `Snapshot` of all the SDK holds of the daemon at one moment, the fields kept by the SDK as the version check's answer is, and the tag on `Pad`.
 
-**Would bring it in.** A fourth user, which the terminal interface now is in part: it keeps a snapshot of the mirror and a pad's tag of its own, copied from the tray's and the window's; the window or the tray needing to build where the daemon's dependencies don't, as in a [Flatpak](../../packaging/README.md#flatpak) of the window alone; or the next time those three modules are changed for another reason.
+**Why deferred.** It changes the state code of three clients, and was kept apart from the moves so that a problem there couldn't hold them up.
 
-**Since.** What the clients take from the daemon's crate has grown past the three: asking the session bus to start a service (`bus`), which the command and the terminal interface use too, the hiding service's socket path, and, with [the diagnostic bundle's plan](../plans/diagnostics-command.md), the function that reads a host report. That last one needs udev, through the device crate, to find a pad's nodes; TisVlay's runtime crate keeps such a thing behind a feature. A web interface would be the strongest reason yet: a server for it that is a process of its own shouldn't link PipeWire and Opus to write a log. Asked of the maintainer on 2026-12-23: likely the next work after that plan, as a plan of its own, moving all of these at once.
+**Would bring it in.** The plan's second pull request. This entry goes when that merges.
+
+Still out of reach of either half: the window links the device crate through the bundle's library, for the host report it reads of itself. A [Flatpak](../../packaging/README.md#flatpak) of the window alone would want that looked at.

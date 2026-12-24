@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** proposed. Nothing is renamed yet.
-- **Branch:** `docs/sdk-naming`, stacked on `feat/client-presence` ([#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)), whose names it lists. The renames land after #147 merges, as one pull request of their own.
+- **Branch:** `refactor/sdk-naming`, from `main` as of [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)'s merge on 2026-12-24. The plan and the renames are one pull request.
 - **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already, and so does `status`'s own line, its JSON's `version` and the two messages for a daemon on another version.
 - **Next action:** the maintainer's revision of the rename tables, and the open questions below.
 

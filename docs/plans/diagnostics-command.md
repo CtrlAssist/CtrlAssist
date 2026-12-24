@@ -1,4 +1,4 @@
-# The diagnostic bundle from the command line
+# One diagnostic bundle for every client
 
 ## State
 
@@ -8,6 +8,8 @@
 ## Goal
 
 `ctrlassist diagnostics` prints the [bundle](../diagnostics.md) the settings window's About pane copies, so that a bug report can carry one from a machine where the window doesn't open: an X11 session, a machine reached over SSH, or one with no daemon running. The window is built for Wayland alone, and its button is the only way to the bundle today.
+
+It is made so that each client after that has it for a call: the terminal interface, which is to reach the window's features, and a web interface, thought of for a browser such as the Steam overlay's.
 
 The report that asked for it also shows what the bundle lacks. A person on X11 has a Switch Pro Controller listed as `no access`, with error 13, while Steam and emulators read it. Their node's mode is 0660 and they are in the group `input`, and neither says why: a free pad's node and one the hiding service has hidden both have that mode. What would tell is the node's group, whether it has an ACL, which driver made it, and whether the person can read it when the daemon can't. The bundle has none of these, so it gains them.
 
@@ -24,14 +26,26 @@ The report that asked for it also shows what the bundle lacks. A person on X11 h
 - **A verb of its own, `ctrlassist diagnostics`,** named as the window's button is. It prints JSON to stdout and has no `--json`, there being no other form. To a file or a clipboard is the shell's work.
 - **It always prints a bundle.** With no daemon, or one of an incompatible release, `daemon` is null, `daemon_problem` says why in one fixed word (`unreachable`, `no-token`, `incompatible`), and the machine and the nodes are there all the same. It exits 0: a report was asked for and made. The words are fixed because the errors' own text names the socket, a path under `/run/user/<uid>`, which the bundle leaves out.
 - **It doesn't start a daemon,** as `status` and `pads` don't: that one isn't running may be the bug.
-- **The renderer moves to a crate, `ctrlassist-diagnostic`,** which the window and the command both use. The command can't depend on the window's crate, which brings Slint. The daemon's crate would do, since both link it already, but the [runtime crate](../ideas/runtime-crate.md) idea is to have less there that isn't the daemon's. The new crate depends on the SDK and the device crate.
-- **The nodes are read by the client, not published by the daemon.** No payload changes, they are there with no daemon, and the two answers can be compared: a node the client can read and the daemon calls `closed` is a daemon running with groups from before the person was added to one.
-- **Nothing is opened to find out.** Access is asked with `accessat`, as the daemon asks it. Opening a Steam Controller's raw node would take its joystick from games, so raw nodes aren't touched.
-- **Schema 2, with no trace of 1.** `window` becomes `made_by`, with a `client` of `gui` or `cli`. `parts.<name>.says` goes, and a fixed `state` word takes its place.
+- **Each side says what only it can, and one library puts it together.** Three parts, so that no client has logic of its own:
 
-## The new section
+  | Part | Holds | Where |
+  |---|---|---|
+  | The host report | the kernel, the distribution, `uinput` and `uhid`, whether Steam runs, and each pad's node with the access this process has to it | read by one function in `ctrlassist-daemon`'s library; its type is in the protocol |
+  | The bundle | the daemon's host report and the client's, the parts, the mirror; the schema; the masking | a new crate, `ctrlassist-diagnostic`, on the SDK and that function |
+  | The way out | the clipboard, stdout, a page | each client |
 
-One entry per connected pad's event node, CtrlAssist's own virtual pads left out:
+- **The daemon serves its own host report,** by a new read rpc, `ctrlassist/rpc/daemon/host`. It is the daemon that opens the pads and `uinput`, so its access is the one that counts, and a client's is only a guess at it: the client may be in newer groups, another sandbox or another login. It is asked for and not published as state, nothing needing it but a report. It is read off the reactor's task, so that a slow `/proc` holds up nothing.
+- **The client reads the same report of itself, by the same function.** With no daemon it is all there is, which is when a report is most wanted, so the bundle can't be the daemon's to make. With one, the two are set side by side: a node the client can read and the daemon can't is a daemon with groups from before the person was added to one.
+- **The daemon doesn't render the bundle.** Besides there being no bundle without a daemon, the client's release, its session and why it can't reach the daemon are the client's to know.
+- **Masking is the library's, once, over the finished text.** The numbers that tell two pads apart hold only within one pass. The host report travels unmasked, over the socket that already carries the pads' ids to the same user.
+- **A web interface gets the finished text from its server.** A page can't read a node or reach the socket, so something on the host serves it, and that is the client here: it calls the library as the others do, and the page shows or copies what it is given, already masked. Whether that server is the daemon or a process of its own isn't decided by this. Nothing here needs the library to build for WebAssembly.
+- **The reading is in the daemon's library, not the new crate,** so that the daemon doesn't link the client SDK to read its own access. Every client links that library already. If the [runtime crate](../ideas/runtime-crate.md) comes, this moves with the rest.
+- **Nothing is opened to learn of a pad's node.** Access is asked with `accessat`, as `closed_to_us` asks it. Opening a Steam Controller's raw node would take its joystick from games, so raw nodes aren't touched.
+- **Schema 2, with no trace of 1.** `window` becomes `made_by`, with a `client` of `gui` or `cli`. `parts.<name>.says` goes, and a fixed `state` word takes its place. `machine` splits: the desktop and the session's type are the client's and go in `made_by`, and the rest is in `hosts.daemon` and `hosts.client`, the first null with no daemon.
+
+## A pad's node
+
+In each host report, one entry per connected pad's event node, CtrlAssist's own virtual pads left out:
 
 ```json
 "nodes": [
@@ -55,16 +69,16 @@ One entry per connected pad's event node, CtrlAssist's own virtual pads left out
 | `driver` | the kernel driver of the device above it: `nintendo` or `hid-generic` changes what the pad reports |
 | `group` | `input` is a stock node; `ctrlassist-hider` is one the hiding service's rule has hidden |
 | `acl` | whether it has an ACL, which is how the person at the seat is given it. With one, the mode's middle digit is the ACL's mask and not the group's access |
-| `readable`, `writable` | this client's own access, to set beside the pad's `closed` |
+| `readable`, `writable` | the access of the process that made this report, the daemon or the client |
 
 An owner or a group is named only if it is a system one, with an id under 1000, and is `other` otherwise: a person's own group usually has their name. A pad the daemon calls connected and that has no entry has no node now, as one that is `away` has none.
 
 ## Steps
 
-1. **The crate.** `diagnostic.rs` and its tests move to `crates/ctrlassist-diagnostic`, with the build target's line of the build script. The window calls it, and its bundle is unchanged. Verified by the tests that moved and the window's `about_pane` tests.
-2. **Schema 2.** `made_by`, `state` for `says`, and `daemon_problem`. The window gives a part's state from its health and not from its chip. [diagnostics.md](../diagnostics.md) follows in the same commit. Tests: each state's word, and that no text of a chip gets in.
-3. **The nodes.** The section above, read in the new crate. Tests: a made-up node's rendering, an owner over 1000 as `other`, masking of the pad's id, and, where fake pads can be made, a real node's group and access, and the same after its mode is taken away.
-4. **The command.** The verb in `ctrlassist-cli`, with the tray's release from the SDK's `TrayClient`. Tests against a live daemon and against no daemon, the second checking that none was started and that no path is in the text. `just docs-gen` for the reference.
+1. **The library.** `diagnostic.rs` and its tests move to `crates/ctrlassist-diagnostic`, with the build target's line of the build script, and a function that fills its inputs from the SDK's clients. The window calls it, and its bundle is unchanged. Verified by the tests that moved and the window's `about_pane` tests.
+2. **The host report.** Its type in the protocol, the function that reads it, and the rpc, with the SDK's method for it. The architecture's key table gains the rpc. Tests: an owner over 1000 as `other`; the rpc over a live daemon; and, where fake pads can be made, a real node's group and access, and the same after its mode is taken away.
+3. **Schema 2.** `made_by`, `hosts`, `state` for `says`, and `daemon_problem`. The window gives a part's state from its health and not from its chip. [diagnostics.md](../diagnostics.md) follows in the same commit. Tests: each state's word, that no text of a chip gets in, and that a pad's id is masked alike in `pads` and in both reports.
+4. **The command.** The verb in `ctrlassist-cli`: the library's call and a write to stdout. Tests against a live daemon and against no daemon, the second checking that none was started and that no path but a node's is in the text. `just docs-gen` for the reference.
 5. **Where people are sent.** The issue form's Diagnostics field, the troubleshooting page and the command line page name the command, first for anyone the window doesn't open for. The architecture's crates table and the project's structure list gain the crate. The plan is retired in the PR's last commit.
 
 On hardware: one run on X11 with a pad connected, and one with a pad hidden by the hiding service, to see `ctrlassist-hider` there.
@@ -72,7 +86,8 @@ On hardware: one run on X11 with a pad connected, and one with a pad hidden by t
 ## Not in it
 
 - **The logs.** They can hold what the masks don't know of, and the form has a field for them with a warning.
-- **A key in the terminal interface.** Copying from a terminal goes by an escape sequence (OSC 52) that not every terminal takes; the command serves the same person. It can be an idea doc once this is used.
+- **The terminal interface's own way to it.** The library serves it as it stands; what is left is how the text gets out, copying from a terminal going by an escape sequence (OSC 52) that not every terminal takes. It belongs with the work that brings that interface level with the window.
+- **The web interface.** Only that this doesn't stand in its way.
 - **The cause of the report above.** This makes it visible; the fix is its own change.
 
 ## Open questions

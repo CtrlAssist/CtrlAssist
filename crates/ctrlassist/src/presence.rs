@@ -107,7 +107,8 @@ impl Clients {
             loop {
                 let session = states.borrow_and_update().session();
                 let mut tokens = session.as_ref().map(|session| session.tokens());
-                // Until the connection has something else.
+                // Follow this session's tokens until the connection's
+                // state changes.
                 let there = loop {
                     let now = tokens
                         .as_mut()
@@ -115,7 +116,8 @@ impl Clients {
                         .unwrap_or_default();
                     if now != last {
                         last = now;
-                        // Nobody may be watching.
+                        // The send fails if nobody is watching, which
+                        // is fine.
                         let _ = events.send(StateEvent::ClientsChanged);
                     }
                     let tokens_changed = async {

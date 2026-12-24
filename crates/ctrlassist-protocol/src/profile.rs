@@ -565,9 +565,10 @@ pub enum SwitchSpec {
     },
 }
 
-// Read by hand, by which form the value has. A derived untagged read
-// tries each form in turn and says only that none matched; this one
-// names a table's stray key, as every other table's read does.
+// Implemented by hand, choosing by the type of the value. A derived
+// untagged enum tries each variant in turn and reports only that none
+// matched. This names an unknown key in the table form, as reading any
+// other table does.
 impl<'de> Deserialize<'de> for SwitchSpec {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         /// The table form of a switch.
@@ -657,7 +658,8 @@ impl PadRef {
     /// [Twelve hex digits](is_bare_mac) are refused as an address.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        // Four hex digits; `from_str_radix` alone would take a sign.
+        // Exactly four hex digits. The digits are checked first because
+        // `from_str_radix` alone would accept a sign.
         let hex = |text: &str| {
             (text.len() == 4 && text.bytes().all(|byte| byte.is_ascii_hexdigit()))
                 .then(|| u16::from_str_radix(text, 16).ok())
@@ -673,9 +675,10 @@ impl PadRef {
                     }
                 })
         };
-        // What a pad's driver gives as its own address and is no MAC
-        // address: a Steam Controller's is its serial number, the same on
-        // every transport. Letters and digits, kept as written.
+        // An address that a pad's driver gives and that isn't a MAC
+        // address. A Steam Controller's is its serial number, which is
+        // the same on every transport. It is letters and digits, and is
+        // kept as written.
         let is_serial = |text: &str| {
             !text.is_empty()
                 && !is_bare_mac(text)
@@ -698,10 +701,10 @@ impl PadRef {
                 let mut parts = rest.splitn(3, ':');
                 let vendor = hex(parts.next()?)?;
                 let product = hex(parts.next()?)?;
-                // The numbers as the device crate writes them, in
-                // lowercase, so that one written in capitals matches; the
-                // serial, port or name after them is the pad's own, kept
-                // as written.
+                // The vendor and product are written in lowercase, as
+                // the device crate writes them, so that an id typed in
+                // capitals still matches. The serial, port or name after
+                // them is the pad's own and is kept as written.
                 let exact =
                     |last: &str| Self::Exact(format!("{kind}:{vendor:04x}:{product:04x}:{last}"));
                 match (kind, parts.next()) {
@@ -970,7 +973,8 @@ impl Profile {
             .map(|field| field.key)
             .filter(|key| !table.contains_key(key))
             .collect();
-        // With a pad of its own in each place, is it a profile?
+        // The pads are all that is missing if the profile is valid once
+        // each key has a stand-in pad of its own.
         for (number, key) in (1_usize..).zip(&wanted) {
             let stand_in = format!("model:0000:{number:04x}");
             table.insert(key.clone(), toml::Value::String(stand_in));
@@ -997,9 +1001,9 @@ impl Profile {
     /// - was written for a newer schema, or for schema 0, the first
     ///   being 1.
     pub fn from_toml(text: &str) -> Result<Self, ProfileError> {
-        // The schema first: a file for a newer one may well have a key
-        // this version doesn't know, which the strict read below would
-        // name in place of the reason.
+        // The schema is checked first. A file for a newer schema may
+        // well have a key that this version doesn't know, and the strict
+        // read below would report that key instead of the real reason.
         let newer = text
             .parse::<toml::Table>()
             .ok()
@@ -1014,8 +1018,8 @@ impl Profile {
             );
         }
         let profile: Self = toml::from_str(text).map_err(|error| {
-            // The line, where the parser knows it; its message already
-            // names the key.
+            // The line number, if the parser knows it. The parser's
+            // message already names the key.
             let line = error.span().map(|span| {
                 text.as_bytes()
                     .iter()
@@ -1084,8 +1088,9 @@ impl Profile {
                     ),
                 );
             };
-            // One pad is one source: a setup takes each pad once. Two
-            // sources of one model are two pads of it.
+            // A setup takes each pad once, so two sources can't be the
+            // same pad. Two sources of the same model are accepted,
+            // because they are two pads of that model.
             let twice = matches!(pad, PadRef::Exact(_))
                 .then(|| {
                     sources
@@ -1108,7 +1113,8 @@ impl Profile {
                 );
             }
             let deadzone = source.deadzone.unwrap_or(DEADZONE);
-            // Written so that a value that isn't a number fails.
+            // Written as a negated range check so that NaN is refused
+            // too.
             if !(0.0..1.0).contains(&deadzone) {
                 return error(
                     format!("{at}.deadzone"),
@@ -1138,7 +1144,8 @@ impl Profile {
             }
         }
 
-        // What a reference such as `helper` or `share.1` means.
+        // Returns the graph input that a reference such as `helper` or
+        // `share.1` names.
         let resolve = |at: &str, reference: &str| -> Result<Input, ProfileError> {
             let (name, output) = match reference.rsplit_once('.') {
                 Some((name, output)) => match output.parse::<usize>() {
@@ -1180,7 +1187,8 @@ impl Profile {
             error(at, format!("no source or node named `{name}`"))
         };
 
-        // The named switch a node follows: the one its `switch` names.
+        // The named switch that a node follows is the one that its
+        // `switch` names.
         let switch_names: Vec<&str> = full.switch.keys().map(String::as_str).collect();
         let followed = |node: &Node| match &node.switch {
             Some(SwitchSpec::Button(name)) => switch_names.iter().position(|switch| switch == name),
@@ -1224,9 +1232,9 @@ impl Profile {
             return error("source", "a profile needs at least one pad");
         }
 
-        // The audio nodes: which pads each end of a virtual pad's audio
-        // is joined to. The named switch one follows is the one its
-        // `switch` names, as a toggle's is.
+        // The audio nodes, which set the pads that each end of a virtual
+        // pad's audio is joined to. Like a toggle, an audio node follows
+        // the named switch that its `switch` names.
         let mut audio = Vec::new();
         let mut audio_names = Vec::new();
         for (name, table) in &full.audio {
@@ -1355,7 +1363,8 @@ impl Profile {
             audio_names.push(name.clone());
         }
 
-        // The named switches, and the buttons each takes from which pads.
+        // The named switches, and the pads that each takes its button
+        // from.
         let mut switches = Vec::new();
         let mut taken: Vec<(SourceId, Control, &str)> = Vec::new();
         for (index, (name, table)) in full.switch.iter().enumerate() {
@@ -1380,20 +1389,22 @@ impl Profile {
                 .filter(|(_, (_, node))| followed(node) == Some(index))
                 .map(|(node, (name, _))| (node, name.as_str()))
                 .collect();
-            // The audio nodes that follow it, which select with the rest.
+            // The audio nodes that follow the switch, which change their
+            // selection together with the other followers.
             let voices: Vec<(&AudioSpec, &str)> = audio
                 .iter()
                 .zip(&audio_names)
                 .filter(|(spec, _)| spec.switch == Some(AudioSwitch::Named(index)))
                 .map(|(spec, name)| (spec, name.as_str()))
                 .collect();
-            // A follower is a mux: a demux that named a switch was
-            // refused as the nodes were made.
+            // Every follower is a mux, because a demux that names a
+            // switch was refused when the nodes were built.
             let inputs = |node: usize| match nodes.get(node) {
                 Some(NodeSpec::Mux { inputs, .. }) => inputs.as_slice(),
                 Some(NodeSpec::Demux { .. }) | None => &[],
             };
-            // How many choices the switch has, by its first follower.
+            // The number of choices the switch has, taken from its first
+            // follower.
             let (choices, first_name, has) = match (followers.first(), voices.first()) {
                 (Some(&(first, first_name)), _) => (inputs(first).len(), first_name, "inputs"),
                 (None, Some(&(first, first_name))) => (first.pads.len(), first_name, "pads"),
@@ -1454,8 +1465,10 @@ impl Profile {
                     .collect(),
             });
         }
-        // An audio node's own button is taken the same way: its switch's,
-        // or the one held, from each pad it is read from.
+        // An audio node takes its own button from the pads in the same
+        // way. The button is that of its switch, or the one that is held
+        // in the `held` mode, and it is taken from each pad it is read
+        // from.
         let mut heard: Vec<(SourceId, Control, &str)> = Vec::new();
         for (spec, name) in audio.iter().zip(&audio_names) {
             let (pressed, pad) = match (spec.mode, spec.switch) {
@@ -1469,8 +1482,9 @@ impl Profile {
                 }
             }
         }
-        // A named switch's button is taken from its pads wherever they
-        // are read, so a node's own button there would never be pressed.
+        // A button that a named switch takes from its pads is missing
+        // wherever those pads are read, so a node that uses the same
+        // button there would never see it pressed.
         for (node, spec) in node_names.iter().zip(&nodes) {
             let own: Vec<(Input, Control)> = match spec {
                 NodeSpec::Mux { inputs, config } => config
@@ -1538,7 +1552,8 @@ impl Profile {
             nodes,
             sinks: follows,
         };
-        // The core has the last word: cycles, and anything missed above.
+        // The core has the final say. It refuses cycles, and anything
+        // that the checks above missed.
         if let Err(refused) = Graph::build(graph.clone()) {
             return error("", format!("the graph can't be built: {refused}"));
         }
@@ -1624,7 +1639,8 @@ impl Profile {
                 self.source.insert("primary".to_string(), source(primary));
                 self.source.insert("assist".to_string(), source(assist));
                 let feedback = match self.rumble.take().unwrap_or_default() {
-                    // A mux's own default: whoever reaches the output.
+                    // This is a mux's default: feedback goes to whatever
+                    // currently reaches the output.
                     Rumble::All => None,
                     Rumble::Primary => Some(Feedback::Inputs(vec!["primary".to_string()])),
                     Rumble::Assist => Some(Feedback::Inputs(vec!["assist".to_string()])),
@@ -1638,8 +1654,10 @@ impl Profile {
                                 "in toggle the motion sensors follow the pad that has control, so there is nothing for the assist to take: leave `assist-gyro` out",
                             );
                         }
-                        // Where the profile wrote it, before the node it
-                        // becomes says where it never was.
+                        // Checked here so that an error names the key
+                        // that the profile wrote. The check on the node
+                        // made from it would name a place that isn't in
+                        // the file.
                         gyro_button("assist-gyro", &name)?;
                         Some(GyroSpec {
                             button: name,
@@ -1658,8 +1676,9 @@ impl Profile {
                 self.node.insert("mux".to_string(), node);
                 self.sink
                     .insert("virtual".to_string(), sink("mux".to_string()));
-                // The audio, each key a node of its own: the virtual
-                // pad's end, and which of the two pads it is joined to.
+                // Each audio key becomes an audio node of its own, which
+                // joins one end of the virtual pad's audio to one or
+                // both of the two pads.
                 for (key, choice) in [
                     ("speaker", self.speaker.take()),
                     ("microphone", self.microphone.take()),
@@ -1714,8 +1733,8 @@ impl Profile {
                 if !(1..=8).contains(&outputs) {
                     return error("outputs", "between 1 and 8 virtual pads");
                 }
-                // With nobody to outrank, a deadzone would only keep small
-                // movements from the games.
+                // This pad has no other to outrank, so a deadzone would
+                // only keep small movements from the games.
                 self.source.insert(
                     "pad".to_string(),
                     Source {
@@ -1770,13 +1789,14 @@ impl Profile {
             return error("mode", "this preset needs `pad`");
         };
         let feedback = match self.rumble.take().unwrap_or_default() {
-            // A mux's own default: whoever reaches the output.
+            // This is a mux's default: feedback goes to whatever
+            // currently reaches the output.
             Rumble::All => None,
             Rumble::None => Some(Feedback::Named(FeedbackName::None)),
             Rumble::Primary | Rumble::Assist => return error("rumble", ONE),
         };
-        // With nobody to outrank, a deadzone would only keep small
-        // movements from the game.
+        // This pad has no other to outrank, so a deadzone would only
+        // keep small movements from the game.
         self.source.insert(
             "pad".to_string(),
             Source {
@@ -1784,7 +1804,8 @@ impl Profile {
                 deadzone: Some(0.0),
             },
         );
-        // A priority of one input selects nothing and takes no button.
+        // A priority mux with one input selects nothing and takes no
+        // button.
         let node = Node {
             mux: Some(MuxMode::Priority),
             inputs: vec!["pad".to_string()],
@@ -1850,8 +1871,8 @@ fn mux(
             return error(format!("{at}.{key}"), "this key belongs to a demux");
         }
     }
-    // With its selected pad gone, a node that follows a named switch
-    // rests, which only a toggle that hands over everything does whole.
+    // A node that follows a named switch rests when its selected pad is
+    // gone. Only a toggle that hands over everything rests as a whole.
     if follows && !(mode == MuxMode::Toggle && node.rules.is_empty()) {
         return error(
             format!("{at}.switch"),
@@ -1923,7 +1944,7 @@ fn mux(
         Some(Feedback::Inputs(names)) => {
             let mut mask = 0u32;
             for name in names {
-                // An input past a mask's bits is no bit of it.
+                // An input number beyond the mask's width sets no bit.
                 mask |= u32::try_from(position("feedback", name)?)
                     .ok()
                     .and_then(|input| 1u32.checked_shl(input))
@@ -1934,14 +1955,15 @@ fn mux(
     };
     let selects = config.selects();
     config.switch = match &node.switch {
-        // A toggle whose `rules` leave nothing switched doesn't take
-        // the toggle's own switch: it would only keep the button from
+        // A toggle whose `rules` leave nothing switched doesn't get the
+        // toggle's default switch, which would only keep its button from
         // the game.
         None if !selects => None,
-        // The switch it follows is the graph's, and it has none itself.
+        // The switch that this node follows belongs to the graph, so the
+        // node has none of its own.
         Some(SwitchSpec::Button(_)) if follows => None,
-        // A toggle's own switch is on its second input, and a toggle of
-        // one input has none: its only input's, then.
+        // A toggle's default switch is on its second input. A toggle of
+        // one input has no second, so the switch is on its only input.
         None if inputs.len() == 1 => config.switch.map(|switch| Switch {
             input: Some(0),
             ..switch
@@ -2013,7 +2035,7 @@ fn mux(
 /// rules as the core, so that a refusal can say which key is wrong.
 fn check_thresholds(at: &str, node: &Node, config: &MuxConfig) -> Result<(), ProfileError> {
     let (engage, release) = (config.engage, config.release);
-    // Written so that a value that isn't a number fails.
+    // Written as comparisons that NaN fails, so that NaN is refused too.
     let between = |value: f32| value > 0.0 && value <= 1.0;
     if !between(engage) {
         return error(
@@ -2028,7 +2050,8 @@ fn check_thresholds(at: &str, node: &Node, config: &MuxConfig) -> Result<(), Pro
         );
     }
     if release > engage {
-        // The one written, where only one is: the other is the default.
+        // If the profile sets only one of the two, the error names that
+        // one, because the other is the default.
         let key = if node.release.is_some() {
             "release"
         } else {

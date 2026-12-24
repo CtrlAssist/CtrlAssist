@@ -155,8 +155,9 @@ impl Lifetime {
         // Once it has stopped, it registers no more pumps.
         self.setup.wait_stopped().await;
         let mut pumps = self.pumps.take();
-        // All ended before any is waited for: dropped between two waits
-        // (its follow task ended), the rest are ended all the same.
+        // Abort every pump before waiting for any. If this future is
+        // dropped between two waits, because its follow task ended, the
+        // remaining pumps have been aborted all the same.
         for pump in &pumps {
             pump.abort();
         }
@@ -217,8 +218,9 @@ impl<M: Mirror> LifetimeMirror<M> {
             known: Arc::new(watch::Sender::new(false)),
             owner: None,
         };
-        // The sessions and not the connection: the task's hold on a connection would
-        // keep the connection, and so itself.
+        // The task is given the connection's state and not the
+        // connection: a task that held the connection would keep it
+        // alive, and so keep itself running.
         let follow = Task::spawn(this.clone().run(connection.subscribe()));
         this.owner = Some(Arc::new(follow));
         this
@@ -282,7 +284,8 @@ impl<M: Mirror> LifetimeMirror<M> {
             let there = match state {
                 ConnectionState::Connecting => states.changed().await.is_ok(),
                 ConnectionState::NoDaemon => {
-                    // No daemon, and so nothing that is served through it.
+                    // With no daemon, nothing is served through it
+                    // either.
                     self.known.send_replace(true);
                     states.changed().await.is_ok()
                 }
@@ -311,11 +314,12 @@ impl<M: Mirror> LifetimeMirror<M> {
         states: &mut watch::Receiver<ConnectionState>,
     ) -> bool {
         let mut tokens = session.tokens();
-        // A lifetime, and the service's tokens it began with: it is
-        // theirs, and ends when any of them goes, though another of the
-        // service is there, as a tray started as the last one went or
-        // two found at once. Which of them answered isn't known, and the
-        // one that is left has its own version to be asked.
+        // The current lifetime, and the service's tokens it began with.
+        // It ends when any of those tokens goes, even if another of the
+        // service's is present, as when a tray started while the last
+        // one was going, or two were found at once. Which of them
+        // answered the version check isn't known, and the one that is
+        // left has to be asked its own version.
         let mut lifetime: Option<(Lifetime, BTreeSet<String>)> = None;
         let there = loop {
             let present = tokens.borrow_and_update().of_service(M::SERVICE);
@@ -324,7 +328,8 @@ impl<M: Mirror> LifetimeMirror<M> {
             }
             if lifetime.is_none() {
                 if present.is_empty() {
-                    // The session's tokens are whole: it isn't there.
+                    // The session's set of tokens is complete, so the
+                    // service isn't there.
                     self.known.send_replace(true);
                 } else {
                     lifetime = Some((self.begin_lifetime(session), present));
@@ -376,8 +381,8 @@ impl<M: Mirror> LifetimeMirror<M> {
             let pumps = pumps.clone();
             async move {
                 this.subscribe(&session.zenoh, &pumps).await;
-                // Before announcing, so the version check's settling can't
-                // be missed.
+                // Subscribe before the lifetime is announced, so the
+                // event for its settled version check can't be missed.
                 let events = this.events.subscribe();
                 this.lock().alive = true;
                 this.known.send_replace(true);
@@ -410,8 +415,9 @@ impl<M: Mirror> LifetimeMirror<M> {
                     fetch_service_info(session, M::SERVICE)
                 })
                 .await;
-            // Settled, a mismatch included; or the service went away, and
-            // its next lifetime gets its own check.
+            // Stop once the check has settled, even on a mismatch. Stop
+            // too if the service went away: its next lifetime gets its
+            // own check.
             if self.handshake.info().is_some() || self.handshake.lifetime() != lifetime {
                 return;
             }
@@ -497,7 +503,8 @@ impl<M: Mirror> LifetimeMirror<M> {
                 let declared = session
                     .declare_subscriber(key)
                     .callback(move |sample| {
-                        // Nobody is reading once the pump has gone.
+                        // The send fails once the pump has stopped,
+                        // when nothing reads the samples any more.
                         let _ = samples.send(sample);
                     })
                     .history(HistoryConfig::default().detect_late_publishers())
@@ -517,7 +524,7 @@ impl<M: Mirror> LifetimeMirror<M> {
                 return;
             };
             warn!(service = %M::SERVICE, %error, ?backoff, "couldn't subscribe to the service's keys; retrying");
-            // Each takes its subscription with it.
+            // Dropping each pump drops its subscription.
             drop(pumps.take());
             tokio::time::sleep(backoff).await;
             backoff = (backoff * 2).min(SUBSCRIBE_RETRY_MAX);

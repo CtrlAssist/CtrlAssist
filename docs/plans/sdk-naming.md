@@ -5,7 +5,7 @@
 - **Status:** built, and under review. The renames are done and the rustdoc of both crates is reworded. A first round of three reviewers read the whole change on 2026-12-24, at the maintainer's word; what they found and what was done of it is under Reviewed. The maintainer asked for rounds until one finds nothing serious.
 - **Branch:** `refactor/sdk-naming`, from `main` as of [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)'s merge on 2026-12-24. Open as [#148](https://github.com/CtrlAssist/CtrlAssist/pull/148), marked ready.
 - **Passed here:** every gate but the tests; and of the tests the SDK's unit, client, presence and profile tests, the protocol's, the tray's, the window's, the terminal interface's unit tests, the command's of `status`, and every crate's doctests. Not run here: the tests that make pads, which CI runs.
-- **Next action:** a third round of review, the second having found the first's repairs had damaged text in their turn.
+- **Next action:** a fourth round of review; then, once one is clean, the branch laid down anew from `main` as a few commits that each build, and this plan retired in the last of them.
 - **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already, and so does `status`'s own line, its JSON's `version` and the two messages for a daemon on another version.
 
 ## Goal
@@ -33,17 +33,17 @@ The rules are in [`docs/conventions.md`](../conventions.md#names), as two rounds
 | module `link`, files `link.rs`, `link/opening.rs`, `link/appearing.rs` | module `connection`, files `connection.rs`, `connection/open.rs`, `connection/socket.rs` | |
 | `Link` | `Connection` | Frees "link" for zenoh's meaning. |
 | `Link::following(socket)` | `Connection::connect(socket)` | |
-| `Link::on(session)` | `Connection::from_session(session)` | Matches the public `with_session`. |
+| `Link::on(session)` | `Connection::with_session(session)` | As the public `with_session`. |
 | `Link::sessions()` | `Connection::subscribe()` | Returns a `watch::Receiver`, as `watch::Sender::subscribe` does. |
 | `Link::now()` | `Connection::session()` | |
 | `Link::soon()` | `Connection::wait_session()` | |
 | `Link::on_each(declare)` | `Connection::declare_per_session(declare)` | |
-| `Each` | `PerSession` | |
+| `Each` | `PerSessionHandle` | |
 | `Current::{Looking, Nobody, Linked}` | `ConnectionState::{Connecting, NoDaemon, Connected}` | |
 | `Current::linked()` | `ConnectionState::session()` | |
 | `Linked` | `DaemonSession` | The zenoh session, its rpc caller and its liveliness tokens. |
 | `Linked::has(service)` | `DaemonSession::has_token(service)` | |
-| `Linked::until_gone(service)` | `DaemonSession::wait_until_gone(service)` | |
+| `Linked::until_gone(service)` | `DaemonSession::wait_gone(service)` | |
 | `Linked::until_link_lost()` | `DaemonSession::wait_link_lost()` | |
 | `Tokens::{Asking, Whole, Over}` | `LivelinessTokens::{Pending, Complete, Closed}` | |
 | `Tokens::of(service)` | `LivelinessTokens::of_service(service)` | |
@@ -53,8 +53,8 @@ The rules are in [`docs/conventions.md`](../conventions.md#names), as two rounds
 | `is_token_of(service, key)` | kept | |
 | `Subscribed`, `Subscribed::to(session)` | `TokenSubscription`, `TokenSubscription::declare(session)` | |
 | `Subscribed::linked(session)` | `TokenSubscription::daemon_session(session)` | |
-| `Ending` | `CloseOnDrop` | |
-| `until_let_go(tokens, appearing)` | `wait_until_released(tokens, socket)` | |
+| `Ending` | `CloseGuard` | |
+| `until_let_go(tokens, appearing)` | `wait_released(tokens, socket)` | |
 | `follow(opener, appearing, current)` | `run(opener, socket, state)` | The connection's task. |
 
 ### Opening a session (`link/opening.rs`)
@@ -89,7 +89,7 @@ The rules are in [`docs/conventions.md`](../conventions.md#names), as two rounds
 | `Announcement` | kept | A noun, and public. |
 | `Announcement::on(session, kind)` | `Announcement::declare(session, kind)` | Public; the tray calls it. |
 | `Announcement::on_each(link, kind)` | `Announcement::declare_per_session(connection, kind)` | |
-| `Said::{On, OnEach}` | `Declared::{Once, PerSession}` | |
+| `Said::{On, OnEach}` | `Declaration::{Once, PerSession}` | |
 | `Clients::listed()` | `Clients::list()` | |
 | `Task::end()`, `Task::stopped()` | `Task::abort()`, `Task::wait_stopped()` | `abort` is tokio's word for it. |
 
@@ -235,7 +235,7 @@ Read against TisVlay's checkout by the second review. What carries over, by name
 What doesn't carry as it is:
 
 - **The rule on zenoh's words can't be copied.** TisVlay has a session service (`SessionClient`, `Service::Session`) and payloads named for a TV's link, so *session* and *link* can't be reserved for zenoh there.
-- **It has no connection layer,** so `DaemonSession`, `ConnectionState`, `PerSession`, `require_session` and `with_daemon` have no counterpart; and its watcher is built another way, so `WakeReason`, `FallbackPoll` and `from_receivers` have none either.
+- **It has no connection layer,** so `DaemonSession`, `ConnectionState`, `PerSessionHandle`, `require_session` and `with_daemon` have no counterpart; and its watcher is built another way, so `WakeReason`, `FallbackPoll` and `from_receivers` have none either.
 - **`Handshake::reset` there isn't `end_lifetime`,** sending no event, and `client_config_resilient` there is a peer that dials in the background, not `client_config_retrying`.
 - **The same rules would change more there than here:** its rpcs that only read (`config_path`, `displays`, `get_tv_config` and others) would be `fetch_*`, its mirror reads lose `get_`, and its request bodies named as verbs become nouns.
 
@@ -285,12 +285,28 @@ Three reviewers again, on 2026-12-24: on the newest renames, on the rustdoc read
 - **The rules still disagreed with names kept:** `from_*` and `with_*` as they were told apart, a closed list of constructors where the code declares, starts and parses, `list_*` beside a getter that is a noun, and `fetch_*` written nowhere but here. Rewritten as the reviewer proposed, with `fetch_*` in them.
 - **This plan's tables said Proposed of names that were later changed again,** and its own copy of the rules was the first draft. The tables say what is, and the rules are pointed to.
 
-Left, and why:
+All of what that round left was then done, at the maintainer's word that a job isn't left half done: the gaps in the rustdoc filled, each against the code; the names, `list_clients`, `select_choice`, `PerSessionHandle`, `CloseGuard` and `Declaration`; one word for one thing in every file; and the tests' own comments. `endpoint::Incoming` and `rpc::IdentifyBy` stay, by the maintainer's decision, and the rules name them.
 
-- **What the rustdoc doesn't say, where it says nothing false:** a profile's defaults and ranges (`outputs`, `identity`, `rumble`, `hide`, `deadzone`, `engage` and `release`), that `select` takes an audio node, that a virtual Steam Controller's node is its raw one, and a rarer refusal missing from some lists. A pass for completeness is its own work.
-- **Names still short of the rules, for the maintainer:** `PerSession`, `CloseOnDrop` and `Declared`, private and not nouns; the public `Incoming` and `IdentifyBy`; `clients()` beside `list_pads()`; `select` without its object; and `reload` beside `reload_config`, which TisVlay shares.
-- **Words that differ between files,** the writers having worked apart: a profile kept or saved, a clone or a copy, a later version or a later release.
-- **The tests' own doc comments,** which weren't reworded and mostly keep the old way of speaking.
+### A third round
+
+Three reviewers once more, on 2026-12-24. The first was to prove or disprove that the text was clean, and found no damage, no change of behavior, of the wire or of a key, and no old name left. The second read the newest claims against the code and found them true but for two. The third was asked whether the change tells one story, and said it does in what a caller reads and not yet in what someone debugging reads. What was wrong:
+
+- **Mirror and snapshot weren't told apart where the Terms could say so.** A mirror is a client's copy of what a service publishes, a snapshot one value of a pad's, and the row for a connection says whose is meant. Values of a snapshot still named `mirror` are named for what they are.
+- **The old way of speaking was left where a caller doesn't look:** the SDK's README, the comments inside functions, the log lines, the locals of the open and the tests' fakes. Each reworded or renamed, the log lines by the maintainer's word, being text a person reads.
+- **Tests named for states that are gone,** `…tokens_are_over…` and `…zenoh_s_trying` among them, and a module and four tests named for a mirror that is a snapshot. Renamed; the rest of the tests' names stay sentences, as they are in every crate.
+- **`reload_config` beside the settings it reloads.** It is `reload_settings`.
+- **The rules were short by four clauses:** what wraps a zenoh thing may carry its word, an error's constructor, a stream's `next`, and an rpc that judges what it is given. Added, with that the other crates keep their names and that nothing checks the rules but review.
+- **Two comments weren't true:** what `setup-failed` covers, and that `identify_pad` can't be refused for nothing to identify by. And several of the tests' comments claimed more than their tests check.
+
+Renamed in these two rounds, beyond the tables above:
+
+| Was | Is | Where |
+|---|---|---|
+| `DaemonClient::clients`, `select` | `list_clients`, `select_choice` | SDK |
+| `TrayClient::reload_config` | `reload_settings` | SDK |
+| `Handshake`'s `known`, `settled`, `outcome()`, `settled()` | `state`, `outcome`, `result_of()`, `current_outcome()` | SDK, private |
+| `lifetime::service_info`, `DaemonClient::info` | `fetch_service_info` | SDK, private |
+| `pack_release`, `unpack_release`, `service_release` | `pack_version`, `unpack_version`, `service_version` | the hiding service and the daemon |
 
 ## Deviations
 

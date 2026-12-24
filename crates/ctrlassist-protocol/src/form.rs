@@ -405,8 +405,9 @@ fn all_fields() -> Vec<Field> {
             help: "Whose motion sensors the virtual pad carries: the primary's, or the assist's while the assist holds a button of their pad, which the game then doesn't see. Only a DualSense or a Steam Controller identity carries motion."
                 .to_string(),
             kind: Kind::Choice {
-                // Each says whose motion the game gets, so a line that shows
-                // the choice alone still reads.
+                // Each choice says whose motion the game gets, so that
+                // it still makes sense on a line that shows only the
+                // choice.
                 choices: std::iter::once(choice(NO_BUTTON, "Primary only", ""))
                     .chain(gyro_button_names().map(|name| {
                         let button = button_label(name);
@@ -503,14 +504,15 @@ pub fn to_toml(fields: &[Field], values: &Values) -> String {
         if !field.applies_to(preset) || (field.key != PRESET && *value == field.default) {
             continue;
         }
-        // Nor a choice the preset doesn't offer, as one kept from another
-        // preset is: it stands at its default.
+        // A choice that the preset doesn't offer, such as one kept from
+        // another preset, is left out too, so that the default applies.
         if !field.accepts(preset, value) {
             continue;
         }
-        // A number and the two words stand bare; anything else, under any
-        // kind, is written as a string, which the check then refuses where
-        // a string doesn't belong. So no value can add to the TOML.
+        // Only a number, `true` and `false` are written bare. Any other
+        // value, whatever the field's kind, is written as a string,
+        // which the check then refuses where a string doesn't belong. No
+        // value can therefore add to the TOML.
         let quoted = || toml::Value::String(value.clone()).to_string();
         let written = match (&field.kind, value.as_str()) {
             (Kind::Number { .. }, _) => value
@@ -562,7 +564,7 @@ pub fn from_toml(fields: &[Field], toml: &str) -> Option<Values> {
         };
         values.insert(key.clone(), text);
     }
-    // What the profile leaves out stands at its default.
+    // A field that the profile leaves out is shown at its default.
     let preset = values.get(PRESET).cloned().unwrap_or_default();
     for field in fields {
         if field.applies_to(&preset) && !field.default.is_empty() {

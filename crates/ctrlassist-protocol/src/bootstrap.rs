@@ -197,9 +197,10 @@ mod tests {
         );
     }
 
-    /// The socket is under a runtime directory or nowhere: with
-    /// `XDG_RUNTIME_DIR` unset, empty or relative there is none, and no
-    /// shared directory stands in.
+    /// Checks that the default socket is under an absolute runtime
+    /// directory. If `XDG_RUNTIME_DIR` is unset, empty or relative,
+    /// there is no default socket, and no shared directory is used
+    /// instead.
     #[test]
     fn the_default_socket_needs_an_absolute_runtime_directory() {
         assert_eq!(

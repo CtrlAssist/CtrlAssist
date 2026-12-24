@@ -91,16 +91,17 @@ impl PendingPicks {
             let Some((last, earlier)) = picks.sent.split_last() else {
                 return false;
             };
-            // As the last pick left it, all has arrived, unless that is
-            // also how it was or how an earlier pick left it, as after a
-            // pick that undoes another: then all has arrived only once
-            // every pick has been answered.
+            // If the profile is as the last pick left it, every pick
+            // has arrived. The exception is a last pick that leaves the
+            // text as it was before the picks, or as an earlier pick
+            // left it, such as a pick that undoes another. Then every
+            // pick has arrived only once all have been answered.
             let arrived = kept.toml == *last
                 && (!unanswered.contains_key(name)
                     || (*last != picks.was && !earlier.contains(last)));
-            // As it was, or as an earlier pick left it, the last is
-            // still to come. Anything else is someone else's change,
-            // which stands.
+            // If the profile is as it was, or as an earlier pick left
+            // it, the last pick is still to come. Any other text is a
+            // change made elsewhere, which stands.
             if arrived || (kept.toml != picks.was && !picks.sent.contains(&kept.toml)) {
                 return false;
             }

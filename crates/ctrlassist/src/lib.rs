@@ -748,7 +748,8 @@ impl DaemonClient {
     ) -> Result<()> {
         let request = rpc::IdentifyRequest {
             pad: pad.to_string(),
-            // Longer than the daemon accepts either way.
+            // A duration too long for a `u32` is sent as the maximum.
+            // The daemon refuses either value as too long.
             millis: u32::try_from(duration.as_millis()).unwrap_or(u32::MAX),
             by,
         };

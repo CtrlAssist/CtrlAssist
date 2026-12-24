@@ -79,8 +79,8 @@ async fn run_on_thread<T: Send + 'static>(
     let spawned = std::thread::Builder::new()
         .name("ctrlassist-open".into())
         .spawn(move || {
-            // Nobody is waiting once the wait was dropped, and what was
-            // opened for it goes here.
+            // If the caller has stopped waiting, the send fails and
+            // whatever was opened for it is dropped here.
             let _ = done.send(runtime.block_on(work));
         });
     if let Err(error) = spawned {
@@ -99,10 +99,11 @@ impl OpenSession for ZenohOpener {
             if let Ok(session) = zenoh::open(config).await {
                 return OpenOutcome::Opened(session);
             }
-            // zenoh says only that it failed. Whether anybody is there
-            // is the socket's own to say: a connection taken or left
-            // waiting is somebody, as a daemon that is stalled, and one
-            // refused or with no file to go to is nobody.
+            // zenoh reports only that the open failed, so the socket
+            // itself is asked whether anything is listening. If it
+            // accepts a connection or leaves it waiting, something is
+            // there, such as a stalled daemon. If it refuses, or its
+            // file is absent, nothing is.
             match std::os::unix::net::UnixStream::connect(&socket) {
                 Err(error)
                     if matches!(

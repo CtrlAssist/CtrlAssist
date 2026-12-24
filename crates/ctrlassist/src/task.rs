@@ -25,7 +25,8 @@ impl Task {
     /// Waits until the task has stopped, by finishing or by
     /// [`Self::abort`].
     pub(crate) async fn wait_stopped(&mut self) {
-        // Ended is what it was asked to be.
+        // An error means the task was aborted or panicked, and it has
+        // stopped either way.
         let _ = (&mut self.0).await;
     }
 }

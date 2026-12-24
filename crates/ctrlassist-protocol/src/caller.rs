@@ -222,8 +222,9 @@ impl Caller {
                 .await
                 .map_err(|source| transport(key, source))?,
         );
-        // A concurrent first call may have raced us; keep whichever
-        // landed first so the loser's querier undeclares on drop.
+        // A concurrent first call for this key may have declared a
+        // querier too. The one cached first is kept, and the other is
+        // undeclared when it is dropped.
         Ok(Arc::clone(
             self.queriers
                 .lock()
@@ -249,8 +250,9 @@ impl Caller {
             .matching_listener()
             .await
             .map_err(|source| transport(key, source))?;
-        // Re-check after subscribing: the flip may have landed
-        // between the status read and the listener declaration.
+        // Check again now that the listener exists: a service may have
+        // started to match between the status read and the listener's
+        // declaration.
         if matching_status(querier).await?.matching() {
             return Ok(());
         }
@@ -289,9 +291,9 @@ async fn query_once(querier: &Querier<'static>, body: &[u8]) -> Result<Vec<u8>, 
         .map_err(|source| transport(&key, source))?;
     match replies.recv_async().await {
         Ok(reply) => reply_bytes(&key, reply),
-        // Empty channel close: the query finalized with zero replies.
-        // With matching confirmed this is the rare dropped-mid-call
-        // case, not the routing race.
+        // The channel closed empty, so the query ended with no replies.
+        // A service had matched, so this is the rare case of a query
+        // dropped mid-call, and not the routing race.
         Err(_) => Err(RpcError::NoReply { key }),
     }
 }
@@ -325,12 +327,13 @@ fn reply_bytes(key: &str, reply: zenoh::query::Reply) -> Result<Vec<u8>, RpcErro
             let bytes = err.payload().to_bytes();
             match serde_json::from_slice::<WireError>(&bytes) {
                 Ok(error) => Err(RpcError::Service(error)),
-                // Zenoh's query timeout arrives as a synthetic
-                // ReplyError("Timeout"), not a WireError — keep "service
-                // slow" distinguishable from a genuine service error. The
-                // whole payload, so a newer service's refusal that merely
-                // mentions a timeout stays undecodable rather than read as
-                // one.
+                // zenoh reports a query's timeout as a synthetic
+                // `ReplyError("Timeout")`, which isn't a `WireError`. It
+                // gets its own error so that a slow service can be told
+                // apart from one that reported an error. The whole
+                // payload is compared, so that a newer service's refusal
+                // that merely mentions a timeout is reported as
+                // undecodable and not as a timeout.
                 Err(_) if *bytes == *b"Timeout" => Err(RpcError::Timeout {
                     key: key.to_string(),
                 }),

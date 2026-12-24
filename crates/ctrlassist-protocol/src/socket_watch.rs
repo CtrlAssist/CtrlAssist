@@ -81,9 +81,10 @@ impl SocketWatch {
     fn place(&mut self) -> bool {
         loop {
             let there = self.place_once();
-            // A directory made between the try at it and the watch on
-            // the one above was made unheard, and what is made in it
-            // would be: placed again, the watch moves down to it.
+            // No event reports a directory that was created after the
+            // attempt to watch it and before the one above was watched,
+            // nor anything then created in it. Placing the watch again
+            // moves it down to that directory.
             if !self.is_next_dir_present() {
                 return there;
             }
@@ -108,7 +109,8 @@ impl SocketWatch {
     /// socket's file exists now.
     fn place_once(&mut self) -> bool {
         if let Some((watch, _)) = self.dir.take() {
-            // Gone already where its directory went.
+            // This fails if the directory was deleted, because its watch
+            // is then already gone.
             let _ = inotify::remove_watch(&self.inotify, watch);
         }
         let own = self.socket.parent();
@@ -128,11 +130,13 @@ impl SocketWatch {
                     self.dir = Some((watch, at.to_path_buf()));
                     break;
                 }
-                // Not there yet: the one above is watched for it.
+                // The directory doesn't exist yet, so the one above is
+                // watched for it being created.
                 Err(rustix::io::Errno::NOENT | rustix::io::Errno::NOTDIR) => {}
-                // There, and not to be watched, as for want of permission
-                // or of watches left: a watch above would wait for it to
-                // be made, which it never is.
+                // The directory exists but can't be watched, for example
+                // for lack of permission or because no watches are left.
+                // A watch on the one above would wait for it to be
+                // created, which never happens.
                 Err(error) => {
                     warn!(dir = %at.display(), socket = %self.socket.display(), %error, "can't watch a socket's directory; a socket created there won't be noticed");
                     return self.socket.symlink_metadata().is_ok();
@@ -162,7 +166,8 @@ impl SocketWatch {
     fn record_event(&self, event: &inotify::Event<'_>, seen: &mut WatchEvents) {
         let events = event.events();
         if events.contains(ReadFlags::QUEUE_OVERFLOW) {
-            // Anything may have been lost: the socket made among it.
+            // Any event may have been lost, including the one for the
+            // socket being created.
             seen.made = true;
             seen.move_watch = true;
             return;
@@ -170,7 +175,7 @@ impl SocketWatch {
         let Some((watch, dir)) = &self.dir else {
             return;
         };
-        // What a watch given up still said.
+        // The event is from an earlier watch that has been given up.
         if event.wd() != *watch {
             return;
         }
@@ -254,9 +259,8 @@ mod tests {
 
     use super::*;
 
-    /// How long a test waits for an event. Where none is expected the
-    /// whole of it is waited, and an event that came later would be
-    /// missed.
+    /// How long a test waits for an event. A test that expects no event
+    /// waits for the whole of it, and would miss one that came later.
     const SETTLE: Timespec = Timespec {
         tv_sec: 0,
         tv_nsec: 200_000_000,
@@ -413,8 +417,8 @@ mod tests {
         let own = dir.path().join("ctrlassist");
         std::fs::create_dir(&own).unwrap();
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o000)).unwrap();
-        // A user who may read anything can read it all the same, and
-        // the test then has nothing to check.
+        // A user who may read anything can read the directory despite
+        // its permissions, and the test then has nothing to check.
         if std::fs::read_dir(&own).is_ok() {
             return;
         }

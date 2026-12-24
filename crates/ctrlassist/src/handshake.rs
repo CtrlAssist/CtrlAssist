@@ -37,7 +37,7 @@ use crate::{Error, Result, Service, StateEvent};
 pub(crate) struct Handshake {
     service: Service,
     /// Serializes checks, so that calls wait for the one in flight and
-    /// don't each ask. Never held while `known` is locked.
+    /// don't each ask. Never held while `state` is locked.
     checking: tokio::sync::Mutex<()>,
     /// The settled answer for the current lifetime, if there is one.
     /// This is a plain mutex that is never held across an await, so a
@@ -302,7 +302,8 @@ mod tests {
         let (events, mut heard) = broadcast::channel(16);
         handshake.begin_lifetime(&events, session(1));
         handshake.end_lifetime(&events);
-        // The old daemon, draining, on another version.
+        // The old daemon runs another version, and still answers while
+        // it drains.
         let old = handshake
             .ensure_checked(&events, session(1), || async { Ok(info("99.0.0")) })
             .await;
@@ -310,7 +311,7 @@ mod tests {
         assert!(handshake.info().is_none(), "nothing settled with no token");
         assert!(handshake.known_mismatch().is_none());
 
-        // The new daemon, on this version: its own check settles.
+        // The new daemon runs this version, and its own check settles.
         handshake.begin_lifetime(&events, session(1));
         assert!(
             handshake.info().is_none(),

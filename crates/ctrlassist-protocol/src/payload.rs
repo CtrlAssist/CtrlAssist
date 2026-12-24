@@ -948,9 +948,9 @@ mod snapshot_tests {
             .with_touchpad(Touchpad::new([Contact::new(true, 0.25, 0.75), Contact::UP]))
     }
 
-    /// A Steam Controller in someone's hands: a thumb on the left
-    /// trackpad and pressing it, an upper back button held, and a hand
-    /// on the right grip.
+    /// Returns the state of a Steam Controller that someone is holding:
+    /// a thumb is touching and pressing the left trackpad, an upper back
+    /// button is held, and a hand is on the right grip.
     fn steam() -> PadState {
         busy()
             .with(gamepad::SECOND_TOUCHPAD, 1.0)

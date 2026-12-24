@@ -92,8 +92,9 @@ impl Mirror for DaemonMirror {
     fn apply(&mut self, sample: &Sample) -> Option<StateEvent> {
         let key = sample.key_expr().as_str();
         if let Some(id) = keys::parse_pad(key) {
-            // The event names the pad as a person would, which a delete
-            // can only take from the row it removes.
+            // The event names the pad by its id, as a person would, and
+            // not by its key segment. For a delete, the id can come
+            // only from the row being removed.
             let was = self.pads.get(id).map(|pad| pad.id.clone());
             let changed = assign(&mut self.pads, id, sample);
             let pad = self.pads.get(id).map(|pad| pad.id.clone()).or(was)?;

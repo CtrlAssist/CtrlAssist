@@ -227,7 +227,7 @@ mod tests {
         assert_eq!(refusal.rpc_code(), Some(ErrorCode::BadRequest));
         assert_eq!(refusal.to_string(), "no (bad-request)");
         assert!(std::error::Error::source(&refusal).is_none());
-        // A code a later release added is a refusal all the same.
+        // A code added in a later release is still a refusal.
         let newer: WireError =
             serde_json::from_str(r#"{"code":"pad-on-fire","message":"it's on fire"}"#).unwrap();
         let newer = from_rpc(RpcError::Service(newer));
@@ -248,8 +248,8 @@ mod tests {
             service: Service::Daemon,
         };
         assert_eq!(gone.to_string(), "the daemon went away before it answered");
-        // A daemon that answers that it is stopping is told from one that
-        // went away.
+        // A daemon that answers that it is stopping is distinguished
+        // from one that went away.
         let stopping = from_rpc(RpcError::Service(WireError::daemon_shutting_down()));
         assert!(matches!(
             stopping,

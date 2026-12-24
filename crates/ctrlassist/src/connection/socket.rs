@@ -29,8 +29,8 @@ impl SocketWatcher {
     /// connection falls back to zenoh's retrying open.
     pub(super) fn new(socket: &Path) -> Self {
         let watched = SocketWatch::new(socket).and_then(|watched| {
-            // SAFETY: the descriptor is the watch's own, open for as
-            // long as the watch is and never another, and the watch
+            // SAFETY: the descriptor belongs to the watch, which keeps
+            // the same one open for as long as it lives, and the watch
             // is moved into the `AsyncFd`, which drops it.
             unsafe { AsyncFd::register(watched) }.map_err(std::io::Error::from)
         });
@@ -50,8 +50,9 @@ impl WatchSocket for SocketWatcher {
             return false;
         };
         let failed = loop {
-            // Nothing placed hears nothing, as where the directory was
-            // made again and can't be watched: said by the watch itself.
+            // With no directory watched, no event ever arrives, as when
+            // the directory was created again and can't be watched. The
+            // watch itself has logged why.
             if !watched.get_ref().is_active() {
                 break None;
             }
@@ -59,8 +60,8 @@ impl WatchSocket for SocketWatcher {
                 Ok(ready) => ready,
                 Err(error) => break Some(error),
             };
-            // Read until there is no more, so no readiness is left
-            // behind for the clearing to lose.
+            // The read takes every queued event, so clearing the
+            // readiness can't lose the notice of one still unread.
             let made = ready.get_inner_mut().read();
             ready.clear_ready();
             match made {

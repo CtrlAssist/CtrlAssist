@@ -150,7 +150,8 @@ impl LivelinessTokens {
     /// closed.
     fn complete(&mut self, answered: BTreeSet<String>) -> bool {
         let Self::Pending(changes) = self else {
-            // Closed already, the session having gone as it was asked.
+            // The set is already closed: the session went while the
+            // query was being answered.
             return false;
         };
         let changes = std::mem::take(changes);
@@ -178,7 +179,8 @@ pub(crate) async fn wait_changed(tokens: &mut watch::Receiver<LivelinessTokens>)
 
 /// Waits until `tokens` are closed.
 async fn wait_closed(tokens: &mut watch::Receiver<LivelinessTokens>) {
-    // Their sender gone is the subscription gone, which ended them.
+    // An error means the sender was dropped with the subscription, and
+    // dropping the subscription closes the tokens.
     let _ = tokens
         .wait_for(|tokens| matches!(tokens, LivelinessTokens::Closed))
         .await;
@@ -211,7 +213,8 @@ impl DaemonSession {
     /// Waits until `service`'s token is absent. Returns at once if it
     /// already is.
     async fn wait_gone(&self, service: Service) {
-        // An error is the sender gone, with the session.
+        // An error means the tokens' sender was dropped with the
+        // session.
         let _ = self
             .tokens()
             .wait_for(|tokens| !tokens.has_token(service))
@@ -221,8 +224,8 @@ impl DaemonSession {
     /// Waits until the session's zenoh link to its daemon is lost.
     async fn wait_link_lost(&self) {
         if self.link_lost.clone().wait_for(|lost| *lost).await.is_err() {
-            // Its sender gone is the session let go of, with nothing
-            // said of its link.
+            // An error means the sender was dropped because the session
+            // was released, which says nothing about its link.
             std::future::pending::<()>().await;
         }
     }
@@ -271,8 +274,8 @@ impl DaemonSession {
         tokio::select! {
             biased;
             outcome = self.caller.call::<R>(&(), request) => outcome.map_err(|error| {
-                // Nothing answered, on a link that is lost: nothing was
-                // there to.
+                // A call that ends with no answer on a lost link had no
+                // service left to answer it.
                 let unanswered = matches!(error, RpcError::NoReply { .. } | RpcError::Unavailable { .. });
                 if unanswered && *self.link_lost.borrow() {
                     gone
@@ -388,7 +391,8 @@ impl Connection {
         .await;
         match found {
             Ok(Ok(state)) => state.session(),
-            // Not found out in time, or the connection let go.
+            // Still connecting at the deadline, or the connection was
+            // dropped.
             _ => None,
         }
     }
@@ -413,7 +417,8 @@ impl Connection {
                     Some(session) => declare(session).await,
                     None => None,
                 };
-                // Held until the connection has something else, or is let go.
+                // Keep the declaration until the connection's state
+                // changes or the connection is dropped.
                 let there = states.changed().await.is_ok();
                 drop(declared);
                 if !there {
@@ -473,8 +478,8 @@ impl TokenSubscription {
             .link_events_listener()
             .callback({
                 let link_lost = link_lost.clone();
-                // A session in client mode has the one link, which zenoh
-                // dials again by itself.
+                // A client-mode session has only one link, and zenoh
+                // dials it again by itself after a loss.
                 move |event| {
                     link_lost.send_replace(event.kind() == SampleKind::Delete);
                 }
@@ -502,10 +507,11 @@ impl TokenSubscription {
                 Ok(sample) => {
                     answered.insert(sample.key_expr().to_string());
                 }
-                // The session is kept: the subscription brings what the
-                // answer didn't, and a session let go of here would be
-                // waited for by a file its running daemon never makes
-                // again.
+                // The session is kept, because the subscriber delivers
+                // what the answer left out. If the session were
+                // released here, the connection would wait for the
+                // socket's file to be created again, which a daemon
+                // that is still running never does.
                 Err(error) => {
                     warn!(
                         ?error,
@@ -547,7 +553,7 @@ async fn wait_released(
             () = wait_closed(tokens) => return,
             made = socket.wait_created() => {
                 if !made {
-                    // The file can't be heard made any more.
+                    // The file's creation can no longer be observed.
                     return wait_closed(tokens).await;
                 }
                 if !tokens.borrow().has_token(Service::Daemon) {
@@ -571,15 +577,16 @@ async fn run(
         let session = open_next_session(&opener, &mut socket, &state).await;
         let subscribed = match TokenSubscription::declare(&session).await {
             Ok(subscribed) => subscribed,
-            // Only a session that has closed refuses a subscription or a
-            // question, and none closes that this has just opened.
+            // Only a closed session refuses a subscription or a query,
+            // and nothing closes a session that was just opened here.
             Err(error) => {
                 warn!(%error, "couldn't subscribe to liveliness tokens on a new session; waiting for the next daemon");
                 drop(session);
                 state.send_replace(ConnectionState::NoDaemon);
                 if !socket.wait_created().await {
-                    // Neither an event nor a session that works: trying
-                    // again now would only do the same.
+                    // There is neither an event to wait for nor a
+                    // session that works, and trying again now would
+                    // only fail the same way.
                     error!(
                         "the socket can't be watched either; this client's connection to the daemon has ended"
                     );
@@ -594,9 +601,9 @@ async fn run(
         ));
         wait_released(&mut subscribed.tokens.subscribe(), &mut socket).await;
         debug!("released the session on the daemon's socket");
-        // Let go of, and not closed: a call that took the session a
-        // moment ago is answered on it, or ends as its daemon does, and
-        // the session closes as the last to hold it lets go.
+        // The session is released, not closed. A call that took it a
+        // moment ago is still answered on it, or ends when its daemon
+        // does, and the session closes when its last holder drops it.
         state.send_replace(ConnectionState::Connecting);
         drop((subscribed, session));
     }

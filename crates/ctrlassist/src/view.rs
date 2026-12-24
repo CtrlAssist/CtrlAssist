@@ -69,8 +69,10 @@ impl PadMirror {
     /// Waits until a state newer than the last one waited for has
     /// arrived, however many arrived meanwhile.
     pub async fn wait_changed(&mut self) {
-        // The sender is the subscribing task's, which this holds with
-        // the connection it follows: it is there for as long as this is.
+        // This fails only if the sender is dropped. The subscribing
+        // task owns the sender, and this holds that task and the
+        // connection it follows, so the sender lasts as long as this
+        // does.
         let _ = self.latest.changed().await;
     }
 }

@@ -218,8 +218,9 @@ mod tests {
         }
     }
 
-    /// A refusal with a code a later release added still reads, with its
-    /// message and the code as it came, which travels on unchanged.
+    /// Checks that a refusal with a code that a later release added can
+    /// still be read. It keeps its message and its code as they were
+    /// sent, and is written back unchanged.
     #[test]
     fn a_code_this_version_does_not_know_keeps_the_refusal() {
         let wire = r#"{"code":"pad-on-fire","message":"the pad is on fire"}"#;
@@ -230,7 +231,7 @@ mod tests {
         assert_eq!(refusal.message, "the pad is on fire");
         assert!(!ErrorCode::ALL.contains(&refusal.code));
         assert_eq!(serde_json::to_string(&refusal).unwrap(), wire);
-        // A code is a string, and nothing else reads as one.
+        // Only a string is read as a code.
         assert!(serde_json::from_str::<ErrorCode>("7").is_err());
     }
 

@@ -4,7 +4,7 @@ The list of connected clients is each session's set of liveliness tokens. In zen
 
 This was read in zenoh's source during a review of the change. It was not seen: 200 clients connecting while four others came and went left no stale entry.
 
-**Risk.** Low. `ctrlassist status` and the diagnostics bundle would name a client that isn't there. Nothing acts on the list: the tray's presence, which the window does act on, ends with the tray's lifetime and not with the list.
+**Risk.** Low. `ctrlassist status` would name a client that isn't there. Nothing acts on the list: the tray's presence, which the window does act on, ends with the tray's lifetime and not with the list.
 
 **Mitigation.** None. A command reads the list on a session of its own each time, so the stale entry is one long-running client's and not everybody's.
 

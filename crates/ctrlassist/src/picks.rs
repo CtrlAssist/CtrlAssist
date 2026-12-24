@@ -1,46 +1,50 @@
-//! Picks a client shows as made before the daemon publishes them. A pick
-//! is the profile's whole text, worked out from the profile as the
-//! client shows it; a view read before the daemon published the pick
-//! would undo it, and the next pick would be built on the profile
-//! without it. So the client [holds](Picks::pick) each pick and
-//! [shows](Picks::show) the last over what the daemon keeps, until the
-//! daemon keeps the same.
+//! Picks that a client shows as made before the daemon publishes them.
+//!
+//! A pick is the profile's whole text, worked out from the profile as
+//! the client shows it. Without this module, a view read before the
+//! daemon published a pick would undo the pick on screen, and the next
+//! pick would be built on the profile without it. The client therefore
+//! [records](PendingPicks::record) each pick, and
+//! [shows](PendingPicks::apply_to) the last one in place of what the
+//! daemon keeps, until the daemon keeps the same.
 
 use std::collections::BTreeMap;
 
 use crate::Profile;
 
-/// The picks made at one profile that the daemon hasn't all published.
+/// The picks made on one profile that the daemon hasn't all published.
 #[derive(Debug)]
-struct Held {
-    /// The profile's text as it was kept before them.
+struct ProfilePicks {
+    /// The profile's text as it was kept before these picks.
     was: String,
-    /// The text each of them sent, oldest first: the last is the one
-    /// shown.
+    /// The text each pick sent, oldest first. The last is the one shown.
     sent: Vec<String>,
 }
 
-/// The picks a client has made and the daemon hasn't all published, by
+/// The picks a client has made that the daemon hasn't all published, by
 /// profile.
 #[derive(Debug, Default)]
-pub struct Picks {
-    /// The profiles picked at whose picks the daemon hasn't all
-    /// published yet.
-    held: BTreeMap<String, Held>,
-    /// How many picks at each profile the daemon hasn't answered yet. It
-    /// takes a profile's in turn, so with none left it keeps the last.
+pub struct PendingPicks {
+    /// The picks held for each profile whose picks the daemon hasn't all
+    /// published yet, by the profile's name.
+    held: BTreeMap<String, ProfilePicks>,
+    /// The number of picks on each profile that the daemon hasn't
+    /// answered yet. The daemon takes a profile's picks in turn, so once
+    /// none is left it keeps the last.
     unanswered: BTreeMap<String, usize>,
 }
 
-impl Picks {
-    /// Holds a pick at the profile `name` that leaves it as `toml`,
-    /// which is asked of the daemon now. `was` is the profile's text as
-    /// the client showed it before the pick, kept where this is the
-    /// first pick held there.
-    pub fn pick(&mut self, name: &str, was: &str, toml: &str) {
+impl PendingPicks {
+    /// Records a pick on the profile `name` that leaves its text as
+    /// `toml`, and that is being sent to the daemon now.
+    ///
+    /// `was` is the profile's text as the client showed it before the
+    /// pick. It is kept only if this is the first pick held for the
+    /// profile.
+    pub fn record(&mut self, name: &str, was: &str, toml: &str) {
         self.held
             .entry(name.to_string())
-            .or_insert_with(|| Held {
+            .or_insert_with(|| ProfilePicks {
                 was: was.to_string(),
                 sent: Vec::new(),
             })
@@ -49,9 +53,10 @@ impl Picks {
         *self.unanswered.entry(name.to_string()).or_default() += 1;
     }
 
-    /// Takes the daemon's answer to a pick at the profile `name`,
-    /// whatever it was: one fewer of them is still to be answered.
-    pub fn answered(&mut self, name: &str) {
+    /// Records that the daemon has answered a pick on the profile
+    /// `name`, whatever the answer was, so one fewer is still
+    /// unanswered.
+    pub fn mark_answered(&mut self, name: &str) {
         if let Some(left) = self.unanswered.get_mut(name) {
             *left = left.saturating_sub(1);
             if *left == 0 {
@@ -60,18 +65,24 @@ impl Picks {
         }
     }
 
-    /// Lets go of what is held of the profile `name`, the daemon having
-    /// refused a pick there: it is shown as the daemon keeps it again.
-    pub fn release(&mut self, name: &str) {
+    /// Discards the picks held for the profile `name`, after the daemon
+    /// has refused one. The profile is shown as the daemon keeps it
+    /// again.
+    pub fn discard(&mut self, name: &str) {
         self.held.remove(name);
     }
 
-    /// Shows the last pick held of each of `profiles`, as the daemon
-    /// keeps them, in place of what it keeps, and lets go of the picks
-    /// that needn't be held any longer: those the daemon has all
-    /// published, those of a profile that is gone, and those of a
-    /// profile changed from elsewhere, whose change stands.
-    pub fn show(&mut self, profiles: &mut [Profile]) {
+    /// Replaces each of `profiles`, given as the daemon keeps them, with
+    /// the last pick held for it, and discards the picks that no longer
+    /// need to be held.
+    ///
+    /// The picks discarded are:
+    ///
+    /// - those the daemon has all published;
+    /// - those of a profile that is gone;
+    /// - those of a profile that was changed from elsewhere, whose
+    ///   change stands.
+    pub fn apply_to(&mut self, profiles: &mut [Profile]) {
         let unanswered = &self.unanswered;
         self.held.retain(|name, picks| {
             let Some(kept) = profiles.iter_mut().find(|kept| kept.name == *name) else {
@@ -80,32 +91,33 @@ impl Picks {
             let Some((last, earlier)) = picks.sent.split_last() else {
                 return false;
             };
-            // As the last pick left it, all has arrived, unless that is
-            // also how it was or how an earlier pick left it, as after a
-            // pick that undoes another: then all has arrived only once
-            // every pick has been answered.
+            // If the profile is as the last pick left it, every pick
+            // has arrived. The exception is a last pick that leaves the
+            // text as it was before the picks, or as an earlier pick
+            // left it, such as a pick that undoes another. Then every
+            // pick has arrived only once all have been answered.
             let arrived = kept.toml == *last
                 && (!unanswered.contains_key(name)
                     || (*last != picks.was && !earlier.contains(last)));
-            // As it was, or as an earlier pick left it, the last is
-            // still to come. Anything else is someone else's change,
-            // which stands.
+            // If the profile is as it was, or as an earlier pick left
+            // it, the last pick is still to come. Any other text is a
+            // change made elsewhere, which stands.
             if arrived || (kept.toml != picks.was && !picks.sent.contains(&kept.toml)) {
                 return false;
             }
             kept.toml.clone_from(last);
-            kept.unset = ctrlassist_protocol::profile::Profile::unchosen(last);
+            kept.unset = ctrlassist_protocol::profile::Profile::unchosen_pads(last);
             true
         });
     }
 
-    /// Whether nothing is held of any profile.
+    /// Returns whether no picks are held for any profile.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.held.is_empty()
     }
 
-    /// Whether the daemon has answered every pick.
+    /// Returns whether the daemon has answered every pick.
     #[must_use]
     pub fn all_answered(&self) -> bool {
         self.unanswered.is_empty()
@@ -129,46 +141,49 @@ mod tests {
         }]
     }
 
-    /// What `picks` shows of the profile the daemon keeps as `toml`.
-    fn shown(picks: &mut Picks, toml: &str) -> String {
+    /// Returns the text `picks` shows for the profile the daemon keeps
+    /// as `toml`.
+    fn shown(picks: &mut PendingPicks, toml: &str) -> String {
         let mut profiles = kept(toml);
-        picks.show(&mut profiles);
+        picks.apply_to(&mut profiles);
         profiles.remove(0).toml
     }
 
     #[test]
     fn the_last_pick_is_shown_until_the_daemon_keeps_it() {
-        let mut picks = Picks::default();
+        let mut picks = PendingPicks::default();
         assert_eq!(shown(&mut picks, WAS), WAS);
-        picks.pick("den", WAS, FIRST);
-        picks.pick("den", FIRST, SECOND);
-        // Over the profile as it was, and as the first pick left it.
+        picks.record("den", WAS, FIRST);
+        picks.record("den", FIRST, SECOND);
+        // The last pick is shown in place of the profile as it was, and
+        // as the first pick left it.
         assert_eq!(shown(&mut picks, WAS), SECOND);
-        picks.answered("den");
+        picks.mark_answered("den");
         assert_eq!(shown(&mut picks, FIRST), SECOND);
-        // The pads still to choose are the shown text's.
+        // The pads still to be chosen are those of the text shown.
         let mut profiles = kept(FIRST);
-        picks.show(&mut profiles);
+        picks.apply_to(&mut profiles);
         assert_eq!(profiles[0].unset, ["assist"]);
-        // Kept as the last left it, nothing is held, whatever is seen
-        // after.
+        // Once the daemon keeps the text of the last pick, no pick is
+        // held, whatever is read afterward.
         assert_eq!(shown(&mut picks, SECOND), SECOND);
-        picks.answered("den");
+        picks.mark_answered("den");
         assert!(picks.is_empty() && picks.all_answered());
         assert_eq!(shown(&mut picks, WAS), WAS);
     }
 
     #[test]
     fn a_pick_that_undoes_another_is_held_until_both_are_answered() {
-        let mut picks = Picks::default();
-        picks.pick("den", WAS, FIRST);
-        picks.pick("den", FIRST, WAS);
-        // The text the last pick sent is also how it was: seeing it
-        // settles nothing while a pick is unanswered.
+        let mut picks = PendingPicks::default();
+        picks.record("den", WAS, FIRST);
+        picks.record("den", FIRST, WAS);
+        // The text the last pick sent is also the text before the
+        // picks, so reading it settles nothing while a pick is
+        // unanswered.
         assert_eq!(shown(&mut picks, WAS), WAS);
         assert_eq!(shown(&mut picks, FIRST), WAS);
-        picks.answered("den");
-        picks.answered("den");
+        picks.mark_answered("den");
+        picks.mark_answered("den");
         assert_eq!(shown(&mut picks, WAS), WAS);
         assert!(picks.is_empty() && picks.all_answered());
     }
@@ -176,21 +191,21 @@ mod tests {
     #[test]
     fn a_hold_ends_with_a_refusal_a_change_from_elsewhere_or_the_profile() {
         let elsewhere = "mode = \"toggle\"\n";
-        let mut picks = Picks::default();
-        picks.pick("den", WAS, FIRST);
-        picks.answered("den");
-        picks.release("den");
+        let mut picks = PendingPicks::default();
+        picks.record("den", WAS, FIRST);
+        picks.mark_answered("den");
+        picks.discard("den");
         assert!(picks.is_empty() && picks.all_answered());
         assert_eq!(shown(&mut picks, WAS), WAS);
 
-        picks.pick("den", WAS, FIRST);
+        picks.record("den", WAS, FIRST);
         assert_eq!(shown(&mut picks, elsewhere), elsewhere);
         assert_eq!(shown(&mut picks, WAS), WAS);
-        picks.answered("den");
+        picks.mark_answered("den");
 
-        picks.pick("den", WAS, FIRST);
-        picks.show(&mut []);
-        picks.answered("den");
+        picks.record("den", WAS, FIRST);
+        picks.apply_to(&mut []);
+        picks.mark_answered("den");
         assert!(picks.is_empty() && picks.all_answered());
     }
 }

@@ -43,7 +43,7 @@ use rustix::net::{
 pub use rights::{is_unknown_to_the_kernel, take_descriptors, takes_descriptors};
 pub use wire::{Refusal, Token};
 #[doc(hidden)]
-pub use wire::{Reply, Request, pack_release, receive, send};
+pub use wire::{Reply, Request, pack_version, receive, send};
 
 /// Where the service listens when installed.
 pub const SOCKET_PATH: &str = "/run/ctrlassist/hider.sock";
@@ -212,7 +212,7 @@ impl Client {
     }
 
     /// Waits, on a connection the service hasn't answered yet, until it
-    /// has: with nothing sent, asks the release and reads the reply;
+    /// has: with nothing sent, asks the version and reads the reply;
     /// with a request sent, waits for its reply to come, and leaves it to
     /// be read. Only hanging up ends the wait.
     fn admit(&self) -> Result<(), Error> {
@@ -280,7 +280,7 @@ impl Client {
         self.reply().map(drop)
     }
 
-    /// The service's release, as `major.minor.patch`.
+    /// The service's version, as `major.minor.patch`.
     ///
     /// # Errors
     ///
@@ -288,7 +288,7 @@ impl Client {
     /// asked does, or the connection breaks.
     pub fn version(&self) -> Result<String, Error> {
         let (reply, _) = self.ask(Request::Version, None)?;
-        Ok(wire::unpack_release(reply.token.0))
+        Ok(wire::unpack_version(reply.token.0))
     }
 
     fn hidden(reply: Reply, fds: Vec<OwnedFd>) -> Result<Hidden, Error> {
@@ -300,7 +300,7 @@ impl Client {
     }
 
     /// Hides the pad whose event node `pad` is open on. On a connection
-    /// the service hasn't answered yet, asks its release first, as
+    /// the service hasn't answered yet, asks its version first, as
     /// [`send_hide`](Self::send_hide) does.
     ///
     /// # Errors
@@ -319,10 +319,10 @@ impl Client {
     /// the hide up meanwhile.
     ///
     /// On a connection the service hasn't answered yet, first asks its
-    /// release and waits for the reply, which only hanging up ends: the
+    /// version and waits for the reply, which only hanging up ends: the
     /// service takes no descriptor on a connection until it has admitted
     /// it. A caller that must be able to give that wait up some other way
-    /// asks the [release](Self::version) itself first.
+    /// asks the [version](Self::version) itself first.
     ///
     /// # Errors
     ///
@@ -397,7 +397,7 @@ impl Client {
 
     /// Opens the raw HID node of the pad whose event node `pad` is open
     /// on, for reading and writing. On a connection the service hasn't
-    /// answered yet, asks its release first, as
+    /// answered yet, asks its version first, as
     /// [`send_hide`](Self::send_hide) does.
     ///
     /// # Errors

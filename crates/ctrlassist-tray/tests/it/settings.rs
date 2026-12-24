@@ -64,15 +64,15 @@ async fn start_tray(paths: &Paths) -> Tray {
     }
 }
 
-/// A window, as far as the tray goes: the two clients on one link.
+/// A window, as far as the tray goes: the two clients on one connection.
 async fn window(paths: &Paths) -> (DaemonClient, TrayClient) {
     let daemon = DaemonClient::connect(&paths.socket).unwrap();
-    let tray = TrayClient::beside(&daemon);
+    let tray = TrayClient::with_daemon(&daemon);
     (daemon, tray)
 }
 
 /// What the tray serves reaches another client of the daemon: that it
-/// is there, its release and file, and its switches; a switch set from
+/// is there, its version and file, and its switches; a switch set from
 /// there is kept, published and obeyed.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_tray_s_switches_are_read_and_set_through_the_daemon() {
@@ -96,7 +96,7 @@ async fn the_tray_s_switches_are_read_and_set_through_the_daemon() {
         client.notification_settings(),
         Some(NotificationSettings::default())
     );
-    eventually("the tray never said its release", async || {
+    eventually("the tray never said its version", async || {
         client.service_info().is_some()
     })
     .await;
@@ -120,7 +120,7 @@ async fn the_tray_s_switches_are_read_and_set_through_the_daemon() {
         client.notification_settings() == Some(wanted)
     })
     .await;
-    assert_eq!(client.notification_settings_status().await.unwrap(), wanted);
+    assert_eq!(client.fetch_notification_settings().await.unwrap(), wanted);
     let kept = std::fs::read_to_string(&tray.config).unwrap();
     assert!(kept.contains("pad_connection = false"), "{kept}");
     assert!(kept.contains("refused = true"), "{kept}");
@@ -146,7 +146,7 @@ async fn the_tray_s_switches_are_read_and_set_through_the_daemon() {
     // A hand edit is taken up when asked, and one that isn't settings
     // is refused and changes nothing.
     std::fs::write(&tray.config, "schema = 1\nsetup_started = false\n").unwrap();
-    assert!(client.reload_config().await.unwrap().changed);
+    assert!(client.reload_settings().await.unwrap().changed);
     let edited = NotificationSettings {
         setup_started: false,
         ..NotificationSettings::default()
@@ -155,9 +155,9 @@ async fn the_tray_s_switches_are_read_and_set_through_the_daemon() {
         client.notification_settings() == Some(edited)
     })
     .await;
-    assert!(!client.reload_config().await.unwrap().changed);
+    assert!(!client.reload_settings().await.unwrap().changed);
     std::fs::write(&tray.config, "setup_started = \"no\"\n").unwrap();
-    let refused = client.reload_config().await.unwrap_err();
+    let refused = client.reload_settings().await.unwrap_err();
     assert_eq!(refused.rpc_code(), Some(ErrorCode::SettingsUnreadable));
     assert_eq!(client.notification_settings(), Some(edited));
     daemon.stop().await;

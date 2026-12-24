@@ -1,6 +1,6 @@
 [package]
 name = "ctrlassist"
-description = "Client library for CtrlAssist, the Linux daemon that lets several game controllers act as one: reach the daemon, check its release and watch its state"
+description = "Client library for CtrlAssist, the Linux daemon that lets several game controllers act as one: reach the daemon, check its version and watch its state"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,46 +1,54 @@
-//! What the daemon publishes as state.
+//! The state the daemon publishes.
 
 use ctrlassist_core::{Control, PadState, gamepad};
 use serde::{Deserialize, Serialize};
 
-/// The daemon's own state, published on [`keys::daemon`](crate::keys::daemon).
+/// The daemon's own state, published on
+/// [`keys::daemon`](crate::keys::daemon).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Daemon {
-    /// The daemon's release.
+    /// The daemon's version.
     pub version: String,
-    /// Whether the kernel granted the input thread real-time scheduling.
-    /// Without it, latency under load is not dependable.
+    /// Whether the kernel granted the input thread real-time
+    /// scheduling. Without it, latency under load is not dependable.
     pub realtime: bool,
     /// How the pads of a running setup are kept from games.
     pub hiding: Hiding,
-    /// The directory it keeps the user's files in, the profiles among
-    /// them, for a client that offers to show it. Empty from a daemon
-    /// that doesn't say.
+    /// The directory the daemon keeps the user's files in, including
+    /// the profiles, for a client that offers to show it. Empty from a
+    /// daemon that doesn't report it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub config: String,
-    /// The hiding service's release, while the daemon finds it there,
-    /// asked on every connection: the daemon is its only client, so only
-    /// the daemon can say. None while it isn't there.
+    /// The version the hiding service last gave the daemon. `None`
+    /// while the daemon is still looking for the service, if the
+    /// service couldn't be reached or its connection broke when the
+    /// daemon last used it, or if it has refused the daemon and had
+    /// given no version before. A refusal after that leaves the version
+    /// as it was.
+    ///
+    /// The daemon asks for it on every connection to the service. Only
+    /// the daemon can report it, because the daemon is the service's
+    /// only client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hider_version: Option<String>,
-    /// How the audio of the setups is.
+    /// The state of the setups' audio.
     pub audio: Audio,
 }
 
-/// How the audio of the running setups is: their virtual pads' speakers
-/// and microphones, which are PipeWire's to carry.
+/// The state of the running setups' audio: the speakers and microphones
+/// of their virtual pads, which PipeWire carries.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case", tag = "state")]
 #[non_exhaustive]
 pub enum Audio {
-    /// No setup wants any, so none is looked for.
+    /// No setup wants audio, so the daemon isn't looking for any.
     Idle,
-    /// PipeWire carries it.
+    /// PipeWire carries the audio.
     On,
-    /// There is none. The setups run without: their controls never wait on
-    /// sound.
+    /// There is no audio. The setups run without it: their controls
+    /// never wait on sound.
     Off {
-        /// Why.
+        /// Why there is no audio.
         reason: String,
     },
 }
@@ -50,25 +58,34 @@ pub enum Audio {
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Hiding {
-    /// The hiding service makes them absent: nothing but the daemon can
-    /// open them.
+    /// The hiding service makes the pads absent: nothing but the daemon
+    /// can open them.
     Service,
-    /// The hiding service isn't there, so each is grabbed: programs that
-    /// read its event or joystick node hear nothing, but one that reads
-    /// it some other way, as Steam reads a PlayStation pad or a Steam
-    /// Controller, still sees it. A Steam Controller in a setup is held
-    /// by its raw node whichever this is, and the hiding service takes it
-    /// only on its cable.
+    /// The daemon can't use the hiding service, which isn't running,
+    /// can't be reached or refused the daemon, so each pad is grabbed.
+    ///
+    /// Programs that read a grabbed pad's event or joystick node
+    /// receive nothing from it. A program that reads the pad some other
+    /// way, as Steam reads a PlayStation pad or a Steam Controller,
+    /// still sees it.
+    ///
+    /// A setup holds a Steam Controller by its raw node whichever
+    /// variant this is, and the hiding service hides one only when it
+    /// is connected by cable.
     Grab,
     /// The daemon has just started and is still finding out whether the
-    /// hiding service is there, which it does without holding up its
-    /// start. A setup that starts meanwhile waits, as it starts, for the
-    /// answer, and is then hidden or grabbed as for either of the others.
+    /// hiding service is running, which it does without delaying its
+    /// own start.
+    ///
+    /// A setup that starts meanwhile waits for the answer as part of
+    /// its start. Its pads are then hidden or grabbed, as for the other
+    /// two variants.
     Looking,
 }
 
 impl Hiding {
-    /// The mechanism as it travels on the wire, and as it is shown.
+    /// Returns the mechanism's name, as it is sent on the wire and as
+    /// it is shown.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -79,7 +96,8 @@ impl Hiding {
     }
 }
 
-/// What a client says it is, in its liveliness token.
+/// The kind of client that a client declares itself to be in its
+/// liveliness token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ClientKind {
@@ -92,7 +110,7 @@ pub enum ClientKind {
 }
 
 impl ClientKind {
-    /// The kind's word, as its token's key has it.
+    /// Returns the kind's name, as it appears in the token's key.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -103,23 +121,27 @@ impl ClientKind {
     }
 }
 
-/// A running client, as its liveliness token says it: its key is
-/// [`keys::client_alive`](crate::keys::client_alive) of these.
+/// A running client, as described by its liveliness token. The token's
+/// key is [`keys::client_alive`](crate::keys::client_alive) of these
+/// fields.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Client {
-    /// What it is: a [`ClientKind`]'s word, or one a later release has.
+    /// The kind of client: the name of a [`ClientKind`], or one that a
+    /// later release added.
     pub kind: String,
-    /// Which one of that kind: the id of its session on the daemon's
-    /// socket, another for each daemon it has seen.
+    /// Which client of that kind this is: the id of its session on the
+    /// daemon's socket. A client has a different one for each daemon it
+    /// has connected to.
     pub instance: String,
-    /// The version it runs.
+    /// The version the client runs.
     pub version: String,
 }
 
 impl Client {
-    /// The client whose token `key` is, if it is one's.
+    /// Parses the client from its liveliness token's `key`. Returns
+    /// `None` if the key isn't a client's.
     #[must_use]
-    pub fn of_key(key: &str) -> Option<Self> {
+    pub fn from_key(key: &str) -> Option<Self> {
         let (kind, instance, version) = crate::keys::parse_client_alive(key)?;
         Some(Self {
             kind: kind.to_string(),
@@ -130,7 +152,8 @@ impl Client {
 }
 
 impl Audio {
-    /// The word for it on the wire, and as it is shown.
+    /// Returns the state's name, as it is sent on the wire and as it is
+    /// shown.
     #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
@@ -141,68 +164,79 @@ impl Audio {
     }
 }
 
-/// A pad the daemon knows: one connected now, or one it remembers. Its
-/// key is [`keys::pad`](crate::keys::pad) of
+/// A pad the daemon knows: one that is connected now, or one it
+/// remembers. Its key is [`keys::pad`](crate::keys::pad) of
 /// [`keys::pad_id`](crate::keys::pad_id) of `id`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Pad {
-    /// What the pad is known by across reconnects, as a profile names
+    /// The id the pad is known by across reconnects, as a profile names
     /// it: `address:…`, `serial:…`, `port:…` or `model:…`.
     pub id: String,
     /// The pad's own name.
     pub name: String,
-    /// Its vendor number.
+    /// The pad's vendor number.
     pub vendor: u16,
-    /// Its product number.
+    /// The pad's product number.
     pub product: u16,
-    /// Whether it is connected now.
+    /// Whether the pad is connected now.
     pub connected: bool,
-    /// Whether it is hidden from games.
+    /// Whether the pad is hidden from games.
     pub hidden: bool,
-    /// Whether it is connected and closed to the daemon's user: another
-    /// user's, a stream's of theirs among them. No setup can use it, and
-    /// a profile that starts by itself doesn't start for it.
+    /// Whether the pad is connected but closed to the daemon's user,
+    /// because it belongs to another user. That includes a pad made for
+    /// another user's game stream. Reported only for a pad that no setup
+    /// uses and that isn't hidden: `false` for any other.
+    ///
+    /// No setup can use such a pad, and a profile that starts by itself
+    /// doesn't start for it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub closed: bool,
-    /// The setup that uses it, if one does.
+    /// The setup that uses the pad, if one does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<String>,
-    /// Whether it can rumble now, and so be buzzed by `identify`; absent
-    /// when the daemon couldn't tell. A [Steam
-    /// Controller](Self::is_steam_controller) is rumbled through its raw
-    /// node while a setup holds it, and so can then, whatever its kernel
-    /// driver has; free, it can only where its driver has force feedback.
+    /// Whether the pad can rumble now, and so be buzzed by `identify`.
+    /// Absent when the daemon couldn't tell.
+    ///
+    /// While a setup holds a [Steam
+    /// Controller](Self::is_steam_controller), the pad is rumbled
+    /// through its raw node, so it can rumble whatever its kernel
+    /// driver supports. While no setup holds it, it can rumble only if
+    /// its driver has force feedback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rumble: Option<bool>,
-    /// Whether `identify` has anything to tell it by now: its buzz, its
-    /// lights or its speaker.
+    /// Whether `identify` has any way to point out the pad now: its
+    /// rumble, its lights or its speaker.
     pub identify: bool,
-    /// The bus it is connected on now, as the kernel numbers them: 3 is
-    /// USB, 5 Bluetooth. Absent while it isn't connected.
+    /// The bus the pad is connected on now, by the kernel's numbering:
+    /// 3 is USB, 5 is Bluetooth. Absent while the pad isn't connected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bus: Option<u16>,
-    /// Its battery, as the kernel's driver last said it: nothing for a
-    /// pad that has none, that isn't connected, or whose driver hasn't
-    /// read it yet.
+    /// The pad's battery, as the kernel's driver last reported it, or
+    /// as the pad itself did for a Steam Controller that a setup holds.
+    /// `None` for a pad that has no battery or isn't connected, or
+    /// while its battery isn't known.
     pub battery: Option<Battery>,
 }
 
-/// A pad's battery.
+/// The state of a pad's battery.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Battery {
-    /// How full it is, 0 to 100. A driver may say it coarsely: a
-    /// DualSense's goes in tens.
+    /// The charge level, from 0 to 100. A driver may report it
+    /// coarsely: a DualSense's goes in steps of ten.
     pub percent: u8,
-    /// What it is doing.
+    /// What the battery is doing.
     pub state: BatteryState,
 }
 
 impl Battery {
-    /// The level a battery icon shows it by, a ten from 0 to 100, as KDE
-    /// Plasma picks one (`BatteryIcon.qml` in plasma-workspace): the
-    /// nearest ten, a half going up, but for 5 and under, which is the
-    /// empty one. A DualSense says its level as a ten and five more, so
-    /// its 15 is shown as 20 and its 95 as full.
+    /// Returns the level a battery icon shows for this battery: a
+    /// multiple of ten from 0 to 100, chosen as KDE Plasma chooses it
+    /// (`BatteryIcon.qml` in plasma-workspace).
+    ///
+    /// The level is the nearest multiple of ten, with halves rounded
+    /// up, except that 5 and under give 0, the empty icon. A DualSense
+    /// reports its level as a multiple of ten plus five, so its 15 is
+    /// shown as 20 and its 95 as full.
     #[must_use]
     pub fn icon_level(&self) -> u8 {
         match self.percent {
@@ -212,18 +246,20 @@ impl Battery {
         }
     }
 
-    /// Whether its icon carries the mark of a charger: charging, or full
-    /// on one.
+    /// Returns whether the battery's icon carries the charger mark,
+    /// which it does when the battery is charging, or is full and on a
+    /// charger.
     #[must_use]
-    pub fn icon_charging(&self) -> bool {
+    pub fn has_charging_icon(&self) -> bool {
         matches!(self.state, BatteryState::Charging | BatteryState::Full)
     }
 }
 
-/// A battery in words, as the command and the terminal interface say
-/// one: its level, and what it is doing where it is on a charger; "65%",
-/// "25%, charging", "100%, full", "60%, not charging". The window says
-/// the same in whatever language it is in.
+/// Formats the battery in words, as the command and the terminal
+/// interface show it: its level, followed by what it is doing if the
+/// pad is on a charger. Examples are "65%", "25%, charging", "100%,
+/// full" and "60%, not charging". The settings window says the same in
+/// its own language.
 impl std::fmt::Display for Battery {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}%", self.percent)?;
@@ -241,42 +277,48 @@ impl std::fmt::Display for Battery {
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum BatteryState {
-    /// The pad runs on it.
+    /// The pad is running on the battery.
     Discharging,
-    /// It is being charged.
+    /// The battery is being charged.
     Charging,
-    /// It is full, and the pad is on a charger.
+    /// The battery is full, and the pad is on a charger.
     Full,
-    /// The pad is on a charger that isn't charging it: too hot or too
-    /// cold, or the charger gives too little.
+    /// The pad is on a charger that isn't charging the battery, because
+    /// it is too hot or too cold, or because the charger supplies too
+    /// little power.
     NotCharging,
 }
 
 impl Pad {
-    /// Whether it is a Steam Controller (2026), on any of its transports:
-    /// a pad the daemon reads through its raw node, holds rather than
-    /// hides, and can't leave visible to games in a setup.
+    /// Returns whether the pad is a Steam Controller (2026), on any of
+    /// its transports. A setup reads such a pad through its raw node,
+    /// whether or not the hiding service has hidden it, and so can't
+    /// leave it visible to games.
     #[must_use]
     pub const fn is_steam_controller(&self) -> bool {
         is_steam_controller(self.vendor, self.product)
     }
 }
 
-/// Whether `vendor` and `product` are a Steam Controller's (2026): on a
-/// cable, over Bluetooth, behind the Puck, or behind a Steam Machine's
-/// receiver. The device crate has the same list, which the daemon's
-/// tests hold this one to.
+/// Returns whether `vendor` and `product` are those of a Steam
+/// Controller (2026): on a cable, over Bluetooth, behind the Puck, or
+/// behind a Steam Machine's receiver.
+///
+/// The device crate has the same list, and the daemon's tests check
+/// that the two agree.
 #[must_use]
 pub const fn is_steam_controller(vendor: u16, product: u16) -> bool {
     vendor == 0x28de && matches!(product, 0x1302..=0x1305)
 }
 
-/// Whether `vendor` and `product` are a PlayStation pad's, shaped as
-/// one and drawn as one by the window: a DualSense or a DualSense Edge,
-/// either model of the DualShock 4, or Sony's USB wireless adapter for
-/// a DualShock 4. The device crate reads and writes the raw node of only
-/// some of these, by a list of its own that the daemon's tests hold to
-/// be a part of this one.
+/// Returns whether `vendor` and `product` are those of a PlayStation
+/// pad, which the settings window draws with a PlayStation pad's
+/// shape: a DualSense or a DualSense Edge, either model of the DualShock
+/// 4, or Sony's USB wireless adapter for a DualShock 4.
+///
+/// The device crate reads and writes the raw node of only some of
+/// these. It has its own list of them, and the daemon's tests check
+/// that it is a subset of this one.
 #[must_use]
 pub const fn is_playstation(vendor: u16, product: u16) -> bool {
     vendor == 0x054c && matches!(product, 0x0ce6 | 0x0df2 | 0x05c4 | 0x09cc | 0x0ba0)
@@ -288,15 +330,16 @@ pub const fn is_playstation(vendor: u16, product: u16) -> bool {
 pub struct Profile {
     /// The profile's name.
     pub name: String,
-    /// The profile, as the TOML it was written as.
+    /// The profile's text, as the TOML it was written as.
     pub toml: String,
-    /// What is wrong with it, if anything: a profile the daemon accepted
-    /// has nothing wrong, but a file on disk may have been changed since,
-    /// or written for a later release.
+    /// What is wrong with the profile, if anything. A profile the
+    /// daemon accepted has nothing wrong with it, but a file on disk
+    /// may have been changed since, or written for a later release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<Problem>,
-    /// The pads it still wants chosen, by their keys, where that is all
-    /// it lacks: it isn't wrong, and it can't run yet.
+    /// The keys of the pads that still have to be chosen, when that is
+    /// all the profile lacks. Such a profile isn't wrong, but it can't
+    /// run yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unset: Vec<String>,
 }
@@ -304,10 +347,11 @@ pub struct Profile {
 /// What is wrong with a profile, and where.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
-    /// Where, in the file's own terms, such as `node.second.inputs[1]`
-    /// or `line 3`. Empty for a problem with the file as a whole.
+    /// Where the problem is, in the file's own terms, such as
+    /// `node.second.inputs[1]` or `line 3`. Empty for a problem with
+    /// the file as a whole.
     pub at: String,
-    /// What.
+    /// What the problem is.
     pub message: String,
 }
 
@@ -331,45 +375,60 @@ impl std::fmt::Display for Problem {
 }
 
 /// A setup: a profile being run. Its key is
-/// [`keys::setup`](crate::keys::setup) of `name`, published from when it
-/// is asked for until it is stopped.
+/// [`keys::setup`](crate::keys::setup) of `name`. It is published from
+/// when the setup is requested until it is stopped, or until its start
+/// fails.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Setup {
-    /// The setup's name: the profile it runs.
+    /// The setup's name, which is the name of the profile it runs.
     pub name: String,
-    /// Which of the daemon's starts this is: a number the daemon gives
-    /// each setup it starts afresh, never twice while it runs, and that
-    /// stays the same through a change the setup takes as it runs. A
-    /// setup seen with another number than the last seen under its name
-    /// was stopped and started again since, and has new virtual pads. 0
-    /// from a daemon too old to say.
+    /// The number of this start of the setup. The daemon gives one to
+    /// each setup it starts afresh and never reuses one while it runs.
+    /// The number stays the same through a change that the setup takes
+    /// while running.
+    ///
+    /// If a setup's number differs from the one last seen under its
+    /// name, the setup has been stopped and started again since, and
+    /// has new virtual pads. The number is 0 from a daemon too old to
+    /// report it.
     #[serde(default)]
     pub start: u32,
-    /// Where it is in its life.
+    /// The setup's current phase.
     pub phase: Phase,
-    /// Why it failed, for a person to read; or, while it is held, why a
-    /// pad of it was refused as it came back. Absent otherwise.
+    /// Why the setup failed, as text for a person to read; or, while
+    /// the setup is held, why one of its pads was refused when it came
+    /// back. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// Its pads, in the order of their names in the profile.
+    /// The setup's pads, in the order of their names in the profile.
     pub sources: Vec<SetupSource>,
-    /// Its virtual pads, in the order of their names in the profile.
+    /// The setup's virtual pads, in the order of their names in the
+    /// profile.
     pub sinks: Vec<SetupSink>,
-    /// Its nodes that select one input or one output, and which each has
-    /// selected. A node that blends its inputs, or sends to every output,
-    /// isn't listed.
+    /// The setup's nodes that select one input or one output, with the
+    /// current selection of each. A node that blends its inputs, or
+    /// that sends to every output, isn't listed.
+    ///
+    /// Nor is an audio node, though one in the `selected` mode takes a
+    /// `select` too. Its choices are the
+    /// [`pads`](crate::profile::AudioTable::pads) of its table in the
+    /// profile, and the pads it joins now are among the
+    /// [`speakers`](SetupSink::speakers) or the
+    /// [`microphones`](SetupSink::microphones) of its virtual pad.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nodes: Vec<SetupNode>,
-    /// Whether the profile as it is kept now is another than the one
-    /// this setup runs, or is gone: an `update` would change something,
-    /// or be refused for want of a profile.
+    /// Whether the profile the daemon keeps now differs from the one
+    /// this setup runs, or is gone. An `update` would then change
+    /// something, or be refused because the profile is gone or can't
+    /// run.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stale: bool,
 }
 
 impl Setup {
-    /// Whether any of its virtual pads has its audio joined to a pad now,
-    /// whether or not there is anything to carry it.
+    /// Returns whether any of the setup's virtual pads has its audio
+    /// joined to a pad now, whether or not anything is available to
+    /// carry the audio.
     #[must_use]
     pub fn has_audio(&self) -> bool {
         self.sinks.iter().any(|sink| {
@@ -377,13 +436,21 @@ impl Setup {
         })
     }
 
-    /// The setup's parts whose pad, one of `pads`, a game may see beside a
-    /// virtual pad: a PlayStation pad that is there and not hidden, where
-    /// a virtual pad is a DualSense. A game that speaks to a DualSense by
-    /// its raw node, which a grab doesn't close, then has each press from
-    /// both, and can stall at it. None until the setup runs, when its pads
-    /// have been hidden or not.
-    pub fn seen_twice<'a>(&'a self, pads: &'a [Pad]) -> impl Iterator<Item = &'a SetupSource> {
+    /// Returns the setup's sources whose pad, looked up in `pads`, a
+    /// game may see beside a virtual pad: a pad with Sony's vendor
+    /// number that is present and not hidden, in a setup where a virtual
+    /// pad is a DualSense.
+    ///
+    /// A game that talks to a DualSense through its raw node, which a
+    /// grab doesn't close, then receives each press from both pads, and
+    /// can stall because of it.
+    ///
+    /// Returns none until the setup runs, because only then have its
+    /// pads been hidden or not.
+    pub fn sources_seen_twice<'a>(
+        &'a self,
+        pads: &'a [Pad],
+    ) -> impl Iterator<Item = &'a SetupSource> {
         const SONY: u16 = 0x054c;
         let doubled = matches!(self.phase, Phase::Running | Phase::Held)
             && self
@@ -404,34 +471,37 @@ impl Setup {
 /// demux that sends to one output at a time.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SetupNode {
-    /// Its name in the profile.
+    /// The node's name in the profile.
     pub name: String,
-    /// What it selects between, in order: a mux's inputs by the names the
-    /// profile gives them, a demux's outputs by number.
+    /// What the node selects between, in order: a mux's inputs by the
+    /// names the profile gives them, or a demux's outputs by number.
     pub choices: Vec<String>,
-    /// Which of them is selected, as a place in `choices`.
+    /// The current selection, as an index into `choices`.
     pub selected: usize,
 }
 
-/// Where a setup is in its life.
+/// The phase a setup is in.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Phase {
-    /// Its pads are being opened and its virtual pads made.
+    /// The setup's pads are being opened and its virtual pads made.
     Starting,
-    /// Every pad it needs is there.
+    /// Every pad the setup needs is present.
     Running,
-    /// A pad it needs is missing: the virtual pads stay, the missing pad
-    /// reads as at rest, and the rest carries on.
+    /// A pad the setup needs is missing. The virtual pads stay, the
+    /// missing pad reads as at rest, and everything else carries on.
     Held,
-    /// It couldn't start, or stopped working; `reason` says why. Its
-    /// virtual pads are gone. It stays listed until it is stopped.
+    /// The setup stopped working after it had started; `reason` says
+    /// why. Its virtual pads are gone. It stays listed until it is
+    /// stopped, or an update starts it afresh. A setup that couldn't start isn't listed: its start is
+    /// refused.
     Failed,
 }
 
 impl Phase {
-    /// The phase as it travels on the wire, and as it is shown.
+    /// Returns the phase's name, as it is sent on the wire and as it is
+    /// shown.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -446,47 +516,54 @@ impl Phase {
 /// One of a setup's pads.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SetupSource {
-    /// Its name in the profile.
+    /// The source's name in the profile.
     pub name: String,
-    /// The pad it is, by the id the pad is known by; absent while no pad
+    /// The id of the pad that fills this source. Absent while no pad
     /// that fits the profile has been found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pad: Option<String>,
-    /// Whether that pad is there now.
+    /// Whether that pad is present now.
     pub present: bool,
-    /// Whether the profile has audio for this pad, and the pad, there, has
-    /// no way to carry it: a pad with no speaker, or a DualSense on
-    /// Bluetooth that is only grabbed. False while the
-    /// [audio](Daemon::audio) is off, when that isn't known.
+    /// Whether the profile has audio for this pad, but the pad, which
+    /// is present, has no way to carry it: a pad with no speaker, or a
+    /// DualSense on Bluetooth that is only grabbed. False while the
+    /// [audio](Daemon::audio) is off, because it isn't known then.
     pub no_card: bool,
 }
 
 /// One of a setup's virtual pads.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SetupSink {
-    /// Its name in the profile.
+    /// The virtual pad's name in the profile.
     pub name: String,
-    /// The identity it presents, by name.
+    /// The name of the identity the virtual pad presents.
     pub identity: String,
-    /// Its event node, once it is made.
+    /// The node a game opens to read the virtual pad: its event node,
+    /// or for a virtual Steam Controller its raw node. Absent until the
+    /// virtual pad has been made, and once the setup has failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
-    /// The pads whose speakers its sound reaches now, by their names in
-    /// the profile: none for a virtual pad with no audio.
+    /// The pads whose speakers the virtual pad's sound reaches now, by
+    /// their names in the profile. Empty for a virtual pad with no
+    /// audio.
     pub speakers: Vec<String>,
-    /// The pads whose microphones it hears now, the same way.
+    /// The pads whose microphones the virtual pad hears now, by their
+    /// names in the profile.
     pub microphones: Vec<String>,
-    /// The pads whose actuators a game's sound for them drives now, the
-    /// same way: the ones a rumble of it would reach.
+    /// The pads whose actuators are driven now by the sound a game
+    /// plays for them, by their names in the profile. For a virtual pad
+    /// with audio, these are the connected pads that its rumble would
+    /// reach; for one without, there are none. Once the setup has
+    /// failed, the names are those from before it did.
     pub haptics: Vec<String>,
-    /// The battery it says it has, to a game and to the desktop: the
-    /// lowest of the batteries of the setup's pads. Nothing for a virtual
-    /// pad of an identity that has no battery to say anything of, or
-    /// where no pad of the setup has one.
+    /// The battery the virtual pad reports to a game and to the
+    /// desktop: the lowest of the batteries of the setup's pads. `None`
+    /// for a virtual pad whose identity has no battery to report, or
+    /// where no pad of the setup has a battery.
     pub battery: Option<Battery>,
 }
 
-/// What a virtual pad can present itself as. Its key is
+/// An identity that a virtual pad can present. Its key is
 /// [`keys::identity`](crate::keys::identity) of `id`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Identity {
@@ -502,53 +579,57 @@ pub struct Identity {
     pub available: bool,
 }
 
-/// What a pad holds at one moment, for a client to draw: the mirror of a
-/// pad a running setup has, or of one of a setup's virtual pads, which
-/// is what a game is given. Its key is
-/// [`keys::mirror`](crate::keys::mirror) of
-/// [`keys::pad_id`](crate::keys::pad_id) of the pad's id, a virtual
-/// pad's being `virtual:<setup>/<name>`.
+/// The state of a pad at one moment, for a client to draw: a pad that a
+/// running setup has, or one of a setup's virtual pads, whose snapshot is
+/// what a game is given.
 ///
-/// It is a stream and not state: published while something subscribes
-/// its key and not otherwise, at the rate a display draws, from no
-/// cache. Each sample is the whole of what the pad holds, so a client
-/// draws the newest it has and may drop the rest.
+/// Its key is [`keys::mirror`](crate::keys::mirror) of
+/// [`keys::pad_id`](crate::keys::pad_id) of the pad's id. A virtual
+/// pad's id is `virtual:<setup>/<name>`.
+///
+/// Snapshots are a stream rather than published state. The daemon
+/// publishes them only while something subscribes to the key, at the
+/// rate a display draws, and from no cache. Each sample is the pad's
+/// complete state, so a client draws the newest it has and may drop the
+/// rest.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct Mirror {
-    /// The left stick: across, from -1 at the left to 1 at the right,
-    /// then along, from -1 pushed away to 1 pulled back.
+pub struct PadSnapshot {
+    /// The left stick's position: first the horizontal axis, from -1 at
+    /// the left to 1 at the right, then the vertical axis, from -1
+    /// pushed away to 1 pulled back.
     pub left: [f32; 2],
-    /// The right stick, as the left.
+    /// The right stick's position, in the same form as `left`.
     pub right: [f32; 2],
-    /// The left and the right trigger, from 0 at rest to 1 pulled.
+    /// The left and the right trigger, from 0 at rest to 1 fully
+    /// pulled.
     pub triggers: [f32; 2],
-    /// The buttons held down, in the order of [`MirrorButton`].
-    pub buttons: Vec<MirrorButton>,
-    /// Where a hand rests without pressing, in the order of
-    /// [`MirrorTouch`]: only a pad that senses touch, as a Steam
+    /// The buttons held down, in the order of [`SnapshotButton`].
+    pub buttons: Vec<SnapshotButton>,
+    /// Where a hand rests on the pad without pressing, in the order of
+    /// [`SnapshotTouch`]. Only a pad that senses touch, as a Steam
     /// Controller does, has any.
-    pub touched: Vec<MirrorTouch>,
-    /// What the motion sensors read. Absent for a pad whose sensors
-    /// aren't read, or that has none, and for a virtual pad that carries
-    /// none to a game.
+    pub touched: Vec<SnapshotTouch>,
+    /// The motion sensors' reading. Absent for a pad that has no
+    /// sensors or whose sensors aren't read, and for a virtual pad that
+    /// carries no motion to a game.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub motion: Option<MirrorMotion>,
-    /// The touchpad's two contacts: a Steam Controller's right trackpad.
-    /// Absent as `motion` is.
+    pub motion: Option<SnapshotMotion>,
+    /// The touchpad's two contacts. On a Steam Controller this is the
+    /// right trackpad. Absent in the same cases as `motion`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub touchpad: Option<[MirrorContact; 2]>,
-    /// The second touchpad's two contacts: a Steam Controller's left
-    /// trackpad. Absent for a pad with one touchpad or none, and as
-    /// `motion` is.
+    pub touchpad: Option<[SnapshotContact; 2]>,
+    /// The second touchpad's two contacts. On a Steam Controller this
+    /// is the left trackpad. Absent for a pad with one touchpad or
+    /// none, and in the same cases as `motion`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub second_touchpad: Option<[MirrorContact; 2]>,
+    pub second_touchpad: Option<[SnapshotContact; 2]>,
 }
 
-/// A button of a [`Mirror`], named by where it sits.
+/// A button of a [`PadSnapshot`], named by its position on the pad.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
-pub enum MirrorButton {
+pub enum SnapshotButton {
     /// The lower face button.
     South,
     /// The right face button.
@@ -579,7 +660,8 @@ pub enum MirrorButton {
     DpadLeft,
     /// The directional pad, right.
     DpadRight,
-    /// The touchpad, pressed: a Steam Controller's right trackpad.
+    /// The touchpad, pressed. On a Steam Controller this is the right
+    /// trackpad.
     Touchpad,
     /// The upper right back button: a Steam Controller's R4.
     UpperRightBack,
@@ -589,16 +671,17 @@ pub enum MirrorButton {
     LowerRightBack,
     /// The lower left back button: a Steam Controller's L5.
     LowerLeftBack,
-    /// The second touchpad, pressed: a Steam Controller's left trackpad.
+    /// The second touchpad, pressed. On a Steam Controller this is the
+    /// left trackpad.
     SecondTouchpad,
 }
 
-/// Where a [`Mirror`]'s pad senses a hand resting on it, without moving
-/// or pressing anything.
+/// A place where a [`PadSnapshot`]'s pad senses a hand resting on it,
+/// without the hand moving or pressing anything.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
-pub enum MirrorTouch {
+pub enum SnapshotTouch {
     /// A thumb on the left stick.
     LeftStick,
     /// A thumb on the right stick.
@@ -609,8 +692,9 @@ pub enum MirrorTouch {
     RightGrip,
 }
 
-impl MirrorTouch {
-    /// Every touch, in order, with the control it is in a pad state.
+impl SnapshotTouch {
+    /// Every touch, in order, with the control that represents it in a
+    /// [`PadState`].
     pub const ALL: [(Self, Control); 4] = [
         (Self::LeftStick, gamepad::LEFT_STICK_TOUCH),
         (Self::RightStick, gamepad::RIGHT_STICK_TOUCH),
@@ -619,8 +703,9 @@ impl MirrorTouch {
     ];
 }
 
-impl MirrorButton {
-    /// Every button, in order, with the control it is in a pad state.
+impl SnapshotButton {
+    /// Every button, in order, with the control that represents it in a
+    /// [`PadState`].
     pub const ALL: [(Self, Control); 21] = [
         (Self::South, gamepad::SOUTH),
         (Self::East, gamepad::EAST),
@@ -646,38 +731,48 @@ impl MirrorButton {
     ];
 }
 
-/// What a pad's motion sensors read, in the pad's own axes: held in
-/// front of the player, x to their right, y up and z toward them.
+/// The reading of a pad's motion sensors, in the pad's own axes. With
+/// the pad held in front of the player, x points to the player's right,
+/// y up and z toward the player.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
-pub struct MirrorMotion {
-    /// How fast the pad turns about x, y and z, in degrees a second.
+pub struct SnapshotMotion {
+    /// The pad's rate of turn about x, y and z, in degrees per second.
     pub gyro: [f32; 3],
-    /// The acceleration along x, y and z, in g, gravity included: a pad
-    /// lying flat and still reads 1 on y.
+    /// The acceleration along x, y and z, in g, including gravity: a
+    /// pad lying flat and still reads 1 on y.
     pub accel: [f32; 3],
 }
 
-/// One finger's place on a touchpad.
+/// The position of one finger on a touchpad.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
-pub struct MirrorContact {
+pub struct SnapshotContact {
     /// Whether the finger is down.
     pub down: bool,
-    /// How far across, from 0 at the left to 1 at the right: where the
-    /// finger is, or where it left.
+    /// The horizontal position, from 0 at the left to 1 at the right:
+    /// where the finger is, or where it was lifted.
     pub x: f32,
-    /// How far down, from 0 at the top to 1 at the bottom.
+    /// The vertical position, from 0 at the top to 1 at the bottom.
     pub y: f32,
 }
 
-impl Mirror {
-    /// What `state` holds, with its motion if `motion` says the state's
-    /// is a reading of sensors, its touchpad likewise, and its second
-    /// touchpad if `second_touchpad` says the pad has one that is read.
+impl PadSnapshot {
+    /// Creates the snapshot of `state`.
+    ///
+    /// `motion` says whether the state's motion is a reading of
+    /// sensors, and `touchpad` the same for its touchpad.
+    /// `second_touchpad` says whether the pad has a second touchpad
+    /// that is read. Each of the three is left out of the snapshot when
+    /// its argument is false.
     #[must_use]
-    pub fn of(state: &PadState, motion: bool, touchpad: bool, second_touchpad: bool) -> Self {
+    pub fn from_state(
+        state: &PadState,
+        motion: bool,
+        touchpad: bool,
+        second_touchpad: bool,
+    ) -> Self {
         let pair = |x, y| [state.get(x), state.get(y)];
         let contacts = |touchpad: ctrlassist_core::Touchpad| {
-            touchpad.contacts().map(|contact| MirrorContact {
+            touchpad.contacts().map(|contact| SnapshotContact {
                 down: contact.down(),
                 x: contact.x(),
                 y: contact.y(),
@@ -687,17 +782,17 @@ impl Mirror {
             left: pair(gamepad::LEFT_X, gamepad::LEFT_Y),
             right: pair(gamepad::RIGHT_X, gamepad::RIGHT_Y),
             triggers: pair(gamepad::LEFT_TRIGGER, gamepad::RIGHT_TRIGGER),
-            buttons: MirrorButton::ALL
+            buttons: SnapshotButton::ALL
                 .iter()
                 .filter(|(_, control)| state.get(*control) > 0.0)
                 .map(|(button, _)| *button)
                 .collect(),
-            touched: MirrorTouch::ALL
+            touched: SnapshotTouch::ALL
                 .iter()
                 .filter(|(_, control)| state.get(*control) > 0.0)
                 .map(|(touch, _)| *touch)
                 .collect(),
-            motion: motion.then(|| MirrorMotion {
+            motion: motion.then(|| SnapshotMotion {
                 gyro: state.motion().gyro(),
                 accel: state.motion().accel(),
             }),
@@ -706,15 +801,15 @@ impl Mirror {
         }
     }
 
-    /// Whether `button` is held.
+    /// Returns whether `button` is held down.
     #[must_use]
-    pub fn holds(&self, button: MirrorButton) -> bool {
+    pub fn is_held(&self, button: SnapshotButton) -> bool {
         self.buttons.contains(&button)
     }
 
-    /// Whether a hand rests on `touch`.
+    /// Returns whether a hand rests on `touch`.
     #[must_use]
-    pub fn touches(&self, touch: MirrorTouch) -> bool {
+    pub fn is_touched(&self, touch: SnapshotTouch) -> bool {
         self.touched.contains(&touch)
     }
 }
@@ -743,8 +838,8 @@ mod tests {
         let older = r#"{"id":"address:aa","name":"Pad","vendor":1356,"product":3302,"connected":true,"hidden":false,"identify":true}"#;
         let pad: Pad = serde_json::from_str(older).unwrap();
         assert!(!pad.closed);
-        // An open pad says nothing of it, as before; its battery is said
-        // always, a pad with none saying so.
+        // An open pad's JSON leaves out `closed`, as before. Its
+        // battery is always there, as null for a pad that has none.
         assert_eq!(
             serde_json::to_string(&pad).unwrap(),
             older.replace('}', r#","battery":null}"#)
@@ -758,8 +853,8 @@ mod tests {
         assert_eq!(serde_json::from_str::<Pad>(&text).unwrap(), closed);
     }
 
-    /// The icon's level is Plasma's: each of its thresholds, read from
-    /// its applet.
+    /// Checks that the icon's level matches Plasma's at each of the
+    /// thresholds read from Plasma's applet.
     #[test]
     fn a_battery_s_icon_level_is_the_nearest_ten_as_plasma_picks_it() {
         let level = |percent| {
@@ -792,7 +887,7 @@ mod tests {
         assert_eq!(said(25, BatteryState::Charging), "25%, charging");
         assert_eq!(said(100, BatteryState::Full), "100%, full");
         assert_eq!(said(60, BatteryState::NotCharging), "60%, not charging");
-        let marked = |state| Battery { percent: 50, state }.icon_charging();
+        let marked = |state| Battery { percent: 50, state }.has_charging_icon();
         assert!(marked(BatteryState::Charging) && marked(BatteryState::Full));
         assert!(!marked(BatteryState::Discharging) && !marked(BatteryState::NotCharging));
     }
@@ -842,7 +937,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod mirror_tests {
+mod snapshot_tests {
     use ctrlassist_core::{Contact, Motion, Touchpad};
 
     use super::*;
@@ -860,9 +955,9 @@ mod mirror_tests {
             .with_touchpad(Touchpad::new([Contact::new(true, 0.25, 0.75), Contact::UP]))
     }
 
-    /// A Steam Controller in someone's hands: a thumb on the left
-    /// trackpad, pressing it, an upper back button held, and a hand on
-    /// the right grip.
+    /// Returns the state of a Steam Controller that someone is holding:
+    /// a thumb is touching and pressing the left trackpad, an upper back
+    /// button is held, and a hand is on the right grip.
     fn steam() -> PadState {
         busy()
             .with(gamepad::SECOND_TOUCHPAD, 1.0)
@@ -872,24 +967,27 @@ mod mirror_tests {
     }
 
     #[test]
-    fn a_mirror_comes_back_off_the_wire_as_it_went() {
+    fn a_snapshot_comes_back_off_the_wire_as_it_went() {
         for (motion, touchpad, second) in [
             (true, true, true),
             (true, true, false),
             (false, false, false),
             (true, false, false),
         ] {
-            let mirror = Mirror::of(&steam(), motion, touchpad, second);
-            let text = serde_json::to_string(&mirror).unwrap();
-            assert_eq!(serde_json::from_str::<Mirror>(&text).unwrap(), mirror);
+            let snapshot = PadSnapshot::from_state(&steam(), motion, touchpad, second);
+            let text = serde_json::to_string(&snapshot).unwrap();
+            assert_eq!(
+                serde_json::from_str::<PadSnapshot>(&text).unwrap(),
+                snapshot
+            );
         }
     }
 
     #[test]
-    fn a_mirror_is_what_the_pad_holds_by_name() {
-        let mirror = Mirror::of(&busy(), true, true, false);
+    fn a_snapshot_is_what_the_pad_holds_by_name() {
+        let snapshot = PadSnapshot::from_state(&busy(), true, true, false);
         assert_eq!(
-            serde_json::to_value(&mirror).unwrap(),
+            serde_json::to_value(&snapshot).unwrap(),
             serde_json::json!({
                 "left": [-0.5, 0.25],
                 "right": [0.0, 1.0],
@@ -903,13 +1001,13 @@ mod mirror_tests {
                 ],
             })
         );
-        assert!(mirror.holds(MirrorButton::South) && !mirror.holds(MirrorButton::East));
+        assert!(snapshot.is_held(SnapshotButton::South) && !snapshot.is_held(SnapshotButton::East));
     }
 
     #[test]
-    fn a_steam_controller_s_mirror_has_its_left_trackpad_back_buttons_and_touch() {
-        let mirror = Mirror::of(&steam(), true, true, true);
-        let value = serde_json::to_value(&mirror).unwrap();
+    fn a_steam_controller_s_snapshot_has_its_left_trackpad_back_buttons_and_touch() {
+        let snapshot = PadSnapshot::from_state(&steam(), true, true, true);
+        let value = serde_json::to_value(&snapshot).unwrap();
         assert_eq!(
             value["buttons"],
             serde_json::json!([
@@ -929,45 +1027,50 @@ mod mirror_tests {
             ])
         );
         assert!(
-            mirror.holds(MirrorButton::UpperLeftBack) && !mirror.holds(MirrorButton::LowerLeftBack)
+            snapshot.is_held(SnapshotButton::UpperLeftBack)
+                && !snapshot.is_held(SnapshotButton::LowerLeftBack)
         );
-        assert!(mirror.touches(MirrorTouch::RightGrip) && !mirror.touches(MirrorTouch::LeftStick));
+        assert!(
+            snapshot.is_touched(SnapshotTouch::RightGrip)
+                && !snapshot.is_touched(SnapshotTouch::LeftStick)
+        );
     }
 
     #[test]
     fn a_pad_without_sensors_or_a_touchpad_says_nothing_of_them() {
-        let mirror = Mirror::of(&steam(), false, false, false);
-        let value = serde_json::to_value(&mirror).unwrap();
+        let snapshot = PadSnapshot::from_state(&steam(), false, false, false);
+        let value = serde_json::to_value(&snapshot).unwrap();
         for absent in ["motion", "touchpad", "second_touchpad"] {
             assert!(value.get(absent).is_none(), "{absent}: {value}");
         }
         assert_eq!(
-            (mirror.motion, mirror.touchpad, mirror.second_touchpad),
+            (snapshot.motion, snapshot.touchpad, snapshot.second_touchpad),
             (None, None, None)
         );
     }
 
     #[test]
-    fn a_mirror_without_its_touches_is_refused() {
-        let mut value = serde_json::to_value(Mirror::of(&busy(), false, false, false)).unwrap();
+    fn a_snapshot_without_its_touches_is_refused() {
+        let mut value =
+            serde_json::to_value(PadSnapshot::from_state(&busy(), false, false, false)).unwrap();
         value.as_object_mut().unwrap().remove("touched");
-        assert!(serde_json::from_value::<Mirror>(value).is_err());
+        assert!(serde_json::from_value::<PadSnapshot>(value).is_err());
     }
 
     #[test]
     fn every_button_and_touch_is_listed_once_in_its_order() {
         let mut all = PadState::NEUTRAL;
-        let buttons = MirrorButton::ALL.map(|(_, control)| control);
-        let touches = MirrorTouch::ALL.map(|(_, control)| control);
+        let buttons = SnapshotButton::ALL.map(|(_, control)| control);
+        let touches = SnapshotTouch::ALL.map(|(_, control)| control);
         for control in buttons.into_iter().chain(touches) {
             all.set(control, 1.0);
         }
-        let mirror = Mirror::of(&all, false, false, false);
-        assert_eq!(mirror.buttons.len(), MirrorButton::ALL.len());
-        assert!(mirror.buttons.is_sorted());
-        assert!(mirror.buttons.windows(2).all(|pair| pair[0] != pair[1]));
-        assert_eq!(mirror.touched.len(), MirrorTouch::ALL.len());
-        assert!(mirror.touched.is_sorted());
-        assert!(mirror.touched.windows(2).all(|pair| pair[0] != pair[1]));
+        let snapshot = PadSnapshot::from_state(&all, false, false, false);
+        assert_eq!(snapshot.buttons.len(), SnapshotButton::ALL.len());
+        assert!(snapshot.buttons.is_sorted());
+        assert!(snapshot.buttons.windows(2).all(|pair| pair[0] != pair[1]));
+        assert_eq!(snapshot.touched.len(), SnapshotTouch::ALL.len());
+        assert!(snapshot.touched.is_sorted());
+        assert!(snapshot.touched.windows(2).all(|pair| pair[0] != pair[1]));
     }
 }

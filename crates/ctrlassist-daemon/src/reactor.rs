@@ -372,17 +372,17 @@ impl Reactor {
     /// connection may break. What was found is read as it stands, never
     /// waiting on a request to the service under way.
     pub(crate) async fn publish_hiding(&mut self) {
-        let (now, release) = (self.hiding.mechanism(), self.hiding.service_release());
+        let (now, version) = (self.hiding.mechanism(), self.hiding.service_version());
         let Some(state) = self
             .state
             .clone()
-            .filter(|state| state.hiding != now || state.hider_version != release)
+            .filter(|state| state.hiding != now || state.hider_version != version)
         else {
             return;
         };
         let state = payload::Daemon {
             hiding: now,
-            hider_version: release,
+            hider_version: version,
             ..state
         };
         if let Err(error) = self.publish_daemon(state).await {
@@ -852,7 +852,7 @@ impl Reactor {
     /// Reads the daemon's files again, publishes what changed, starts
     /// what can now start by itself, and sets the running setups whose
     /// profiles changed to taking them up.
-    async fn reload(&mut self) -> rpc::Reloaded {
+    async fn reload(&mut self) -> rpc::ReloadReport {
         let (changed, removed) = self
             .change_profiles(Profiles::reload)
             .await
@@ -883,7 +883,7 @@ impl Reactor {
                 self.start_if_it_can(name).await;
             }
         }
-        rpc::Reloaded {
+        rpc::ReloadReport {
             changed,
             removed,
             wrong,
@@ -905,7 +905,7 @@ impl Reactor {
                 request.millis
             )));
         }
-        if !request.by.any() {
+        if !request.by.has_any() {
             return Err(WireError::bad_request(
                 "nothing to identify the pad by was asked for",
             ));
@@ -1135,8 +1135,8 @@ impl Reactor {
                     // nothing it was asked will be reported, so a stop or
                     // an update waiting on it would hold its caller for as
                     // long as the daemon lives. The daemon ends instead,
-                    // as when its reactor panics: every rpc held is
-                    // dropped, which ends its call.
+                    // as when it is stopped: every rpc held or queued is
+                    // answered that the daemon is stopping.
                     None => {
                         error!("the input thread ended by itself; no setup can run");
                         break;

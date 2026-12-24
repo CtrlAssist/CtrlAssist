@@ -90,7 +90,7 @@ async fn serve_daemon(session: &Session) -> JoinHandle<()> {
                 }
                 Some(((), daemon::Incoming::Reload((), responder))) => {
                     let name = format!("odd{HOSTILE}");
-                    let reloaded = rpc::Reloaded {
+                    let reloaded = rpc::ReloadReport {
                         changed: vec![name.clone()],
                         removed: vec![name.clone()],
                         wrong: vec![Profile {

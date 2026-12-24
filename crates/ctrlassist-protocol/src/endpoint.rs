@@ -1,11 +1,14 @@
-//! Typed rpc endpoints: every rpc is declared once, here, as a key plus
-//! its request and response types, and both sides derive from that
-//! declaration. Clients call through [`Caller`](crate::caller::Caller)
-//! with the marker type. Servers receive a query as their family's
-//! `Incoming` enum and match it exhaustively: each variant carries the
-//! decoded request and a [`Responder`](crate::serve::Responder) typed by
-//! that rpc, so a family member without a handler, a handler fed the
-//! wrong body type, or a reply of another rpc's type doesn't compile.
+//! Typed rpc endpoints. Each rpc is declared once, in this module, as a
+//! key with its request and response types, and both the client and the
+//! server derive from that declaration.
+//!
+//! Clients call an rpc through [`Caller`](crate::caller::Caller) with
+//! its marker type. Servers receive a query as their family's
+//! `Incoming` enum and match it exhaustively. Each variant carries the
+//! decoded request and a [`Responder`](crate::serve::Responder) typed
+//! by that rpc. An rpc of the family without a handler, a handler given
+//! the wrong body type, and a reply of another rpc's type therefore
+//! don't compile.
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -13,45 +16,53 @@ use serde::de::DeserializeOwned;
 use crate::error::WireError;
 use crate::{keys, rpc};
 
-/// One rpc: where it lives and what it carries.
+/// An rpc: its key, and the types it carries.
 pub trait Rpc {
-    /// What addresses a call: `()` for an rpc of the daemon itself.
+    /// The type that addresses a call: `()` where the key is the verb's
+    /// alone.
     type Target: ?Sized;
-    /// The request body, sent as JSON; `()` for an rpc that takes none.
+    /// The request body, sent as JSON: `()` for an rpc that takes none.
     type Request: Serialize + DeserializeOwned;
     /// The reply body.
     type Response: Serialize + DeserializeOwned;
     /// The rpc's name within its family, for logs.
     const NAME: &'static str;
-    /// The rpc's key.
+    /// Returns the rpc's key.
     fn key(target: &Self::Target) -> String;
 }
 
-/// An rpc answered by exactly one reply.
+/// An rpc that is answered by exactly one reply.
 pub trait Unary: Rpc {
-    /// Safe to re-issue when a matched query closes without a reply:
-    /// reads, which neither mint state nor apply a relative effect.
+    /// Whether the query is safe to send again when a matched one
+    /// closes without a reply. This is so for reads, which neither
+    /// create state nor apply a relative effect.
     const REISSUE: bool;
-    /// A write whose reply waits on work no fixed limit fits: the hiding
-    /// service, the kernel making or dropping a virtual pad, the input
-    /// thread handing a setup back, or the disk. Its call waits for the
-    /// reply for as long as the service is there, which the service's
-    /// liveliness token says: the service answers each rpc it holds once,
-    /// as it stops with [`DaemonShuttingDown`] before its token goes. A
-    /// query that reaches it after that, and before its token goes, is
-    /// dropped unanswered, as is what a service that ends otherwise, as
-    /// by a panic, holds; a query dropped ends its call too. The query
-    /// itself is declared with a
-    /// limit of six hours, only so that zenoh's task for it ends. Every
-    /// other rpc's call gives up after
-    /// [`RPC_TIMEOUT`](crate::caller::RPC_TIMEOUT).
+    /// Whether the rpc is a write whose call has no practical time
+    /// limit, because its reply waits on work that no fixed limit fits:
+    /// the hiding service, the kernel making or dropping a virtual pad,
+    /// the input thread handing a setup back, or the disk.
+    ///
+    /// The call waits for the reply for as long as the service is
+    /// there, which the service's liveliness token tells. The service
+    /// answers each rpc it holds once: when it stops, it answers with
+    /// [`DaemonShuttingDown`] before its token goes. Two kinds of query
+    /// are dropped unanswered, which ends their calls too:
+    ///
+    /// - one that reaches the service after that answer and before its
+    ///   token goes;
+    /// - one held by a service that ends in another way, such as by a
+    ///   panic.
+    ///
+    /// The query itself is declared with a limit of six hours, only so
+    /// that zenoh's task for it ends. A call to any other rpc gives up
+    /// after [`RPC_TIMEOUT`](crate::caller::RPC_TIMEOUT).
     ///
     /// [`DaemonShuttingDown`]: crate::error::ErrorCode::DaemonShuttingDown
     const UNTIMED: bool;
 }
 
-/// A family key parser's result: the verb, plus the target for a family
-/// whose keys carry one.
+/// The result of a family's key parser: the verb, and the target for a
+/// family whose keys carry one.
 pub(crate) trait ParsedKey<'a> {
     type Target;
     fn split(self) -> (Self::Target, &'a str);
@@ -64,7 +75,7 @@ impl<'a> ParsedKey<'a> for &'a str {
     }
 }
 
-/// Decode an rpc body; an absent payload reads as JSON `null`.
+/// Decodes an rpc body. An absent payload is read as JSON `null`.
 fn decode_body<T: DeserializeOwned>(payload: &[u8]) -> Result<T, WireError> {
     let payload = if payload.is_empty() {
         b"null".as_slice()
@@ -74,18 +85,22 @@ fn decode_body<T: DeserializeOwned>(payload: &[u8]) -> Result<T, WireError> {
     serde_json::from_slice(payload).map_err(|e| WireError::bad_request(e.to_string()))
 }
 
-/// Declare one family of verb-shaped rpcs: a marker type per rpc
-/// implementing [`Rpc`] and [`Unary`] (`read`, `write`, or `untimed` for
-/// a write whose call waits on the service's presence and not on a time
-/// limit, see [`Unary::UNTIMED`]); the family's
-/// `Call` enum carrying each rpc's decoded request; and its `Incoming`
-/// enum pairing that request with the rpc's
-/// [`Responder`](crate::serve::Responder).
+/// Declares one family of rpcs, each named by a verb. It generates:
 ///
-/// `key` builds an rpc's key and `parse` splits one back into its target
-/// and verb; `wild` is the wildcard the family's queryable declares. The
-/// `key` form reads like a closure but is spliced into each marker's
-/// [`Rpc::key`], with `verb` bound to that rpc's verb string.
+/// - a marker type for each rpc, implementing [`Rpc`] and [`Unary`].
+///   The rpc's kind is `read`, `write`, or `untimed` for a write whose
+///   call waits on the service's presence and not on a time limit (see
+///   [`Unary::UNTIMED`]);
+/// - the family's `Call` enum, which carries each rpc's decoded
+///   request;
+/// - its `Incoming` enum, which pairs that request with the rpc's
+///   [`Responder`](crate::serve::Responder).
+///
+/// `key` builds an rpc's key, `parse` splits a key back into its target
+/// and verb, and `wild` is the wildcard the family's queryable
+/// declares. The `key` form reads like a closure but is spliced into
+/// each marker's [`Rpc::key`], with `verb` bound to that rpc's verb
+/// string.
 macro_rules! family {
     (
         $(#[$family_meta:meta])*
@@ -129,7 +144,8 @@ macro_rules! family {
         }
 
         impl Call {
-            /// Decode a query's verb and body into the rpc it names.
+            /// Decodes a query's verb and body into the rpc the verb
+            /// names.
             pub(crate) fn decode(verb: &str, payload: &[u8]) -> Result<Self, $crate::error::WireError> {
                 match verb {
                     $( $verb_str => $crate::endpoint::decode_body(payload).map(Self::$name), )*
@@ -138,8 +154,8 @@ macro_rules! family {
             }
         }
 
-        /// A received rpc of this family: its decoded request and the reply
-        /// it owes.
+        /// A received rpc of this family: its decoded request, and the
+        /// responder for the reply it is owed.
         #[derive(Debug)]
         pub enum Incoming {
             $(
@@ -151,14 +167,14 @@ macro_rules! family {
         }
 
         impl Incoming {
-            /// The wildcard this family's queryable declares.
+            /// Returns the wildcard this family's queryable declares.
             pub fn wild() -> String {
                 $wild()
             }
 
-            /// Receive a query on this family. A key naming no rpc of the
-            /// family, or a body that doesn't decode, is refused here and
-            /// yields `None`.
+            /// Decodes a query received on this family. Returns `None`
+            /// for a key that names no rpc of the family or a body that
+            /// doesn't decode, after refusing the query.
             pub async fn receive(query: zenoh::query::Query) -> Option<($target, Self)> {
                 let parsed = $parse(query.key_expr().as_str())
                     .map($crate::endpoint::ParsedKey::split)
@@ -217,11 +233,12 @@ pub mod daemon {
         parse: keys::parse_daemon_rpc,
         wild: keys::daemon_rpc_wild,
         rpcs: {
-            /// The daemon's release.
+            /// Returns the daemon's version.
             Info = "info" (()) -> rpc::ServiceInfo, read;
-            /// Reread the daemon's files from disk, and bring what runs
-            /// up to them.
-            Reload = "reload" (()) -> rpc::Reloaded, untimed;
+            /// Rereads the profiles' files from disk, updates the setups
+            /// whose profiles changed, and starts each new or changed
+            /// profile that is managed, has no setup and can start.
+            Reload = "reload" (()) -> rpc::ReloadReport, untimed;
         }
     }
 }
@@ -238,16 +255,18 @@ pub mod tray {
         parse: keys::parse_tray_rpc,
         wild: keys::tray_rpc_wild,
         rpcs: {
-            /// The tray's notification switches.
+            /// Returns the tray's notification switches.
             Get = "get" (()) -> rpc::NotificationSettings, read;
-            /// Set some of the switches; replies with all of them.
+            /// Sets some of the switches, and replies with all of them.
             Update = "update" (rpc::NotificationSettingsPatch) -> rpc::NotificationSettings, write;
-            /// Show a test notification, whatever the switches say.
+            /// Shows a test notification, whatever the switches are set
+            /// to.
             Test = "test" (()) -> rpc::Ack, write;
-            /// The tray's release and its settings file.
+            /// Returns the tray's version and the path of its settings
+            /// file.
             Info = "info" (()) -> rpc::ServiceInfo, read;
-            /// Take up a hand edit of the tray's settings file.
-            Reload = "reload" (()) -> rpc::ReloadReport, write;
+            /// Applies a hand edit of the tray's settings file.
+            Reload = "reload" (()) -> rpc::SettingsReloadReport, write;
         }
     }
 }
@@ -263,13 +282,16 @@ pub mod profile {
         parse: keys::parse_profile_rpc,
         wild: keys::profile_rpc_wild,
         rpcs: {
-            /// Check a profile and say where it is wrong. Nothing is kept.
+            /// Checks a profile and reports where it is wrong. Nothing
+            /// is kept.
             Validate = "validate" (rpc::ValidateRequest) -> rpc::Validation, read;
-            /// A preset's fields, for a client's form.
+            /// Returns the presets' fields, for a client's form.
             Schema = "schema" (()) -> rpc::PresetForm, read;
-            /// Keep a profile, durably, once it is found to be right.
+            /// Keeps a profile durably, once it has been checked: one that
+            /// could run, or a preset whose pads are still to choose. One
+            /// over 64 KiB is refused.
             Put = "put" (rpc::PutProfileRequest) -> rpc::Ack, untimed;
-            /// Stop keeping a profile.
+            /// Deletes a kept profile.
             Delete = "delete" (rpc::ProfileRequest) -> rpc::Ack, untimed;
         }
     }
@@ -286,17 +308,19 @@ pub mod setup {
         parse: keys::parse_setup_rpc,
         wild: keys::setup_rpc_wild,
         rpcs: {
-            /// Run a kept profile. Replies once its virtual pads exist
-            /// and it is running or held, or with why it couldn't start.
+            /// Runs a kept profile. Replies once its virtual pads
+            /// exist and it is running or held, or with the reason it
+            /// couldn't start.
             Start = "start" (rpc::SetupRequest) -> rpc::Ack, untimed;
-            /// Stop a setup. Replies once its virtual pads are gone.
+            /// Stops a setup. Replies once its virtual pads are gone.
             Stop = "stop" (rpc::SetupRequest) -> rpc::Ack, untimed;
-            /// Have a setup take up its profile as it is kept now, or say
-            /// what that would cost. Replies once the setup runs again.
-            Update = "update" (rpc::UpdateRequest) -> rpc::Updated, untimed;
-            /// Have a node select another input or output. Replies once
-            /// the input thread has been asked; the setup's state says
-            /// when it has.
+            /// Updates a setup to its profile as it is kept now, or
+            /// reports what doing so would cost. Replies once the setup
+            /// is running or held again.
+            Update = "update" (rpc::UpdateRequest) -> rpc::UpdateReport, untimed;
+            /// Makes a node select another input or output. Replies
+            /// once the input thread has been asked; the setup's state
+            /// shows when the change has been made.
             Select = "select" (rpc::SelectRequest) -> rpc::Ack, write;
         }
     }
@@ -313,10 +337,12 @@ pub mod pad {
         parse: keys::parse_pad_rpc,
         wild: keys::pad_rpc_wild,
         rpcs: {
-            /// Buzz a pad, so a person can tell which one it is. Replies
-            /// once the buzz has started.
+            /// Points out a pad by its rumble motors, its lights and
+            /// its speaker, whichever are requested and it has, so that
+            /// a person can tell which one it is. Replies once that has
+            /// started.
             Identify = "identify" (rpc::IdentifyRequest) -> rpc::Ack, write;
-            /// Drop a remembered pad that isn't connected.
+            /// Forgets a remembered pad that isn't connected.
             Forget = "forget" (rpc::PadRequest) -> rpc::Ack, untimed;
         }
     }

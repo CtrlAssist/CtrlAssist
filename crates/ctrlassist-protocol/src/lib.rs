@@ -1,9 +1,9 @@
-//! What CtrlAssist's daemon and its clients agree on: the profile, and
-//! the control plane's keys, payloads and rpcs.
+//! The definitions CtrlAssist's daemon and its clients share: the
+//! profile format, and the control plane's keys, payloads and rpcs.
 //!
 //! The control plane's patterns are TisVlay's: rpcs declared once in a
-//! table, matching-gated calls, typed wire errors, and a `major.minor`
-//! check between client and daemon.
+//! table, calls that wait for a matching service, typed wire errors,
+//! and a `major.minor` version check between client and daemon.
 
 pub mod bootstrap;
 pub mod caller;
@@ -17,39 +17,50 @@ pub mod rpc;
 pub mod serve;
 pub mod socket_watch;
 
-/// This crate's release: the protocol the daemon and every client built
-/// from it speak. The daemon reports it in `rpc::ServiceInfo::version`;
-/// clients compare it with [`compatible`].
+/// This crate's version, which identifies the protocol that the daemon
+/// and every client built from the crate speak. The daemon reports it
+/// in `rpc::ServiceInfo::version`, and clients compare it with
+/// [`is_compatible`].
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The app ID: the settings window's name on the session bus and as a
-/// Wayland client, and the name of its desktop entry and of the service
-/// file the bus starts it from. The tray asks for the window by it.
+/// The app ID. It is the settings window's name on the session bus and
+/// as a Wayland client, and the name of its desktop entry and of the
+/// service file the bus starts it from. The tray uses it to ask for the
+/// window.
 pub const APP_ID: &str = "io.github.ctrlassist.CtrlAssist";
 
-/// Where the window serves its interfaces on the session bus: the app ID
-/// as an object path.
+/// The object path at which the window serves its interfaces on the
+/// session bus: the app ID written as a path.
 pub const APP_OBJECT_PATH: &str = "/io/github/ctrlassist/CtrlAssist";
 
-/// The daemon's name on the session bus, under the app ID as a sandbox
-/// requires. The daemon that serves the user's own socket holds it from
-/// when that socket listens, so the bus can start a daemon for a client
-/// that finds none, and its answer is when to connect.
+/// The daemon's name on the session bus. It is under the app ID, as a
+/// sandbox requires.
+///
+/// The daemon that serves the user's own socket takes the name once
+/// that socket is listening, where there is a session bus, and gives it
+/// up before it stops. The bus can therefore start a
+/// daemon for a client that finds none, and the bus's answer tells the
+/// client when to connect.
 pub const DAEMON_BUS_NAME: &str = "io.github.ctrlassist.CtrlAssist.Daemon";
 
 /// The tray's name on the session bus, by which the bus starts a tray
-/// for a window that finds none. The tray's icon isn't registered
-/// under it: a panel is told the connection's own name.
+/// for a window that finds none.
+///
+/// The tray's icon isn't registered under this name: a panel is given
+/// the bus connection's own name instead.
 pub const TRAY_BUS_NAME: &str = "io.github.ctrlassist.CtrlAssist.Tray";
 
-/// Whether a peer at release `theirs` speaks the protocol of one at
-/// `ours`: the same `major.minor`. Releases change the protocol only in a
-/// minor bump, so patch releases stay compatible. A pre-release (say
-/// `0.5.0-rc.1`) may still change before its final release, so it's
-/// compatible only with exactly itself. Build metadata (`+…`) is ignored,
-/// and a release that isn't valid semver is incompatible.
-pub fn compatible(ours: &str, theirs: &str) -> bool {
-    let (Some(ours), Some(theirs)) = (Release::parse(ours), Release::parse(theirs)) else {
+/// Returns whether a peer at version `theirs` speaks the same protocol
+/// as one at version `ours`, which is when both have the same
+/// `major.minor`.
+///
+/// Releases change the protocol only in a minor bump, so patch releases
+/// stay compatible. A pre-release (such as `0.5.0-rc.1`) may still
+/// change before its final release, so it is compatible only with
+/// exactly itself. Build metadata (`+…`) is ignored, and a version
+/// that isn't valid semver is incompatible.
+pub fn is_compatible(ours: &str, theirs: &str) -> bool {
+    let (Some(ours), Some(theirs)) = (Version::parse(ours), Version::parse(theirs)) else {
         return false;
     };
     if ours.pre.is_some() || theirs.pre.is_some() {
@@ -58,47 +69,50 @@ pub fn compatible(ours: &str, theirs: &str) -> bool {
     (ours.major, ours.minor) == (theirs.major, theirs.minor)
 }
 
-/// A semver release, build metadata dropped.
+/// A semver version, without its build metadata.
 #[derive(PartialEq, Eq)]
-struct Release<'a> {
+struct Version<'a> {
     major: u64,
     minor: u64,
     patch: u64,
     pre: Option<&'a str>,
 }
 
-impl<'a> Release<'a> {
-    /// Parse `major.minor.patch[-pre][+build]` strictly: numbers without
-    /// leading zeros, and dot-separated identifiers of ASCII
-    /// alphanumerics and hyphens, a numeric pre-release one again
-    /// without leading zeros.
-    fn parse(release: &'a str) -> Option<Self> {
-        let (release, build) = match release.split_once('+') {
-            Some((release, build)) => (release, Some(build)),
-            None => (release, None),
+impl<'a> Version<'a> {
+    /// Parses `major.minor.patch[-pre][+build]` strictly, and returns
+    /// `None` for anything else.
+    ///
+    /// The numbers have no leading zeros. The pre-release and the build
+    /// are dot-separated identifiers of ASCII alphanumerics and
+    /// hyphens, and a numeric identifier in the pre-release has no
+    /// leading zeros either.
+    fn parse(version: &'a str) -> Option<Self> {
+        let (version, build) = match version.split_once('+') {
+            Some((version, build)) => (version, Some(build)),
+            None => (version, None),
         };
-        if build.is_some_and(|build| !identifiers(build, false)) {
+        if build.is_some_and(|build| !is_identifier_list(build, false)) {
             return None;
         }
-        let (core, pre) = match release.split_once('-') {
+        let (core, pre) = match version.split_once('-') {
             Some((core, pre)) => (core, Some(pre)),
-            None => (release, None),
+            None => (version, None),
         };
-        if pre.is_some_and(|pre| !identifiers(pre, true)) {
+        if pre.is_some_and(|pre| !is_identifier_list(pre, true)) {
             return None;
         }
         let mut numbers = core.split('.').map(number);
-        let release = Self {
+        let version = Self {
             major: numbers.next()??,
             minor: numbers.next()??,
             patch: numbers.next()??,
             pre,
         };
-        numbers.next().is_none().then_some(release)
+        numbers.next().is_none().then_some(version)
     }
 }
 
-/// A numeric version part: digits, no leading zero.
+/// Parses a numeric version part: digits only, with no leading zero.
 fn number(part: &str) -> Option<u64> {
     let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
     let leading_zero = part.len() > 1 && part.starts_with('0');
@@ -109,9 +123,10 @@ fn number(part: &str) -> Option<u64> {
     }
 }
 
-/// Dot-separated, non-empty identifiers of ASCII alphanumerics and
-/// hyphens; for a pre-release, numeric ones carry no leading zero.
-fn identifiers(list: &str, pre_release: bool) -> bool {
+/// Returns whether `list` consists of dot-separated, non-empty
+/// identifiers of ASCII alphanumerics and hyphens. In a pre-release, a
+/// numeric identifier must also have no leading zero.
+fn is_identifier_list(list: &str, pre_release: bool) -> bool {
     list.split('.').all(|id| {
         let charset = !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
         let numeric = id.bytes().all(|b| b.is_ascii_digit());
@@ -125,27 +140,29 @@ mod tests {
 
     #[test]
     fn the_same_release_line_is_compatible() {
-        assert!(compatible("0.4.0", "0.4.7"));
-        assert!(compatible("0.4.0", "0.4.7+build.5"));
-        assert!(!compatible("0.4.0", "0.5.0"));
-        assert!(!compatible("0.4.0", "1.4.0"));
-        assert!(compatible(VERSION, VERSION));
+        assert!(is_compatible("0.4.0", "0.4.7"));
+        assert!(is_compatible("0.4.0", "0.4.7+build.5"));
+        assert!(!is_compatible("0.4.0", "0.5.0"));
+        assert!(!is_compatible("0.4.0", "1.4.0"));
+        assert!(is_compatible(VERSION, VERSION));
     }
 
-    /// A pre-release may still change before its final release, so it
-    /// talks only to exactly itself (build metadata aside).
+    /// Checks that a pre-release is compatible only with exactly
+    /// itself, build metadata aside, because it may still change before
+    /// its final release.
     #[test]
     fn a_pre_release_is_compatible_only_with_itself() {
-        assert!(compatible("0.5.0-rc.1", "0.5.0-rc.1"));
-        assert!(compatible("0.5.0-rc.1", "0.5.0-rc.1+abc"));
-        assert!(!compatible("0.5.0-rc.1", "0.5.0"));
-        assert!(!compatible("0.5.3", "0.5.0-rc.1"));
-        assert!(!compatible("0.5.0-rc.1", "0.5.0-rc.2"));
+        assert!(is_compatible("0.5.0-rc.1", "0.5.0-rc.1"));
+        assert!(is_compatible("0.5.0-rc.1", "0.5.0-rc.1+abc"));
+        assert!(!is_compatible("0.5.0-rc.1", "0.5.0"));
+        assert!(!is_compatible("0.5.3", "0.5.0-rc.1"));
+        assert!(!is_compatible("0.5.0-rc.1", "0.5.0-rc.2"));
     }
 
-    /// Anything that isn't valid semver is incompatible, never guessed at.
+    /// Checks that anything that isn't valid semver is incompatible,
+    /// and is never guessed at.
     #[test]
-    fn malformed_releases_are_incompatible() {
+    fn malformed_versions_are_incompatible() {
         for bad in [
             "",
             "garbage",
@@ -162,13 +179,19 @@ mod tests {
             "0.4.0+bu ild",
             "v0.4.0",
         ] {
-            assert!(!compatible("0.4.0", bad), "{bad:?} should be incompatible");
-            assert!(!compatible(bad, "0.4.0"), "{bad:?} should be incompatible");
+            assert!(
+                !is_compatible("0.4.0", bad),
+                "{bad:?} should be incompatible"
+            );
+            assert!(
+                !is_compatible(bad, "0.4.0"),
+                "{bad:?} should be incompatible"
+            );
         }
     }
 
-    /// The handshake surface is frozen: a `ServiceInfo` with fields a
-    /// later release added still decodes.
+    /// Checks that a `ServiceInfo` with fields added by a later release
+    /// still decodes, because the handshake's format is frozen.
     #[test]
     fn service_info_decodes_with_fields_it_doesnt_know() {
         let info: rpc::ServiceInfo =

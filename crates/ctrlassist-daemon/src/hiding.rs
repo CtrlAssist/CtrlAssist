@@ -241,8 +241,8 @@ enum Found {
     Looking,
     /// It wasn't there when last looked for, or its connection broke.
     Absent,
-    /// It was there when last asked something, and said this release.
-    There { release: String },
+    /// It was there when last asked something, and said this version.
+    There { version: String },
 }
 
 /// What a request under way is, and so how ending its errand gives it
@@ -580,7 +580,7 @@ impl Hiding {
         let mut state = self.state();
         if state.found != found {
             match &found {
-                Found::There { release } => info!(release, "the hiding service is there"),
+                Found::There { version } => info!(version, "the hiding service is there"),
                 Found::Absent => {
                     info!(socket = ?self.socket, "the hiding service isn't there; a setup's pads will be grabbed, which hides them from most games but not from a program that reads them some other way. It is looked for again each time it is needed and each time its socket is made, and the pads grabbed meanwhile are hidden once it is found");
                 }
@@ -592,7 +592,7 @@ impl Hiding {
         self.notify();
     }
 
-    /// Looks for the service, as the daemon starts, and asks its release.
+    /// Looks for the service, as the daemon starts, and asks its version.
     /// A start that needs it meanwhile waits for this. Asked again each
     /// time the service's socket is made, or made to take connections,
     /// while the service isn't known to be there.
@@ -680,11 +680,11 @@ impl Hiding {
         }
     }
 
-    /// The found service's release, for the daemon's state: none with
+    /// The found service's version, for the daemon's state: none with
     /// no service.
-    pub(crate) fn service_release(&self) -> Option<String> {
+    pub(crate) fn service_version(&self) -> Option<String> {
         match &self.state().found {
-            Found::There { release } => Some(release.clone()),
+            Found::There { version } => Some(version.clone()),
             Found::Looking | Found::Absent => None,
         }
     }
@@ -946,7 +946,7 @@ impl Hiding {
     }
 
     /// A new connection to the service, for `errand`, on which the
-    /// service's release has been asked, and noted for the daemon to
+    /// service's version has been asked, and noted for the daemon to
     /// publish. Asked first on every connection, as any request is, so
     /// that ending the errand meanwhile hangs it up: the service takes
     /// no descriptor on a connection until it has admitted it, which its
@@ -979,8 +979,8 @@ impl Hiding {
         // and the next connection asks again. A service that doesn't
         // understand the question is of a release from before the wire
         // as it is, and is refused in turn: the pads are grabbed.
-        let release = self.ask(errand, &connection, Client::version)?;
-        self.found(Found::There { release });
+        let version = self.ask(errand, &connection, Client::version)?;
+        self.found(Found::There { version });
         Ok(connection)
     }
 
@@ -1081,7 +1081,7 @@ impl Hiding {
         self.wait_for(errand, pad)?;
         let seats = self.state().seats;
         // Nothing was asked of a service that isn't there or refused to
-        // say its release.
+        // say its version.
         let hidden = self
             .connect(errand)
             .and_then(|connection| Ok((self.ask_hide(errand, &connection, pad, fd)?, connection)));
@@ -1363,7 +1363,7 @@ mod tests {
         let hiding = Arc::new(Hiding::new(&path));
         // Found already, so no start waits for the look.
         hiding.found(Found::There {
-            release: "1.2.3".to_string(),
+            version: "1.2.3".to_string(),
         });
         let (first, second) = (Arc::new(Errand::default()), Arc::new(Errand::default()));
         let (one, other) = (
@@ -1398,7 +1398,7 @@ mod tests {
         let hiding = Hiding::new(&dir.path().join("nothing.sock"));
         hiding.look();
         assert_eq!(hiding.mechanism(), payload::Hiding::Grab);
-        assert_eq!(hiding.service_release(), None);
+        assert_eq!(hiding.service_version(), None);
         let fd = a_descriptor();
         let errand = Arc::new(Errand::default());
         assert_eq!(
@@ -1539,13 +1539,13 @@ mod tests {
             ..Script::default()
         });
         assert_eq!(hiding.mechanism(), payload::Hiding::Grab);
-        assert_eq!(hiding.service_release(), None);
+        assert_eq!(hiding.service_version(), None);
 
         let errand = Arc::new(Errand::default());
         let hiding_it = hiding_aside(&hiding, &errand, "pad");
         hider.wait_held();
         assert_eq!(hiding.mechanism(), payload::Hiding::Service);
-        assert!(hiding.service_release().is_some(), "published once known");
+        assert!(hiding.service_version().is_some(), "published once known");
         hider.let_go();
         assert!(hiding_it.recv().unwrap().is_ok());
     }
@@ -1712,7 +1712,7 @@ mod tests {
         assert!(looking.recv_timeout(SETTLE).is_err(), "it waits");
         assert_eq!(hiding.mechanism(), payload::Hiding::Looking);
         // Room: the daemon's connection is made and accepted, and asks
-        // the release, which found, the service is there.
+        // the version, which found, the service is there.
         drop(accept(&listener).unwrap());
         let daemon = accept(&listener).unwrap();
         let mut asked = [0u8; ctrlassist_hider::Request::SIZE];
@@ -1721,14 +1721,14 @@ mod tests {
             ctrlassist_hider::Request::decode(&asked[..length]),
             Some(ctrlassist_hider::Request::Version)
         );
-        let release = ctrlassist_hider::Reply {
+        let reply = ctrlassist_hider::Reply {
             refusal: None,
-            token: ctrlassist_hider::Token(ctrlassist_hider::pack_release("1.2.3")),
+            token: ctrlassist_hider::Token(ctrlassist_hider::pack_version("1.2.3")),
         };
-        ctrlassist_hider::send(daemon.as_fd(), &release.encode(), &[]).unwrap();
+        ctrlassist_hider::send(daemon.as_fd(), &reply.encode(), &[]).unwrap();
         looking.recv().unwrap();
         assert_eq!(hiding.mechanism(), payload::Hiding::Service);
-        assert_eq!(hiding.service_release().as_deref(), Some("1.2.3"));
+        assert_eq!(hiding.service_version().as_deref(), Some("1.2.3"));
         hiding.close();
     }
 
@@ -1746,7 +1746,7 @@ mod tests {
         rustix::net::connect(&filler, &SocketAddrUnix::new(&path).unwrap()).unwrap();
         let hiding = Hiding::new(&path);
         hiding.found(Found::There {
-            release: "1.2.3".to_string(),
+            version: "1.2.3".to_string(),
         });
         // The thread that waits for room, gone.
         let (sender, receiver) = mpsc::channel();

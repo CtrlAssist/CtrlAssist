@@ -107,9 +107,9 @@ pub(crate) async fn dispatch<F, R>(
                 };
                 let stops = action.stops();
                 let (ends, action) = if stops {
-                    lanes.cut(lane.clone(), action, Action::ends_with_its_setup)
+                    lanes.preempt(lane.clone(), action, Action::ends_with_its_setup)
                 } else {
-                    (Vec::new(), lanes.take(lane.clone(), action))
+                    (Vec::new(), lanes.enqueue(lane.clone(), action))
                 };
                 if let Some(action) = action {
                     on.insert(running.spawn(job(action)).id(), (lane, stops));
@@ -130,10 +130,10 @@ pub(crate) async fn dispatch<F, R>(
                     continue;
                 };
                 if let Some(came) = came {
-                    let stopped = !stops && lanes.is_cut(&lane);
+                    let stopped = !stops && lanes.is_preempted(&lane);
                     settled(Settled::Done { came, stopped });
                 }
-                if let (_, Some(next)) = lanes.done(&lane, |_, _| false) {
+                if let (_, Some(next)) = lanes.finish(&lane, |_, _| false) {
                     let stops = next.stops();
                     on.insert(running.spawn(job(next)).id(), (lane, stops));
                 }

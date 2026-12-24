@@ -1,6 +1,6 @@
-//! The client-side mirror: every cached key a client renders from, kept
-//! current by subscriber tasks and readable as a snapshot. Deltas surface
-//! as [`StateEvent`](crate::StateEvent)s on a broadcast channel.
+//! The client-side mirrors: every cached key a client renders from, kept
+//! current by subscriber tasks and readable at any time. Changes are
+//! sent as [`StateEvent`](crate::StateEvent)s on a broadcast channel.
 
 use std::collections::BTreeMap;
 
@@ -11,15 +11,15 @@ use zenoh::sample::{Sample, SampleKind};
 use crate::lifetime::Mirror;
 use crate::{Service, StateEvent};
 
-/// What the daemon publishes.
+/// The state the daemon publishes.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DaemonMirror {
-    /// The daemon's own state, as last published. Absent until it first
+    /// The daemon's own state, as last published. `None` until it first
     /// arrives, and while the daemon is down.
     pub daemon: Option<payload::Daemon>,
     /// The pads the daemon knows, by key segment.
     pub pads: BTreeMap<String, payload::Pad>,
-    /// What a virtual pad can present itself as, by name.
+    /// The identities a virtual pad can present itself with, by name.
     pub identities: BTreeMap<String, payload::Identity>,
     /// The profiles the daemon keeps, by name.
     pub profiles: BTreeMap<String, payload::Profile>,
@@ -27,7 +27,10 @@ pub(crate) struct DaemonMirror {
     pub setups: BTreeMap<String, payload::Setup>,
 }
 
-/// Apply a sample to the row it is for; whether anything changed.
+/// Applies a sample to the row it is for. Returns `true` for a put that
+/// decodes, whether or not the row differs from the one it replaces, and
+/// for a delete of a row that existed; `false` for a put that doesn't
+/// decode and for a delete of a row that wasn't there.
 fn assign<T: serde::de::DeserializeOwned>(
     rows: &mut BTreeMap<String, T>,
     id: &str,
@@ -89,8 +92,9 @@ impl Mirror for DaemonMirror {
     fn apply(&mut self, sample: &Sample) -> Option<StateEvent> {
         let key = sample.key_expr().as_str();
         if let Some(id) = keys::parse_pad(key) {
-            // The event names the pad as a person would, which a delete
-            // can only take from the row it removes.
+            // The event names the pad by its id, as a person would, and
+            // not by its key segment. For a delete, the id can come
+            // only from the row being removed.
             let was = self.pads.get(id).map(|pad| pad.id.clone());
             let changed = assign(&mut self.pads, id, sample);
             let pad = self.pads.get(id).map(|pad| pad.id.clone()).or(was)?;
@@ -121,11 +125,11 @@ impl Mirror for DaemonMirror {
     }
 }
 
-/// What the tray's settings service publishes.
+/// The state the tray's settings service publishes.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TrayMirror {
-    /// The notification switches, as last published. Absent until the
-    /// tray first publishes them, and while it's down.
+    /// The notification switches, as last published. `None` until the
+    /// tray first publishes them, and while the tray is down.
     pub settings: Option<NotificationSettings>,
 }
 
@@ -214,7 +218,7 @@ mod tests {
             changed("address:aa")
         );
         assert!(!mirror.pads[&keys::pad_id("address:aa")].connected);
-        // A body this release can't read, and a delete of a row it never
+        // A body this version can't read, and a delete of a row it never
         // had, change nothing.
         assert_eq!(mirror.apply(&put_on(key.clone(), &"nonsense")), None);
         assert_eq!(
@@ -315,7 +319,7 @@ mod tests {
         assert!(matches!(event, Some(StateEvent::DaemonStateChanged)));
         assert!(mirror.daemon.as_ref().is_some_and(|state| state.realtime));
 
-        // A body this release can't read changes nothing.
+        // A body this version can't read changes nothing.
         assert!(mirror.apply(&put("[]")).is_none());
         assert!(mirror.daemon.is_some());
 

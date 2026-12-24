@@ -23,7 +23,7 @@ use ctrlassist_device::{
 use ctrlassist_protocol::endpoint::setup;
 use ctrlassist_protocol::error::{ErrorCode, WireError};
 use ctrlassist_protocol::payload::{self, Phase};
-use ctrlassist_protocol::profile::{Hide, Identity, PadRef, Plan, Profile, ProfileError};
+use ctrlassist_protocol::profile::{HideMode, Identity, PadRef, Plan, Profile, ProfileError};
 use ctrlassist_protocol::serve::Responder;
 use ctrlassist_protocol::{keys, rpc};
 use tracing::{error, info, warn};
@@ -115,7 +115,7 @@ struct Entry {
     stale: bool,
     /// How its pads are kept from games, as its profile says: how each
     /// was taken, and how one that returns is taken again.
-    hide: Hide,
+    hide: HideMode,
     /// The models its virtual pads present themselves as, by vendor and
     /// product, once they are made: Steam is never told to leave one of
     /// those alone.
@@ -307,7 +307,7 @@ pub(crate) enum Updating {
 }
 
 impl Updating {
-    async fn ok(self, updated: &rpc::Updated) {
+    async fn ok(self, updated: &rpc::UpdateReport) {
         match self {
             Self::Client(responder) => responder.ok(updated).await,
             Self::Reload => {
@@ -362,16 +362,16 @@ fn stopped_as_it_started() -> WireError {
 
 /// What an update by stopping and starting costs, and the start it comes
 /// to.
-const fn restarted(start: SetupId) -> rpc::Updated {
-    rpc::Updated {
+const fn restarted(start: SetupId) -> rpc::UpdateReport {
+    rpc::UpdateReport {
         disruptive: true,
         start: start.0,
     }
 }
 
 /// What an update by a new graph costs, and the start that takes it.
-const fn taken(start: SetupId) -> rpc::Updated {
-    rpc::Updated {
+const fn taken(start: SetupId) -> rpc::UpdateReport {
+    rpc::UpdateReport {
         disruptive: false,
         start: start.0,
     }
@@ -1144,11 +1144,11 @@ impl RawFrom<'_> {
 fn hold_raw(
     mut pad: Pad,
     id: &str,
-    hide: Hide,
+    hide: HideMode,
     holds: &Holds,
     from: RawFrom<'_>,
 ) -> Result<Pad, Untaken> {
-    if hide == Hide::None {
+    if hide == HideMode::None {
         return Err(Untaken::Refused(cant_be_left(id)));
     }
     let raw = match ctrlassist_device::steam_raw_node(pad.as_fd()) {
@@ -1296,7 +1296,7 @@ fn take(
     wanted: &Wanted,
     database: &Database,
     (asking, holds): (Asking<'_>, &Holds),
-    hide: Hide,
+    hide: HideMode,
 ) -> Result<(Pad, Option<Token>), Untaken> {
     let (hiding, errand) = asking;
     let node = wanted.node.as_path();
@@ -1304,7 +1304,7 @@ fn take(
     let steam = opened.identifiers().is_steam_controller();
     // Holding the pad open is what shows the service it is ours to hide.
     let mut refused = false;
-    if hide == Hide::Full {
+    if hide == HideMode::Full {
         match hiding.hide(errand, &wanted.id, fd.as_fd()) {
             Ok(Hidden { event, hold }) => {
                 drop(opened);
@@ -1352,7 +1352,7 @@ fn take(
         return hold_raw(opened, &wanted.id, hide, holds, RawFrom::Path).map(|pad| (pad, None));
     }
     let mut pad = opened;
-    if hide != Hide::None
+    if hide != HideMode::None
         && let Err(error) = pad.grab()
     {
         // The kernel answers for a node that was removed with ENODEV.
@@ -1374,7 +1374,7 @@ fn retake(
     token: Option<Token>,
     database: &Database,
     (asking, holds): (Asking<'_>, &Holds),
-    hide: Hide,
+    hide: HideMode,
 ) -> Result<(Pad, Option<Token>), Untaken> {
     let (hiding, errand) = asking;
     if let Some(token) = token
@@ -1495,10 +1495,15 @@ fn listing_key(setup: &str, id: SetupId) -> String {
 /// setup is of that model too, as `presents` says: Steam goes by the
 /// numbers. That is for a pad that was to be hidden and couldn't be: a
 /// profile that asks for less than hiding is left with what it asks.
-fn listing(pad: &Pad, token: Option<Token>, hide: Hide, presents: &[(u16, u16)]) -> Option<String> {
+fn listing(
+    pad: &Pad,
+    token: Option<Token>,
+    hide: HideMode,
+    presents: &[(u16, u16)],
+) -> Option<String> {
     let ids = pad.identifiers();
     let model = (ids.vendor, ids.product);
-    let grabbed = hide == Hide::Full && token.is_none();
+    let grabbed = hide == HideMode::Full && token.is_none();
     (grabbed && !presents.contains(&model)).then(|| crate::blacklist::entry(model.0, model.1))
 }
 
@@ -1949,7 +1954,7 @@ impl Reactor {
     /// takes it from games. A pad that turns out to be one once it is
     /// connected is refused as it is taken.
     fn left_to_games(&self, plan: &Plan) -> Option<WireError> {
-        if plan.hide != Hide::None {
+        if plan.hide != HideMode::None {
             return None;
         }
         let source = plan.sources.iter().find(|source| match &source.pad {
@@ -3540,7 +3545,7 @@ impl Reactor {
             let runs = matches!(entry.phase, Phase::Running | Phase::Held)
                 && entry.stopping.is_none()
                 && entry.taking.is_none()
-                && entry.hide == Hide::Full;
+                && entry.hide == HideMode::Full;
             if !runs {
                 continue;
             }
@@ -4100,7 +4105,7 @@ impl Reactor {
                         .placed_node(&id)
                         .and_then(|(_, syspath)| ctrlassist_device::battery_of(syspath)),
                     ctrlassist_device::BatterySaid::Level(level) => level,
-                    // A way of saying it this release doesn't know.
+                    // A way of saying it this version doesn't know.
                     _ => return,
                 };
                 let battery = battery.and_then(crate::hotplug::on_the_wire);
@@ -4143,7 +4148,7 @@ impl Reactor {
                 }
                 self.publish_setup(&name).await;
             }
-            // A report this release doesn't know says nothing it can act
+            // A report this version doesn't know says nothing it can act
             // on.
             _ => {}
         }
@@ -4995,7 +5000,7 @@ mod tests {
     }
 
     /// Asks for an update of `couch` as a client would.
-    async fn ask_update(rig: &mut Rig, apply: bool) -> Asked<rpc::Updated> {
+    async fn ask_update(rig: &mut Rig, apply: bool) -> Asked<rpc::UpdateReport> {
         let caller = Caller::new(rig.client.clone());
         let asked = tokio::spawn(async move {
             let request = rpc::UpdateRequest {
@@ -5085,7 +5090,7 @@ mod tests {
     /// update was asked.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_setup_stopped_as_it_restarts_stays_stopped() {
-        let stopped = |outcome: Result<rpc::Updated, RpcError>| {
+        let stopped = |outcome: Result<rpc::UpdateReport, RpcError>| {
             let Err(RpcError::Service(refusal)) = outcome else {
                 unreachable!("expected a refusal, got {outcome:?}")
             };
@@ -5233,7 +5238,7 @@ mod tests {
     async fn another_way_of_hiding_is_another_start() {
         let mut rig = rig().await;
         follow(&mut rig.reactor, 7, Phase::Held);
-        assert_eq!(rig.reactor.setups.entries["couch"].hide, Hide::Full);
+        assert_eq!(rig.reactor.setups.entries["couch"].hide, HideMode::Full);
         let said_again = format!("{PROFILE}hide = \"full\"\n");
         rig.reactor.profiles.put("couch", &said_again).unwrap();
         let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
@@ -5366,7 +5371,7 @@ mod tests {
     async fn a_profile_put_again_while_a_change_is_taken_is_not_the_one_the_setup_runs() {
         /// The input thread has `couch`'s new graph, and the update is
         /// answered.
-        async fn graph_taken(rig: &mut Rig, updating: Asked<rpc::Updated>) {
+        async fn graph_taken(rig: &mut Rig, updating: Asked<rpc::UpdateReport>) {
             rig.reactor
                 .reported(Report::GraphTaken {
                     setup: SetupId(7),
@@ -5410,7 +5415,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn an_update_under_way_is_answered_whatever_becomes_of_the_setup() {
-        let refused = |outcome: Result<rpc::Updated, RpcError>, code| {
+        let refused = |outcome: Result<rpc::UpdateReport, RpcError>, code| {
             assert!(matches!(
                 outcome,
                 Err(RpcError::Service(refusal)) if refusal.code == code
@@ -6508,7 +6513,7 @@ mod tests {
     async fn a_pad_grabbed_for_want_of_the_service_is_sent_to_be_hidden_once_it_is_found() {
         let mut rig = rig().await;
         let hider = grabbed_for_want(&mut rig).await;
-        rig.reactor.setups.entries.get_mut("couch").unwrap().hide = Hide::Grab;
+        rig.reactor.setups.entries.get_mut("couch").unwrap().hide = HideMode::Grab;
         rig.reactor.saw(Seen::HiderSocket).await;
         finish(&mut rig.reactor).await;
         assert_eq!(rig.reactor.hiding.mechanism(), payload::Hiding::Service);
@@ -6532,7 +6537,7 @@ mod tests {
         assert_eq!(rig.reactor.hiding.mechanism(), payload::Hiding::Grab);
         let path = rig._dir.path().join("hider.sock");
         let _hider = FakeHider::scripted(&path, Script::default()).unwrap();
-        rig.reactor.setups.entries.get_mut("couch").unwrap().hide = Hide::Full;
+        rig.reactor.setups.entries.get_mut("couch").unwrap().hide = HideMode::Full;
         rig.reactor.saw(Seen::HiderSocket).await;
         // Looked for, and once found, the pad sent to be hidden.
         let looked = rig.reactor.work.join_next().await.unwrap().unwrap();
@@ -6642,7 +6647,7 @@ mod tests {
         finish(&mut rig.reactor).await;
         follow(&mut rig.reactor, 7, Phase::Running);
         let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
-        entry.hide = Hide::Full;
+        entry.hide = HideMode::Full;
         entry.slots[1].pad = Some(id.clone());
         entry.slots[1].present = true;
         let (hiding, errand) = (Arc::clone(&rig.reactor.hiding), Arc::clone(&entry.errand));
@@ -7154,7 +7159,7 @@ mod tests {
         };
         let refused = rig.reactor.buzzable(&by(sound)).unwrap_err();
         assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);
-        assert!(!nothing.any());
+        assert!(!nothing.has_any());
         let refused = rig.reactor.buzzable(&by(nothing)).unwrap_err();
         assert_eq!(refused.code, ErrorCode::BadRequest);
         finish(&mut rig.reactor).await;
@@ -7293,7 +7298,7 @@ mod tests {
                     &wanted,
                     &Database::parse(""),
                     ((&hiding, &errand), &holds),
-                    Hide::Full,
+                    HideMode::Full,
                 )
             })
         };
@@ -7453,7 +7458,7 @@ mod tests {
                 &wanted,
                 &Database::parse(""),
                 ((&hiding, &errand), &holds),
-                Hide::Full,
+                HideMode::Full,
             )
             .map(|_| ())
         })
@@ -7530,7 +7535,7 @@ mod tests {
                     &wanted,
                     &Database::parse(""),
                     ((&hiding, &errand), &holds),
-                    Hide::Full,
+                    HideMode::Full,
                 )
             })
         };

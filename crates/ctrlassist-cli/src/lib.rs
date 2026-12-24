@@ -44,7 +44,7 @@ pub enum Command {
     /// Say whether the daemon is running, which version it is, whether
     /// the setups' audio is on, and which clients are connected: the
     /// tray, the settings window and the terminal interface, each with
-    /// its release.
+    /// its version.
     Status {
         /// Print one JSON object, and exit with status 1 if the daemon is
         /// missing, doesn't say its version, or is incompatible.
@@ -318,7 +318,7 @@ fn blocking(
 /// or nothing if no daemon listens there or it goes away.
 async fn hydrated(socket: &Path) -> Option<DaemonClient> {
     // A session of the command's own, which fails at once when nothing
-    // listens, where a client's link would wait.
+    // listens, where a client's connection would wait.
     let config = ctrlassist_protocol::bootstrap::client_config(socket).ok()?;
     let session = zenoh::open(config).await.ok()?;
     let client = DaemonClient::with_session(session).await;
@@ -351,7 +351,7 @@ mod tests {
     }
 
     /// A socket that can never connect stands in for "no daemon": the
-    /// link fails fast, so completion yields nothing without approaching
+    /// open fails fast, so completion yields nothing without approaching
     /// the budget, and the prompt is never held.
     #[test]
     fn candidates_are_none_and_prompt_without_a_daemon() {

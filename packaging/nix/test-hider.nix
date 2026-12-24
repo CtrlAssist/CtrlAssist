@@ -164,7 +164,7 @@ let
   # A client of the service that does what the fixture's well-behaved one
   # doesn't, speaking the wire format directly: a request and a token,
   # five bytes; a status, a token and a flag, six. Like the client library,
-  # it asks the release on a connection before it passes a descriptor
+  # it asks the version on a connection before it passes a descriptor
   # there, the service taking none until it has admitted the connection,
   # except where it says it doesn't.
   #
@@ -185,7 +185,7 @@ let
   #   hider-probe uids <socket> <first> <count> <each> [hold]
   #       as each of <count> user IDs from <first>, as a user's
   #       subordinate IDs would, opens <each> connections and asks each
-  #       the release; says how many were answered and how many closed at
+  #       the version; says how many were answered and how many closed at
   #       once; with hold, holds them
   #   hider-probe lingering <socket> <count> [<more>]
   #       opens <count> connections and sends nothing, then one more that
@@ -194,7 +194,7 @@ let
   #       holds and whether the last was closed; then opens <more>
   #       connections, sending nothing; holds
   #   hider-probe churn <socket> <count>
-  #       <count> times without pause: connects, asks the release and
+  #       <count> times without pause: connects, asks the version and
   #       closes; says how many were answered and how many refused
   #   hider-probe uhid <name> <phys> [<uniq> combo|merged|low|many|series|elite]
   #       makes a HID game pad through uhid with that phys and no address;
@@ -960,7 +960,7 @@ pkgs.testers.runNixOSTest {
         out = machine.fail("ctrlassist-hider reconcile 2>&1")
         assert "not as root" in out, out
 
-    with subtest("the service says its release to the user in front, and nobody else"):
+    with subtest("the service says its version to the user in front, and nobody else"):
         version = f"ctrlassist-fixture version --socket {SOCKET}"
         told = machine.succeed(f"su -l alice -c '{version}'").strip()
         assert told == "version: ${hider.version}", told
@@ -1233,7 +1233,7 @@ pkgs.testers.runNixOSTest {
             machine.wait_until_succeeds(f"journalctl -u {unit} -o cat | grep -q sent=")
         machine.wait_until_succeeds("journalctl -u idle-bob -o cat | grep -q connected=")
         print("probes: " + machine.succeed("journalctl -u silent-root -u silent-alice -u idle-bob -o cat | grep -E 'sent=|connected=|stopped'").replace("\n", " "))
-        # Served all the same: its release told, a pad hidden and shown again.
+        # Served all the same: its version told, a pad hidden and shown again.
         told = machine.succeed(f"su -l alice -c 'ctrlassist-fixture version --socket {SOCKET}'").strip()
         assert told == "version: ${hider.version}", told
         other, told = hide("served", pads()[A]["event"][0])
@@ -1555,7 +1555,7 @@ pkgs.testers.runNixOSTest {
         print(f"forty user IDs with no seat, eight connections each: {told}")
         assert told == "answered=32 closed=288", told
         # Another user with no seat finds no room; the user at the seat
-        # does: her release told, a pad hidden and shown again.
+        # does: her version told, a pad hidden and shown again.
         told = machine.succeed(f"hider-probe uids {SOCKET} 1001 1 1").strip()
         assert told == "answered=0 closed=1", told
         told = machine.succeed(f"su -l alice -c 'ctrlassist-fixture version --socket {SOCKET}'").strip()
@@ -1592,7 +1592,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl stop ctrlassist-hider.service")
         told = machine.succeed(f"su -l alice -c 'hider-probe eager {SOCKET} {pads()[A]['event'][0]}'").strip()
         assert told == "sent=Operation not permitted", told
-        # The client library asks the release first, and passes the pad
+        # The client library asks the version first, and passes the pad
         # once it is answered: the first client the service ever has
         # hides a pad.
         machine.succeed("systemctl stop ctrlassist-hider.service")

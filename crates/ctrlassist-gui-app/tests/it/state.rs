@@ -1,7 +1,7 @@
 //! The daemon's state in the window: what a snapshot of the mirror
 //! says, and what the window shows of it.
 
-use ctrlassist::{DaemonClient, Hiding, Problem, Profile, Reloaded, TrayClient};
+use ctrlassist::{DaemonClient, Hiding, Problem, Profile, ReloadReport, TrayClient};
 use ctrlassist_daemon::{Daemon, Paths};
 use ctrlassist_gui::state::{
     Presence, Snapshot, ask_for_services, health, reload_banner, reload_summary, watch,
@@ -19,7 +19,7 @@ fn app() -> AppWindow {
 }
 
 #[test]
-fn health_goes_by_whether_a_service_runs_and_the_release_it_reports() {
+fn health_goes_by_whether_a_service_runs_and_the_version_it_reports() {
     let (unknown, away, up) = (Presence::Unknown, Presence::Away, Presence::Up);
     assert_eq!(health(away, None), ServiceHealth::Offline);
     assert_eq!(health(away, Some(VERSION)), ServiceHealth::Offline);
@@ -31,7 +31,7 @@ fn health_goes_by_whether_a_service_runs_and_the_release_it_reports() {
     assert_eq!(health(up, Some(VERSION)), ServiceHealth::Ok);
     assert_eq!(health(up, Some("99.0.0")), ServiceHealth::Incompatible);
     assert_eq!(
-        health(up, Some("not a release")),
+        health(up, Some("not a version")),
         ServiceHealth::Incompatible
     );
 }
@@ -71,7 +71,7 @@ fn empty_lines(app: &AppWindow) -> [String; 2] {
 }
 
 #[test]
-fn the_window_shows_a_snapshot_and_the_banner_for_another_release() {
+fn the_window_shows_a_snapshot_and_the_banner_for_another_version() {
     let app = app();
     // As it opens: nothing known yet, of any of the three.
     assert!(!app.get_daemon_available());
@@ -165,10 +165,10 @@ fn the_window_shows_a_snapshot_and_the_banner_for_another_release() {
 #[test]
 fn a_reload_is_summed_up_and_its_wrong_profiles_listed() {
     assert_eq!(
-        reload_summary(&Reloaded::default()),
+        reload_summary(&ReloadReport::default()),
         "Nothing changed on disk"
     );
-    let reloaded = Reloaded {
+    let reloaded = ReloadReport {
         changed: vec!["couch".into(), "den".into()],
         removed: vec!["desk".into()],
         wrong: vec![Profile {
@@ -186,7 +186,7 @@ fn a_reload_is_summed_up_and_its_wrong_profiles_listed() {
         reload_summary(&reloaded),
         "Profiles: 2 read again, 1 gone, 1 running updated"
     );
-    assert_eq!(reload_banner(&Reloaded::default()).title, "");
+    assert_eq!(reload_banner(&ReloadReport::default()).title, "");
     let banner = reload_banner(&reloaded);
     assert_eq!(banner.message, "den.toml: mode: needs a primary");
 }
@@ -199,13 +199,13 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
         .unwrap();
     let socket = dir.path().join("zenoh.sock");
     let client = DaemonClient::connect(&socket).unwrap();
-    let tray = TrayClient::beside(&client);
-    // Not known to be away until the client's link has found nobody.
+    let tray = TrayClient::with_daemon(&client);
+    // Not known to be away until the client's connection has found nobody.
     let first = Snapshot::read(&client, &tray);
     assert!(first.presence != Presence::Up);
     tokio::time::timeout(std::time::Duration::from_secs(20), async {
-        client.presence_known().await;
-        tray.presence_known().await;
+        client.wait_presence_known().await;
+        tray.wait_presence_known().await;
     })
     .await
     .expect("nobody on the socket is no daemon, and no tray");
@@ -302,7 +302,7 @@ async fn start_daemon(socket: &std::path::Path) -> Daemon {
 /// `socket` set up as the window sets its own up.
 async fn watched(socket: &std::path::Path) -> mpsc::UnboundedReceiver<Snapshot> {
     let daemon = DaemonClient::connect(socket).expect("a client needs no daemon to connect");
-    let tray = TrayClient::beside(&daemon);
+    let tray = TrayClient::with_daemon(&daemon);
     let (shown, snapshots) = mpsc::unbounded_channel();
     tokio::spawn(watch(daemon, tray, move |snapshot| {
         // Nobody is reading once the case has ended.
@@ -312,8 +312,9 @@ async fn watched(socket: &std::path::Path) -> mpsc::UnboundedReceiver<Snapshot> 
 }
 
 /// A window opened beside a running daemon and tray never shows either
-/// as away: its clients read neither until their link has a session and the
-/// services' keys subscribed, and until then each is being looked for.
+/// as away: its clients read neither until their connection has a session
+/// and the services' keys subscribed, and until then each is being looked
+/// for.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away() {
     let dir = tempfile::Builder::new()
@@ -327,20 +328,20 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
     let serving = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
         .await
         .unwrap();
-    let _there = ctrlassist::Announcement::on(&serving, ctrlassist::ClientKind::Tray)
+    let _there = ctrlassist::Announcement::declare(&serving, ctrlassist::ClientKind::Tray)
         .await
         .unwrap();
     // Declared is sent, not yet the daemon's to relay: up, for a window,
     // is from when the daemon holds it.
     let looking = DaemonClient::connect(&socket).unwrap();
     tokio::time::timeout(CONVERGE, async {
-        while looking.clients().is_empty() {
+        while looking.list_clients().is_empty() {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
     })
     .await
     .expect("the tray's token reaches the daemon");
-    // Each window's clients have a link of their own, so each run races
+    // Each window's clients have a connection of their own, so each run races
     // the first snapshots against the services being found anew.
     for _ in 0..10 {
         let mut snapshots = watched(&socket).await;
@@ -365,7 +366,7 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
 }
 
 /// With no daemon, the window shows the daemon and the tray as being
-/// looked for until the clients' link has found nobody on the socket,
+/// looked for until the clients' connection has found nobody on the socket,
 /// and as away from then. No event comes with those answers: the
 /// loop reads again for them.
 #[tokio::test(flavor = "multi_thread")]
@@ -402,6 +403,6 @@ async fn on_a_socket_not_the_users_own_the_window_asks_no_bus_for_a_daemon_or_a_
         .unwrap();
     let socket = dir.path().join("zenoh.sock");
     let daemon = DaemonClient::connect(&socket).unwrap();
-    let tray = TrayClient::beside(&daemon);
+    let tray = TrayClient::with_daemon(&daemon);
     assert_eq!(ask_for_services(daemon, tray, socket).await, (false, false));
 }

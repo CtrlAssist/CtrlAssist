@@ -9,8 +9,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ctrlassist::{
-    Identity, Mirror, MirrorButton, MirrorContact, MirrorMotion, MirrorTouch, Pad, Phase, Profile,
-    Setup, SetupSink, SetupSource,
+    Identity, Pad, PadSnapshot, Phase, Profile, Setup, SetupSink, SetupSource, SnapshotButton,
+    SnapshotContact, SnapshotMotion, SnapshotTouch,
 };
 use ctrlassist_gui::live::{Newest, draw, state_of, wire_with};
 use ctrlassist_gui::pads::{rows, show};
@@ -181,31 +181,31 @@ fn shown(app: &AppWindow, id: &str) -> bool {
         .any(|element| element.computed_opacity() > 0.0)
 }
 
-fn everything() -> Mirror {
-    Mirror {
+fn everything() -> PadSnapshot {
+    PadSnapshot {
         left: [0.5, -0.25],
         right: [0.0, 1.0],
         triggers: [0.0, 0.75],
-        buttons: vec![MirrorButton::South, MirrorButton::DpadLeft],
+        buttons: vec![SnapshotButton::South, SnapshotButton::DpadLeft],
         touched: Vec::new(),
-        motion: Some(MirrorMotion {
+        motion: Some(SnapshotMotion {
             gyro: [90.0, 0.0, -45.0],
             accel: [0.0, 1.0, 0.0],
         }),
         touchpad: Some([
-            MirrorContact {
+            SnapshotContact {
                 down: true,
                 x: 0.25,
                 y: 0.5,
             },
-            MirrorContact::default(),
+            SnapshotContact::default(),
         ]),
         second_touchpad: None,
     }
 }
 
-fn plain() -> Mirror {
-    Mirror {
+fn plain() -> PadSnapshot {
+    PadSnapshot {
         motion: None,
         touchpad: None,
         ..everything()
@@ -215,21 +215,21 @@ fn plain() -> Mirror {
 /// A Steam Controller's: a thumb on its left trackpad's upper right,
 /// pressing it, and one resting on its right stick; an upper back button
 /// held, and a hand on its left grip.
-fn steam() -> Mirror {
-    Mirror {
+fn steam() -> PadSnapshot {
+    PadSnapshot {
         buttons: vec![
-            MirrorButton::South,
-            MirrorButton::UpperLeftBack,
-            MirrorButton::SecondTouchpad,
+            SnapshotButton::South,
+            SnapshotButton::UpperLeftBack,
+            SnapshotButton::SecondTouchpad,
         ],
-        touched: vec![MirrorTouch::RightStick, MirrorTouch::LeftGrip],
+        touched: vec![SnapshotTouch::RightStick, SnapshotTouch::LeftGrip],
         second_touchpad: Some([
-            MirrorContact {
+            SnapshotContact {
                 down: true,
                 x: 0.75,
                 y: 0.25,
             },
-            MirrorContact::default(),
+            SnapshotContact::default(),
         ]),
         ..everything()
     }
@@ -343,7 +343,7 @@ fn a_burst_of_states_draws_the_newest_alone() {
     // it is asked to draw once.
     let asks = (0..100)
         .filter(|turn| {
-            newest.offer(Mirror {
+            newest.offer(PadSnapshot {
                 triggers: [0.0, *turn as f32 / 100.0],
                 ..plain()
             })
@@ -474,7 +474,7 @@ fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
     // touchpad, then a Steam Controller's.
     let mut steam_drawn = vec!["pads-live-pad"];
     steam_drawn.extend(STEAM_PARTS);
-    for (pad, mirror, drawn) in [
+    for (pad, snapshot, drawn) in [
         (
             PRIMARY,
             everything(),
@@ -484,7 +484,7 @@ fn the_drawn_pad_and_its_sensor_rows_stay_inside_their_card() {
         (STEAM, steam(), steam_drawn),
     ] {
         select(&app, pad);
-        draw(&app, pad, &mirror);
+        draw(&app, pad, &snapshot);
         // The window at its opening width, wider, and at the least a
         // couch has it, where the detail takes the list's place.
         for (couch, width) in [
@@ -921,7 +921,7 @@ fn the_drawing_follows_the_pad_and_not_what_its_state_carries() {
 fn each_button_of_a_playstation_pad_lights_its_own_part() {
     let (app, _asked) = app();
     select(&app, PRIMARY);
-    let resting = Mirror {
+    let resting = PadSnapshot {
         buttons: Vec::new(),
         ..everything()
     };
@@ -929,27 +929,27 @@ fn each_button_of_a_playstation_pad_lights_its_own_part() {
     settle();
     assert_eq!(drawn(&app).lit, BTreeSet::new(), "nothing held");
     for (button, part) in [
-        (MirrorButton::South, "south"),
-        (MirrorButton::East, "east"),
-        (MirrorButton::North, "north"),
-        (MirrorButton::West, "west"),
-        (MirrorButton::LeftBumper, "left-bumper"),
-        (MirrorButton::RightBumper, "right-bumper"),
-        (MirrorButton::Select, "select"),
-        (MirrorButton::Start, "start"),
-        (MirrorButton::Mode, "mode"),
-        (MirrorButton::LeftThumb, "left-stick"),
-        (MirrorButton::RightThumb, "right-stick"),
-        (MirrorButton::DpadUp, "dpad-up"),
-        (MirrorButton::DpadDown, "dpad-down"),
-        (MirrorButton::DpadLeft, "dpad-left"),
-        (MirrorButton::DpadRight, "dpad-right"),
-        (MirrorButton::Touchpad, "touchpad"),
+        (SnapshotButton::South, "south"),
+        (SnapshotButton::East, "east"),
+        (SnapshotButton::North, "north"),
+        (SnapshotButton::West, "west"),
+        (SnapshotButton::LeftBumper, "left-bumper"),
+        (SnapshotButton::RightBumper, "right-bumper"),
+        (SnapshotButton::Select, "select"),
+        (SnapshotButton::Start, "start"),
+        (SnapshotButton::Mode, "mode"),
+        (SnapshotButton::LeftThumb, "left-stick"),
+        (SnapshotButton::RightThumb, "right-stick"),
+        (SnapshotButton::DpadUp, "dpad-up"),
+        (SnapshotButton::DpadDown, "dpad-down"),
+        (SnapshotButton::DpadLeft, "dpad-left"),
+        (SnapshotButton::DpadRight, "dpad-right"),
+        (SnapshotButton::Touchpad, "touchpad"),
     ] {
         draw(
             &app,
             PRIMARY,
-            &Mirror {
+            &PadSnapshot {
                 buttons: vec![button],
                 ..resting.clone()
             },

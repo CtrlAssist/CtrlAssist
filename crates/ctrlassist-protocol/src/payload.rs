@@ -20,8 +20,8 @@ pub struct Daemon {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub config: String,
     /// The version of the hiding service, or `None` while the daemon
-    /// can't use the service: it isn't running, can't be reached,
-    /// or refused the daemon.
+    /// is still looking for the service or can't use it: it isn't
+    /// running, can't be reached, or refused the daemon.
     ///
     /// The daemon asks for it on every connection to the service. Only
     /// the daemon can report it, because the daemon is the service's
@@ -208,9 +208,10 @@ pub struct Pad {
     /// 3 is USB, 5 is Bluetooth. Absent while the pad isn't connected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bus: Option<u16>,
-    /// The pad's battery, as the kernel's driver last reported it.
-    /// `None` for a pad that has no battery, that isn't connected, or
-    /// whose driver hasn't read the battery yet.
+    /// The pad's battery, as the kernel's driver last reported it, or
+    /// as the pad itself did for a Steam Controller that a setup holds.
+    /// `None` for a pad that has no battery or isn't connected, or
+    /// while its battery isn't known.
     pub battery: Option<Battery>,
 }
 
@@ -287,9 +288,9 @@ pub enum BatteryState {
 
 impl Pad {
     /// Returns whether the pad is a Steam Controller (2026), on any of
-    /// its transports. The daemon reads such a pad through its raw
-    /// node, holds it rather than hiding it, and can't leave it visible
-    /// to games in a setup.
+    /// its transports. A setup reads such a pad through its raw node,
+    /// whether or not the hiding service has hidden it, and so can't
+    /// leave it visible to games.
     #[must_use]
     pub const fn is_steam_controller(&self) -> bool {
         is_steam_controller(self.vendor, self.product)
@@ -415,7 +416,8 @@ pub struct Setup {
     pub nodes: Vec<SetupNode>,
     /// Whether the profile the daemon keeps now differs from the one
     /// this setup runs, or is gone. An `update` would then change
-    /// something, or be refused because there is no profile.
+    /// something, or be refused because the profile is gone or can't
+    /// run.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stale: bool,
 }
@@ -489,7 +491,7 @@ pub enum Phase {
     Held,
     /// The setup stopped working after it had started; `reason` says
     /// why. Its virtual pads are gone. It stays listed until it is
-    /// stopped. A setup that couldn't start isn't listed: its start is
+    /// stopped, or an update starts it afresh. A setup that couldn't start isn't listed: its start is
     /// refused.
     Failed,
 }
@@ -546,8 +548,9 @@ pub struct SetupSink {
     /// names in the profile.
     pub microphones: Vec<String>,
     /// The pads whose actuators are driven now by the sound a game
-    /// plays for them, by their names in the profile. These are the
-    /// pads that a rumble of the virtual pad would reach.
+    /// plays for them, by their names in the profile. For a virtual pad
+    /// with audio, these are the connected pads that its rumble would
+    /// reach; for one without, there are none.
     pub haptics: Vec<String>,
     /// The battery the virtual pad reports to a game and to the
     /// desktop: the lowest of the batteries of the setup's pads. `None`

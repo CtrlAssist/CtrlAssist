@@ -18,8 +18,8 @@ use crate::{keys, rpc};
 
 /// An rpc: its key, and the types it carries.
 pub trait Rpc {
-    /// The type that addresses a call: `()` for an rpc of the daemon
-    /// itself.
+    /// The type that addresses a call: `()` where the key is the verb's
+    /// alone.
     type Target: ?Sized;
     /// The request body, sent as JSON: `()` for an rpc that takes none.
     type Request: Serialize + DeserializeOwned;
@@ -235,7 +235,7 @@ pub mod daemon {
         rpcs: {
             /// Returns the daemon's version.
             Info = "info" (()) -> rpc::ServiceInfo, read;
-            /// Rereads the daemon's files from disk, and updates what
+            /// Rereads the profiles' files from disk, and updates what
             /// is running to match them.
             Reload = "reload" (()) -> rpc::ReloadReport, untimed;
         }

@@ -1491,8 +1491,9 @@ async fn a_pad_in_a_setup_is_buzzed_through_the_setup() {
     }
     let fake = ctrlassist_test::RumblePad::new("Setup Rumble Pad", VENDOR, 0x8501).unwrap();
     let (_dir, socket) = socket();
-    // With the hiding service, the daemon's only way to reach the pad
-    // is the descriptor its setup holds.
+    // With the real hiding service, the daemon's only way to reach the
+    // pad would be the descriptor its setup holds. The stand-in hides
+    // nothing.
     let _hider = ctrlassist_test::FakeHider::listen(&socket.with_file_name("hider.sock")).unwrap();
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;

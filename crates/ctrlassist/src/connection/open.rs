@@ -61,7 +61,7 @@ impl ZenohOpener {
 }
 
 /// Runs `work` on a dedicated thread and returns its result, or `None`
-/// if the thread can't be spawned.
+/// if the thread can't be spawned or `work` panics.
 ///
 /// `zenoh::open` blocks its thread until it has an answer. A stalled
 /// daemon answers late, and an open told to wait for a daemon that

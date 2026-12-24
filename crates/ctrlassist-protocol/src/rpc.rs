@@ -185,8 +185,8 @@ pub struct SelectRequest {
     pub choice: Option<String>,
 }
 
-/// The reply to `reload`: what the daemon found changed in its files,
-/// and what it is doing about it.
+/// The reply to `reload`: what the daemon found changed in its
+/// profiles' files, and what it is doing about it.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ReloadReport {
     /// The names of the profiles that are new or whose text changed.

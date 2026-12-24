@@ -23,8 +23,7 @@ const BOTH_PLAYERS: &str =
 const IN_TURN: &str = include_str!("../../../../docs/book/src/guide/recipes/in-turn.toml");
 const DISGUISE: &str = include_str!("../../../../docs/book/src/guide/recipes/disguise.toml");
 
-/// The made-up pads that the recipes name, in the order they appear in
-/// each recipe.
+/// The made-up pads that the recipes name.
 const FIRST: &str = "0a:1b:2c:3d:4e:14";
 const SECOND: &str = "a4:5e:60:c1:22:07";
 const THIRD: &str = "1a:2b:3c:4d:5e:da";

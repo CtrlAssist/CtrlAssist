@@ -65,7 +65,8 @@ pub enum StateEvent {
         pad: String,
     },
     /// A profile's state changed in the mirror: it was put or deleted,
-    /// or it was cleared from the mirror because the daemon went away.
+    /// a reload found its file changed or gone, or it was cleared from
+    /// the mirror because the daemon went away.
     /// Re-read [`DaemonClient::list_profiles`].
     ProfileChanged {
         /// The profile's name.
@@ -287,9 +288,10 @@ impl DaemonClient {
     /// its instance and its version, ordered by those three. This
     /// client is among them if it [announces](Self::announce) itself.
     ///
-    /// The list is empty while no daemon is there to relay the
-    /// announcements, and complete from the moment one is, unless the
-    /// query for them failed, when the rest are added as they arrive.
+    /// The list is empty until this client is connected to a daemon,
+    /// which relays the announcements, and complete from then on,
+    /// unless the query for them failed, when the rest are added as
+    /// they arrive.
     /// It is read from this client's connection, with no rpc.
     /// [`StateEvent::ClientsChanged`] is sent when it should be read
     /// again.
@@ -452,8 +454,9 @@ impl DaemonClient {
     }
 
     /// Keeps `toml` as the profile `name`, creating it or replacing the
-    /// one that has the name. A managed profile that isn't running is
-    /// then started if its pads are connected.
+    /// one that has the name. A managed profile that has no setup is
+    /// then started if its pads are connected and free, and its
+    /// virtual pads can be made.
     ///
     /// The daemon writes the profile to disk before it answers. The
     /// call waits for the answer for as long as the daemon is there, up
@@ -653,7 +656,9 @@ impl DaemonClient {
     ///
     /// `choice` is one of the node's [`SetupNode::choices`], given by
     /// its name or by its position among them. `None` moves to the next
-    /// choice, as the node's switch button would.
+    /// choice, as the node's switch button would, passing over one
+    /// whose pad isn't connected unless the node follows a named
+    /// switch.
     ///
     /// `node` can also be an audio node in the `selected` mode, which
     /// [`Setup::nodes`] doesn't list. Its choices are the pads that the
@@ -662,12 +667,13 @@ impl DaemonClient {
     ///
     /// Returns once the daemon has passed the request on. The setup's
     /// state shows when the node has moved. The request is passed on
-    /// but changes nothing in two cases:
+    /// but changes nothing if:
     ///
     /// - the choice is already selected;
     /// - the choice is a mux's input whose pad isn't connected, or an
     ///   audio node's pad that isn't, unless the node follows a named
-    ///   switch.
+    ///   switch;
+    /// - `choice` is `None` and there is no other choice to move to.
     ///
     /// # Errors
     ///
@@ -717,7 +723,9 @@ impl DaemonClient {
     ///   starting.
     /// - [`ErrorCode::AmbiguousPad`] if more than one known pad does.
     /// - [`ErrorCode::PadDisconnected`] if the pad isn't connected, or
-    ///   a setup has it and is starting or taking up a change.
+    ///   a setup has it but can't reach it now: the setup is starting,
+    ///   is taking up a change, or hasn't taken the pad back since it
+    ///   went.
     /// - [`ErrorCode::PadWithoutRumble`] if the pad has no rumble
     ///   motors the kernel can drive, and no lights or speaker that
     ///   could identify it instead.
@@ -745,15 +753,13 @@ impl DaemonClient {
     /// Fails as [`Self::identify_pad`] does. The daemon also refuses
     /// with:
     ///
-    /// - [`ErrorCode::NothingToIdentifyBy`] if `by` leaves out the buzz
-    ///   and nothing else it asks for can be used: the pad lacks it,
-    ///   the daemon has no audio to play a tone with, or a setup has
-    ///   the pad without hiding it, which leaves only a USB pad's
-    ///   speaker. Also, whether or not the buzz is asked for, if the
-    ///   pad isn't buzzed and its lights and speaker are reached by a
-    ///   raw node that can't be opened. With the buzz asked for, a pad
-    ///   that has no rumble, lights or speaker to use is refused with
-    ///   [`ErrorCode::PadWithoutRumble`].
+    /// - [`ErrorCode::NothingToIdentifyBy`] if nothing `by` asks for
+    ///   can be used on the pad now, and the message says what can't
+    ///   be: for example, `by` leaves out the buzz and the pad has no
+    ///   lights or speaker to use, or its lights and speaker are
+    ///   reached by a raw node that can't be opened. With the buzz
+    ///   asked for, a pad that has no rumble, lights or speaker to use
+    ///   is refused with [`ErrorCode::PadWithoutRumble`].
     /// - [`ErrorCode::BadRequest`] if `by` selects nothing.
     pub async fn identify_pad_by(
         &self,
@@ -834,10 +840,10 @@ impl DaemonClient {
         Ok(self.call::<profile::Schema>(&()).await?.fields)
     }
 
-    /// Makes the daemon read its files again, to pick up edits made
-    /// other than through it, and update the running setups to match.
-    /// A new or changed profile that is managed and isn't running is
-    /// started if its pads are connected.
+    /// Makes the daemon read its profiles' files again, to pick up
+    /// edits made other than through it, and update the setups to
+    /// match. A new or changed profile that is managed and has no setup
+    /// is started on the same terms as by [`Self::put_profile`].
     ///
     /// Returns what the daemon found changed and the setups whose
     /// profiles changed, which it tries to update. The updates are

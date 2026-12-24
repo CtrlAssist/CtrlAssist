@@ -77,9 +77,10 @@ pub enum Error {
         /// The underlying failure, if there is one.
         source: Option<BoxError>,
     },
-    /// The service runs a version this client can't talk to, one with a
-    /// different `major.minor`. Restart the service or upgrade so that
-    /// the two match.
+    /// The service runs a version this client can't talk to: one with a
+    /// different `major.minor`, or, if either is a pre-release, any
+    /// other version. Restart the service or upgrade so that the two
+    /// match.
     VersionMismatch {
         /// The service whose version doesn't match.
         service: Service,

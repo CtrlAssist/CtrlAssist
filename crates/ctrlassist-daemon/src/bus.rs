@@ -32,7 +32,7 @@ impl BusName {
 /// Whether `socket` is the user's own, the one the bus starts a service
 /// on: one told to use another, as a test's is, isn't the one a client
 /// asking the bus would then find.
-fn is_users_own(socket: &Path) -> bool {
+pub(crate) fn is_users_own(socket: &Path) -> bool {
     let own = ctrlassist_protocol::bootstrap::default_socket_path().ok();
     is_the_same(own.as_deref(), socket)
 }

@@ -4,6 +4,7 @@
 //! in the user's runtime directory: the pads it knows, the profiles it
 //! keeps and the setups that run them, as state and rpcs.
 
+pub mod appimage;
 mod audio;
 mod blacklist;
 mod book;
@@ -21,6 +22,7 @@ mod seat;
 pub mod service;
 mod setups;
 mod store;
+pub mod system;
 
 use std::ffi::OsString;
 use std::fs::OpenOptions;
@@ -516,7 +518,10 @@ impl Daemon {
             warn!("real-time scheduling was refused; input latency under load is not dependable");
         }
         if !uinput {
-            warn!("/dev/uinput can't be opened; no virtual pad can be made until it can");
+            warn!(
+                "/dev/uinput can't be opened; no virtual pad can be made until it can{}",
+                system::advice()
+            );
         }
 
         // The token is what clients take as "the daemon is there": every

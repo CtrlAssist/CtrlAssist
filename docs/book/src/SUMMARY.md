@@ -34,3 +34,4 @@
 # Experimental
 
 - [Flatpak](./experimental/flatpak.md)
+- [AppImage](./experimental/appimage.md)

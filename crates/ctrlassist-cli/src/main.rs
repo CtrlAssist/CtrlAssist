@@ -14,6 +14,7 @@ mod pads;
 mod profiles;
 mod setups;
 mod status;
+mod system;
 
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -72,6 +73,8 @@ fn run() -> Result<()> {
             // thread, so this is the process's only one.
             return unsafe { ctrlassist_tray::service::main(args) };
         }
+        // Run by root, who has no daemon and so no socket to find.
+        Command::System(command) => return system::run(&command),
         command => command,
     };
     let socket = ctrlassist_daemon::given_or(
@@ -111,7 +114,7 @@ fn run() -> Result<()> {
                 } => setups::select(&socket, &setup, &node, choice.as_deref()).await,
                 Command::Reload => setups::reload(&socket).await,
                 Command::Tui => ctrlassist_tui::run(&socket).await,
-                Command::Service(_) => Ok(()),
+                Command::Service(_) | Command::System(_) => Ok(()),
             }
         })
 }

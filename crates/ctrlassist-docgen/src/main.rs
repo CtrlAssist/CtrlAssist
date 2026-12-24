@@ -80,6 +80,7 @@ mod tests {
             "ctrlassist select",
             "ctrlassist update",
             "ctrlassist service tray",
+            "ctrlassist system install",
         ] {
             assert!(
                 reference.contains(&format!("`{verb}`")),

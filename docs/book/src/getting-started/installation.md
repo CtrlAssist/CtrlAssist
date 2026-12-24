@@ -163,6 +163,10 @@ Types and defaults are in each option's description in [`module.nix`](https://gi
 
 Where none of these packages can be installed, as on SteamOS, CtrlAssist also comes as a Flatpak. It is experimental, a file from the releases page and not on Flathub, and it does less than a package: a Flatpak can't install the hiding service, or change the system it runs on. Don't install it beside a package. The [Flatpak](../experimental/flatpak.md) page has how to install it, what it is allowed and what it lacks; the rest of this page is for the packages.
 
+## AppImage
+
+CtrlAssist also comes as an AppImage, one file from the releases page that is opened with nothing installed. It is experimental and, without the hiding service, does less than a package. The [AppImage](../experimental/appimage.md) page has how to open it and what it lacks.
+
 ## After installation
 
 After a fresh install, the daemon and the tray start at your next graphical login, and the real-time limit takes effect then too. To start them now:

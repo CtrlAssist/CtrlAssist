@@ -213,6 +213,9 @@ pub fn run() -> Result<()> {
     if let Some(tray) = &tray {
         tray.look_up(&socket);
     }
+    // From an AppImage, what the bus starts either by, and the tray the
+    // window: written though both are up, for when they are next started.
+    let from_appimage = rt.block_on(ctrlassist_daemon::appimage::prepare(&socket));
     rt.spawn(state::ask_for_services(
         daemon.clone(),
         tray.clone(),
@@ -265,7 +268,7 @@ pub fn run() -> Result<()> {
     // One writer, so a held arrow's run of scale changes lands in order
     // and the exit below can wait for the last one.
     let writer = std::rc::Rc::new(couch::PrefsWriter::spawn(gui_config_path, kept));
-    login::wire(&app, &prefs, &writer);
+    login::wire(&app, &prefs, &writer, from_appimage);
     {
         let couch = app.global::<Couch>();
         couch.set_active(couch_active);

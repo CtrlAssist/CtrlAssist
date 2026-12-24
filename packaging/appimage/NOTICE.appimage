@@ -1,0 +1,38 @@
+CtrlAssist's AppImage carries two things that CtrlAssist's packages don't.
+
+Its runtime, the program at the head of the file that mounts the rest and
+starts it, is the AppImage project's type 2 runtime, release 20251108,
+unchanged (https://github.com/AppImage/type2-runtime, whose source and
+build scripts are at that tag).
+
+Copyright (c) 2004-23 probonopd, under the MIT license, in
+appimage-runtime.LICENSE. It is linked statically with these libraries,
+each under its own license, in the file named beside it:
+
+  libfuse 3.15.0, LGPL-2.1      libfuse.LGPL2.txt
+  squashfuse 0.5.2              squashfuse.LICENSE
+  Zstandard                     zstd.LICENSE
+  zlib                          zlib.LICENSE
+  mimalloc                      mimalloc.LICENSE
+  musl                          musl.COPYRIGHT
+
+The runtime can be built again with another libfuse from that source, and
+put in place of this one: the rest of the file begins where
+`--appimage-offset` says.
+
+Its icon, io.github.ctrlassist.CtrlAssist.svg, and the picture of it in
+.DirIcon, are the `applications-games` icon of KDE's Breeze icon theme,
+release 6.32.0, unchanged but for its name and, in .DirIcon, drawn as a PNG
+(https://invent.kde.org/frameworks/breeze-icons, at
+icons/categories/32/applications-games.svg).
+
+Copyright (C) 2014 Uri Herrera <uri_herrera@nitrux.in> and others
+
+The Breeze icon theme is free software, distributed under the GNU Lesser
+General Public License, version 3 or (at your option) any later version
+(LGPL-3.0-or-later). Its own statement of that, and the license's text,
+are in breeze-icons.COPYING-ICONS. The icon is an SVG file, which is its
+source.
+
+All of these files are beside this one, under usr/share/doc/ctrlassist.
+Everything else in the AppImage is as NOTICE, there too, says.

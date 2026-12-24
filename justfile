@@ -216,10 +216,24 @@ msrv:
 # The checks are in packaging/nix/test-*.nix. Each boots a NixOS virtual
 # machine, so they need KVM and take a minute or two.
 #
+# `appimage` tries the file `just package-appimage` last made, which no
+# flake can see: it is named in the environment, and the check is there
+# only where it is.
+#
 # Run one virtual machine check, such as `just vm platform`
 [group('ci')]
 vm name:
-    nix build ".#checks.$(nix eval --raw --impure --expr builtins.currentSystem).{{ name }}" --print-build-logs
+    #!/usr/bin/env bash
+    set -euo pipefail
+    impure=()
+    if [ {{ quote(name) }} = appimage ]; then
+        version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+        export CTRLASSIST_APPIMAGE=$PWD/target/{{ _package_triple }}/dist/ctrlassist-$version-{{ package_arch }}.AppImage
+        [ -e "$CTRLASSIST_APPIMAGE" ] || { echo "$CTRLASSIST_APPIMAGE isn't there: run just package-appimage" >&2; exit 1; }
+        impure=(--impure)
+    fi
+    system=$(nix eval --raw --impure --expr builtins.currentSystem)
+    nix build "${impure[@]}" ".#checks.$system."{{ quote(name) }} --print-build-logs
 
 # --- Dev -----------------------------------------------------------------
 #
@@ -715,6 +729,84 @@ package-archlinux: licenses-html completions package-build
 [group('package')]
 package-all: package-deb package-rpm package-archlinux
 
+appimage_id := "io.github.ctrlassist.CtrlAssist"
+appimage_dir := "target/appimage"
+
+# The packages' own binaries as one file: a squashfs image behind the
+# AppImage project's runtime, which mounts it. What isn't built here (that
+# runtime, the icon, and their licenses' texts) is fetched by digest, as
+# packaging/appimage/sources.txt lists it, and kept under target/appimage/.
+# Joined here and not by appimagetool, which nixpkgs doesn't have.
+#
+# Its copy of the desktop entry names the app ID for the icon, as the
+# Flatpak's does, and leaves out two lines that hold only where the package
+# is installed: `TryExec`, which would hide the entry with no
+# `ctrlassist-gui` on the path, and `DBusActivatable`, with no service file
+# to start the window by.
+#
+# SOURCE_DATE_EPOCH (the commit time), which mksquashfs reads, makes the
+# same binaries give the same file.
+#
+# Build the AppImage
+[group('package')]
+package-appimage: licenses-html package-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fetched={{ appimage_dir }}/fetched dir={{ appimage_dir }}/AppDir-{{ package_arch }}
+    mkdir -p "$fetched"
+    while read -r digest name url; do
+        [ "$digest" = "#" ] && continue
+        echo "$digest  $fetched/$name" | sha256sum --status -c 2>/dev/null && continue
+        curl --fail --silent --show-error --location --output "$fetched/$name" "$url"
+        echo "$digest  $fetched/$name" | sha256sum --quiet -c
+    done < packaging/appimage/sources.txt
+
+    rm -rf "$dir"
+    install -Dm0755 -t "$dir" packaging/appimage/AppRun
+    install -Dm0755 -t "$dir/usr/bin" target/nfpm-dist/ctrlassist target/nfpm-dist/ctrlassist-gui
+    # The tray's translations, where it looks for them.
+    mkdir -p "$dir/usr/share"
+    cp -r {{ locale_dir }} "$dir/usr/share/locale"
+    entry=$dir/usr/share/applications/{{ appimage_id }}.desktop
+    install -Dm0644 -t "$dir/usr/share/applications" packaging/freedesktop/{{ appimage_id }}.desktop
+    sed -i -e 's|^Icon=.*|Icon={{ appimage_id }}|' -e '/^TryExec=/d' -e '/^DBusActivatable=/d' "$entry"
+    desktop-file-validate "$entry"
+    install -Dm0644 -t "$dir/usr/share/metainfo" packaging/freedesktop/{{ appimage_id }}.metainfo.xml
+    icon=$dir/usr/share/icons/hicolor/scalable/apps/{{ appimage_id }}.svg
+    install -Dm0644 "$fetched/applications-games.svg" "$icon"
+    # The format wants the entry and the icon at the top as well.
+    ln -s "${entry#"$dir/"}" "${icon#"$dir/"}" "$dir/"
+    rsvg-convert --width 256 --height 256 --output "$dir/.DirIcon" "$icon"
+    doc=$dir/usr/share/doc/ctrlassist
+    install -Dm0644 -t "$doc" LICENSE packaging/licensing/NOTICE \
+        packaging/licensing/THIRD-PARTY-LICENSES.html packaging/appimage/NOTICE.appimage \
+        "$fetched"/{libfuse.LGPL2.txt,musl.COPYRIGHT,breeze-icons.COPYING-ICONS} \
+        "$fetched"/{squashfuse,zstd,zlib,mimalloc}.LICENSE
+    install -m0644 "$fetched/runtime.LICENSE" "$doc/appimage-runtime.LICENSE"
+
+    version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "ctrlassist-cli").version')
+    out=target/{{ _package_triple }}/dist/ctrlassist-$version-{{ package_arch }}.AppImage
+    rm -f "$out" "$dir.squashfs"
+    SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) mksquashfs "$dir" "$dir.squashfs" \
+        -comp zstd -all-root -no-xattrs -no-progress -quiet
+    cat "$fetched/runtime-{{ package_arch }}" "$dir.squashfs" > "$out"
+    chmod 755 "$out"
+    echo "$out"
+
+# For the host's architecture, unpacked and not mounted, so with no FUSE.
+#
+# Run the built AppImage as far as saying its release and finding no daemon
+[group('package')]
+appimage-try:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "ctrlassist-cli").version')
+    app=target/{{ _package_triple }}/dist/ctrlassist-$version-{{ package_arch }}.AppImage
+    socket=$(mktemp -d)/none.sock
+    "$app" --appimage-extract-and-run --version | grep -F "$version"
+    # Which ends with status 1 where there is none.
+    { "$app" --appimage-extract-and-run --socket "$socket" status --json || true; } | grep -F '"alive":false'
+
 # What each container is asked after installing its package: the command
 # runs on that distribution's glibc and finds its libraries, says there is
 # no daemon, and completes its own words; the hiding service runs and
@@ -753,6 +845,25 @@ _package_checks := '''
     echo "installed and working"
 '''
 
+# What each container is asked of the AppImage, beside the package whose
+# dependencies are the libraries it needs. A container has no FUSE, so it
+# is unpacked and run from there, as it is on a machine without; the window
+# runs as far as saying its release.
+_appimage_checks := '''
+    set -eu
+    app=$(echo /dist/ctrlassist-"$version"-*.AppImage)
+    "$app" --appimage-extract-and-run --version | grep -qF "$version"
+    "$app" --appimage-extract-and-run status --json 2>/dev/null | grep -q '"alive":false'
+    cd "$(mktemp -d)"
+    "$app" --appimage-extract >/dev/null
+    squashfs-root/AppRun --version | grep -qF "$version"
+    squashfs-root/usr/bin/ctrlassist-gui --version | grep -qF "$version"
+    for file in .DirIcon io.github.ctrlassist.CtrlAssist.desktop io.github.ctrlassist.CtrlAssist.svg \
+        usr/share/doc/ctrlassist/NOTICE.appimage usr/share/doc/ctrlassist/THIRD-PARTY-LICENSES.html
+    do test -s "squashfs-root/$file" || { echo "missing from the AppImage: $file"; exit 1; }; done
+    echo "the AppImage works"
+'''
+
 # Needs docker. Each package is installed by its distribution's own
 # package manager, which also resolves the libraries it declares, in a
 # container that has never seen the build. Ubuntu 24.04 is the oldest
@@ -760,27 +871,46 @@ _package_checks := '''
 # are checked for being there, not for starting: the NixOS VM check starts
 # them.
 #
+# openSUSE Tumbleweed takes none of the packages and has the AppImage
+# alone, with the libraries any desktop there has.
+#
 # Install each package in a clean container of its distribution and try it
 [group('package')]
-package-test: package-all
+package-test: package-all package-appimage
     #!/usr/bin/env bash
     set -euo pipefail
     dist=target/{{ _package_triple }}/dist
+    # An earlier release's packages may still be beside this one's.
+    version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "ctrlassist-cli").version')
+    logs=$(mktemp -d)
+    trap 'rm -rf "$logs"' EXIT
+    # Side by side, each with a log of its own, shown once it is done.
+    declare -A running
     try() {
-        local image=$1 install=$2
-        echo "--- $image"
-        docker run --rm -v "$PWD/$dist:/dist:ro" "$image" sh -c "$install && $checks"
+        local image=$1 install=$2 checks=$3
+        docker run --rm -e version="$version" -v "$PWD/$dist:/dist:ro" "$image" sh -c "$install && $checks" \
+            >"$logs/${image//[:\/]/-}" 2>&1 &
+        running[$image]=$!
     }
-    checks={{ quote(_package_checks) }}
-    try debian:13 'apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_*.deb >/dev/null'
+    appimage={{ quote(_appimage_checks) }}
+    checks={{ quote(_package_checks) }}$appimage
+    try debian:13 'apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_"$version"-*.deb >/dev/null' "$checks"
     # Ubuntu's image tells dpkg to leave out /usr/share/doc; a real
     # install doesn't, so that is lifted before installing.
-    try ubuntu:24.04 'rm -f /etc/dpkg/dpkg.cfg.d/excludes && apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_*.deb >/dev/null'
-    try fedora:latest 'dnf install -y -q /dist/ctrlassist-*.rpm >/dev/null'
+    try ubuntu:24.04 'rm -f /etc/dpkg/dpkg.cfg.d/excludes && apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_"$version"-*.deb >/dev/null' "$checks"
+    try fedora:latest 'dnf install -y -q /dist/ctrlassist-"$version"-*.rpm >/dev/null' "$checks"
     # Arch's image does the same through pacman's NoExtract, and comes
     # with no package database, which the window's libraries are
     # resolved from.
-    try archlinux:latest "sed -i '/^NoExtract/d' /etc/pacman.conf && pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm /dist/ctrlassist-*.pkg.tar.zst >/dev/null"
+    try archlinux:latest "sed -i '/^NoExtract/d' /etc/pacman.conf && pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm /dist/ctrlassist-$version-*.pkg.tar.zst >/dev/null" "$checks"
+    try opensuse/tumbleweed:latest 'zypper --quiet --non-interactive install libudev1 libsystemd0 fontconfig >/dev/null' "$appimage"
+    status=0
+    for image in "${!running[@]}"; do
+        wait "${running[$image]}" && ended=passed || { ended=failed; status=1; }
+        echo "--- $image: $ended"
+        cat "$logs/${image//[:\/]/-}"
+    done
+    exit "$status"
 
 # The Flatpak: the window, the daemon, the tray and the command as one
 # app, from packaging/flatpak/. Everything it makes is under
@@ -889,8 +1019,9 @@ sbom-check: sbom
 
 # For the tag ref that built them (refs/tags/vX.Y.Z), it checks:
 #   - the checksums, when checksums-sha256.txt is there;
-#   - provenance for every package and for the binaries unpacked from them
-#     (what an installed system has), and each binary's SBOM attestation,
+#   - provenance for every package, the AppImage and the binaries unpacked
+#     from them (what an installed system has), and each binary's SBOM
+#     attestation, the hiding service's not being the AppImage's,
 #     both looked up on GitHub and checked from the release's Sigstore
 #     bundles alone;
 #   - that each SBOM asset is the SBOM that was signed;
@@ -941,11 +1072,27 @@ verify-assets dir ref:
             fi
         done
     done
+    # And its AppImage the same ones, without the hiding service. The image
+    # is behind the runtime, which ends with its ELF section headers: their
+    # offset, and the size and number of them, are at 40, 58 and 60.
+    for arch in x86_64 aarch64; do
+        app=ctrlassist-$version-$arch.AppImage
+        at() { od -An -v -j "$1" -N "$2" -t "u$2" "$app" | tr -d ' '; }
+        unsquashfs -quiet -no-progress -no-xattrs -offset $(($(at 40 8) + $(at 58 2) * $(at 60 2))) \
+            -dest "$work/unpacked/$app" "$app" usr/bin
+        for bin in ctrlassist ctrlassist-gui; do
+            if ! cmp -s "$work/unpacked/$app/usr/bin/$bin" "$work/$arch/$bin"; then
+                echo "$app: its $bin differs from the $arch packages'" >&2
+                exit 1
+            fi
+        done
+    done
     for arch in x86_64 aarch64; do
         deb_arch=$([ "$arch" = x86_64 ] && echo amd64 || echo arm64)
         packages=(ctrlassist_*_"$deb_arch".deb ctrlassist-*."$arch".rpm ctrlassist-*-"$arch".pkg.tar.zst)
+        appimage=ctrlassist-$version-$arch.AppImage
         provenance=ctrlassist-$version-$arch.provenance.sigstore.json
-        for subject in "${packages[@]}" "$work/$arch/ctrlassist" "$work/$arch/ctrlassist-hider" "$work/$arch/ctrlassist-gui"; do
+        for subject in "${packages[@]}" "$appimage" "$work/$arch/ctrlassist" "$work/$arch/ctrlassist-hider" "$work/$arch/ctrlassist-gui"; do
             gh attestation verify "$subject" "${identity[@]}" > /dev/null
             gh attestation verify "$subject" "${identity[@]}" --bundle "$provenance" > /dev/null
             echo "${subject#"$work"/}: provenance OK"
@@ -953,7 +1100,9 @@ verify-assets dir ref:
         for bin in ctrlassist ctrlassist-hider ctrlassist-gui; do
             sbom=$bin-$version-$arch.cdx.json
             bundle=$bin-$version-$arch.cdx.sigstore.json
-            for subject in "$work/$arch/$bin" "${packages[@]}"; do
+            subjects=("$work/$arch/$bin" "${packages[@]}")
+            if [ "$bin" != ctrlassist-hider ]; then subjects+=("$appimage"); fi
+            for subject in "${subjects[@]}"; do
                 gh attestation verify "$subject" "${identity[@]}" --predicate-type "$sbom_type" > /dev/null
                 gh attestation verify "$subject" "${identity[@]}" --predicate-type "$sbom_type" --bundle "$bundle" > /dev/null
             done
@@ -963,7 +1112,7 @@ verify-assets dir ref:
                 echo "$sbom differs from the SBOM signed in $bundle" >&2
                 exit 1
             fi
-            echo "$arch/$bin: SBOM OK, for it and its packages; $sbom is the signed one"
+            echo "$arch/$bin: SBOM OK, for it and what ships it; $sbom is the signed one"
         done
     done
     flatpak=ctrlassist-$version-x86_64.flatpak

@@ -49,13 +49,13 @@ A Flatpak can't change the system it runs on, so what a package sets up is yours
 <details>
 <summary id="flatpak-udev-rule">Adding the rule and the modules by hand</summary>
 
-Where your system lets you write under `/etc`, these are the two files a package installs. Save the first as `/etc/udev/rules.d/70-ctrlassist.rules`:
+Where your system lets you write under `/etc`, these are the two files a package installs, under names of their own so that a package you install later still has its own read. Save the first as `/etc/udev/rules.d/70-ctrlassist-local.rules`:
 
 ```
 {{#include ../../../../packaging/udev/70-ctrlassist.rules}}
 ```
 
-and the second as `/etc/modules-load.d/ctrlassist.conf`:
+and the second as `/etc/modules-load.d/ctrlassist-local.conf`:
 
 ```
 {{#include ../../../../packaging/modules-load/ctrlassist.conf}}

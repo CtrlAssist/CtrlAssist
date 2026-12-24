@@ -48,6 +48,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`flatpak-start-at-login.md`](flatpak-start-at-login.md) — the Flatpak's daemon restarted when it fails, and started in a session with no desktop: user units the guide gives.
 - [`flatpak-host-hiding-service.md`](flatpak-host-hiding-service.md) — the hiding service alone on a host that can't take a package, for the Flatpak to use as it uses one already there.
 - [`virtual-pad-permissions.md`](virtual-pad-permissions.md) — access to virtual pads for other users or sandboxes.
+- [`lock-the-input-threads-memory.md`](lock-the-input-threads-memory.md) — the input thread's memory kept out of swap, where a machine short of memory was seen to lose a pad's events.
 - [`appstream-metainfo-and-icon.md`](appstream-metainfo-and-icon.md) — a release list for the metainfo a software center reads, and an icon of CtrlAssist's own, where the Flatpak has Breeze's pad and the packages the theme's.
 - [`runtime-crate.md`](runtime-crate.md) — a crate for the paths, durable write and logging the tray and the window take from the daemon crate.
 - [`hider-rebind-options.md`](hider-rebind-options.md) — the two ways an unprivileged hiding service can have a pad's driver re-bound, and the root kept and shrunk that was set aside.

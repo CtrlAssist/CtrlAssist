@@ -33,7 +33,7 @@ gh attestation verify ctrlassist_*.deb \
     --signer-workflow CtrlAssist/CtrlAssist/.github/workflows/build-packages.yml
 ```
 
-The same works for the `.rpm`, the Arch package, and the `ctrlassist`, `ctrlassist-hider` and `ctrlassist-gui` binaries inside the packages. Each release also carries `checksums-sha256.txt`:
+The same works for the `.rpm`, the Arch package, the AppImage, and the `ctrlassist`, `ctrlassist-hider` and `ctrlassist-gui` binaries inside the packages. Each release also carries `checksums-sha256.txt`:
 
 ```sh
 sha256sum --ignore-missing -c checksums-sha256.txt

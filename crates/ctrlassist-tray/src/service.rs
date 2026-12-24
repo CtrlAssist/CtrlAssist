@@ -23,6 +23,12 @@ pub struct Args {
     /// place of `tray.toml` beside the daemon's files.
     #[arg(long)]
     pub config: Option<PathBuf>,
+
+    /// Have the session bus start the tray, and end; where the bus can't,
+    /// be the tray. What an AppImage's autostart entry runs, so that the
+    /// tray is its unit's, restarted when it fails, and not the entry's.
+    #[arg(long, hide = true)]
+    pub by_bus: bool,
 }
 
 impl Args {
@@ -69,6 +75,7 @@ impl Args {
 pub unsafe fn main(args: Args) -> anyhow::Result<()> {
     // A refusal is said on standard error before anything is opened, as
     // the command's are, so it isn't translated.
+    let by_bus = args.by_bus;
     let options = args.options()?;
     // SAFETY: the caller's guarantee, and no thread is started before this.
     let language = unsafe { crate::i18n::init() };
@@ -88,6 +95,13 @@ pub unsafe fn main(args: Args) -> anyhow::Result<()> {
                     warn!(%error, "couldn't bind the tray's translations, so its text is in English");
                 }
             }
+            if by_bus {
+                ctrlassist_daemon::appimage::prepare(&options.socket).await;
+                let name = ctrlassist_protocol::TRAY_BUS_NAME;
+                if ctrlassist_daemon::bus::ask(name, &options.socket).await {
+                    return Ok(());
+                }
+            }
             crate::run(options).await
         })
 }
@@ -101,6 +115,7 @@ mod tests {
         let options = Args {
             socket: Some(PathBuf::from("/srv/pads.sock")),
             config: Some(PathBuf::from("/srv/tray.toml")),
+            by_bus: false,
         }
         .options()
         .unwrap();

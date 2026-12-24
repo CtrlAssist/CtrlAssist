@@ -438,6 +438,17 @@ The [Flatpak](../packaging/README.md#flatpak) is the same daemon, tray, window a
 
 What of this nobody has seen is [a concern](concerns/flatpak-untried.md), and what was left out is under [ideas](ideas/flatpak.md).
 
+### From an AppImage
+
+The [AppImage](../packaging/README.md#appimage) is the packages' own binaries in one file, with nothing installed and no sandbox. What a package would have put on the system, it writes for the session as it is run (`ctrlassist-daemon`'s `appimage.rs`).
+
+- **The units and the bus files are written in the runtime directory,** `systemd/user/` and `dbus-1/services/` under it, which systemd and the bus both read, each time the window, the tray, the terminal interface or a command that acts is run. So the daemon and the tray are [started by the session bus](#started-by-the-session-bus) as their units, with a restart and a journal, and nothing outlasts the session. They are the packages' files with the paths changed. Where the bus can start a daemon already, an installed CtrlAssist's, nothing is written and that one is used.
+- **The daemon and the tray run from a copy of the command** in `ctrlassist-appimage/` there, and not from the AppImage's mount. The mount is served by a process in the unit's own control group, which systemd stops with the daemon, whose program then goes from under it; and with the program's pages pushed out of memory, the slowest event through the daemon took 7.0–9.7 ms from the mount and 1.1–1.6 ms from the copy, on a virtual machine without swap. The copy also outlives a file that is moved or deleted. Where the directory is mounted `noexec` they run from the mount, with `KillMode=process`.
+- **A link beside the copy names the AppImage,** and the units and bus files name the link, so no name a user gives the file is ever quoted for systemd or the bus.
+- **A start at login is a desktop's autostart entry,** the one thing kept beyond the session, since nothing in the runtime directory is there yet at a login. It has the bus start the tray (`service tray --by-bus`), so that the tray runs from the copy as at any other time. It is on until the window's switch turns it off, and written again with the file's path each time the window opens.
+- **Device access is put on by a command,** `ctrlassist system install`, as root, and named by the reason a setup failed for want of it. Its two files have names of their own: of a file in `/etc` and one of the same name in `/usr/lib`, udev and systemd read only the first, which would leave a package's newer rule unread.
+- **It has no hiding service,** so pads are [grabbed](#without-the-hiding-service), and no real-time drop-in.
+
 ## Virtual pads
 
 A virtual pad's capabilities and identity are fixed when it is created. So a sink is created from what the profile declares, with a copied identity taken from the cache rather than from a pad that may be absent.

@@ -141,6 +141,19 @@
           module = self.nixosModules.default;
         };
 
+        # Of the AppImage `just package-appimage` made, which `just vm
+        # appimage` names. Without the name, as in every pure evaluation,
+        # there is no such check.
+        checks.${if builtins.getEnv "CTRLASSIST_APPIMAGE" == "" then null else "appimage"} =
+          pkgs.callPackage ./packaging/nix/test-appimage.nix
+            {
+              inherit (self.packages.${system}) fixture;
+              appimage = builtins.path {
+                path = builtins.getEnv "CTRLASSIST_APPIMAGE";
+                name = "ctrlassist.AppImage";
+              };
+            };
+
         # The tray's pictures for the user guide, from a Plasma session in
         # a virtual machine. Not a check: it is built when the pictures
         # are wanted (`just docs-tray-shots`).
@@ -206,6 +219,11 @@
             cargo-zigbuild
             zig
             nfpm
+            # The AppImage (`just package-appimage`): mksquashfs packs its
+            # contents, and rsvg-convert draws its icon as the PNG the
+            # format wants.
+            squashfsTools
+            librsvg
             # The translation templates (`just i18n-extract`): xgettext
             # reads the Rust `gettext()` calls of the settings window and
             # of the tray, slint-tr-extractor the `@tr()` strings of the

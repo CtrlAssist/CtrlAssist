@@ -1,0 +1,5 @@
+#!/bin/sh
+# The window with no arguments, else the command with those given.
+here=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+[ $# -eq 0 ] && exec "$here/usr/bin/ctrlassist-gui"
+exec "$here/usr/bin/ctrlassist" "$@"

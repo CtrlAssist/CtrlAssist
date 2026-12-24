@@ -574,8 +574,7 @@ async fn a_slow_start_is_waited_for_while_the_daemon_is_there() {
 
 /// Checks that a call to start, held unanswered by a daemon whose token
 /// goes, fails when the token goes and not at any time limit. A start
-/// requested of a daemon without its token fails at once, without being
-/// sent.
+/// requested of a daemon without its token fails the same way.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_fails_as_the_daemon_s_token_goes() {
     let (_dir, socket) = socket();
@@ -612,7 +611,7 @@ async fn a_start_fails_as_the_daemon_s_token_goes() {
         "the daemon went away before it answered"
     );
 
-    // Without its token, the daemon isn't asked.
+    // Without its token, a start fails the same way.
     let again = client.start_setup("couch").await;
     assert!(matches!(again, Err(Error::Gone { .. })), "{again:?}");
     holder.abort();
@@ -720,9 +719,9 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
     // A declared token has been sent, but the daemon may not have it to
     // relay yet. For a client, the tray is up from when the daemon
     // holds its token.
-    let looking = DaemonClient::connect(&socket).unwrap();
+    let observer = DaemonClient::connect(&socket).unwrap();
     eventually("the tray's token never reached the daemon", async || {
-        !looking.list_clients().is_empty()
+        !observer.list_clients().is_empty()
     })
     .await;
     for _ in 0..20 {
@@ -929,8 +928,8 @@ async fn a_client_whose_own_session_closes_has_no_daemon_from_then() {
 
 /// Checks that something at the socket that accepts a connection and
 /// never answers, such as a stalled daemon, counts neither as a daemon
-/// nor as none. Its presence isn't known, and a call waits for it as
-/// long as a service is given to be found, and no longer.
+/// nor as none. Its presence isn't known, and a call waits for it only
+/// as long as a service is given to be found.
 #[tokio::test(flavor = "multi_thread")]
 async fn somebody_who_says_nothing_is_neither_there_nor_known_absent() {
     let (_dir, socket) = socket();
@@ -1004,7 +1003,7 @@ async fn a_socket_path_zenoh_can_t_be_given_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_dies_is_gone_to_a_client_that_found_it_there() {
     let (_dir, socket) = socket();
-    let daemon = Dying::on(&socket);
+    let daemon = StandInDaemon::start(&socket);
     let client = DaemonClient::connect(&socket).unwrap();
     let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonAppeared).await;
@@ -1018,7 +1017,7 @@ async fn a_daemon_that_dies_is_gone_to_a_client_that_found_it_there() {
 
     // The next daemon is found too, as a separate one with its own
     // session.
-    let _next = Dying::on(&socket);
+    let _next = StandInDaemon::start(&socket);
     next_matching(&mut watcher, |e| *e == StateEvent::DaemonAppeared).await;
     assert_ne!(client.session().unwrap().zid(), first);
 }
@@ -1027,9 +1026,9 @@ async fn a_daemon_that_dies_is_gone_to_a_client_that_found_it_there() {
 /// daemon's token, answers with its version and answers nothing else.
 /// It is killed when this is dropped, whether the test failed or is
 /// done with it.
-struct Dying(std::process::Child);
+struct StandInDaemon(std::process::Child);
 
-impl Drop for Dying {
+impl Drop for StandInDaemon {
     fn drop(&mut self) {
         // If it has already exited, that is just as good.
         let _ = self.0.kill();
@@ -1037,9 +1036,9 @@ impl Drop for Dying {
     }
 }
 
-impl Dying {
-    fn on(socket: &std::path::Path) -> Self {
-        let child = Self::spawned(socket);
+impl StandInDaemon {
+    fn start(socket: &std::path::Path) -> Self {
+        let child = Self::spawn(socket);
         // Wait until its token is declared, so that a client finds it
         // already holding one. It signals that with a file beside its
         // socket.
@@ -1056,7 +1055,7 @@ impl Dying {
         child
     }
 
-    fn spawned(socket: &std::path::Path) -> Self {
+    fn spawn(socket: &std::path::Path) -> Self {
         let child = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -1072,7 +1071,7 @@ impl Dying {
     }
 }
 
-/// Not a test: this is what [`Dying`] runs, until it is killed.
+/// Not a test: this is what [`StandInDaemon`] runs, until it is killed.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "run by another test, as a process to kill"]
 async fn a_stand_in_daemon_to_be_killed() {
@@ -1129,12 +1128,12 @@ async fn asked(socket: &std::path::Path, calls: usize) {
 /// Checks that a call that a daemon holds when it is killed fails at
 /// once, with its daemon gone. This applies both to a call that waits
 /// for as long as the daemon is there and to one that waits the
-/// protocol's own timeout, and also to a call made on the session
-/// before the client has released it.
+/// protocol's own timeout. A call made afterward fails as gone or as
+/// unavailable, and never as one the daemon didn't answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_held_by_a_daemon_that_is_killed_fails_as_its_daemon_gone() {
     let (_dir, socket) = socket();
-    let daemon = Dying::on(&socket);
+    let daemon = StandInDaemon::start(&socket);
     let client = DaemonClient::connect(&socket).unwrap();
     client.check_version().await.unwrap();
     let starting = tokio::spawn({
@@ -1188,7 +1187,7 @@ async fn zenoh_says_a_link_is_lost_before_it_ends_what_was_asked_on_it() {
     use zenoh::sample::SampleKind;
 
     let (_dir, socket) = socket();
-    let daemon = Dying::on(&socket);
+    let daemon = StandInDaemon::start(&socket);
     let asking = session(&socket).await;
     let lost = Arc::new(AtomicBool::new(false));
     let _links = asking

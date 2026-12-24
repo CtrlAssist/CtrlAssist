@@ -248,7 +248,7 @@ async fn update(
     held: NotificationSettings,
     patch: &rpc::NotificationSettingsPatch,
 ) -> Result<NotificationSettings, WireError> {
-    let wanted = held.merged_with(patch);
+    let wanted = held.merge(patch);
     save_settings(config, wanted).await.map_err(|why| {
         warn!(error = why, "the tray's settings couldn't be written");
         WireError::refusal(

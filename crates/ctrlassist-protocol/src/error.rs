@@ -96,14 +96,17 @@ error_codes! {
     PadConnected = "pad-connected",
     /// The pad has no rumble motors that the kernel can drive.
     PadWithoutRumble = "pad-without-rumble",
-    /// Nothing `identify` was asked to use can be used on the pad now,
-    /// the buzz not being among what was asked: the pad lacks it, a
-    /// setup has the pad without hiding it, or its lights and speaker
-    /// are reached by a raw node that can't be opened.
+    /// Nothing `identify` was asked to use can be used on the pad now.
+    /// Either the buzz wasn't asked for, and the pad lacks the rest or
+    /// a setup has the pad without hiding it; or the pad isn't buzzed,
+    /// because that wasn't asked for or it has no rumble, and its
+    /// lights and speaker are reached by a raw node that can't be
+    /// opened.
     NothingToIdentifyBy = "nothing-to-identify-by",
     /// The pad couldn't be opened, it refused the operation, or it is
     /// away while its driver is re-bound or another program holds its
-    /// raw node.
+    /// raw node. Also a virtual pad whose setup is starting, stopping or
+    /// taking up a change.
     PadRefused = "pad-refused",
     /// The profile is invalid. The message says where and why.
     InvalidProfile = "invalid-profile",

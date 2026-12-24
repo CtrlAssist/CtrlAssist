@@ -19,8 +19,8 @@ pub fn daemon_alive() -> String {
 ///
 /// `kind` is the client's word for what it is, `instance` is the id of
 /// the zenoh session that declares the token, and `version` is the
-/// client's version. A client is present exactly while its token is,
-/// and the token's key is all that is known of the client.
+/// client's version. A client is listed for as long as its token is
+/// present, and the token's key is all that is known of the client.
 pub fn client_alive(kind: &str, instance: &str, version: &str) -> Option<String> {
     (is_kind(kind) && is_instance(instance) && is_version(version))
         .then(|| format!("ctrlassist/alive/client/{kind}/{instance}/{version}"))
@@ -117,7 +117,7 @@ pub(crate) fn parse_daemon_rpc(key: &str) -> Option<&str> {
 }
 
 /// Returns the key of a pad's state, a [`Pad`](crate::payload::Pad),
-/// published from a cache. `id` is the [`pad_id`] of the pad's name.
+/// published from a cache. `id` is the [`pad_id`] of the pad's id.
 pub fn pad(id: &str) -> String {
     format!("ctrlassist/pad/{id}")
 }
@@ -132,11 +132,11 @@ pub fn parse_pad(key: &str) -> Option<&str> {
     segment(key.strip_prefix("ctrlassist/pad/")?)
 }
 
-/// Returns the key segment for the pad known as `name`: a 64-bit hash
-/// (FNV-1a) of the name, written as 16 hex digits.
+/// Returns the key segment for the pad whose id is `name`: a 64-bit
+/// hash (FNV-1a) of the id, written as 16 hex digits.
 ///
-/// A pad's name is whatever the pad claims, free text that may contain
-/// anything, so the name itself never goes into a key. The same name
+/// An id can hold text the pad itself gives, which may contain
+/// anything, so the id never goes into a key as it is. The same id
 /// always gives the same segment, so the daemon and a client agree on
 /// it without asking each other.
 pub fn pad_id(name: &str) -> String {

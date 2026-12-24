@@ -202,8 +202,10 @@ pub struct ReloadReport {
     /// The names of the setups whose profiles changed, which the daemon
     /// tries to update: while running where the change allows it, and
     /// by a restart otherwise. The updates are still under way when
-    /// this reply is sent, and a setup that can't take its change stays
-    /// as it was.
+    /// this reply is sent. A setup whose change is refused before it is
+    /// made stays as it was; one whose restart's new start is refused
+    /// is left stopped, and one that fails as it takes the change is
+    /// left failed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub updating: Vec<String>,
 }
@@ -222,8 +224,8 @@ pub struct NotificationSettings {
     pub setup_trouble: bool,
     /// Whether to notify when a pad connects or disconnects.
     pub pad_connection: bool,
-    /// Whether to notify when the daemon refuses a request made from
-    /// the tray's menu.
+    /// Whether to notify when something asked from the tray's menu
+    /// fails, as when the daemon refuses it.
     pub refused: bool,
 }
 
@@ -242,7 +244,7 @@ impl NotificationSettings {
     /// Returns these switches with the changes that `patch` sets
     /// applied.
     #[must_use]
-    pub fn merged_with(self, patch: &NotificationSettingsPatch) -> Self {
+    pub fn merge(self, patch: &NotificationSettingsPatch) -> Self {
         Self {
             setup_started: patch.setup_started.unwrap_or(self.setup_started),
             setup_trouble: patch.setup_trouble.unwrap_or(self.setup_trouble),

@@ -155,7 +155,8 @@ pub enum Audio {
     /// The assist alone.
     Assist,
     /// The pads that a game's rumble reaches: the pad a toggle has
-    /// handed the controls to, or both where neither is selected.
+    /// handed the controls to, or both where neither is selected. With
+    /// `rumble` set to one pad or to none, it is that pad or none.
     Active,
 }
 
@@ -556,11 +557,12 @@ pub enum SwitchSpec {
     Off(bool),
     /// A button, on any input, or the name of a named switch.
     Button(String),
-    /// A button on one of a mux's inputs.
+    /// A button on one of a mux's inputs, or on one of an audio node's
+    /// pads.
     On {
         /// The button's name.
         button: String,
-        /// The input whose button it is.
+        /// The input or the pad whose button it is.
         input: String,
     },
 }

@@ -139,8 +139,9 @@ pub enum StateEvent {
     /// with whatever had arrived, or the service's version is incompatible
     /// and nothing it publishes is read. From now on an empty read means
     /// there is nothing, unless the wait ended at its deadline, when
-    /// something may still be on its way; before this event it means not
-    /// yet known, and the service should be shown as loading.
+    /// something may still be on its way, or the version is
+    /// incompatible, when nothing was read; before this event it means
+    /// not yet known, and the service should be shown as loading.
     ///
     /// Sent once per lifetime of the service, after its `*Appeared`
     /// event. A watcher built later doesn't receive it, and reads its
@@ -718,7 +719,8 @@ impl DaemonClient {
     ///   can't be opened.
     /// - [`ErrorCode::PadRefused`] if the pad couldn't be opened,
     ///   refused the request, or is away while its driver is re-bound
-    ///   or another program holds its raw node.
+    ///   or another program holds its raw node; or if it is a virtual
+    ///   pad whose setup is starting, stopping or taking up a change.
     /// - [`ErrorCode::BadRequest`] if `duration` is zero or more than
     ///   five seconds.
     ///
@@ -737,11 +739,12 @@ impl DaemonClient {
     /// with:
     ///
     /// - [`ErrorCode::NothingToIdentifyBy`] if `by` leaves out the buzz
-    ///   and nothing of the rest can be used on the pad now: the pad
-    ///   lacks it, a setup has the pad without hiding it, or its lights
-    ///   and speaker are reached by a raw node that can't be opened.
-    ///   With the buzz asked for, a pad with nothing to use is refused
-    ///   with [`ErrorCode::PadWithoutRumble`].
+    ///   and the pad lacks the rest, or a setup has the pad without
+    ///   hiding it; or, whether or not the buzz is asked for, if the
+    ///   pad isn't buzzed and its lights and speaker are reached by a
+    ///   raw node that can't be opened. With the buzz asked for, a pad
+    ///   that has no rumble, lights or speaker to use is refused with
+    ///   [`ErrorCode::PadWithoutRumble`].
     /// - [`ErrorCode::BadRequest`] if `by` selects nothing.
     pub async fn identify_pad_by(
         &self,
@@ -827,9 +830,11 @@ impl DaemonClient {
     ///
     /// Returns what the daemon found changed and the setups whose
     /// profiles changed, which it tries to update. The updates are
-    /// still under way when this returns, a setup that can't take its
-    /// change stays as it was, and each setup's state shows how it
-    /// went.
+    /// still under way when this returns, and each setup's state shows
+    /// how it went. A setup whose change is refused before it is made
+    /// stays as it was; one whose restart's new start is refused is
+    /// left stopped, and one that fails as it takes the change is left
+    /// failed.
     ///
     /// The daemon reads the files before it answers. The call waits for
     /// the answer for as long as the daemon is there, up to six hours.

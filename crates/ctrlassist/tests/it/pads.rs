@@ -335,7 +335,7 @@ async fn a_daemon_that_was_not_asked_to_takes_no_fake_pad_for_a_pad() {
 /// it is buzzed there too, which isn't checked. The pad is published as
 /// having something to identify it by. Identified by its lights alone,
 /// it blinks. Identified by its speaker alone, it is refused, because
-/// it has no sound card here.
+/// the test's daemon has no audio to play a tone with.
 #[tokio::test(flavor = "multi_thread")]
 async fn identify_blinks_a_free_dualsense_and_buzzes_it_by_its_raw_node() {
     const TEST: &str = "identify_blinks_a_free_dualsense_and_buzzes_it_by_its_raw_node";

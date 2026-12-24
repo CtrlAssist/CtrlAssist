@@ -96,7 +96,7 @@ jobs:
 
       # Pinned to the dev shell's versions, so local and CI agree.
       - name: Setup
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: |
             just
@@ -184,7 +184,7 @@ jobs:
       # flake's when the action is bumped to one that carries it.
       # cargo-about is for the licenses-html hook the Lint step runs.
       - name: Setup
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: |
             cargo-about@0.9.1
@@ -357,7 +357,7 @@ jobs:
         run: rustup show
 
       - name: Setup
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: |
             lychee@0.24.2
@@ -411,7 +411,7 @@ jobs:
         run: rustup show
 
       - name: Setup
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: |
             cargo-about@0.9.1
@@ -452,7 +452,7 @@ jobs:
           persist-credentials: false
 
       - name: Nix
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
       # flatpak-builder builds inside bubblewrap, which makes a user
       # namespace. Ubuntu's AppArmor gives one made by a program with no

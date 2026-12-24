@@ -23,37 +23,30 @@
 //! its subscriptions match, or at a deadline, since keys can change
 //! between the reply and the history.
 //!
-//! Before the first lifetime, a mirror can't tell a service that is away
-//! from one it hasn't found yet: its link dials in the background, the
-//! liveliness history has no end, and a liveliness query over a link
-//! still coming up ends at once with no reply, as it does with no link
-//! at all. What can tell is a session that has its link before it asks,
-//! the way a command that runs once opens one: it fails to open when
-//! nothing is reachable at the socket, and its liveliness query ends
-//! when the daemon has declared every token it holds.
-//! [`LifetimeMirror::look_up`] asks that once, and the service's
-//! presence is known from its answer that no token is there, or from the
-//! first lifetime's subscriptions.
+//! A service's presence is known once the link has tried for a session
+//! and has none, there being no daemon to serve anything; or, on a
+//! session, once the service's token is found and its keys subscribed,
+//! or the link's query as the session opened found no such token.
 
 use std::collections::HashSet;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ctrlassist_protocol::caller::{Caller, RpcError};
 use ctrlassist_protocol::endpoint::{daemon, tray};
-use ctrlassist_protocol::{bootstrap, keys};
+use ctrlassist_protocol::keys;
+use ctrlassist_protocol::payload::ClientKind;
 use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio::task::{AbortHandle, JoinHandle};
 use tracing::{debug, warn};
 use zenoh::Session;
 use zenoh::key_expr::KeyExpr;
-use zenoh::pubsub::Subscriber;
 use zenoh::sample::{Sample, SampleKind};
 use zenoh_ext::{AdvancedSubscriber, AdvancedSubscriberBuilderExt, HistoryConfig, RecoveryConfig};
 
 use crate::handshake::Handshake;
-use crate::{EVENT_CAPACITY, Error, Result, Service, ServiceInfo, StateEvent};
+use crate::link::{Link, Linked};
+use crate::{EVENT_CAPACITY, Error, Service, ServiceInfo, StateEvent};
 
 /// The first wait before a failed subscription is retried, doubling up
 /// to [`SUBSCRIBE_RETRY_MAX`].
@@ -120,7 +113,7 @@ pub(crate) struct LifetimeMirror<M> {
     owner: Option<Arc<FollowOwner>>,
 }
 
-/// Aborts the follow task when dropped, and a lookup still asking.
+/// Aborts the follow task when dropped.
 #[derive(Debug)]
 struct FollowOwner(Mutex<Vec<AbortHandle>>);
 
@@ -224,72 +217,30 @@ impl Drop for Pump {
 }
 
 impl<M: Mirror> LifetimeMirror<M> {
-    /// Follow `M`'s service on `session`: its liveliness from history on,
-    /// then a lifetime per token.
-    pub(crate) async fn start(session: &Session, caller: &Arc<Caller>) -> Result<Self> {
-        let token = Arc::new(watch::Sender::new(false));
-        // Liveliness edges are few: one each way per lifetime.
-        let (edges, liveliness) = mpsc::unbounded_channel();
-        let subscriber = session
-            .liveliness()
-            .declare_subscriber(alive_key(M::SERVICE))
-            .callback({
-                let token = Arc::clone(&token);
-                move |sample: Sample| {
-                    token.send_replace(sample.kind() == SampleKind::Put);
-                    // Nobody is reading once the follow task has gone.
-                    let _ = edges.send(sample);
-                }
-            })
-            .history(true)
-            .await
-            .map_err(|e| Error::transport("subscribe to the service's liveliness", e))?;
+    /// Follow `M`'s service on each session of `link`: its liveliness
+    /// from history on, then a lifetime per token.
+    pub(crate) fn start(link: &Link) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let mut this = Self {
             tracked: Arc::new(Mutex::new(Tracked::default())),
             events,
             handshake: Arc::new(Handshake::new(M::SERVICE)),
             arrived: Arc::new(Notify::new()),
-            token,
+            token: Arc::new(watch::Sender::new(false)),
             known: Arc::new(watch::Sender::new(false)),
             owner: None,
         };
-        let follow = tokio::spawn(this.clone().follow(
-            subscriber,
-            liveliness,
-            session.clone(),
-            Arc::clone(caller),
-        ));
+        // The sessions and not the link: the task's hold on a link would
+        // keep the link, and so itself.
+        let follow = tokio::spawn(this.clone().follow(link.sessions(), link.asked()));
         this.owner = Some(Arc::new(FollowOwner(Mutex::new(vec![
             follow.abort_handle(),
         ]))));
-        Ok(this)
-    }
-
-    /// Ask once, at the socket this mirror's session is on, whether the
-    /// service is there: an answer that it isn't makes its presence
-    /// known. One that it is leaves that to the first lifetime, which
-    /// says so once the mirror reads as available.
-    pub(crate) fn look_up(&self, socket: &Path) {
-        let Some(owner) = &self.owner else {
-            return;
-        };
-        let socket = socket.to_path_buf();
-        let known = Arc::clone(&self.known);
-        let lookup = tokio::spawn(async move {
-            if token_at(&socket, alive_key(M::SERVICE)).await == Some(false) {
-                known.send_replace(true);
-            }
-        });
-        owner
-            .0
-            .lock()
-            .expect("nothing panics while the task list is held")
-            .push(lookup.abort_handle());
+        this
     }
 
     /// Whether the service's presence is known: its token was found and
-    /// its keys subscribed, or a lookup answered that it isn't there.
+    /// its keys subscribed, or it was found not to be there.
     pub(crate) fn is_known(&self) -> bool {
         *self.known.borrow()
     }
@@ -353,36 +304,123 @@ impl<M: Mirror> LifetimeMirror<M> {
             .expect("nothing panics while the mirror lock is held")
     }
 
+    /// Follows the service on each session as it comes, until the link
+    /// is let go.
     async fn follow(
         self,
-        subscriber: Subscriber<()>,
-        mut liveliness: mpsc::UnboundedReceiver<Sample>,
-        session: Session,
-        caller: Arc<Caller>,
+        mut sessions: watch::Receiver<Option<Arc<Linked>>>,
+        mut asked: watch::Receiver<bool>,
     ) {
-        let _subscriber = subscriber;
-        let mut lifetime: Option<Lifetime> = None;
-        while let Some(sample) = liveliness.recv().await {
-            if sample.kind() == SampleKind::Put {
-                if lifetime.is_none() {
-                    lifetime = Some(self.begin(&session, &caller));
+        loop {
+            let linked = sessions.borrow_and_update().clone();
+            let followed = match linked {
+                Some(linked) => self.follow_on(&linked, &mut sessions).await,
+                None => {
+                    // With no session once one was tried for, no daemon
+                    // is listening, and so nothing serves.
+                    let tried = async { asked.wait_for(|asked| *asked).await.is_ok() };
+                    tokio::select! {
+                        changed = sessions.changed() => changed.is_ok(),
+                        true = tried, if !self.is_known() => {
+                            if sessions.borrow().is_none() {
+                                self.known.send_replace(true);
+                            }
+                            true
+                        }
+                    }
                 }
-                continue;
-            }
-            if let Some(lifetime) = lifetime.take() {
-                lifetime.end().await;
-            }
-            let removed = {
-                let mut tracked = self.lock();
-                tracked.alive = false;
-                tracked.hydrated = false;
-                tracked.seen.clear();
-                tracked.mirror.clear()
             };
-            for event in removed {
-                let _ = self.events.send(event);
+            if !followed {
+                return;
             }
-            self.handshake.disappeared(&self.events);
+        }
+    }
+
+    /// Follows the service on one session, for as long as it is the
+    /// link's: a lifetime per token, the last ended as the session goes.
+    /// Returns whether the link is still there.
+    async fn follow_on(
+        &self,
+        linked: &Linked,
+        sessions: &mut watch::Receiver<Option<Arc<Linked>>>,
+    ) -> bool {
+        // Liveliness edges are few: one each way per lifetime.
+        let (edges, mut liveliness) = mpsc::unbounded_channel();
+        let subscriber = linked
+            .session
+            .liveliness()
+            .declare_subscriber(alive_key(M::SERVICE))
+            .callback({
+                let token = Arc::clone(&self.token);
+                move |sample: Sample| {
+                    token.send_replace(sample.kind() == SampleKind::Put);
+                    // Nobody is reading once the session is let go.
+                    let _ = edges.send(sample);
+                }
+            })
+            .history(true)
+            .await;
+        let _subscriber = match subscriber {
+            Ok(subscriber) => subscriber,
+            Err(error) => {
+                warn!(service = %M::SERVICE, %error, "couldn't subscribe to the service's liveliness on this link");
+                return sessions.changed().await.is_ok();
+            }
+        };
+        if linked.lacked(&alive_key(M::SERVICE)) {
+            self.known.send_replace(true);
+        }
+        let mut lifetime: Option<Lifetime> = None;
+        // The service's tokens that have shown and not gone: several
+        // where several of it run, as two trays may. The service is
+        // there while any is, and a session going takes them all.
+        let mut present: HashSet<String> = HashSet::new();
+        loop {
+            let (sample, there) = tokio::select! {
+                sample = liveliness.recv() => (sample, true),
+                changed = sessions.changed() => (None, changed.is_ok()),
+            };
+            let gone = sample.is_none();
+            if let Some(sample) = sample {
+                let key = sample.key_expr().to_string();
+                if sample.kind() == SampleKind::Put {
+                    present.insert(key);
+                    if lifetime.is_none() {
+                        lifetime = Some(self.begin(&linked.session, &linked.caller));
+                    }
+                    continue;
+                }
+                present.remove(&key);
+                if !present.is_empty() {
+                    // Another of the service is still there.
+                    self.token.send_replace(true);
+                    continue;
+                }
+            }
+            if gone {
+                // No edge said so: the session went with a token up.
+                self.token.send_replace(false);
+            }
+            if !gone || !present.is_empty() || lifetime.is_some() {
+                present.clear();
+                if let Some(lifetime) = lifetime.take() {
+                    lifetime.end().await;
+                }
+                let removed = {
+                    let mut tracked = self.lock();
+                    tracked.alive = false;
+                    tracked.hydrated = false;
+                    tracked.seen.clear();
+                    tracked.mirror.clear()
+                };
+                for event in removed {
+                    let _ = self.events.send(event);
+                }
+                self.handshake.disappeared(&self.events);
+            }
+            if gone {
+                return there;
+            }
         }
     }
 
@@ -562,44 +600,14 @@ impl<M: Mirror> LifetimeMirror<M> {
     }
 }
 
-/// Whether the token `key` is declared at `socket`, asked over a session
-/// that has its link before it asks. `None` for no answer: the session's
-/// config was refused, or zenoh gave up on the query.
-async fn token_at(socket: &Path, key: String) -> Option<bool> {
-    let config = bootstrap::client_config(socket).ok()?;
-    // Nothing reachable at the socket is no service there.
-    let Ok(asking) = zenoh::open(config).await else {
-        return Some(false);
-    };
-    let found = async {
-        let replies = asking.liveliness().get(key).await.ok()?;
-        let mut found = false;
-        // The replies end when the daemon has declared every token it
-        // holds.
-        while let Ok(reply) = replies.recv_async().await {
-            match reply.result() {
-                Ok(_) => found = true,
-                Err(_) => return None,
-            }
-        }
-        Some(found)
-    }
-    .await;
-    let _ = asking.close().await;
-    found
-}
-
 fn alive_key(service: Service) -> String {
     match service {
         Service::Daemon => keys::daemon_alive(),
-        Service::Tray => keys::tray_alive(),
+        Service::Tray => keys::client_alive_of(ClientKind::Tray.as_str()),
     }
 }
 
-async fn service_info(
-    caller: Arc<Caller>,
-    service: Service,
-) -> std::result::Result<ServiceInfo, RpcError> {
+async fn service_info(caller: Arc<Caller>, service: Service) -> Result<ServiceInfo, RpcError> {
     match service {
         Service::Daemon => caller.call::<daemon::Info>(&(), &()).await,
         Service::Tray => caller.call::<tray::Info>(&(), &()).await,

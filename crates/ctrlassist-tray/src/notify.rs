@@ -18,7 +18,7 @@ use ctrlassist::{DaemonClient, StateEvent, StateWatcher, StateWatcherConfig};
 use ctrlassist_protocol::endpoint::tray;
 use ctrlassist_protocol::error::{ErrorCode, WireError};
 pub use ctrlassist_protocol::rpc::NotificationSettings;
-use ctrlassist_protocol::{bootstrap, keys, rpc};
+use ctrlassist_protocol::{keys, rpc};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -289,7 +289,7 @@ async fn write_persisted(
 /// Serves the settings on `link` for as long as it is polled: the
 /// switches published from a cache, the rpcs, and the tray's liveliness
 /// token. `link` is a session in client mode, whose declarations the
-/// daemon relays to its other clients. Needs no desktop, so tests run
+/// daemon relays to its other clients: the tray's own, from its client. Needs no desktop, so tests run
 /// it as it is.
 ///
 /// # Errors
@@ -336,9 +336,7 @@ pub async fn serve_settings(link: Session, config: PathBuf, notifier: Notifier) 
 
     // After the rpcs: a client that sees the tray alive must find them
     // declared.
-    let _alive = link
-        .liveliness()
-        .declare_token(keys::tray_alive())
+    let _alive = ctrlassist::Presence::on(&link, ctrlassist::ClientKind::Tray)
         .await
         .map_err(|error| anyhow!("declaring the tray's liveliness: {error}"))?;
 
@@ -398,19 +396,13 @@ pub async fn serve_settings(link: Session, config: PathBuf, notifier: Notifier) 
 /// Serves the settings for as long as a daemon is there to serve them
 /// through, and only then.
 ///
-/// What the tray serves has to be declared on a link in client mode for
-/// the daemon to relay it, and such a link can't be opened with nobody
-/// listening. So it is opened when the daemon's liveliness token shows
-/// on `daemon`'s own link, which waits for a daemon as long as it takes,
-/// and dropped when the token goes: a daemon that comes back is served
-/// through a new one. Nothing is retried on a timer; the token is the
-/// event.
-pub async fn serve_while_daemon(
-    daemon: DaemonClient,
-    socket: PathBuf,
-    config: PathBuf,
-    notifier: Notifier,
-) {
+/// What the tray serves is declared on `daemon`'s own session, a link
+/// in client mode whose declarations the daemon relays. That session is
+/// one daemon's: it comes as the daemon does and goes with it, and what
+/// was declared on it with it, so a daemon that comes back is served
+/// through its own. Nothing is retried on a timer; the daemon's coming
+/// is the event.
+pub async fn serve_while_daemon(daemon: DaemonClient, config: PathBuf, notifier: Notifier) {
     let mut quiet = StateWatcherConfig::default();
     quiet.fallback_poll_interval = Duration::ZERO;
     let mut watcher = StateWatcher::new(&daemon, None, quiet);
@@ -424,11 +416,11 @@ pub async fn serve_while_daemon(
         if link_goes(event.as_ref(), wanted, ended)
             && let Some(served) = serving.take()
         {
-            // Its session goes with it, and the token with that.
+            // What it declared goes with it, the token among it.
             served.abort();
         }
         if wanted && serving.is_none() {
-            serving = open_and_serve(&socket, &config, &notifier).await;
+            serving = serve_on(&daemon, &config, &notifier);
         }
         event = watcher.next().await;
         if event.is_none() {
@@ -451,28 +443,16 @@ fn link_goes(event: Option<&StateEvent>, available: bool, ended: bool) -> bool {
         )
 }
 
-/// Opens a link in client mode to the daemon on `socket` and serves the
-/// settings on it, on a task of its own.
-async fn open_and_serve(
-    socket: &Path,
+/// Serves the settings on the session `daemon` has now, on a task of
+/// its own.
+fn serve_on(
+    daemon: &DaemonClient,
     config: &Path,
     notifier: &Notifier,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let link = match bootstrap::client_config(socket) {
-        Ok(link) => zenoh::open(link).await,
-        Err(error) => {
-            warn!(%error, "the tray's settings can't be served on this socket");
-            return None;
-        }
-    };
-    let link = match link {
-        Ok(link) => link,
-        Err(error) => {
-            // The daemon went between its token and this.
-            warn!(%error, "the tray's settings aren't served: no link to the daemon");
-            return None;
-        }
-    };
+    // None for a daemon that went between its token and this: its going
+    // is the next event.
+    let link = daemon.session()?;
     let config = config.to_path_buf();
     let notifier = notifier.clone();
     Some(tokio::spawn(async move {

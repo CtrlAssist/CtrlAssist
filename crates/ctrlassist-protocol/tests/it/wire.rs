@@ -124,32 +124,6 @@ async fn a_request_the_table_does_not_hold_is_refused_before_any_handler() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_client_may_start_before_the_daemon_and_calls_once_it_arrives() {
-    let (_dir, socket) = socket();
-    // Nothing listens yet: the link dials in the background.
-    let client = zenoh::open(bootstrap::client_config_resilient(&socket).unwrap())
-        .await
-        .unwrap();
-    let caller = Caller::new(client);
-    match caller.call::<daemon::Info>(&(), &()).await {
-        Err(RpcError::Unavailable { key }) => assert_eq!(key, "ctrlassist/rpc/daemon/info"),
-        other => unreachable!("expected no daemon to be found, got {other:?}"),
-    }
-
-    let _server = serve(&socket, this_release).await;
-    // The call waits for the daemon's rpc to become routable; the link's
-    // own retry decides how soon that is.
-    let mut outcome = caller.call::<daemon::Info>(&(), &()).await;
-    for _ in 0..10 {
-        if outcome.is_ok() {
-            break;
-        }
-        outcome = caller.call::<daemon::Info>(&(), &()).await;
-    }
-    assert_eq!(outcome.unwrap().version, VERSION);
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_one_shot_client_fails_at_once_when_no_daemon_is_listening() {
     let (_dir, socket) = socket();
     assert!(

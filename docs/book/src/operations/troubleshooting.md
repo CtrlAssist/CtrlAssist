@@ -7,7 +7,7 @@ The GUI's **About** page says which parts of CtrlAssist are running and the rele
 From a terminal, which is where the logs are:
 
 ```sh
-ctrlassist status          # is the daemon there, which release, and is there audio
+ctrlassist status          # is the daemon there, which release, is there audio, and what is connected to it
 ctrlassist pads            # which controllers it sees
 ctrlassist setups          # what is running, and what each is waiting for
 journalctl --user -u ctrlassist-daemon -e

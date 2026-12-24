@@ -105,6 +105,43 @@ async fn status_reports_a_running_daemon_and_its_release() {
         serde_json::json!({"state": "off", "reason": "none in a test"})
     );
     assert_eq!(found["socket"], socket.to_str().unwrap());
+    assert_eq!(found["clients"], serde_json::json!([]));
+    assert!(text(&plain.stdout).contains("clients: none"), "{said}");
+
+    // A window and two terminal interfaces say they are there.
+    let clients = [
+        ctrlassist::ClientKind::Gui,
+        ctrlassist::ClientKind::Tui,
+        ctrlassist::ClientKind::Tui,
+    ];
+    let mut there = Vec::new();
+    for kind in clients {
+        let client = ctrlassist::DaemonClient::connect(&socket).await.unwrap();
+        there.push((client.announce(kind), client));
+    }
+    let wanted = format!("clients: gui {VERSION}, tui {VERSION} (2)");
+    let deadline = Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let said = text(&ctrlassist(&socket, &["status"]).stdout);
+        if said.contains(&wanted) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{said}");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let json = ctrlassist(&socket, &["status", "--json"]);
+    let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    let kinds: Vec<&str> = found["clients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|client| {
+            assert_eq!(client["release"], VERSION);
+            assert!(client["instance"].is_string());
+            client["kind"].as_str().unwrap()
+        })
+        .collect();
+    assert_eq!(kinds, ["gui", "tui", "tui"]);
 
     daemon.stop().await;
 }
@@ -998,6 +1035,7 @@ fn status_as_json_says_there_is_no_socket_without_a_runtime_directory() {
                 "release": null,
                 "compatible": null,
                 "audio": null,
+                "clients": null,
                 "error": "XDG_RUNTIME_DIR isn't set to an absolute path, so there is no default socket: pass --socket",
             }),
             "{value:?}"

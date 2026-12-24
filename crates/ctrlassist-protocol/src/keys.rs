@@ -1,16 +1,70 @@
 //! Key-expression builders. One function per key family so the literal
 //! shape exists in exactly one place.
 
+/// Every liveliness token there is: the daemon's, and those its clients
+/// declare through it.
+pub fn alive_wild() -> String {
+    "ctrlassist/alive/**".to_string()
+}
+
 /// Liveliness token declared by a running daemon.
 pub fn daemon_alive() -> String {
     "ctrlassist/alive/daemon".to_string()
 }
 
-/// Liveliness token declared by a running tray's settings service, on
-/// the client-mode link it serves on, which the daemon relays to its
-/// other clients.
-pub fn tray_alive() -> String {
-    "ctrlassist/alive/tray".to_string()
+/// The liveliness token of one running client: `kind` is the client's
+/// word for what it is, `instance` the id of the zenoh session that
+/// declares it, and `release` the client's release. A token that is
+/// there is a client that is there, and its key is all that is known of
+/// it. None if `instance` or `release` couldn't be a key's segment and
+/// be read back.
+pub fn client_alive(kind: &str, instance: &str, release: &str) -> Option<String> {
+    (is_word(kind) && is_instance(instance) && is_release(release))
+        .then(|| format!("ctrlassist/alive/client/{kind}/{instance}/{release}"))
+}
+
+/// Every client's liveliness token.
+pub fn client_alive_wild() -> String {
+    "ctrlassist/alive/client/**".to_string()
+}
+
+/// The liveliness token of every running client of `kind`.
+pub fn client_alive_of(kind: &str) -> String {
+    format!("ctrlassist/alive/client/{kind}/**")
+}
+
+/// The kind, the instance and the release a client's token says, if
+/// `key` is one's.
+pub fn parse_client_alive(key: &str) -> Option<(&str, &str, &str)> {
+    let mut parts = key.strip_prefix("ctrlassist/alive/client/")?.split('/');
+    let (kind, instance, release) = (parts.next()?, parts.next()?, parts.next()?);
+    (parts.next().is_none() && is_word(kind) && is_instance(instance) && is_release(release))
+        .then_some((kind, instance, release))
+}
+
+/// A client's word for its kind: lowercase letters, digits and hyphens.
+fn is_word(kind: &str) -> bool {
+    !kind.is_empty()
+        && kind
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+/// A zenoh session's id as it prints: lowercase hex.
+fn is_instance(instance: &str) -> bool {
+    !instance.is_empty()
+        && instance
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// A release as cargo writes one: digits and dots, with a pre-release
+/// or a build after a hyphen or a plus. Nothing a key gives a meaning.
+fn is_release(release: &str) -> bool {
+    release.starts_with(|first: char| first.is_ascii_digit())
+        && release
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+'))
 }
 
 /// The tray's notification switches, a
@@ -203,6 +257,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_client_s_token_says_its_kind_instance_and_release_and_parses_back() {
+        let key = client_alive("gui", "3f9a01", "0.6.0").unwrap();
+        assert_eq!(key, "ctrlassist/alive/client/gui/3f9a01/0.6.0");
+        assert_eq!(parse_client_alive(&key), Some(("gui", "3f9a01", "0.6.0")));
+        assert!(key.starts_with(client_alive_of("gui").trim_end_matches("**")));
+        assert!(key.starts_with(client_alive_wild().trim_end_matches("**")));
+        // A kind from a later release is read all the same.
+        assert_eq!(
+            parse_client_alive("ctrlassist/alive/client/web/a1/1.0.0-rc.1+build"),
+            Some(("web", "a1", "1.0.0-rc.1+build"))
+        );
+        // A release, an instance or a kind that a key would give another
+        // meaning, or that isn't one, makes no key and is read from none.
+        for (kind, instance, release) in [
+            ("gui", "3f9a01", ""),
+            ("gui", "3f9a01", "*"),
+            ("gui", "3f9a01", "0.6.0/x"),
+            ("gui", "3f9a01", "v0.6.0"),
+            ("gui", "", "0.6.0"),
+            ("gui", "3F9A01", "0.6.0"),
+            ("gui", "**", "0.6.0"),
+            ("", "3f9a01", "0.6.0"),
+            ("GUI", "3f9a01", "0.6.0"),
+        ] {
+            assert_eq!(client_alive(kind, instance, release), None);
+            let key = format!("ctrlassist/alive/client/{kind}/{instance}/{release}");
+            assert_eq!(parse_client_alive(&key), None, "{key}");
+        }
+        for other in [
+            "ctrlassist/alive/daemon",
+            "ctrlassist/alive/client/gui/3f9a01",
+            "ctrlassist/alive/client/gui/3f9a01/0.6.0/more",
+        ] {
+            assert_eq!(parse_client_alive(other), None, "{other}");
+        }
+    }
+
+    #[test]
     fn a_mirror_s_key_is_one_pad_s_and_parses_back() {
         let id = pad_id("virtual:couch/virtual");
         let key = mirror(&id);
@@ -227,7 +319,6 @@ mod tests {
         assert_eq!(parse_tray_rpc(&daemon_rpc("info")), None);
         assert_eq!(parse_daemon_rpc(&key), None);
         assert!(tray_rpc_wild().starts_with("ctrlassist/rpc/tray/"));
-        assert_ne!(tray_alive(), tray_settings());
 
         let key = pad_rpc("identify");
         assert_eq!(parse_pad_rpc(&key), Some("identify"));

@@ -5,8 +5,10 @@ mod error;
 mod handshake;
 pub mod lanes;
 mod lifetime;
+mod link;
 mod mirror;
 pub mod picks;
+mod presence;
 mod view;
 
 use std::collections::VecDeque;
@@ -14,7 +16,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ctrlassist_protocol::bootstrap;
 /// The socket a client connects to when it isn't given one: the daemon's,
 /// in the user's runtime directory, and the error for a user who has
 /// none.
@@ -24,9 +25,9 @@ use ctrlassist_protocol::endpoint::{Unary, daemon, pad, profile, setup, tray};
 pub use ctrlassist_protocol::error::ErrorCode;
 pub use ctrlassist_protocol::form;
 pub use ctrlassist_protocol::payload::{
-    Audio, Battery, BatteryState, Daemon as DaemonState, Hiding, Identity, Mirror, MirrorButton,
-    MirrorContact, MirrorMotion, MirrorTouch, Pad, Phase, Problem, Profile, Setup, SetupNode,
-    SetupSink, SetupSource,
+    Audio, Battery, BatteryState, Client, ClientKind, Daemon as DaemonState, Hiding, Identity,
+    Mirror, MirrorButton, MirrorContact, MirrorMotion, MirrorTouch, Pad, Phase, Problem, Profile,
+    Setup, SetupNode, SetupSink, SetupSource,
 };
 use ctrlassist_protocol::rpc;
 pub use ctrlassist_protocol::rpc::{
@@ -34,12 +35,15 @@ pub use ctrlassist_protocol::rpc::{
     ServiceInfo, Updated,
 };
 pub use error::{BoxError, Error, Result, Service};
+use presence::Clients;
+pub use presence::Presence;
 use tokio::sync::broadcast;
 use tracing::warn;
 pub use view::PadMirror;
 
 use handshake::Handshake;
 use lifetime::LifetimeMirror;
+use link::{Link, Linked};
 use mirror::{DaemonMirror, TrayMirror};
 
 /// Change notifications from the clients' mirrors and their services'
@@ -86,6 +90,10 @@ pub enum StateEvent {
     /// Can come with no [`Self::DaemonAppeared`] before it, for a token
     /// that went while the client was still subscribing.
     DaemonDisappeared,
+    /// The clients that say they are there changed: one came, one went,
+    /// or all did with the daemon that relayed them. Re-read
+    /// [`DaemonClient::clients`].
+    ClientsChanged,
     /// The tray's liveliness token appeared: its settings service is
     /// running. Sent once per lifetime; a watcher built while the tray is
     /// up gets it on start.
@@ -138,8 +146,8 @@ const EVENT_CAPACITY: usize = 256;
 /// Client for the daemon: mirror reads, rpc writes.
 #[derive(Debug, Clone)]
 pub struct DaemonClient {
-    session: zenoh::Session,
-    caller: Arc<Caller>,
+    link: Link,
+    clients: Clients,
     mirror: LifetimeMirror<DaemonMirror>,
     events: broadcast::Sender<StateEvent>,
     handshake: Arc<Handshake>,
@@ -156,41 +164,37 @@ impl DaemonClient {
     /// Fails only with [`Error::Transport`], when the local session or
     /// its subscriptions can't be set up.
     pub async fn connect(socket: &Path) -> Result<Self> {
-        let session = zenoh::open(
-            bootstrap::client_config_resilient(socket)
-                .map_err(|e| Error::transport("build the client config", e))?,
-        )
-        .await
-        .map_err(|e| Error::transport("connect to the daemon socket", e))?;
-        let this = Self::with_session(session).await?;
-        this.look_up(socket);
-        Ok(this)
+        let link = Link::following(socket)
+            .map_err(|e| Error::transport("watch for the daemon's socket", e))?;
+        Ok(Self::over(link))
     }
 
     /// Start mirroring over a zenoh `session` the caller already holds on
     /// the daemon's socket, rather than opening one. [`Self::connect`]
-    /// opens a session that keeps dialing for as long as the client
-    /// lives; a command that runs once and wants to fail at once when no
-    /// daemon is listening opens its own, with
-    /// `ctrlassist_protocol::bootstrap::client_config`, and hands it over.
-    ///
-    /// The client doesn't know which socket `session` is on: call
-    /// [`Self::look_up`] with it for [`Self::is_presence_known`] to get
-    /// its answer while no daemon runs.
+    /// has a session whenever a daemon is there, a new one for each
+    /// daemon, for as long as the client lives; a command that runs once
+    /// and wants to fail at once when no daemon is listening opens its
+    /// own, with `ctrlassist_protocol::bootstrap::client_config`, and
+    /// hands it over, before subscribing to anything on it. That session
+    /// is the client's for good: nothing opens another when its daemon
+    /// goes.
     ///
     /// # Errors
     ///
     /// Fails only with [`Error::Transport`].
     pub async fn with_session(session: zenoh::Session) -> Result<Self> {
-        let caller = Arc::new(Caller::new(session.clone()));
-        let mirror = LifetimeMirror::<DaemonMirror>::start(&session, &caller).await?;
-        Ok(Self {
-            session,
-            caller,
+        Ok(Self::over(Link::kept(session).await))
+    }
+
+    fn over(link: Link) -> Self {
+        let mirror = LifetimeMirror::<DaemonMirror>::start(&link);
+        Self {
+            clients: Clients::start(&link, mirror.events().clone()),
+            link,
             events: mirror.events().clone(),
             handshake: Arc::clone(mirror.handshake()),
             mirror,
-        })
+        }
     }
 
     /// Whether the daemon's liveliness token is present: a mirror read.
@@ -202,22 +206,42 @@ impl DaemonClient {
         self.mirror.is_available()
     }
 
-    /// Ask once at `socket`, the daemon socket this client's session is
-    /// on, whether a daemon is there, so that
-    /// [`Self::is_presence_known`] has its answer when none is.
-    /// [`Self::connect`] does this itself. Returns at once; the answer
-    /// arrives on its own.
-    pub fn look_up(&self, socket: &Path) {
-        self.mirror.look_up(socket);
+    /// The session this client has on the daemon's socket now, if a
+    /// daemon is listening there: what a client that serves something
+    /// itself, as the tray serves its settings, declares it on, for the
+    /// daemon to relay. It goes with its daemon, and what was declared on
+    /// it with it: declare again on the session the next daemon has.
+    #[must_use]
+    pub fn session(&self) -> Option<zenoh::Session> {
+        self.link.session()
+    }
+
+    /// Say that a client of `kind` is there, by this client's link, for
+    /// as long as the [`Presence`] is kept: the daemon's other clients
+    /// list it, with its release. Said again by itself to each daemon
+    /// that comes. Called on the runtime the client was made on.
+    pub fn announce(&self, kind: ClientKind) -> Presence {
+        Presence::following(&self.link, kind)
+    }
+
+    /// The clients that say they are there now, this one among them if
+    /// it [announces](Self::announce) itself: each one's kind, the
+    /// instance it is and its release, in that order. None while no
+    /// daemon is there to relay them. A mirror read, of what this
+    /// client's link has heard: [`StateEvent::ClientsChanged`] says when
+    /// to read it again.
+    #[must_use]
+    pub fn clients(&self) -> Vec<Client> {
+        self.clients.listed()
     }
 
     /// Whether the daemon's presence is known yet. A new client reads as
-    /// not available before it has found out either way: its link dials
-    /// in the background. This turns `true`, and stays so, once
-    /// [`Self::is_available`] has an answer behind it: the daemon was
-    /// found (and `is_available` is `true` from that moment), or the
-    /// lookup at its socket answered that none is there. Read it before
-    /// `is_available`, so the two agree. A mirror read.
+    /// not available before it has found out either way. This turns
+    /// `true`, and stays so, once [`Self::is_available`] has an answer
+    /// behind it: the daemon was found (and `is_available` is `true`
+    /// from that moment), or nothing listens on its socket, or what does
+    /// holds no daemon's token. Read it before `is_available`, so the
+    /// two agree. A mirror read.
     #[must_use]
     pub fn is_presence_known(&self) -> bool {
         self.mirror.is_known()
@@ -555,13 +579,12 @@ impl DaemonClient {
     /// for one of a setup's virtual pads, which is what a game is given.
     /// The daemon publishes the pad's state while the [`PadMirror`] is
     /// kept and stops when it is dropped. A pad no running setup has is
-    /// read by nobody: its mirror stays empty, or as it last was.
-    ///
-    /// # Errors
-    ///
-    /// Fails only with [`Error::Transport`].
-    pub async fn mirror_pad(&self, pad: &str) -> Result<PadMirror> {
-        PadMirror::subscribe(&self.session, pad).await
+    /// read by nobody: its mirror stays empty, or as it last was. Kept
+    /// through a daemon's restart, it is the pad's again under the next
+    /// daemon. Called on the runtime the client was made on.
+    #[must_use = "dropping it stops the mirror: the daemon publishes the pad's state only while one is kept"]
+    pub fn mirror_pad(&self, pad: &str) -> PadMirror {
+        PadMirror::subscribe(&self.link, pad)
     }
 
     /// Stop remembering a pad that isn't connected. `pad` names it as for
@@ -629,7 +652,9 @@ impl DaemonClient {
     }
 
     async fn info(&self) -> Result<ServiceInfo> {
-        self.caller
+        linked(&self.link, Service::Daemon)
+            .await?
+            .caller
             .call::<daemon::Info>(&(), &())
             .await
             .map_err(|e| Error::from_rpc(Service::Daemon, e))
@@ -638,7 +663,8 @@ impl DaemonClient {
     /// Call a daemon rpc, once the daemon's release is known to match.
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
         self.check_release().await?;
-        call_while_there::<R>(&self.caller, &self.mirror, request).await
+        let linked = linked(&self.link, Service::Daemon).await?;
+        call_while_there::<R>(&linked.caller, &self.mirror, request).await
     }
 
     /// Fail when the daemon is already known to run another release: the
@@ -657,7 +683,7 @@ impl DaemonClient {
 /// daemon, so a tray is only ever seen while a daemon runs.
 #[derive(Debug, Clone)]
 pub struct TrayClient {
-    caller: Arc<Caller>,
+    link: Link,
     mirror: LifetimeMirror<TrayMirror>,
     events: broadcast::Sender<StateEvent>,
     handshake: Arc<Handshake>,
@@ -672,40 +698,29 @@ impl TrayClient {
     ///
     /// Fails only with [`Error::Transport`].
     pub async fn connect(socket: &Path) -> Result<Self> {
-        let session = zenoh::open(
-            bootstrap::client_config_resilient(socket)
-                .map_err(|e| Error::transport("build the client config", e))?,
-        )
-        .await
-        .map_err(|e| Error::transport("connect to the daemon socket", e))?;
-        let this = Self::with_session(session).await?;
-        this.look_up(socket);
-        Ok(this)
+        let link = Link::following(socket)
+            .map_err(|e| Error::transport("watch for the daemon's socket", e))?;
+        Ok(Self::over(link))
     }
 
     /// Start mirroring the tray over the session `daemon` holds, rather
     /// than opening another on the same socket.
     ///
-    /// The client doesn't know which socket that session is on: call
-    /// [`Self::look_up`] with it for [`Self::is_presence_known`] to get
-    /// its answer while no tray runs.
-    ///
     /// # Errors
     ///
     /// Fails only with [`Error::Transport`].
     pub async fn beside(daemon: &DaemonClient) -> Result<Self> {
-        Self::with_session(daemon.session.clone()).await
+        Ok(Self::over(daemon.link.clone()))
     }
 
-    async fn with_session(session: zenoh::Session) -> Result<Self> {
-        let caller = Arc::new(Caller::new(session.clone()));
-        let mirror = LifetimeMirror::<TrayMirror>::start(&session, &caller).await?;
-        Ok(Self {
-            caller,
+    fn over(link: Link) -> Self {
+        let mirror = LifetimeMirror::<TrayMirror>::start(&link);
+        Self {
+            link,
             events: mirror.events().clone(),
             handshake: Arc::clone(mirror.handshake()),
             mirror,
-        })
+        }
     }
 
     /// Whether the tray's liveliness token is present, with the same
@@ -715,20 +730,11 @@ impl TrayClient {
         self.mirror.is_available()
     }
 
-    /// Ask once at `socket`, the daemon socket this client's session is
-    /// on, whether a tray is there, so that [`Self::is_presence_known`]
-    /// has its answer when none is. [`Self::connect`] does this itself.
-    /// Returns at once; the answer arrives on its own.
-    pub fn look_up(&self, socket: &Path) {
-        self.mirror.look_up(socket);
-    }
-
     /// Whether the tray's presence is known yet, like
     /// [`DaemonClient::is_presence_known`]: `true`, and staying so, once
     /// the tray was found (and [`Self::is_available`] is `true` from that
-    /// moment), or the lookup at its socket answered that none is there:
-    /// no tray on a daemon's socket, or no daemon serving the socket at
-    /// all. Read it before `is_available`, so the two agree. A mirror
+    /// moment), or none was found there: no tray on a daemon's socket,
+    /// or no daemon serving the socket at all. Read it before `is_available`, so the two agree. A mirror
     /// read.
     #[must_use]
     pub fn is_presence_known(&self) -> bool {
@@ -817,15 +823,25 @@ impl TrayClient {
 
     async fn call<R: Unary<Target = ()>>(&self, request: &R::Request) -> Result<R::Response> {
         self.handshake.ensure(&self.events, || self.info()).await?;
-        call_while_there::<R>(&self.caller, &self.mirror, request).await
+        let linked = linked(&self.link, Service::Tray).await?;
+        call_while_there::<R>(&linked.caller, &self.mirror, request).await
     }
 
     async fn info(&self) -> Result<ServiceInfo> {
-        self.caller
+        linked(&self.link, Service::Tray)
+            .await?
+            .caller
             .call::<tray::Info>(&(), &())
             .await
             .map_err(|e| Error::from_rpc(Service::Tray, e))
     }
+}
+
+/// The session `link` has, or has within the time a call gives a service
+/// to be found in; with none, `service` is unavailable, as it is with
+/// nothing to answer a call.
+async fn linked(link: &Link, service: Service) -> Result<Arc<Linked>> {
+    link.soon().await.ok_or(Error::Unavailable { service })
 }
 
 /// Calls `R` on `mirror`'s service. An [`untimed`](Unary::UNTIMED) rpc

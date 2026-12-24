@@ -130,7 +130,6 @@ pub async fn run(options: TrayOptions) -> Result<()> {
     // tray's switches on a desktop with no StatusNotifier host too.
     tokio::spawn(notify::serve_while_daemon(
         daemon.clone(),
-        options.socket.clone(),
         options.config.clone(),
         notifier.clone(),
     ));

@@ -181,7 +181,7 @@ async fn a_dropped_client_closes_its_link() {
     let client = DaemonClient::connect(&socket).await.unwrap();
     let copy = client.clone();
     eventually("the client never linked", async || {
-        client.is_hydrated() && daemon.peers().await != 0
+        client.is_hydrated() && daemon.links().await != 0
     })
     .await;
 
@@ -199,10 +199,10 @@ async fn a_dropped_client_closes_its_link() {
         copy.daemon_state().unwrap().is_some()
     })
     .await;
-    assert_eq!(daemon.peers().await, 1, "a remaining copy keeps the link");
+    assert_eq!(daemon.links().await, 1, "a remaining copy keeps the link");
     drop(copy);
     eventually("the dropped client's link stayed up", async || {
-        daemon.peers().await == 0
+        daemon.links().await == 0
     })
     .await;
 }
@@ -431,7 +431,7 @@ async fn a_client_dropped_before_its_release_check_settles_closes_its_link() {
     assert!(client.service_info().is_none());
     drop(client);
     eventually("the dropped client's link stayed up", async || {
-        session.info().peers_zid().await.count() == 0
+        session.info().transports().await.count() == 0
     })
     .await;
     let ended = tokio::time::timeout(CONVERGE, watcher.next()).await;
@@ -456,7 +456,7 @@ async fn a_client_dropped_as_it_subscribes_closes_its_link() {
         tokio::time::sleep(Duration::from_millis(wait)).await;
         drop(client);
         eventually("a dropped client's link stayed up", async || {
-            daemon.peers().await == 0
+            daemon.links().await == 0
         })
         .await;
     }
@@ -665,8 +665,6 @@ async fn presence_is_known_as_available_for_a_daemon_already_up() {
     }
     let daemon = DaemonClient::connect(&socket).await.unwrap();
     let beside = ctrlassist::TrayClient::beside(&daemon).await.unwrap();
-    assert!(!beside.is_presence_known(), "nothing has been asked yet");
-    beside.look_up(&socket);
     let alone = ctrlassist::TrayClient::connect(&socket).await.unwrap();
     for tray in [beside, alone] {
         tokio::time::timeout(CONVERGE, tray.presence_known())
@@ -689,7 +687,7 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
         .unwrap();
     let _token = serving
         .liveliness()
-        .declare_token(keys::tray_alive())
+        .declare_token(keys::client_alive("tray", &serving.zid().to_string(), VERSION).unwrap())
         .await
         .unwrap();
     // Declared is sent, not yet the daemon's to relay: up, for a client,
@@ -698,7 +696,11 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
         .await
         .unwrap();
     eventually("the tray's token never reached the daemon", async || {
-        let Ok(replies) = looking.liveliness().get(keys::tray_alive()).await else {
+        let Ok(replies) = looking
+            .liveliness()
+            .get(keys::client_alive_of("tray"))
+            .await
+        else {
             return false;
         };
         let mut found = false;
@@ -722,20 +724,151 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
     }
 }
 
-/// A client over a session it was handed looks the daemon up at the
-/// socket it is told.
+/// A client over a session it was handed knows the daemon's presence
+/// by that session: what listens there holds no daemon's token.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_client_over_its_callers_session_looks_up_where_told() {
+async fn a_client_over_its_callers_session_knows_no_daemon_is_behind_it() {
     let (_dir, socket) = socket();
-    let session =
-        zenoh::open(ctrlassist_protocol::bootstrap::client_config_resilient(&socket).unwrap())
-            .await
-            .unwrap();
+    let _nobody = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
+        .await
+        .unwrap();
+    let session = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
+        .await
+        .unwrap();
     let daemon = DaemonClient::with_session(session).await.unwrap();
-    assert!(!daemon.is_presence_known(), "nothing has been asked yet");
-    daemon.look_up(&socket);
     tokio::time::timeout(CONVERGE, daemon.presence_known())
         .await
-        .expect("the lookup answers for a daemon that isn't there");
+        .expect("a session with no daemon's token behind it is no daemon");
     assert!(!daemon.is_available());
+}
+
+/// A socket file left by a daemon that died is nobody: the client
+/// reads as not available on it, and takes up the daemon that starts
+/// over it, on one link.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_socket_left_behind_is_waited_past() {
+    let (_dir, socket) = socket();
+    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+    let client = DaemonClient::connect(&socket).await.unwrap();
+    tokio::time::timeout(CONVERGE, client.presence_known())
+        .await
+        .expect("a socket with nobody behind it is no daemon");
+    assert!(!client.is_available());
+
+    let daemon = FakeDaemon::start(&socket, VERSION).await;
+    eventually(
+        "the daemon that started over it was never found",
+        async || client.is_hydrated(),
+    )
+    .await;
+    eventually("the client has other than its one link", async || {
+        daemon.links().await == 1
+    })
+    .await;
+    daemon.stop().await;
+}
+
+/// A pad's mirror kept through a daemon's restart is the pad's again
+/// under the next daemon, without being asked for again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
+    let (_dir, socket) = socket();
+    let client = DaemonClient::connect(&socket).await.unwrap();
+    // Asked for with no daemon there: it waits for one, as the client does.
+    let mirror = client.mirror_pad("address:0a:1b:2c:3d:4e:14");
+    assert_eq!(mirror.newest(), None);
+    let key = keys::mirror(&keys::pad_id("address:0a:1b:2c:3d:4e:14"));
+    let held = |left: f32| ctrlassist::Mirror {
+        left: [left, 0.0],
+        right: [0.0, 0.0],
+        triggers: [0.0, 0.0],
+        buttons: Vec::new(),
+        touched: Vec::new(),
+        motion: None,
+        touchpad: None,
+        second_touchpad: None,
+    };
+    for lifetime in [1.0, 0.5] {
+        let daemon = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
+            .await
+            .unwrap();
+        let _token = daemon
+            .liveliness()
+            .declare_token(keys::daemon_alive())
+            .await
+            .unwrap();
+        // Published as the daemon does, to whoever subscribes by then.
+        eventually("the pad's mirror never reached the client", async || {
+            daemon
+                .put(&key, serde_json::to_vec(&held(lifetime)).unwrap())
+                .await
+                .unwrap();
+            mirror.newest() == Some(held(lifetime))
+        })
+        .await;
+        daemon.close().await.unwrap();
+    }
+}
+
+/// What the client's link rests on, held to: a session asked which
+/// liveliness tokens there are before it subscribes to any is told
+/// rightly, and its subscription still hears them; one asked right
+/// after it subscribed is told there are none, though there are. Seen
+/// of zenoh 1.10.2. If a release changes either, this says so: the link
+/// asks as each session opens, before anything subscribes on it, for
+/// the second's sake.
+#[tokio::test(flavor = "multi_thread")]
+async fn zenoh_tells_a_session_its_tokens_only_when_asked_before_it_subscribes() {
+    let (_dir, socket) = socket();
+    let daemon = zenoh::open(ctrlassist_protocol::bootstrap::router_config(&socket).unwrap())
+        .await
+        .unwrap();
+    let _token = daemon
+        .liveliness()
+        .declare_token(keys::daemon_alive())
+        .await
+        .unwrap();
+    let told = async |session: &Session| {
+        let replies = session.liveliness().get(keys::alive_wild()).await.unwrap();
+        let mut found = false;
+        while let Ok(reply) = replies.recv_async().await {
+            found |= reply.result().is_ok();
+        }
+        found
+    };
+    let subscribed = async |session: &Session| {
+        let heard = Arc::new(Mutex::new(false));
+        let subscriber = session
+            .liveliness()
+            .declare_subscriber(keys::alive_wild())
+            .history(true)
+            .callback({
+                let heard = Arc::clone(&heard);
+                move |_| *heard.lock().unwrap() = true
+            })
+            .await
+            .unwrap();
+        (heard, subscriber)
+    };
+    let client = async || {
+        zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
+            .await
+            .unwrap()
+    };
+
+    let asked_first = client().await;
+    assert!(told(&asked_first).await, "asked first, it is told");
+    let (heard, _subscriber) = subscribed(&asked_first).await;
+    eventually(
+        "a subscription made after asking heard nothing",
+        async || *heard.lock().unwrap(),
+    )
+    .await;
+
+    let subscribed_first = client().await;
+    let (_heard, _subscriber) = subscribed(&subscribed_first).await;
+    assert!(
+        !told(&subscribed_first).await,
+        "zenoh now answers a session that has just subscribed: the link may no longer need to ask first"
+    );
 }

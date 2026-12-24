@@ -303,7 +303,6 @@ async fn watched(socket: &std::path::Path) -> mpsc::UnboundedReceiver<Snapshot> 
     let tray = TrayClient::beside(&daemon)
         .await
         .expect("a tray client shares the daemon client's session");
-    tray.look_up(socket);
     let (shown, snapshots) = mpsc::unbounded_channel();
     tokio::spawn(watch(daemon, Some(tray), move |snapshot| {
         // Nobody is reading once the case has ended.
@@ -330,7 +329,10 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
         .unwrap();
     let _token = serving
         .liveliness()
-        .declare_token(ctrlassist_protocol::keys::tray_alive())
+        .declare_token(
+            ctrlassist_protocol::keys::client_alive("tray", &serving.zid().to_string(), VERSION)
+                .unwrap(),
+        )
         .await
         .unwrap();
     // Declared is sent, not yet the daemon's to relay: up, for a window,
@@ -343,7 +345,7 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
             let mut found = false;
             if let Ok(replies) = looking
                 .liveliness()
-                .get(ctrlassist_protocol::keys::tray_alive())
+                .get(ctrlassist_protocol::keys::client_alive_of("tray"))
                 .await
             {
                 while let Ok(reply) = replies.recv_async().await {
@@ -421,7 +423,6 @@ async fn on_a_socket_not_the_users_own_the_window_asks_no_bus_for_a_daemon_or_a_
     let socket = dir.path().join("zenoh.sock");
     let daemon = DaemonClient::connect(&socket).await.unwrap();
     let tray = TrayClient::beside(&daemon).await.unwrap();
-    tray.look_up(&socket);
     assert_eq!(
         ask_for_services(daemon.clone(), Some(tray), socket.clone()).await,
         (false, false)

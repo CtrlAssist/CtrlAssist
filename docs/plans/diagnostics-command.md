@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** a draft, its questions answered by the maintainer on 2026-12-23. Nothing is built.
-- **Next action:** the client presence plan, which goes first on a branch of its own; then step 1 here, on top of it.
+- **Status:** planned, its questions answered by the maintainer on 2026-12-23, and brought up to the [client presence plan](client-presence.md) on 2026-12-24, which is built and merged into this branch. Nothing of this plan is built.
+- **Next action:** the maintainer's reading of what the presence plan changed here, under Since; then step 1.
 
 ## Goal
 
@@ -18,6 +18,7 @@ The report that asked for it also shows what the bundle lacks. A person on X11 h
 - **The renderer** is `diagnostic.rs` in `ctrlassist-gui-app`: `Inputs` in, text out, with no Slint in it. Its one tie to that crate is `CTRLASSIST_BUILD_TARGET`, which the crate's build script sets.
 - **The parts** are read off the About pane's rows. `says` is the row's chip, which goes through gettext, so in a translated window the bundle would hold translated words.
 - **The rest** is the SDK's mirror (`daemon_state`, `list_pads`, `list_setups`, `list_profiles`), which the command already waits for in `pads::hydrated`, without starting a daemon.
+- **The clients connected** are `DaemonClient::clients`, since the presence plan: each one's kind, instance and release, whole at once for a command's client. `ctrlassist status` already prints them.
 - **A pad's `closed`** is the daemon's own answer, from `accessat` on the event node (`closed_to_us` in `setups.rs`), which opens nothing. It is published only of a pad that is free and shown.
 - **The connected pads' nodes** come from `ctrlassist_device::connected()`, which reads udev and opens nothing.
 
@@ -34,13 +35,13 @@ The report that asked for it also shows what the bundle lacks. A person on X11 h
   | The bundle | the daemon's host report and the client's, the parts, the mirror; the schema; the masking | a new crate, `ctrlassist-diagnostic`, on the SDK and that function |
   | The way out | the clipboard, stdout, a page | each client |
 
-- **The daemon serves its own host report,** by a new read rpc, `ctrlassist/rpc/daemon/host`. It is the daemon that opens the pads and `uinput`, so its access is the one that counts, and a client's is only a guess at it: the client may be in newer groups, another sandbox or another login. It is asked for and not published as state, nothing needing it but a report, and read when asked so that which programs run is as of then; nothing announces a program starting. The payload would be the same published, so publishing it later for a client that shows it live is an addition. It is read off the reactor's task, so that a slow `/proc` holds up nothing.
+- **The daemon serves its own host report,** by a new read rpc, `ctrlassist/rpc/daemon/host`. It is the daemon that opens the pads and `uinput`, so its access is the one that counts, and a client's is only a guess at it: the client may be in newer groups, another sandbox or another login. It is served on the daemon's own session, as its other rpcs are, and reached over the client's one link. It is asked for and not published as state, nothing needing it but a report, and read when asked so that which programs run is as of then; nothing announces a program starting. The payload would be the same published, so publishing it later for a client that shows it live is an addition. It is read off the reactor's task, so that a slow `/proc` holds up nothing.
 - **The client reads the same report of itself, by the same function.** With no daemon it is all there is, which is when a report is most wanted, so the bundle can't be the daemon's to make. With one, the two are set side by side: a node the client can read and the daemon can't is a daemon with groups from before the person was added to one.
 - **The daemon doesn't render the bundle.** Besides there being no bundle without a daemon, the client's release, its session and why it can't reach the daemon are the client's to know.
 - **Masking is the library's, once, over the finished text.** The numbers that tell two pads apart hold only within one pass. The host report travels unmasked, over the socket that already carries the pads' ids to the same user.
 - **A web interface gets the finished text from its server.** A page can't read a node or reach the socket, so something on the host serves it, and that is the client here: it calls the library as the others do, and the page shows or copies what it is given, already masked. Whether that server is the daemon or a process of its own isn't decided by this. Nothing here needs the library to build for WebAssembly.
 - **The reading is in the daemon's library, not the new crate,** so that the daemon doesn't link the client SDK to read its own access. Every client links that library already. Agreed by the maintainer, with the [runtime crate](../ideas/runtime-crate.md) likely next after this, as a plan of its own: this moves with the rest then.
-- **The clients in `parts` are those that announce themselves.** Every client is to declare a presence token that carries its kind and its release, one per running instance, the tray among them: a plan of its own, built before this one. `parts.clients` is that list as the daemon's router has it, so two terminal interfaces, or a window left running from before an upgrade, each show. With no daemon there is nobody to ask, and it is null; the command's own release is in `made_by` either way. The daemon and the hiding service stay as they are, with a fixed `state` word each.
+- **The clients in `parts` are those that announce themselves,** read from `DaemonClient::clients`: `parts.clients` is that list, so two terminal interfaces, or a window left running from before an upgrade, each show. With no daemon there is nobody to relay them, and it is null; what made the report is in `made_by` either way, a command declaring no token. The daemon and the hiding service stay as they are, with a fixed `state` word each. The window no longer reads the tray's release from its About row for the bundle, nor runs `ctrlassist --version` for it.
 - **Nothing is opened to learn of a pad's node.** Access is asked with `accessat`, as `closed_to_us` asks it. Opening a Steam Controller's raw node would take its joystick from games, so raw nodes aren't touched.
 - **Schema 2, with no trace of 1,** agreed by the maintainer. `window` becomes `made_by`, with a `client` of `gui` or `cli`. `parts.<name>.says` goes, and a fixed `state` word takes its place; the tray, the window and the command leave `parts` for `parts.clients`. `machine` splits: the desktop and the session's type are the client's and go in `made_by`, and the rest is in `hosts.daemon` and `hosts.client`, the first null with no daemon.
 
@@ -89,10 +90,19 @@ Asked of the maintainer, 2026-12-23: all of these go in.
 1. **The library.** `diagnostic.rs` and its tests move to `crates/ctrlassist-diagnostic`, with the build target's line of the build script, and a function that fills its inputs from the SDK's clients. The window calls it, and its bundle is unchanged. Verified by the tests that moved and the window's `about_pane` tests.
 2. **The host report.** Its type in the protocol, the function that reads it, and the rpc, with the SDK's method for it. The architecture's key table gains the rpc. Tests: an owner over 1000 as `other`; the rpc over a live daemon; and, where fake pads can be made, a real node's group and access, and the same after its mode is taken away; a session's and a group's rendering from made-up text.
 3. **Schema 2.** `made_by`, `hosts`, `state` for `says`, and `daemon_problem`. The window gives a part's state from its health and not from its chip. [diagnostics.md](../diagnostics.md) follows in the same commit. Tests: each state's word, that no text of a chip gets in, and that a pad's id is masked alike in `pads` and in both reports.
-4. **The command.** The verb in `ctrlassist-cli`: the library's call and a write to stdout. Tests against a live daemon and against no daemon, the second checking that none was started and that no path but a node's is in the text. `just docs-gen` for the reference.
+4. **The command.** The verb in `ctrlassist-cli`: the library's call and a write to stdout, over a session of its own that fails at once with no daemon, as `status` opens one. Tests against a live daemon and against no daemon, the second checking that none was started and that no path but a node's is in the text. `just docs-gen` for the reference.
 5. **Where people are sent.** The issue form's Diagnostics field, the troubleshooting page and the command line page name the command, first for anyone the window doesn't open for. The architecture's crates table and the project's structure list gain the crate. The plan is retired in the PR's last commit.
 
 On hardware: one run on X11 with a pad connected, and one with a pad hidden by the hiding service, to see `ctrlassist-hider` there.
+
+## Since
+
+What the presence plan changed for this one, 2026-12-24.
+
+- **The clients' list is there to read,** where this plan had only said it would be. Nothing of it is this plan's to build.
+- **A client has one link, in client mode,** a new one for each lifetime of the daemon. The bundle's library asks through `DaemonClient` and never holds a session of its own, so nothing here changes with it; the window's bundle, made by a client that is followed, reads the list its subscription has heard, and the command's reads it whole at once.
+- **With no daemon, a command's link doesn't open at all,** which is the `unreachable` of `daemon_problem`. `no-token` is a socket that opens with no daemon's token behind it, and `incompatible` a daemon of another release line, as `status` tells them.
+- **This branch carries the presence plan's commits,** merged in, and is to be merged after it. A release between the two is not expected: both change what the clients agree on, and go out as one minor release.
 
 ## Not in it
 
@@ -109,7 +119,7 @@ By the maintainer, 2026-12-23.
 - **Where its reader lives:** the daemon's library, the runtime crate likely next.
 - **An rpc, not published state.**
 - **Schema 1 is broken outright.**
-- **The window's part:** from a presence token every client declares, in a plan of its own that goes first, and not from the session bus or a run of `ctrlassist-gui --version`.
+- **The window's part:** from a presence token every client declares, in a plan of its own that goes first, and not from the session bus or a run of `ctrlassist-gui --version`. That plan is built.
 - **The terminal interface's way to the bundle:** later.
 
 ## Deviations

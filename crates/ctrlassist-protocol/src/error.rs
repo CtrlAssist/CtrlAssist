@@ -1,35 +1,36 @@
-//! The rpc error contract: every `reply_err` payload is this shape,
-//! clients branch on `code` and show `message`.
+//! The error an rpc is refused with. Every `reply_err` payload has this
+//! shape: clients branch on `code` and show `message`.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// Declare the rpc-reply error codes: one line per code generates the
-/// enum (serialized as the kebab-case string), `as_str`, `ALL` and the
-/// reading of a code off the wire.
+/// Declares the error codes of rpc replies. One line per code generates
+/// the enum (serialized as the kebab-case string), `as_str`, `ALL`, and
+/// the parsing of a code read from the wire.
 macro_rules! error_codes {
         ($( $(#[$meta:meta])* $name:ident = $code:literal, )*) => {
-            /// Why the daemon refused an rpc: the `code` of every
-            /// [`WireError`]. Serialized as its kebab-case string.
+            /// The reason the daemon refused an rpc: the `code` of
+            /// every [`WireError`]. Serialized as its kebab-case
+            /// string.
             ///
-            /// A code this release doesn't know, which a later release
-            /// of the daemon may add, reads as [`ErrorCode::Unknown`]
-            /// with the code as it came, so the refusal and its message
-            /// still reach the caller.
+            /// A code this version doesn't know, which a later version
+            /// of the daemon may add, is read as [`ErrorCode::Unknown`]
+            /// holding the code as received, so the refusal and its
+            /// message still reach the caller.
             #[non_exhaustive]
             #[derive(Debug, Clone, PartialEq, Eq, Hash)]
             pub enum ErrorCode {
                 $( $(#[$meta])* $name, )*
-                /// A code this release doesn't know, from a daemon of a
-                /// later release: refused all the same, for a reason only
-                /// the message says.
+                /// A code this version doesn't know, from a daemon of a
+                /// later version. The request was still refused, for a
+                /// reason that only the message gives.
                 Unknown(UnknownCode),
             }
 
             impl ErrorCode {
-                /// Every code this release knows, in declaration order.
+                /// Every code this version knows, in declaration order.
                 pub const ALL: &[Self] = &[$(Self::$name),*];
 
-                /// The code as it travels on the wire.
+                /// Returns the code as it is written on the wire.
                 #[must_use]
                 pub fn as_str(&self) -> &str {
                     match self {
@@ -38,8 +39,9 @@ macro_rules! error_codes {
                     }
                 }
 
-                /// The code `wire` names: one this release knows, or
-                /// else [`ErrorCode::Unknown`] holding it.
+                /// Returns the code that `wire` names: one this version
+                /// knows, or otherwise [`ErrorCode::Unknown`] holding
+                /// it.
                 fn from_wire(wire: String) -> Self {
                     match wire.as_str() {
                         $( $code => Self::$name, )*
@@ -50,14 +52,14 @@ macro_rules! error_codes {
         };
     }
 
-/// A refusal code this release doesn't know, as it came on the wire.
-/// Only reading a reply makes one, so it never holds a code that
-/// [`ErrorCode`] names.
+/// A refusal code this version doesn't know, as received on the wire.
+/// One is created only by reading a reply, so it never holds a code
+/// that [`ErrorCode`] names.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UnknownCode(Box<str>);
 
 impl UnknownCode {
-    /// The code as it came on the wire.
+    /// Returns the code as received on the wire.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -78,52 +80,54 @@ impl<'de> Deserialize<'de> for ErrorCode {
 
 error_codes! {
     /// The request body doesn't decode as the rpc's request type, or a
-    /// value in it is refused.
+    /// value in it was refused.
     BadRequest = "bad-request",
     /// The query's key names no rpc of the family it reached.
     UnknownRpc = "unknown-rpc",
-    /// No known pad goes by the name given.
+    /// No known pad matches the given name.
     UnknownPad = "unknown-pad",
-    /// More than one known pad goes by the name given.
+    /// More than one known pad matches the given name.
     AmbiguousPad = "ambiguous-pad",
-    /// The pad is known but not connected, and the request needs it.
+    /// The pad is known but not connected, and the request needs it to
+    /// be.
     PadDisconnected = "pad-disconnected",
-    /// The pad is connected, and the request is for one that isn't.
+    /// The pad is connected, and the request is only for one that
+    /// isn't.
     PadConnected = "pad-connected",
-    /// The pad has no rumble motors the kernel can drive.
+    /// The pad has no rumble motors that the kernel can drive.
     PadWithoutRumble = "pad-without-rumble",
-    /// The pad has none of what `identify` was asked to tell it by.
+    /// The pad has none of the features `identify` was asked to use.
     NothingToIdentifyBy = "nothing-to-identify-by",
-    /// The pad couldn't be opened, or refused what was asked of it.
+    /// The pad couldn't be opened, or it refused the operation.
     PadRefused = "pad-refused",
-    /// The profile is wrong; the message says where and what.
+    /// The profile is invalid. The message says where and why.
     InvalidProfile = "invalid-profile",
-    /// No profile is kept under the name given.
+    /// No profile is saved under the given name.
     UnknownProfile = "unknown-profile",
-    /// A setup of that name exists already.
+    /// A setup with that name already exists.
     SetupExists = "setup-exists",
-    /// No setup goes by the name given.
+    /// No setup has the given name.
     UnknownSetup = "unknown-setup",
-    /// The setup is between two phases, and the request has to wait for
-    /// it to settle.
+    /// The setup is changing from one phase to another, and the request
+    /// has to wait until it settles.
     SetupBusy = "setup-busy",
-    /// The setup couldn't be started; the message says why.
+    /// The setup couldn't be started. The message says why.
     SetupFailed = "setup-failed",
     /// A pad the request needs is in use by a setup.
     PadInUse = "pad-in-use",
-    /// The profile is the reserved default, which is always kept: it
+    /// The profile is the reserved default, which is always kept and
     /// can't be deleted.
     ProfileReserved = "profile-reserved",
-    /// A settings file is missing or can't be read as settings; the
+    /// A settings file is missing or can't be read as settings. The
     /// message says why.
     SettingsUnreadable = "settings-unreadable",
-    /// A settings file couldn't be written, so the change asked for
-    /// wasn't made; the message says which file and why.
+    /// A settings file couldn't be written, so the requested change
+    /// wasn't made. The message says which file and why.
     SettingsUnwritable = "settings-unwritable",
-    /// The daemon is stopping, and answers so what it held or had queued
-    /// in place of what was asked.
+    /// The daemon is stopping. It answers the requests it held or had
+    /// queued with this code instead of carrying them out.
     DaemonShuttingDown = "daemon-shutting-down",
-    /// The daemon failed on its side; the request itself may be fine.
+    /// The daemon failed on its side. The request itself may be valid.
     Internal = "internal",
 }
 
@@ -133,19 +137,19 @@ impl std::fmt::Display for ErrorCode {
     }
 }
 
-/// Typed failure reason for a command reply — serialized into the
-/// zenoh `reply_err` payload.
+/// The typed reason a request was refused, serialized as the payload of
+/// zenoh's `reply_err`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireError {
-    /// Why the daemon refused; clients branch on this.
+    /// Why the daemon refused. Clients branch on this.
     pub code: ErrorCode,
-    /// The refusal for a person to read.
+    /// The refusal as text for a person to read.
     pub message: String,
 }
 
 impl WireError {
-    /// The request is malformed or names a refused value; `message`
-    /// says which, for a person to read.
+    /// Creates the error for a request that is malformed or contains a
+    /// refused value. `message` says which, for a person to read.
     pub fn bad_request(message: impl Into<String>) -> Self {
         Self {
             code: ErrorCode::BadRequest,
@@ -153,8 +157,9 @@ impl WireError {
         }
     }
 
-    /// No rpc of the family answers to `verb`: a query's verb, or its
-    /// whole key when no verb splits out of it.
+    /// Creates the error for a query that no rpc of the family answers.
+    /// `verb` is the query's verb, or its whole key when no verb can be
+    /// split out of it.
     pub fn unknown_rpc(verb: &str) -> Self {
         Self {
             code: ErrorCode::UnknownRpc,
@@ -162,7 +167,7 @@ impl WireError {
         }
     }
 
-    /// A refusal with a code of its own.
+    /// Creates an error with the given code and message.
     pub fn refusal(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -170,7 +175,8 @@ impl WireError {
         }
     }
 
-    /// The daemon is stopping, so what was asked of it is given up.
+    /// Creates the error for a request that is abandoned because the
+    /// daemon is stopping.
     pub fn daemon_shutting_down() -> Self {
         Self {
             code: ErrorCode::DaemonShuttingDown,
@@ -178,8 +184,9 @@ impl WireError {
         }
     }
 
-    /// The daemon failed on its side (a task it needs is gone, a reply
-    /// it built is malformed); the request itself may be fine.
+    /// Creates the error for a failure on the daemon's side, such as a
+    /// task it needs being gone or a reply it built being malformed.
+    /// The request itself may be valid.
     pub fn internal(message: impl Into<String>) -> Self {
         Self {
             code: ErrorCode::Internal,

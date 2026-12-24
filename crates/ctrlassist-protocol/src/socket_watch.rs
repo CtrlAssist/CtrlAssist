@@ -1,17 +1,21 @@
-//! Hearing a socket's file made, for whoever waits to connect to it: the
-//! daemon for the hiding service's, and a client for the daemon's.
+//! An inotify watch for a socket's file being created, for a process
+//! waiting to connect to that socket: the daemon waiting for the hiding
+//! service's, and a client waiting for the daemon's.
 //!
-//! A socket's file is made as the socket is bound, and whoever waits for
-//! it is told nothing else: so the socket's directory is watched for the
-//! file being made, moved there or touched, as systemd touches a socket
-//! unit's once it listens. The directory may not be there yet, as before
-//! a package is installed or a daemon has first run, or be made again:
-//! then the nearest directory above it that is there is watched for the
-//! next one down being made, and once it is, the watch moves down to it.
-//! Nothing is made by watching.
+//! A socket's file is created when the socket is bound, and nothing
+//! else tells a waiting process that it can connect. The watch is
+//! therefore on the socket's directory, for the file being created,
+//! moved there or touched. systemd touches a socket unit's file once
+//! the socket is listening.
 //!
-//! This is the watch alone, which never waits: its descriptor is waited
-//! on by whoever holds it, a thread's poll or a runtime's.
+//! The directory may not exist yet, such as before a package is
+//! installed or before a daemon has first run, and it may be deleted
+//! and created again. In that case the nearest existing directory above
+//! it is watched for the next directory down being created, and the
+//! watch then moves down to that one. Watching never creates anything.
+//!
+//! This module is only the watch, which never blocks. Its holder waits
+//! on its descriptor, with a thread's poll or an async runtime's.
 
 use std::io;
 use std::mem::MaybeUninit;
@@ -22,35 +26,43 @@ use std::path::{Component, Path, PathBuf};
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
 use tracing::{debug, warn};
 
-/// A watch for a socket's file being made.
+/// A watch for a socket's file being created.
 #[derive(Debug)]
 pub struct SocketWatch {
     inotify: OwnedFd,
     socket: PathBuf,
-    /// The directory watched, and its watch: the socket's own, or the
-    /// nearest above it that is there. None where no directory could be
-    /// watched, and then nothing is heard.
+    /// The watched directory and the id of its watch. The directory is
+    /// the socket's own, or the nearest existing one above it. `None`
+    /// if no directory could be watched, in which case no event is ever
+    /// received.
     dir: Option<(i32, PathBuf)>,
 }
 
-/// What one read of the watch came to.
+/// The outcome of one read of the watch.
 #[derive(Debug, Default)]
 struct WatchEvents {
-    /// The socket may take connections where it didn't.
+    /// Whether the socket may now accept connections where it didn't
+    /// before.
     made: bool,
-    /// The watch is to move: to the directory below, made, or above, as
-    /// the one watched went; or afresh, as events were lost.
+    /// Whether the watch has to be placed again: on the directory
+    /// below, which was created; on one above, because the watched one
+    /// is gone; or from scratch, because events were lost.
     move_watch: bool,
 }
 
 impl SocketWatch {
-    /// Watches for the socket at `socket` being made. A relative path is
-    /// taken from the working directory, as connecting to it takes it: a
-    /// bare file name has an empty directory, which can't be watched.
+    /// Creates a watch for the socket at `socket` being created.
+    ///
+    /// A relative path is resolved against the working directory, as it
+    /// is when connecting to the socket. Without that, a bare file name
+    /// would have an empty parent directory, which can't be watched.
+    ///
+    /// A directory that can't be watched is not an error:
+    /// [`Self::is_active`] tells whether anything is watched.
     ///
     /// # Errors
     ///
-    /// Fails if the kernel gives no watch to place.
+    /// Fails if the kernel can't provide an inotify instance.
     pub fn new(socket: &Path) -> io::Result<Self> {
         let socket = std::path::absolute(socket).unwrap_or_else(|_| socket.to_path_buf());
         let mut watched = Self {
@@ -62,9 +74,10 @@ impl SocketWatch {
         Ok(watched)
     }
 
-    /// Watches the socket's directory, or the nearest directory above it
-    /// that is there. Returns whether the socket is there now: made
-    /// before the watch was, it is heard of no other way.
+    /// Watches the socket's directory, or the nearest existing
+    /// directory above it. Returns whether the socket's file exists
+    /// now, because no event reports a file created before the watch
+    /// was.
     fn place(&mut self) -> bool {
         loop {
             let there = self.place_once();
@@ -77,8 +90,9 @@ impl SocketWatch {
         }
     }
 
-    /// Whether the watch is on a directory above the socket's own whose
-    /// next one down, towards the socket, is there.
+    /// Returns whether the watch is on a directory above the socket's
+    /// own while the next directory down, toward the socket, already
+    /// exists.
     fn below_is_there(&self) -> bool {
         let Some((_, watched)) = &self.dir else {
             return false;
@@ -89,8 +103,9 @@ impl SocketWatch {
                 .is_some_and(|name| watched.join(std::ffi::OsStr::from_bytes(name)).is_dir())
     }
 
-    /// One placing: on the socket's directory, or the nearest above it
-    /// that is there. Returns whether the socket is there now.
+    /// Makes one attempt to place the watch, on the socket's directory
+    /// or the nearest existing one above it. Returns whether the
+    /// socket's file exists now.
     fn place_once(&mut self) -> bool {
         if let Some((watch, _)) = self.dir.take() {
             // Gone already where its directory went.
@@ -131,9 +146,9 @@ impl SocketWatch {
         self.socket.symlink_metadata().is_ok()
     }
 
-    /// The name, in the directory watched, of what is to be made there
-    /// next: the socket itself, in its own directory; or the next
-    /// directory down towards it.
+    /// Returns the name of the entry expected to be created next in the
+    /// directory `watched`: the socket itself, if that is the socket's
+    /// own directory, or otherwise the next directory down toward it.
     fn next_down(&self, watched: &Path) -> Option<&[u8]> {
         let below = self.socket.strip_prefix(watched).ok()?;
         match below.components().next()? {
@@ -142,7 +157,8 @@ impl SocketWatch {
         }
     }
 
-    /// What `event` says.
+    /// Records in `heard` what `event` means for the socket and the
+    /// watch.
     fn heard(&self, event: &inotify::Event<'_>, heard: &mut WatchEvents) {
         let events = event.events();
         if events.contains(ReadFlags::QUEUE_OVERFLOW) {
@@ -176,19 +192,25 @@ impl SocketWatch {
         }
     }
 
-    /// Whether anything is watched: where nothing could be, the socket
-    /// made is never heard.
+    /// Returns whether any directory is watched. If none could be, the
+    /// creation of the socket's file is never reported.
     #[must_use]
     pub fn is_active(&self) -> bool {
         self.dir.is_some()
     }
 
-    /// Reads what the kernel has queued, and moves the watch if that
-    /// says to. Returns whether the socket may take connections where it
-    /// didn't: its file made, moved into place or touched, as systemd
-    /// touches it once it listens; found there as the watch moved down to
-    /// its directory; or events lost. Never waits: the watch's descriptor
-    /// says when there is something to read.
+    /// Reads the events the kernel has queued, and moves the watch if
+    /// they call for it. Returns whether the socket may now accept
+    /// connections where it didn't before, which is the case when:
+    ///
+    /// - its file was created, moved into place or touched, as systemd
+    ///   touches it once the socket is listening;
+    /// - its file was found to exist when the watch moved down to its
+    ///   directory;
+    /// - events were lost.
+    ///
+    /// Never blocks: the watch's descriptor is readable when there is
+    /// something to read.
     ///
     /// # Errors
     ///

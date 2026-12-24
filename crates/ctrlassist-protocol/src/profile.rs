@@ -1,13 +1,13 @@
-//! The profile: a TOML file that says which pads feed which virtual pads,
-//! and how.
+//! The profile: a TOML file that says which pads feed which virtual
+//! pads, and how.
 //!
 //! A profile is either a preset, whose graph is implied by its name, or
-//! the full form, which names sources, nodes and sinks. Both become a
-//! [`Plan`]: a graph for the core to build, and what each of its sources
-//! and sinks is to be.
+//! in the full form, which names sources, nodes and sinks. Both become
+//! a [`Plan`]: a graph for the core to build, and a description of what
+//! each of its sources and sinks is to be.
 //!
-//! A profile is a user's file and is checked as one. Every problem is
-//! reported with where it is, in the file's own terms.
+//! A profile is a user's file and is validated as one. Every problem is
+//! reported with its location, in the file's own terms.
 
 #![warn(
     clippy::indexing_slicing,
@@ -29,57 +29,58 @@ use serde::{Deserialize, Serialize};
 /// The schema version this build reads and writes.
 pub const SCHEMA: u32 = 1;
 
-/// The deadzone a source has unless it says otherwise.
+/// The deadzone of a source that doesn't set one.
 const DEADZONE: f32 = 0.1;
 
-/// A profile as written.
+/// A profile as written in its file.
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Profile {
     /// The schema version the file was written for.
     #[serde(default = "schema")]
     pub schema: u32,
-    /// Whether the daemon manages when this profile runs: it starts a
-    /// managed one once the daemon is up and its pads are connected.
-    /// One that isn't is started by hand.
+    /// Whether the daemon manages when this profile runs. The daemon
+    /// starts a managed profile once the daemon is up and the profile's
+    /// pads are connected. Any other profile is started by hand.
     #[serde(default)]
     pub managed: bool,
 
-    /// The preset, for a profile in the short form: the mode its pads
-    /// and virtual pads are arranged in, which the file writes as `mode`.
+    /// The preset, for a profile in the short form: the mode that its
+    /// pads and virtual pads are arranged in. The file writes it as
+    /// `mode`.
     #[serde(default, rename = "mode")]
     pub preset: Option<Preset>,
-    /// A mux preset's first pad.
+    /// The first pad of a mux preset.
     #[serde(default)]
     pub primary: Option<String>,
-    /// A mux preset's second pad, which outranks the first.
+    /// The second pad of a mux preset, which outranks the first.
     #[serde(default)]
     pub assist: Option<String>,
-    /// A demux preset's pad, or a disguise's.
+    /// The pad of a demux preset or of a disguise.
     #[serde(default)]
     pub pad: Option<String>,
     /// How many virtual pads a demux preset makes.
     #[serde(default)]
     pub outputs: Option<usize>,
-    /// What a preset's virtual pads present themselves as.
+    /// The identity that a preset's virtual pads present.
     #[serde(default)]
     pub identity: Option<Identity>,
-    /// Who feels what a game rumbles, for a mux preset or a disguise.
+    /// Which pads feel a game's rumble, for a mux preset or a disguise.
     #[serde(default)]
     pub rumble: Option<Rumble>,
-    /// The assist's button that hands their motion sensors to the
-    /// virtual pad while it is held, for the priority and average
-    /// presets: a button's name, or `none`, which leaving it out means
-    /// too.
+    /// The button on the assist that hands the assist's motion sensors
+    /// to the virtual pad while it is held, for the priority and
+    /// average presets. It is a button's name, or `none`, which is also
+    /// what leaving it out means.
     #[serde(default)]
     pub assist_gyro: Option<String>,
-    /// Which pads' speakers the virtual pad of a mux preset or a disguise
-    /// sounds from; none if it isn't written, and the virtual pad then
+    /// Which pads' speakers play the sound of the virtual pad of a mux
+    /// preset or a disguise. If absent, none do, and the virtual pad
     /// has no sound.
     #[serde(default)]
     pub speaker: Option<Audio>,
-    /// Whose microphones the virtual pad of a mux preset or a disguise
-    /// hears; none if it isn't written.
+    /// Which pads' microphones the virtual pad of a mux preset or a
+    /// disguise hears. If absent, it hears none.
     #[serde(default)]
     pub microphone: Option<Audio>,
     /// How the setup's pads are kept from games.
@@ -92,7 +93,7 @@ pub struct Profile {
     /// The nodes, by name.
     #[serde(default)]
     pub node: BTreeMap<String, Node>,
-    /// The named switches: each is followed by the nodes whose `switch`
+    /// The named switches. Each is followed by the nodes whose `switch`
     /// is its name.
     #[serde(default)]
     pub switch: BTreeMap<String, NamedSwitchTable>,
@@ -108,25 +109,26 @@ fn schema() -> u32 {
     SCHEMA
 }
 
-/// A switch with a name of its own, in the full form: the toggles that
+/// A switch with a name of its own, in the full form. The toggles that
 /// follow it hand over together, at one press of its button on any of
 /// their pads, and no virtual pad sees that button.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct NamedSwitchTable {
-    /// The button that raises it: a button's name, and the Mode button
-    /// if it isn't written.
+    /// The name of the button that raises the switch. If absent, it is
+    /// the Mode button.
     #[serde(default)]
     pub button: Option<String>,
 }
 
-/// Which of a preset's pads a virtual pad's sound reaches, or whose
-/// microphones it hears. A disguise, of one pad, takes `all` or `none`.
+/// Which of a preset's pads a virtual pad's sound reaches, or which
+/// pads' microphones it hears. A disguise, which has one pad, takes
+/// only `all` or `none`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Audio {
-    /// No pad: the virtual pad has no such end, as a preset that doesn't
-    /// say has none.
+    /// No pad: the virtual pad has no such audio end. This is also what
+    /// a preset that doesn't set the key gets.
     #[default]
     None,
     /// Every pad of the profile.
@@ -135,8 +137,8 @@ pub enum Audio {
     Primary,
     /// The assist alone.
     Assist,
-    /// Whoever a game's rumble reaches: the pad a toggle has handed the
-    /// controls to, and both where nobody is selected.
+    /// The pads that a game's rumble reaches: the pad a toggle has
+    /// handed the controls to, or both where neither is selected.
     Active,
 }
 
@@ -150,7 +152,7 @@ impl Audio {
         Self::Active,
     ];
 
-    /// The choice as a profile writes it.
+    /// Returns the choice as a profile writes it.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -165,34 +167,38 @@ impl Audio {
 
 /// An audio node in the full form: which of the profile's pads one end
 /// of a virtual pad's audio is joined to, and when. No sound passes
-/// through a profile; this says where it goes.
+/// through a profile; this only says where the sound goes.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct AudioTable {
-    /// The virtual pad whose sound this sends out to the pads: what a
-    /// game plays, to a pad's speaker or the headphones plugged into it.
-    /// A table has this or `microphone`.
+    /// The virtual pad whose sound this node sends to the pads. The
+    /// sound is what a game plays, and it goes to a pad's speaker or to
+    /// the headphones plugged into the pad. A table has either this or
+    /// `microphone`.
     #[serde(default)]
     pub speaker: Option<String>,
-    /// The virtual pad that hears the pads through this: a pad's
-    /// microphone, or a plugged headset's.
+    /// The virtual pad that hears the pads through this node: a pad's
+    /// microphone, or that of a headset plugged into it.
     #[serde(default)]
     pub microphone: Option<String>,
-    /// The pads, by their sources' names.
+    /// The pads, by the names of their sources.
     #[serde(default)]
     pub pads: Vec<String>,
-    /// Which of them are joined; all of them if it isn't written.
+    /// Which of the pads are joined. If absent, all of them are.
     #[serde(default)]
     pub mode: Option<AudioModeName>,
     /// The button that joins a pad while that pad holds it, for the
     /// `held` mode. No virtual pad sees it.
     #[serde(default)]
     pub button: Option<String>,
-    /// What moves the selection, for the `selected` mode: a button's
-    /// name, on any of the pads; a table of `button` and `input`, for one
-    /// pad's; the name of one of the profile's named switches, to select
-    /// with the toggles that follow it; or `false`, which leaving it out
-    /// means too, for a client alone.
+    /// What moves the selection, for the `selected` mode. It is one of:
+    ///
+    /// - a button's name, for that button on any of the pads
+    /// - a table of `button` and `input`, for the button on one pad
+    /// - the name of one of the profile's named switches, to select
+    ///   together with the toggles that follow it
+    /// - `false`, which is also what leaving it out means, so that only
+    ///   a client can move the selection
     #[serde(default)]
     pub switch: Option<SwitchSpec>,
 }
@@ -201,30 +207,31 @@ pub struct AudioTable {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AudioModeName {
-    /// Every one.
+    /// Every pad.
     #[default]
     All,
-    /// The one its switch last selected.
+    /// The pad that the node's switch last selected.
     Selected,
-    /// The ones the virtual pad's feedback goes to.
+    /// The pads that the virtual pad's feedback goes to.
     Active,
-    /// The ones holding the table's `button`.
+    /// The pads that are holding the table's `button`.
     Held,
 }
 
-/// Who feels what a game rumbles, in a preset of two pads or of one as
-/// one virtual pad, which takes `all` or `none`.
+/// Which pads feel a game's rumble, in a preset that has two pads or
+/// that presents one pad as one virtual pad. The latter takes only
+/// `all` or `none`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Rumble {
-    /// Every pad: whoever reaches the virtual pad.
+    /// Every pad that reaches the virtual pad.
     #[default]
     All,
     /// The primary alone.
     Primary,
     /// The assist alone.
     Assist,
-    /// No pad: what a game rumbles is felt by nobody.
+    /// No pad: nobody feels a game's rumble.
     None,
 }
 
@@ -232,7 +239,7 @@ impl Rumble {
     /// Every choice, in the order a menu lists them.
     pub const ALL: [Self; 4] = [Self::All, Self::Primary, Self::Assist, Self::None];
 
-    /// The choice as a profile writes it.
+    /// Returns the choice as a profile writes it.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -249,14 +256,14 @@ impl Rumble {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Hide {
-    /// As well as can be: taken away by the hiding service, or grabbed
-    /// where that isn't there.
+    /// Hidden as well as possible: by the hiding service, or by
+    /// grabbing the pads where the service isn't running.
     #[default]
     Full,
-    /// Grabbed only, which hides a pad from most games and not from a
+    /// Grabbed only, which hides a pad from most games but not from a
     /// program that reads it some other way.
     Grab,
-    /// Not at all: games see the pads beside the virtual pad.
+    /// Not hidden: games see the pads beside the virtual pad.
     None,
 }
 
@@ -264,7 +271,7 @@ impl Hide {
     /// Every choice, in the order a menu lists them.
     pub const ALL: [Self; 3] = [Self::Full, Self::Grab, Self::None];
 
-    /// The choice as a profile writes it.
+    /// Returns the choice as a profile writes it.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -275,21 +282,22 @@ impl Hide {
     }
 }
 
-/// The name of the profile a daemon always keeps: made where there is
-/// none, never deleted. It is the one the tray is quickest to.
+/// The name of the profile a daemon always keeps. The daemon makes it
+/// if there is none, and never deletes it. It is the profile that is
+/// quickest to reach from the tray.
 pub const DEFAULT: &str = "default";
 
 /// The default profile as a daemon makes it: the first preset, with its
-/// pads still to choose.
+/// pads still to be chosen.
 pub const DEFAULT_TOML: &str = "mode = \"priority\"\n";
 
-/// The profiles whose graph is implied by a name.
+/// The presets: profiles whose graph is implied by a name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Preset {
-    /// Two pads as one; the assist overrides what it touches.
+    /// Two pads as one. The assist overrides what it touches.
     Priority,
-    /// Two pads as one; sticks and triggers blend.
+    /// Two pads as one. Sticks and triggers blend.
     Average,
     /// Two pads as one, one at a time, handed over by a button.
     Toggle,
@@ -297,7 +305,8 @@ pub enum Preset {
     Unicast,
     /// One pad as several, all at once.
     Multicast,
-    /// One pad as one virtual pad, which says it is what the profile asks.
+    /// One pad as one virtual pad, which presents the identity the
+    /// profile sets.
     Disguise,
 }
 
@@ -312,7 +321,7 @@ impl Preset {
         Self::Disguise,
     ];
 
-    /// The preset's name, as a profile writes it.
+    /// Returns the preset's name, as a profile writes it.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -330,15 +339,17 @@ impl Preset {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Identity {
-    /// A pad that claims to be nothing else.
+    /// A pad that doesn't claim to be any other.
     #[default]
     Generic,
     /// An Xbox pad.
     Xbox,
-    /// A DualSense, through uhid and the kernel's PlayStation driver.
+    /// A DualSense, made through uhid and the kernel's PlayStation
+    /// driver.
     #[serde(rename = "dualsense")]
     DualSense,
-    /// A Steam Controller (2026), for what reads one as Steam does.
+    /// A Steam Controller (2026), for programs that read one as Steam
+    /// does.
     SteamController,
 }
 
@@ -351,7 +362,7 @@ impl Identity {
         Self::SteamController,
     ];
 
-    /// The identity's name, as a profile writes it.
+    /// Returns the identity's name, as a profile writes it.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -367,15 +378,16 @@ impl Identity {
 #[derive(Clone, PartialEq, Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Source {
-    /// Which pad; see [`PadRef`].
+    /// Which pad the source is. See [`PadRef`].
     pub pad: String,
-    /// Sticks resting inside this are read as at rest. At least 0 and
-    /// less than 1.
+    /// The source's deadzone: a stick resting inside it reads as at
+    /// rest. It is at least 0 and less than 1.
     #[serde(default)]
     pub deadzone: Option<f32>,
 }
 
-/// A node in the full form: a mux or a demux, by which key it has.
+/// A node in the full form: a mux or a demux, depending on which of the
+/// two keys it has.
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Node {
@@ -394,26 +406,30 @@ pub struct Node {
     /// How many outputs a demux has.
     #[serde(default)]
     pub outputs: Option<usize>,
-    /// A mux input becomes active on a group at or above this.
+    /// The level at or above which a mux input becomes active on a
+    /// group.
     #[serde(default)]
     pub engage: Option<f32>,
-    /// An active mux input stops being active on a group below this.
+    /// The level below which an active mux input stops being active on
+    /// a group.
     #[serde(default)]
     pub release: Option<f32>,
-    /// A mux's rule for a kind of group, where it differs from its mode's.
+    /// A mux's rules, by kind of group, for the kinds whose rule
+    /// differs from that of the mux's mode.
     #[serde(default)]
     pub rules: BTreeMap<GroupKind, RuleName>,
-    /// Where feedback goes: `"active"`, `"none"`, or for a mux a list of
-    /// its inputs.
+    /// Where feedback goes: `"active"`, `"none"`, or for a mux a list
+    /// of its inputs.
     #[serde(default)]
     pub feedback: Option<Feedback>,
-    /// The button that switches the node: a button's name, or `false` for
-    /// none. A mux may say whose button it is with a table. A toggle may
-    /// name one of the profile's named switches instead, and follow it.
+    /// The button that switches the node: a button's name, or `false`
+    /// for none. A mux may use a table to say which input's button it
+    /// is. A toggle may instead name one of the profile's named
+    /// switches, and follow it.
     #[serde(default)]
     pub switch: Option<SwitchSpec>,
-    /// A mux's button that hands motion over: while the input named
-    /// holds it, the motion sensors are that input's.
+    /// The button that hands a mux's motion over. While the named input
+    /// holds the button, the motion sensors are that input's.
     #[serde(default)]
     pub gyro: Option<GyroSpec>,
 }
@@ -422,13 +438,13 @@ pub struct Node {
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct GyroSpec {
-    /// The button.
+    /// The button's name.
     pub button: String,
     /// The input whose button it is, and whose motion it hands over.
     pub input: String,
 }
 
-/// A mux's modes.
+/// The modes of a mux.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MuxMode {
@@ -440,7 +456,7 @@ pub enum MuxMode {
     Toggle,
 }
 
-/// A demux's modes.
+/// The modes of a demux.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Fanout {
@@ -482,9 +498,9 @@ pub enum RuleName {
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Feedback {
-    /// `"active"` or `"none"`.
+    /// A named setting, `"active"` or `"none"`.
     Named(FeedbackName),
-    /// A mux's inputs, by the names they have in `inputs`.
+    /// A list of a mux's inputs, by the names they have in `inputs`.
     Inputs(Vec<String>),
 }
 
@@ -492,22 +508,22 @@ pub enum Feedback {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FeedbackName {
-    /// To whatever currently reaches the output.
+    /// Feedback goes to whatever currently reaches the output.
     Active,
-    /// Nowhere.
+    /// Feedback goes nowhere.
     None,
 }
 
 /// What switches a node.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SwitchSpec {
-    /// `false`: no button; only a client can switch it.
+    /// `false`: no button. Only a client can switch the node.
     Off(bool),
     /// A button, on any input.
     Button(String),
     /// A button on one of a mux's inputs.
     On {
-        /// The button.
+        /// The button's name.
         button: String,
         /// The input whose button it is.
         input: String,
@@ -519,7 +535,7 @@ pub enum SwitchSpec {
 // names a table's stray key, as every other table's read does.
 impl<'de> Deserialize<'de> for SwitchSpec {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        /// The table form.
+        /// The table form of a switch.
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields, rename_all = "kebab-case")]
         struct SwitchTable {
@@ -563,38 +579,44 @@ impl<'de> Deserialize<'de> for SwitchSpec {
 #[derive(Clone, PartialEq, Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Sink {
-    /// The source or node output it follows.
+    /// The source or node output that the virtual pad follows.
     pub input: String,
-    /// What it presents itself as.
+    /// The identity the virtual pad presents.
     #[serde(default)]
     pub identity: Identity,
 }
 
-/// Which pad a source is.
+/// A reference to the pad a source is.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PadRef {
-    /// One pad, by the name it is known by across reconnects, such as
+    /// One pad, by the id it is known by across reconnects, such as
     /// `address:0a:1b:2c:3d:4e:14`.
     Exact(String),
     /// Any pad of a model, by vendor and product.
     Model(u16, u16),
 }
 
-/// Whether `text` is twelve hex digits and nothing else: a MAC address
-/// written without its colons, almost always, which no pad's driver gives
-/// as its address.
+/// Returns whether `text` is exactly twelve hex digits. That is almost
+/// always a MAC address written without its colons, and no pad's driver
+/// gives its address in that form.
 #[must_use]
 pub fn is_bare_mac(text: &str) -> bool {
     text.len() == 12 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 impl PadRef {
-    /// Reads a pad reference: a bare address, one of the `address:`,
-    /// `serial:`, `port:` or `model:` names a pad is known by, or
-    /// `model:<vendor>:<product>` for any pad of that model. An address
-    /// is a MAC address, taken in either case, or else what a pad's driver
-    /// gives as its own address, letters and digits kept as written, but
-    /// for [twelve hex digits](is_bare_mac), which are refused.
+    /// Parses a pad reference. Returns `None` if `text` isn't one of
+    /// these:
+    ///
+    /// - a bare address
+    /// - one of the `address:`, `serial:`, `port:` or `model:` ids a
+    ///   pad is known by
+    /// - `model:<vendor>:<product>`, for any pad of that model
+    ///
+    /// An address is either a MAC address, accepted in upper or lower
+    /// case, or whatever a pad's driver gives as the pad's own address,
+    /// whose letters and digits are kept as written. [Twelve hex
+    /// digits](is_bare_mac) are refused as an address.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         // Four hex digits; `from_str_radix` alone would take a sign.
@@ -655,10 +677,13 @@ impl PadRef {
         }
     }
 
-    /// Whether `exact`, a pad's name as [`parse`](Self::parse) gives it,
-    /// is the pad known as `id`: the same, or for an address the same in
-    /// either case, so that a serial typed in other capitals than its
-    /// pad's driver gives it is that pad's.
+    /// Returns whether `exact`, a pad's id as [`parse`](Self::parse)
+    /// returns it, refers to the pad known as `id`.
+    ///
+    /// The two must be equal, except that addresses are compared
+    /// without regard to case. A serial number typed in different
+    /// capitals from the ones the pad's driver gives therefore still
+    /// refers to that pad.
     #[must_use]
     pub fn names(exact: &str, id: &str) -> bool {
         exact == id
@@ -668,8 +693,8 @@ impl PadRef {
             )
     }
 
-    /// Whether a connected pad is the one meant, given the name it is
-    /// known by and its vendor and product.
+    /// Returns whether this reference matches a connected pad, given
+    /// the id the pad is known by and its vendor and product.
     #[must_use]
     pub fn matches(&self, id: &str, vendor: u16, product: u16) -> bool {
         match self {
@@ -685,10 +710,11 @@ impl PadRef {
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct ProfileError {
-    /// Where, in the file's own terms, such as `node.second.inputs[1]`.
-    /// Empty for a problem with the file as a whole.
+    /// Where the problem is, in the file's own terms, such as
+    /// `node.second.inputs[1]`. Empty for a problem with the file as a
+    /// whole.
     pub at: String,
-    /// What.
+    /// What the problem is.
     pub problem: String,
 }
 
@@ -714,23 +740,23 @@ fn error<T>(at: impl Into<String>, problem: impl Into<String>) -> Result<T, Prof
 /// A source in a plan.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct PlannedSource {
-    /// Its name in the profile.
+    /// The source's name in the profile.
     pub name: String,
-    /// Which pad it is.
+    /// Which pad the source is.
     pub pad: PadRef,
 }
 
 /// A virtual pad in a plan.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct PlannedSink {
-    /// Its name in the profile.
+    /// The virtual pad's name in the profile.
     pub name: String,
-    /// What it presents itself as.
+    /// The identity the virtual pad presents.
     pub identity: Identity,
 }
 
-/// A profile worked out: the graph, and what each numbered source, node
-/// and sink in it is.
+/// A profile resolved into its graph, with what each numbered source,
+/// node and sink in the graph is.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Plan {
     /// The graph, which is known to build.
@@ -739,22 +765,27 @@ pub struct Plan {
     pub sources: Vec<PlannedSource>,
     /// The nodes' names, by node number.
     pub nodes: Vec<String>,
-    /// The named switches' names, by their place in the graph's.
+    /// The named switches' names, by their index in the graph's
+    /// switches.
     pub switches: Vec<String>,
     /// The virtual pads, by sink number.
     pub sinks: Vec<PlannedSink>,
-    /// The audio nodes' names, by their place in the graph's.
+    /// The audio nodes' names, by their index in the graph's audio
+    /// nodes.
     pub audio: Vec<String>,
-    /// Whether to start it without being asked.
+    /// Whether to start the profile without being asked.
     pub managed: bool,
-    /// How its pads are kept from games.
+    /// How the profile's pads are kept from games.
     pub hide: Hide,
 }
 
-/// Button names, as profiles write them. The back buttons are in SDL's
-/// order: upper right, upper left, lower right, lower left. Capacitive
-/// touch is none of them: a hand resting on a pad is no button to press,
-/// and is named only for what hands the motion over ([`TOUCHES`]).
+/// The buttons' names, as profiles write them, with the control each
+/// one is. The back buttons are in SDL's order: upper right, upper
+/// left, lower right, lower left.
+///
+/// The capacitive touches aren't included, because a hand resting on a
+/// pad isn't a button to press. They can be named only as what hands
+/// the motion over; see [`TOUCHES`].
 const BUTTONS: [(&str, Control); 20] = [
     ("south", gamepad::SOUTH),
     ("east", gamepad::EAST),
@@ -779,9 +810,11 @@ const BUTTONS: [(&str, Control); 20] = [
 ];
 
 /// The capacitive touches' names, which only `assist-gyro` and a mux's
-/// `gyro` take: a thumb resting on a stick or a hand on a grip, as a
-/// Steam Controller senses them, hands the motion over while it rests
-/// there, and goes out with it.
+/// `gyro` accept, with the control each one is.
+///
+/// A touch is a thumb resting on a stick or a hand resting on a grip,
+/// as a Steam Controller senses them. It hands the motion over for as
+/// long as it rests there, and is itself output along with the motion.
 const TOUCHES: [(&str, Control); 4] = [
     ("left-stick-touch", gamepad::LEFT_STICK_TOUCH),
     ("right-stick-touch", gamepad::RIGHT_STICK_TOUCH),
@@ -789,21 +822,23 @@ const TOUCHES: [(&str, Control); 4] = [
     ("right-grip-touch", gamepad::RIGHT_GRIP_TOUCH),
 ];
 
-/// What `assist-gyro` says for no button, as leaving it out does.
+/// The value of `assist-gyro` that means no button, which is also what
+/// leaving the key out means.
 pub const NO_BUTTON: &str = "none";
 
-/// The buttons' names, as profiles write them.
+/// Returns the buttons' names, as profiles write them.
 pub fn button_names() -> impl Iterator<Item = &'static str> {
     BUTTONS.iter().map(|(name, _)| *name)
 }
 
-/// The names of what can hand the motion over: every button, then the
-/// capacitive touches.
+/// Returns the names of everything that can hand the motion over: every
+/// button, then the capacitive touches.
 pub fn gyro_button_names() -> impl Iterator<Item = &'static str> {
     BUTTONS.iter().chain(&TOUCHES).map(|(name, _)| *name)
 }
 
-/// The button or touch `name` that hands the motion over.
+/// Returns the control of the button or touch `name`, which hands the
+/// motion over.
 fn gyro_button(at: &str, name: &str) -> Result<Control, ProfileError> {
     match TOUCHES.iter().find(|(known, _)| *known == name) {
         Some((_, control)) => Ok(*control),
@@ -836,8 +871,9 @@ fn button(at: &str, name: &str) -> Result<Control, ProfileError> {
     }
 }
 
-/// A name a source, node or sink may have: what can be written as a bare
-/// TOML key and can't be mistaken for a node's numbered output.
+/// Checks that a source, node or sink may be called `name`: that it can
+/// be written as a bare TOML key and can't be mistaken for a node's
+/// numbered output.
 fn check_name(at: &str, name: &str) -> Result<(), ProfileError> {
     let ok = !name.is_empty()
         && name.len() <= 32
@@ -854,17 +890,18 @@ fn check_name(at: &str, name: &str) -> Result<(), ProfileError> {
     }
 }
 
-/// Whether `name` can name a profile: what a source, node or sink may be
-/// called, so 1 to 32 lowercase letters, digits and hyphens. A profile's
-/// name is its file's and its key's, so nothing else is let through.
+/// Returns whether `name` can name a profile. The rule is the one for
+/// the names of sources, nodes and sinks: 1 to 32 lowercase letters,
+/// digits and hyphens. Nothing else is allowed because a profile's name
+/// is also used in its file's name and in its key.
 #[must_use]
 pub fn is_name(name: &str) -> bool {
     check_name("", name).is_ok()
 }
 
 impl Profile {
-    /// Reads a profile from TOML and works it out, as a daemon does
-    /// before it keeps one.
+    /// Parses a profile from TOML and resolves it into a [`Plan`], as a
+    /// daemon does before it keeps one.
     ///
     /// # Errors
     ///
@@ -874,10 +911,13 @@ impl Profile {
         Self::from_toml(text)?.plan()
     }
 
-    /// The pads a preset still wants chosen, by their keys, where that
-    /// is all `text` lacks to be a profile: it can be kept, and shown
-    /// with its pads to choose, but not run. Empty for a profile that
-    /// lacks nothing, and for one that is wrong some other way.
+    /// Returns the keys of the pads that a preset still needs chosen,
+    /// when that is all `text` lacks to be a valid profile. Such a
+    /// profile can be kept, and shown with its pads to choose, but not
+    /// run.
+    ///
+    /// Returns an empty list for a profile that lacks nothing, and for
+    /// one that is wrong in some other way.
     #[must_use]
     pub fn unchosen_pads(text: &str) -> Vec<String> {
         let Ok(mut table) = text.parse::<toml::Table>() else {
@@ -903,13 +943,13 @@ impl Profile {
         wanted
     }
 
-    /// Reads a profile from TOML.
+    /// Parses a profile from TOML. What the profile then means is
+    /// checked by [`plan`](Self::plan).
     ///
     /// # Errors
     ///
-    /// Fails if the text isn't TOML, has a key the schema doesn't, or was
-    /// written for a newer schema. What the profile then means is checked
-    /// by [`plan`](Self::plan).
+    /// Fails if the text isn't TOML, has a key that isn't in the
+    /// schema, or was written for a newer schema.
     pub fn from_toml(text: &str) -> Result<Self, ProfileError> {
         // The schema first: a file for a newer one may well have a key
         // this version doesn't know, which the strict read below would
@@ -949,13 +989,14 @@ impl Profile {
         Ok(profile)
     }
 
-    /// Works the profile out into a graph and what its parts are.
+    /// Resolves the profile into a graph and a description of its
+    /// parts.
     ///
     /// # Errors
     ///
-    /// Fails, saying where, if the profile mixes the two forms, leaves
-    /// out something its form needs, names something that isn't there, or
-    /// describes a graph that can't be built.
+    /// Fails, saying where the problem is, if the profile mixes the two
+    /// forms, leaves out something its form needs, names something that
+    /// doesn't exist, or describes a graph that can't be built.
     pub fn plan(&self) -> Result<Plan, ProfileError> {
         let full = self.clone().into_expanded()?;
         let layout = Layout::gamepad();
@@ -1465,8 +1506,14 @@ impl Profile {
         })
     }
 
-    /// The profile in the full form: a preset written out as the sources,
-    /// node and sinks it stands for.
+    /// Converts the profile to the full form, writing a preset out as
+    /// the sources, node and sinks it stands for.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the profile mixes the two forms, has a key or a value
+    /// that its form or preset doesn't take, or leaves out a key its
+    /// preset needs.
     fn into_expanded(mut self) -> Result<Self, ProfileError> {
         let has_full = !(self.source.is_empty()
             && self.node.is_empty()
@@ -1646,9 +1693,15 @@ impl Profile {
         Ok(self)
     }
 
-    /// The disguise preset as the full form: one pad, a mux of that one
-    /// input, there for the feedback to be switched off on, and one
-    /// virtual pad.
+    /// Converts the disguise preset to the full form: one pad, one
+    /// virtual pad, and between them a mux with that pad as its only
+    /// input. The mux is there so that the feedback can be switched off
+    /// on it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the profile has a key or a value that a disguise
+    /// doesn't take, or has no `pad`.
     fn into_disguised(mut self, identity: Identity) -> Result<Self, ProfileError> {
         const ONE: &str = "a disguise has one pad, so this is `all` or `none`";
         for (key, present) in [
@@ -1723,7 +1776,8 @@ impl Profile {
     }
 }
 
-/// Where a key that isn't a preset's belongs, as its refusal says.
+/// The messages that refuse a key the profile's preset doesn't take,
+/// each saying which presets the key belongs to.
 const OF_TWO_PADS: &str = "this key belongs to the priority, average and toggle presets";
 const OF_ONE_PAD: &str = "this key belongs to the unicast, multicast and disguise presets";
 const OF_A_DEMUX: &str = "this key belongs to the unicast and multicast presets";
@@ -1907,8 +1961,8 @@ fn mux(
     Ok(NodeSpec::Mux { inputs, config })
 }
 
-/// Checks a mux's thresholds, as given or as defaulted, as the core
-/// would, so that a refusal says which key is wrong.
+/// Checks a mux's thresholds, whether given or defaulted, by the same
+/// rules as the core, so that a refusal can say which key is wrong.
 fn thresholds(at: &str, node: &Node, config: &MuxConfig) -> Result<(), ProfileError> {
     let (engage, release) = (config.engage, config.release);
     // Written so that a value that isn't a number fails.

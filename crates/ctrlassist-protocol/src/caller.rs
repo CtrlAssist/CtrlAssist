@@ -1,11 +1,18 @@
-//! Matching-gated rpc calls — the client half of the querier-matching
-//! law (held by `a_call_waits_for_its_service_and_is_answered_once_it_is_there`
-//! in `tests/it/wire.rs`). A [`Caller`] holds one declared querier per
-//! exact rpc key; every call awaits the querier's matching status before
-//! firing, so the zero-matching-queryables instant-no-reply race cannot
-//! happen: matching ⇒ routable. A service absent past the deadline fails
-//! fast as [`RpcError::Unavailable`], and the liveliness token stays a
-//! *presence display* signal only — rpc readiness is the querier's job.
+//! The client half of an rpc: calls that are sent only once a service
+//! is known to match.
+//!
+//! A [`Caller`] holds one declared querier for each exact rpc key, and
+//! every call waits for the querier's matching status before it sends
+//! the query. A query sent while no queryable matches would end at once
+//! without a reply; waiting rules out that race, because a queryable
+//! that matches is one the query can be routed to. The test
+//! `a_call_waits_for_its_service_and_is_answered_once_it_is_there` in
+//! `tests/it/wire.rs` holds this rule.
+//!
+//! A service that is still absent at the deadline fails the call with
+//! [`RpcError::Unavailable`]. Liveliness tokens are only for
+//! *displaying* which services are present; whether an rpc can be sent
+//! is for the querier to say.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -20,31 +27,37 @@ use zenoh::query::Querier;
 use crate::endpoint::Unary;
 use crate::error::WireError;
 
-/// Per-call timeout once a matched queryable holds the query, for every
-/// rpc but an [`untimed`](crate::endpoint::Unary::UNTIMED) one.
+/// The time limit on a call's reply once a matched queryable has the
+/// query. It applies to every rpc except an
+/// [`untimed`](crate::endpoint::Unary::UNTIMED) one.
 pub const RPC_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// What an untimed rpc's query is declared with, zenoh having no query
-/// without a time limit: six hours. Its caller ends the wait by the
-/// service going, not by this. It is finite because zenoh's session
-/// spawns a task for each query that sleeps for the query's limit
-/// whatever becomes of the query, and holds it until then or until the
-/// session closes; a limit of never would keep one for every start,
-/// stop, update and change a long-lived client such as the tray or the
-/// window ever made. Six hours is far beyond anything such a write waits
-/// for (a driver's re-bind, the kernel making a virtual pad, the disk),
-/// so the limit is reached only by a service that is still there and
-/// will never answer, and a client holds at most the writes of the last
-/// six hours.
+/// The time limit an untimed rpc's query is declared with: six hours.
+/// zenoh has no query without a limit. The caller normally ends the
+/// wait because the service has gone, and not because of this limit.
+///
+/// The limit is finite because zenoh's session spawns a task for each
+/// query, which sleeps for the query's whole limit whatever becomes of
+/// the query. The session holds the task until then or until the
+/// session closes. With an unlimited query, a long-lived client such as
+/// the tray or the window would keep one task for every start, stop,
+/// update and change it ever made.
+///
+/// Six hours is far longer than anything such a write waits for (a
+/// driver's re-bind, the kernel making a virtual pad, the disk). The
+/// limit is therefore reached only by a service that is still there and
+/// will never answer, and a client holds at most the tasks for the last
+/// six hours of writes.
 const UNTIMED_LIMIT: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// How long a call waits for a matching queryable to become routable
-/// before failing [`RpcError::Unavailable`]. Route propagation on a
-/// fresh link completes in tens of milliseconds; the margin covers a
-/// service that is mid-start.
+/// before it fails with [`RpcError::Unavailable`].
+///
+/// Route propagation on a fresh link completes in tens of milliseconds.
+/// The margin covers a service that is still starting.
 pub const MATCHING_DEADLINE: Duration = Duration::from_secs(2);
 
-/// How an rpc call ended, when it didn't end in a typed reply.
+/// The reasons an rpc call can end without a typed reply.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum RpcError {
@@ -52,17 +65,18 @@ pub enum RpcError {
     Service(WireError),
     /// No service matched the key within [`MATCHING_DEADLINE`].
     Unavailable {
-        /// The rpc key no queryable matched.
+        /// The rpc key that no queryable matched.
         key: String,
     },
-    /// A service held the query but didn't reply within [`RPC_TIMEOUT`],
-    /// or within an untimed rpc's six hours.
+    /// A service had the query but didn't reply within [`RPC_TIMEOUT`],
+    /// or within six hours for an untimed rpc.
     Timeout {
         /// The rpc key the query was sent on.
         key: String,
     },
-    /// The query closed without a reply after matching confirmed (the
-    /// service dropped mid-call). For a write, the outcome is unknown.
+    /// The query closed without a reply after a service had matched,
+    /// because the service dropped it mid-call. For a write, the
+    /// outcome is unknown.
     NoReply {
         /// The rpc key the query was sent on.
         key: String,
@@ -71,16 +85,16 @@ pub enum RpcError {
     Transport {
         /// The rpc key the call addressed.
         key: String,
-        /// The zenoh failure: declaring the querier, tracking its
+        /// The zenoh failure, from declaring the querier, tracking its
         /// matching status, or sending the query.
         source: zenoh::Error,
     },
-    /// A reply that isn't the rpc's response type, or an error payload
-    /// that isn't a [`WireError`].
+    /// The reply isn't the rpc's response type, or the error payload
+    /// isn't a [`WireError`].
     Undecodable {
         /// The rpc key the reply came from.
         key: String,
-        /// The JSON decode failure.
+        /// The JSON decoding failure.
         source: serde_json::Error,
     },
 }
@@ -110,12 +124,13 @@ impl std::error::Error for RpcError {
     }
 }
 
-/// Matching-gated rpc caller over one zenoh session. Queriers are cached
-/// per key, so repeat calls skip declaration and their matching status
-/// is already resolved.
+/// Makes rpc calls over one zenoh session, sending each only once a
+/// service matches its key.
 ///
-/// The cache is never evicted: a long-lived client keeps a querier for
-/// each rpc it has called. That's a few dozen, each cheap.
+/// Queriers are cached by key, so a repeated call doesn't declare one
+/// again and its matching status is already resolved. The cache is
+/// never evicted: a long-lived client keeps a querier for each rpc it
+/// has called, which is a few dozen, each of them cheap.
 #[derive(Debug)]
 pub struct Caller {
     session: Session,
@@ -123,8 +138,8 @@ pub struct Caller {
 }
 
 impl Caller {
-    /// A caller over `session`. Declares nothing up front: each key's
-    /// querier is declared on its first call.
+    /// Creates a caller over `session`. Nothing is declared yet: each
+    /// key's querier is declared on the first call to it.
     pub fn new(session: Session) -> Self {
         Self {
             session,
@@ -132,17 +147,34 @@ impl Caller {
         }
     }
 
-    /// One rpc, one typed reply. Matching-gated; re-issued once when
-    /// the reply channel closes empty only if `R::REISSUE` (reads) —
-    /// a write that minted state before a lost reply must surface as
-    /// an error rather than mint twice.
+    /// Calls the rpc `R` and returns its one typed reply. The query is
+    /// sent once a service matches the rpc's key.
     ///
-    /// An [`untimed`](Unary::UNTIMED) rpc's call waits for its reply
-    /// until the service answers, drops the query, or the link to it
-    /// goes, and gives up only after six hours, a limit there so that
-    /// zenoh's task for the query ends. A caller that must not outwait a
-    /// service that is still there but going drops the call when the
-    /// service's liveliness token goes, as the SDK's clients do.
+    /// If the query closes without a reply, it is sent once more only
+    /// if `R::REISSUE` is set, as it is for reads. A write may have
+    /// created state before its reply was lost, so it returns an error
+    /// instead of risking creating that state twice.
+    ///
+    /// A call to an [`untimed`](Unary::UNTIMED) rpc waits until the
+    /// service replies or drops the query, or until the link to the
+    /// service goes. It gives up only after six hours, a limit that
+    /// exists so that zenoh's task for the query ends. A caller that
+    /// must not keep waiting for a service that is still there but
+    /// stopping drops the call when the service's liveliness token
+    /// goes, as the SDK's clients do.
+    ///
+    /// # Errors
+    ///
+    /// - [`RpcError::Service`] if the service refuses the request.
+    /// - [`RpcError::Unavailable`] if no service matches the key within
+    ///   [`MATCHING_DEADLINE`].
+    /// - [`RpcError::Timeout`] if the service doesn't reply within the
+    ///   rpc's time limit.
+    /// - [`RpcError::NoReply`] if the query closes without a reply, for
+    ///   a read on the second attempt too.
+    /// - [`RpcError::Transport`] if the local zenoh session fails the
+    ///   call.
+    /// - [`RpcError::Undecodable`] if the reply can't be decoded.
     pub async fn call<R: Unary>(
         &self,
         target: &R::Target,
@@ -167,9 +199,9 @@ impl Caller {
         decode(&key, &bytes)
     }
 
-    /// The cached single-reply querier for `key`, whose queries wait
-    /// `timeout` for a reply. A key is one rpc's, so its timeout is
-    /// always the same.
+    /// Returns the cached querier for `key`, declaring it if there is
+    /// none yet. Its queries take a single reply and wait `timeout` for
+    /// it. A key belongs to one rpc, so its timeout is always the same.
     async fn querier(
         &self,
         key: &str,
@@ -203,9 +235,11 @@ impl Caller {
         ))
     }
 
-    /// Wait (bounded) until the querier has a matching routable
-    /// queryable — the fact liveliness tokens cannot provide, since
-    /// token arrival races queryable-route propagation.
+    /// Waits, for at most [`MATCHING_DEADLINE`], until the querier has
+    /// a matching queryable that a query can be routed to.
+    ///
+    /// Liveliness tokens can't tell this, because a token's arrival
+    /// races the propagation of the queryable's route.
     async fn wait_matching(&self, querier: &Querier<'static>) -> Result<(), RpcError> {
         let key = querier.key_expr().as_str();
         if matching_status(querier).await?.matching() {
@@ -244,7 +278,7 @@ async fn matching_status(
         .map_err(|source| transport(querier.key_expr().as_str(), source))
 }
 
-/// Issue one query and take its first reply's payload.
+/// Sends one query and returns the payload of its first reply.
 async fn query_once(querier: &Querier<'static>, body: &[u8]) -> Result<Vec<u8>, RpcError> {
     let key = querier.key_expr().as_str().to_string();
     let replies = querier
@@ -281,8 +315,9 @@ fn decode<T: DeserializeOwned>(key: &str, bytes: &[u8]) -> Result<T, RpcError> {
     })
 }
 
-/// A reply's payload, or the call's failure: the service's
-/// [`WireError`], or zenoh's synthetic timeout reply.
+/// Returns a reply's payload, or the call's failure: the service's
+/// [`WireError`], or the synthetic reply zenoh makes when a query times
+/// out.
 fn reply_bytes(key: &str, reply: zenoh::query::Reply) -> Result<Vec<u8>, RpcError> {
     match reply.result() {
         Ok(sample) => Ok(sample.payload().to_bytes().into_owned()),

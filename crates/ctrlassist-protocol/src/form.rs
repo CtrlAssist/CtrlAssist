@@ -1,11 +1,12 @@
-//! A preset's fields, described once: what a form shows for each, which
-//! presets it belongs to, and how a form's values become a profile and
-//! come back from one.
+//! The description of the presets' fields, defined once: what a form
+//! shows for each field, which presets it belongs to, and how a form's
+//! values are converted to a profile and back.
 //!
 //! The daemon serves the description, and a client renders it without
-//! knowing the presets itself: a preset or a field added here appears
-//! in every client's form. The profile a form writes is still checked
-//! by the daemon like any other; this describes, it doesn't decide.
+//! knowing the presets itself, so a preset or a field added here
+//! appears in every client's form. The description doesn't decide what
+//! is valid: the daemon still checks a profile written by a form like
+//! any other.
 
 use std::collections::BTreeMap;
 
@@ -13,39 +14,41 @@ use serde::{Deserialize, Serialize};
 
 use crate::profile::{Audio, Hide, Identity, NO_BUTTON, Preset, Rumble, SCHEMA, gyro_button_names};
 
-/// One choice of a field that offers some.
+/// One choice of a field that offers choices.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     /// The choice as a profile writes it.
     pub value: String,
-    /// The choice as a person reads it.
+    /// The choice as shown to a person.
     pub label: String,
-    /// A sentence on what choosing it does; empty when the label says it.
+    /// A sentence on what choosing it does. Empty when the label says
+    /// enough.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
-    /// What a run of choices has in common, for a form that can say it
-    /// once above them, as a menu can: "Assist holds". Empty for a
-    /// choice that stands by itself.
+    /// The text that a run of consecutive choices has in common, such
+    /// as "Assist holds", for a form that can show it once above them,
+    /// as a menu can. Empty for a choice that stands by itself.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub caption: String,
-    /// The choice as it reads under its caption, which says the rest:
-    /// "Right bumper". Empty where there is no caption.
+    /// The choice as shown under its caption, which says the rest:
+    /// "Right bumper", for example. Empty if there is no caption.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub brief: String,
-    /// The presets that offer it, of the ones its field belongs to, as a
-    /// profile writes them; empty for a choice of every one of them.
+    /// The presets that offer the choice, among those its field belongs
+    /// to, as a profile writes them. Empty if all of them offer it.
     pub presets: Vec<String>,
 }
 
 impl Choice {
-    /// Whether `preset` offers the choice.
+    /// Returns whether `preset` offers the choice.
     #[must_use]
     pub fn is_offered_in(&self, preset: &str) -> bool {
         self.presets.is_empty() || self.presets.iter().any(|name| name == preset)
     }
 }
 
-/// What a field holds, and so what a form shows for it.
+/// The kind of value a field holds, which determines what a form shows
+/// for it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 #[non_exhaustive]
@@ -55,13 +58,13 @@ pub enum Kind {
         /// The choices, in the order to list them.
         choices: Vec<Choice>,
     },
-    /// A pad, by what it is known by.
+    /// A pad, given by the id it is known by.
     Pad,
     /// A whole number in a range.
     Number {
-        /// The least it may be.
+        /// The smallest value allowed.
         min: u32,
-        /// The most it may be.
+        /// The largest value allowed.
         max: u32,
     },
     /// On or off.
@@ -71,41 +74,43 @@ pub enum Kind {
 /// One field of a preset.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Field {
-    /// The profile's key for it.
+    /// The field's key in a profile.
     pub key: String,
-    /// Its name as a person reads it.
+    /// The field's name as shown to a person.
     pub label: String,
-    /// A sentence on what it is for.
+    /// A sentence on what the field is for.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub help: String,
-    /// What it holds.
+    /// The kind of value the field holds.
     #[serde(flatten)]
     pub kind: Kind,
-    /// The presets it belongs to, as a profile writes them; empty for a
-    /// field of every preset.
+    /// The presets the field belongs to, as a profile writes them.
+    /// Empty for a field of every preset.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub presets: Vec<String>,
-    /// What leaving it out of a profile means, as a profile would write
-    /// it; empty for a field that must be given.
+    /// The value that applies when a profile leaves the field out, as a
+    /// profile would write it. Empty for a field that must be given.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub default: String,
-    /// The card a form shows it in: [`INPUTS`], [`OUTPUTS`] or
-    /// [`ARRANGEMENT`], or [`AUDIO`]; empty for one a form places by itself, as
-    /// whether the profile is managed.
+    /// The card a form shows the field in: [`INPUTS`], [`OUTPUTS`],
+    /// [`ARRANGEMENT`] or [`AUDIO`]. Empty for a field that a form
+    /// places by itself, such as whether the profile is managed.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
 }
 
 /// The group of the fields that name the profile's pads.
 pub const INPUTS: &str = "inputs";
-/// The group of the fields about its virtual pads.
+/// The group of the fields about the profile's virtual pads.
 pub const OUTPUTS: &str = "outputs";
-/// The group of the fields that say how the two are arranged.
+/// The group of the fields that say how the pads and the virtual pads
+/// are arranged.
 pub const ARRANGEMENT: &str = "preset";
 /// The group of the fields about the virtual pad's sound.
 pub const AUDIO: &str = "audio";
 
-/// The card a field belongs in, by its key.
+/// Returns the card a field belongs in, which depends on its kind and
+/// its key.
 fn group_of(field: &Field) -> &'static str {
     match (&field.kind, field.key.as_str()) {
         (Kind::Pad, _) => INPUTS,
@@ -117,16 +122,18 @@ fn group_of(field: &Field) -> &'static str {
 }
 
 impl Field {
-    /// Whether the field belongs to `preset`.
+    /// Returns whether the field belongs to `preset`.
     #[must_use]
     pub fn applies_to(&self, preset: &str) -> bool {
         self.presets.is_empty() || self.presets.iter().any(|name| name == preset)
     }
 
-    /// Whether `preset` offers `value` for the field. A word that is none
-    /// of its choices counts as offered, as does any value of a field
-    /// that isn't of choices: what is wrong with those is for the
-    /// daemon's check to say.
+    /// Returns whether `preset` offers `value` for the field.
+    ///
+    /// A value that is none of the field's choices counts as offered,
+    /// and so does any value of a field that doesn't have choices.
+    /// Reporting what is wrong with those is left to the daemon's
+    /// check.
     #[must_use]
     pub fn has_choice(&self, preset: &str, value: &str) -> bool {
         let Kind::Choice { choices } = &self.kind else {
@@ -140,7 +147,7 @@ impl Field {
     }
 }
 
-/// The key of the field that picks the preset.
+/// The key of the field that selects the preset.
 pub const PRESET: &str = "mode";
 
 fn choice(value: &str, label: &str, description: &str) -> Choice {
@@ -154,7 +161,7 @@ fn choice(value: &str, label: &str, description: &str) -> Choice {
     }
 }
 
-/// A choice of the presets of two pads alone.
+/// Builds a choice that only the two-pad presets offer.
 fn choice_for_two_pads(value: &str, label: &str, description: &str) -> Choice {
     Choice {
         presets: names(&TWO_PADS),
@@ -162,27 +169,32 @@ fn choice_for_two_pads(value: &str, label: &str, description: &str) -> Choice {
     }
 }
 
-/// The presets of two pads, and of one, as a profile writes them.
+/// The presets that take two pads, as a profile writes them.
 const TWO_PADS: [&str; 3] = ["priority", "average", "toggle"];
-/// Those of two pads where the motion sensors are the primary's unless
-/// the assist takes them.
+/// The two-pad presets in which the motion sensors are the primary's
+/// unless the assist takes them over.
 const MOTION_TAKEN: [&str; 2] = ["priority", "average"];
-/// Those where a pad feels and hears a game: of two pads, or of one as
-/// one virtual pad.
+/// The presets in which a pad receives a game's rumble and sound: those
+/// that take two pads, and the one that turns one pad into one virtual
+/// pad.
 const FED_BACK: [&str; 4] = ["priority", "average", "toggle", "disguise"];
-/// Those of one pad, and of them the ones that share it out.
+/// The presets that take one pad, as a profile writes them.
 const ONE_PAD: [&str; 3] = ["unicast", "multicast", "disguise"];
+/// The one-pad presets that share the pad out among several virtual
+/// pads.
 const SHARED_OUT: [&str; 2] = ["unicast", "multicast"];
 
 fn names(presets: &[&str]) -> Vec<String> {
     presets.iter().map(|name| (*name).to_string()).collect()
 }
 
-/// What On means for a virtual pad's sound, for one pad or two. Not for
-/// its rumble, which a toggle sends to the pad that has control alone.
+/// The description of the choice On for a virtual pad's sound, in
+/// presets of one pad or two. It isn't used for rumble, which a toggle
+/// sends only to the pad that has control.
 const EVERY_PAD: &str = "Every pad of the profile.";
 
-/// A button's name as a person reads it: `left-bumper` as `Left bumper`.
+/// Returns a button's name as shown to a person: `left-bumper` becomes
+/// `Left bumper`.
 fn button_label(name: &str) -> String {
     let mut label = name.replace('-', " ");
     if let Some(first) = label.get_mut(..1) {
@@ -191,9 +203,10 @@ fn button_label(name: &str) -> String {
     label
 }
 
-/// Where a back button is, for a paddle's name, as SDL numbers them, and
-/// what a capacitive touch is; nothing for any other button, whose name
-/// says where it is.
+/// Returns a description of where a back button is, for a paddle's name
+/// as SDL numbers them, or of what a capacitive touch is. Returns an
+/// empty string for any other button, whose name already says where it
+/// is.
 fn paddle_place(name: &str) -> &'static str {
     match name {
         "paddle-1" => "The upper right back button, as on a Steam Controller.",
@@ -216,7 +229,8 @@ fn paddle_place(name: &str) -> &'static str {
     }
 }
 
-/// A preset's fields, in the order a form shows them.
+/// Returns the fields of all the presets, in the order a form shows
+/// them.
 #[must_use]
 pub fn fields() -> Vec<Field> {
     let mut fields = all_fields();
@@ -226,7 +240,7 @@ pub fn fields() -> Vec<Field> {
     fields
 }
 
-/// The fields, each still to be told its card.
+/// Builds the fields without their groups, which [`fields`] fills in.
 fn all_fields() -> Vec<Field> {
     let pad = |key: &str, label: &str, help: &str, presets: &[&str]| Field {
         key: key.to_string(),
@@ -459,15 +473,23 @@ fn all_fields() -> Vec<Field> {
     ]
 }
 
-/// A form's values, by field key, each as a profile would write it:
-/// a choice's value, a pad's id, a number in digits, `true` or `false`.
+/// A form's values by field key, each written as a profile would write
+/// it: a choice's value, a pad's id, a number in digits, `true` or
+/// `false`.
 pub type Values = BTreeMap<String, String>;
 
-/// The profile a form's values make, as TOML. A field that doesn't
-/// belong to the chosen preset is left out, as is one at its default,
-/// one with no value, and one that holds a choice the preset doesn't
-/// offer, which so stands at its default: what is missing that a preset
-/// needs is for the daemon's check to say.
+/// Returns the profile that a form's values make, as TOML.
+///
+/// A field is left out if:
+///
+/// - it doesn't belong to the chosen preset;
+/// - it is at its default;
+/// - it has no value;
+/// - it holds a choice the preset doesn't offer, so that its default
+///   applies.
+///
+/// If something the preset needs is missing, reporting it is left to
+/// the daemon's check.
 #[must_use]
 pub fn to_toml(fields: &[Field], values: &Values) -> String {
     let preset = values.get(PRESET).map(String::as_str).unwrap_or_default();
@@ -500,12 +522,18 @@ pub fn to_toml(fields: &[Field], values: &Values) -> String {
     text
 }
 
-/// The values a form shows for a profile, or nothing for a profile a
-/// form can't show: one that isn't TOML, isn't a preset, holds a key
-/// that isn't a field (a profile in the full form does), or is for a
-/// schema other than this version's. What a form writes carries no
-/// schema, so showing a newer profile's values and writing them back
-/// would quietly make it this version's.
+/// Returns the values a form shows for a profile, or `None` for a
+/// profile that a form can't show. A form can't show a profile that:
+///
+/// - isn't TOML;
+/// - isn't written as a preset;
+/// - holds a key that isn't a field, as a profile in the full form
+///   does;
+/// - is for a schema other than this version's.
+///
+/// The schema matters because the profile a form writes doesn't state
+/// one. Showing a newer profile's values and writing them back would
+/// silently turn it into a profile of this version's schema.
 #[must_use]
 pub fn from_toml(fields: &[Field], toml: &str) -> Option<Values> {
     let table: toml::Table = toml.parse().ok()?;

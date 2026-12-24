@@ -1,9 +1,9 @@
-//! What CtrlAssist's daemon and its clients agree on: the profile, and
-//! the control plane's keys, payloads and rpcs.
+//! The definitions CtrlAssist's daemon and its clients share: the
+//! profile format, and the control plane's keys, payloads and rpcs.
 //!
 //! The control plane's patterns are TisVlay's: rpcs declared once in a
-//! table, matching-gated calls, typed wire errors, and a `major.minor`
-//! check between client and daemon.
+//! table, calls that wait for a matching service, typed wire errors,
+//! and a `major.minor` version check between client and daemon.
 
 pub mod bootstrap;
 pub mod caller;
@@ -17,37 +17,47 @@ pub mod rpc;
 pub mod serve;
 pub mod socket_watch;
 
-/// This crate's version: the protocol the daemon and every client built
-/// from it speak. The daemon reports it in `rpc::ServiceInfo::version`;
-/// clients compare it with [`is_compatible`].
+/// This crate's version, which identifies the protocol that the daemon
+/// and every client built from the crate speak. The daemon reports it
+/// in `rpc::ServiceInfo::version`, and clients compare it with
+/// [`is_compatible`].
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The app ID: the settings window's name on the session bus and as a
-/// Wayland client, and the name of its desktop entry and of the service
-/// file the bus starts it from. The tray asks for the window by it.
+/// The app ID. It is the settings window's name on the session bus and
+/// as a Wayland client, and the name of its desktop entry and of the
+/// service file the bus starts it from. The tray uses it to ask for the
+/// window.
 pub const APP_ID: &str = "io.github.ctrlassist.CtrlAssist";
 
-/// Where the window serves its interfaces on the session bus: the app ID
-/// as an object path.
+/// The object path at which the window serves its interfaces on the
+/// session bus: the app ID written as a path.
 pub const APP_OBJECT_PATH: &str = "/io/github/ctrlassist/CtrlAssist";
 
-/// The daemon's name on the session bus, under the app ID as a sandbox
-/// requires. The daemon that serves the user's own socket holds it from
-/// when that socket listens, so the bus can start a daemon for a client
-/// that finds none, and its answer is when to connect.
+/// The daemon's name on the session bus. It is under the app ID, as a
+/// sandbox requires.
+///
+/// The daemon that serves the user's own socket holds the name from the
+/// moment that socket is listening. The bus can therefore start a
+/// daemon for a client that finds none, and the bus's answer tells the
+/// client when to connect.
 pub const DAEMON_BUS_NAME: &str = "io.github.ctrlassist.CtrlAssist.Daemon";
 
 /// The tray's name on the session bus, by which the bus starts a tray
-/// for a window that finds none. The tray's icon isn't registered
-/// under it: a panel is told the connection's own name.
+/// for a window that finds none.
+///
+/// The tray's icon isn't registered under this name: a panel is given
+/// the bus connection's own name instead.
 pub const TRAY_BUS_NAME: &str = "io.github.ctrlassist.CtrlAssist.Tray";
 
-/// Whether a peer at version `theirs` speaks the protocol of one at
-/// `ours`: the same `major.minor`. Releases change the protocol only in a
-/// minor bump, so patch releases stay compatible. A pre-release (say
-/// `0.5.0-rc.1`) may still change before its final release, so it's
-/// compatible only with exactly itself. Build metadata (`+…`) is ignored,
-/// and a release that isn't valid semver is incompatible.
+/// Returns whether a peer at version `theirs` speaks the same protocol
+/// as one at version `ours`, which is when both have the same
+/// `major.minor`.
+///
+/// Releases change the protocol only in a minor bump, so patch releases
+/// stay compatible. A pre-release (such as `0.5.0-rc.1`) may still
+/// change before its final release, so it is compatible only with
+/// exactly itself. Build metadata (`+…`) is ignored, and a version
+/// that isn't valid semver is incompatible.
 pub fn is_compatible(ours: &str, theirs: &str) -> bool {
     let (Some(ours), Some(theirs)) = (Version::parse(ours), Version::parse(theirs)) else {
         return false;
@@ -58,7 +68,7 @@ pub fn is_compatible(ours: &str, theirs: &str) -> bool {
     (ours.major, ours.minor) == (theirs.major, theirs.minor)
 }
 
-/// A semver version, build metadata dropped.
+/// A semver version, without its build metadata.
 #[derive(PartialEq, Eq)]
 struct Version<'a> {
     major: u64,
@@ -68,10 +78,13 @@ struct Version<'a> {
 }
 
 impl<'a> Version<'a> {
-    /// Parse `major.minor.patch[-pre][+build]` strictly: numbers without
-    /// leading zeros, and dot-separated identifiers of ASCII
-    /// alphanumerics and hyphens, a numeric pre-release one again
-    /// without leading zeros.
+    /// Parses `major.minor.patch[-pre][+build]` strictly, and returns
+    /// `None` for anything else.
+    ///
+    /// The numbers have no leading zeros. The pre-release and the build
+    /// are dot-separated identifiers of ASCII alphanumerics and
+    /// hyphens, and a numeric identifier in the pre-release has no
+    /// leading zeros either.
     fn parse(version: &'a str) -> Option<Self> {
         let (version, build) = match version.split_once('+') {
             Some((version, build)) => (version, Some(build)),
@@ -98,7 +111,7 @@ impl<'a> Version<'a> {
     }
 }
 
-/// A numeric version part: digits, no leading zero.
+/// Parses a numeric version part: digits only, with no leading zero.
 fn number(part: &str) -> Option<u64> {
     let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
     let leading_zero = part.len() > 1 && part.starts_with('0');
@@ -109,8 +122,9 @@ fn number(part: &str) -> Option<u64> {
     }
 }
 
-/// Dot-separated, non-empty identifiers of ASCII alphanumerics and
-/// hyphens; for a pre-release, numeric ones carry no leading zero.
+/// Returns whether `list` consists of dot-separated, non-empty
+/// identifiers of ASCII alphanumerics and hyphens. In a pre-release, a
+/// numeric identifier must also have no leading zero.
 fn identifiers(list: &str, pre_release: bool) -> bool {
     list.split('.').all(|id| {
         let charset = !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');

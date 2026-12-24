@@ -1096,6 +1096,8 @@ hider-dev:
     as_service=(sudo -u ctrlassist-hider -g ctrlassist-hider {{ hider_dev_dir }}/ctrlassist-hider)
     # Ctrl-C ends the service, not this script, which then reconciles.
     trap : INT
+    # What the editor's task takes for the service being ready.
+    echo "the hiding service is starting on {{ hider_dev_socket }}"
     "${as_service[@]}" --listen {{ hider_dev_socket }} || true
     "${as_service[@]}" reconcile
 

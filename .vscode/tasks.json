@@ -115,6 +115,7 @@
             "label": "all: restart",
             "dependsOn": [
                 "all: stop",
+                "hider: start",
                 "daemon: start",
                 "tray: start",
                 "gui: start"

@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** a draft, for the maintainer's review. Nothing is built.
-- **Next action:** the open questions below, then step 1.
+- **Status:** a draft, its questions answered by the maintainer on 2026-12-23. Nothing is built.
+- **Next action:** the client presence plan, which goes first on a branch of its own; then step 1 here, on top of it.
 
 ## Goal
 
@@ -34,14 +34,15 @@ The report that asked for it also shows what the bundle lacks. A person on X11 h
   | The bundle | the daemon's host report and the client's, the parts, the mirror; the schema; the masking | a new crate, `ctrlassist-diagnostic`, on the SDK and that function |
   | The way out | the clipboard, stdout, a page | each client |
 
-- **The daemon serves its own host report,** by a new read rpc, `ctrlassist/rpc/daemon/host`. It is the daemon that opens the pads and `uinput`, so its access is the one that counts, and a client's is only a guess at it: the client may be in newer groups, another sandbox or another login. It is asked for and not published as state, nothing needing it but a report. It is read off the reactor's task, so that a slow `/proc` holds up nothing.
+- **The daemon serves its own host report,** by a new read rpc, `ctrlassist/rpc/daemon/host`. It is the daemon that opens the pads and `uinput`, so its access is the one that counts, and a client's is only a guess at it: the client may be in newer groups, another sandbox or another login. It is asked for and not published as state, nothing needing it but a report, and read when asked so that which programs run is as of then; nothing announces a program starting. The payload would be the same published, so publishing it later for a client that shows it live is an addition. It is read off the reactor's task, so that a slow `/proc` holds up nothing.
 - **The client reads the same report of itself, by the same function.** With no daemon it is all there is, which is when a report is most wanted, so the bundle can't be the daemon's to make. With one, the two are set side by side: a node the client can read and the daemon can't is a daemon with groups from before the person was added to one.
 - **The daemon doesn't render the bundle.** Besides there being no bundle without a daemon, the client's release, its session and why it can't reach the daemon are the client's to know.
 - **Masking is the library's, once, over the finished text.** The numbers that tell two pads apart hold only within one pass. The host report travels unmasked, over the socket that already carries the pads' ids to the same user.
 - **A web interface gets the finished text from its server.** A page can't read a node or reach the socket, so something on the host serves it, and that is the client here: it calls the library as the others do, and the page shows or copies what it is given, already masked. Whether that server is the daemon or a process of its own isn't decided by this. Nothing here needs the library to build for WebAssembly.
 - **The reading is in the daemon's library, not the new crate,** so that the daemon doesn't link the client SDK to read its own access. Every client links that library already. Agreed by the maintainer, with the [runtime crate](../ideas/runtime-crate.md) likely next after this, as a plan of its own: this moves with the rest then.
+- **The clients in `parts` are those that announce themselves.** Every client is to declare a presence token that carries its kind and its release, one per running instance, the tray among them: a plan of its own, built before this one. `parts.clients` is that list as the daemon's router has it, so two terminal interfaces, or a window left running from before an upgrade, each show. With no daemon there is nobody to ask, and it is null; the command's own release is in `made_by` either way. The daemon and the hiding service stay as they are, with a fixed `state` word each.
 - **Nothing is opened to learn of a pad's node.** Access is asked with `accessat`, as `closed_to_us` asks it. Opening a Steam Controller's raw node would take its joystick from games, so raw nodes aren't touched.
-- **Schema 2, with no trace of 1,** agreed by the maintainer. `window` becomes `made_by`, with a `client` of `gui` or `cli`. `parts.<name>.says` goes, and a fixed `state` word takes its place. `machine` splits: the desktop and the session's type are the client's and go in `made_by`, and the rest is in `hosts.daemon` and `hosts.client`, the first null with no daemon.
+- **Schema 2, with no trace of 1,** agreed by the maintainer. `window` becomes `made_by`, with a `client` of `gui` or `cli`. `parts.<name>.says` goes, and a fixed `state` word takes its place; the tray, the window and the command leave `parts` for `parts.clients`. `machine` splits: the desktop and the session's type are the client's and go in `made_by`, and the rest is in `hosts.daemon` and `hosts.client`, the first null with no daemon.
 
 ## A pad's node
 
@@ -88,7 +89,7 @@ Asked of the maintainer, 2026-12-23: all of these go in.
 1. **The library.** `diagnostic.rs` and its tests move to `crates/ctrlassist-diagnostic`, with the build target's line of the build script, and a function that fills its inputs from the SDK's clients. The window calls it, and its bundle is unchanged. Verified by the tests that moved and the window's `about_pane` tests.
 2. **The host report.** Its type in the protocol, the function that reads it, and the rpc, with the SDK's method for it. The architecture's key table gains the rpc. Tests: an owner over 1000 as `other`; the rpc over a live daemon; and, where fake pads can be made, a real node's group and access, and the same after its mode is taken away; a session's and a group's rendering from made-up text.
 3. **Schema 2.** `made_by`, `hosts`, `state` for `says`, and `daemon_problem`. The window gives a part's state from its health and not from its chip. [diagnostics.md](../diagnostics.md) follows in the same commit. Tests: each state's word, that no text of a chip gets in, and that a pad's id is masked alike in `pads` and in both reports.
-4. **The command.** The verb in `ctrlassist-cli`: the library's call and a write to stdout. Tests against a live daemon and against no daemon, the second checking that none was started and that no path but a node's is in the text. `just docs-gen` for the reference.
+4. **The command.** The verb in `ctrlassist-cli`: the library's call and a write to stdout. It announces itself as any client, and so is in its own list. Tests against a live daemon and against no daemon, the second checking that none was started and that no path but a node's is in the text. `just docs-gen` for the reference.
 5. **Where people are sent.** The issue form's Diagnostics field, the troubleshooting page and the command line page name the command, first for anyone the window doesn't open for. The architecture's crates table and the project's structure list gain the crate. The plan is retired in the PR's last commit.
 
 On hardware: one run on X11 with a pad connected, and one with a pad hidden by the hiding service, to see `ctrlassist-hider` there.
@@ -100,10 +101,16 @@ On hardware: one run on X11 with a pad connected, and one with a pad hidden by t
 - **The web interface.** Only that this doesn't stand in its way.
 - **The cause of the report above.** This makes it visible; the fix is its own change.
 
-## Open questions
+## Answered
 
-1. **The window's part, from the command.** The command can't see whether a window is open. Proposed: `parts.gui` is null from the command, meaning not looked for, and not a run of `ctrlassist-gui --version`.
-2. **An rpc or published state** for the daemon's host report.
+By the maintainer, 2026-12-23.
+
+- **What the host report holds:** all of what was offered, as above.
+- **Where its reader lives:** the daemon's library, the runtime crate likely next.
+- **An rpc, not published state.**
+- **Schema 1 is broken outright.**
+- **The window's part:** from a presence token every client declares, in a plan of its own that goes first, and not from the session bus or a run of `ctrlassist-gui --version`.
+- **The terminal interface's way to the bundle:** later.
 
 ## Deviations
 

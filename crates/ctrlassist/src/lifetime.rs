@@ -35,6 +35,7 @@ use std::time::Duration;
 use ctrlassist_protocol::caller::{Caller, RpcError};
 use ctrlassist_protocol::endpoint::{daemon, tray};
 use ctrlassist_protocol::keys;
+use ctrlassist_protocol::payload::ClientKind;
 use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio::task::{AbortHandle, JoinHandle};
 use tracing::{debug, warn};
@@ -370,28 +371,38 @@ impl<M: Mirror> LifetimeMirror<M> {
             self.known.send_replace(true);
         }
         let mut lifetime: Option<Lifetime> = None;
-        // Whether the token has shown and not gone: what a session going
-        // then takes with it.
-        let mut present = false;
+        // The service's tokens that have shown and not gone: several
+        // where several of it run, as two trays may. The service is
+        // there while any is, and a session going takes them all.
+        let mut present: HashSet<String> = HashSet::new();
         loop {
             let (sample, there) = tokio::select! {
                 sample = liveliness.recv() => (sample, true),
                 changed = sessions.changed() => (None, changed.is_ok()),
             };
             let gone = sample.is_none();
-            if sample.is_some_and(|sample| sample.kind() == SampleKind::Put) {
-                present = true;
-                if lifetime.is_none() {
-                    lifetime = Some(self.begin(&linked.session, &linked.caller));
+            if let Some(sample) = sample {
+                let key = sample.key_expr().to_string();
+                if sample.kind() == SampleKind::Put {
+                    present.insert(key);
+                    if lifetime.is_none() {
+                        lifetime = Some(self.begin(&linked.session, &linked.caller));
+                    }
+                    continue;
                 }
-                continue;
+                present.remove(&key);
+                if !present.is_empty() {
+                    // Another of the service is still there.
+                    self.token.send_replace(true);
+                    continue;
+                }
             }
             if gone {
-                // No edge said so: the session went with the token up.
+                // No edge said so: the session went with a token up.
                 self.token.send_replace(false);
             }
-            if !gone || present {
-                present = false;
+            if !gone || !present.is_empty() || lifetime.is_some() {
+                present.clear();
                 if let Some(lifetime) = lifetime.take() {
                     lifetime.end().await;
                 }
@@ -592,7 +603,7 @@ impl<M: Mirror> LifetimeMirror<M> {
 fn alive_key(service: Service) -> String {
     match service {
         Service::Daemon => keys::daemon_alive(),
-        Service::Tray => keys::tray_alive(),
+        Service::Tray => keys::client_alive_of(ClientKind::Tray.as_str()),
     }
 }
 

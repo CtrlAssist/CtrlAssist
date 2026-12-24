@@ -9,6 +9,7 @@
 mod client;
 mod fake;
 mod pads;
+mod presence;
 mod profiles;
 mod recipes;
 mod setups;

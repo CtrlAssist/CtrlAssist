@@ -687,7 +687,7 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
         .unwrap();
     let _token = serving
         .liveliness()
-        .declare_token(keys::tray_alive())
+        .declare_token(keys::client_alive("tray", &serving.zid().to_string(), VERSION).unwrap())
         .await
         .unwrap();
     // Declared is sent, not yet the daemon's to relay: up, for a client,
@@ -696,7 +696,11 @@ async fn presence_is_known_as_available_for_a_tray_already_up() {
         .await
         .unwrap();
     eventually("the tray's token never reached the daemon", async || {
-        let Ok(replies) = looking.liveliness().get(keys::tray_alive()).await else {
+        let Ok(replies) = looking
+            .liveliness()
+            .get(keys::client_alive_of("tray"))
+            .await
+        else {
             return false;
         };
         let mut found = false;

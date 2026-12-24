@@ -67,13 +67,6 @@ fn is_release(release: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+'))
 }
 
-/// Liveliness token declared by a running tray's settings service, on
-/// the client-mode link it serves on, which the daemon relays to its
-/// other clients.
-pub fn tray_alive() -> String {
-    "ctrlassist/alive/tray".to_string()
-}
-
 /// The tray's notification switches, a
 /// [`NotificationSettings`](crate::rpc::NotificationSettings): a cached
 /// publish, by the tray.
@@ -326,7 +319,6 @@ mod tests {
         assert_eq!(parse_tray_rpc(&daemon_rpc("info")), None);
         assert_eq!(parse_daemon_rpc(&key), None);
         assert!(tray_rpc_wild().starts_with("ctrlassist/rpc/tray/"));
-        assert_ne!(tray_alive(), tray_settings());
 
         let key = pad_rpc("identify");
         assert_eq!(parse_pad_rpc(&key), Some("identify"));

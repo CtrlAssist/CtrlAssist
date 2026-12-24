@@ -8,6 +8,7 @@ mod lifetime;
 mod link;
 mod mirror;
 pub mod picks;
+mod presence;
 mod view;
 
 use std::collections::VecDeque;
@@ -24,9 +25,9 @@ use ctrlassist_protocol::endpoint::{Unary, daemon, pad, profile, setup, tray};
 pub use ctrlassist_protocol::error::ErrorCode;
 pub use ctrlassist_protocol::form;
 pub use ctrlassist_protocol::payload::{
-    Audio, Battery, BatteryState, Daemon as DaemonState, Hiding, Identity, Mirror, MirrorButton,
-    MirrorContact, MirrorMotion, MirrorTouch, Pad, Phase, Problem, Profile, Setup, SetupNode,
-    SetupSink, SetupSource,
+    Audio, Battery, BatteryState, Client, ClientKind, Daemon as DaemonState, Hiding, Identity,
+    Mirror, MirrorButton, MirrorContact, MirrorMotion, MirrorTouch, Pad, Phase, Problem, Profile,
+    Setup, SetupNode, SetupSink, SetupSource,
 };
 use ctrlassist_protocol::rpc;
 pub use ctrlassist_protocol::rpc::{
@@ -34,6 +35,8 @@ pub use ctrlassist_protocol::rpc::{
     ServiceInfo, Updated,
 };
 pub use error::{BoxError, Error, Result, Service};
+use presence::Clients;
+pub use presence::Presence;
 use tokio::sync::broadcast;
 use tracing::warn;
 pub use view::PadMirror;
@@ -87,6 +90,10 @@ pub enum StateEvent {
     /// Can come with no [`Self::DaemonAppeared`] before it, for a token
     /// that went while the client was still subscribing.
     DaemonDisappeared,
+    /// The clients that say they are there changed: one came, one went,
+    /// or all did with the daemon that relayed them. Re-read
+    /// [`DaemonClient::clients`].
+    ClientsChanged,
     /// The tray's liveliness token appeared: its settings service is
     /// running. Sent once per lifetime; a watcher built while the tray is
     /// up gets it on start.
@@ -140,6 +147,7 @@ const EVENT_CAPACITY: usize = 256;
 #[derive(Debug, Clone)]
 pub struct DaemonClient {
     link: Link,
+    clients: Clients,
     mirror: LifetimeMirror<DaemonMirror>,
     events: broadcast::Sender<StateEvent>,
     handshake: Arc<Handshake>,
@@ -181,6 +189,7 @@ impl DaemonClient {
     fn over(link: Link) -> Self {
         let mirror = LifetimeMirror::<DaemonMirror>::start(&link);
         Self {
+            clients: Clients::start(&link, mirror.events().clone()),
             link,
             events: mirror.events().clone(),
             handshake: Arc::clone(mirror.handshake()),
@@ -205,6 +214,25 @@ impl DaemonClient {
     #[must_use]
     pub fn session(&self) -> Option<zenoh::Session> {
         self.link.session()
+    }
+
+    /// Say that a client of `kind` is there, by this client's link, for
+    /// as long as the [`Presence`] is kept: the daemon's other clients
+    /// list it, with its release. Said again by itself to each daemon
+    /// that comes. Called on the runtime the client was made on.
+    pub fn announce(&self, kind: ClientKind) -> Presence {
+        Presence::following(&self.link, kind)
+    }
+
+    /// The clients that say they are there now, this one among them if
+    /// it [announces](Self::announce) itself: each one's kind, the
+    /// instance it is and its release, in that order. None while no
+    /// daemon is there to relay them. A mirror read, of what this
+    /// client's link has heard: [`StateEvent::ClientsChanged`] says when
+    /// to read it again.
+    #[must_use]
+    pub fn clients(&self) -> Vec<Client> {
+        self.clients.listed()
     }
 
     /// Whether the daemon's presence is known yet. A new client reads as

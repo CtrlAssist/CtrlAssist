@@ -6,7 +6,8 @@
 - **Built:** step 3. `link.rs` in the SDK is the link: the watch on the socket's directory, the open, and the session dropped as the daemon's token goes. The daemon's and the tray's mirrors, the rpcs and a pad's mirror follow whichever session the link has. The tray still serves on a second link of its own, and each client still opens a session to ask whether a daemon is there: both are step 4's. Passed here on 2026-12-24: every gate but the tests, and of the tests the SDK's own (30 in the crate, the 20 of its client and 3 of its profiles over a live or a stand-in daemon), the protocol's, the tray's and the window's. Not run here, the maintainer's own daemon being up: the tests that make pads, in the SDK, the command and the terminal interface.
 - **Built:** step 4, the same day. The tray declares its settings, its rpcs and its token on its client's own session, which `DaemonClient::session` hands it; its second link, the session each client opened to ask whether a daemon was there, and `client_config_resilient` are gone. Whether a service is there is known from the link: no session once one was tried for, or a session whose daemon held no such token as it opened. The same gates and tests passed, with one of the daemon's own that used the removed config.
 - **Open:** [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147), a draft, pushed after step 3 so that CI's fast checks run; the tests that make pads run once it is marked ready.
-- **Next action:** the maintainer's review of steps 3 and 4, then step 5, the token's key.
+- **Built:** steps 5 to 8, the same day. The key is in the protocol. The SDK declares a client's token (`DaemonClient::announce`, and `Presence::on` for the tray, which says so only once its rpcs are declared), keeps the list (`DaemonClient::clients`, `StateEvent::ClientsChanged`), and takes the tray for there while any tray's token is. The tray, the window and the terminal interface each say so; `ctrlassist/alive/tray` is gone. `mirror_pad` returns its mirror with no failure to handle, as the maintainer chose. The same gates and tests passed, with three new ones over a stand-in daemon.
+- **Next action:** the maintainer's review of steps 5 to 8, then step 9, `status`, and step 10, the docs. Nothing is pushed past step 3 until the plan is built, as the maintainer chose.
 
 ## Goal
 
@@ -126,6 +127,11 @@ By the maintainer, 2026-12-23 and 24.
 - **The kinds' words** are `tray`, `gui` and `tui`, as the crates are named; nobody objected.
 
 ## Deviations
+
+- **Steps 6 to 8 are one commit:** the tray's lifetime following the new key, the tray declaring it and the old key's removal don't pass the gates apart.
+- **A client says so by `announce`, after it connects,** and not by naming its kind as it connects: the tray has to say so on the session it serves on, after its rpcs, which only it knows the moment of. So there are two ways in, `DaemonClient::announce` for a client that only reads and `Presence::on` for one that serves.
+- **The list a followed link keeps comes from its subscription alone,** and not from what the daemon held as the session opened: a token that went between that question and the subscription would be listed until the daemon's next lifetime, nothing saying it went. A command's client, over the session it opened itself, does start from that answer, being read once and at once.
+- **The About page's line for the tray names the new key,** `ctrlassist/alive/client/tray/**`, which the screenshot of that page doesn't show yet.
 
 - **`serve_while_daemon` stays, on the client's session:** the plan had it removed with the tray's second link. What it does, serve while a daemon is there, is still the tray's to do; what went is the link it opened.
 - **`DaemonClient::session` is new and public,** for a client that serves something itself, which today is the tray. It hands over zenoh's own session, as `with_session` already takes one.

@@ -329,7 +329,10 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
         .unwrap();
     let _token = serving
         .liveliness()
-        .declare_token(ctrlassist_protocol::keys::tray_alive())
+        .declare_token(
+            ctrlassist_protocol::keys::client_alive("tray", &serving.zid().to_string(), VERSION)
+                .unwrap(),
+        )
         .await
         .unwrap();
     // Declared is sent, not yet the daemon's to relay: up, for a window,
@@ -342,7 +345,7 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
             let mut found = false;
             if let Ok(replies) = looking
                 .liveliness()
-                .get(ctrlassist_protocol::keys::tray_alive())
+                .get(ctrlassist_protocol::keys::client_alive_of("tray"))
                 .await
             {
                 while let Ok(reply) = replies.recv_async().await {

@@ -336,9 +336,7 @@ pub async fn serve_settings(link: Session, config: PathBuf, notifier: Notifier) 
 
     // After the rpcs: a client that sees the tray alive must find them
     // declared.
-    let _alive = link
-        .liveliness()
-        .declare_token(keys::tray_alive())
+    let _alive = ctrlassist::Presence::on(&link, ctrlassist::ClientKind::Tray)
         .await
         .map_err(|error| anyhow!("declaring the tray's liveliness: {error}"))?;
 

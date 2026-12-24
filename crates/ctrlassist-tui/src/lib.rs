@@ -364,6 +364,8 @@ pub async fn run(socket: &Path) -> Result<()> {
         );
     }
     let daemon = DaemonClient::connect(socket).await?;
+    // Said to the daemon's other clients for as long as this runs.
+    let _presence = daemon.announce(ctrlassist::ClientKind::Tui);
     tokio::spawn(ask_for_daemon(daemon.clone(), socket.to_path_buf()));
     // This puts the terminal back as it was on a panic as well.
     let mut terminal = ratatui::try_init()?;

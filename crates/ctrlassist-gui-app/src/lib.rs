@@ -203,6 +203,11 @@ pub fn run() -> Result<()> {
     let daemon = rt
         .block_on(ctrlassist::DaemonClient::connect(&socket))
         .context("couldn't open a session for the daemon's socket")?;
+    // Said to the daemon's other clients for as long as the window runs.
+    let _presence = {
+        let _on = rt.enter();
+        daemon.announce(ctrlassist::ClientKind::Gui)
+    };
     // The tray, on the same session: it serves through the daemon. With
     // no client for it the window still works, and shows no tray.
     let tray = rt

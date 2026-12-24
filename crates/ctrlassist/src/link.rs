@@ -51,6 +51,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use tracing::{debug, warn};
 use zenoh::Session;
+use zenoh::key_expr::KeyExpr;
 use zenoh::sample::{Sample, SampleKind};
 
 /// A session on the daemon's socket, and the rpcs' caller over it.
@@ -75,10 +76,24 @@ impl Linked {
         })
     }
 
-    /// Whether the token `key` was found not to be there as the session
-    /// opened. `false` where it was there, and where nothing answered.
-    pub(crate) fn lacked(&self, key: &str) -> bool {
-        self.held.as_ref().is_some_and(|held| !held.contains(key))
+    /// Whether no token of `tokens`, a key or an expression of several,
+    /// was there as the session opened. `false` where one was, and where
+    /// nothing answered.
+    pub(crate) fn lacked(&self, tokens: &str) -> bool {
+        let Ok(tokens) = KeyExpr::try_from(tokens) else {
+            return false;
+        };
+        self.held.as_ref().is_some_and(|held| {
+            !held
+                .iter()
+                .any(|key| KeyExpr::try_from(key.as_str()).is_ok_and(|key| tokens.intersects(&key)))
+        })
+    }
+
+    /// The tokens the daemon held as the session opened; none where
+    /// nothing answered.
+    pub(crate) fn held(&self) -> impl Iterator<Item = &str> {
+        self.held.iter().flatten().map(String::as_str)
     }
 }
 
@@ -104,6 +119,14 @@ pub(crate) struct Link {
     /// The copies' hold on the task that follows the socket; none for a
     /// session the caller gave.
     _following: Option<Arc<Following>>,
+}
+
+/// A link's sessions as they come and go, and which kind of link it is.
+pub(crate) struct Sessions {
+    pub(crate) watch: watch::Receiver<Option<Arc<Linked>>>,
+    /// Whether the link is a session its caller gave, which nothing
+    /// follows with another.
+    pub(crate) kept: bool,
 }
 
 /// Ends the task that follows the socket when dropped, and with it the
@@ -159,6 +182,14 @@ impl Link {
     /// Each session as it comes and goes.
     pub(crate) fn sessions(&self) -> watch::Receiver<Option<Arc<Linked>>> {
         self.current.subscribe()
+    }
+
+    /// As [`Self::sessions`], with which kind of link this is.
+    pub(crate) fn clone_sessions(&self) -> Sessions {
+        Sessions {
+            watch: self.sessions(),
+            kept: self._following.is_none(),
+        }
     }
 
     /// Whether a session has been tried for yet. Once it has, no session

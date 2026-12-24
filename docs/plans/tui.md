@@ -11,7 +11,7 @@ Asked of the maintainer, 2026-11-29: it matches the window's daily use, no more.
 - **Pads:** every known pad, connected first, then those remembered, then the virtual pads that exist; for the one under the cursor its model, how it is connected, which setup has it and whether it is hidden or grabbed, and the profiles that name it. Identify buzzes it; Forget drops one that isn't connected, after asking.
 - **Profiles:** every profile with its status, running ones first, each marked as the window's sidebar marks it: running, waiting for a pad, failed, starting. Start and stop. While it runs: its phase, its pads and virtual pads, who has control at each node that selects, and handing over. Update, when the kept profile differs from what runs, saying first whether a game would notice.
 - **Editing a preset profile,** from the fields the daemon serves: the mode, each pad, the identity and the rest, each picked from its choices, every pick kept at once as the window keeps it. New, duplicate, rename and delete. A profile in the full form is listed, started and stopped, and shown as text.
-- **The daemon's health** in a line: whether it is there, its release if it is another than this command's, how pads are hidden, and Reload.
+- **The daemon's health** in a line: whether it is there, its version if it is another than this command's, how pads are hidden, and Reload.
 
 Not in it: the window's Settings page, which is the tray's notification switches and the window's own couch mode, and its About page's diagnostic bundle; graph editing; anything read from a pad.
 

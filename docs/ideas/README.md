@@ -46,6 +46,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 
 - [`survive-daemon-restart.md`](survive-daemon-restart.md) — keeping virtual pads across a daemon restart.
 - [`inputplumber.md`](inputplumber.md) — cooperating with InputPlumber.
+- [`tisvlay-sdk-names.md`](tisvlay-sdk-names.md) — the SDK's and the protocol crate's names, renamed here to the conventions, carried to TisVlay's copies of the same modules.
 - [`flatpak.md`](flatpak.md) — what the experimental Flatpak leaves out, and why it is on the releases only.
 - [`flatpak-run-in-ci.md`](flatpak-run-in-ci.md) — the Flatpak's bundle installed and run in CI, where it is only built, and the wait that needs finding first.
 - [`flatpak-start-at-login.md`](flatpak-start-at-login.md) — the Flatpak's daemon restarted when it fails, and started in a session with no desktop: user units the guide gives.

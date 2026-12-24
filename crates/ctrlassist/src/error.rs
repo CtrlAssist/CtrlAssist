@@ -126,7 +126,7 @@ impl fmt::Display for Error {
                 theirs,
             } => write!(
                 f,
-                "the {service} runs release {theirs}, which this client ({ours}) can't talk to"
+                "the {service} runs version {theirs}, which this client ({ours}) can't talk to"
             ),
             Self::Protocol { service, .. } => write!(f, "malformed reply from the {service}"),
         }
@@ -294,7 +294,7 @@ mod tests {
         };
         assert_eq!(
             mismatch.to_string(),
-            "the daemon runs release 9.0.0, which this client (0.5.0) can't talk to"
+            "the daemon runs version 9.0.0, which this client (0.5.0) can't talk to"
         );
     }
 }

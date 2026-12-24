@@ -7,6 +7,8 @@
 //!   default
 //! - `bus`: a service's name on the session bus, taken by a service and
 //!   asked for by a client that finds none
+//! - `host`: the host report, which the daemon reads of itself and a
+//!   client of itself
 //!
 //! It is apart from the daemon's crate so that a client that starts its
 //! logging or keeps a settings file doesn't build the daemon to do it.
@@ -18,5 +20,9 @@ pub mod bus;
 pub mod dirs;
 #[cfg(feature = "fs")]
 pub mod fs;
+#[cfg(feature = "host")]
+pub mod host;
 #[cfg(feature = "logging")]
 pub mod logging;
+#[cfg(feature = "host")]
+mod sessions;

@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** planned with the maintainer on 2026-12-24, by question and answer; the decisions below are theirs. Steps 1 to 4 are built: the crate, with `logging`, `fs`, `dirs` and `bus`, and the daemon saying where it reaches the hiding service.
+- **Status:** planned with the maintainer on 2026-12-24, by question and answer; the decisions below are theirs. Steps 1 to 5 are built: the crate, with `logging`, `fs`, `dirs`, `bus` and `host`, and the daemon saying where it reaches the hiding service.
 - **Branch:** `refactor/runtime-crate`, from `main` as of [#150](https://github.com/CtrlAssist/CtrlAssist/pull/150)'s merge.
-- **Next action:** step 5, `host`; then step 6, the first pull request, which is open as a draft.
+- **Next action:** step 6, the first pull request, which is open as a draft.
 
 ## Goal
 

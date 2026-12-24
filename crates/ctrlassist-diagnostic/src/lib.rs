@@ -119,7 +119,7 @@ impl Inputs {
                 .filter(|value| !value.is_empty())
                 .map(|value| value.to_lowercase())
         };
-        let client_host = tokio::task::spawn_blocking(ctrlassist_daemon::host::read)
+        let client_host = tokio::task::spawn_blocking(ctrlassist_runtime::host::read)
             .await
             .unwrap_or_default();
         let Some(daemon) = daemon else {

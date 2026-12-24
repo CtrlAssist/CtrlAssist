@@ -10,14 +10,12 @@ mod book;
 mod copied;
 mod hider_socket;
 mod hiding;
-pub mod host;
 mod hotplug;
 mod mirror;
 mod profiles;
 mod reactor;
 mod seat;
 pub mod service;
-mod sessions;
 mod setups;
 mod store;
 

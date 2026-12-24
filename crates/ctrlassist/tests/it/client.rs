@@ -168,7 +168,7 @@ async fn the_daemon_reports_its_host() {
     let daemon = start_daemon(&socket).await;
     let client = DaemonClient::connect(&socket).unwrap();
     let theirs = client.fetch_host_report().await.unwrap();
-    let ours = ctrlassist_daemon::host::read();
+    let ours = ctrlassist_runtime::host::read();
     assert!(theirs.kernel.is_some(), "{theirs:?}");
     assert_eq!(theirs.kernel, ours.kernel);
     assert_eq!(theirs.groups, ours.groups);

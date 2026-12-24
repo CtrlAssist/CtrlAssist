@@ -844,7 +844,7 @@ impl Reactor {
             // holds up nothing else.
             Some(((), daemon::Incoming::Host((), responder))) => {
                 tokio::spawn(async move {
-                    match tokio::task::spawn_blocking(crate::host::read).await {
+                    match tokio::task::spawn_blocking(ctrlassist_runtime::host::read).await {
                         Ok(report) => responder.ok(&report).await,
                         Err(error) => {
                             let refusal = WireError::internal(format!(

@@ -310,9 +310,152 @@ pub struct ServiceInfo {
     pub config: String,
 }
 
+/// The reply to `host`: what the machine is, and what the process that
+/// read it may do with the nodes pads are reached by. The daemon reads
+/// it of itself, and a client reads the same of itself, so that the two
+/// can be set side by side.
+///
+/// Nothing is opened to read it, and it holds no user's name, no
+/// session's id and no path but a node's under `/dev`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct HostReport {
+    /// The kernel's release, as `uname -r` gives it.
+    pub kernel: Option<String>,
+    /// The distribution's `ID` from `os-release`.
+    pub os_id: Option<String>,
+    /// The distribution's `VERSION_ID` from `os-release`.
+    pub os_version: Option<String>,
+    /// Whether the process may write to `/dev/uinput`, through which
+    /// most virtual pads are made.
+    pub uinput: bool,
+    /// Whether the process may write to `/dev/uhid`, through which a
+    /// virtual DualSense or Steam Controller is made.
+    pub uhid: bool,
+    /// The system groups the process runs with, by name: those with an
+    /// id under 1000. A person's own groups are left out.
+    pub groups: Vec<String>,
+    /// The sessions of the process's user, as logind has them.
+    pub sessions: Vec<HostSession>,
+    /// The programs running that take pads or change who may open
+    /// them, by process name: of `steam`, `joycond` and `inputplumber`.
+    pub programs: Vec<String>,
+    /// The connected pads' nodes, CtrlAssist's own virtual pads left
+    /// out.
+    pub nodes: Vec<HostNode>,
+}
+
+/// One of a user's sessions, as logind has it. Seat access to a pad is
+/// given to the active session at the seat.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct HostSession {
+    /// Whether the session is the one in front.
+    pub active: bool,
+    /// Whether the session is on a seat.
+    pub seat: bool,
+    /// Whether the session was opened from another machine.
+    pub remote: bool,
+    /// The session's type, such as `wayland`, `x11` or `tty`.
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+}
+
+/// A connected pad's event node, and who may open it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct HostNode {
+    /// The pad's id, as [`Pad::id`](crate::payload::Pad::id) has it.
+    pub pad: String,
+    /// The kernel driver of the device the node hangs from.
+    pub driver: Option<String>,
+    /// The event node.
+    #[serde(flatten)]
+    pub event: NodeAccess,
+    /// The pad's raw nodes, which are never opened to read this.
+    pub raw: Vec<NodeAccess>,
+}
+
+/// A node under `/dev`, and the access the reporting process has to it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NodeAccess {
+    /// The node's path.
+    pub node: String,
+    /// The node's mode, in octal. With an ACL its middle digit is the
+    /// ACL's mask and not the group's access.
+    pub mode: Option<String>,
+    /// The node's owner by name if it is a system user, with an id
+    /// under 1000, and `other` if not.
+    pub owner: Option<String>,
+    /// The node's group, named as the owner is.
+    pub group: Option<String>,
+    /// Whether the node has an ACL, which is how the person at the seat
+    /// is given it.
+    pub acl: bool,
+    /// Whether the reporting process may read the node.
+    pub readable: bool,
+    /// Whether the reporting process may write to the node.
+    pub writable: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks the host report's shape on the wire: an event node's
+    /// access beside its pad and driver, its raw nodes under `raw`, and
+    /// a session's type under the word `type`.
+    #[test]
+    fn a_host_report_lists_a_node_s_access_beside_its_pad() {
+        let access = |node: &str| NodeAccess {
+            node: node.to_string(),
+            mode: Some("0660".to_string()),
+            owner: Some("root".to_string()),
+            group: Some("input".to_string()),
+            acl: true,
+            readable: false,
+            writable: false,
+        };
+        let node = HostNode {
+            pad: "address:0a:1b:2c:3d:4e:5f".to_string(),
+            driver: Some("nintendo".to_string()),
+            event: access("/dev/input/event21"),
+            raw: vec![access("/dev/hidraw4")],
+        };
+        let text = serde_json::to_value(&node).unwrap();
+        assert_eq!(
+            text,
+            serde_json::json!({
+                "pad": "address:0a:1b:2c:3d:4e:5f",
+                "driver": "nintendo",
+                "node": "/dev/input/event21",
+                "mode": "0660",
+                "owner": "root",
+                "group": "input",
+                "acl": true,
+                "readable": false,
+                "writable": false,
+                "raw": [{
+                    "node": "/dev/hidraw4",
+                    "mode": "0660",
+                    "owner": "root",
+                    "group": "input",
+                    "acl": true,
+                    "readable": false,
+                    "writable": false,
+                }],
+            })
+        );
+        assert_eq!(serde_json::from_value::<HostNode>(text).unwrap(), node);
+
+        let session = HostSession {
+            active: true,
+            seat: true,
+            remote: false,
+            kind: Some("x11".to_string()),
+        };
+        assert_eq!(
+            serde_json::to_value(&session).unwrap(),
+            serde_json::json!({"active": true, "seat": true, "remote": false, "type": "x11"})
+        );
+    }
 
     #[test]
     fn an_update_s_reply_from_a_daemon_that_does_not_number_its_starts_reads_as_start_0() {

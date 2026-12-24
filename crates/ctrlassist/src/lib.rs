@@ -31,8 +31,8 @@ pub use ctrlassist_protocol::payload::{
 };
 use ctrlassist_protocol::rpc;
 pub use ctrlassist_protocol::rpc::{
-    IdentifyBy, NotificationSettings, NotificationSettingsPatch, ReloadReport, ServiceInfo,
-    SettingsReloadReport, UpdateReport,
+    HostNode, HostReport, HostSession, IdentifyBy, NodeAccess, NotificationSettings,
+    NotificationSettingsPatch, ReloadReport, ServiceInfo, SettingsReloadReport, UpdateReport,
 };
 pub use error::{BoxError, Error, Result, Service};
 pub use presence::Announcement;
@@ -864,6 +864,17 @@ impl DaemonClient {
     /// and otherwise as any rpc can.
     pub async fn reload(&self) -> Result<ReloadReport> {
         self.call::<daemon::Reload>(&()).await
+    }
+
+    /// Asks the daemon for its report of its host: the machine, and
+    /// what the daemon may do with the nodes pads are reached by. The
+    /// daemon reads it as it is asked.
+    ///
+    /// # Errors
+    ///
+    /// Fails as any rpc can.
+    pub async fn fetch_host_report(&self) -> Result<HostReport> {
+        self.call::<daemon::Host>(&()).await
     }
 
     /// Asks the daemon for its version. The version isn't checked

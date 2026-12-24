@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** planned, its questions answered by the maintainer on 2026-12-23, and brought up on 2026-12-24 to the client presence change ([#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)) and the SDK's renaming ([#149](https://github.com/CtrlAssist/CtrlAssist/pull/149)), both merged to `main` and `main` merged into this branch. Step 1 is built: the renderer is the crate `ctrlassist-diagnostic`, the window calls it, and its bundle is unchanged.
-- **Next action:** step 2, the host report.
+- **Status:** planned, its questions answered by the maintainer on 2026-12-23, and brought up on 2026-12-24 to the client presence change ([#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)) and the SDK's renaming ([#149](https://github.com/CtrlAssist/CtrlAssist/pull/149)), both merged to `main` and `main` merged into this branch. Steps 1 and 2 are built: the renderer is the crate `ctrlassist-diagnostic`, which the window calls with its bundle unchanged; and the daemon serves its host report by the `host` rpc, read by `ctrlassist_daemon::host::read`, which a client calls of itself. Nothing shows the report yet. Open as draft [#150](https://github.com/CtrlAssist/CtrlAssist/pull/150).
+- **Next action:** step 3, schema 2.
 
 ## Goal
 
@@ -125,4 +125,8 @@ By the maintainer, 2026-12-23.
 
 ## Deviations
 
-None yet.
+- **The sessions are read through systemd's login library,** chosen by the maintainer on 2026-12-24 over logind's D-Bus interface and the files under `/run/systemd/sessions`. So no test reads a session from made-up text, as step 2 had it: the library can't be given any. What is tested is a session's shape on the wire.
+- **A node's change of mode is tested on a file,** not on a fake pad's node, which belongs to root and can't have its mode taken away by a test.
+- **A system user or group with no entry is given by its number,** which names nobody.
+- **A node's fields are the event node's own, with `raw` beside them:** `node`, `mode`, `owner`, `group`, `acl`, `readable` and `writable` are one type, used for the event node and for each raw node.
+- **`uinput` and `uhid` are asked, not opened,** as the nodes are, where the bundle's `Machine` opens both for writing.

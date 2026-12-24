@@ -152,6 +152,24 @@ async fn a_client_follows_the_daemon_through_its_lifetimes() {
     }
 }
 
+/// Checks that the daemon serves its report of its host, read as it is
+/// asked. This daemon runs in the test's own process, so its report is
+/// the one the same function reads here: the same kernel, groups and
+/// access to the nodes virtual pads are made through.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_daemon_reports_its_host() {
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = DaemonClient::connect(&socket).unwrap();
+    let theirs = client.fetch_host_report().await.unwrap();
+    let ours = ctrlassist_daemon::host::read();
+    assert!(theirs.kernel.is_some(), "{theirs:?}");
+    assert_eq!(theirs.kernel, ours.kernel);
+    assert_eq!(theirs.groups, ours.groups);
+    assert_eq!((theirs.uinput, theirs.uhid), (ours.uinput, ours.uhid));
+    daemon.stop().await;
+}
+
 /// Checks that a watcher created after the daemon has appeared and been
 /// checked still receives both events, and that a change the daemon
 /// publishes reaches the mirror.

@@ -341,7 +341,7 @@ mod tests {
         let waiting = open_next_session(&tries, &mut socket, &state);
         tokio::pin!(waiting);
         assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
-        assert_eq!(tries.tried(), (2, 1), "outcome for by zenoh");
+        assert_eq!(tries.tried(), (2, 1), "tried for by zenoh");
         assert!(is_no_daemon(&state));
         make.send(()).unwrap();
         assert_eq!(waiting.await, "at once");
@@ -418,7 +418,7 @@ mod tests {
             let waiting = open_next_session(&tries, &mut socket, &state);
             tokio::pin!(waiting);
             assert!(tokio::time::timeout(BRIEF, &mut waiting).await.is_err());
-            assert_eq!(tries.tried(), (2, 1), "outcome for by zenoh the once");
+            assert_eq!(tries.tried(), (2, 1), "tried for by zenoh the once");
             make.send(()).unwrap();
             assert_eq!(waiting.await, "at once");
         }

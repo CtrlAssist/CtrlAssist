@@ -341,7 +341,7 @@ impl Connection {
     /// Creates a connection over a `session` the caller already holds.
     /// It is `Connected` while that session's tokens are open and
     /// `NoDaemon` afterward: no other session is opened.
-    pub(crate) async fn from_session(session: Session) -> Self {
+    pub(crate) async fn with_session(session: Session) -> Self {
         let subscribed = TokenSubscription::declare(&session)
             .await
             .inspect_err(|error| warn!(%error, "the session given can't be told of the daemon's tokens: no daemon is taken to be behind it"))

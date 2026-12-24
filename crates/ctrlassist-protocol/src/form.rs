@@ -130,10 +130,10 @@ impl Field {
         self.presets.is_empty() || self.presets.iter().any(|name| name == preset)
     }
 
-    /// Returns whether `preset` offers `value` for the field.
+    /// Returns whether the field accepts `value` under `preset`.
     ///
-    /// A value that is none of the field's choices counts as offered,
-    /// and so does any value of a field that doesn't have choices.
+    /// A value that is none of the field's choices is accepted, and so
+    /// is any value of a field that doesn't have choices.
     /// Reporting what is wrong with those is left to the daemon's
     /// check.
     #[must_use]

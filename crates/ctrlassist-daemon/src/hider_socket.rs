@@ -37,7 +37,7 @@ impl HiderSocketWatch {
     /// take connections, and says each time to `seen`. The watch is in
     /// place once this returns.
     pub(crate) fn start(socket: &Path, seen: UnboundedSender<Seen>) -> io::Result<Self> {
-        let mut watched = SocketWatch::new(socket)?;
+        let mut watch = SocketWatch::new(socket)?;
         let wake = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
         let stop = wake.try_clone()?;
         let thread = std::thread::Builder::new()
@@ -45,7 +45,7 @@ impl HiderSocketWatch {
             .spawn(move || {
                 loop {
                     let mut fds = [
-                        PollFd::new(&watched, PollFlags::IN),
+                        PollFd::new(&watch, PollFlags::IN),
                         PollFd::new(&stop, PollFlags::IN),
                     ];
                     match poll(&mut fds, None) {
@@ -60,7 +60,7 @@ impl HiderSocketWatch {
                     if !fds[1].revents().is_empty() {
                         return;
                     }
-                    match watched.read() {
+                    match watch.read() {
                         Ok(false) => {}
                         Ok(true) => {
                             if seen.send(Seen::HiderSocket).is_err() {

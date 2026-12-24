@@ -5,7 +5,7 @@
 - **Status:** built, and under review. The renames are done and the rustdoc of both crates is reworded. A first round of three reviewers read the whole change on 2026-12-24, at the maintainer's word; what they found and what was done of it is under Reviewed. The maintainer asked for rounds until one finds nothing serious.
 - **Branch:** `refactor/sdk-naming`, from `main` as of [#147](https://github.com/CtrlAssist/CtrlAssist/pull/147)'s merge on 2026-12-24. Open as [#148](https://github.com/CtrlAssist/CtrlAssist/pull/148), marked ready.
 - **Passed here:** every gate but the tests; and of the tests the SDK's unit, client, presence and profile tests, the protocol's, the tray's, the window's, the terminal interface's unit tests, the command's of `status`, and every crate's doctests. Not run here: the tests that make pads, which CI runs.
-- **Next action:** a second round of review.
+- **Next action:** a third round of review, the second having found the first's repairs had damaged text in their turn.
 - **Decided on 2026-12-24,** by the maintainer: `Connection` for `Link`; the whole SDK crate and the protocol crate, the modules inherited from TisVlay among them, everything being unstable before 1.0; zenoh's `SampleKind` for a token's change; *version* for the number a build carries and *release* for a published one, with a Terms row each; Rust names only on the wire but for that word; one pull request after #147. What #147 itself added that said release (`Client.release`, the token's last segment, each client under `status`'s `clients`) says version there already, and so does `status`'s own line, its JSON's `version` and the two messages for a daemon on another version.
 
 ## Goal
@@ -22,25 +22,13 @@ Most of the public API inherited from TisVlay (`connect`, `with_session`, `is_av
 
 ## The convention
 
-These are the rules proposed for `docs/conventions.md`, written so TisVlay can take the same text.
-
-- **A type is named for the thing it is, as a noun.** `DaemonSession`, not `Linked`. A state enum is named for what it is the state of, and its variants for the states: `ConnectionState::{Connecting, NoDaemon, Connected}`.
-- **Where a type or function wraps something of zenoh's, it uses zenoh's word.** Session, liveliness token, subscriber, queryable, declare and undeclare, put and delete, link and transport. A word zenoh uses is not reused for something else.
-- **Constructors and conversions follow the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/naming.html).** `new` for the plain constructor, `connect` or `open` for one that reaches something, `from_*` and `with_*` for the rest; `as_*`, `to_*` and `into_*` for conversions. A constructor is never a lone preposition.
-- **A method that returns a `bool` starts with `is_` or `has_`. An async method that waits for a condition starts with `wait_`.** `wait_until_gone`, not `until_gone` or `gone`.
-- **A function is named for what it does, with a verb.** `open_next_session`, not `next`.
-- **Rustdoc opens with one sentence that says what the item is or does, in the present tense, using the names above.** Why it is so, and what zenoh does underneath, follow in later paragraphs.
-
-What the convention leaves alone:
-
-- The Terms table still decides which word names a thing across code, docs and messages. This plan changes one of its rows.
-- Names that are already nouns or verbs of the usual form are kept even where another would also do.
+The rules are in [`docs/conventions.md`](../conventions.md#names), as two rounds of review left them. They are meant for TisVlay to take, with the words zenoh's are reserved for chosen again there, where *session* and *link* already name other things.
 
 ## Renames
 
 ### The connection (`crates/ctrlassist/src/link.rs` and `link/`)
 
-| Now | Proposed | Note |
+| Was | Is | Note |
 |---|---|---|
 | module `link`, files `link.rs`, `link/opening.rs`, `link/appearing.rs` | module `connection`, files `connection.rs`, `connection/open.rs`, `connection/socket.rs` | |
 | `Link` | `Connection` | Frees "link" for zenoh's meaning. |
@@ -64,14 +52,14 @@ What the convention leaves alone:
 | free `changed(tokens)`, `over(tokens)` | `wait_changed(tokens)`, `wait_closed(tokens)` | |
 | `is_token_of(service, key)` | kept | |
 | `Subscribed`, `Subscribed::to(session)` | `TokenSubscription`, `TokenSubscription::declare(session)` | |
-| `Subscribed::linked(session)` | `TokenSubscription::into_session(session)` | |
+| `Subscribed::linked(session)` | `TokenSubscription::daemon_session(session)` | |
 | `Ending` | `CloseOnDrop` | |
 | `until_let_go(tokens, appearing)` | `wait_until_released(tokens, socket)` | |
 | `follow(opener, appearing, current)` | `run(opener, socket, state)` | The connection's task. |
 
 ### Opening a session (`link/opening.rs`)
 
-| Now | Proposed |
+| Was | Is |
 |---|---|
 | `Opener` | `OpenSession` (trait) |
 | `Opener::at_once()` | `OpenSession::try_open()` |
@@ -85,7 +73,7 @@ What the convention leaves alone:
 
 ### Watching for the socket (`link/appearing.rs`, `ctrlassist-protocol/src/socket_watch.rs`)
 
-| Now | Proposed |
+| Was | Is |
 |---|---|
 | `Appears` (trait), `appeared()` | `WatchSocket` (trait), `wait_created()` |
 | `Appearing`, `Appearing::of(socket)` | `SocketWatcher`, `SocketWatcher::new(socket)` |
@@ -96,7 +84,7 @@ What the convention leaves alone:
 
 ### Presence, mirrors and tasks
 
-| Now | Proposed | Note |
+| Was | Is | Note |
 |---|---|---|
 | `Announcement` | kept | A noun, and public. |
 | `Announcement::on(session, kind)` | `Announcement::declare(session, kind)` | Public; the tray calls it. |
@@ -107,7 +95,7 @@ What the convention leaves alone:
 
 ### The SDK's public API
 
-| Now | Proposed | Note |
+| Was | Is | Note |
 |---|---|---|
 | `TrayClient::beside(&daemon)` | `TrayClient::with_daemon(&daemon)` | New in #147. |
 | `DaemonClient::token_present()` | `DaemonClient::is_token_present()` | New in #147. |
@@ -124,10 +112,10 @@ What the convention leaves alone:
 
 ### The SDK's inherited modules
 
-| Now | Proposed | Where |
+| Was | Is | Where |
 |---|---|---|
 | `Woke` | `WakeReason` | `lib.rs` |
-| `Poll`, `due(poll)`, `Poll::polled()` | `FallbackPoll`, `wait_due(poll)`, `FallbackPoll::reschedule()` | `lib.rs` |
+| `Poll`, `due(poll)`, `Poll::polled()` | `FallbackPoll`, `wait_due(poll)`, `StateWatcher::reschedule()` | `lib.rs` |
 | `DaemonClient::over(link)` | `DaemonClient::from_connection(connection)` | `lib.rs` |
 | free `linked(link, service)` | `require_session(connection, service)` | `lib.rs` |
 | free `checked(...)` | `require_checked_session(...)` | `lib.rs` |
@@ -146,7 +134,7 @@ What the convention leaves alone:
 
 ### The protocol crate
 
-| Now | Proposed | Where |
+| Was | Is | Where |
 |---|---|---|
 | `Release` (a parsed version) | `Version` | `lib.rs` |
 | `compatible(ours, theirs)` | `is_compatible(ours, theirs)` | `lib.rs` |
@@ -155,13 +143,13 @@ What the convention leaves alone:
 | `issue(querier, body)` | `query_once(querier, body)` | `caller.rs` |
 | `status(querier)` | `matching_status(querier)` | `caller.rs` |
 | `Responder::take()` | `Responder::take_query()` | `serve.rs` |
-| `Mirror::of(state, ...)` | `Mirror::from_state(state, ...)` | `payload.rs` |
-| `Mirror::holds(button)`, `Mirror::touches(touch)` | `Mirror::is_held(button)`, `Mirror::is_touched(touch)` | `payload.rs` |
+| `Mirror::of(state, ...)` | `PadSnapshot::from_state(state, ...)` | `payload.rs` |
+| `Mirror::holds(button)`, `Mirror::touches(touch)` | `PadSnapshot::is_held(button)`, `PadSnapshot::is_touched(touch)` | `payload.rs` |
 | `Client::of_key(key)` | `Client::from_key(key)` | `payload.rs` |
 | `Setup::seen_twice(pads)` | `Setup::sources_seen_twice(pads)` | `payload.rs` |
 | `Profile::unchosen(text)` | `Profile::unchosen_pads(text)` | `profile.rs` |
 | `Profile::expanded()`, `disguised(identity)` | `Profile::into_expanded()`, `into_disguised(identity)` | `profile.rs`; each takes `self` and returns it changed. |
-| `Field::offers(preset, value)`, `offered_in(preset)` | `Field::is_offered(preset, value)`, `is_offered_in(preset)` | `form.rs` |
+| `Field::offers(preset, value)`, `offered_in(preset)` | `Field::accepts(preset, value)`, `is_offered_in(preset)` | `form.rs` |
 | `described()`, `of_two(...)` | `all_fields()`, `choice_for_two_pads(...)` | `form.rs` |
 | `Watched`, `Heard`, `is_placed()` | `SocketWatch`, `WatchEvents`, `is_active()` | `socket_watch.rs`, as in the table above. |
 
@@ -171,7 +159,7 @@ Kept as they are: the `keys` module's builders (`keys::pad(id)`, `keys::setup_rp
 
 *Version* is the number a build carries; *release* is a version that was published, the publishing of one, and a release line. The Terms table has both rows since #147.
 
-| Now | Proposed | Note |
+| Was | Is | Note |
 |---|---|---|
 | `check_release`, `ReleaseChecked`, `Release` | `check_version`, `VersionChecked`, `Version` | In the tables above. |
 | Rustdoc, messages and the user guide where "release" means the number | "version" | "A later release added this code" and "cutting a release" stay. |
@@ -232,7 +220,26 @@ Verified by the gates and the full test suite on CI. Since nothing behaves diffe
 
 ## Backport to TisVlay
 
-TisVlay would take the convention's text into its own `docs/conventions.md`, and the same renames in the modules the two SDKs share (`lifetime.rs`, `handshake.rs`, `mirror.rs`, the watcher, the protocol's caller, its responder and its `lib.rs`), so the two stay line-for-line comparable. Until it does, the two differ in those names and in four public ones: `wait_presence_known`, `check_version`, `VersionChecked` and the protocol's `is_compatible`. The connection layer itself goes to TisVlay only if it moves its clients to one client-mode session as #147 did here.
+Read against TisVlay's checkout by the second review. What carries over, by name:
+
+| File there | Was | Is |
+|---|---|---|
+| `lifetime.rs` | `Tracked`, `known()`, `follow`, `begin`, `hydrate` | `MirrorState`, `wait_known()`, `run`, `begin_lifetime`, `wait_hydrated` |
+| `handshake.rs` | `Known`, `Settled`, `ensure` | `HandshakeState`, `CheckOutcome`, `ensure_checked` |
+| `lib.rs`, public | `presence_known`, `StateEvent::ReleaseChecked`, `version()`, `notification_settings_status` | `wait_presence_known`, `VersionChecked`, `fetch_version()`, `fetch_notification_settings` |
+| `lib.rs`, private | `check_release` | `check_version` |
+| protocol `lib.rs` | `compatible`, `Release`, `identifiers` | `is_compatible`, `Version`, `is_identifier_list` |
+| protocol `caller.rs` | `await_matching`, `issue`, `status` | `wait_matching`, `query_once`, `matching_status` |
+| protocol `serve.rs` | `Responder::take` | `take_query` |
+
+What doesn't carry as it is:
+
+- **The rule on zenoh's words can't be copied.** TisVlay has a session service (`SessionClient`, `Service::Session`) and payloads named for a TV's link, so *session* and *link* can't be reserved for zenoh there.
+- **It has no connection layer,** so `DaemonSession`, `ConnectionState`, `PerSession`, `require_session` and `with_daemon` have no counterpart; and its watcher is built another way, so `WakeReason`, `FallbackPoll` and `from_receivers` have none either.
+- **`Handshake::reset` there isn't `end_lifetime`,** sending no event, and `client_config_resilient` there is a peer that dials in the background, not `client_config_retrying`.
+- **The same rules would change more there than here:** its rpcs that only read (`config_path`, `displays`, `get_tv_config` and others) would be `fetch_*`, its mirror reads lose `get_`, and its request bodies named as verbs become nouns.
+
+So the two SDKs stay comparable in the modules they share, and not line for line.
 
 ## Open questions
 
@@ -265,16 +272,32 @@ Renamed after it, at the maintainer's word, being names that broke the rules and
 | `StateWatcher::merging` | `from_receivers` | SDK, private |
 | `Handshake::appeared`, `disappeared` | `begin_lifetime`, `end_lifetime` | SDK, private |
 | `LifetimeMirror::hydrate` | `wait_hydrated` | SDK, private |
-| `profile::thresholds`, `identifiers`, `below_is_there` | `check_thresholds`, `is_identifier_list`, `is_next_dir_present` | protocol, private |
+| `profile::thresholds`, `identifiers` in `lib.rs`, `SocketWatch::below_is_there` | `check_thresholds`, `is_identifier_list`, `is_next_dir_present` | protocol, private |
 
 `PadRef::matches` and `Field::applies_to` stay, as the rule for a `bool` query allows.
+
+### A second round
+
+Three reviewers again, on 2026-12-24: on the newest renames, on the rustdoc read against the code it documents, and on the rules, this plan and the API as a whole. None found a change of behavior, of the wire or of a key. What was wrong:
+
+- **The first round's repairs had damaged text in their turn,** being made by pattern as the renames were: release as a verb read version three times in the architecture's account of the hiding service; two log lines said a directory "can't be watch", a variable's rename having reached into them; a test's pads were named "PadSnapshot Primary"; and two comments on zenoh's own link called it a connection. Each put back, and from here text is changed only by the exact line.
+- **Eight comments said what the code doesn't do,** older than this change and found by reading the rustdoc against the daemon: what a validation's `None` means, that a setup whose start fails is listed as failed, which refusals `forget_pad` and `identify_pad_by` make, what a reload's list of setups is, that a refusal applies nothing, that a missing settings file is refused, and that every error names its service. Corrected, four of them checked again against the code first.
+- **The rules still disagreed with names kept:** `from_*` and `with_*` as they were told apart, a closed list of constructors where the code declares, starts and parses, `list_*` beside a getter that is a noun, and `fetch_*` written nowhere but here. Rewritten as the reviewer proposed, with `fetch_*` in them.
+- **This plan's tables said Proposed of names that were later changed again,** and its own copy of the rules was the first draft. The tables say what is, and the rules are pointed to.
+
+Left, and why:
+
+- **What the rustdoc doesn't say, where it says nothing false:** a profile's defaults and ranges (`outputs`, `identity`, `rumble`, `hide`, `deadzone`, `engage` and `release`), that `select` takes an audio node, that a virtual Steam Controller's node is its raw one, and a rarer refusal missing from some lists. A pass for completeness is its own work.
+- **Names still short of the rules, for the maintainer:** `PerSession`, `CloseOnDrop` and `Declared`, private and not nouns; the public `Incoming` and `IdentifyBy`; `clients()` beside `list_pads()`; `select` without its object; and `reload` beside `reload_config`, which TisVlay shares.
+- **Words that differ between files,** the writers having worked apart: a profile kept or saved, a clone or a copy, a later version or a later release.
+- **The tests' own doc comments,** which weren't reworded and mostly keep the old way of speaking.
 
 ## Deviations
 
 - **`Subscribed::linked` is `TokenSubscription::daemon_session`,** not `into_session`: it borrows the subscription, and `into_` is for what consumes.
 - **`DaemonSession`'s zenoh session is its field `zenoh`,** which the plan didn't name: with the type called a session, `session.session` read badly.
 - **`LivelinessTokens::has` is `has_token`,** as `DaemonSession`'s is, though the table listed only the latter.
-- **`Field::offers` is `has_choice`,** not `is_offered`: its callers ask whether a field has a choice for a preset, and it is the choice, not the field, that is offered. `Choice::offered_in` is `is_offered_in` as planned.
+- **`Field::offers` is `accepts`,** not `is_offered`: it is the choice, not the field, that is offered, and the field is true of a value that is none of its choices. It was `has_choice` for a round, which said less. `Choice::offered_in` is `is_offered_in` as planned.
 - **`Lanes::is_cut` is `is_preempted`,** to go with `preempt`, and `PendingPicks::all_answered` keeps its name, there being no `is_` form of it that reads.
 - **The private helpers in `profile.rs` are `SwitchTable` and `SwitchSpecVisitor`,** named once read: the table form of a switch, and serde's visitor for both forms.
 - **The window's and the terminal interface's shown strings say version too,** "Same version as this window" and "The daemon is version …" among them, with the window's translation template extracted again. The plan named the SDK's and the protocol crate's messages; a user reads these beside `status`, which says version.

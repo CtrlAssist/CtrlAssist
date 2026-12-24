@@ -1933,8 +1933,8 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     if !can_make_pads(TEST) {
         return;
     }
-    let mut primary = FakePad::new("PadSnapshot Primary", VENDOR, 0x9501).unwrap();
-    let mut assist = FakePad::new("PadSnapshot Assist", VENDOR, 0x9502).unwrap();
+    let mut primary = FakePad::new("Mirror Primary", VENDOR, 0x9501).unwrap();
+    let mut assist = FakePad::new("Mirror Assist", VENDOR, 0x9502).unwrap();
     let (_dir, socket) = socket();
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
@@ -1944,7 +1944,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
         .unwrap();
 
     // Before any setup has it, a pad's mirror holds nothing.
-    let of_primary = client.mirror_pad("model:1209:9501:PadSnapshot Primary");
+    let of_primary = client.mirror_pad("model:1209:9501:Mirror Primary");
     primary.south(true).unwrap();
     client.start_setup("couch").await.unwrap();
     in_phase(&client, "couch", Phase::Running).await;
@@ -1981,7 +1981,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
 
     // A second watcher of the same pad is given it too, and one that
     // goes takes nothing from the other.
-    let mut second = client.mirror_pad("model:1209:9501:PadSnapshot Primary");
+    let mut second = client.mirror_pad("model:1209:9501:Mirror Primary");
     tokio::time::timeout(Duration::from_secs(20), second.wait_changed())
         .await
         .expect("a second watcher is given the pad's state");

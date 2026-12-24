@@ -903,7 +903,7 @@ pub fn is_name(name: &str) -> bool {
 
 impl Profile {
     /// Parses a profile from TOML and resolves it into a [`Plan`], as a
-    /// daemon does before it keeps one.
+    /// daemon does before it runs one.
     ///
     /// # Errors
     ///

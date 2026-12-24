@@ -4,7 +4,7 @@ The project keeps no compatibility with what came before: a client and a daemon 
 
 - **`Daemon::config`** (`crates/ctrlassist-protocol/src/payload.rs`): "Empty from a daemon that doesn't say". The About pane reads an empty one as a daemon that doesn't pass its directory on (`crates/ctrlassist-gui-app/src/about.rs`).
 - **`Setup::start`** (the same file): "0 from a daemon too old to say".
-- **`Updated::start`** (`crates/ctrlassist-protocol/src/rpc.rs`): the same, and the tray has a branch for an answer of 0 (`crates/ctrlassist-tray/src/state.rs`).
+- **`UpdateReport::start`** (`crates/ctrlassist-protocol/src/rpc.rs`): the same, and the tray has a branch for an answer of 0 (`crates/ctrlassist-tray/src/state.rs`).
 
 The rpc's `ServiceInfo`, read with defaults so that a client can read any daemon's version, is the one place that has to: it is what the check of versions is made from. The many fields left out when empty (`skip_serializing_if`) are not at issue either; they mean absent, not older.
 

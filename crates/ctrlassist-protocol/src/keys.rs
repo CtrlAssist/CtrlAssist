@@ -148,8 +148,8 @@ pub fn pad_id(name: &str) -> String {
     format!("{hash:016x}")
 }
 
-/// Returns the key of a pad's mirror, a
-/// [`Mirror`](crate::payload::PadSnapshot). It is a stream, published only
+/// Returns the key of a pad's mirror, a stream of
+/// [`PadSnapshot`](crate::payload::PadSnapshot)s. It is published only
 /// while something subscribes to it, and never from a cache.
 ///
 /// `id` is the [`pad_id`] of the id of a pad that a running setup has,

@@ -134,20 +134,20 @@ impl SocketWatch {
                 // or of watches left: a watch above would wait for it to
                 // be made, which it never is.
                 Err(error) => {
-                    warn!(dir = %at.display(), socket = %self.socket.display(), %error, "a socket's directory can't be watch: the socket made there won't be heard");
+                    warn!(dir = %at.display(), socket = %self.socket.display(), %error, "a socket's directory can't be watched: the socket made there won't be heard");
                     return self.socket.symlink_metadata().is_ok();
                 }
             }
             dir = at.parent();
         }
         if self.dir.is_none() {
-            warn!(socket = %self.socket.display(), "nothing above a socket can be watch: the socket made won't be heard");
+            warn!(socket = %self.socket.display(), "nothing above a socket can be watched: the socket made won't be heard");
         }
         self.socket.symlink_metadata().is_ok()
     }
 
     /// Returns the name of the entry expected to be created next in the
-    /// directory `watched`: the socket itself, if that is the socket's
+    /// directory `watch`: the socket itself, if that is the socket's
     /// own directory, or otherwise the next directory down toward it.
     fn next_down(&self, watch: &Path) -> Option<&[u8]> {
         let below = self.socket.strip_prefix(watch).ok()?;
@@ -157,7 +157,7 @@ impl SocketWatch {
         }
     }
 
-    /// Records in `heard` what `event` means for the socket and the
+    /// Records in `seen` what `event` means for the socket and the
     /// watch.
     fn record_event(&self, event: &inotify::Event<'_>, seen: &mut WatchEvents) {
         let events = event.events();

@@ -204,8 +204,9 @@ impl DaemonClient {
     /// `ctrlassist_protocol::bootstrap::client_config`, and passes it
     /// here.
     ///
-    /// The client keeps that session for good. No other is opened when
-    /// its daemon goes, and from then on the client reports no daemon.
+    /// The client uses no other session. None is opened when its daemon
+    /// goes: the client lets go of this one and reports no daemon from
+    /// then on.
     ///
     /// The client subscribes to the daemon's liveliness tokens on the
     /// session. [`Self::session`] describes what that requires of any
@@ -214,7 +215,7 @@ impl DaemonClient {
     /// delivers the tokens a session already knows in no defined order
     /// relative to the answer to the client's own query.
     pub async fn with_session(session: zenoh::Session) -> Self {
-        Self::from_connection(Connection::from_session(session).await)
+        Self::from_connection(Connection::with_session(session).await)
     }
 
     fn from_connection(connection: Connection) -> Self {
@@ -228,8 +229,9 @@ impl DaemonClient {
         }
     }
 
-    /// Returns whether the daemon's liveliness token is present, read
-    /// from the mirror.
+    /// Returns whether the daemon is running and this client is
+    /// subscribed to its state, read from the mirror.
+    /// [`Self::is_token_present`] is the token alone.
     ///
     /// `true` doesn't guarantee that the next rpc succeeds: the daemon
     /// may be stopping, or run an incompatible version. On a new
@@ -241,7 +243,8 @@ impl DaemonClient {
     }
 
     /// Returns the session this client currently has on the daemon's
-    /// socket, or `None` if no daemon is listening there.
+    /// socket, or `None` if no daemon is listening there or a session
+    /// is still being opened.
     ///
     /// A client that serves something itself, as the tray serves its
     /// settings, declares it on this session, and the daemon relays it.
@@ -429,7 +432,8 @@ impl DaemonClient {
 
     /// Asks the daemon to check a profile's TOML without keeping it.
     /// Returns what is wrong with it and where, or `None` for a profile
-    /// the daemon would keep.
+    /// that could run. A preset whose pads are still to choose is
+    /// reported here, though [`Self::put_profile`] accepts it.
     ///
     /// # Errors
     ///
@@ -706,8 +710,11 @@ impl DaemonClient {
     /// Fails as [`Self::identify_pad`] does. The daemon also refuses
     /// with:
     ///
-    /// - [`ErrorCode::NothingToIdentifyBy`] if the pad has none of what
-    ///   `by` selects.
+    /// - [`ErrorCode::NothingToIdentifyBy`] if `by` leaves out the buzz
+    ///   and the pad has none of the rest, or if its lights and speaker
+    ///   are reached by a raw node that can't be opened. With the buzz
+    ///   asked for, a pad with nothing to use is refused with
+    ///   [`ErrorCode::PadWithoutRumble`].
     /// - [`ErrorCode::BadRequest`] if `by` selects nothing.
     pub async fn identify_pad_by(
         &self,
@@ -759,6 +766,8 @@ impl DaemonClient {
     ///
     /// - [`ErrorCode::UnknownPad`] if no known pad goes by that name.
     /// - [`ErrorCode::AmbiguousPad`] if more than one known pad does.
+    /// - [`ErrorCode::PadInUse`] if a setup has the pad, connected or
+    ///   not.
     /// - [`ErrorCode::PadConnected`] if the pad is connected.
     ///
     /// Fails with [`Error::Gone`] if the daemon goes before it answers,
@@ -785,9 +794,11 @@ impl DaemonClient {
     /// Makes the daemon read its files again, to pick up edits made
     /// other than through it, and update the running setups to match.
     ///
-    /// Returns what the daemon found changed and which setups it began
-    /// updating. Those setups are still changing when this returns, and
-    /// their state shows how the update goes.
+    /// Returns what the daemon found changed and the setups whose
+    /// profiles changed, which it tries to update. The updates are
+    /// still under way when this returns, a setup that can't take its
+    /// change stays as it was, and each setup's state shows how it
+    /// went.
     ///
     /// The daemon reads the files before it answers. The call waits for
     /// the answer for as long as the daemon is there, up to six hours.
@@ -942,8 +953,8 @@ impl TrayClient {
     }
 
     /// Returns whether the tray's switches have arrived in the mirror
-    /// for its current lifetime ([`StateEvent::Hydrated`]), read from
-    /// the mirror.
+    /// for its current lifetime, or are no longer waited for
+    /// ([`StateEvent::Hydrated`]), read from the mirror.
     #[must_use]
     pub fn is_hydrated(&self) -> bool {
         self.mirror.is_hydrated()
@@ -1015,7 +1026,8 @@ impl TrayClient {
     /// # Errors
     ///
     /// The tray refuses with [`ErrorCode::SettingsUnreadable`] if the
-    /// file is missing or doesn't hold valid settings. The message says
+    /// file can't be read or doesn't hold valid settings. A missing
+    /// file is accepted while the tray still holds the defaults. The message says
     /// why. Also fails as any rpc can.
     pub async fn reload_config(&self) -> Result<SettingsReloadReport> {
         self.call::<tray::Reload>(&()).await
@@ -1068,7 +1080,8 @@ async fn require_checked_session(
 }
 
 /// The settings of a [`StateWatcher`]. Changes in the mirrors are
-/// forwarded directly, so the fallback poll interval is the only one.
+/// forwarded directly, so the fallback poll interval is the only
+/// setting.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct StateWatcherConfig {

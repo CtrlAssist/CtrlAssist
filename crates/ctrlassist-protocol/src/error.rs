@@ -96,7 +96,9 @@ error_codes! {
     PadConnected = "pad-connected",
     /// The pad has no rumble motors that the kernel can drive.
     PadWithoutRumble = "pad-without-rumble",
-    /// The pad has none of the features `identify` was asked to use.
+    /// The pad has none of the features `identify` was asked to use,
+    /// the buzz not being among them, or its lights and speaker are
+    /// reached by a raw node that can't be opened.
     NothingToIdentifyBy = "nothing-to-identify-by",
     /// The pad couldn't be opened, or it refused the operation.
     PadRefused = "pad-refused",

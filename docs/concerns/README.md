@@ -11,7 +11,7 @@ Things the design depends on that have not been observed, or risks accepted for 
 - [`resync-waits-on-the-pads-node.md`](resync-waits-on-the-pads-node.md) — the input thread's resync after dropped events can wait on a request that holds the pad's node, the daemon's own update of a rumble effect among them.
 - [`pad-plugged-in-while-hidden-open-briefly.md`](pad-plugged-in-while-hidden-open-briefly.md) — a pad plugged in while hidden has its touchpad's and sensors' nodes open until udev's next event hides them.
 - [`tray-says-held-for-own-rebind.md`](tray-says-held-for-own-rebind.md) — the tray says a setup is held and running again when the daemon itself has a pad's driver re-bound.
-- [`wire-fields-for-an-older-daemon.md`](wire-fields-for-an-older-daemon.md) — three wire fields carry a default for a daemon too old to send them, which the check of releases never lets a client meet.
+- [`wire-fields-for-an-older-daemon.md`](wire-fields-for-an-older-daemon.md) — three wire fields carry a default for a daemon too old to send them, which the check of versions never lets a client meet.
 - [`suspend-and-reconnect.md`](suspend-and-reconnect.md) — a suspend and resume is untested, for a setup and for the clients' connections, and a pad's reconnect was seen to hold and hide again with no game running.
 - [`zenoh-behavior-held-by-tests.md`](zenoh-behavior-held-by-tests.md) — a client's connection depends on three things zenoh does and doesn't promise, one through its unstable API; a test holds it to each.
 - [`client-listed-after-it-went.md`](client-listed-after-it-went.md) — a client could stay in another's list after it has gone, by a race read in zenoh's source and never seen.

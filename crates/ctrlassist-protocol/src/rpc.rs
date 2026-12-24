@@ -96,8 +96,9 @@ pub struct ValidateRequest {
 /// anything.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Validation {
-    /// What is wrong, and where. Absent for a profile the daemon would
-    /// keep.
+    /// What is wrong, and where. Absent for a profile that could run. A
+    /// preset whose pads are still to choose has a problem here, though
+    /// the daemon keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<crate::payload::Problem>,
 }
@@ -194,10 +195,11 @@ pub struct ReloadReport {
     /// are kept and listed but can't be run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wrong: Vec<crate::payload::Profile>,
-    /// The names of the running setups that are being updated to their
-    /// changed profiles: while running where the change allows it, and
-    /// by a restart otherwise. They are still changing when this reply
-    /// is sent.
+    /// The names of the setups whose profiles changed, which the daemon
+    /// tries to update: while running where the change allows it, and
+    /// by a restart otherwise. The updates are still under way when
+    /// this reply is sent, and a setup that can't take its change stays
+    /// as it was.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub updating: Vec<String>,
 }

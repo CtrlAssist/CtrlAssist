@@ -372,7 +372,8 @@ impl std::fmt::Display for Problem {
 
 /// A setup: a profile being run. Its key is
 /// [`keys::setup`](crate::keys::setup) of `name`. It is published from
-/// when the setup is requested until it is stopped.
+/// when the setup is requested until it is stopped, or until its start
+/// fails.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Setup {
     /// The setup's name, which is the name of the profile it runs.
@@ -479,8 +480,10 @@ pub enum Phase {
     /// A pad the setup needs is missing. The virtual pads stay, the
     /// missing pad reads as at rest, and everything else carries on.
     Held,
-    /// The setup couldn't start, or stopped working; `reason` says why.
-    /// Its virtual pads are gone. It stays listed until it is stopped.
+    /// The setup stopped working after it had started; `reason` says
+    /// why. Its virtual pads are gone. It stays listed until it is
+    /// stopped. A setup that couldn't start isn't listed: its start is
+    /// refused.
     Failed,
 }
 
@@ -568,7 +571,7 @@ pub struct Identity {
 /// [`keys::pad_id`](crate::keys::pad_id) of the pad's id. A virtual
 /// pad's id is `virtual:<setup>/<name>`.
 ///
-/// Mirrors are a stream rather than published state. The daemon
+/// Snapshots are a stream rather than published state. The daemon
 /// publishes them only while something subscribes to the key, at the
 /// rate a display draws, and from no cache. Each sample is the pad's
 /// complete state, so a client draws the newest it has and may drop the
@@ -737,12 +740,12 @@ pub struct SnapshotContact {
 }
 
 impl PadSnapshot {
-    /// Creates the mirror of `state`.
+    /// Creates the snapshot of `state`.
     ///
     /// `motion` says whether the state's motion is a reading of
     /// sensors, and `touchpad` the same for its touchpad.
     /// `second_touchpad` says whether the pad has a second touchpad
-    /// that is read. Each of the three is left out of the mirror when
+    /// that is read. Each of the three is left out of the snapshot when
     /// its argument is false.
     #[must_use]
     pub fn from_state(

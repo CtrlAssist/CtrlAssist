@@ -31,7 +31,7 @@ Controller assist: let several game controllers act as one, or one as several
 
 ###### **Subcommands:**
 
-* `status` — Say whether the daemon is running, which release it is, and whether the setups' audio is on
+* `status` — Say whether the daemon is running, which release it is, whether the setups' audio is on, and which clients are connected: the tray, the settings window and the terminal interface, each with its release
 * `pads` — List the pads the daemon knows: those connected, and those it remembers
 * `identities` — List what a virtual pad can present itself as
 * `identify` — Buzz, blink and beep a pad to tell which one it is
@@ -54,7 +54,7 @@ Controller assist: let several game controllers act as one, or one as several
 
 ## `ctrlassist status`
 
-Say whether the daemon is running, which release it is, and whether the setups' audio is on
+Say whether the daemon is running, which release it is, whether the setups' audio is on, and which clients are connected: the tray, the settings window and the terminal interface, each with its release
 
 **Usage:** `ctrlassist status [OPTIONS]`
 

@@ -1,11 +1,12 @@
-//! `status`: the daemon's liveliness and release, and its audio.
+//! `status`: the daemon's liveliness and release, its audio, and the
+//! clients connected to it.
 
 use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
-use ctrlassist::Audio;
+use ctrlassist::{Audio, Client};
 use ctrlassist_protocol::caller::Caller;
 use ctrlassist_protocol::endpoint::daemon;
 use ctrlassist_protocol::{VERSION, bootstrap, compatible, keys};
@@ -104,10 +105,45 @@ async fn ask(socket: &Path) -> Found {
 }
 
 /// How the audio of the setups is, as the daemon on `socket` publishes
-/// it; none where it has gone since it was asked its release.
-async fn audio(socket: &Path) -> Option<Audio> {
-    let client = hydrated(socket).await.ok()?;
-    Some(client.daemon_state().ok()??.audio)
+/// it, and the clients that say they are there; neither where the
+/// daemon has gone since it was asked its release, and no audio where
+/// it publishes no state.
+async fn published(socket: &Path) -> (Option<Audio>, Option<Vec<Client>>) {
+    let Ok(client) = hydrated(socket).await else {
+        return (None, None);
+    };
+    let audio = client
+        .daemon_state()
+        .ok()
+        .flatten()
+        .map(|state| state.audio);
+    (audio, Some(client.clients()))
+}
+
+/// `clients` in a line: each kind with its release, in the list's order,
+/// and how many where several are alike.
+fn listed(clients: &[Client]) -> String {
+    let mut alike: Vec<(&str, &str, usize)> = Vec::new();
+    for client in clients {
+        match alike
+            .iter_mut()
+            .find(|(kind, release, _)| (*kind, *release) == (&client.kind, &client.release))
+        {
+            Some((_, _, count)) => *count += 1,
+            None => alike.push((&client.kind, &client.release, 1)),
+        }
+    }
+    if alike.is_empty() {
+        return "none".to_string();
+    }
+    alike
+        .iter()
+        .map(|(kind, release, count)| match count {
+            1 => format!("{kind} {release}"),
+            count => format!("{kind} {release} ({count})"),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// `audio` in words.
@@ -134,6 +170,7 @@ pub(crate) fn no_socket(error: &anyhow::Error) -> Result<()> {
             "release": null,
             "compatible": null,
             "audio": null,
+            "clients": null,
             "error": format!("{error:#}"),
         })
     )?;
@@ -156,7 +193,11 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
         .map(|release| compatible(VERSION, release));
     let healthy = alive && is_compatible == Some(true);
     // Another release's state isn't one this command can read.
-    let audio = if healthy { audio(socket).await } else { None };
+    let (audio, clients) = if healthy {
+        published(socket).await
+    } else {
+        (None, None)
+    };
     if json_out {
         writeln!(
             io::stdout(),
@@ -170,6 +211,7 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
                 "release": release,
                 "compatible": is_compatible,
                 "audio": audio,
+                "clients": clients,
                 "error": error,
             })
         )?;
@@ -213,12 +255,35 @@ pub(crate) async fn status(socket: &Path, json_out: bool) -> Result<()> {
     if let Some(audio) = &audio {
         writeln!(io::stdout(), "audio: {}", said(audio))?;
     }
+    if let Some(clients) = &clients {
+        writeln!(io::stdout(), "clients: {}", listed(clients))?;
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_clients_are_said_by_kind_and_release_and_counted_where_alike() {
+        let client = |kind: &str, instance: &str, release: &str| Client {
+            kind: kind.into(),
+            instance: instance.into(),
+            release: release.into(),
+        };
+        assert_eq!(listed(&[]), "none");
+        assert_eq!(
+            listed(&[
+                client("gui", "a1", "0.6.0"),
+                client("tray", "b2", "0.6.0"),
+                client("tui", "c3", "0.6.0"),
+                client("tui", "d4", "0.5.1"),
+                client("tui", "e5", "0.6.0"),
+            ]),
+            "gui 0.6.0, tray 0.6.0, tui 0.6.0 (2), tui 0.5.1"
+        );
+    }
 
     #[test]
     fn the_audio_is_said_in_words_and_why_there_is_none() {

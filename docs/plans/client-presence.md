@@ -9,7 +9,7 @@
 
 A client of the daemon can't tell which other clients are connected. The tray alone announces itself, by a liveliness token of its own; the settings window and the terminal interface announce nothing, so nothing can say that a window from before an upgrade is still open, or that two terminal interfaces are running. More kinds of client are coming: the terminal interface is to reach the window's features, and a web interface is thought of.
 
-Every client that stays connected declares one token, of one form, that says its kind and its release. Any client reads the list. The first to use it is [the diagnostic bundle](https://github.com/CtrlAssist/CtrlAssist/blob/refactor/diagnostic/docs/plans/diagnostics-command.md), whose plan waits on this one.
+Every client that stays connected declares one token, of one form, that says its kind and its release. Any client reads the list. The first to use it is the diagnostic bundle from the command line, whose plan is on the `refactor/diagnostic` branch and waits on this one.
 
 ## What is there now
 

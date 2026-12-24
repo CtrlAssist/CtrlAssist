@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ctrlassist::{DaemonClient, Mirror, MirrorButton, MirrorTouch};
 use slint::{ComponentHandle, SharedString};
-use tracing::warn;
 
 use crate::{AppWindow, Live, LiveState, on_ui};
 
@@ -157,13 +156,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
     wire_with(app, move |pad| {
         let (weak, client, pad) = (weak.clone(), client.clone(), pad.to_string());
         Following(tokio::spawn(async move {
-            let mut mirror = match client.mirror_pad(&pad).await {
-                Ok(mirror) => mirror,
-                Err(error) => {
-                    warn!(%error, pad, "the pad can't be followed");
-                    return;
-                }
-            };
+            let mut mirror = client.mirror_pad(&pad);
             let newest = Arc::new(Newest::default());
             loop {
                 mirror.changed().await;

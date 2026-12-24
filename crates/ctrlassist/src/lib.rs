@@ -551,13 +551,12 @@ impl DaemonClient {
     /// for one of a setup's virtual pads, which is what a game is given.
     /// The daemon publishes the pad's state while the [`PadMirror`] is
     /// kept and stops when it is dropped. A pad no running setup has is
-    /// read by nobody: its mirror stays empty, or as it last was.
-    ///
-    /// # Errors
-    ///
-    /// Fails only with [`Error::Transport`].
-    pub async fn mirror_pad(&self, pad: &str) -> Result<PadMirror> {
-        Ok(PadMirror::subscribe(&self.link, pad))
+    /// read by nobody: its mirror stays empty, or as it last was. Kept
+    /// through a daemon's restart, it is the pad's again under the next
+    /// daemon. Called on the runtime the client was made on.
+    #[must_use = "dropping it stops the mirror: the daemon publishes the pad's state only while one is kept"]
+    pub fn mirror_pad(&self, pad: &str) -> PadMirror {
+        PadMirror::subscribe(&self.link, pad)
     }
 
     /// Stop remembering a pad that isn't connected. `pad` names it as for

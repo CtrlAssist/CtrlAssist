@@ -771,10 +771,7 @@ async fn a_pad_s_mirror_follows_the_daemon_through_its_lifetimes() {
     let (_dir, socket) = socket();
     let client = DaemonClient::connect(&socket).await.unwrap();
     // Asked for with no daemon there: it waits for one, as the client does.
-    let mirror = client
-        .mirror_pad("address:0a:1b:2c:3d:4e:14")
-        .await
-        .unwrap();
+    let mirror = client.mirror_pad("address:0a:1b:2c:3d:4e:14");
     assert_eq!(mirror.newest(), None);
     let key = keys::mirror(&keys::pad_id("address:0a:1b:2c:3d:4e:14"));
     let held = |left: f32| ctrlassist::Mirror {

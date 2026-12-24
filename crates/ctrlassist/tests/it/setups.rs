@@ -1624,10 +1624,10 @@ async fn a_connected_dualsense_is_copied_and_virtual_ones_are_made_from_it() {
             && mirror.second_touchpad.is_none()
             && mirror.touched.is_empty()
     };
-    let of_pad = client.mirror_pad(id).await.unwrap();
+    let of_pad = client.mirror_pad(id);
     mirrored(&of_pad, "the pad's mirror never had its sensors", sensed).await;
     let made = format!("virtual:twin/{}", setup.sinks[0].name);
-    let of_virtual = client.mirror_pad(&made).await.unwrap();
+    let of_virtual = client.mirror_pad(&made);
     mirrored(
         &of_virtual,
         "the virtual pad's mirror never had its sensors",
@@ -1940,10 +1940,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
         .unwrap();
 
     // Before any setup has it, a pad's mirror holds nothing.
-    let of_primary = client
-        .mirror_pad("model:1209:9501:Mirror Primary")
-        .await
-        .unwrap();
+    let of_primary = client.mirror_pad("model:1209:9501:Mirror Primary");
     primary.south(true).unwrap();
     client.start_setup("couch").await.unwrap();
     in_phase(&client, "couch", Phase::Running).await;
@@ -1960,7 +1957,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
     );
 
     // The virtual pad's is what a game is given: either pad's doing.
-    let of_virtual = client.mirror_pad("virtual:couch/virtual").await.unwrap();
+    let of_virtual = client.mirror_pad("virtual:couch/virtual");
     mirrored(&of_virtual, "the virtual pad never held south", south).await;
     assist.left_x(i16::MAX).unwrap();
     mirrored(
@@ -1980,10 +1977,7 @@ async fn a_running_setup_s_pads_and_virtual_pad_are_mirrored_while_watched() {
 
     // A second watcher of the same pad is given it too, and one that
     // goes takes nothing from the other.
-    let mut second = client
-        .mirror_pad("model:1209:9501:Mirror Primary")
-        .await
-        .unwrap();
+    let mut second = client.mirror_pad("model:1209:9501:Mirror Primary");
     tokio::time::timeout(Duration::from_secs(20), second.changed())
         .await
         .expect("a second watcher is given the pad's state");

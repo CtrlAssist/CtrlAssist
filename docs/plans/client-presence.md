@@ -1,15 +1,17 @@
-# Every client says it is there
+# One link for every client, and each says it is there
 
 ## State
 
-- **Status:** the spike of step 1 is run three ways, with and without gossip and with a client's own link in client mode, and written up under Found. Nothing else is built.
-- **Next action:** the maintainer's reading of Found, then step 2.
+- **Status:** the first spike is run and written up under Found. On 2026-12-24 the maintainer chose to fold the move to one link in client mode into this plan, breaking changes being made anyway. Nothing else is built.
+- **Next action:** the second spike, of how a client waits for the daemon and what a link in client mode does when the daemon restarts; then the maintainer's reading of it, which settles steps 3 and 4.
 
 ## Goal
 
 A client of the daemon can't tell which other clients are connected. The tray alone announces itself, by a liveliness token of its own; the settings window and the terminal interface announce nothing, so nothing can say that a window from before an upgrade is still open, or that two terminal interfaces are running. More kinds of client are coming: the terminal interface is to reach the window's features, and a web interface is thought of.
 
-Every client that stays connected declares one token, of one form, that says its kind and its release. Any client reads the list. The first to use it is the diagnostic bundle from the command line, whose plan is on the `refactor/diagnostic` branch and waits on this one.
+Every client that stays connected declares one token, of one form, that says its kind and its release. Any client reads the list.
+
+And every client reaches the daemon as zenoh means a router's clients to: by one link in client mode. The clients are peers today only because a link in client mode can't be opened before the daemon is there, and that one choice is behind the tray's second link, the session each client opens only to ask whether a daemon is there at all, and the second link this plan would otherwise have given every client. The daemon is a router on one socket and nothing ever talks past it, which is zenoh's router and clients, not its peers. The first to use it is the diagnostic bundle from the command line, whose plan is on the `refactor/diagnostic` branch and waits on this one.
 
 ## What is there now
 
@@ -24,7 +26,9 @@ Asked of the maintainer, 2026-12-23: a token per running instance, the release i
 
 - **The key is `ctrlassist/alive/client/<kind>/<instance>/<release>`.** `<kind>` is `tray`, `gui` or `tui`, and a later client's own word. `<instance>` is the id of the zenoh session that declares it, which is the instance's for as long as it lives. `<release>` is the client's release as written, checked to be a release before it is put in a key or taken from one.
 - **The token is the whole of it.** No client serves an rpc to be listed, and what is known of one is in its key: a token that is there is a client that is there, with no second question to ask it.
-- **The SDK declares it,** from the kind the client names as it connects, and holds it in a handle whose drop withdraws it. A client can't forget its own form of the key. It is declared on a link in client mode, opened as the daemon's token shows and dropped as it goes, which is what the spike found is needed and what the tray does today: `serve_while_daemon` moves from the tray into the SDK, and the tray declares its rpcs on the link the SDK gives it.
+- **The SDK declares it,** from the kind the client names as it connects, on the client's one link, and holds it in a handle whose drop withdraws it. A client can't forget its own form of the key.
+- **One link in client mode for each client,** owned by the SDK. What a client declares, a token or the tray's rpcs, goes on it and is relayed. `client_config_resilient`, the tray's `serve_while_daemon` and its second link, and `LifetimeMirror::look_up` with its session go: the link being open is the daemon being there.
+- **How a client waits for a daemon that isn't there yet, and what it does when the daemon restarts,** are for the second spike. No timer of ours either way: the wait is an event, the open returning or the socket appearing.
 - **A command that runs once declares none.** Each `ctrlassist pads`, and each press of Tab, would send every client two events for nothing. What ran a report says so in the report.
 - **The tray's old token goes, and its new one keeps the old one's promise:** declared after its rpcs, on the link they are on. `TrayClient` follows `ctrlassist/alive/client/tray/**` as the tray's lifetime, there while any tray's token is. Its `info` rpc stays whole: beside the settings file it lists the keys a client hydrates from.
 - **The list is mirrored like the rest:** the SDK keeps the tokens under `ctrlassist/alive/client/**` and says when they change, and a session opened for one question can ask for them and know when it has them all, as `status` asks for the daemon's.
@@ -33,14 +37,17 @@ Asked of the maintainer, 2026-12-23: a token per running instance, the release i
 ## Steps
 
 1. **A spike: which link a token must be declared on.** Done; see Found.
-2. **The key.** In the protocol: the kinds, the key made from its parts and parsed back, the expression for all of them and for one kind. Tests: there and back; a release that isn't one refused.
-3. **The SDK.** Declaring, on a link in client mode held while the daemon is there, taken from the tray; the mirrored list and its event; the one question for a command. Tests over a live daemon: two instances of one kind both listed, each with its release; one leaving is gone from the list; all gone when the daemon is.
-4. **The tray.** Its token by the SDK, the old key removed from the protocol, `TrayClient` on the new expression. The tests that stand in for a tray declare the new one.
-5. **The window and the terminal interface** name their kinds. The window's About row for the tray reads as before, from the list.
-6. **`ctrlassist status` lists the clients:** each kind with its release and how many, in words, and one object each under `clients` in `--json`. Tests over a live daemon with stand-in clients. `just docs-gen` if the reference changes.
-7. **The docs:** the control plane's key table and what it says of the tray's token; Found, moved to the architecture under what the platform does; the spike's test deleted; the guide where it names the old key, if it does. The plan retired in the PR's last commit.
+2. **A spike: the wait and the restart.** A link in client mode opened before the router, on a thread of its own: whether it returns as the router comes, and what becomes of it if the client leaves first. The socket file watched for, and a link opened as it appears: what a file left by a daemon that died does, and whether a link opened the moment the file appears can be too early. A router gone and back under a link in client mode: whether the link redials, and whether its token and its subscriptions are there again without being declared again. Found, and the maintainer's reading.
+3. **The SDK's link.** One link in client mode, waited for and kept by what step 2 found. The mirror and the rpcs on it. Tests over a live daemon: a client started first, a daemon restarted under it, a client leaving while it waits.
+4. **The tray on it.** Its rpcs and settings declared on the SDK's link; `serve_while_daemon`, `look_up` and `client_config_resilient` removed.
+5. **The key.** In the protocol: the kinds, the key made from its parts and parsed back, the expression for all of them and for one kind. Tests: there and back; a release that isn't one refused.
+6. **Presence in the SDK.** Declaring, on the one link; the mirrored list and its event; the one question for a command. Tests over a live daemon: two instances of one kind both listed, each with its release; one leaving is gone from the list; all gone when the daemon is.
+7. **The tray's token** by the SDK, the old key removed from the protocol, `TrayClient` on the new expression. The tests that stand in for a tray declare the new one.
+8. **The window and the terminal interface** name their kinds. The window's About row for the tray reads as before, from the list.
+9. **`ctrlassist status` lists the clients:** each kind with its release and how many, in words, and one object each under `clients` in `--json`. Tests over a live daemon with stand-in clients. `just docs-gen` if the reference changes.
+10. **The docs:** the control plane's key table, and what it says of the tray's token, of clients that keep trying to connect and of the session opened for one question; Found, moved to the architecture under what the platform does; the spike's test deleted; the guide where it names the old key, if it does. The plan retired in the PR's last commit.
 
-Nothing here needs a pad. Step 1 was run on this machine; the rest is covered by tests over a live daemon.
+Nothing here needs a pad. The spikes are run on this machine; the rest is covered by tests over a live daemon. Before it merges, the maintainer's own session through a daemon's restart, a suspend and a log out, with the tray, the window and the terminal interface open: what the tests can't stand in for.
 
 ## Found
 
@@ -69,8 +76,10 @@ Seen on 2026-12-23 with zenoh as pinned, by `presence_spike.rs` in the protocol 
 
 ## Answered
 
-By the maintainer, 2026-12-23.
+By the maintainer, 2026-12-23 and 24.
 
+- **The move to one link in client mode is in this plan,** on this branch, and not a plan of its own.
+- **The wait and the restart are spiked both ways before either is chosen.**
 - **`status` lists the clients,** in this plan.
 - **The window and the terminal interface show the other clients later.**
 - **A command that runs once declares no token.**
@@ -78,4 +87,4 @@ By the maintainer, 2026-12-23.
 
 ## Deviations
 
-None yet.
+- **The plan grew on 2026-12-24** from the token alone to the link it is declared on, after the first spike found that a client's own link can't carry it and a second showed that a link in client mode carries everything. The decision that the SDK would open a second link for the token, written on 2026-12-23, is replaced by one link.

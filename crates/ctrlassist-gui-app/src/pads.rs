@@ -35,18 +35,6 @@ fn address_of(id: &str) -> &str {
     id.strip_prefix("address:").unwrap_or_default()
 }
 
-/// A few characters that tell this pad from another of its model: the
-/// end of whatever it is known by, when that is its own (an address, a
-/// serial number, a port) and not just its model.
-pub(crate) fn tag_of(id: &str) -> String {
-    if id.starts_with("model:") {
-        return String::new();
-    }
-    let own = id.split_once(':').map_or(id, |(_, own)| own);
-    let tail: Vec<char> = own.chars().rev().take(5).collect();
-    tail.into_iter().rev().collect()
-}
-
 /// A pad's maker, for its tile, by its vendor number; empty for one
 /// with no mark of its own.
 fn maker_of(vendor: u16) -> &'static str {
@@ -260,7 +248,7 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                 battery: SharedString::from(
                     pad.battery.map(crate::battery::words).unwrap_or_default(),
                 ),
-                tag: SharedString::from(tag_of(&pad.id)),
+                tag: SharedString::from(pad.tag()),
                 model: SharedString::from(format!("{:04x}:{:04x}", pad.vendor, pad.product)),
                 connection: SharedString::from(match pad.bus {
                     Some(BUS_USB) => "USB",

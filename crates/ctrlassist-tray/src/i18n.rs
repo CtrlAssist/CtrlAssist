@@ -168,7 +168,10 @@ pub(crate) mod tests {
             number += 1;
             number.to_string()
         };
-        for field in &mut view.fields {
+        let ctrlassist::PresetForm::Served(fields) = &mut view.snapshot.preset_form else {
+            return view;
+        };
+        for field in fields {
             field.label = next();
             if let Kind::Choice { choices } = &mut field.kind {
                 for choice in choices {
@@ -233,7 +236,7 @@ pub(crate) mod tests {
     fn of_pads(phase: Phase, present: &[bool], sinks: usize) -> View {
         let mut view = view(Some(phase), Hiding::Service);
         let pads = ["serial:xbox", "address:dualsense", "address:8bitdo"];
-        let setup: &mut Setup = &mut view.setups[0];
+        let setup: &mut Setup = &mut view.snapshot.setups[0];
         setup.sources = present
             .iter()
             .zip(pads)
@@ -280,11 +283,11 @@ pub(crate) mod tests {
         other.mismatch = Some("99.0.0".to_string());
         shown_by(other, true, &mut shown);
         let mut arriving = view(None, Hiding::Service);
-        arriving.hydrated = false;
+        arriving.snapshot.hydrated = false;
         shown_by(arriving, true, &mut shown);
         // A profile that could start, by the pads it names.
         let mut ready = numbered(view(None, Hiding::Service));
-        ready.profiles[0].toml =
+        ready.snapshot.profiles[0].toml =
             "mode = \"toggle\"\nprimary = \"model:054c:0ce6\"\nassist = \"model:054c:0ce6\"\n"
                 .to_string();
         shown_by(ready, true, &mut shown);
@@ -301,14 +304,16 @@ pub(crate) mod tests {
         for (at, phase) in phases.into_iter().enumerate() {
             for hiding in [Hiding::Service, Hiding::Grab, Hiding::Looking] {
                 let mut all = numbered(view(phase, hiding));
-                all.profiles.push(ctrlassist::Profile {
+                all.snapshot.profiles.push(ctrlassist::Profile {
                     toml: ctrlassist_protocol::profile::DEFAULT_TOML.to_string(),
                     unset: vec!["primary".to_string(), "assist".to_string()],
                     ..profile("default", None)
                 });
-                all.profiles.push(profile("broken", Some("no such preset")));
-                all.profiles[1].toml.push_str("managed = true\n");
-                if let Some(daemon) = &mut all.daemon {
+                all.snapshot
+                    .profiles
+                    .push(profile("broken", Some("no such preset")));
+                all.snapshot.profiles[1].toml.push_str("managed = true\n");
+                if let Some(daemon) = &mut all.snapshot.daemon {
                     daemon.realtime = at % 2 == 0;
                 }
                 shown_by(all, true, &mut shown);
@@ -319,19 +324,19 @@ pub(crate) mod tests {
         // line of the tooltip without a mode.
         for phase in [Phase::Starting, Phase::Running, Phase::Held, Phase::Failed] {
             let mut odd = view(Some(phase), Hiding::Service);
-            odd.profiles.clear();
-            odd.setups[0].reason = None;
+            odd.snapshot.profiles.clear();
+            odd.snapshot.setups[0].reason = None;
             shown_by(odd.clone(), true, &mut shown);
-            odd.setups[0].sources[0].pad = None;
-            odd.setups[0].sinks[0].node = None;
+            odd.snapshot.setups[0].sources[0].pad = None;
+            odd.snapshot.setups[0].sinks[0].node = None;
             shown_by(odd, true, &mut shown);
         }
 
         // Pads away, remembered, and none.
         let mut away = numbered(view(Some(Phase::Held), Hiding::Service));
-        away.pads[1].connected = false;
+        away.snapshot.pads[1].connected = false;
         shown_by(away.clone(), true, &mut shown);
-        away.pads.clear();
+        away.snapshot.pads.clear();
         shown_by(away, true, &mut shown);
 
         // What changes between two views.
@@ -347,11 +352,11 @@ pub(crate) mod tests {
             &mut shown,
         );
         let mut again = running.clone();
-        again.setups[0].start = 2;
+        again.snapshot.setups[0].start = 2;
         said(again.news(&running), &mut shown);
         let mut failed = view(Some(Phase::Failed), Hiding::Service);
         said(failed.news(&running), &mut shown);
-        failed.setups[0].reason = None;
+        failed.snapshot.setups[0].reason = None;
         said(failed.news(&running), &mut shown);
         // A setup held, by how many pads left, how many are still
         // there, and how many virtual pads stay.
@@ -372,10 +377,10 @@ pub(crate) mod tests {
         // Pads that can't rumble: one, and two.
         for silent in [1, 2] {
             let mut quiet = of_pads(Phase::Running, &[true, true], 1);
-            for pad in quiet.pads.iter_mut().take(3).skip(3 - silent - 1) {
+            for pad in quiet.snapshot.pads.iter_mut().take(3).skip(3 - silent - 1) {
                 pad.rumble = Some(false);
             }
-            quiet.setups[0].sources[1].pad = Some("address:8bitdo".to_string());
+            quiet.snapshot.setups[0].sources[1].pad = Some("address:8bitdo".to_string());
             said(quiet.news(&stopped), &mut shown);
         }
         // Steam Controllers the hiding service can't hide: one, and two;
@@ -388,26 +393,31 @@ pub(crate) mod tests {
             );
         }
         let mut steam = numbered(with_steam(None, Hiding::Service, 1));
-        steam.pads[0].connected = true;
-        steam.pads[0].rumble = Some(false);
-        steam.pads[0].identify = false;
+        steam.snapshot.pads[0].connected = true;
+        steam.snapshot.pads[0].rumble = Some(false);
+        steam.snapshot.pads[0].identify = false;
         shown_by(steam, true, &mut shown);
         // A profile with audio, none to be had, and a pad with no card.
         let mut silent = numbered(view(Some(Phase::Running), Hiding::Service));
-        silent.daemon.as_mut().expect("a view has a daemon").audio = Audio::Off {
+        silent
+            .snapshot
+            .daemon
+            .as_mut()
+            .expect("a view has a daemon")
+            .audio = Audio::Off {
             reason: "404".to_string(),
         };
-        silent.setups[0].sinks[0].speakers = vec!["assist".to_string()];
-        silent.setups[0].sources[0].no_card = true;
+        silent.snapshot.setups[0].sinks[0].speakers = vec!["assist".to_string()];
+        silent.snapshot.setups[0].sources[0].no_card = true;
         // And pads a game may see beside the virtual one.
-        silent.setups[0].sinks[0].identity = "dualsense".to_string();
-        for pad in &mut silent.pads {
+        silent.snapshot.setups[0].sinks[0].identity = "dualsense".to_string();
+        for pad in &mut silent.snapshot.pads {
             (pad.vendor, pad.hidden) = (0x054c, false);
         }
         shown_by(silent, true, &mut shown);
         // A pad no setup uses, coming and going.
         let mut left = stopped.clone();
-        left.pads[1].connected = false;
+        left.snapshot.pads[1].connected = false;
         said(left.news(&stopped), &mut shown);
         said(stopped.news(&left), &mut shown);
 

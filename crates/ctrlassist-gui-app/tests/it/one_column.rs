@@ -84,59 +84,62 @@ fn snapshot() -> Snapshot {
     };
     Snapshot {
         presence: Presence::Up,
-        hydrated: true,
         version: Some(env!("CARGO_PKG_VERSION").to_string()),
         tray_presence: Presence::Up,
         notifications: Some(NotificationSettings::default()),
-        pads: vec![
-            pad(
-                DUALSENSE,
-                "DualSense Wireless Controller",
-                (0x054c, 0x0ce6),
-                Some("couch"),
-            ),
-            pad(STEAM, "Steam Controller", (0x28de, 0x1302), Some("couch")),
-            pad(XBOX, "Xbox Wireless Controller", (0x045e, 0x0b13), None),
-        ],
-        setups: vec![Setup {
-            name: "couch".to_string(),
-            start: 1,
-            phase: Phase::Running,
-            reason: None,
-            sources: vec![source("primary", DUALSENSE), source("assist", STEAM)],
-            sinks: vec![SetupSink {
-                battery: None,
-                name: "game".to_string(),
-                identity: "dualsense".to_string(),
-                node: Some("/dev/input/event27".to_string()),
-                speakers: Vec::new(),
-                microphones: Vec::new(),
-                haptics: Vec::new(),
-            }],
-            nodes: vec![SetupNode {
-                name: "mux".to_string(),
-                choices: vec!["primary".to_string(), "assist".to_string()],
-                selected: 0,
-            }],
-            stale: true,
-        }],
-        profiles: vec![
-            profile(
-                "couch",
-                format!(
-                    "mode = \"toggle\"\nprimary = \"{DUALSENSE}\"\nassist = \"{STEAM}\"\nidentity = \"dualsense\"\n"
+        daemon: ctrlassist::Snapshot {
+            hydrated: true,
+            pads: vec![
+                pad(
+                    DUALSENSE,
+                    "DualSense Wireless Controller",
+                    (0x054c, 0x0ce6),
+                    Some("couch"),
                 ),
-            ),
-            profile(
-                "desk",
-                format!("mode = \"priority\"\nprimary = \"{XBOX}\"\nassist = \"{STEAM}\"\n"),
-            ),
-        ],
-        identities: vec![
-            identity("generic", "CtrlAssist Virtual Gamepad", 0x1209, 0x5eed),
-            identity("dualsense", "DualSense Wireless Controller", 0x054c, 0x0ce6),
-        ],
-        fields: ctrlassist_protocol::form::fields(),
+                pad(STEAM, "Steam Controller", (0x28de, 0x1302), Some("couch")),
+                pad(XBOX, "Xbox Wireless Controller", (0x045e, 0x0b13), None),
+            ],
+            setups: vec![Setup {
+                name: "couch".to_string(),
+                start: 1,
+                phase: Phase::Running,
+                reason: None,
+                sources: vec![source("primary", DUALSENSE), source("assist", STEAM)],
+                sinks: vec![SetupSink {
+                    battery: None,
+                    name: "game".to_string(),
+                    identity: "dualsense".to_string(),
+                    node: Some("/dev/input/event27".to_string()),
+                    speakers: Vec::new(),
+                    microphones: Vec::new(),
+                    haptics: Vec::new(),
+                }],
+                nodes: vec![SetupNode {
+                    name: "mux".to_string(),
+                    choices: vec!["primary".to_string(), "assist".to_string()],
+                    selected: 0,
+                }],
+                stale: true,
+            }],
+            profiles: vec![
+                profile(
+                    "couch",
+                    format!(
+                        "mode = \"toggle\"\nprimary = \"{DUALSENSE}\"\nassist = \"{STEAM}\"\nidentity = \"dualsense\"\n"
+                    ),
+                ),
+                profile(
+                    "desk",
+                    format!("mode = \"priority\"\nprimary = \"{XBOX}\"\nassist = \"{STEAM}\"\n"),
+                ),
+            ],
+            identities: vec![
+                identity("generic", "CtrlAssist Virtual Gamepad", 0x1209, 0x5eed),
+                identity("dualsense", "DualSense Wireless Controller", 0x054c, 0x0ce6),
+            ],
+            preset_form: ctrlassist::PresetForm::Served(ctrlassist_protocol::form::fields()),
+            ..ctrlassist::Snapshot::default()
+        },
         ..Snapshot::default()
     }
 }

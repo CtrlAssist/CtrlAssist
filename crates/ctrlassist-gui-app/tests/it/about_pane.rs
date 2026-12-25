@@ -7,7 +7,7 @@ use ctrlassist_gui::state::{Presence, Snapshot};
 use ctrlassist_gui::{AboutComponentRow, AppWindow, Pane, ServiceHealth};
 use ctrlassist_protocol::VERSION;
 
-use crate::support::find_by_accessible_id;
+use crate::support::{daemon_state, find_by_accessible_id};
 
 fn row<'a>(rows: &'a [AboutComponentRow], name: &str) -> &'a AboutComponentRow {
     rows.iter()
@@ -214,12 +214,17 @@ fn the_pane_shows_the_rows_the_window_holds() {
     // A snapshot of the daemon reaches the rows.
     Snapshot {
         presence: Presence::Up,
-        hydrated: true,
         version: Some(VERSION.to_string()),
-        hiding: Some(Hiding::Service),
-        hider: Some(VERSION.to_string()),
-        config: "/somewhere".to_string(),
-        realtime: true,
+        daemon: ctrlassist::Snapshot {
+            hydrated: true,
+            daemon: Some(daemon_state(
+                Hiding::Service,
+                Some(VERSION),
+                "/somewhere",
+                true,
+            )),
+            ..ctrlassist::Snapshot::default()
+        },
         tray_presence: Presence::Up,
         tray: Some(VERSION.to_string()),
         ..Snapshot::default()
@@ -253,12 +258,17 @@ fn the_pane_fits_a_narrow_window() {
     // it can show.
     Snapshot {
         presence: Presence::Up,
-        hydrated: true,
         version: Some(VERSION.to_string()),
-        hiding: Some(Hiding::Service),
-        hider: Some(VERSION.to_string()),
-        config: "/home/someone/.config/ctrlassist".to_string(),
-        realtime: true,
+        daemon: ctrlassist::Snapshot {
+            hydrated: true,
+            daemon: Some(daemon_state(
+                Hiding::Service,
+                Some(VERSION),
+                "/home/someone/.config/ctrlassist",
+                true,
+            )),
+            ..ctrlassist::Snapshot::default()
+        },
         tray_presence: Presence::Up,
         tray: Some(VERSION.to_string()),
         tray_config: "/home/someone/.config/ctrlassist/tray.toml".to_string(),
@@ -304,7 +314,10 @@ fn the_rows_are_made_again_in_place() {
     let before = app.get_about_components();
     Snapshot {
         presence: Presence::Up,
-        config: "/somewhere".to_string(),
+        daemon: ctrlassist::Snapshot {
+            daemon: Some(daemon_state(Hiding::Looking, None, "/somewhere", false)),
+            ..ctrlassist::Snapshot::default()
+        },
         ..Snapshot::default()
     }
     .show(&app);

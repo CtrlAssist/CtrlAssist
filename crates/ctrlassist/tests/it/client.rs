@@ -176,6 +176,23 @@ async fn the_daemon_reports_its_host() {
     daemon.stop().await;
 }
 
+/// Checks that a daemon that doesn't serve a preset's fields leaves a
+/// client hydrated all the same, with why it has no fields: the refusal
+/// is kept for a client to show, and has no fields in it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_serves_no_preset_form_is_hydrated_with_why() {
+    let (_dir, socket) = socket();
+    let _daemon = FakeDaemon::start(&socket, VERSION).await;
+    let client = DaemonClient::connect(&socket).unwrap();
+    eventually("the client never hydrated", async || client.is_hydrated()).await;
+    let form = client.preset_form().unwrap();
+    assert!(
+        matches!(&form, ctrlassist::PresetForm::Refused(why) if !why.is_empty()),
+        "{form:?}"
+    );
+    assert!(form.fields().is_empty());
+}
+
 /// Checks that a watcher created after the daemon has appeared and been
 /// checked still receives both events, and that a change the daemon
 /// publishes reaches the mirror.

@@ -165,6 +165,54 @@ async fn a_reload_takes_up_profiles_written_by_hand() {
     daemon.stop().await;
 }
 
+/// Checks that a client has a preset's fields without asking for them:
+/// the SDK has asked the daemon by the time the mirror is hydrated, and
+/// what it keeps is what the daemon serves. When the daemon goes they
+/// are cleared, with an event, and the next daemon is asked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_has_a_preset_s_fields_by_the_time_it_is_hydrated() {
+    use ctrlassist::{PresetForm, form};
+    let (_dir, socket) = socket();
+    let client = DaemonClient::connect(&socket).unwrap();
+    let mut watcher = StateWatcher::new(&client, None, StateWatcherConfig::default());
+    assert_eq!(client.preset_form().unwrap(), PresetForm::Pending);
+    for _lifetime in 0..2 {
+        let daemon = start_daemon(&socket).await;
+        // The fields' event comes before the one for hydration.
+        next_matching(&mut watcher, |event| {
+            *event == StateEvent::PresetFormChanged
+        })
+        .await;
+        next_matching(&mut watcher, |event| {
+            *event == StateEvent::Hydrated(ctrlassist::Service::Daemon)
+        })
+        .await;
+        let form = client.preset_form().unwrap();
+        assert_eq!(form, PresetForm::Served(form::fields()));
+        // The snapshot holds each part as its own read returns it.
+        let snapshot = client.snapshot();
+        assert!(snapshot.hydrated);
+        assert_eq!(snapshot.preset_form, form);
+        assert_eq!(snapshot.daemon, client.daemon_state().unwrap());
+        assert_eq!(snapshot.pads, client.list_pads().unwrap());
+        assert_eq!(snapshot.identities, client.list_identities().unwrap());
+        assert_eq!(snapshot.profiles, client.list_profiles().unwrap());
+        assert_eq!(snapshot.setups, client.list_setups().unwrap());
+        assert!(!snapshot.profiles.is_empty(), "the default profile is kept");
+        assert_eq!(form.fields(), client.fetch_preset_form().await.unwrap());
+        daemon.stop().await;
+        next_matching(&mut watcher, |event| {
+            *event == StateEvent::PresetFormChanged
+        })
+        .await;
+        assert_eq!(client.preset_form().unwrap(), PresetForm::Pending);
+        eventually("the mirror never emptied", async || {
+            client.snapshot() == ctrlassist::Snapshot::default()
+        })
+        .await;
+    }
+}
+
 /// Checks that the daemon describes a preset's fields, and that it
 /// keeps a profile written from that description alone.
 #[tokio::test(flavor = "multi_thread")]

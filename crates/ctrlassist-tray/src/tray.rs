@@ -163,14 +163,16 @@ impl PadTray {
         // publishes the last pick: a view read before it did would undo
         // the picks, and the next would be built on the profile without
         // them.
-        self.picks.apply_to(&mut view.profiles);
-        if self.view.hydrated && view.hydrated {
+        self.picks.apply_to(&mut view.snapshot.profiles);
+        if self.view.snapshot.hydrated && view.snapshot.hydrated {
             let changed = view
+                .snapshot
                 .setups
                 .iter()
                 .find(|setup| self.view.setup(&setup.name).is_none())
                 .or_else(|| {
                     self.view
+                        .snapshot
                         .setups
                         .iter()
                         .find(|setup| view.setup(&setup.name).is_none())
@@ -186,7 +188,7 @@ impl PadTray {
     /// refused a pick there. The picks at other profiles stay shown.
     pub fn unpick(&mut self, name: &str, kept: Option<ctrlassist::Profile>) {
         self.picks.discard(name);
-        let profiles = &mut self.view.profiles;
+        let profiles = &mut self.view.snapshot.profiles;
         match (
             profiles.iter().position(|profile| profile.name == name),
             kept,
@@ -274,11 +276,13 @@ impl PadTray {
                 // Only a profile in the preset form has fields to set.
                 let Some((was, mut values)) = self
                     .view
+                    .snapshot
                     .profiles
                     .iter()
                     .find(|kept| kept.name == profile)
                     .and_then(|kept| {
-                        let values = form::from_toml(&self.view.fields, &kept.toml)?;
+                        let values =
+                            form::from_toml(self.view.snapshot.preset_form.fields(), &kept.toml)?;
                         Some((kept.toml.clone(), values))
                     })
                 else {
@@ -286,9 +290,10 @@ impl PadTray {
                 };
                 let identify = menu::picked_pad(&self.view, &key, &value);
                 menu::pick(&self.view, &profile, &mut values, &key, &value);
-                let toml = form::to_toml(&self.view.fields, &values);
+                let toml = form::to_toml(self.view.snapshot.preset_form.fields(), &values);
                 let Some(kept) = self
                     .view
+                    .snapshot
                     .profiles
                     .iter_mut()
                     .find(|kept| kept.name == profile)
@@ -389,7 +394,13 @@ impl PadTray {
     fn worst(&self) -> Option<Phase> {
         [Phase::Failed, Phase::Held, Phase::Starting, Phase::Running]
             .into_iter()
-            .find(|phase| self.view.setups.iter().any(|setup| setup.phase == *phase))
+            .find(|phase| {
+                self.view
+                    .snapshot
+                    .setups
+                    .iter()
+                    .any(|setup| setup.phase == *phase)
+            })
     }
 }
 
@@ -620,8 +631,11 @@ mod tests {
     fn the_wheel_picks_the_profile_a_middle_click_starts_or_stops() {
         const ONE: &str = "mode = \"unicast\"\npad = \"model:2dc8:6003\"\n";
         let (mut tray, mut clicked) = tray(Some(Phase::Running));
-        tray.view.profiles[1].toml = ONE.to_string();
-        (tray.view.pads[1].vendor, tray.view.pads[1].product) = (0x2dc8, 0x6003);
+        tray.view.snapshot.profiles[1].toml = ONE.to_string();
+        (
+            tray.view.snapshot.pads[1].vendor,
+            tray.view.snapshot.pads[1].product,
+        ) = (0x2dc8, 0x6003);
         // What runs is aimed at, and a middle click stops it.
         assert_eq!(tray.aimed(), Some("couch"));
         tray.secondary_activate(0, 0);
@@ -660,8 +674,11 @@ mod tests {
         // `couch` stopped, from the menu or anywhere: it is the last
         // used. With nothing to act on, a click does nothing.
         let mut stopped = view(None, Hiding::Service);
-        stopped.profiles[1].toml = ONE.to_string();
-        (stopped.pads[1].vendor, stopped.pads[1].product) = (0x2dc8, 0x6003);
+        stopped.snapshot.profiles[1].toml = ONE.to_string();
+        (
+            stopped.snapshot.pads[1].vendor,
+            stopped.snapshot.pads[1].product,
+        ) = (0x2dc8, 0x6003);
         tray.see(stopped);
         assert_eq!(tray.target.as_deref(), Some("couch"));
         let mut kept = Vec::new();
@@ -673,7 +690,7 @@ mod tests {
             kept.iter().all(|action| matches!(action, Action::Aim(_))),
             "{kept:?}"
         );
-        tray.view.profiles.clear();
+        tray.view.snapshot.profiles.clear();
         assert_eq!(tray.aimed(), None);
         tray.secondary_activate(0, 0);
         tray.scroll(120, ksni::Orientation::Vertical);
@@ -697,22 +714,23 @@ mod tests {
         ];
         let (mut tray, _clicked) = tray(None);
         // Seven profiles that could start, each a pad of its own.
-        tray.view.pads.clear();
-        tray.view.profiles.clear();
+        tray.view.snapshot.pads.clear();
+        tray.view.snapshot.profiles.clear();
         for at in 0..7_u16 {
             let mut pad = tray
                 .view
+                .snapshot
                 .pads
                 .first()
                 .cloned()
-                .unwrap_or_else(|| view(None, Hiding::Service).pads[1].clone());
+                .unwrap_or_else(|| view(None, Hiding::Service).snapshot.pads[1].clone());
             pad.id = format!("address:{at}");
             (pad.vendor, pad.product) = (0x1209, at);
-            tray.view.pads.push(pad);
-            let mut profile = view(None, Hiding::Service).profiles[0].clone();
+            tray.view.snapshot.pads.push(pad);
+            let mut profile = view(None, Hiding::Service).snapshot.profiles[0].clone();
             profile.name = format!("p{at}");
             profile.toml = format!("mode = \"unicast\"\npad = \"model:1209:{at:04x}\"\n");
-            tray.view.profiles.push(profile);
+            tray.view.snapshot.profiles.push(profile);
         }
         assert_eq!(tip::candidates(&tray.view).len(), 7);
         let mut now = Instant::now();
@@ -932,30 +950,37 @@ mod tests {
         let (_, second) = put(clicked.try_recv());
         assert!(second.contains("identity = \"xbox\""), "{second}");
         assert!(second.contains("assist = \"address:8bitdo\""), "{second}");
-        assert_eq!(tray.view.profiles[0].toml, second);
+        assert_eq!(tray.view.snapshot.profiles[0].toml, second);
         // A view read before the daemon published the pick doesn't undo
         // it; one that has it settles it; and a change from elsewhere
         // made meanwhile stands.
         let kept = view(None, Hiding::Service);
         tray.see(kept.clone());
-        assert_eq!(tray.view.profiles[0].toml, second);
+        assert_eq!(tray.view.snapshot.profiles[0].toml, second);
         let mut arrived = kept;
-        arrived.profiles[0].toml.clone_from(&second);
+        arrived.snapshot.profiles[0].toml.clone_from(&second);
         tray.see(arrived.clone());
         assert!(tray.picks.is_empty());
         tray.activate(Command::set("couch", "rumble", "assist"));
         let _ = clicked.try_recv();
         let mut elsewhere = arrived.clone();
-        elsewhere.profiles[0].toml = crate::state::tests::COUCH.replace("toggle", "average");
+        elsewhere.snapshot.profiles[0].toml =
+            crate::state::tests::COUCH.replace("toggle", "average");
         tray.see(elsewhere.clone());
-        assert_eq!(tray.view.profiles[0].toml, elsewhere.profiles[0].toml);
+        assert_eq!(
+            tray.view.snapshot.profiles[0].toml,
+            elsewhere.snapshot.profiles[0].toml
+        );
         assert!(tray.picks.is_empty());
         // One the daemon refused is put back as kept.
         tray.activate(Command::set("couch", "rumble", "assist"));
         let _ = clicked.try_recv();
-        tray.unpick("couch", Some(elsewhere.profiles[0].clone()));
+        tray.unpick("couch", Some(elsewhere.snapshot.profiles[0].clone()));
         tray.see(elsewhere.clone());
-        assert_eq!(tray.view.profiles[0].toml, elsewhere.profiles[0].toml);
+        assert_eq!(
+            tray.view.snapshot.profiles[0].toml,
+            elsewhere.snapshot.profiles[0].toml
+        );
         tray.see(arrived);
         // The pad the other part has: the two change places.
         tray.activate(Command::set("couch", "primary", "address:8bitdo"));
@@ -975,7 +1000,7 @@ mod tests {
         // A profile there is none of, or that no form can show, has
         // nothing to pick.
         tray.activate(Command::set("nobody", "identity", "xbox"));
-        tray.view.profiles[1].toml = "[source.a]\npad = \"model:0001:0001\"\n".to_string();
+        tray.view.snapshot.profiles[1].toml = "[source.a]\npad = \"model:0001:0001\"\n".to_string();
         tray.activate(Command::set("desk", "identity", "xbox"));
         assert!(clicked.try_recv().is_err());
 
@@ -1023,11 +1048,15 @@ mod tests {
     #[test]
     fn a_notch_moves_the_mark_to_the_tooltip_s_next_line() {
         let (mut tray, _clicked) = tray(Some(Phase::Running));
-        tray.view.profiles[1].toml = "mode = \"unicast\"\npad = \"model:2dc8:6003\"\n".to_string();
-        (tray.view.pads[1].vendor, tray.view.pads[1].product) = (0x2dc8, 0x6003);
-        let mut alpha = tray.view.profiles[1].clone();
+        tray.view.snapshot.profiles[1].toml =
+            "mode = \"unicast\"\npad = \"model:2dc8:6003\"\n".to_string();
+        (
+            tray.view.snapshot.pads[1].vendor,
+            tray.view.snapshot.pads[1].product,
+        ) = (0x2dc8, 0x6003);
+        let mut alpha = tray.view.snapshot.profiles[1].clone();
         alpha.name = "alpha".to_string();
-        tray.view.profiles.insert(0, alpha);
+        tray.view.snapshot.profiles.insert(0, alpha);
         assert_eq!(tray.aimed(), Some("couch"));
         tray.scroll(120, ksni::Orientation::Vertical);
         assert_eq!(tray.aimed(), Some("alpha"));
@@ -1085,9 +1114,9 @@ mod tests {
         let third = sent(clicked.try_recv());
         // The first published, the second still to come.
         let mut published = kept;
-        published.profiles[0].toml.clone_from(&second);
+        published.snapshot.profiles[0].toml.clone_from(&second);
         tray.see(published.clone());
-        assert_eq!(tray.view.profiles[0].toml, third);
+        assert_eq!(tray.view.snapshot.profiles[0].toml, third);
         // A pick now builds on all of them.
         tray.activate(Command::set("couch", "managed", "true"));
         let fourth = sent(clicked.try_recv());
@@ -1099,19 +1128,22 @@ mod tests {
             assert!(fourth.contains(kept), "{kept} in {fourth}");
         }
         // Published one by one, the last settles it.
-        published.profiles[0].toml.clone_from(&third);
+        published.snapshot.profiles[0].toml.clone_from(&third);
         tray.see(published.clone());
-        assert_eq!(tray.view.profiles[0].toml, fourth);
-        published.profiles[0].toml.clone_from(&fourth);
+        assert_eq!(tray.view.snapshot.profiles[0].toml, fourth);
+        published.snapshot.profiles[0].toml.clone_from(&fourth);
         tray.see(published.clone());
         assert!(tray.picks.is_empty());
         // A text the tray never sent is someone else's, and stands.
         tray.activate(Command::set("couch", "rumble", "none"));
         let _ = clicked.try_recv();
         let mut elsewhere = published;
-        elsewhere.profiles[0].toml = crate::state::tests::COUCH.to_string();
+        elsewhere.snapshot.profiles[0].toml = crate::state::tests::COUCH.to_string();
         tray.see(elsewhere.clone());
-        assert_eq!(tray.view.profiles[0].toml, elsewhere.profiles[0].toml);
+        assert_eq!(
+            tray.view.snapshot.profiles[0].toml,
+            elsewhere.snapshot.profiles[0].toml
+        );
         assert!(tray.picks.is_empty());
     }
 
@@ -1127,7 +1159,7 @@ mod tests {
         let kept = view(Some(Phase::Running), Hiding::Service);
         let with = |toml: &str| {
             let mut view = kept.clone();
-            view.profiles[0].toml = toml.to_string();
+            view.snapshot.profiles[0].toml = toml.to_string();
             view
         };
         tray.see(kept.clone());
@@ -1136,21 +1168,21 @@ mod tests {
         tray.activate(Command::set("couch", "managed", "false"));
         let off = sent(clicked.try_recv());
         // The second pick's text is the profile's as it was kept.
-        assert_eq!(off, kept.profiles[0].toml);
+        assert_eq!(off, kept.snapshot.profiles[0].toml);
         // Neither published yet, then the first: the second stays shown.
         tray.see(kept.clone());
         tray.see(with(&on));
-        assert_eq!(tray.view.profiles[0].toml, off);
+        assert_eq!(tray.view.snapshot.profiles[0].toml, off);
         tray.put_answered("couch");
         tray.see(with(&on));
-        assert_eq!(tray.view.profiles[0].toml, off);
+        assert_eq!(tray.view.snapshot.profiles[0].toml, off);
         // Both answered and the second published: settled, so a change
         // from elsewhere to the first one's text stands.
         tray.put_answered("couch");
         tray.see(with(&off));
         assert!(tray.picks.is_empty() && tray.picks.all_answered());
         tray.see(with(&on));
-        assert_eq!(tray.view.profiles[0].toml, on);
+        assert_eq!(tray.view.snapshot.profiles[0].toml, on);
 
         // The same for a text an earlier pick sent: the first of the two
         // published isn't the last, and the one between them isn't shown
@@ -1164,7 +1196,7 @@ mod tests {
         tray.put_answered("couch");
         tray.see(with(&last));
         tray.see(with(&between));
-        assert_eq!(tray.view.profiles[0].toml, last);
+        assert_eq!(tray.view.snapshot.profiles[0].toml, last);
         tray.put_answered("couch");
         tray.put_answered("couch");
         tray.see(with(&last));
@@ -1186,18 +1218,27 @@ mod tests {
         let _ = clicked.try_recv();
         tray.activate(Command::set("desk", "outputs", "3"));
         let desk = sent(clicked.try_recv());
-        tray.unpick("couch", Some(kept.profiles[0].clone()));
-        assert_eq!(tray.view.profiles[0].toml, kept.profiles[0].toml);
-        assert_eq!(tray.view.profiles[1].toml, desk);
+        tray.unpick("couch", Some(kept.snapshot.profiles[0].clone()));
+        assert_eq!(
+            tray.view.snapshot.profiles[0].toml,
+            kept.snapshot.profiles[0].toml
+        );
+        assert_eq!(tray.view.snapshot.profiles[1].toml, desk);
         // And holds over a view read before it was published.
         tray.see(kept);
-        assert_eq!(tray.view.profiles[1].toml, desk);
+        assert_eq!(tray.view.snapshot.profiles[1].toml, desk);
         // One the daemon no longer keeps goes; one it has come to keep
         // is shown, in its place by name.
         tray.unpick("couch", None);
-        assert_eq!(tray.view.profiles.len(), 1);
+        assert_eq!(tray.view.snapshot.profiles.len(), 1);
         tray.unpick("alpha", Some(crate::state::tests::profile("alpha", None)));
-        let names: Vec<&str> = tray.view.profiles.iter().map(|p| p.name.as_str()).collect();
+        let names: Vec<&str> = tray
+            .view
+            .snapshot
+            .profiles
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect();
         assert_eq!(names, ["alpha", "desk"]);
     }
 }

@@ -80,7 +80,7 @@ fn unfinished_why(fields: &[Field], values: &Values) -> Option<String> {
 
 /// A pad as a role's dropdown lists it.
 fn pad_label(pad: &Pad) -> String {
-    let tag = crate::pads::tag_of(&pad.id);
+    let tag = pad.tag();
     let mut label = pad.name.clone();
     if !tag.is_empty() {
         label.push_str(&format!(" · {tag}"));
@@ -164,7 +164,7 @@ fn field_row(
                     let label = match PadRef::parse(value) {
                         Some(PadRef::Model(vendor, product)) => gettext("Any pad of model {0}")
                             .replace("{0}", &format!("{vendor:04x}:{product:04x}")),
-                        _ => gettext("{0} (not known)").replace("{0}", &crate::pads::tag_of(value)),
+                        _ => gettext("{0} (not known)").replace("{0}", Pad::tag_of(value)),
                     };
                     row.value_label = SharedString::from(label);
                 }

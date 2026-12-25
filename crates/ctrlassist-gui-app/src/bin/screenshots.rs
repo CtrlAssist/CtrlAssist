@@ -304,97 +304,102 @@ fn made_up() -> Snapshot {
     let version = env!("CARGO_PKG_VERSION").to_string();
     Snapshot {
         presence: Presence::Up,
-        hydrated: true,
         version: Some(version.clone()),
-        hiding: Some(Hiding::Service),
-        hider: Some(version.clone()),
-        hider_socket: "/run/ctrlassist/hider.sock".to_string(),
-        config: "/home/player/.config/ctrlassist".to_string(),
-        realtime: true,
-        audio: Some(ctrlassist::Audio::On),
         tray_presence: Presence::Up,
-        tray: Some(version),
+        tray: Some(version.clone()),
         tray_config: "/home/player/.config/ctrlassist/tray.toml".to_string(),
-        pads: vec![
-            pad(
-                DUALSENSE,
-                "DualSense Wireless Controller",
-                (0x054c, 0x0ce6),
-                Some("couch"),
-            ),
-            pad(
-                XBOX,
-                "Xbox Wireless Controller",
-                (0x045e, 0x0b13),
-                Some("couch"),
-            ),
-            pad(
-                DUALSHOCK,
-                "DualShock 4 Wireless Controller",
-                (0x054c, 0x09cc),
-                Some("handoff"),
-            ),
-            pad(
-                SWITCH,
-                "Nintendo Switch Pro Controller",
-                (0x057e, 0x2009),
-                Some("handoff"),
-            ),
-            pad(EIGHTBITDO, "8BitDo Pro 2", (0x2dc8, 0x6006), None),
-        ],
-        setups: vec![
-            running(
-                "couch",
-                vec![source("primary", DUALSENSE), source("assist", XBOX)],
-                ("dualsense", "/dev/input/event27"),
-                Vec::new(),
-            ),
-            running(
-                "handoff",
-                vec![source("primary", DUALSHOCK), source("assist", SWITCH)],
-                ("steam-controller", "/dev/input/event28"),
-                vec![SetupNode {
-                    name: "mux".to_string(),
-                    choices: vec!["primary".to_string(), "assist".to_string()],
-                    selected: 0,
-                }],
-            ),
-        ],
-        profiles: vec![
-            profile(
-                "couch",
-                format!(
-                    "mode = \"priority\"\nprimary = \"{DUALSENSE}\"\nassist = \"{XBOX}\"\nidentity = \"dualsense\"\nassist-gyro = \"right-bumper\"\n"
-                ),
-            ),
-            profile(
-                "desk",
-                format!("mode = \"unicast\"\npad = \"{EIGHTBITDO}\"\n"),
-            ),
-            profile(
-                "solo",
-                format!("mode = \"disguise\"\npad = \"{EIGHTBITDO}\"\nidentity = \"xbox\"\n"),
-            ),
-            profile(
-                "handoff",
-                format!(
-                    "mode = \"toggle\"\nprimary = \"{DUALSHOCK}\"\nassist = \"{SWITCH}\"\nidentity = \"steam-controller\"\n"
-                ),
-            ),
-        ],
-        identities: vec![
-            identity("generic", "CtrlAssist Virtual Gamepad", 0x1209, 0x5eed),
-            identity(
-                "xbox",
-                "Microsoft Xbox Series S|X Controller",
-                0x045e,
-                0x0b12,
-            ),
-            identity("dualsense", "DualSense Wireless Controller", 0x054c, 0x0ce6),
-            identity("steam-controller", STEAM_NAME, 0x28de, 0x1302),
-        ],
         notifications: Some(NotificationSettings::default()),
-        fields: ctrlassist_protocol::form::fields(),
+        daemon: ctrlassist::Snapshot {
+            hydrated: true,
+            daemon: Some(ctrlassist::DaemonState {
+                version: version.clone(),
+                realtime: true,
+                hiding: Hiding::Service,
+                config: "/home/player/.config/ctrlassist".to_string(),
+                hider_version: Some(version),
+                hider_socket: "/run/ctrlassist/hider.sock".to_string(),
+                audio: ctrlassist::Audio::On,
+            }),
+            pads: vec![
+                pad(
+                    DUALSENSE,
+                    "DualSense Wireless Controller",
+                    (0x054c, 0x0ce6),
+                    Some("couch"),
+                ),
+                pad(
+                    XBOX,
+                    "Xbox Wireless Controller",
+                    (0x045e, 0x0b13),
+                    Some("couch"),
+                ),
+                pad(
+                    DUALSHOCK,
+                    "DualShock 4 Wireless Controller",
+                    (0x054c, 0x09cc),
+                    Some("handoff"),
+                ),
+                pad(
+                    SWITCH,
+                    "Nintendo Switch Pro Controller",
+                    (0x057e, 0x2009),
+                    Some("handoff"),
+                ),
+                pad(EIGHTBITDO, "8BitDo Pro 2", (0x2dc8, 0x6006), None),
+            ],
+            setups: vec![
+                running(
+                    "couch",
+                    vec![source("primary", DUALSENSE), source("assist", XBOX)],
+                    ("dualsense", "/dev/input/event27"),
+                    Vec::new(),
+                ),
+                running(
+                    "handoff",
+                    vec![source("primary", DUALSHOCK), source("assist", SWITCH)],
+                    ("steam-controller", "/dev/input/event28"),
+                    vec![SetupNode {
+                        name: "mux".to_string(),
+                        choices: vec!["primary".to_string(), "assist".to_string()],
+                        selected: 0,
+                    }],
+                ),
+            ],
+            profiles: vec![
+                profile(
+                    "couch",
+                    format!(
+                        "mode = \"priority\"\nprimary = \"{DUALSENSE}\"\nassist = \"{XBOX}\"\nidentity = \"dualsense\"\nassist-gyro = \"right-bumper\"\n"
+                    ),
+                ),
+                profile(
+                    "desk",
+                    format!("mode = \"unicast\"\npad = \"{EIGHTBITDO}\"\n"),
+                ),
+                profile(
+                    "solo",
+                    format!("mode = \"disguise\"\npad = \"{EIGHTBITDO}\"\nidentity = \"xbox\"\n"),
+                ),
+                profile(
+                    "handoff",
+                    format!(
+                        "mode = \"toggle\"\nprimary = \"{DUALSHOCK}\"\nassist = \"{SWITCH}\"\nidentity = \"steam-controller\"\n"
+                    ),
+                ),
+            ],
+            identities: vec![
+                identity("generic", "CtrlAssist Virtual Gamepad", 0x1209, 0x5eed),
+                identity(
+                    "xbox",
+                    "Microsoft Xbox Series S|X Controller",
+                    0x045e,
+                    0x0b12,
+                ),
+                identity("dualsense", "DualSense Wireless Controller", 0x054c, 0x0ce6),
+                identity("steam-controller", STEAM_NAME, 0x28de, 0x1302),
+            ],
+            preset_form: ctrlassist::PresetForm::Served(ctrlassist_protocol::form::fields()),
+        },
     }
 }
 

@@ -24,13 +24,14 @@ fn bold() -> Style {
     Style::new().add_modifier(Modifier::BOLD)
 }
 
-/// The color a status is shown in, beside its mark and its word.
+/// The color a status is shown in, beside its mark and its word: the
+/// tone the window gives the same status.
 fn tone(status: Status) -> Style {
     match status {
         Status::Running => Style::new().fg(Color::Green),
-        Status::Held | Status::Starting => Style::new().fg(Color::Blue),
+        Status::Held => Style::new().fg(Color::Yellow),
+        Status::Starting | Status::Ready => Style::new().fg(Color::Blue),
         Status::Failed | Status::Wrong => Style::new().fg(Color::Red),
-        Status::Ready => Style::new(),
         Status::NotSetUp | Status::Waiting => dim(),
     }
 }

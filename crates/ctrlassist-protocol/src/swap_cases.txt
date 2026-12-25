@@ -1,7 +1,6 @@
 # How a pick of a pad for one part of a profile moves the profile's other
-# parts. The tray's menu (menu.rs) and the window's form (profiles.rs) each
-# run every case here against their own implementation of the one rule, so
-# that the two can't come to differ.
+# parts. binding.rs runs every case here through `pick`, the one
+# implementation of the rule, which every client calls.
 #
 # Every case is the profile `couch`, a toggle, with its pad fields as
 # `before`, given the known pads in the order the daemon publishes them;

@@ -1142,7 +1142,7 @@ mod tests {
 
     /// The cases the tray's and the window's picks both meet; read by
     /// the window's tests too.
-    const SWAP_CASES: &str = include_str!("swap_cases.txt");
+    const SWAP_CASES: &str = include_str!("../../ctrlassist-protocol/src/swap_cases.txt");
 
     /// Each case of `swap_cases.txt`, run through the menu's pick.
     #[test]

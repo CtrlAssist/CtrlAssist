@@ -1342,7 +1342,7 @@ fn a_profile_s_pad_and_a_pad_s_profile_are_a_click_apart_and_back_returns() {
 
 /// The cases the tray's picks and the window's both meet, kept with the
 /// tray's.
-const SWAP_CASES: &str = include_str!("../../../ctrlassist-tray/src/swap_cases.txt");
+const SWAP_CASES: &str = include_str!("../../../ctrlassist-protocol/src/swap_cases.txt");
 
 /// Each case of the tray's `swap_cases.txt`, run through the window's
 /// own rule for what a pick moves.

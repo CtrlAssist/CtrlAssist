@@ -17,6 +17,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// Which pad each part of a profile gets, worked out as the daemon
+/// works it out: for a client to show what a start would bind.
+pub use ctrlassist_protocol::binding;
 /// The daemon's default socket path, in the user's runtime directory,
 /// and the error for a user who has no such directory. A client
 /// connects to this socket when it isn't given another.

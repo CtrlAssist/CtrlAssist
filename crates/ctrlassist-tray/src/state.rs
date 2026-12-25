@@ -848,6 +848,7 @@ pub(crate) mod tests {
                 hiding,
                 config: String::new(),
                 hider_version: None,
+                hider_socket: String::new(),
                 audio: ctrlassist::Audio::Idle,
             }),
             pads: vec![

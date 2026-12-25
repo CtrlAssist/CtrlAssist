@@ -181,8 +181,8 @@ fn schema() -> u32 {
 /// # Errors
 ///
 /// Fails if the user has no configuration directory.
-pub fn default_config_path() -> Result<PathBuf, ctrlassist_daemon::NoUserDirectory> {
-    Ok(ctrlassist_daemon::default_config_dir()?.join("tray.toml"))
+pub fn default_config_path() -> Result<PathBuf, ctrlassist_runtime::dirs::NoUserDirectory> {
+    Ok(ctrlassist_runtime::dirs::default_config_dir()?.join("tray.toml"))
 }
 
 /// Reads the switches from `path`. A file that isn't there is the
@@ -278,7 +278,7 @@ async fn write_persisted(
     let path = path.to_path_buf();
     let written = tokio::task::spawn_blocking(move || {
         let text = toml::to_string(&persisted).map_err(std::io::Error::other)?;
-        ctrlassist_daemon::durable::write(&path, &text)
+        ctrlassist_runtime::fs::write_durable(&path, &text)
     })
     .await;
     match written {

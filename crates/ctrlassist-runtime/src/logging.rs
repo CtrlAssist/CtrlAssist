@@ -1,5 +1,5 @@
-//! Logging for the daemon: the journal when it runs as a service, the
-//! terminal when a person runs it.
+//! Logging for every service: the journal when one runs as a service,
+//! the terminal when a person runs it.
 
 use tracing_log::LogTracer;
 use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt};

@@ -21,7 +21,7 @@ use crossterm::event::{Event, EventStream, KeyEventKind};
 use ctrlassist::form::Field;
 use ctrlassist::picks::PendingPicks;
 use ctrlassist::{DaemonClient, StateWatcher, StateWatcherConfig};
-use ctrlassist_daemon::bus;
+use ctrlassist_runtime::bus;
 use futures_util::{Stream, StreamExt};
 use ratatui::Terminal;
 use ratatui::backend::Backend;

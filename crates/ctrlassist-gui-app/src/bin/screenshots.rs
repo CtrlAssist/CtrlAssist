@@ -308,6 +308,7 @@ fn made_up() -> Snapshot {
         version: Some(version.clone()),
         hiding: Some(Hiding::Service),
         hider: Some(version.clone()),
+        hider_socket: "/run/ctrlassist/hider.sock".to_string(),
         config: "/home/player/.config/ctrlassist".to_string(),
         realtime: true,
         audio: Some(ctrlassist::Audio::On),

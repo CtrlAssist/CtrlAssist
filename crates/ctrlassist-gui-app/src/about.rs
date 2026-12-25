@@ -94,6 +94,8 @@ pub struct Parts {
     /// Its version, as the daemon passes it on; empty with no service,
     /// or none read yet.
     pub hider_version: String,
+    /// The socket the daemon reaches it by; empty with no daemon to say.
+    pub hider_socket: String,
     /// The tray's health, as the daemon reports it.
     pub tray: ServiceHealth,
     /// Its version, when one is connected.
@@ -115,6 +117,7 @@ impl Parts {
             daemon_realtime: app.get_daemon_realtime(),
             hider: app.get_hider_health(),
             hider_version: app.get_hider_version().to_string(),
+            hider_socket: app.get_hider_socket().to_string(),
             tray: app.get_tray_health(),
             tray_version: app.get_tray_version().to_string(),
             tray_config: app.global::<crate::Tray>().get_config_path().to_string(),
@@ -285,11 +288,10 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         (
             "hider",
             gettext("Hiding"),
-            // Not on the session: the daemon reaches it at its socket,
-            // and it keeps no files of the user's.
-            ctrlassist_daemon::default_hider_socket()
-                .display()
-                .to_string(),
+            // Not on the session: the daemon reaches it at a socket,
+            // which only the daemon can name, and it keeps no files of
+            // the user's.
+            parts.hider_socket.clone(),
             gettext("Hides a setup's pads from games."),
             false,
             hider,

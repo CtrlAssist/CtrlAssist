@@ -93,14 +93,14 @@ struct Args {
 /// shim that calls this; the integration tests reach the types behind
 /// this library crate directly.
 pub fn run() -> Result<()> {
-    ctrlassist_daemon::logging::init("ctrlassist-gui", &["slint=warn"])?;
+    ctrlassist_runtime::logging::init("ctrlassist-gui", &["slint=warn"])?;
     bind_catalog();
 
     let args = Args::parse();
     // Before anything is claimed or opened: with no runtime directory
     // and no socket named there is no daemon of the user's own to show,
     // and nothing here looks for one where other users could answer.
-    let socket = ctrlassist_daemon::given_or(
+    let socket = ctrlassist_runtime::dirs::given_or(
         args.socket,
         ctrlassist_protocol::bootstrap::default_socket_path,
         "--socket",

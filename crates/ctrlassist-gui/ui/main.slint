@@ -497,6 +497,9 @@ export component AppWindow inherits Window {
     // Its version, as the daemon passes it on; empty from one that
     // doesn't say.
     in-out property <string> hider-version;
+    // The socket the daemon reaches it by, as the daemon says; empty
+    // with no daemon to say.
+    in-out property <string> hider-socket;
     // The tray, as the daemon reports it: a client can't see another.
     in property <ServiceHealth> tray-health: ServiceHealth.looking;
     in-out property <string> tray-version;

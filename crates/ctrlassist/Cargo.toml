@@ -23,6 +23,7 @@ zenoh-ext = { workspace = true }
 ctrlassist-core = { workspace = true }
 ctrlassist-test = { workspace = true }
 ctrlassist-daemon = { workspace = true }
+ctrlassist-runtime = { workspace = true, features = ["host"] }
 ctrlassist-device = { workspace = true }
 tempfile = { workspace = true }
 

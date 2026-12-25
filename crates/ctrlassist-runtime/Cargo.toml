@@ -1,0 +1,50 @@
+[package]
+name = "ctrlassist-runtime"
+description = "What CtrlAssist's services share by linking: logging, durable writes, the user's directories, the session bus name and the host report's reader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Every module is behind a feature, none on by default, so that each
+# program builds only what it calls. After TisVlay's runtime crate.
+[dependencies]
+# `logging` and `dirs` give their binary callers anyhow's errors
+anyhow = { workspace = true, optional = true }
+# `bus`: the session bus name a service takes and a client asks for,
+# beside the socket the protocol crate names. `host`: the report's types
+ctrlassist-protocol = { workspace = true, optional = true }
+# `host`: the connected pads and what each one's node hangs from, read
+# from udev, and who may open a node
+ctrlassist-device = { workspace = true, optional = true }
+rustix = { workspace = true, features = ["fs", "process"], optional = true }
+zbus = { workspace = true, optional = true }
+# `logging`: tracing's start for every service, with the journal
+tracing = { workspace = true, optional = true }
+tracing-journald = { workspace = true, optional = true }
+tracing-log = { workspace = true, optional = true }
+tracing-subscriber = { workspace = true, optional = true }
+
+[features]
+default = []
+bus = ["dep:ctrlassist-protocol", "dep:tracing", "dep:zbus"]
+dirs = ["dep:anyhow"]
+fs = []
+host = ["dep:ctrlassist-device", "dep:ctrlassist-protocol", "dep:rustix"]
+logging = [
+    "dep:anyhow",
+    "dep:tracing",
+    "dep:tracing-journald",
+    "dep:tracing-log",
+    "dep:tracing-subscriber",
+]
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

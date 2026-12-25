@@ -4694,6 +4694,7 @@ mod tests {
             hiding: payload::Hiding::Grab,
             config: String::new(),
             hider_version: None,
+            hider_socket: String::new(),
             audio: payload::Audio::Idle,
         });
         let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();

@@ -471,6 +471,7 @@ pub(crate) mod tests {
                 hiding: Hiding::Service,
                 config: "/home/alice/.config/ctrlassist".to_string(),
                 hider_version: None,
+                hider_socket: String::new(),
                 audio: ctrlassist::Audio::Idle,
             }),
             pads: vec![

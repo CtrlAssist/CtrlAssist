@@ -28,5 +28,6 @@ Working space for in-progress plan docs. Which changes need one, and the steps f
 - [`face-buttons.md`](face-buttons.md) — the two upper face buttons by position for every pad family: which drivers report them by label, and the conversion at both edges. Merged; kept until its table on hardware is played.
 - [`pad-audio.md`](pad-audio.md) — a DualSense's speaker, headphone jack, microphone and audio haptics routed by a profile, as audio nodes in the graph: by PipeWire's links for a pad on USB, then by reports of its own for one on Bluetooth. Both halves are built and merged but for the microphone over Bluetooth, which is on a branch of its own and waits on a way round the kernel's driver.
 - [`diagnostics-command.md`](diagnostics-command.md) — the About page's bundle from one library for every client, `ctrlassist diagnostics` first, with the daemon's own report of what it can open. Planned, on top of the client presence plan, which is merged into its branch.
+- [`runtime-crate.md`](runtime-crate.md) — what the services share by linking moved out of the daemon's crate into `ctrlassist-runtime`, a feature per module, and the clients' own copies of a mirror read and a pad's tag made one in the SDK. Planned.
 
 Remove the entry when the plan retires and its file deletes (per Convention above). Git history is the archive, so there is no retired-plans list here.

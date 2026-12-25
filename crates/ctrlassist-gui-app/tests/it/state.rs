@@ -247,6 +247,8 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
             // No hiding service at that socket: pads would be grabbed.
             hiding: Some(Hiding::Grab),
             hider: None,
+            // The socket this daemon was started with, as it says it.
+            hider_socket: socket.with_file_name("hider.sock").display().to_string(),
             config: socket.with_file_name("config").display().to_string(),
             // Granted or not is the machine's to say.
             realtime: snapshot.realtime,

@@ -25,15 +25,13 @@ fn with_nothing_running_every_part_but_the_window_is_absent() {
     assert_eq!((daemon.chip.as_str(), daemon.online), ("offline", false));
     assert_eq!(daemon.bus_address, "(ctrlassist/alive/daemon)");
     // Each part that is somewhere says where: the tray on the session
-    // as the daemon is, the hiding service at its socket.
+    // as the daemon is. Where the hiding service is, only the daemon
+    // can say, and there is none.
     assert_eq!(
         row(&rows, "tray").bus_address,
         "(ctrlassist/alive/client/tray/**)"
     );
-    assert_eq!(
-        row(&rows, "hider").bus_address,
-        "(/run/ctrlassist/hider.sock)"
-    );
+    assert_eq!(row(&rows, "hider").bus_address, "");
     assert_eq!(row(&rows, "cli").bus_address, "");
     // A folder button only for a part with files of the user's.
     let files: Vec<bool> = rows.iter().map(|row| row.files).collect();
@@ -66,6 +64,7 @@ fn a_running_daemon_says_its_version_its_files_and_how_pads_are_hidden() {
         daemon_realtime: true,
         hider: ServiceHealth::Ok,
         hider_version: VERSION.to_string(),
+        hider_socket: "/run/ctrlassist/hider.sock".to_string(),
         tray: ServiceHealth::Ok,
         tray_version: VERSION.to_string(),
         tray_config: String::new(),
@@ -80,10 +79,16 @@ fn a_running_daemon_says_its_version_its_files_and_how_pads_are_hidden() {
     assert_eq!(daemon.description, "Pads, setups and profiles.");
     assert_eq!(row(&all, "hider").chip.as_str(), format!("v{VERSION}"));
     assert_eq!(row(&all, "hider").friendly_name, "Hiding");
+    // The hiding service is where the daemon says it reaches it.
+    assert_eq!(
+        row(&all, "hider").bus_address,
+        "(/run/ctrlassist/hider.sock)"
+    );
     assert_eq!(row(&all, "gui").friendly_name, "GUI");
     // Hiding through the service, its version not passed on.
     let unsaid = rows(&Parts {
         hider_version: String::new(),
+        hider_socket: String::new(),
         ..parts.clone()
     });
     assert_eq!(row(&unsaid, "hider").chip, "—");
@@ -113,6 +118,7 @@ fn a_running_daemon_says_its_version_its_files_and_how_pads_are_hidden() {
     let looking = rows(&Parts {
         hider: ServiceHealth::Looking,
         hider_version: String::new(),
+        hider_socket: String::new(),
         ..parts.clone()
     });
     let hider = row(&looking, "hider");
@@ -130,6 +136,7 @@ fn a_running_daemon_says_its_version_its_files_and_how_pads_are_hidden() {
         daemon_realtime: false,
         hider: ServiceHealth::Looking,
         hider_version: String::new(),
+        hider_socket: String::new(),
         tray: ServiceHealth::Looking,
         tray_version: String::new(),
         ..parts.clone()

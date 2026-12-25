@@ -75,7 +75,7 @@ fn run() -> Result<()> {
         }
         command => command,
     };
-    let socket = ctrlassist_daemon::given_or(
+    let socket = ctrlassist_runtime::dirs::given_or(
         cli.socket,
         ctrlassist_protocol::bootstrap::default_socket_path,
         "--socket",

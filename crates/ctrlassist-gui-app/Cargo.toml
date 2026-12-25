@@ -37,11 +37,11 @@ anyhow = { workspace = true }
 ashpd = { workspace = true }
 clap = { workspace = true }
 ctrlassist = { workspace = true }
-ctrlassist-daemon = { workspace = true }
 ctrlassist-diagnostic = { workspace = true }
 ctrlassist-gui = { workspace = true }
 ctrlassist-icons = { workspace = true }
 ctrlassist-protocol = { workspace = true }
+ctrlassist-runtime = { workspace = true, features = ["bus", "dirs", "fs", "logging"] }
 fontique = { workspace = true }
 futures-util = { workspace = true }
 gettext-rs = { workspace = true }
@@ -58,6 +58,8 @@ wl-clipboard-rs = { workspace = true }
 zbus = { workspace = true }
 
 [dev-dependencies]
+# A daemon started in a test's own process.
+ctrlassist-daemon = { workspace = true }
 # Pinned with slint: its API has no semver promise.
 i-slint-backend-testing = "=1.19.1"
 # A stand-in for the tray: its liveliness token, declared as a tray does.

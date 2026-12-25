@@ -119,7 +119,7 @@ impl Inputs {
                 .filter(|value| !value.is_empty())
                 .map(|value| value.to_lowercase())
         };
-        let client_host = tokio::task::spawn_blocking(ctrlassist_daemon::host::read)
+        let client_host = tokio::task::spawn_blocking(ctrlassist_runtime::host::read)
             .await
             .unwrap_or_default();
         let Some(daemon) = daemon else {
@@ -518,6 +518,7 @@ mod tests {
                 hiding: Hiding::Service,
                 config: "/home/someone/.config/ctrlassist".into(),
                 hider_version: Some("0.5.0".into()),
+                hider_socket: String::new(),
                 audio: ctrlassist::Audio::Off {
                     reason: "looked for in /home/someone/pipewire".into(),
                 },
@@ -586,6 +587,7 @@ mod tests {
             hiding,
             config: String::new(),
             hider_version: None,
+            hider_socket: String::new(),
             audio: ctrlassist::Audio::Off {
                 reason: String::new(),
             },

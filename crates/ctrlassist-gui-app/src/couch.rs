@@ -142,8 +142,8 @@ const SCHEMA_VERSION: u32 = 1;
 /// # Errors
 ///
 /// Fails if the user has no configuration directory.
-pub(crate) fn default_config_path() -> Result<PathBuf, ctrlassist_daemon::NoUserDirectory> {
-    Ok(ctrlassist_daemon::default_config_dir()?.join("gui.toml"))
+pub(crate) fn default_config_path() -> Result<PathBuf, ctrlassist_runtime::dirs::NoUserDirectory> {
+    Ok(ctrlassist_runtime::dirs::default_config_dir()?.join("gui.toml"))
 }
 
 /// The file as it parses.
@@ -201,7 +201,7 @@ pub(crate) fn save(path: &Path, prefs: Prefs) -> io::Result<()> {
         start_at_login: prefs.start_at_login,
     };
     let text = toml::to_string(&config).map_err(io::Error::other)?;
-    ctrlassist_daemon::durable::write(path, &text)
+    ctrlassist_runtime::fs::write_durable(path, &text)
 }
 
 /// The preference's writer: one task writing in order, the latest

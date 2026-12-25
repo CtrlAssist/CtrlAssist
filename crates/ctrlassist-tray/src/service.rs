@@ -43,12 +43,12 @@ impl Args {
     /// it has nowhere of the user's alone to be.
     fn options(self) -> anyhow::Result<crate::TrayOptions> {
         Ok(crate::TrayOptions {
-            socket: ctrlassist_daemon::given_or(
+            socket: ctrlassist_runtime::dirs::given_or(
                 self.socket,
                 ctrlassist::default_socket_path,
                 "--socket",
             )?,
-            config: ctrlassist_daemon::given_or(
+            config: ctrlassist_runtime::dirs::given_or(
                 self.config,
                 crate::notify::default_config_path,
                 "--config",
@@ -85,7 +85,7 @@ pub unsafe fn main(args: Args) -> anyhow::Result<()> {
         .block_on(async {
             // journald when run as a service, stderr at a terminal;
             // RUST_LOG overrides these defaults.
-            ctrlassist_daemon::logging::init("ctrlassist-tray", &["zbus=warn", "ksni=warn"])?;
+            ctrlassist_runtime::logging::init("ctrlassist-tray", &["zbus=warn", "ksni=warn"])?;
             match language {
                 Ok(Some(locale)) => debug!(locale, "took the language of the tray's text"),
                 Ok(None) => info!(

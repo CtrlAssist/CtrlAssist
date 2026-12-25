@@ -175,6 +175,7 @@ ctrlassist = { workspace = true }
 ctrlassist-daemon = { workspace = true }
 ctrlassist-diagnostic = { workspace = true }
 ctrlassist-protocol = { workspace = true }
+ctrlassist-runtime = { workspace = true, features = ["bus", "dirs"] }
 ctrlassist-tray = { workspace = true }
 ctrlassist-tui = { workspace = true }
 serde_json = { workspace = true }

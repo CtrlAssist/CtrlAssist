@@ -19,8 +19,7 @@ crates/
                               # `diagnostics`, `pads`, `identities`, `identify`, `forget`, `profile`,
                               # `start`, `stop`, `update`, `reload`, `select`, `setups`, `tui`;
                               # shell completions
-  ctrlassist-daemon/          # the control side, the setups' audio (audio/), and the
-                              # logging every service shares
+  ctrlassist-daemon/          # the control side, and the setups' audio (audio/)
   ctrlassist-device/          # the kernel side: pads, virtual pads, the input thread,
                               # a Steam Controller through its raw node (steam/)
   ctrlassist-diagnostic/      # the diagnostic bundle, made alike by the window and the command
@@ -32,6 +31,9 @@ crates/
   ctrlassist-hider/           # the hiding service: its library and its binary
   ctrlassist-icons/           # freedesktop icon-theme lookup
   ctrlassist-protocol/        # what the daemon and its clients agree on
+  ctrlassist-runtime/         # what the services share by linking, a feature each: logging,
+                              # durable writes, the user's directories, the bus name, the
+                              # host report's reader
   ctrlassist-tray/            # the system tray, with a gettext domain of its own
   ctrlassist-tui/             # the terminal interface, `ctrlassist tui`
   ctrlassist-test/            # fake pads, the ctrlassist-fixture binary the VM checks

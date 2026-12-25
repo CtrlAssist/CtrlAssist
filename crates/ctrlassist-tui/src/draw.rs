@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::app::{App, Focus, Modal, PadAct, Page, Row, pad_rows, profile_rows};
-use crate::view::{PadRow, Status, View, VirtualPad, connection, hiding_word, pad_label, tag_of};
+use crate::view::{PadRow, Status, View, VirtualPad, connection, hiding_word, pad_label};
 
 /// How wide a detail's labels are.
 const LABEL: usize = 12;
@@ -155,7 +155,7 @@ fn draw_header(frame: &mut Frame, area: Rect, view: &View, app: &App) {
             Span::raw(format!(" {name} "))
         }
     };
-    let daemon = match (&view.daemon, view.alive) {
+    let daemon = match (&view.snapshot.daemon, view.alive) {
         // Not found yet is not away.
         (_, false) if !view.known => Span::raw("daemon ○ looking…"),
         (_, false) => Span::styled("daemon ○ not running", Style::new().fg(Color::Yellow)),
@@ -347,8 +347,8 @@ fn known_pad<'a>(shown: &mut Detail<'a>, view: &'a View, pad: &'a Pad) {
         shown.fact("Battery", battery.to_string());
     }
     shown.fact("Pad ID", pad.id.clone());
-    if !tag_of(&pad.id).is_empty() {
-        shown.fact("Tag", tag_of(&pad.id));
+    if !pad.tag().is_empty() {
+        shown.fact("Tag", pad.tag().to_string());
     }
     let naming = view.profiles_naming(&pad.id);
     if !naming.is_empty() {
@@ -509,7 +509,13 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
     if let Some(values) = &values {
         shown.heading("SETTINGS");
         while let Some(Row::Field(key)) = rows.next_if(|row| matches!(row, Row::Field(_))) {
-            let Some(field) = view.fields.iter().find(|field| field.key == key) else {
+            let Some(field) = view
+                .snapshot
+                .preset_form
+                .fields()
+                .iter()
+                .find(|field| field.key == key)
+            else {
                 continue;
             };
             let value = values.get(&key).map(String::as_str).unwrap_or_default();
@@ -517,7 +523,7 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
         }
     } else {
         shown.heading("FILE");
-        if view.fields.is_empty() {
+        if view.snapshot.preset_form.fields().is_empty() {
             shown.text(Line::styled("  (waiting for the daemon's fields)", dim()));
         }
         for line in profile.toml.lines() {
@@ -542,7 +548,7 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
 /// none, or which of its pads have no sound card.
 fn amiss_lines(view: &View, setup: &Setup) -> Vec<String> {
     let mut lines: Vec<String> = setup
-        .sources_seen_twice(&view.pads)
+        .sources_seen_twice(&view.snapshot.pads)
         .map(|source| {
             format!(
                 "{} isn't hidden: some games see it twice and stutter",
@@ -550,7 +556,7 @@ fn amiss_lines(view: &View, setup: &Setup) -> Vec<String> {
             )
         })
         .collect();
-    if let Some(Audio::Off { reason }) = view.daemon.as_ref().map(|daemon| &daemon.audio)
+    if let Some(Audio::Off { reason }) = view.snapshot.daemon.as_ref().map(|daemon| &daemon.audio)
         && setup.has_audio()
     {
         lines.push(format!("no audio: {reason}"));
@@ -777,8 +783,8 @@ pub(crate) mod tests {
         assert_shows(&screen_held, "│› ⏸ couch");
         assert_shows(&screen_held, "it waits for a controller that left");
         assert_shows(&screen_held, "DualSense Wireless Controller ·4e:14  ⏸ away");
-        held.setups[0].phase = Phase::Failed;
-        held.setups[0].reason = Some("the virtual pad couldn't be made".to_string());
+        held.snapshot.setups[0].phase = Phase::Failed;
+        held.snapshot.setups[0].reason = Some("the virtual pad couldn't be made".to_string());
         let screen_failed = screen(&held, &app, 100, 30);
         assert_shows(&screen_failed, "│› ■ couch");
         assert_shows(&screen_failed, "the virtual pad couldn't be made");
@@ -792,20 +798,20 @@ pub(crate) mod tests {
         let said = |view: &View| screen(view, &app, 100, 30);
         assert_shows(&said(&view), "Speaker      Off");
         assert!(!shows(&said(&view), "audio"));
-        view.setups[0].sinks[0].speakers = vec!["primary".to_string()];
-        view.daemon.as_mut().unwrap().audio = Audio::Off {
+        view.snapshot.setups[0].sinks[0].speakers = vec!["primary".to_string()];
+        view.snapshot.daemon.as_mut().unwrap().audio = Audio::Off {
             reason: "PipeWire went away".to_string(),
         };
         assert_shows(&said(&view), "no audio: PipeWire went away");
-        view.daemon.as_mut().unwrap().audio = Audio::On;
-        view.setups[0].sources[0].no_card = true;
+        view.snapshot.daemon.as_mut().unwrap().audio = Audio::On;
+        view.snapshot.setups[0].sources[0].no_card = true;
         assert!(!shows(&said(&view), "twice"));
-        view.setups[0].sinks[0].identity = "dualsense".to_string();
-        for pad in &mut view.pads {
+        view.snapshot.setups[0].sinks[0].identity = "dualsense".to_string();
+        for pad in &mut view.snapshot.pads {
             (pad.vendor, pad.hidden) = (0x054c, false);
         }
         assert_shows(&said(&view), "isn't hidden: some games see it twice");
-        let source = view.setups[0].sources[0].name.clone();
+        let source = view.snapshot.setups[0].sources[0].name.clone();
         assert_shows(&said(&view), &format!("{source} has no sound card"));
     }
 
@@ -830,7 +836,7 @@ pub(crate) mod tests {
     #[test]
     fn a_profile_in_the_full_form_shows_its_text_and_a_wrong_one_why() {
         let mut view = view(None);
-        view.profiles[2].problem = Some(ctrlassist::Problem {
+        view.snapshot.profiles[2].problem = Some(ctrlassist::Problem {
             at: "sink.out".to_string(),
             message: "no such input".to_string(),
         });
@@ -879,7 +885,7 @@ pub(crate) mod tests {
 
         // Connected again, and another user's to open.
         let mut theirs = view.clone();
-        for pad in &mut theirs.pads {
+        for pad in &mut theirs.snapshot.pads {
             if pad.id == EIGHTBITDO {
                 (pad.connected, pad.closed) = (true, true);
             }
@@ -900,12 +906,12 @@ pub(crate) mod tests {
             percent: 25,
             state: ctrlassist::BatteryState::Charging,
         };
-        for pad in &mut charged.pads {
+        for pad in &mut charged.snapshot.pads {
             if pad.id.ends_with("4e:14") {
                 pad.battery = Some(low);
             }
         }
-        charged.setups[0].sinks[0].battery = Some(low);
+        charged.snapshot.setups[0].sinks[0].battery = Some(low);
         let said = screen(&charged, &app, 100, 30);
         assert_shows(&said, "Battery      25%, charging");
         app.pad = None;

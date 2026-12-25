@@ -18,15 +18,13 @@ use std::time::Duration;
 
 use anyhow::Result;
 use crossterm::event::{Event, EventStream, KeyEventKind};
-use ctrlassist::form::Field;
 use ctrlassist::picks::PendingPicks;
-use ctrlassist::{DaemonClient, StateWatcher, StateWatcherConfig};
+use ctrlassist::{DaemonClient, PresetForm, StateWatcher, StateWatcherConfig};
 use ctrlassist_runtime::bus;
 use futures_util::{Stream, StreamExt};
 use ratatui::Terminal;
 use ratatui::backend::Backend;
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::mpsc;
 
 use app::{App, Request};
 use lanes::{Answered, Asking};
@@ -52,30 +50,6 @@ enum Answer {
         /// Whether its virtual pads would be made anew.
         disruptive: bool,
     },
-}
-
-/// A preset's fields, asked once of each daemon that comes, and beside
-/// the loop: a daemon that is slow to answer holds up no key.
-#[derive(Debug)]
-enum Fields {
-    /// Not asked of this daemon yet.
-    Unasked,
-    /// Asked, and not answered.
-    Asking,
-    /// The daemon didn't serve them. Not asked again until the daemon
-    /// comes anew or a reload is asked for.
-    Refused,
-    /// What the daemon served.
-    Served(Vec<Field>),
-}
-
-impl Fields {
-    fn served(&self) -> &[Field] {
-        match self {
-            Self::Served(fields) => fields,
-            _ => &[],
-        }
-    }
 }
 
 /// Asks the daemon for what a key asked for.
@@ -176,7 +150,7 @@ async fn perform(daemon: DaemonClient, request: Request) -> Answer {
 /// change of the interface's own that the daemon hasn't published yet
 /// as that change leaves it, so that the next is built on it.
 fn seen(picks: &mut PendingPicks, mut view: View) -> View {
-    picks.apply_to(&mut view.profiles);
+    picks.apply_to(&mut view.snapshot.profiles);
     view
 }
 
@@ -258,36 +232,28 @@ where
     let mut untimed = StateWatcherConfig::default();
     untimed.fallback_poll_interval = Duration::ZERO;
     let mut watcher = StateWatcher::new(&daemon, None, untimed);
-    // A preset's fields as they are served, or why they weren't, each
-    // with which asking it answers, by its count.
-    let (served, mut serves) = mpsc::unbounded_channel::<(u64, Result<Vec<Field>, String>)>();
     let mut asking = Asking::new();
     let mut picks = PendingPicks::default();
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
     let mut app = App::default();
-    let mut fields = Fields::Unasked;
-    // How many times the fields were asked for: an answer to an earlier
-    // asking, of a daemon since gone, is not this daemon's.
-    let mut asked = 0;
+    // Why the daemon last served no fields, as it was last told to
+    // the person: told once for each refusal, the client asking again
+    // by itself.
+    let mut told: Option<String> = None;
     let mut answered = std::pin::pin!(daemon.wait_presence_known());
     loop {
-        if !daemon.is_available() {
-            fields = Fields::Unasked;
-        } else if matches!(fields, Fields::Unasked) {
-            fields = Fields::Asking;
-            asked += 1;
-            let (daemon, served) = (daemon.clone(), served.clone());
-            tokio::spawn(async move {
-                let fields = daemon
-                    .fetch_preset_form()
-                    .await
-                    .map_err(|error| error.to_string());
-                // The loop having left is no failure.
-                let _ = served.send((asked, fields));
-            });
+        let view = seen(&mut picks, View::of(&daemon));
+        match &view.snapshot.preset_form {
+            PresetForm::Refused(why) if told.as_ref() != Some(why) => {
+                app.refuse(format!(
+                    "the daemon didn't say what a profile's settings are ({why}); it is asked again"
+                ));
+                told = Some(why.clone());
+            }
+            PresetForm::Refused(_) => {}
+            _ => told = None,
         }
-        let view = seen(&mut picks, View::of(&daemon, fields.served()));
         app.settle(&view);
         terminal.draw(|frame| draw::draw(frame, &view, &app))?;
         tokio::select! {
@@ -296,11 +262,6 @@ where
                     match app.on_key(&view, key) {
                         Some(Request::Quit) => return Ok(()),
                         Some(request) => {
-                            // A reload asks again for fields that were
-                            // refused.
-                            if request == Request::Reload && matches!(fields, Fields::Refused) {
-                                fields = Fields::Unasked;
-                            }
                             ask(&mut asking, &mut picks, &view, request, |request| {
                                 perform(daemon.clone(), request)
                             });
@@ -324,16 +285,6 @@ where
             Some(answered) = asking.answered(|request| perform(daemon.clone(), request)) => {
                 answer(&mut picks, &mut app, &view, answered);
             }
-            Some(served) = serves.recv() => match served {
-                (answers, _) if answers != asked => {}
-                (_, Ok(served)) => fields = Fields::Served(served),
-                (_, Err(why)) => {
-                    fields = Fields::Refused;
-                    app.refuse(format!(
-                        "the daemon didn't say what a profile's settings are ({why}); r asks again"
-                    ));
-                }
-            },
             _ = terminate.recv() => return Ok(()),
             _ = hangup.recv() => return Ok(()),
         }
@@ -418,7 +369,7 @@ mod tests {
     impl Fake {
         fn new(refuses: bool) -> Arc<Self> {
             Arc::new(Self {
-                kept: Mutex::new(view::tests::view(None).profiles),
+                kept: Mutex::new(view::tests::view(None).snapshot.profiles),
                 changes: Semaphore::new(0),
                 refuses,
                 start: Notify::new(),
@@ -428,7 +379,9 @@ mod tests {
         /// What it publishes now, as the interface shows it.
         fn seen(&self, picks: &mut PendingPicks) -> View {
             let mut view = view::tests::view(None);
-            view.profiles.clone_from(&self.kept.lock().unwrap());
+            view.snapshot
+                .profiles
+                .clone_from(&self.kept.lock().unwrap());
             seen(picks, view)
         }
 

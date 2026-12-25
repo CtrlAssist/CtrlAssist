@@ -2,8 +2,8 @@
 //! interface reads from it: the pads in the order they are listed, how
 //! each profile is, what a pad or a profile is called.
 
-use ctrlassist::form::{self, Field};
-use ctrlassist::{DaemonClient, DaemonState, Hiding, Pad, Phase, Profile, Setup};
+use ctrlassist::form;
+use ctrlassist::{DaemonClient, Hiding, Pad, Phase, Profile, Setup, Snapshot};
 use ctrlassist_protocol::profile::PadRef;
 
 /// The bus numbers the kernel gives the two a pad is usually on.
@@ -19,21 +19,12 @@ pub struct View {
     pub known: bool,
     /// Whether the daemon is there.
     pub alive: bool,
-    /// Whether the mirror holds all the daemon has published.
-    pub hydrated: bool,
     /// The daemon's version, when it isn't one this command can talk to.
     pub mismatch: Option<String>,
-    /// The daemon's own state.
-    pub daemon: Option<DaemonState>,
-    /// The pads the daemon knows.
-    pub pads: Vec<Pad>,
-    /// The profiles it keeps.
-    pub profiles: Vec<Profile>,
-    /// The setups that exist.
-    pub setups: Vec<Setup>,
-    /// A preset's fields, as the daemon serves them. Asked for by the
-    /// loop that follows the daemon, not mirrored.
-    pub fields: Vec<Field>,
+    /// All the client holds of the daemon: whether it has everything
+    /// the daemon published, the daemon's own state, the pads, the
+    /// profiles, the setups and a preset's fields.
+    pub snapshot: Snapshot,
 }
 
 /// How a profile is.
@@ -133,23 +124,10 @@ impl PadRow<'_> {
     }
 }
 
-/// A few characters that tell a pad from another of its model: the end
-/// of whatever it is known by, when that is its own (an address, a
-/// serial number, a port) and not just its model. As the window's.
-#[must_use]
-pub fn tag_of(id: &str) -> String {
-    if id.starts_with("model:") {
-        return String::new();
-    }
-    let own = id.split_once(':').map_or(id, |(_, own)| own);
-    let tail: Vec<char> = own.chars().rev().take(5).collect();
-    tail.into_iter().rev().collect()
-}
-
 /// A pad's name with its tag, as a list and a pick say it.
 #[must_use]
 pub fn pad_label(pad: &Pad) -> String {
-    let tag = tag_of(&pad.id);
+    let tag = pad.tag();
     if tag.is_empty() {
         pad.name.clone()
     } else {
@@ -179,34 +157,28 @@ pub fn hiding_word(hiding: Hiding) -> &'static str {
 }
 
 impl View {
-    /// What `daemon` mirrors now, with the fields it was last served.
+    /// What `daemon` mirrors now.
     #[must_use]
-    pub fn of(daemon: &DaemonClient, fields: &[Field]) -> Self {
+    pub fn of(daemon: &DaemonClient) -> Self {
         let mut view = Self {
             // Known first, so that the two reads agree: a daemon found
             // between them reads as there.
             known: daemon.is_presence_known(),
             alive: daemon.is_available(),
-            hydrated: daemon.is_hydrated(),
             mismatch: daemon
                 .service_info()
                 .map(|info| info.version)
                 .filter(|theirs| {
                     !ctrlassist_protocol::is_compatible(ctrlassist_protocol::VERSION, theirs)
                 }),
-            daemon: daemon.daemon_state().ok().flatten(),
-            pads: daemon.list_pads().unwrap_or_default(),
-            profiles: daemon.list_profiles().unwrap_or_default(),
-            setups: daemon.list_setups().unwrap_or_default(),
-            fields: fields.to_vec(),
+            snapshot: daemon.snapshot(),
         };
-        // Each of these is a read of its own, and the client empties its
-        // mirror of a daemon that goes between two of them. It drops both
-        // flags as it does, so read again they tell a view read across
-        // that from one of a daemon that is there with nothing: it is a
-        // view of a daemon that is away.
+        // The snapshot is one read, and the client empties its mirror of
+        // a daemon that goes before it. It drops this flag as it does,
+        // so read again it tells a snapshot read after the daemon went
+        // from one of a daemon that is there with nothing: it is a view
+        // of a daemon that is away.
         view.alive &= daemon.is_available();
-        view.hydrated &= daemon.is_hydrated();
         view
     }
 
@@ -215,25 +187,28 @@ impl View {
     /// published has arrived.
     #[must_use]
     pub fn ready(&self) -> bool {
-        self.alive && self.hydrated && self.mismatch.is_none()
+        self.alive && self.snapshot.hydrated && self.mismatch.is_none()
     }
 
     /// The setup running the profile `name`.
     #[must_use]
     pub fn setup(&self, name: &str) -> Option<&Setup> {
-        self.setups.iter().find(|setup| setup.name == name)
+        self.snapshot.setups.iter().find(|setup| setup.name == name)
     }
 
     /// The profile `name`.
     #[must_use]
     pub fn profile(&self, name: &str) -> Option<&Profile> {
-        self.profiles.iter().find(|profile| profile.name == name)
+        self.snapshot
+            .profiles
+            .iter()
+            .find(|profile| profile.name == name)
     }
 
     /// The pad known by `id`.
     #[must_use]
     pub fn pad(&self, id: &str) -> Option<&Pad> {
-        self.pads.iter().find(|pad| pad.id == id)
+        self.snapshot.pads.iter().find(|pad| pad.id == id)
     }
 
     /// The one pad `named` is, read as the daemon reads it: by its id,
@@ -298,7 +273,7 @@ impl View {
     /// first, then the rest, each by name.
     #[must_use]
     pub fn listed_profiles(&self) -> Vec<&Profile> {
-        let mut profiles: Vec<&Profile> = self.profiles.iter().collect();
+        let mut profiles: Vec<&Profile> = self.snapshot.profiles.iter().collect();
         profiles.sort_by(|a, b| {
             let rank = |profile: &Profile| !self.status(profile).exists();
             rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name))
@@ -311,7 +286,7 @@ impl View {
     /// places, then the virtual pads that exist.
     #[must_use]
     pub fn listed_pads(&self) -> Vec<PadRow<'_>> {
-        let mut pads: Vec<&Pad> = self.pads.iter().collect();
+        let mut pads: Vec<&Pad> = self.snapshot.pads.iter().collect();
         pads.sort_by(|a, b| {
             b.connected
                 .cmp(&a.connected)
@@ -319,7 +294,7 @@ impl View {
                 .then_with(|| a.id.cmp(&b.id))
         });
         let mut rows: Vec<PadRow<'_>> = pads.into_iter().map(PadRow::Known).collect();
-        for setup in &self.setups {
+        for setup in &self.snapshot.setups {
             for sink in &setup.sinks {
                 let Some(node) = &sink.node else { continue };
                 rows.push(PadRow::Virtual(VirtualPad {
@@ -340,7 +315,7 @@ impl View {
     #[must_use]
     pub fn profiles_naming(&self, id: &str) -> Vec<(&Profile, String)> {
         let mut naming = Vec::new();
-        for profile in &self.profiles {
+        for profile in &self.snapshot.profiles {
             let Ok(table) = profile.toml.parse::<toml::Table>() else {
                 continue;
             };
@@ -370,16 +345,16 @@ impl View {
     /// the daemon served its fields.
     #[must_use]
     pub fn form_of(&self, profile: &Profile) -> Option<form::Values> {
-        if self.fields.is_empty() {
+        if self.snapshot.preset_form.fields().is_empty() {
             return None;
         }
-        form::from_toml(&self.fields, &profile.toml)
+        form::from_toml(self.snapshot.preset_form.fields(), &profile.toml)
     }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use ctrlassist::{SetupNode, SetupSink, SetupSource};
+    use ctrlassist::{DaemonState, PresetForm, SetupNode, SetupSink, SetupSource};
 
     use super::*;
 
@@ -463,29 +438,32 @@ pub(crate) mod tests {
         View {
             known: true,
             alive: true,
-            hydrated: true,
             mismatch: None,
-            daemon: Some(DaemonState {
-                version: ctrlassist_protocol::VERSION.to_string(),
-                realtime: true,
-                hiding: Hiding::Service,
-                config: "/home/alice/.config/ctrlassist".to_string(),
-                hider_version: None,
-                hider_socket: String::new(),
-                audio: ctrlassist::Audio::Idle,
-            }),
-            pads: vec![
-                pad(EIGHTBITDO, "8BitDo Pro 2", false, None),
-                pad(XBOX, "Xbox Wireless Controller", true, taken),
-                pad(DUALSENSE, "DualSense Wireless Controller", true, taken),
-            ],
-            profiles: vec![
-                profile("default", "mode = \"priority\"\n"),
-                profile("couch", COUCH),
-                profile("graph", FULL),
-            ],
-            setups: couch_is.map(couch).into_iter().collect(),
-            fields: form::fields(),
+            snapshot: Snapshot {
+                hydrated: true,
+                identities: Vec::new(),
+                daemon: Some(DaemonState {
+                    version: ctrlassist_protocol::VERSION.to_string(),
+                    realtime: true,
+                    hiding: Hiding::Service,
+                    config: "/home/alice/.config/ctrlassist".to_string(),
+                    hider_version: None,
+                    hider_socket: String::new(),
+                    audio: ctrlassist::Audio::Idle,
+                }),
+                pads: vec![
+                    pad(EIGHTBITDO, "8BitDo Pro 2", false, None),
+                    pad(XBOX, "Xbox Wireless Controller", true, taken),
+                    pad(DUALSENSE, "DualSense Wireless Controller", true, taken),
+                ],
+                profiles: vec![
+                    profile("default", "mode = \"priority\"\n"),
+                    profile("couch", COUCH),
+                    profile("graph", FULL),
+                ],
+                setups: couch_is.map(couch).into_iter().collect(),
+                preset_form: PresetForm::Served(form::fields()),
+            },
         }
     }
 
@@ -506,7 +484,7 @@ pub(crate) mod tests {
     #[test]
     fn profiles_are_listed_with_those_that_have_a_setup_first() {
         let mut view = view(Some(Phase::Held));
-        view.profiles[0].unset = vec!["primary".to_string(), "assist".to_string()];
+        view.snapshot.profiles[0].unset = vec!["primary".to_string(), "assist".to_string()];
         let listed: Vec<(&str, Status)> = view
             .listed_profiles()
             .into_iter()
@@ -524,8 +502,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_pad_is_told_from_another_of_its_model_by_a_tag() {
-        assert_eq!(tag_of(DUALSENSE), "4e:14");
-        assert_eq!(tag_of("model:054c:0ce6"), "");
         let view = view(None);
         assert_eq!(
             view.pad_name(DUALSENSE),
@@ -564,7 +540,7 @@ pub(crate) mod tests {
     #[test]
     fn a_pad_a_profile_names_in_capitals_is_the_pad_the_daemon_binds() {
         let mut view = view(None);
-        view.profiles = vec![profile(
+        view.snapshot.profiles = vec![profile(
             "loud",
             "mode = \"toggle\"\nprimary = \"0A:1B:2C:3D:4E:14\"\nassist = \"serial:045E:0B12:3039\"\n",
         )];

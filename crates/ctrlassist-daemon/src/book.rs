@@ -66,6 +66,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ctrlassist_device::{Anchor, Found};
+use ctrlassist_protocol::binding::Candidate;
 use ctrlassist_protocol::error::{ErrorCode, WireError};
 use ctrlassist_protocol::profile::{PadRef, is_bare_mac};
 use ctrlassist_protocol::{keys, payload};
@@ -751,21 +752,20 @@ impl Book {
         Ok(id)
     }
 
-    /// The connected pads that `wanted` could mean, that no setup uses and
-    /// that aren't closed to the daemon's user, in the order they connected.
-    pub(crate) fn fitting(&self, wanted: &PadRef) -> Vec<&str> {
-        let mut fitting: Vec<&Row> = self
-            .rows
+    /// Every pad as [`binding`] reads it, to find a setup's parts their
+    /// pads by. One is free that has a node to open, that no setup uses
+    /// and that isn't closed to the daemon's user, which is another
+    /// user's to use.
+    pub(crate) fn candidates(&self) -> Vec<Candidate<'_>> {
+        self.rows
             .values()
-            .filter(|row| !row.nodes.is_empty() && row.setup.is_none())
-            // One closed to the daemon's user is another user's to use.
-            .filter(|row| !row.closed())
-            .filter(|row| wanted.matches(&row.known.id, row.known.vendor, row.known.product))
-            .collect();
-        fitting.sort_by_key(|row| row.connected);
-        fitting
-            .into_iter()
-            .map(|row| row.known.id.as_str())
+            .map(|row| Candidate {
+                id: &row.known.id,
+                vendor: row.known.vendor,
+                product: row.known.product,
+                free: !row.nodes.is_empty() && row.setup.is_none() && !row.closed(),
+                connection: Some(row.connected),
+            })
             .collect()
     }
 
@@ -893,6 +893,7 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use ctrlassist_device::Identifiers;
+    use ctrlassist_protocol::binding;
 
     use super::*;
 
@@ -1196,10 +1197,13 @@ mod tests {
         let model = PadRef::parse("model:054c:0ce6").unwrap();
         let exact = PadRef::parse("aa:bb:cc:dd:ee:01").unwrap();
         assert_eq!(
-            book.fitting(&model),
+            binding::fitting(&model, &book.candidates()),
             ["address:aa:bb:cc:dd:ee:02", "address:aa:bb:cc:dd:ee:01"]
         );
-        assert_eq!(book.fitting(&exact), ["address:aa:bb:cc:dd:ee:01"]);
+        assert_eq!(
+            binding::fitting(&exact, &book.candidates()),
+            ["address:aa:bb:cc:dd:ee:01"]
+        );
         // The order is published, for a client to bind by.
         let connection = |book: &Book, id: &str| book.pad(id).unwrap().connection;
         let earlier = connection(&book, "address:aa:bb:cc:dd:ee:02");
@@ -1212,7 +1216,10 @@ mod tests {
         // One in use fits no other setup, and says whose it is.
         book.claim("address:aa:bb:cc:dd:ee:02", "couch");
         book.claim("address:never-seen", "couch");
-        assert_eq!(book.fitting(&model), ["address:aa:bb:cc:dd:ee:01"]);
+        assert_eq!(
+            binding::fitting(&model, &book.candidates()),
+            ["address:aa:bb:cc:dd:ee:01"]
+        );
         assert_eq!(book.user("address:aa:bb:cc:dd:ee:02"), Some("couch"));
         assert_eq!(book.user("address:aa:bb:cc:dd:ee:01"), None);
         assert_eq!(
@@ -1236,7 +1243,7 @@ mod tests {
         assert_eq!(book.release("couch"), Vec::<String>::new());
         book.arrived(&second);
         assert_eq!(
-            book.fitting(&model),
+            binding::fitting(&model, &book.candidates()),
             ["address:aa:bb:cc:dd:ee:01", "address:aa:bb:cc:dd:ee:02"]
         );
         assert!(connection(&book, "address:aa:bb:cc:dd:ee:02") > later);

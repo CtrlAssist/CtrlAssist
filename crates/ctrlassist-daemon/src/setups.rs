@@ -20,6 +20,7 @@ use ctrlassist_device::{
     Command, Database, DualSenseData, Found, InputThread, NewGraph, Pad, Place, Report, Rested,
     SendError, Setup, SetupId, SteamRawError, Views, VirtualPad, Writes, own_address,
 };
+use ctrlassist_protocol::binding::{self, Candidate, Part};
 use ctrlassist_protocol::endpoint::setup;
 use ctrlassist_protocol::error::{ErrorCode, WireError};
 use ctrlassist_protocol::payload::{self, Phase};
@@ -220,42 +221,48 @@ fn rebind(
             }
         }
     }
-    // The sources that name a pad exactly first, so that one that names
-    // a model takes none of theirs.
-    let mut pads: Vec<Option<String>> = vec![None; plan.sources.len()];
-    for exact in [true, false] {
-        for (place, (source, keep)) in plan.sources.iter().zip(&keep).enumerate() {
-            if matches!(source.pad, PadRef::Exact(_)) != exact {
-                continue;
-            }
-            let taken = |id: &str| pads.iter().flatten().any(|pad| pad == id);
-            let kept = keep.and_then(|kept| has.get(kept));
-            let pad = match (kept, &source.pad) {
-                (Some(kept), _) => kept.pad.clone(),
-                (None, PadRef::Exact(id)) => {
-                    match book.user(id) {
-                        // Its own pad, which another source keeps.
-                        Some(user) if user == name => return Err(twice(&source.name, id)),
-                        Some(user) => {
-                            return Err(WireError::refusal(
-                                ErrorCode::PadInUse,
-                                format!("{id} is part of the setup {user}"),
-                            ));
-                        }
-                        None if taken(id) => return Err(twice(&source.name, id)),
-                        None => {}
-                    }
-                    Some(id.clone())
-                }
-                (None, wanted) => book
-                    .fitting(wanted)
-                    .into_iter()
-                    .find(|id| !taken(id) && !named.contains(id))
-                    .map(str::to_string),
-            };
-            pads[place] = pad;
+    // A pad a source names exactly and doesn't keep has to be free for
+    // it: no other setup's, and no other source's that names one exactly.
+    let mut exact: Vec<&str> = Vec::new();
+    for (source, keep) in plan.sources.iter().zip(&keep) {
+        let PadRef::Exact(id) = &source.pad else {
+            continue;
+        };
+        if let Some(kept) = keep.and_then(|kept| has.get(kept)) {
+            exact.extend(kept.pad.as_deref());
+            continue;
         }
+        match book.user(id) {
+            // Its own pad, which another source keeps.
+            Some(user) if user == name => return Err(twice(&source.name, id)),
+            Some(user) => {
+                return Err(WireError::refusal(
+                    ErrorCode::PadInUse,
+                    format!("{id} is part of the setup {user}"),
+                ));
+            }
+            None if exact.contains(&id.as_str()) => return Err(twice(&source.name, id)),
+            None => {}
+        }
+        exact.push(id);
     }
+    // A source that keeps a slot has that slot's pad; any other is found
+    // one as at a start.
+    let parts: Vec<Part> = plan
+        .sources
+        .iter()
+        .zip(&keep)
+        .map(|(source, keep)| Part {
+            wanted: &source.pad,
+            kept: keep
+                .and_then(|kept| has.get(kept))
+                .map(|kept| kept.pad.as_deref()),
+        })
+        .collect();
+    let pads: Vec<Option<String>> = binding::bind(&parts, &book.candidates())
+        .into_iter()
+        .map(|pad| pad.map(str::to_string))
+        .collect();
     let slots = plan
         .sources
         .iter()
@@ -277,13 +284,7 @@ fn rebind(
 /// The pads `plan`'s sources name exactly: each is that source's, and
 /// no source that names a model takes it.
 fn named_exactly(plan: &Plan) -> Vec<&str> {
-    plan.sources
-        .iter()
-        .filter_map(|source| match &source.pad {
-            PadRef::Exact(id) => Some(id.as_str()),
-            _ => None,
-        })
-        .collect()
+    binding::named_exactly(plan.sources.iter().map(|source| &source.pad))
 }
 
 /// The pads a setup's sources name exactly, as [`named_exactly`].
@@ -1974,47 +1975,40 @@ impl Reactor {
         ))
     }
 
-    /// Finds a pad for each source of `plan`, and notes them as `name`'s:
-    /// first each pad a source names exactly, then for each source that
-    /// names a model, in the order of their names, the first pad of the
-    /// model to have connected that no setup uses, no source names
-    /// exactly and no source before it has taken.
+    /// Finds a pad for each source of `plan`, as [`binding::bind`] has
+    /// it, and notes them as `name`'s. A source that names a pad exactly
+    /// has that pad and no other, there or not, and is refused a pad
+    /// that another setup uses or another source names; one that names a
+    /// model and finds none has a pad to wait for.
     fn bind(&mut self, name: &str, plan: &Plan) -> Result<Vec<Slot>, WireError> {
-        let named = named_exactly(plan);
-        let mut pads: Vec<Option<String>> = vec![None; plan.sources.len()];
-        for exact in [true, false] {
-            for (place, source) in plan.sources.iter().enumerate() {
-                if matches!(source.pad, PadRef::Exact(_)) != exact {
-                    continue;
-                }
-                let taken = |id: &str| pads.iter().flatten().any(|pad| pad == id);
-                let pad = match &source.pad {
-                    // That pad and no other, there or not.
-                    PadRef::Exact(id) => {
-                        if let Some(user) = self.book.user(id) {
-                            return Err(WireError::refusal(
-                                ErrorCode::PadInUse,
-                                format!("{id} is part of the setup {user}"),
-                            ));
-                        }
-                        if taken(id) {
-                            return Err(twice(&source.name, id));
-                        }
-                        Some(id.clone())
-                    }
-                    // The first of the model to have connected that
-                    // nothing else has taken; none yet is a pad to wait
-                    // for.
-                    wanted => self
-                        .book
-                        .fitting(wanted)
-                        .into_iter()
-                        .find(|id| !taken(id) && !named.contains(id))
-                        .map(str::to_string),
-                };
-                pads[place] = pad;
+        let mut exact: Vec<&str> = Vec::new();
+        for source in &plan.sources {
+            let PadRef::Exact(id) = &source.pad else {
+                continue;
+            };
+            if let Some(user) = self.book.user(id) {
+                return Err(WireError::refusal(
+                    ErrorCode::PadInUse,
+                    format!("{id} is part of the setup {user}"),
+                ));
             }
+            if exact.contains(&id.as_str()) {
+                return Err(twice(&source.name, id));
+            }
+            exact.push(id);
         }
+        let parts: Vec<Part> = plan
+            .sources
+            .iter()
+            .map(|source| Part {
+                wanted: &source.pad,
+                kept: None,
+            })
+            .collect();
+        let pads: Vec<Option<String>> = binding::bind(&parts, &self.book.candidates())
+            .into_iter()
+            .map(|pad| pad.map(str::to_string))
+            .collect();
         let slots: Vec<Slot> = plan
             .sources
             .iter()
@@ -2312,9 +2306,7 @@ impl Reactor {
         let named = named_by(&entry.slots);
         for slot in &mut entry.slots {
             if slot.pad.is_none() {
-                slot.pad = self
-                    .book
-                    .fitting(&slot.wanted)
+                slot.pad = binding::fitting(&slot.wanted, &self.book.candidates())
                     .into_iter()
                     .find(|id| !named.iter().any(|named| named == id))
                     .map(ToString::to_string);
@@ -2850,9 +2842,7 @@ impl Reactor {
             }
             // A source still without a pad takes one that came meanwhile.
             if slot.pad.is_none() {
-                let came = self
-                    .book
-                    .fitting(&slot.wanted)
+                let came = binding::fitting(&slot.wanted, &self.book.candidates())
                     .into_iter()
                     .find(|id| !named.iter().any(|named| named == id));
                 slot.pad = came.map(str::to_string);
@@ -3148,27 +3138,35 @@ impl Reactor {
         {
             return false;
         }
-        // Bound as a start binds them: each pad named exactly first.
-        let named = named_exactly(plan);
-        let mut taken: Vec<&str> = Vec::new();
-        let (exact, by_model): (Vec<_>, Vec<_>) = plan
+        // Each pad named exactly has to be there, free, and named once.
+        let mut exact: Vec<&str> = Vec::new();
+        for id in named_exactly(plan) {
+            let free = self.book.node(id).is_some() && self.book.user(id).is_none();
+            if !free || exact.contains(&id) || self.closed_now(id) {
+                return false;
+            }
+            exact.push(id);
+        }
+        // And each source that names a model has to find one, bound as a
+        // start binds them, among the pads that are open now.
+        let pads: Vec<Candidate> = self
+            .book
+            .candidates()
+            .into_iter()
+            .map(|pad| Candidate {
+                free: pad.free && !self.closed_now(pad.id),
+                ..pad
+            })
+            .collect();
+        let parts: Vec<Part> = plan
             .sources
             .iter()
-            .partition(|source| matches!(source.pad, PadRef::Exact(_)));
-        exact.into_iter().chain(by_model).all(|source| {
-            let pad =
-                match &source.pad {
-                    PadRef::Exact(id) => {
-                        let free = self.book.node(id).is_some() && self.book.user(id).is_none();
-                        (free && !taken.contains(&id.as_str()) && !self.closed_now(id))
-                            .then_some(id.as_str())
-                    }
-                    wanted => self.book.fitting(wanted).into_iter().find(|id| {
-                        !taken.contains(id) && !named.contains(id) && !self.closed_now(id)
-                    }),
-                };
-            pad.inspect(|pad| taken.push(pad)).is_some()
-        })
+            .map(|source| Part {
+                wanted: &source.pad,
+                kept: None,
+            })
+            .collect();
+        binding::bind(&parts, &pads).iter().all(Option::is_some)
     }
 
     /// Whether the pad `id` is closed to the daemon's user, asked now: a

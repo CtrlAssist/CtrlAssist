@@ -5,6 +5,7 @@
 //! table, calls that wait for a matching service, typed wire errors,
 //! and a `major.minor` version check between client and daemon.
 
+pub mod binding;
 pub mod bootstrap;
 pub mod caller;
 pub mod endpoint;

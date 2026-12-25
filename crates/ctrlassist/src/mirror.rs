@@ -4,14 +4,46 @@
 
 use std::collections::BTreeMap;
 
+use ctrlassist_protocol::endpoint::profile;
 use ctrlassist_protocol::rpc::NotificationSettings;
-use ctrlassist_protocol::{keys, payload};
+use ctrlassist_protocol::{form, keys, payload};
 use zenoh::sample::{Sample, SampleKind};
 
+use crate::connection::DaemonSession;
 use crate::lifetime::Mirror;
-use crate::{Service, StateEvent};
+use crate::{Result, Service, StateEvent};
 
-/// The state the daemon publishes.
+/// A preset's fields, as the SDK has them of the daemon. The daemon
+/// doesn't publish them: the SDK asks for them once in each of the
+/// daemon's lifetimes, and keeps the answer for a client to read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PresetForm {
+    /// Nothing has been answered: no daemon is there, its version
+    /// isn't one this client can talk to, or its answer hasn't come.
+    #[default]
+    Pending,
+    /// The fields the daemon serves.
+    Served(Vec<form::Field>),
+    /// The daemon refused, or didn't answer; the text says which and
+    /// why. The SDK asks again by itself, and this is replaced when the
+    /// daemon answers.
+    Refused(String),
+}
+
+impl PresetForm {
+    /// Returns the fields, which are none unless the daemon served
+    /// them.
+    #[must_use]
+    pub fn fields(&self) -> &[form::Field] {
+        match self {
+            Self::Served(fields) => fields,
+            Self::Pending | Self::Refused(_) => &[],
+        }
+    }
+}
+
+/// The state the daemon publishes, and what the SDK asked it for.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DaemonMirror {
     /// The daemon's own state, as last published. `None` until it first
@@ -25,6 +57,8 @@ pub(crate) struct DaemonMirror {
     pub profiles: BTreeMap<String, payload::Profile>,
     /// The setups that exist, by name.
     pub setups: BTreeMap<String, payload::Setup>,
+    /// A preset's fields, which the daemon is asked for.
+    pub preset_form: PresetForm,
 }
 
 /// Applies a sample to the row it is for. Returns `true` for a put that
@@ -86,7 +120,32 @@ impl Mirror for DaemonMirror {
                 .into_keys()
                 .map(|setup| StateEvent::SetupChanged { setup }),
         );
+        if std::mem::take(&mut self.preset_form) != PresetForm::Pending {
+            removed.push(StateEvent::PresetFormChanged);
+        }
         removed
+    }
+
+    type Asked = Vec<form::Field>;
+
+    async fn ask(session: &DaemonSession) -> Option<Result<Self::Asked>> {
+        let schema = session.call::<profile::Schema>(Service::Daemon, &()).await;
+        Some(schema.map(|schema| schema.fields))
+    }
+
+    fn keep(&mut self, answer: Result<Self::Asked>) -> Option<StateEvent> {
+        let form = match answer {
+            Ok(fields) => PresetForm::Served(fields),
+            Err(error) => PresetForm::Refused(error.to_string()),
+        };
+        (self.preset_form != form).then(|| {
+            self.preset_form = form;
+            StateEvent::PresetFormChanged
+        })
+    }
+
+    fn is_answered(&self) -> bool {
+        self.preset_form != PresetForm::Pending
     }
 
     fn apply(&mut self, sample: &Sample) -> Option<StateEvent> {
@@ -154,6 +213,20 @@ impl Mirror for TrayMirror {
             SampleKind::Delete => None,
         };
         Some(StateEvent::TrayNotificationSettingsChanged)
+    }
+
+    type Asked = ();
+
+    async fn ask(_session: &DaemonSession) -> Option<Result<Self::Asked>> {
+        None
+    }
+
+    fn keep(&mut self, _answer: Result<Self::Asked>) -> Option<StateEvent> {
+        None
+    }
+
+    fn is_answered(&self) -> bool {
+        true
     }
 }
 

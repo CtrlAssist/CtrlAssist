@@ -35,6 +35,7 @@ pub use ctrlassist_protocol::rpc::{
     NotificationSettingsPatch, ReloadReport, ServiceInfo, SettingsReloadReport, UpdateReport,
 };
 pub use error::{BoxError, Error, Result, Service};
+pub use mirror::PresetForm;
 pub use presence::Announcement;
 use presence::Clients;
 use tokio::sync::broadcast;
@@ -87,6 +88,11 @@ pub enum StateEvent {
     /// cleared from the mirror because the daemon went away. Re-read
     /// [`DaemonClient::list_identities`].
     IdentitiesChanged,
+    /// What the SDK keeps of a preset's fields changed: the daemon
+    /// served them, refused, or went away. Re-read
+    /// [`DaemonClient::preset_form`]. The first answer of a daemon's
+    /// lifetime comes before [`Self::Hydrated`].
+    PresetFormChanged,
     /// The daemon's liveliness token appeared: the daemon is running
     /// and serving rpcs, and the client is subscribed to its state.
     /// Sent once per lifetime of the daemon. A watcher built while the
@@ -830,10 +836,26 @@ impl DaemonClient {
         self.call::<pad::Forget>(&request).await.map(|_| ())
     }
 
-    /// Returns the presets' fields, as the daemon describes them. A
+    /// Returns a preset's fields as the SDK has them, with no rpc: the
+    /// SDK asks the daemon for them once in each of its lifetimes,
+    /// before the mirror is hydrated, and asks again by itself if the
+    /// daemon refuses. [`StateEvent::PresetFormChanged`] is sent when
+    /// what this returns changes.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`Error::VersionMismatch`] if the daemon is known to
+    /// run an incompatible version.
+    pub fn preset_form(&self) -> Result<PresetForm> {
+        self.refuse_known_mismatch()?;
+        Ok(self.mirror.read(|mirror| mirror.preset_form.clone()))
+    }
+
+    /// Asks the daemon for the presets' fields, as it describes them. A
     /// form shows these fields; [`form::to_toml`] turns their values
     /// into a profile, and [`form::from_toml`] reads them back from
-    /// one.
+    /// one. [`Self::preset_form`] reads what the SDK already has of
+    /// them.
     ///
     /// # Errors
     ///

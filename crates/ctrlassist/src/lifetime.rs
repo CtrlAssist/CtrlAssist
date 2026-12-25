@@ -90,6 +90,22 @@ pub(crate) trait Mirror: Default + std::fmt::Debug + Send + 'static {
     /// Clears the mirror when the service has gone, and returns one event
     /// for each thing that was showing.
     fn clear(&mut self) -> Vec<StateEvent>;
+
+    /// What the mirror keeps that the service doesn't publish: the
+    /// answer to a question the SDK asks it once in each lifetime.
+    type Asked: Send;
+
+    /// Asks the service on `session` for it. `None` from a mirror that
+    /// asks for nothing.
+    fn ask(session: &DaemonSession) -> impl Future<Output = Option<Result<Self::Asked>>> + Send;
+
+    /// Keeps the service's answer, a refusal included, and returns the
+    /// event to broadcast to watchers, if what is kept changed.
+    fn keep(&mut self, answer: Result<Self::Asked>) -> Option<StateEvent>;
+
+    /// Returns whether an answer has been kept in this lifetime, a
+    /// refusal included. Always true of a mirror that asks for nothing.
+    fn is_answered(&self) -> bool;
 }
 
 #[derive(Debug, Default)]
@@ -390,8 +406,10 @@ impl<M: Mirror> LifetimeMirror<M> {
                 let lifetime = this
                     .handshake
                     .begin_lifetime(&this.events, session.zenoh.zid());
+                let checked = this.events.subscribe();
                 tokio::join!(
                     this.check_version(lifetime, &session),
+                    this.ask(&session, checked),
                     this.wait_hydrated(events, deadline)
                 );
             }
@@ -430,14 +448,60 @@ impl<M: Mirror> LifetimeMirror<M> {
         }
     }
 
+    /// Asks the service for what the mirror keeps beside what is
+    /// published, once its version is known to be compatible, and keeps
+    /// the answer.
+    ///
+    /// A refusal, or no answer, is kept too, for a client to show, and
+    /// the question is asked again with the waits the version check
+    /// has, until it is answered or the lifetime ends. This runs on the
+    /// lifetime's setup task, so it ends with the lifetime and with the
+    /// client. A service of a mismatched version isn't asked.
+    async fn ask(&self, session: &DaemonSession, mut events: broadcast::Receiver<StateEvent>) {
+        while self.handshake.info().is_none() {
+            // Any event, a lag included, is a cue to look again.
+            if matches!(
+                events.recv().await,
+                Err(broadcast::error::RecvError::Closed)
+            ) {
+                return;
+            }
+        }
+        if self.handshake.known_mismatch().is_some() {
+            return;
+        }
+        let mut backoff = CHECK_RETRY_FIRST;
+        loop {
+            let Some(answer) = M::ask(session).await else {
+                return;
+            };
+            let answered = answer.is_ok();
+            if let Err(error) = &answer {
+                debug!(service = %M::SERVICE, error = error as &(dyn std::error::Error + 'static), ?backoff, "the service didn't answer what the client keeps of it; asking again");
+            }
+            let event = self.lock().mirror.keep(answer);
+            self.arrived.notify_one();
+            if let Some(event) = event {
+                let _ = self.events.send(event);
+            }
+            if answered {
+                return;
+            }
+            tokio::time::sleep(backoff).await;
+            backoff = (backoff * 2).min(CHECK_RETRY_MAX);
+        }
+    }
+
     /// Waits until the mirror is hydrated, then marks it so and sends
     /// [`StateEvent::Hydrated`].
     ///
     /// Waits first for the version check's `info` reply, then for a
     /// sample on each cached key the reply lists that this mirror
-    /// subscribes to. Both waits stop at `deadline`. A service with a
-    /// mismatched version lists nothing this client can read, so the
-    /// mirror is hydrated at once.
+    /// subscribes to, and for the answer to what the mirror asks the
+    /// service itself, a refusal counting as one. Every wait stops at
+    /// `deadline`. A service with a mismatched version lists nothing
+    /// this client can read and isn't asked, so the mirror is hydrated
+    /// at once.
     async fn wait_hydrated(
         &self,
         mut events: broadcast::Receiver<StateEvent>,
@@ -453,6 +517,7 @@ impl<M: Mirror> LifetimeMirror<M> {
                 () = tokio::time::sleep_until(deadline) => break None,
             }
         };
+        let asked = info.is_some() && self.handshake.known_mismatch().is_none();
         let expected: Vec<String> = match info {
             Some(info) if self.handshake.known_mismatch().is_none() => {
                 let subscribed: Vec<KeyExpr<'static>> = M::keys()
@@ -471,7 +536,12 @@ impl<M: Mirror> LifetimeMirror<M> {
         };
         loop {
             let arrived = self.arrived.notified();
-            if expected.iter().all(|key| self.lock().seen.contains(key)) {
+            let arrived_all = {
+                let state = self.lock();
+                expected.iter().all(|key| state.seen.contains(key))
+                    && (!asked || state.mirror.is_answered())
+            };
+            if arrived_all {
                 break;
             }
             tokio::select! {

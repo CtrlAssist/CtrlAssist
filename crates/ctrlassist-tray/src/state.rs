@@ -3,8 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use ctrlassist::form::Field;
-use ctrlassist::{DaemonState, Hiding, Identity, Pad, Phase, Profile, Setup};
+use ctrlassist::{Hiding, Pad, Phase, Setup, Snapshot};
 
 use crate::i18n::gettext;
 use crate::notify::Category;
@@ -14,8 +13,6 @@ use crate::notify::Category;
 pub struct View {
     /// Whether the daemon is there.
     pub alive: bool,
-    /// Whether all it publishes has arrived, so that empty means empty.
-    pub hydrated: bool,
     /// Which of the daemon's lifetimes this is, as the tray counts them:
     /// one more each time the daemon was seen to come. A daemon that went
     /// and came between two views is told by this, its being down never
@@ -23,19 +20,12 @@ pub struct View {
     pub lifetime: u64,
     /// The daemon's version, when this tray can't talk to it.
     pub mismatch: Option<String>,
-    /// The daemon's own state.
-    pub daemon: Option<DaemonState>,
-    /// The pads it knows, in the order of their ids.
-    pub pads: Vec<Pad>,
-    /// The profiles it keeps, in the order of their names.
-    pub profiles: Vec<Profile>,
-    /// The setups that exist, in the order of their names.
-    pub setups: Vec<Setup>,
-    /// What a virtual pad can present itself as.
-    pub identities: Vec<Identity>,
-    /// A preset's fields, as the daemon serves them: what a profile's menu
-    /// has to choose from. Empty until the daemon has said.
-    pub fields: Vec<Field>,
+    /// All the client holds of the daemon: whether everything it
+    /// publishes has arrived, so that empty means empty, its own state,
+    /// the pads, the identities, the profiles, the setups, and a
+    /// preset's fields, which are what a profile's menu has to choose
+    /// from and are none until the daemon has served them.
+    pub snapshot: Snapshot,
 }
 
 /// Something to tell the person at the machine.
@@ -73,13 +63,13 @@ impl View {
     /// The setup called `name`, if there is one.
     #[must_use]
     pub fn setup(&self, name: &str) -> Option<&Setup> {
-        self.setups.iter().find(|setup| setup.name == name)
+        self.snapshot.setups.iter().find(|setup| setup.name == name)
     }
 
     /// The pad known by `id`, if the daemon knows one.
     #[must_use]
     pub fn pad(&self, id: &str) -> Option<&Pad> {
-        self.pads.iter().find(|pad| pad.id == id)
+        self.snapshot.pads.iter().find(|pad| pad.id == id)
     }
 
     /// What a pad is called when shown: its own name, or its id for one
@@ -124,10 +114,10 @@ impl View {
         }
         // Nothing is compared until both are complete: a state still
         // arriving looks like things appearing one by one.
-        if !(before.hydrated && self.hydrated) {
+        if !(before.snapshot.hydrated && self.snapshot.hydrated) {
             return news;
         }
-        for setup in &self.setups {
+        for setup in &self.snapshot.setups {
             let name = &setup.name;
             let prior = before.setup(name);
             // What it was, if it is the same start.
@@ -197,7 +187,7 @@ impl View {
             }
             entry.steam_said |= steam > 0;
         }
-        for setup in &before.setups {
+        for setup in &before.snapshot.setups {
             if self.setup(&setup.name).is_some() {
                 continue;
             }
@@ -218,7 +208,7 @@ impl View {
         // the daemon has found the service absent.
         if before.looking() && self.grabbed() {
             let started = |phase: Phase| matches!(phase, Phase::Running | Phase::Held);
-            for setup in &self.setups {
+            for setup in &self.snapshot.setups {
                 let seen = before
                     .setup(&setup.name)
                     .is_some_and(|was| was.start == setup.start && started(was.phase));
@@ -227,7 +217,7 @@ impl View {
                 }
             }
         }
-        for pad in &self.pads {
+        for pad in &self.snapshot.pads {
             let was = before.pad(&pad.id);
             // A setup speaks for its pads: held, and running again.
             if pad.setup.is_some() || was.is_some_and(|was| was.setup.is_some()) {
@@ -260,7 +250,8 @@ impl View {
     /// the service, as it does for a moment after it starts: that is no
     /// sign the service is absent.
     fn grabbed(&self) -> bool {
-        self.daemon
+        self.snapshot
+            .daemon
             .as_ref()
             .is_some_and(|daemon| match daemon.hiding {
                 Hiding::Grab => true,
@@ -280,11 +271,13 @@ impl View {
     /// and a profile that chose Grabbed was told so by its own choice.
     fn steam_grabbed(&self, setup: &Setup) -> usize {
         let service = self
+            .snapshot
             .daemon
             .as_ref()
             .is_some_and(|daemon| daemon.hiding == Hiding::Service);
         let running = matches!(setup.phase, Phase::Running | Phase::Held);
         let grab_chosen = self
+            .snapshot
             .profiles
             .iter()
             .find(|profile| profile.name == setup.name)
@@ -308,7 +301,8 @@ impl View {
 
     /// Whether the daemon is still looking for the hiding service.
     fn looking(&self) -> bool {
-        self.daemon
+        self.snapshot
+            .daemon
             .as_ref()
             .is_some_and(|daemon| daemon.hiding == Hiding::Looking)
     }
@@ -755,6 +749,8 @@ pub fn daemon_news(was: Option<bool>, alive: bool, had_setups: bool) -> Option<T
 pub(crate) mod tests {
     use ctrlassist::{Problem, SetupNode, SetupSink, SetupSource};
 
+    use ctrlassist::{DaemonState, Profile};
+
     use super::*;
 
     pub(crate) fn pad(id: &str, name: &str, connected: bool, setup: Option<&str>) -> Pad {
@@ -839,36 +835,38 @@ pub(crate) mod tests {
         let held = couch_is == Some(Phase::Held);
         View {
             alive: true,
-            hydrated: true,
             lifetime: 1,
             mismatch: None,
-            daemon: Some(DaemonState {
-                version: "0.5.0".to_string(),
-                realtime: true,
-                hiding,
-                config: String::new(),
-                hider_version: None,
-                hider_socket: String::new(),
-                audio: ctrlassist::Audio::Idle,
-            }),
-            pads: vec![
-                pad("address:dualsense", "DualSense", true, in_couch),
-                pad("address:8bitdo", "8BitDo Pro 2", true, None),
-                pad("serial:xbox", "Xbox pad", !held, in_couch),
-            ],
-            profiles: vec![
-                Profile {
-                    toml: COUCH.to_string(),
-                    ..profile("couch", None)
-                },
-                Profile {
-                    toml: DESK.to_string(),
-                    ..profile("desk", None)
-                },
-            ],
-            setups: couch_is.map(couch).into_iter().collect(),
-            identities: Vec::new(),
-            fields: ctrlassist::form::fields(),
+            snapshot: Snapshot {
+                hydrated: true,
+                daemon: Some(DaemonState {
+                    version: "0.5.0".to_string(),
+                    realtime: true,
+                    hiding,
+                    config: String::new(),
+                    hider_version: None,
+                    hider_socket: String::new(),
+                    audio: ctrlassist::Audio::Idle,
+                }),
+                pads: vec![
+                    pad("address:dualsense", "DualSense", true, in_couch),
+                    pad("address:8bitdo", "8BitDo Pro 2", true, None),
+                    pad("serial:xbox", "Xbox pad", !held, in_couch),
+                ],
+                profiles: vec![
+                    Profile {
+                        toml: COUCH.to_string(),
+                        ..profile("couch", None)
+                    },
+                    Profile {
+                        toml: DESK.to_string(),
+                        ..profile("desk", None)
+                    },
+                ],
+                setups: couch_is.map(couch).into_iter().collect(),
+                identities: Vec::new(),
+                preset_form: ctrlassist::PresetForm::Served(ctrlassist::form::fields()),
+            },
         }
     }
 
@@ -1026,7 +1024,7 @@ pub(crate) mod tests {
     /// `view` with its setup started afresh as the daemon's `start`th.
     fn numbered(view: &View, start: u32) -> View {
         let mut view = view.clone();
-        for setup in &mut view.setups {
+        for setup in &mut view.snapshot.setups {
             setup.start = start;
         }
         view
@@ -1176,7 +1174,7 @@ pub(crate) mod tests {
 
         // The same start taking a change as it runs is no news.
         let mut changed = running.clone();
-        changed.setups[0].nodes.clear();
+        changed.snapshot.setups[0].nodes.clear();
         assert!(changed.news_for(&running, &mut asked).is_empty());
         assert!(asked.is_empty());
     }
@@ -1382,9 +1380,9 @@ pub(crate) mod tests {
         // A setup of one pad, with two virtual pads, waits for it.
         let (mut alone, mut was) = (held.clone(), running.clone());
         for view in [&mut alone, &mut was] {
-            view.setups[0].sources.truncate(1);
-            let sink = view.setups[0].sinks[0].clone();
-            view.setups[0].sinks.push(sink);
+            view.snapshot.setups[0].sources.truncate(1);
+            let sink = view.snapshot.setups[0].sinks[0].clone();
+            view.snapshot.setups[0].sinks.push(sink);
         }
         assert_eq!(
             alone.news(&was)[0].body,
@@ -1412,7 +1410,7 @@ pub(crate) mod tests {
     fn a_pad_coming_or_going_is_news_unless_a_setup_speaks_for_it() {
         let idle = view(None, Hiding::Service);
         let mut without = idle.clone();
-        without.pads[1].connected = false;
+        without.snapshot.pads[1].connected = false;
         let news = idle.news(&without);
         assert_eq!(summaries(&news), ["8BitDo Pro 2 connected"]);
         assert_eq!(news[0].category, Category::PadConnection);
@@ -1422,7 +1420,7 @@ pub(crate) mod tests {
         );
         // A pad first heard of, connected.
         let mut fewer = idle.clone();
-        fewer.pads.remove(1);
+        fewer.snapshot.pads.remove(1);
         assert_eq!(summaries(&idle.news(&fewer)), ["8BitDo Pro 2 connected"]);
         // One that is remembered and then forgotten was never there.
         assert!(fewer.news(&without).is_empty());
@@ -1461,7 +1459,7 @@ pub(crate) mod tests {
 
         // A pad that can't rumble is named.
         let mut silent = view(Some(Phase::Running), Hiding::Service);
-        silent.setups[0].sources[0].pad = Some("address:8bitdo".to_string());
+        silent.snapshot.setups[0].sources[0].pad = Some("address:8bitdo".to_string());
         let news = silent.news(&view(None, Hiding::Service));
         assert_eq!(
             summaries(&news),
@@ -1474,8 +1472,11 @@ pub(crate) mod tests {
     pub(crate) fn with_steam(phase: Option<Phase>, hiding: Hiding, steam: usize) -> View {
         let mut view = view(phase, hiding);
         for at in [0, 2].into_iter().take(steam) {
-            view.pads[at].name = "Steam Controller".to_string();
-            (view.pads[at].vendor, view.pads[at].product) = (0x28de, 0x1302);
+            view.snapshot.pads[at].name = "Steam Controller".to_string();
+            (
+                view.snapshot.pads[at].vendor,
+                view.snapshot.pads[at].product,
+            ) = (0x28de, 0x1302);
         }
         view
     }
@@ -1502,7 +1503,7 @@ pub(crate) mod tests {
 
         // One the service has hidden is nothing to say.
         let mut hidden = with_steam(Some(Phase::Running), Hiding::Service, 1);
-        hidden.pads[0].hidden = true;
+        hidden.snapshot.pads[0].hidden = true;
         assert_eq!(summaries(&hidden.news(&none)), ["couch started"]);
 
         // Two, said as two.
@@ -1547,7 +1548,7 @@ pub(crate) mod tests {
         // A profile that chose Grabbed: nothing to warn of.
         let chose = |phase| {
             let mut view = with_steam(phase, Hiding::Service, 1);
-            view.profiles[0].toml = format!("{COUCH}hide = \"grab\"\n");
+            view.snapshot.profiles[0].toml = format!("{COUCH}hide = \"grab\"\n");
             view
         };
         assert_eq!(
@@ -1560,7 +1561,7 @@ pub(crate) mod tests {
         let mut asked = BTreeMap::new();
         let steam_assist = |phase| {
             let mut view = view(phase, Hiding::Service);
-            (view.pads[2].vendor, view.pads[2].product) = (0x28de, 0x1302);
+            (view.snapshot.pads[2].vendor, view.snapshot.pads[2].product) = (0x28de, 0x1302);
             view
         };
         let held = steam_assist(Some(Phase::Held));
@@ -1613,7 +1614,7 @@ pub(crate) mod tests {
     #[test]
     fn a_state_still_arriving_is_not_news() {
         let mut arriving = view(None, Hiding::Grab);
-        arriving.hydrated = false;
+        arriving.snapshot.hydrated = false;
         let arrived = view(Some(Phase::Held), Hiding::Grab);
         assert!(arrived.news(&arriving).is_empty());
         assert!(arrived.news(&View::default()).is_empty());

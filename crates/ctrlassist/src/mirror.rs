@@ -50,7 +50,7 @@ impl PresetForm {
 /// A client that shows the daemon reads one of these for each change,
 /// with [`DaemonClient::snapshot`](crate::DaemonClient::snapshot),
 /// and keeps what only it has beside it.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
     /// Whether everything the daemon has published has arrived, so that
     /// an empty list means there is nothing.

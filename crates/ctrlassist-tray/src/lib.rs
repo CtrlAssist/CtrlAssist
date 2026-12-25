@@ -58,7 +58,6 @@ impl Handle {
 fn snapshot(daemon: &DaemonClient, lifetime: u64) -> View {
     let mut view = View {
         alive: daemon.is_available(),
-        hydrated: daemon.is_hydrated(),
         lifetime,
         mismatch: daemon
             .service_info()
@@ -66,21 +65,14 @@ fn snapshot(daemon: &DaemonClient, lifetime: u64) -> View {
             .filter(|theirs| {
                 !ctrlassist_protocol::is_compatible(ctrlassist_protocol::VERSION, theirs)
             }),
-        daemon: daemon.daemon_state().ok().flatten(),
-        pads: daemon.list_pads().unwrap_or_default(),
-        profiles: daemon.list_profiles().unwrap_or_default(),
-        setups: daemon.list_setups().unwrap_or_default(),
-        identities: daemon.list_identities().unwrap_or_default(),
-        // Asked for by the loop that follows the daemon, not mirrored.
-        fields: Vec::new(),
+        snapshot: daemon.snapshot(),
     };
-    // Each of these is a read of its own, and the client empties its
-    // mirror of a daemon that goes between two of them. It drops both
-    // flags as it does, so read again they tell a view read across that
-    // from one of a daemon that is there with nothing: it is a view of
-    // a daemon that is away.
+    // The snapshot is one read, and the client empties its mirror of a
+    // daemon that goes before it. It drops this flag as it does, so read
+    // again it tells a snapshot read after the daemon went from one of a
+    // daemon that is there with nothing: it is a view of a daemon that is
+    // away.
     view.alive &= daemon.is_available();
-    view.hydrated &= daemon.is_hydrated();
     view
 }
 
@@ -109,32 +101,32 @@ pub(crate) async fn follow(
     // that falls more than its queue behind loses the events, and with
     // them a restart in that gap.
     let mut lifetime = 0;
-    // A preset's fields, asked once of each daemon that comes.
-    let mut fields = Vec::new();
+    // Why the daemon last served no fields, as it was last logged: once
+    // for each refusal, the client asking again by itself.
+    let mut logged: Option<String> = None;
     let mut answered = std::pin::pin!(daemon.wait_presence_known());
     loop {
         // Before the view is read: known first, the view then agrees.
         let known = daemon.is_presence_known();
-        if !daemon.is_available() {
-            fields.clear();
-        } else if fields.is_empty() {
-            match daemon.fetch_preset_form().await {
-                Ok(served) => fields = served,
-                Err(error) => warn!(%error, "the daemon didn't say what a preset's fields are"),
+        match daemon.preset_form() {
+            Ok(ctrlassist::PresetForm::Refused(why)) if logged.as_ref() != Some(&why) => {
+                warn!(why, "the daemon didn't say what a preset's fields are");
+                logged = Some(why);
             }
+            Ok(ctrlassist::PresetForm::Refused(_)) => {}
+            _ => logged = None,
         }
         // Read under the tray's lock, as the answers to its picks read
         // it too: the views it takes are in the order they were read.
         let (news, alive) = handle
             .update(|tray| {
-                let mut view = snapshot(&daemon, lifetime);
-                view.fields.clone_from(&fields);
+                let view = snapshot(&daemon, lifetime);
                 let alive = view.alive;
                 let mut news = view.news_for(&tray.view, &mut tray.asked);
                 news.extend(state::daemon_news(
                     was_alive,
                     alive,
-                    !tray.view.setups.is_empty(),
+                    !tray.view.snapshot.setups.is_empty(),
                 ));
                 tray.see(view);
                 if known {
@@ -167,11 +159,14 @@ pub(crate) async fn follow(
 /// what changed: as the loop that follows the daemon does, for a daemon
 /// that is there and whose state has arrived. That loop says the rest.
 fn catch_up(tray: &mut PadTray, daemon: &DaemonClient) -> Vec<Toast> {
-    let mut view = snapshot(daemon, tray.view.lifetime);
-    if !(view.alive && view.hydrated) {
+    let view = snapshot(daemon, tray.view.lifetime);
+    if !(view.alive && view.snapshot.hydrated) {
         return Vec::new();
     }
-    view.fields.clone_from(&tray.view.fields);
+    view.snapshot
+        .preset_form
+        .fields()
+        .clone_from(&tray.view.snapshot.preset_form.fields());
     let news = view.news_for(&tray.view, &mut tray.asked);
     tray.see(view);
     news
@@ -1074,7 +1069,7 @@ mod tests {
             let mut tray = rig.tray.lock().await;
             tray.activate(pick("managed", "true"));
             tray.activate(pick("managed", "false"));
-            let off = tray.view.profiles[0].toml.clone();
+            let off = tray.view.snapshot.profiles[0].toml.clone();
             tray.activate(pick("managed", "true"));
             off
         };

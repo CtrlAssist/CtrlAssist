@@ -47,7 +47,7 @@ Decisions made alone overnight, for the maintainer to read.
 
 - **A subcommand, not a binary of its own,** `ctrlassist tui`. It adds ratatui and crossterm to the one binary the daemon and the tray also are.
 - **It opens on Profiles,** the everyday page, with Pads on Tab. The window opens on Pads.
-- **A profile that isn't running reads `Stopped`,** where the window tells Ready from Waiting by working out which pads a start would bind. That working out lives in the window's crate; sharing it is [an idea](../ideas/clients-still-to-share.md), not made here.
+- **A profile that isn't running reads Ready or Waiting,** as the window's does, by the binding the protocol crate has for the daemon and every client (`ctrlassist_protocol::binding`). It read `Stopped` until that was shared.
 - **Stopping asks first, starting doesn't,** as in the window. `s` does either from the list.
 - **A pad that is away or in another setup can still be picked for a part,** marked as such, where the window won't offer it: the daemon keeps such a profile, and starting it waits for the pad.
 - **Picking for one part the pad another part has swaps the two,** as in the window.

@@ -71,4 +71,7 @@ By the maintainer, 2026-12-25.
 
 ## Deviations
 
-None yet.
+- **A part that is found a pad after its setup started, and one a change left without, go by the rule too,** which the plan didn't list: the daemon had five uses of the order, not three, and `Book::fitting` is gone for the pads read as candidates.
+- **The daemon keeps its refusals and its own check of the pads named exactly** in `bind`, `rebind` and `ready`, calling the rule for the pads it gives. Its `ready` asks whether a pad is closed now, where the book says what it last heard, so it stays apart from the clients' `is_ready`.
+- **`picked_pad`, `pad_named` and `parts` moved too,** the tray and the window each having had them.
+- **The terminal interface's pick opens on the pad the part means,** as the window's dropdown shows it, where it opened on the first listed pad of a model.

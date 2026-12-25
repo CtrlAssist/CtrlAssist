@@ -30,7 +30,8 @@ fn tone(status: Status) -> Style {
         Status::Running => Style::new().fg(Color::Green),
         Status::Held | Status::Starting => Style::new().fg(Color::Blue),
         Status::Failed | Status::Wrong => Style::new().fg(Color::Red),
-        Status::NotSetUp | Status::Stopped => dim(),
+        Status::Ready => Style::new(),
+        Status::NotSetUp | Status::Waiting => dim(),
     }
 }
 
@@ -452,6 +453,9 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
                 match status {
                     Status::NotSetUp => "its controllers are still to choose",
                     Status::Wrong => "it can't run as it is written",
+                    Status::Waiting => {
+                        "a controller it names is away, or in a profile that is running"
+                    }
                     _ => "games see only the controllers themselves",
                 },
             ),

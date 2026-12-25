@@ -729,6 +729,27 @@ mod tests {
         assert_eq!(taken["primary"].id, "address:aa");
     }
 
+    /// While a setup runs, a part named by model has the pad the setup
+    /// has for it, but never one another part names exactly: taking the
+    /// change, the daemon gives that pad up.
+    #[test]
+    fn a_running_part_named_by_model_gives_up_a_pad_named_exactly() {
+        let model = PadRef::Model(DUALSENSE.0, DUALSENSE.1);
+        let exact = PadRef::Exact("address:aa".to_string());
+        let parts = [("assist", &model), ("primary", &exact)];
+        let pads = [
+            published("address:aa", DUALSENSE, true, Some("couch")),
+            published("address:bb", DUALSENSE, true, Some("couch")),
+        ];
+        let setup = running(
+            "couch",
+            &[("assist", "address:aa"), ("primary", "address:bb")],
+        );
+        let taken = pads_taken(&pads, &parts, Some(&setup));
+        assert!(!taken.contains_key("assist"), "{taken:?}");
+        assert_eq!(taken["primary"].id, "address:aa");
+    }
+
     #[test]
     fn a_part_with_no_pad_to_take_is_shown_one_of_its_model() {
         let model = PadRef::Model(DUALSENSE.0, DUALSENSE.1);

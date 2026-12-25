@@ -198,7 +198,7 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                     let source = plan
                         .sources
                         .iter()
-                        .find(|source| status::names(&source.pad, pad))?;
+                        .find(|source| source.pad.matches(&pad.id, pad.vendor, pad.product))?;
                     let status = status::of(name, Some(plan), *unset, setups, pads);
                     Some(PadProfileRow {
                         name: SharedString::from(*name),

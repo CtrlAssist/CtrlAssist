@@ -5,7 +5,7 @@
 //! Plain text from a view, so it is tested without a desktop.
 
 use ctrlassist::form::{self, Kind, PRESET};
-use ctrlassist::{Pad, Phase, Profile, Setup};
+use ctrlassist::{Phase, Profile, Setup, binding};
 use ctrlassist_protocol::profile::{DEFAULT, PadRef, Profile as Checked};
 
 use crate::i18n::gettext;
@@ -109,67 +109,9 @@ fn setup_lines(view: &View, setup: &Setup, target: Option<&str>, lines: &mut Vec
     }
 }
 
-/// Whether `pad` is one `wanted` means.
-pub(crate) fn names(wanted: &PadRef, pad: &Pad) -> bool {
-    match wanted {
-        PadRef::Exact(id) => *id == pad.id,
-        PadRef::Model(vendor, product) => (*vendor, *product) == (pad.vendor, pad.product),
-    }
-}
-
-/// The pads named exactly among `wanted`: each is its part's, and no
-/// part named by model takes it.
-pub(crate) fn named_exactly<'a>(wanted: &[&'a PadRef]) -> Vec<&'a str> {
-    wanted
-        .iter()
-        .filter_map(|wanted| match wanted {
-            PadRef::Exact(id) => Some(id.as_str()),
-            PadRef::Model(..) => None,
-        })
-        .collect()
-}
-
-/// The pads that `wanted`, a profile's pads in the order of their
-/// names, would have if it started now, as the daemon binds them, in two
-/// passes: first each part named by its id has that pad, if it is known;
-/// then each part named by model, in order, has the first connected pad
-/// of the model that no setup has, no part names by its id, and none
-/// before it took. None where no pad would be. The daemon takes the
-/// first of a model to have connected, which it doesn't publish: the
-/// order here is the one it publishes the pads in, by id. A pad of the
-/// setup `own` counts as free, as a restart of that setup frees it.
-pub(crate) fn bind<'a>(
-    view: &'a View,
-    wanted: &[&PadRef],
-    own: Option<&str>,
-) -> Vec<Option<&'a Pad>> {
-    let named = named_exactly(wanted);
-    let mut bound: Vec<Option<&Pad>> = wanted
-        .iter()
-        .map(|wanted| match wanted {
-            PadRef::Exact(id) => view.pad(id),
-            PadRef::Model(..) => None,
-        })
-        .collect();
-    for (at, wanted) in wanted.iter().enumerate() {
-        if matches!(wanted, PadRef::Exact(_)) {
-            continue;
-        }
-        bound[at] = view.snapshot.pads.iter().find(|pad| {
-            names(wanted, pad)
-                && pad.connected
-                && !pad.closed
-                && (pad.setup.is_none() || pad.setup.as_deref() == own)
-                && !named.contains(&pad.id.as_str())
-                && !bound.iter().flatten().any(|taken| taken.id == pad.id)
-        });
-    }
-    bound
-}
-
 /// The kept profiles that could start now, as the window's "Ready": not
-/// running, nothing wrong, and a pad of its own for each part, connected
-/// and in no setup. Two parts named by one model need two such pads.
+/// running, nothing wrong, and a pad of its own for each part, as
+/// [`binding::is_ready`] has it.
 #[must_use]
 pub fn ready(view: &View) -> Vec<&str> {
     view.snapshot
@@ -178,16 +120,12 @@ pub fn ready(view: &View) -> Vec<&str> {
         .filter(|profile| profile.problem.is_none() && view.setup(&profile.name).is_none())
         .filter(|profile| {
             Checked::check(&profile.toml).is_ok_and(|plan| {
-                let wanted: Vec<&PadRef> = plan.sources.iter().map(|source| &source.pad).collect();
-                let bound = bind(view, &wanted, None);
-                bound.iter().enumerate().all(|(at, pad)| {
-                    pad.is_some_and(|pad| {
-                        pad.connected
-                            && !pad.closed
-                            && pad.setup.is_none()
-                            && !bound[..at].iter().flatten().any(|other| other.id == pad.id)
-                    })
-                })
+                let parts: Vec<(&str, &PadRef)> = plan
+                    .sources
+                    .iter()
+                    .map(|source| (source.name.as_str(), &source.pad))
+                    .collect();
+                binding::is_ready(&view.snapshot.pads, &parts)
             })
         })
         .map(|profile| profile.name.as_str())
@@ -406,18 +344,6 @@ mod tests {
         }
         view.snapshot.profiles[0].toml = MIXED.to_string();
         view.snapshot.profiles.truncate(1);
-        let wanted = [
-            &PadRef::Model(0x054c, 0x0ce6),
-            &PadRef::Exact("serial:054c:0ce6:xbox".to_string()),
-        ];
-        let bound: Vec<Option<&str>> = bind(&view, &wanted, None)
-            .into_iter()
-            .map(|pad| pad.map(|pad| pad.id.as_str()))
-            .collect();
-        assert_eq!(
-            bound,
-            [Some("address:dualsense"), Some("serial:054c:0ce6:xbox")]
-        );
         assert_eq!(ready(&view), ["couch"]);
         // With no other pad of the model, the part named by model has
         // none, and the profile isn't ready.

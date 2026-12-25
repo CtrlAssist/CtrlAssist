@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 
 use ctrlassist::form::{self, Field, Kind, PRESET, Values};
-use ctrlassist::{Audio, Hiding, Pad, Phase, Profile, Setup};
+use ctrlassist::{Audio, Hiding, Pad, Phase, Profile, Setup, binding};
 use ctrlassist_protocol::profile::{DEFAULT, PadRef};
 use ctrlassist_protocol::rpc;
 
@@ -429,164 +429,36 @@ fn phase_row(shown: &str, phase: Phase) -> (String, Icon) {
     (row.replace("{0}", shown), icon)
 }
 
-/// What a profile's value for a pad field names: a pad by its id as it
-/// stands, or by any of the ways a profile names one.
-fn wanted(view: &View, value: &str) -> Option<PadRef> {
-    if view.pad(value).is_some() {
-        return Some(PadRef::Exact(value.to_string()));
-    }
-    PadRef::parse(value)
-}
-
-/// The known pad each pad field of the profile `name` takes, by its key:
-/// one named by its id that pad; one named by model, while a setup runs
-/// the profile, the pad that setup has for it unless another part names
-/// that pad by its id, and otherwise the pad a start would take now, as
-/// [`crate::tip::bind`] has the daemon bind them. With `fresh`, as a
-/// start would take them whether or not a setup runs the profile, its
-/// own pads counting as free. A part with no pad to take isn't there.
-fn pads_taken<'a>(
-    view: &'a View,
-    name: &str,
-    values: &Values,
-    fresh: bool,
-) -> BTreeMap<&'a str, &'a Pad> {
-    let preset = values.get(PRESET).map(String::as_str).unwrap_or_default();
-    // In the order of their keys, as a start takes a profile's pads.
-    let mut parts: Vec<(&str, PadRef)> = view
-        .snapshot
-        .preset_form
-        .fields()
-        .iter()
-        .filter(|field| field.kind == Kind::Pad && field.applies_to(preset))
-        .filter_map(|field| Some((field.key.as_str(), wanted(view, values.get(&field.key)?)?)))
-        .collect();
-    parts.sort_by_key(|(key, _)| *key);
-    let refs: Vec<&PadRef> = parts.iter().map(|(_, wanted)| wanted).collect();
-    let bound = crate::tip::bind(view, &refs, fresh.then_some(name));
-    let named = crate::tip::named_exactly(&refs);
-    let setup = view.setup(name).filter(|_| !fresh);
-    parts
-        .iter()
-        .zip(bound)
-        .filter_map(|((key, wanted), bound)| {
-            let pad = match wanted {
-                PadRef::Exact(_) => bound,
-                PadRef::Model(..) => setup
-                    .and_then(|setup| {
-                        let source = setup.sources.iter().find(|source| source.name == *key)?;
-                        view.pad(source.pad.as_deref()?)
-                    })
-                    .filter(|pad| {
-                        crate::tip::names(wanted, pad) && !named.contains(&pad.id.as_str())
-                    })
-                    .or(bound),
-            };
-            Some((*key, pad?))
-        })
-        .collect()
-}
-
-/// The known pad each pad field of the profile `name` means, by its key:
-/// the pad it takes, and for one named by model that would take none, a
-/// pad of the model that is connected, or any that is known.
-fn pads_meant<'a>(view: &'a View, name: &str, values: &Values) -> BTreeMap<&'a str, &'a Pad> {
-    let mut meant = pads_taken(view, name, values, false);
-    let preset = values.get(PRESET).map(String::as_str).unwrap_or_default();
-    for field in view.snapshot.preset_form.fields() {
-        if field.kind != Kind::Pad
-            || !field.applies_to(preset)
-            || meant.contains_key(field.key.as_str())
-        {
-            continue;
-        }
-        let Some(wanted @ PadRef::Model(..)) =
-            values.get(&field.key).and_then(|value| wanted(view, value))
-        else {
-            continue;
-        };
-        let mut fitting = view
-            .snapshot
-            .pads
-            .iter()
-            .filter(|pad| crate::tip::names(&wanted, pad));
-        let first = fitting.clone().next();
-        if let Some(pad) = fitting.find(|pad| pad.connected).or(first) {
-            meant.insert(field.key.as_str(), pad);
-        }
-    }
-    meant
+/// The known pad each pad field of the profile `name` means, by its key,
+/// as [`binding::pads_meant`] has it.
+fn pads_meant<'a>(view: &'a View, name: &str, values: &Values) -> BTreeMap<String, &'a Pad> {
+    let pads = &view.snapshot.pads;
+    let parts = binding::parts(view.snapshot.preset_form.fields(), values, pads);
+    let parts: Vec<(&str, &PadRef)> = parts.iter().map(|(key, pad)| (key.as_str(), pad)).collect();
+    binding::pads_meant(pads, &parts, view.setup(name))
 }
 
 /// The pad a pick of `value` for the field `key` puts there, for the
-/// tray to identify: one named by its id that is connected and has
-/// something to be told by. None for a field that isn't a pad's, a pad
-/// named by its model, or a part left to choose.
+/// tray to identify, as [`binding::picked_pad`] has it.
 pub(crate) fn picked_pad(view: &View, key: &str, value: &str) -> Option<String> {
-    let is_pad = view
-        .snapshot
-        .preset_form
-        .fields()
-        .iter()
-        .any(|field| field.key == key && field.kind == Kind::Pad);
-    let pad = view.pad(value).filter(|_| is_pad)?;
-    (pad.connected && pad.identify).then(|| pad.id.clone())
+    let fields = view.snapshot.preset_form.fields();
+    binding::picked_pad(&view.snapshot.pads, fields, key, value).map(|pad| pad.id.clone())
 }
 
-/// Works a pick at the profile `name` into its values. A pad picked for
-/// one part that another part names by its id changes places with it:
-/// the other part takes the pad this one had, or is left to choose.
-/// Without that, two pads could never change parts, each being the
-/// other's and so not to be picked. A part named by model whose pad is
-/// the one picked keeps its model when a start would give it another pad
-/// of the model, and otherwise takes the pad this one had; with none, it
-/// keeps its model, never being left to choose by a pick. The window's
-/// form does the same, and `swap_cases.txt` holds the cases both meet.
+/// Works a pick at the profile `name` into its values, as
+/// [`binding::pick`] has it: a pad picked for one part moves the parts
+/// that had it. The window's form and the terminal interface's pick do
+/// the same, by the same function.
 pub(crate) fn pick(view: &View, name: &str, values: &mut Values, key: &str, value: &str) {
-    let is_pad = |key: &str| {
-        view.snapshot
-            .preset_form
-            .fields()
-            .iter()
-            .any(|field| field.key == key && field.kind == Kind::Pad)
-    };
-    let had = values.get(key).cloned();
-    let picked = wanted(view, value).and_then(|wanted| match wanted {
-        PadRef::Exact(id) => view.pad(&id),
-        PadRef::Model(..) => None,
-    });
-    if is_pad(key)
-        && let Some(picked) = picked
-    {
-        let others: Vec<String> = pads_taken(view, name, values, false)
-            .into_iter()
-            .filter(|(other, pad)| *other != key && pad.id == picked.id)
-            .map(|(other, _)| other.to_string())
-            .collect();
-        let mut then = values.clone();
-        then.insert(key.to_string(), value.to_string());
-        let taken_then = pads_taken(view, name, &then, true);
-        for other in others {
-            let by_model = values
-                .get(&other)
-                .and_then(|value| wanted(view, value))
-                .is_some_and(|wanted| matches!(wanted, PadRef::Model(..)));
-            if by_model {
-                let elsewhere = taken_then
-                    .get(other.as_str())
-                    .is_some_and(|pad| pad.id != picked.id);
-                if !elsewhere && let Some(had) = &had {
-                    values.insert(other, had.clone());
-                }
-                continue;
-            }
-            match &had {
-                Some(had) => values.insert(other, had.clone()),
-                None => values.remove(&other),
-            };
-        }
-    }
-    values.insert(key.to_string(), value.to_string());
+    binding::pick(
+        &view.snapshot.pads,
+        &view.snapshot.setups,
+        view.snapshot.preset_form.fields(),
+        name,
+        values,
+        key,
+        value,
+    );
 }
 
 /// A pad field of the profile `name`: the known pads to pick from, with
@@ -1140,84 +1012,21 @@ mod tests {
     use super::*;
     use crate::state::tests::{profile, view};
 
-    /// The cases the tray's and the window's picks both meet; read by
-    /// the window's tests too.
-    const SWAP_CASES: &str = include_str!("../../ctrlassist-protocol/src/swap_cases.txt");
-
-    /// Each case of `swap_cases.txt`, run through the menu's pick.
+    /// The menu's pick is the shared one: a pad picked for the part
+    /// that another names changes places with it.
     #[test]
-    fn a_pick_moves_the_other_parts_as_the_shared_cases_say() {
-        let mut ran = 0;
-        for case in SWAP_CASES.split("\ncase: ").skip(1) {
-            let mut lines = case.lines();
-            let title = lines.next().unwrap_or_default();
-            let mut given = BTreeMap::new();
-            for line in lines {
-                if let Some((key, rest)) = line.split_once(": ") {
-                    given.insert(key, rest);
-                }
-            }
-            let mut view = view(None, Hiding::Service);
-            view.snapshot.pads = given["pads"]
-                .split(' ')
-                .map(|pad| {
-                    let (id, rest) = pad.split_once('=').unwrap();
-                    let (rest, setup) = rest
-                        .split_once('@')
-                        .map_or((rest, None), |(rest, setup)| (rest, Some(setup)));
-                    let connected = !rest.ends_with('~');
-                    let (vendor, product) = rest.trim_end_matches('~').split_once(':').unwrap();
-                    Pad {
-                        vendor: u16::from_str_radix(vendor, 16).unwrap(),
-                        product: u16::from_str_radix(product, 16).unwrap(),
-                        ..crate::state::tests::pad(id, id, connected, setup)
-                    }
-                })
-                .collect();
-            let fields = |line: &str| -> Vec<(String, String)> {
-                line.split(' ')
-                    .filter(|pair| !pair.is_empty())
-                    .map(|pair| {
-                        let (key, value) = pair.split_once('=').unwrap();
-                        (key.to_string(), value.to_string())
-                    })
-                    .collect()
-            };
-            let mut toml = "mode = \"toggle\"\n".to_string();
-            for (key, value) in fields(given["before"]) {
-                toml.push_str(&format!("{key} = \"{value}\"\n"));
-            }
-            view.snapshot.profiles = vec![Profile {
-                toml: toml.clone(),
-                ..profile("couch", None)
-            }];
-            view.snapshot.setups = given
-                .get("running")
-                .map(|running| {
-                    let mut setup = crate::state::tests::couch(Phase::Running);
-                    setup.sources = fields(running)
-                        .into_iter()
-                        .map(|(name, pad)| ctrlassist::SetupSource {
-                            name,
-                            pad: Some(pad),
-                            present: true,
-                            no_card: false,
-                        })
-                        .collect();
-                    setup
-                })
-                .into_iter()
-                .collect();
-            let mut values = form::from_toml(view.snapshot.preset_form.fields(), &toml).unwrap();
-            let (key, value) = fields(given["pick"]).remove(0);
-            pick(&view, "couch", &mut values, &key, &value);
-            for (key, value) in fields(given["after"]) {
-                let held = values.get(&key).map_or("-", String::as_str);
-                assert_eq!(held, value, "{title}: {key}");
-            }
-            ran += 1;
-        }
-        assert_eq!(ran, 12, "every case was read");
+    fn a_pick_moves_the_part_that_had_the_pad() {
+        let view = view(None, Hiding::Service);
+        let toml = "mode = \"toggle\"\nprimary = \"address:dualsense\"\nassist = \"serial:xbox\"\n";
+        let mut values = form::from_toml(view.snapshot.preset_form.fields(), toml).unwrap();
+        pick(&view, "couch", &mut values, "primary", "serial:xbox");
+        assert_eq!(values["primary"], "serial:xbox");
+        assert_eq!(values["assist"], "address:dualsense");
+        assert_eq!(
+            picked_pad(&view, "primary", "serial:xbox").as_deref(),
+            Some("serial:xbox")
+        );
+        assert_eq!(picked_pad(&view, "identity", "serial:xbox"), None);
     }
 
     /// The fixture's daemon with the default profile as a daemon makes

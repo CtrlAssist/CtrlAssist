@@ -4382,6 +4382,16 @@ mod tests {
         // A second request has to wait for the first.
         let second = ask(&mut rig, true).await;
         assert_eq!(refusal(second.await.unwrap()).code, ErrorCode::SetupBusy);
+        // An update is refused for the same reason, and says it.
+        let update = ask_update(&mut rig, true).await.await.unwrap();
+        assert!(
+            matches!(
+                &update,
+                Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
+                    && refusal.message == "the setup couch is stopping; ask again once it has"
+            ),
+            "{update:?}"
+        );
         // A pad that turns up meanwhile isn't brought into it.
         rig.reactor.bring_back("couch", 0);
         assert!(!rig.reactor.setups.entries["couch"].slots[0].returning);
@@ -7023,6 +7033,18 @@ mod tests {
             }
             let updating = ask_update(&mut rig, true).await;
             assert!(rig.reactor.setups.entries["couch"].taking.is_some());
+            // Another update asked meanwhile is told what the setup is
+            // doing, which isn't stopping.
+            let second = ask_update(&mut rig, true).await.await.unwrap();
+            assert!(
+                matches!(
+                    &second,
+                    Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
+                        && refusal.message
+                            == "the setup couch is taking an earlier change; ask again once it has"
+                ),
+                "{second:?}"
+            );
             if refused_first {
                 rig.reactor.pad_arrived(PRIMARY, true).await;
             } else {

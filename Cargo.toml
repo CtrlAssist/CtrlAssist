@@ -118,7 +118,7 @@ freedesktop-icons = "0.4"
 webbrowser = "1"
 # The desktop's accent color, through the settings portal, and the Flatpak's start at
 # login, through the background one. On zbus 5, as the rest.
-ashpd = { version = "0.13", default-features = false, features = ["tokio", "settings", "background"] }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "settings", "background"] }
 futures-util = "0.3"
 # The Wayland clipboard, for the window's Copy buttons.
 wl-clipboard-rs = "0.9"

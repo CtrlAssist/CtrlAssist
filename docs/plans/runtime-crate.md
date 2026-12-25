@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-24, by question and answer; the decisions below are theirs. Steps 1 to 6, the first pull request, are built: the crate, with `logging`, `fs`, `dirs`, `bus` and `host`; the daemon saying where it reaches the hiding service; and the daemon's crate a dev-dependency of the tray, the window and the terminal interface, and gone from the bundle's library. The tray and the terminal interface link no daemon, device crate, hiding client, PipeWire or Opus; the window links the device crate alone of those, through the bundle's library.
 - **Branch:** `refactor/runtime-crate`, from `main` as of [#150](https://github.com/CtrlAssist/CtrlAssist/pull/150)'s merge.
-- **Next action:** for the first pull request, [#151](https://github.com/CtrlAssist/CtrlAssist/pull/151), the maintainer's look at the About pane's Hiding row and the merge. The second is on `refactor/client-snapshot`, stacked on the first at the maintainer's word: steps 7 to 9 are built, and step 10, the window, is next, the first pull request, which is open as a draft.
+- **Next action:** for the first pull request, [#151](https://github.com/CtrlAssist/CtrlAssist/pull/151), the maintainer's look at the About pane's Hiding row and the merge. The second is on `refactor/client-snapshot`, stacked on the first at the maintainer's word: steps 7 to 10 are built, and step 11, the tray, is next, the first pull request, which is open as a draft.
 
 ## Goal
 
@@ -120,6 +120,7 @@ By the maintainer, 2026-12-24.
 ## Deviations
 
 - **The terminal interface says a refusal of the fields once, with why, and that it is asked again,** where it said that `r` asks again: the SDK asks by itself, so a reload no longer has that to do. Its view was read in several reads, with a second look to catch a daemon that went between them; it is one snapshot now, and one flag read again.
+- **The window reads the daemon's own state through methods,** `hiding()`, `hider()`, `config()` and the rest, where its snapshot had a field for each: kept as fields beside the SDK's snapshot they would have said the same thing twice. Its tests build a daemon's state where they set a field.
 - **`Snapshot` has the identities too,** which the tray and the window hold, and `Pad::tag_of` takes an id beside `Pad::tag`, the window tagging a pad it has only the id of.
 - **A preset's fields have an event after all,** `StateEvent::PresetFormChanged`, where the maintainer chose none: the first answer of a lifetime does come before hydration, but a refusal answered later, and the fields cleared as a daemon goes, would otherwise reach no watcher. What is kept is a `PresetForm`: pending, served, or refused with why.
 - **The daemon's crate left each client's dependencies as its last use went,** and not in one step at the end: the gate that finds a dependency only tests use fails the commit that leaves one behind.

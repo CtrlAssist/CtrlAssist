@@ -6,9 +6,8 @@
 //! to know what an event changed, and an event that was dropped costs
 //! nothing: the next one reads the same whole.
 
-use ctrlassist::form::Field;
 use ctrlassist::{
-    Audio, DaemonClient, Hiding, NotificationSettings, Pad, Profile, Setup, StateWatcher,
+    Audio, DaemonClient, Hiding, NotificationSettings, PresetForm, StateWatcher,
     StateWatcherConfig, TrayClient,
 };
 use ctrlassist_protocol::{VERSION, is_compatible};
@@ -63,31 +62,18 @@ impl Presence {
     }
 }
 
-/// What the window shows of the daemon, read at one moment.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What the window shows of the daemon and the tray, read at one
+/// moment.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     /// Whether the daemon is there.
     pub presence: Presence,
-    /// All it publishes has arrived, so an empty list means empty.
-    pub hydrated: bool,
     /// Its version, once it has said.
     pub version: Option<String>,
-    /// How the daemon hides setups' pads: by the hiding service, only
-    /// grabbed, or not known while it is still looking for the service;
-    /// unknown until the daemon's own state has arrived.
-    pub hiding: Option<Hiding>,
-    /// The hiding service's version, as the daemon passes it on; none
-    /// with no service.
-    pub hider: Option<String>,
-    /// The socket the daemon reaches the hiding service by; empty until
-    /// the daemon's own state has arrived.
-    pub hider_socket: String,
-    /// Where it keeps the user's files, when it says.
-    pub config: String,
-    /// Whether its input thread has real-time scheduling.
-    pub realtime: bool,
-    /// How the setups' audio is, once it has said.
-    pub audio: Option<Audio>,
+    /// All the client holds of the daemon: whether everything it
+    /// publishes has arrived, its own state, the pads, the identities,
+    /// the profiles, the setups and a preset's fields.
+    pub daemon: ctrlassist::Snapshot,
     /// Whether a tray is there, serving its settings through the daemon.
     /// Away for a window with no client for one.
     pub tray_presence: Presence,
@@ -97,16 +83,6 @@ pub struct Snapshot {
     pub tray_config: String,
     /// The tray's notification switches, once it has published them.
     pub notifications: Option<NotificationSettings>,
-    /// The pads it knows.
-    pub pads: Vec<Pad>,
-    /// The setups that exist.
-    pub setups: Vec<Setup>,
-    /// The profiles it keeps.
-    pub profiles: Vec<Profile>,
-    /// What a virtual pad can present itself as.
-    pub identities: Vec<ctrlassist::Identity>,
-    /// A preset's fields, as it serves them; empty until it has.
-    pub fields: Vec<Field>,
 }
 
 impl Snapshot {
@@ -119,33 +95,64 @@ impl Snapshot {
         let tray_known = tray.is_presence_known();
         let tray_presence = Presence::read(tray_known, tray.is_available());
         let tray_info = tray.service_info();
-        let state = daemon.daemon_state().ok().flatten();
         Self {
             presence,
-            hydrated: daemon.is_hydrated(),
             version: daemon.service_info().map(|info| info.version),
-            hiding: state.as_ref().map(|state| state.hiding),
-            hider: state.as_ref().and_then(|state| state.hider_version.clone()),
-            hider_socket: state
-                .as_ref()
-                .map(|state| state.hider_socket.clone())
-                .unwrap_or_default(),
-            config: state
-                .as_ref()
-                .map(|state| state.config.clone())
-                .unwrap_or_default(),
-            realtime: state.as_ref().is_some_and(|state| state.realtime),
-            audio: state.as_ref().map(|state| state.audio.clone()),
+            daemon: daemon.snapshot(),
             tray_presence,
             tray: tray_info.as_ref().map(|info| info.version.clone()),
             tray_config: tray_info.map(|info| info.config).unwrap_or_default(),
             notifications: tray.notification_settings(),
-            pads: daemon.list_pads().unwrap_or_default(),
-            setups: daemon.list_setups().unwrap_or_default(),
-            profiles: daemon.list_profiles().unwrap_or_default(),
-            identities: daemon.list_identities().unwrap_or_default(),
-            fields: Vec::new(),
         }
+    }
+
+    /// How the daemon hides setups' pads: by the hiding service, only
+    /// grabbed, or not known while it is still looking for the service;
+    /// none until the daemon's own state has arrived.
+    #[must_use]
+    pub fn hiding(&self) -> Option<Hiding> {
+        self.daemon.daemon.as_ref().map(|state| state.hiding)
+    }
+
+    /// The hiding service's version, as the daemon passes it on; none
+    /// with no service.
+    #[must_use]
+    pub fn hider(&self) -> Option<&str> {
+        self.daemon.daemon.as_ref()?.hider_version.as_deref()
+    }
+
+    /// The socket the daemon reaches the hiding service by; empty until
+    /// the daemon's own state has arrived.
+    #[must_use]
+    pub fn hider_socket(&self) -> &str {
+        self.daemon
+            .daemon
+            .as_ref()
+            .map_or("", |state| state.hider_socket.as_str())
+    }
+
+    /// Where the daemon keeps the user's files, when it says.
+    #[must_use]
+    pub fn config(&self) -> &str {
+        self.daemon
+            .daemon
+            .as_ref()
+            .map_or("", |state| state.config.as_str())
+    }
+
+    /// Whether the daemon's input thread has real-time scheduling.
+    #[must_use]
+    pub fn is_realtime(&self) -> bool {
+        self.daemon
+            .daemon
+            .as_ref()
+            .is_some_and(|state| state.realtime)
+    }
+
+    /// How the setups' audio is, once the daemon has said.
+    #[must_use]
+    pub fn audio(&self) -> Option<&Audio> {
+        self.daemon.daemon.as_ref().map(|state| &state.audio)
     }
 
     /// The daemon's health: whether it runs, and whether this window
@@ -162,8 +169,8 @@ impl Snapshot {
     /// its version where it says one.
     #[must_use]
     pub fn hider_health(&self) -> ServiceHealth {
-        match (self.presence, self.hiding) {
-            (Presence::Up, Some(Hiding::Service)) => health(Presence::Up, self.hider.as_deref()),
+        match (self.presence, self.hiding()) {
+            (Presence::Up, Some(Hiding::Service)) => health(Presence::Up, self.hider()),
             (Presence::Unknown, _) | (Presence::Up, Some(Hiding::Looking)) => {
                 ServiceHealth::Looking
             }
@@ -188,14 +195,14 @@ impl Snapshot {
     /// client doesn't know yet is loading, never offline.
     pub fn show(&self, app: &AppWindow) {
         app.set_daemon_available(self.presence.is_up());
-        app.set_daemon_loading(self.presence.is_loading(self.hydrated));
+        app.set_daemon_loading(self.presence.is_loading(self.daemon.hydrated));
         app.set_daemon_health(self.daemon_health());
         app.set_hider_health(self.hider_health());
-        app.set_hider_version(SharedString::from(self.hider.clone().unwrap_or_default()));
-        app.set_hider_socket(SharedString::from(self.hider_socket.as_str()));
+        app.set_hider_version(SharedString::from(self.hider().unwrap_or_default()));
+        app.set_hider_socket(SharedString::from(self.hider_socket()));
         app.set_daemon_version(SharedString::from(self.version.clone().unwrap_or_default()));
-        app.set_daemon_config(SharedString::from(self.config.as_str()));
-        app.set_daemon_realtime(self.realtime);
+        app.set_daemon_config(SharedString::from(self.config()));
+        app.set_daemon_realtime(self.is_realtime());
         app.set_tray_health(self.tray_health());
         app.set_tray_version(SharedString::from(self.tray.clone().unwrap_or_default()));
         let tray = app.global::<crate::Tray>();
@@ -209,15 +216,16 @@ impl Snapshot {
             tray.set_config_path(SharedString::from(self.tray_config.as_str()));
         }
         crate::about::refresh(app);
+        let seen = &self.daemon;
         crate::pads::show(
             app,
-            crate::pads::rows(&self.pads, &self.setups, &self.profiles, &self.identities),
+            crate::pads::rows(&seen.pads, &seen.setups, &seen.profiles, &seen.identities),
         );
         crate::setups::show(
             app,
             crate::setups::rows(
-                &self.setups,
-                &self
+                &seen.setups,
+                &seen
                     .profiles
                     .iter()
                     .map(|profile| profile.name.clone())
@@ -227,12 +235,12 @@ impl Snapshot {
         crate::profiles::show(
             app,
             crate::profiles::Known {
-                profiles: self.profiles.clone(),
-                setups: self.setups.clone(),
-                pads: self.pads.clone(),
-                fields: self.fields.clone(),
-                audio: self.audio.clone(),
-                hiding: self.hiding,
+                profiles: seen.profiles.clone(),
+                setups: seen.setups.clone(),
+                pads: seen.pads.clone(),
+                fields: seen.preset_form.fields().to_vec(),
+                audio: self.audio().cloned(),
+                hiding: self.hiding(),
             },
         );
         let banner = match (&self.version, self.daemon_health()) {
@@ -286,8 +294,9 @@ pub(crate) async fn follow(daemon: DaemonClient, tray: TrayClient, app: slint::W
 pub async fn watch(daemon: DaemonClient, tray: TrayClient, mut show: impl FnMut(Snapshot)) {
     let mut watcher = StateWatcher::new(&daemon, Some(&tray), StateWatcherConfig::default());
     let mut shown = None;
-    // A preset's fields, asked once of each daemon that comes.
-    let mut fields: Vec<Field> = Vec::new();
+    // Why the daemon last served no fields, as it was last logged: once
+    // for each refusal, the client asking again by itself.
+    let mut logged: Option<String> = None;
     // The answer that a service isn't there comes with no event, and
     // the window shows that service as loading until it does.
     let mut daemon_answer = std::pin::pin!(daemon.wait_presence_known());
@@ -296,16 +305,15 @@ pub async fn watch(daemon: DaemonClient, tray: TrayClient, mut show: impl FnMut(
     loop {
         // One read for a burst of events.
         while watcher.try_next().is_some() {}
-        let mut snapshot = Snapshot::read(&daemon, &tray);
-        if !snapshot.presence.is_up() {
-            fields.clear();
-        } else if fields.is_empty() {
-            match daemon.fetch_preset_form().await {
-                Ok(served) => fields = served,
-                Err(error) => warn!(%error, "the daemon didn't say what a preset's fields are"),
+        let snapshot = Snapshot::read(&daemon, &tray);
+        match &snapshot.daemon.preset_form {
+            PresetForm::Refused(why) if logged.as_ref() != Some(why) => {
+                warn!(why, "the daemon didn't say what a preset's fields are");
+                logged = Some(why.clone());
             }
+            PresetForm::Refused(_) => {}
+            _ => logged = None,
         }
-        snapshot.fields.clone_from(&fields);
         if shown.as_ref() != Some(&snapshot) {
             debug!(?snapshot, "the daemon's state changed");
             shown = Some(snapshot.clone());

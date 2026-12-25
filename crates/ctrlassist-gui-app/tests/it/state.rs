@@ -13,6 +13,24 @@ use tokio::sync::mpsc;
 
 use crate::support::find_by_accessible_id;
 
+/// What a client holds of a daemon that has said everything, and hides
+/// pads by `hiding`.
+fn hiding_by(hiding: Hiding) -> ctrlassist::Snapshot {
+    ctrlassist::Snapshot {
+        hydrated: true,
+        daemon: Some(ctrlassist::DaemonState {
+            version: VERSION.to_string(),
+            realtime: false,
+            hiding,
+            config: String::new(),
+            hider_version: None,
+            hider_socket: String::new(),
+            audio: ctrlassist::Audio::Idle,
+        }),
+        ..ctrlassist::Snapshot::default()
+    }
+}
+
 fn app() -> AppWindow {
     i_slint_backend_testing::init_no_event_loop();
     AppWindow::new().expect("the window builds on the testing backend")
@@ -99,9 +117,7 @@ fn the_window_shows_a_snapshot_and_the_banner_for_another_version() {
 
     let loading = Snapshot {
         presence: Presence::Up,
-        hydrated: false,
         version: None,
-        hiding: None,
         ..Snapshot::default()
     };
     loading.show(&app);
@@ -116,9 +132,8 @@ fn the_window_shows_a_snapshot_and_the_banner_for_another_version() {
 
     let running = Snapshot {
         presence: Presence::Up,
-        hydrated: true,
         version: Some(VERSION.to_string()),
-        hiding: Some(Hiding::Service),
+        daemon: hiding_by(Hiding::Service),
         ..Snapshot::default()
     };
     running.show(&app);
@@ -128,7 +143,7 @@ fn the_window_shows_a_snapshot_and_the_banner_for_another_version() {
 
     // Pads only grabbed: the hiding service isn't there.
     Snapshot {
-        hiding: Some(Hiding::Grab),
+        daemon: hiding_by(Hiding::Grab),
         ..running.clone()
     }
     .show(&app);
@@ -137,7 +152,7 @@ fn the_window_shows_a_snapshot_and_the_banner_for_another_version() {
     // The daemon just started and still looking for the service: being
     // looked for, not absent.
     Snapshot {
-        hiding: Some(Hiding::Looking),
+        daemon: hiding_by(Hiding::Looking),
         ..running.clone()
     }
     .show(&app);
@@ -227,9 +242,9 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
         snapshot = Snapshot::read(&client, &tray);
         // Until the daemon has looked for the hiding service, it says
         // it is looking.
-        if snapshot.hydrated
+        if snapshot.daemon.hydrated
             && snapshot.version.is_some()
-            && snapshot.hiding != Some(Hiding::Looking)
+            && snapshot.hiding() != Some(Hiding::Looking)
         {
             break;
         }
@@ -238,33 +253,43 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
     assert_eq!(
         snapshot,
         Snapshot {
-            audio: Some(ctrlassist::Audio::Off {
-                reason: "none in a test".to_string(),
-            }),
             presence: Presence::Up,
-            hydrated: true,
             version: Some(VERSION.to_string()),
-            // No hiding service at that socket: pads would be grabbed.
-            hiding: Some(Hiding::Grab),
-            hider: None,
-            // The socket this daemon was started with, as it says it.
-            hider_socket: socket.with_file_name("hider.sock").display().to_string(),
-            config: socket.with_file_name("config").display().to_string(),
-            // Granted or not is the machine's to say.
-            realtime: snapshot.realtime,
+            // What the client holds of the daemon, looked at below.
+            daemon: snapshot.daemon.clone(),
             tray_presence: Presence::Away,
             tray: None,
             tray_config: String::new(),
             notifications: None,
-            // Whatever pads this machine has are its own.
-            pads: snapshot.pads.clone(),
-            setups: Vec::new(),
-            // The default profile, which a daemon always keeps.
-            profiles: snapshot.profiles.clone(),
-            identities: snapshot.identities.clone(),
-            // Asked for by the loop that follows the daemon, not read.
-            fields: Vec::new(),
         }
+    );
+    assert_eq!(snapshot.daemon, client.snapshot());
+    assert!(snapshot.daemon.hydrated);
+    // No hiding service at that socket: pads would be grabbed.
+    assert_eq!(snapshot.hiding(), Some(Hiding::Grab));
+    assert_eq!(snapshot.hider(), None);
+    // The socket this daemon was started with, as it says it.
+    assert_eq!(
+        snapshot.hider_socket(),
+        socket.with_file_name("hider.sock").display().to_string()
+    );
+    assert_eq!(
+        snapshot.config(),
+        socket.with_file_name("config").display().to_string()
+    );
+    assert_eq!(
+        snapshot.audio(),
+        Some(&ctrlassist::Audio::Off {
+            reason: "none in a test".to_string(),
+        })
+    );
+    assert!(snapshot.daemon.setups.is_empty());
+    // The default profile, which a daemon always keeps.
+    assert!(!snapshot.daemon.profiles.is_empty());
+    // A preset's fields, which the client asked the daemon for itself.
+    assert_eq!(
+        snapshot.daemon.preset_form.fields(),
+        ctrlassist_protocol::form::fields()
     );
     assert_eq!(snapshot.daemon_health(), ServiceHealth::Ok);
 
@@ -277,7 +302,7 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert_eq!(snapshot.daemon_health(), ServiceHealth::Offline);
-    assert_eq!(snapshot.hiding, None);
+    assert_eq!(snapshot.hiding(), None);
 }
 
 /// How long a case waits for the clients to converge.

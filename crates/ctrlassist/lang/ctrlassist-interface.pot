@@ -1,0 +1,61 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR CtrlAssist contributors
+# This file is distributed under the same license as the ctrlassist-interface package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: ctrlassist-interface\n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: crates/ctrlassist/src/interface/status.rs
+msgid "Starting"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/status.rs
+msgid "Running"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/status.rs
+msgid "Held"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/status.rs
+msgid "Failed"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/status.rs
+msgid "Not set up"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/status.rs
+msgid "Wrong"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/status.rs
+msgid "Ready"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/status.rs
+msgid "Waiting"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/status.rs
+msgid "Unfinished"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/status.rs
+msgid "Saving…"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/status.rs
+msgid "Applying…"
+msgstr ""

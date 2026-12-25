@@ -483,50 +483,6 @@ msgstr ""
 msgid "The daemon couldn't reload"
 msgstr ""
 
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Starting"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Running"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Held"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Failed"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Not set up"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Wrong"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Ready"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Waiting"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Unfinished"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Saving…"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Applying…"
-msgstr ""
-
 #: crates/ctrlassist-gui/ui/components/about_pane.slint
 msgctxt "ComponentRow"
 msgid "Config"

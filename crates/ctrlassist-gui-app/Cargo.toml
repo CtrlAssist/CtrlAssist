@@ -36,7 +36,7 @@ screenshots = [
 anyhow = { workspace = true }
 ashpd = { workspace = true }
 clap = { workspace = true }
-ctrlassist = { workspace = true }
+ctrlassist = { workspace = true, features = ["interface"] }
 ctrlassist-diagnostic = { workspace = true }
 ctrlassist-gui = { workspace = true }
 ctrlassist-icons = { workspace = true }

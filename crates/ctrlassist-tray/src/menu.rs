@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 
 use ctrlassist::form::{self, Field, Kind, PRESET, Values};
+use ctrlassist::interface::Status;
 use ctrlassist::{Audio, Hiding, Pad, Phase, Profile, Setup, binding};
 use ctrlassist_protocol::profile::{DEFAULT, PadRef};
 use ctrlassist_protocol::rpc;
@@ -420,10 +421,10 @@ fn part_entries(view: &View, setup: &Setup, entries: &mut Vec<Entry>) {
 /// The profile shown as `shown` with the phase of the setup that runs
 /// it, as the window says the phase, and the icon for it.
 fn phase_row(shown: &str, phase: Phase) -> (String, Icon) {
-    let (row, icon) = match phase {
-        Phase::Running => (gettext("{0} (Running)"), icon::START),
-        Phase::Held => (gettext("{0} (Held)"), icon::HELD),
-        Phase::Failed => (gettext("{0} (Failed)"), icon::FAILED),
+    let (row, icon) = match Status::from_phase(phase) {
+        Status::Running => (gettext("{0} (Running)"), icon::START),
+        Status::Held => (gettext("{0} (Held)"), icon::HELD),
+        Status::Failed => (gettext("{0} (Failed)"), icon::FAILED),
         _ => (gettext("{0} (Starting)"), icon::STARTING),
     };
     (row.replace("{0}", shown), icon)

@@ -59,13 +59,18 @@ pub fn load_icons(app: &AppWindow) {
 
 /// Binds the window's gettext catalog: for Slint's `@tr()` strings, through
 /// the crate that compiles them, and for this crate's `gettext()` calls,
-/// which read the process's default domain. Only English ships: with no
+/// which read the process's default domain; and the interface model's. Only English ships: with no
 /// catalog for the user's language, every string is its literal in the
 /// source.
 pub fn bind_catalog() {
     init_translations();
     if let Err(error) = gettextrs::textdomain(GETTEXT_DOMAIN) {
         warn!(%error, "the gettext domain couldn't be selected: the window's own words stay in English");
+    }
+    // What the interface model says, a status's word among it, is in a
+    // domain of the model's own, read from beside the window's.
+    if let Err(error) = ctrlassist::interface::bind_catalogs(std::path::Path::new(LANG_DIR)) {
+        warn!(%error, "the interface model's catalogs couldn't be bound: its words stay in English");
     }
 }
 

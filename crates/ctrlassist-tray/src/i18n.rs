@@ -74,6 +74,9 @@ unsafe fn start(catalogs: Option<&Path>) -> io::Result<Option<String>> {
     let locale = unsafe { gettextrs::setlocale(LocaleCategory::LcMessages, "") };
     if let Some(catalogs) = catalogs {
         gettextrs::bindtextdomain(DOMAIN, catalogs)?;
+        // What the interface model says is in a domain of its own, whose
+        // catalogs are installed beside the tray's.
+        ctrlassist::interface::bind_catalogs(catalogs)?;
     }
     // The catalogs' text arrives as UTF-8 whatever the locale's own
     // encoding, which is what a Rust string holds.

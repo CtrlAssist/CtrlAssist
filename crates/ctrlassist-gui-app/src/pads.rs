@@ -106,7 +106,7 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
             // It goes by the name a game sees it under, as a real pad
             // does; which profile's it is, is said under that.
             let name = known.map_or_else(|| identity.clone(), |known| known.name.clone());
-            let status = status::of(&setup.name, None, false, std::slice::from_ref(setup), &[]);
+            let status = status::Status::from_phase(setup.phase);
             PadRow {
                 is_virtual: true,
                 key: SharedString::from(key_of(&id)),
@@ -148,7 +148,7 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
                     name: SharedString::from(setup.name.as_str()),
                     part: SharedString::from(status::capitalized(&sink.name)),
                     word: SharedString::from(status.word()),
-                    tone: SharedString::from(status.tone()),
+                    tone: SharedString::from(status::tone_name(status.tone())),
                 }])),
                 ..PadRow::default()
             }
@@ -164,7 +164,7 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
     let plans: Vec<(&str, Plan, bool)> = profiles
         .iter()
         .filter_map(|profile| {
-            let (plan, unset) = status::plan_of(profile)?;
+            let (plan, unset) = ctrlassist::interface::plan(profile)?;
             Some((profile.name.as_str(), plan, unset))
         })
         .collect();
@@ -199,12 +199,13 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                         .sources
                         .iter()
                         .find(|source| source.pad.matches(&pad.id, pad.vendor, pad.product))?;
-                    let status = status::of(name, Some(plan), *unset, setups, pads);
+                    let status =
+                        ctrlassist::interface::status(name, Some(plan), *unset, setups, pads);
                     Some(PadProfileRow {
                         name: SharedString::from(*name),
                         part: SharedString::from(status::capitalized(&source.name)),
                         word: SharedString::from(status.word()),
-                        tone: SharedString::from(status.tone()),
+                        tone: SharedString::from(status::tone_name(status.tone())),
                     })
                 })
                 .collect();

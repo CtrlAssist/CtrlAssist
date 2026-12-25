@@ -3,8 +3,9 @@
 //! each profile is, what a pad or a profile is called.
 
 use ctrlassist::form;
-use ctrlassist::{DaemonClient, Hiding, Pad, Phase, Profile, Setup, Snapshot, binding};
-use ctrlassist_protocol::profile::{PadRef, Profile as Checked};
+pub use ctrlassist::interface::Status;
+use ctrlassist::{DaemonClient, Hiding, Pad, Profile, Setup, Snapshot, binding, interface};
+use ctrlassist_protocol::profile::PadRef;
 
 /// The bus numbers the kernel gives the two a pad is usually on.
 const BUS_USB: u16 = 3;
@@ -25,69 +26,6 @@ pub struct View {
     /// the daemon published, the daemon's own state, the pads, the
     /// profiles, the setups and a preset's fields.
     pub snapshot: Snapshot,
-}
-
-/// How a profile is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Status {
-    /// Its setup is on its way to running.
-    Starting,
-    /// Its setup runs, with its virtual pads there.
-    Running,
-    /// Its setup waits for a pad that left.
-    Held,
-    /// Its setup stopped working; stopping it clears it.
-    Failed,
-    /// Its pads are still to choose.
-    NotSetUp,
-    /// The daemon can't run it as it is written.
-    Wrong,
-    /// Every controller it names is connected and in no setup: started
-    /// now, it would run.
-    Ready,
-    /// A controller it names is away, or in a setup.
-    Waiting,
-}
-
-impl Status {
-    /// The word a person reads.
-    #[must_use]
-    pub fn word(self) -> &'static str {
-        match self {
-            Self::Starting => "Starting",
-            Self::Running => "Running",
-            Self::Held => "Held",
-            Self::Failed => "Failed",
-            Self::NotSetUp => "Not set up",
-            Self::Wrong => "Wrong",
-            Self::Ready => "Ready",
-            Self::Waiting => "Waiting",
-        }
-    }
-
-    /// Its mark in a list, each of a shape of its own so that none rests
-    /// on its color: the tray's, and a blank for one that isn't running.
-    #[must_use]
-    pub fn mark(self) -> &'static str {
-        match self {
-            Self::Starting => "⟳",
-            Self::Running => "▶",
-            Self::Held => "⏸",
-            Self::Failed => "■",
-            Self::NotSetUp => "○",
-            Self::Wrong => "!",
-            Self::Ready | Self::Waiting => " ",
-        }
-    }
-
-    /// Whether a setup of the profile exists, in whatever phase.
-    #[must_use]
-    pub fn exists(self) -> bool {
-        matches!(
-            self,
-            Self::Starting | Self::Running | Self::Held | Self::Failed
-        )
-    }
 }
 
 /// A virtual pad that exists now.
@@ -249,39 +187,10 @@ impl View {
             .map_or_else(|| id.to_string(), pad_label)
     }
 
-    /// How the profile is.
+    /// How the profile is, as every interface says it.
     #[must_use]
     pub fn status(&self, profile: &Profile) -> Status {
-        if let Some(setup) = self.setup(&profile.name) {
-            return match setup.phase {
-                Phase::Running => Status::Running,
-                Phase::Held => Status::Held,
-                Phase::Failed => Status::Failed,
-                // Starting, and any phase a later daemon adds.
-                _ => Status::Starting,
-            };
-        }
-        if !profile.unset.is_empty() {
-            return Status::NotSetUp;
-        }
-        if profile.problem.is_some() {
-            return Status::Wrong;
-        }
-        // Ready as the window and the tray have it: each part a pad of
-        // its own, as a start would bind them.
-        let ready = Checked::check(&profile.toml).is_ok_and(|plan| {
-            let parts: Vec<(&str, &PadRef)> = plan
-                .sources
-                .iter()
-                .map(|source| (source.name.as_str(), &source.pad))
-                .collect();
-            binding::is_ready(&self.snapshot.pads, &parts)
-        });
-        if ready {
-            Status::Ready
-        } else {
-            Status::Waiting
-        }
+        interface::profile_status(profile, &self.snapshot.setups, &self.snapshot.pads)
     }
 
     /// The profiles in the order they are listed: those with a setup
@@ -290,7 +199,7 @@ impl View {
     pub fn listed_profiles(&self) -> Vec<&Profile> {
         let mut profiles: Vec<&Profile> = self.snapshot.profiles.iter().collect();
         profiles.sort_by(|a, b| {
-            let rank = |profile: &Profile| !self.status(profile).exists();
+            let rank = |profile: &Profile| !self.status(profile).has_setup();
             rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name))
         });
         profiles
@@ -369,7 +278,7 @@ impl View {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use ctrlassist::{DaemonState, PresetForm, SetupNode, SetupSink, SetupSource};
+    use ctrlassist::{DaemonState, Phase, PresetForm, SetupNode, SetupSink, SetupSource};
 
     use super::*;
 
@@ -473,7 +382,11 @@ pub(crate) mod tests {
                     pad(DUALSENSE, "DualSense Wireless Controller", true, taken),
                 ],
                 profiles: vec![
-                    profile("default", "mode = \"priority\"\n"),
+                    // As the daemon publishes one that lacks only its pads.
+                    Profile {
+                        unset: vec!["primary".to_string(), "assist".to_string()],
+                        ..profile("default", "mode = \"priority\"\n")
+                    },
                     profile("couch", COUCH),
                     profile("graph", FULL),
                 ],
@@ -499,8 +412,7 @@ pub(crate) mod tests {
 
     #[test]
     fn profiles_are_listed_with_those_that_have_a_setup_first() {
-        let mut view = view(Some(Phase::Held));
-        view.snapshot.profiles[0].unset = vec!["primary".to_string(), "assist".to_string()];
+        let view = view(Some(Phase::Held));
         let listed: Vec<(&str, Status)> = view
             .listed_profiles()
             .into_iter()
@@ -532,7 +444,7 @@ pub(crate) mod tests {
         assert_eq!(status(&view, "couch"), Status::Waiting);
         assert_eq!(status(&view, "graph"), Status::Ready);
         assert_eq!(Status::Waiting.word(), "Waiting");
-        assert!(!Status::Ready.exists() && !Status::Waiting.exists());
+        assert!(!Status::Ready.has_setup() && !Status::Waiting.has_setup());
         // Two parts of one model need two pads of it.
         let mut view = self::view(None);
         view.snapshot.profiles[1].toml =

@@ -557,7 +557,7 @@ impl App {
         let name = &profile.name;
         match row {
             Row::Run => match view.status(profile) {
-                status if status.exists() => {
+                status if status.has_setup() => {
                     self.modal = Some(Modal::Confirm {
                         question: format!(
                             "Stop {name}? Its virtual pads go, and its controllers are shown to games again."
@@ -603,7 +603,7 @@ impl App {
             // A setup goes by its profile's name: one whose profile is
             // renamed or deleted would go on running with nothing here
             // to stop it by.
-            Row::Rename | Row::Delete if view.status(profile).exists() => {
+            Row::Rename | Row::Delete if view.status(profile).has_setup() => {
                 self.refuse(format!(
                     "{name} is running: stop it before renaming or deleting it"
                 ));

@@ -4,6 +4,8 @@
 mod connection;
 mod error;
 mod handshake;
+#[cfg(feature = "interface")]
+pub mod interface;
 pub mod lanes;
 mod lifetime;
 mod mirror;

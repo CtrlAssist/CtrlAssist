@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions under Answered are theirs, and the others are this plan's, to be turned down where they are wrong. Nothing is built.
 - **Branch:** `docs/web-interface-plan`, which the plans were written on and the maintainer chose to build the first pull request on.
-- **Next action:** the first step.
+- **Next action:** the labels, the second step. The first is built: the module behind its feature, its domain and template, and the status, with the window, the terminal interface and the tray on it.
 
 ## Goal
 
@@ -88,4 +88,8 @@ By the maintainer, 2026-12-25.
 
 ## Deviations
 
-None yet.
+- **The model's status has the three of an interface's own requests from the start** (Unfinished, Saving, Applying), with their words and tones, where the plan had them stay the window's until the requests move. Only the window says them yet; which of them a profile is in is still worked out there.
+- **The terminal interface says Wrong of a profile that can't be worked out though the daemon found nothing wrong with it,** as the window does, where it said Waiting. No daemon publishes such a profile; its tests' default profile did, and now carries the keys a daemon publishes for one that lacks only its pads, so it reads Not set up.
+- **The tray keeps its own sentences for a setup's phase** (`"{0}: Held · {1}"`, `"{0} (Held)"`), a sentence being one message: it goes by the model's status and not by its word. Its list of what could start is the model's Ready.
+- **`Status::exists` is `has_setup`,** by the conventions' predicate names.
+- **The window binds the model's catalogs to its source tree's `lang/`,** where its own are read from until something installs them, and the made-up language is written there for both.

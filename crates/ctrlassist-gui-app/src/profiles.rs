@@ -462,7 +462,13 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
             let status = if why.is_some() || (kept.is_none() && !gone) {
                 Status::Unfinished
             } else {
-                crate::status::of(name, plan.as_ref(), unset, &known.setups, &known.pads)
+                ctrlassist::interface::status(
+                    name,
+                    plan.as_ref(),
+                    unset,
+                    &known.setups,
+                    &known.pads,
+                )
             };
             // How many pads it takes and makes: as the profile says, or
             // as its setup has them when the profile is gone.
@@ -558,7 +564,7 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                 shape: SharedString::from(shape),
                 mode_label: SharedString::from(mode_label),
                 word: SharedString::from(status.word()),
-                word_tone: SharedString::from(status.tone()),
+                word_tone: SharedString::from(crate::status::tone_name(status.tone())),
                 note: SharedString::from(note),
                 amiss: SharedString::from(
                     setup.map(|setup| amiss(setup, known)).unwrap_or_default(),
@@ -653,7 +659,7 @@ fn render(app: &AppWindow) {
                     Status::Saving
                 };
                 row.word = SharedString::from(status.word());
-                row.word_tone = SharedString::from(status.tone());
+                row.word_tone = SharedString::from(crate::status::tone_name(status.tone()));
             }
         }
     });

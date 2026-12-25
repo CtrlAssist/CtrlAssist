@@ -3,6 +3,7 @@
 //! said by color alone.
 
 use ctrlassist::form::{Field, Kind};
+use ctrlassist::interface::Tone;
 use ctrlassist::{Audio, Pad, Phase, Profile, Setup};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -27,12 +28,12 @@ fn bold() -> Style {
 /// The color a status is shown in, beside its mark and its word: the
 /// tone the window gives the same status.
 fn tone(status: Status) -> Style {
-    match status {
-        Status::Running => Style::new().fg(Color::Green),
-        Status::Held => Style::new().fg(Color::Yellow),
-        Status::Starting | Status::Ready => Style::new().fg(Color::Blue),
-        Status::Failed | Status::Wrong => Style::new().fg(Color::Red),
-        Status::NotSetUp | Status::Waiting => dim(),
+    match status.tone() {
+        Tone::Success => Style::new().fg(Color::Green),
+        Tone::Warn => Style::new().fg(Color::Yellow),
+        Tone::Info => Style::new().fg(Color::Blue),
+        Tone::Danger => Style::new().fg(Color::Red),
+        Tone::Neutral => dim(),
     }
 }
 
@@ -440,7 +441,7 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
     }
     while let Some(row) = rows.next_if(|row| matches!(row, Row::Run | Row::Update)) {
         match row {
-            Row::Run if status.exists() => shown.row(
+            Row::Run if status.has_setup() => shown.row(
                 "Stop…",
                 match status {
                     Status::Held => "it waits for a controller that left",
@@ -537,7 +538,11 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
     }
 
     shown.heading("PROFILE");
-    let held_by_setup = if status.exists() { "stop it first" } else { "" };
+    let held_by_setup = if status.has_setup() {
+        "stop it first"
+    } else {
+        ""
+    };
     for row in rows {
         match row {
             Row::Rename => shown.row("Rename…", held_by_setup),
@@ -757,7 +762,7 @@ pub(crate) mod tests {
         );
         // The running one first, and under the cursor.
         assert_shows(&screen, "│› ▶ couch");
-        assert_shows(&screen, "│    default");
+        assert_shows(&screen, "│  ○ default");
         assert_shows(&screen, "│    graph");
         assert_shows(&screen, " couch ▶ Running ");
         assert_shows(&screen, "Stop…        games see its virtual controller");

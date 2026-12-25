@@ -5,8 +5,9 @@
 //! Plain text from a view, so it is tested without a desktop.
 
 use ctrlassist::form::{self, Kind, PRESET};
-use ctrlassist::{Phase, Profile, Setup, binding};
-use ctrlassist_protocol::profile::{DEFAULT, PadRef, Profile as Checked};
+use ctrlassist::interface::{self, Status};
+use ctrlassist::{Phase, Profile, Setup};
+use ctrlassist_protocol::profile::DEFAULT;
 
 use crate::i18n::gettext;
 use crate::menu::{self, capitalized, pair, short, virtual_name};
@@ -48,13 +49,15 @@ fn mode(view: &View, profile: &Profile) -> Option<String> {
 /// the phase, and its mode where it has one. The mode's label is the
 /// daemon's own text.
 fn setup_line(name: &str, phase: Phase, mode: Option<&str>) -> String {
-    let line = match (phase, mode.is_some()) {
-        (Phase::Running, false) => gettext("{0}: Running"),
-        (Phase::Running, true) => gettext("{0}: Running · {1}"),
-        (Phase::Held, false) => gettext("{0}: Held"),
-        (Phase::Held, true) => gettext("{0}: Held · {1}"),
-        (Phase::Failed, false) => gettext("{0}: Failed"),
-        (Phase::Failed, true) => gettext("{0}: Failed · {1}"),
+    // A sentence for each status a setup has, the model's word for it
+    // being one a translator couldn't move within the line.
+    let line = match (Status::from_phase(phase), mode.is_some()) {
+        (Status::Running, false) => gettext("{0}: Running"),
+        (Status::Running, true) => gettext("{0}: Running · {1}"),
+        (Status::Held, false) => gettext("{0}: Held"),
+        (Status::Held, true) => gettext("{0}: Held · {1}"),
+        (Status::Failed, false) => gettext("{0}: Failed"),
+        (Status::Failed, true) => gettext("{0}: Failed · {1}"),
         (_, false) => gettext("{0}: Starting"),
         (_, true) => gettext("{0}: Starting · {1}"),
     };
@@ -109,24 +112,16 @@ fn setup_lines(view: &View, setup: &Setup, target: Option<&str>, lines: &mut Vec
     }
 }
 
-/// The kept profiles that could start now, as the window's "Ready": not
-/// running, nothing wrong, and a pad of its own for each part, as
-/// [`binding::is_ready`] has it.
+/// The kept profiles that could start now: those the interface model
+/// says are [`Status::Ready`], as the window does.
 #[must_use]
 pub fn ready(view: &View) -> Vec<&str> {
     view.snapshot
         .profiles
         .iter()
-        .filter(|profile| profile.problem.is_none() && view.setup(&profile.name).is_none())
         .filter(|profile| {
-            Checked::check(&profile.toml).is_ok_and(|plan| {
-                let parts: Vec<(&str, &PadRef)> = plan
-                    .sources
-                    .iter()
-                    .map(|source| (source.name.as_str(), &source.pad))
-                    .collect();
-                binding::is_ready(&view.snapshot.pads, &parts)
-            })
+            interface::profile_status(profile, &view.snapshot.setups, &view.snapshot.pads)
+                == Status::Ready
         })
         .map(|profile| profile.name.as_str())
         .collect()

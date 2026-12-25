@@ -2572,10 +2572,19 @@ impl Reactor {
                     }
                 }
             }
+            // It is on its way to something else, and says to what: an
+            // update asked while an earlier one is taken up isn't told
+            // that the setup is stopping.
             _ => {
+                let doing = match (&entry.stopping, &entry.taking) {
+                    (Some(Waiting::Stop(_)), _) => "is stopping",
+                    (Some(Waiting::Update(_)), _) => "is restarting for an earlier change",
+                    (None, Some(_)) => "is taking an earlier change",
+                    (None, None) => "is starting",
+                };
                 let refusal = WireError::refusal(
                     ErrorCode::SetupBusy,
-                    format!("the setup {name} is starting or stopping; ask again once it has"),
+                    format!("the setup {name} {doing}; ask again once it has"),
                 );
                 responder.err(&refusal).await;
             }
@@ -5027,6 +5036,7 @@ mod tests {
         assert!(matches!(
             busy,
             Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
+                && refusal.message == "the setup couch is starting; ask again once it has"
         ));
 
         // Running, an update to another identity waits for the input
@@ -5049,10 +5059,14 @@ mod tests {
             rig.reactor.setups.entries["couch"].stopping,
             Some(Waiting::Update(_))
         ));
+        // The second is told what the setup is doing, which isn't
+        // stopping.
         let second = ask_update(&mut rig, true).await.await.unwrap();
         assert!(matches!(
             second,
             Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
+                && refusal.message
+                    == "the setup couch is restarting for an earlier change; ask again once it has"
         ));
         drop(updating);
 

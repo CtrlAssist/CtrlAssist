@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions below are theirs. Nothing is built.
+- **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions below are theirs. All but the last step is built: the daemon publishes a pad's place in the order the pads connected; the rule is `ctrlassist_protocol::binding`, which the daemon binds by; and the window, the tray and the terminal interface call it, their own copies gone. The architecture and the idea say so already.
 - **Branch:** `refactor/one-binding`, from `main` as of [#156](https://github.com/CtrlAssist/CtrlAssist/pull/156)'s merge.
-- **Next action:** the steps in order.
+- **Next action:** CI's verdict on the tests that make pads, which were not run here, and the maintainer's look at the terminal interface's Ready and Waiting. Then this plan retired.
 
 ## Goal
 
@@ -49,7 +49,7 @@ Each step is a commit that passes `prek run -a`. The tests that make pads run in
 4. **The window on them,** its copies and its run of the cases gone.
 5. **The tray on them,** likewise.
 6. **The terminal interface on them:** Ready and Waiting, and the shared pick. Verified by its view and app tests, with a case its old pick got wrong.
-7. **The plan retired:** the architecture's account of the tray's pick made the rule's own, and the idea cut down to the device crate the window links.
+7. **The plan retired.** The architecture's account of the tray's pick is made the rule's own, and the idea cut down to the device crate the window links, as the clients move.
 
 One thing changes on a screen: the terminal interface's status column, which the maintainer looks at once. Nothing is owed on hardware.
 

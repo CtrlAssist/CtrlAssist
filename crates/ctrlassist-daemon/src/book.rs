@@ -883,6 +883,7 @@ impl Book {
             // The reactor's to say, which knows what a setup makes of it.
             identify: row.known.rumble != Some(false),
             bus: row.connected().then_some(row.bus),
+            connection: row.connected().then_some(row.connected),
             // One that left may come back at another level.
             battery: row.battery.filter(|_| row.connected()),
         })
@@ -1199,6 +1200,11 @@ mod tests {
             ["address:aa:bb:cc:dd:ee:02", "address:aa:bb:cc:dd:ee:01"]
         );
         assert_eq!(book.fitting(&exact), ["address:aa:bb:cc:dd:ee:01"]);
+        // The order is published, for a client to bind by.
+        let connection = |book: &Book, id: &str| book.pad(id).unwrap().connection;
+        let earlier = connection(&book, "address:aa:bb:cc:dd:ee:02");
+        let later = connection(&book, "address:aa:bb:cc:dd:ee:01");
+        assert!(earlier.is_some() && earlier < later);
         assert!(book.fits("address:aa:bb:cc:dd:ee:01", &model));
         assert!(!book.fits("address:aa:bb:cc:dd:ee:02", &exact));
         assert!(!book.fits("address:none", &model));
@@ -1220,6 +1226,7 @@ mod tests {
         book.set_hidden("address:never-seen", true);
         assert!(book.pad("address:aa:bb:cc:dd:ee:02").unwrap().hidden);
         book.left(&syspath("/dev/input/event6"));
+        assert_eq!(connection(&book, "address:aa:bb:cc:dd:ee:02"), None);
         let refused = book.forget("aa:bb:cc:dd:ee:02").unwrap_err();
         assert_eq!(refused.code, ErrorCode::PadInUse);
 
@@ -1232,6 +1239,7 @@ mod tests {
             book.fitting(&model),
             ["address:aa:bb:cc:dd:ee:01", "address:aa:bb:cc:dd:ee:02"]
         );
+        assert!(connection(&book, "address:aa:bb:cc:dd:ee:02") > later);
     }
 
     #[test]

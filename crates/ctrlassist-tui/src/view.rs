@@ -376,6 +376,7 @@ pub(crate) mod tests {
             rumble: Some(true),
             identify: true,
             bus: Some(BUS_USB),
+            connection: None,
         }
     }
 

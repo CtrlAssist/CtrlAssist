@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions below are theirs. Nothing is built.
 - **Branch:** `refactor/one-binding`, from `main` as of [#156](https://github.com/CtrlAssist/CtrlAssist/pull/156)'s merge.
-- **Next action:** the maintainer's word on the questions under Open, then the steps in order.
+- **Next action:** the steps in order.
 
 ## Goal
 
@@ -33,7 +33,7 @@ Where they differ:
 ## Decisions
 
 - **The rule is in the protocol crate, and the daemon uses it too.** A module of pure functions beside the profile schema they read: no session, nothing awaited. The daemon's start gives it its book's pads and a client gives it a snapshot's, so there is one statement of the two passes for all four. Nothing checks a rule written twice but a cases file; written once it needs none to agree with itself.
-- **The daemon publishes the order it binds by.** A pad's published state gains the count of connections at which it last connected, lower being earlier, which is what `Book::fitting` sorts by. A required field, with no default. The clients bind by it, and so name the pad a start takes.
+- **The daemon publishes the order it binds by.** A pad's published state gains the count of connections at which it last connected, lower being earlier, which is what `Book::fitting` sorts by. It is absent while the pad isn't connected, as a pad's `bus` is. The clients bind by it, and so name the pad a start takes.
 - **What moves is everything the tray and the window both have:** the binding, the pad each part has while its setup runs (`taken`), the pad to show for a part that has none (`meant`), a pick worked into a profile's values, and whether a profile could start now (`ready`).
 - **A profile's status word stays each client's own.** The window has states the others lack (Saving, Applying, Unfinished). Each works out Ready from the shared `ready`.
 - **The terminal interface moves onto all of it.** It shows Ready and Waiting where it showed Stopped, and its pick is the shared one.
@@ -59,10 +59,15 @@ One thing changes on a screen: the terminal interface's status column, which the
 - **`rebind`'s own rule,** which pads a running setup keeps through a change.
 - **A shared status type.**
 
-## Open
+## Answered
 
-- The field's name and what it holds for a pad that isn't connected.
-- One pull request or two.
+By the maintainer, 2026-12-25.
+
+- **Where the rule lives:** the protocol crate, with the daemon on it too.
+- **The order:** the daemon publishes it, as `connection` on a pad, absent while the pad isn't connected, as its `bus` is.
+- **The terminal interface:** all of it, Ready and Waiting and the shared pick.
+- **What moves:** the binding, `taken`, `meant`, the pick and `ready`; no shared status type.
+- **Pull requests:** one.
 
 ## Deviations
 

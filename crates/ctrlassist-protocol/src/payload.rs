@@ -215,6 +215,14 @@ pub struct Pad {
     /// 3 is USB, 5 is Bluetooth. Absent while the pad isn't connected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bus: Option<u16>,
+    /// Where the pad stands among the connected pads, in the order they
+    /// connected: lower connected earlier. A part of a profile that
+    /// names a model takes the earliest free pad of it, so a client
+    /// that goes by this names the pad a start takes. The number itself
+    /// means nothing, and a pad that connects again has a new one.
+    /// Absent while the pad isn't connected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<u64>,
     /// The pad's battery, as the kernel's driver last reported it, or
     /// as the pad itself did for a Steam Controller that a setup holds.
     /// `None` for a pad that has no battery or isn't connected, or

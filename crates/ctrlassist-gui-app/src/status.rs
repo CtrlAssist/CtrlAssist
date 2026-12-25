@@ -311,6 +311,7 @@ mod tests {
             rumble: Some(true),
             identify: true,
             bus: None,
+            connection: None,
         }
     }
 

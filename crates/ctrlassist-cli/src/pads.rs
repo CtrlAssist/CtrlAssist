@@ -246,6 +246,7 @@ mod tests {
             rumble,
             identify: true,
             bus: None,
+            connection: None,
         };
         assert_eq!(
             rumble_word(&pad(0x28de, 0x1302, Some(false))),
@@ -271,6 +272,7 @@ mod tests {
             rumble: None,
             identify: true,
             bus: None,
+            connection: None,
         };
         assert_eq!(connected_word(&pad(true, false)), "yes");
         assert_eq!(connected_word(&pad(true, true)), "no access");

@@ -313,6 +313,7 @@ mod tests {
             rumble: None,
             identify: true,
             bus: None,
+            connection: None,
         }
     }
 

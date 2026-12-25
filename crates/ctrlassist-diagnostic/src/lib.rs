@@ -480,6 +480,7 @@ mod tests {
                 rumble: Some(true),
                 identify: true,
                 bus: None,
+                connection: None,
             }],
             setups: vec![setup],
             profiles: vec![Profile {
@@ -702,6 +703,7 @@ mod tests {
                 rumble: Some(true),
                 identify: true,
                 bus: None,
+                connection: None,
             }],
             daemon_host: Some(host()),
             client_host: host(),

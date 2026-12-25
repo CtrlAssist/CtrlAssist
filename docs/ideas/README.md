@@ -54,7 +54,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`flatpak-host-hiding-service.md`](flatpak-host-hiding-service.md) — the hiding service alone on a host that can't take a package, for the Flatpak to use as it uses one already there.
 - [`virtual-pad-permissions.md`](virtual-pad-permissions.md) — access to virtual pads for other users or sandboxes.
 - [`appstream-metainfo-and-icon.md`](appstream-metainfo-and-icon.md) — a release list for the metainfo a software center reads, and an icon of CtrlAssist's own, where the Flatpak has Breeze's pad and the packages the theme's.
-- [`runtime-crate.md`](runtime-crate.md) — what is left for the clients to share now that the runtime crate is there: one snapshot of the mirror, a preset's fields kept by the SDK, and a pad's tag.
+- [`clients-still-to-share.md`](clients-still-to-share.md) — what the clients could still share: the working out of which pads a start would bind, which the tray and the window each have; and the device crate the window links for its host report.
 - [`hider-rebind-options.md`](hider-rebind-options.md) — the two ways an unprivileged hiding service can have a pad's driver re-bound, and the root kept and shrunk that was set aside.
 - [`uhid-behind-the-service.md`](uhid-behind-the-service.md) — the hiding service could make the virtual DualSense so the seat user needs no uhid grant; the form that closes the risk puts a process in every report's path.
 - [`hider-reload-on-upgrade.md`](hider-reload-on-upgrade.md) — a reload that has the hiding service exit once its last connection closes, so an upgrade shows no hidden pad.

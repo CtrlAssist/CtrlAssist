@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** the approach, planned with the maintainer on 2026-12-25 by question and answer. Nothing is built. The decisions below are theirs; what is still open is listed, and the steps are an order of work, not yet commit-sized.
-- **Next action:** a plan of its own for the interface model the window, the terminal interface and this one share, which comes first. Then the open questions here, the rendering one by a spike.
+- **Next action:** [the interface model](interface-model.md) the window, the terminal interface and this one share, which comes first. Then the open questions here, the rendering one by a spike.
 
 ## Goal
 
@@ -50,7 +50,7 @@ One run of the finished interface from the overlay, on a real session with a set
 
 ## Steps
 
-1. The shared interface model, by its own plan, with the window and the terminal interface on it.
+1. [The shared interface model](interface-model.md), with the window, the terminal interface and the tray on it.
 2. The rendering spike, and its finding written here.
 3. The open questions answered with the maintainer, and this plan's steps made commit-sized.
 4. The service: its connection, its guard, the page.

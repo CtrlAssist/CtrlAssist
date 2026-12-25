@@ -1,0 +1,90 @@
+# One interface model
+
+## State
+
+- **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions under Answered are theirs, and the others are this plan's, to be turned down where they are wrong. Nothing is built.
+- **Next action:** the maintainer's read of this plan, the open questions at its end, then the first step.
+
+## Goal
+
+What an interface shows of the daemon's state, and what it asks of the daemon, written once: for the settings window, the terminal interface and the tray, and for [the web interface](web-interface.md), which begins as a fourth renderer of it. An interface is left with drawing and input.
+
+Each has its own today, and they are kept alike by hand: the terminal interface's tones were set to the window's by reading the window's code. A fourth copy is what this plan is ahead of.
+
+## What is there now
+
+Read on 2026-12-25. The window's `pads.rs`, `setups.rs` and `live.rs` and the tray's `tray.rs` were read by their outlines only; the step that moves each reads it whole.
+
+| What | The window (`ctrlassist-gui-app`) | The terminal interface (`ctrlassist-tui`) | The tray (`ctrlassist-tray`) |
+|---|---|---|---|
+| A profile's status | `status::Status`, eleven of them, three being of its own requests (Unfinished, Saving, Applying); `status::of` over a plan worked out by `plan_of` | `view::Status`, eight; `View::status` | no type: a setup's phase in `tip::setup_line` and `menu::phase_row`, and `tip::ready` for what could start |
+| Its word | `Status::word`, gettext | `Status::word`, English in the code | sentences of its own, gettext in its own domain |
+| Its tone and mark | `Status::tone`, a chip's name as text | tones in `draw::tone`, marks in `Status::mark` | an icon for each phase |
+| A pad's label, how it is connected, a part's name, an identity's name | `profiles::pad_label`, `profiles::connection`, `status::capitalized`, `status::identity` | `view::pad_label`, `view::connection`, `View::pad_name` | `menu::capitalized`, `menu::short`, `menu::virtual_name`, `View::pad_name` |
+| The lists and their order | `profiles::rows`, `pads.rs` | `View::listed_profiles`, `View::listed_pads`, `View::profiles_naming` | `menu::listed`, `menu::pad_entries` |
+| A profile's detail | `profiles::field_row`, `use_row`, `taken_row`, `output_row`, `setup_note`, `amiss` | `app::profile_rows`, `app::node_choices`, `View::form_of` | `menu::field_entries`, `pad_entry`, `choice_entry`, `number_entry`, `switch_entry`, `part_entries`, `control_entries`, `amiss_entries` |
+| How the daemon is | `state::health`, `Snapshot::daemon_health` and its neighbors, `reload_summary` | `view::hiding_word`, the daemon's line in `draw.rs` | `menu::status_text`, `menu::mismatch_text` |
+| What is asked | `profiles::Op` with `Ask` and `Change` | `app::Request` | `tray::Action`, from `menu::Command` |
+| Which request waits for which | `Op::lane`, `stops`, `ends_with_its_setup`, `carried_by`, over the SDK's `Lanes` | `Request::lane`, `stops`, `ends_with_its_setup`, in `lanes::Asking` over the same | `Action::lane`, `stops`, `ends_with_its_setup`, in `lanes.rs` over the same, with lanes for a pad and for the profile last used |
+| What is held until the daemon answers | `Progress`, and five thread-locals in `profiles.rs` (what was asked, what is pending, what is going, a rename to follow); the SDK's `PendingPicks` | `App`'s own fields; `unrenamed` | `state::Asked` and `answered` |
+| What a refusal says | `Ask::refused`, `refused`, a banner | `App::refuse`, on the status line | `state::untaken`, a notification |
+
+The SDK already holds what the three took from each other before: the snapshot, `Lanes`, `PendingPicks`, a preset's fields, and the binding by re-export.
+
+## Decisions
+
+- **Both halves:** what is shown (statuses, labels, lists, a profile's detail, the daemon's health) and what is asked (the requests, their order, what is held, what came of each, what a refusal says).
+- **A module of the SDK,** `ctrlassist::interface`, beside the snapshot, the lanes and the picks it is built on.
+- **Behind a feature of the SDK,** `interface`, since the SDK is published and a client that only watches the daemon shouldn't link gettext for it. The window, the terminal interface, the tray and the web service turn it on.
+- **Its text is its own, in gettext, in a domain of its own,** looked up by name as the tray's is, so that a process's default domain is left alone: the window's stays the window's. A third template, extracted and checked by the recipes that do the other two, and catalogs installed as the tray's are.
+- **The terminal interface shows the model's text and is translated by nothing yet.** gettext answers with the source string until a process takes its locale, which the terminal interface doesn't. Taking it is a later switch, with the rule the tray has: before any thread.
+- **What the daemon serves stays English,** as now: a preset's field labels and choices, why a setup failed, a refusal's own words. The model's sentences go around them.
+- **The model gives values and text, not widgets.** A status is an enum with its word, and its tone and its mark as enums; a profile's detail is rows of plain data. The window turns a tone into a chip's name, the terminal interface into a color, the tray a mark into an icon. Nothing in the model names Slint, ratatui or a tray's menu.
+- **Logic goes by the values, never by the text,** as the window's `Status` already says of itself.
+- **One request type,** with the lane rules written once. An interface that has no way to ask something doesn't ask it; nothing is removed from one that has.
+- **What is held is a value of the model's,** not thread-locals and not an interface's own fields: what was asked and not answered, per profile, out of which Saving, Applying and Unfinished are said. So the terminal interface and the web interface gain them.
+- **The tray moves where it shows the same thing,** and keeps what is its own: its icons, its notifications and what counts as news, the profile it last used.
+- **Each interface keeps its own drawing, input and layout,** and what only it has: the window's couch mode, navigation and live view; the terminal interface's cursor and keys; the tray's menu tree.
+
+## Steps
+
+Each is a commit, or a few, that passes `prek run -a`; the tests that make pads run in CI. The order is from what the three agree on most to what they differ in most, and within a step the terminal interface moves first, being the smallest and the one with nothing translated to lose.
+
+1. **The module, its feature and its domain,** with the status as its first inhabitant: the type, its word, tone and mark, and how a profile's is worked out. The template and the recipes; `docs/i18n.md`. The three on it, the window's three states of its own requests staying the window's until the requests move. Verified by the status tests of the three, moved to the model and run once, and by the window's and the tray's pseudo-catalog runs showing no plain English where there was none.
+2. **The labels:** a pad's, how it is connected, a part's name, an identity's name, a profile's shown name, how pads are hidden, the daemon's health and a version that differs.
+3. **The lists:** the profiles and the pads in their order, the profiles that name a pad.
+4. **A profile's detail:** its fields with their choices and what each shows now, its parts and the pad each has or means, its virtual pads, who has control at each node, what is amiss with its setup.
+5. **The requests:** the type, the lanes' rules, the driver that asks in turn, and what came of each. The three drivers go; the SDK's `Lanes` stays under the one.
+6. **What is held:** asked and not answered, a pick shown until it is kept, a rename followed, and the three statuses said out of it. The window's thread-locals go.
+7. **What a refusal says,** and what an outcome says where two interfaces say it.
+8. **The architecture, the conventions and the plan retired:** the SDK's row, the clients' account, the i18n doc's list of what stays English; what was left unshared, and why, as an idea.
+
+On a screen: the window's and the tray's pictures (`just docs-screenshots`, `just docs-tray-shots`) are drawn again after each step that moves them and looked at for what changed; a wording that changes because two interfaces differed is listed under Deviations with which one was kept. Nothing is owed on hardware.
+
+## Not in it
+
+- **The web interface,** which has [its own plan](web-interface.md).
+- **Bringing the terminal interface up to the window** in what it does. A shared model makes that cheaper and is not that.
+- **The window's Settings and About pages,** the tray's notifications, the diagnostic bundle.
+- **Translating the terminal interface,** beyond its text now being messages.
+
+## Answered
+
+By the maintainer, 2026-12-25.
+
+- **Before the web interface,** as a plan of its own.
+- **How much:** what is shown and what is asked.
+- **Where:** a module of the SDK.
+- **Its text:** the model's, in gettext.
+- **The tray:** yes, where it shows the same thing.
+
+## Open
+
+- **The module's name,** `interface` here; and the domain's, `ctrlassist-interface`.
+- **Pull requests:** one for each step, or a few steps each. One for all eight would touch every client for weeks.
+- **Where two interfaces word a thing differently,** which is kept: the window's, as the one that has been looked at most, unless the maintainer says otherwise case by case.
+- **Whether the feature is right,** or the SDK should simply link gettext.
+
+## Deviations
+
+None yet.

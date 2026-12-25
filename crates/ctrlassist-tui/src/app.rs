@@ -1066,8 +1066,8 @@ mod tests {
         assert_eq!(
             listed,
             [
-                ("primary", "DualSense Wireless Controller ·4e:14"),
-                ("assist", "Xbox Wireless Controller ·:3039"),
+                ("primary", "DualSense Wireless Controller · 4e:14"),
+                ("assist", "Xbox Wireless Controller · :3039"),
             ]
         );
         assert_eq!(

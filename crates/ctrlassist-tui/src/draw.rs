@@ -3,7 +3,7 @@
 //! said by color alone.
 
 use ctrlassist::form::{Field, Kind};
-use ctrlassist::interface::Tone;
+use ctrlassist::interface::{Tone, transport_name};
 use ctrlassist::{Audio, Pad, Phase, Profile, Setup};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -12,7 +12,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::app::{App, Focus, Modal, PadAct, Page, Row, pad_rows, profile_rows};
-use crate::view::{PadRow, Status, View, VirtualPad, connection, hiding_word, pad_label};
+use crate::view::{PadRow, Status, View, VirtualPad, hiding_word, pad_label};
 
 /// How wide a detail's labels are.
 const LABEL: usize = 12;
@@ -338,8 +338,8 @@ fn known_pad<'a>(shown: &mut Detail<'a>, view: &'a View, pad: &'a Pad) {
     }
     shown.heading("INFO");
     shown.fact("Model", format!("{:04x}:{:04x}", pad.vendor, pad.product));
-    if !connection(pad).is_empty() {
-        shown.fact("Connection", connection(pad));
+    if !transport_name(pad).is_empty() {
+        shown.fact("Connection", transport_name(pad));
     }
     match pad.rumble {
         Some(true) => shown.fact("Rumble", "yes"),
@@ -746,7 +746,7 @@ pub(crate) mod tests {
     #[test]
     fn the_profiles_page_lists_each_profile_with_its_mark_and_shows_one() {
         let view = view(Some(Phase::Running));
-        let screen = screen(&view, &App::default(), 100, 30);
+        let screen = screen(&view, &App::default(), 104, 30);
         assert!(
             screen[0].starts_with(" CtrlAssist  [Profiles]  Pads"),
             "{}",
@@ -769,12 +769,18 @@ pub(crate) mod tests {
         assert_shows(&screen, "HAS CONTROL");
         assert_shows(
             &screen,
-            "mux          primary  DualSense Wireless Controller ·4e:14",
+            "mux          primary  DualSense Wireless Controller · 4e:14",
         );
-        assert_shows(&screen, "primary      DualSense Wireless Controller ·4e:14");
+        assert_shows(
+            &screen,
+            "primary      DualSense Wireless Controller · 4e:14",
+        );
         assert_shows(&screen, "virtual      ◆ xbox /dev/input/event27");
         assert_shows(&screen, "Mode         Toggle");
-        assert_shows(&screen, "Primary      DualSense Wireless Controller ·4e:14");
+        assert_shows(
+            &screen,
+            "Primary      DualSense Wireless Controller · 4e:14",
+        );
         assert_shows(&screen, "Identity     Xbox");
         assert_shows(&screen, "Managed      off");
         assert_shows(&screen, "Rename…      stop it first");
@@ -792,7 +798,10 @@ pub(crate) mod tests {
         let screen_held = screen(&held, &app, 100, 30);
         assert_shows(&screen_held, "│› ⏸ couch");
         assert_shows(&screen_held, "it waits for a controller that left");
-        assert_shows(&screen_held, "DualSense Wireless Controller ·4e:14  ⏸ away");
+        assert_shows(
+            &screen_held,
+            "DualSense Wireless Controller · 4e:14  ⏸ away",
+        );
         held.snapshot.setups[0].phase = Phase::Failed;
         held.snapshot.setups[0].reason = Some("the virtual pad couldn't be made".to_string());
         let screen_failed = screen(&held, &app, 100, 30);
@@ -870,11 +879,11 @@ pub(crate) mod tests {
             page: Page::Pads,
             ..App::default()
         };
-        let first = screen(&view, &app, 110, 30);
+        let first = screen(&view, &app, 114, 30);
         assert_shows(&first, "[Pads]");
-        assert_shows(&first, "│› ▶ DualSense Wireless Controller ·4e:14");
-        assert_shows(&first, "│  ▶ Xbox Wireless Controller ·:3039");
-        assert_shows(&first, "│  ○ 8BitDo Pro 2 ·02:03");
+        assert_shows(&first, "│› ▶ DualSense Wireless Controller · 4e:14");
+        assert_shows(&first, "│  ▶ Xbox Wireless Controller · :3039");
+        assert_shows(&first, "│  ○ 8BitDo Pro 2 · 02:03");
         assert_shows(&first, "│  ◆ couch / virtual");
         assert_shows(&first, "▶ couch");
         assert_shows(&first, "Visibility   Hidden from games");

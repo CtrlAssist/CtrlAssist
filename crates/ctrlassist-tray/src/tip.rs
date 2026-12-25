@@ -10,7 +10,7 @@ use ctrlassist::{Phase, Profile, Setup};
 use ctrlassist_protocol::profile::DEFAULT;
 
 use crate::i18n::gettext;
-use crate::menu::{self, capitalized, pair, short, virtual_name};
+use crate::menu::{self, pair, short, virtual_name};
 use crate::state::View;
 
 /// The mark before the profile a middle click acts on, as TisVlay's
@@ -94,7 +94,7 @@ fn setup_lines(view: &View, setup: &Setup, target: Option<&str>, lines: &mut Vec
         } else {
             " "
         };
-        let part = capitalized(&source.name);
+        let part = interface::part_name(&source.name);
         let line = match (&source.pad, source.present) {
             (Some(pad), true) => pair(&part, &short(view.pad_name(pad))),
             (Some(_), false) => gettext("{0}: disconnected").replace("{0}", &part),
@@ -103,7 +103,7 @@ fn setup_lines(view: &View, setup: &Setup, target: Option<&str>, lines: &mut Vec
         lines.push(format!("    {mark} {line}"));
     }
     for sink in &setup.sinks {
-        let part = capitalized(&sink.name);
+        let part = interface::part_name(&sink.name);
         let line = match sink.node {
             Some(_) => pair(&part, &short(&virtual_name(view, &sink.identity))),
             None => gettext("{0}: not made").replace("{0}", &part),

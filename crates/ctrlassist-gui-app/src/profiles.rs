@@ -22,7 +22,9 @@ use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
 use ctrlassist::lanes::Lanes;
-use ctrlassist::{Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding};
+use ctrlassist::{
+    Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding, interface,
+};
 use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
@@ -78,17 +80,15 @@ fn unfinished_why(fields: &[Field], values: &Values) -> Option<String> {
         .map(|problem| problem.to_string())
 }
 
-/// A pad as a role's dropdown lists it.
+/// A pad as a role's dropdown lists it: its label, and that it isn't
+/// connected.
 fn pad_label(pad: &Pad) -> String {
-    let tag = pad.tag();
-    let mut label = pad.name.clone();
-    if !tag.is_empty() {
-        label.push_str(&format!(" · {tag}"));
+    let label = interface::pad_label(pad);
+    if pad.connected {
+        label
+    } else {
+        gettext("{0} (not connected)").replace("{0}", &label)
     }
-    if !pad.connected {
-        label = gettext("{0} (not connected)").replace("{0}", &label);
-    }
-    label
 }
 
 fn strings(items: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
@@ -239,11 +239,11 @@ fn setup_note(setup: &Setup) -> String {
                     Some(node) => {
                         let node = node.rsplit('/').next().unwrap_or(node);
                         gettext("{0} pad at {1}")
-                            .replace("{0}", crate::status::identity(&sink.identity))
+                            .replace("{0}", interface::identity_name(&sink.identity))
                             .replace("{1}", node)
                     }
                     None => {
-                        gettext("{0} pad").replace("{0}", crate::status::identity(&sink.identity))
+                        gettext("{0} pad").replace("{0}", interface::identity_name(&sink.identity))
                     }
                 })
                 .collect();
@@ -270,7 +270,7 @@ fn amiss(setup: &Setup, known: &Known) -> String {
                 "{0} isn't hidden, so some games see it twice and stutter. The hiding service isn't running.",
             )
         };
-        lines.push(line.replace("{0}", &crate::status::capitalized(&source.name)));
+        lines.push(line.replace("{0}", &interface::part_name(&source.name)));
     }
     if let Some(Audio::Off { reason }) = &known.audio
         && setup.has_audio()
@@ -281,7 +281,7 @@ fn amiss(setup: &Setup, known: &Known) -> String {
     for source in setup.sources.iter().filter(|source| source.no_card) {
         lines.push(
             gettext("{0} has no sound card, so it carries no audio.")
-                .replace("{0}", &crate::status::capitalized(&source.name)),
+                .replace("{0}", &interface::part_name(&source.name)),
         );
     }
     lines.join("\n")
@@ -305,7 +305,7 @@ fn use_row(
     ProfileUseRow {
         word: SharedString::from(word),
         tone: SharedString::from(tone),
-        part: SharedString::from(crate::status::capitalized(&source.name)),
+        part: SharedString::from(interface::part_name(&source.name)),
         pad: SharedString::from(pad.map_or("", |pad| pad.id.as_str())),
         name: SharedString::from(match (pad, &source.pad) {
             (Some(pad), _) => pad.name.clone(),
@@ -328,7 +328,7 @@ fn taken_row(source: &SetupSource, pads: &[Pad], profile: &str) -> ProfileUseRow
     ProfileUseRow {
         word: SharedString::from(word),
         tone: SharedString::from(tone),
-        part: SharedString::from(crate::status::capitalized(&source.name)),
+        part: SharedString::from(interface::part_name(&source.name)),
         pad: SharedString::from(pad.map_or("", |pad| pad.id.as_str())),
         name: SharedString::from(match (pad, source.pad.as_deref()) {
             (Some(pad), _) => pad.name.as_str(),
@@ -363,11 +363,9 @@ fn output_row(
             gettext("Disconnected")
         }),
         tone: SharedString::from(if made { "success" } else { "neutral" }),
-        name: SharedString::from(crate::status::capitalized(sink)),
+        name: SharedString::from(interface::part_name(sink)),
         // A row's own word, so with a capital.
-        identity: SharedString::from(crate::status::capitalized(crate::status::identity(
-            identity,
-        ))),
+        identity: SharedString::from(interface::part_name(interface::identity_name(identity))),
         node: SharedString::from(
             node.map(|node| node.rsplit('/').next().unwrap_or(node))
                 .unwrap_or_default(),
@@ -462,13 +460,7 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
             let status = if why.is_some() || (kept.is_none() && !gone) {
                 Status::Unfinished
             } else {
-                ctrlassist::interface::status(
-                    name,
-                    plan.as_ref(),
-                    unset,
-                    &known.setups,
-                    &known.pads,
-                )
+                interface::status(name, plan.as_ref(), unset, &known.setups, &known.pads)
             };
             // How many pads it takes and makes: as the profile says, or
             // as its setup has them when the profile is gone.

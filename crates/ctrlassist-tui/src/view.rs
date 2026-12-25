@@ -3,13 +3,9 @@
 //! each profile is, what a pad or a profile is called.
 
 use ctrlassist::form;
-pub use ctrlassist::interface::Status;
+pub use ctrlassist::interface::{Status, pad_label};
 use ctrlassist::{DaemonClient, Hiding, Pad, Profile, Setup, Snapshot, binding, interface};
 use ctrlassist_protocol::profile::PadRef;
-
-/// The bus numbers the kernel gives the two a pad is usually on.
-const BUS_USB: u16 = 3;
-const BUS_BLUETOOTH: u16 = 5;
 
 /// What the client mirrors right now.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -63,27 +59,6 @@ impl PadRow<'_> {
             Self::Known(pad) => &pad.id,
             Self::Virtual(pad) => &pad.id,
         }
-    }
-}
-
-/// A pad's name with its tag, as a list and a pick say it.
-#[must_use]
-pub fn pad_label(pad: &Pad) -> String {
-    let tag = pad.tag();
-    if tag.is_empty() {
-        pad.name.clone()
-    } else {
-        format!("{} ·{tag}", pad.name)
-    }
-}
-
-/// How a pad is connected, or nothing where the daemon doesn't say.
-#[must_use]
-pub fn connection(pad: &Pad) -> &'static str {
-    match pad.bus {
-        Some(BUS_USB) => "USB",
-        Some(BUS_BLUETOOTH) => "Bluetooth",
-        _ => "",
     }
 }
 
@@ -299,7 +274,8 @@ pub(crate) mod tests {
             setup: setup.map(str::to_string),
             rumble: Some(true),
             identify: true,
-            bus: Some(BUS_USB),
+            // On USB, by the kernel's number for it.
+            bus: Some(3),
             connection: None,
         }
     }
@@ -463,14 +439,14 @@ pub(crate) mod tests {
         let view = view(None);
         assert_eq!(
             view.pad_name(DUALSENSE),
-            "DualSense Wireless Controller ·4e:14"
+            "DualSense Wireless Controller · 4e:14"
         );
         // One the daemon doesn't know is called what the profile calls it.
         assert_eq!(view.pad_name("model:054c:0ce6"), "model:054c:0ce6");
         // A profile may name a pad by its bare address.
         assert_eq!(
             view.pad_name("0a:1b:2c:3d:4e:14"),
-            "DualSense Wireless Controller ·4e:14"
+            "DualSense Wireless Controller · 4e:14"
         );
     }
 

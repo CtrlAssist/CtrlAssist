@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use ctrlassist::{DaemonClient, Pad, Profile, Setup};
+use ctrlassist::{DaemonClient, Pad, Profile, Setup, interface};
 use ctrlassist_protocol::payload;
 use ctrlassist_protocol::profile::{HideMode, Plan};
 use gettextrs::gettext;
@@ -17,10 +17,6 @@ use crate::{
 
 /// How long Identify buzzes a pad: the command line's default.
 pub(crate) const IDENTIFY: Duration = Duration::from_millis(600);
-
-/// The bus numbers the kernel gives the two a pad is usually on.
-const BUS_USB: u16 = 3;
-const BUS_BLUETOOTH: u16 = 5;
 
 /// A pad's id made fit for an `accessible-id`: its letters and digits,
 /// and a hyphen for anything else.
@@ -98,7 +94,7 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
         .map(|(setup, sink)| {
             let id = virtual_id(&setup.name, &sink.name);
             let known = identities.iter().find(|known| known.id == sink.identity);
-            let identity = status::capitalized(status::identity(&sink.identity));
+            let identity = interface::part_name(interface::identity_name(&sink.identity));
             let node = sink
                 .node
                 .as_deref()
@@ -143,10 +139,10 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
                 connection: SharedString::from(gettext("Virtual")),
                 connected: node.is_some(),
                 setup: SharedString::from(setup.name.as_str()),
-                role: SharedString::from(status::capitalized(&sink.name)),
+                role: SharedString::from(interface::part_name(&sink.name)),
                 profiles: ModelRc::new(VecModel::from(vec![PadProfileRow {
                     name: SharedString::from(setup.name.as_str()),
-                    part: SharedString::from(status::capitalized(&sink.name)),
+                    part: SharedString::from(interface::part_name(&sink.name)),
                     word: SharedString::from(status.word()),
                     tone: SharedString::from(status::tone_name(status.tone())),
                 }])),
@@ -164,7 +160,7 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
     let plans: Vec<(&str, Plan, bool)> = profiles
         .iter()
         .filter_map(|profile| {
-            let (plan, unset) = ctrlassist::interface::plan(profile)?;
+            let (plan, unset) = interface::plan(profile)?;
             Some((profile.name.as_str(), plan, unset))
         })
         .collect();
@@ -199,11 +195,10 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                         .sources
                         .iter()
                         .find(|source| source.pad.matches(&pad.id, pad.vendor, pad.product))?;
-                    let status =
-                        ctrlassist::interface::status(name, Some(plan), *unset, setups, pads);
+                    let status = interface::status(name, Some(plan), *unset, setups, pads);
                     Some(PadProfileRow {
                         name: SharedString::from(*name),
-                        part: SharedString::from(status::capitalized(&source.name)),
+                        part: SharedString::from(interface::part_name(&source.name)),
                         word: SharedString::from(status.word()),
                         tone: SharedString::from(status::tone_name(status.tone())),
                     })
@@ -251,11 +246,7 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                 ),
                 tag: SharedString::from(pad.tag()),
                 model: SharedString::from(format!("{:04x}:{:04x}", pad.vendor, pad.product)),
-                connection: SharedString::from(match pad.bus {
-                    Some(BUS_USB) => "USB",
-                    Some(BUS_BLUETOOTH) => "Bluetooth",
-                    _ => "",
-                }),
+                connection: SharedString::from(interface::transport_name(pad)),
                 connected: pad.connected,
                 rumble: SharedString::from(match pad.rumble {
                     Some(true) => gettext("Yes"),

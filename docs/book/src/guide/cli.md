@@ -13,25 +13,25 @@ ctrlassist tui
 The GUI's everyday use, in a terminal: for a machine reached over SSH, a session with no desktop, or anyone who would sooner stay where they are. It shows what the daemon reports and asks it for what you pick, as the GUI and the tray do, so leaving it changes nothing that runs.
 
 ```text
- CtrlAssist  [Profiles]  Pads                                       daemon ● 0.5.0 · hiding service
-┌Profiles────────────────────────────┐┌ couch ▶ Running ───────────────────────────────────────────┐
-│› ▶ couch                           ││STATUS                                                      │
-│    default                         ││  Stop…        games see its virtual controller             │
-│    graph                           ││                                                            │
-│                                    ││HAS CONTROL                                                 │
-│                                    ││  mux          primary  DualSense Wireless Controller ·4e:14│
-│                                    ││                                                            │
-│                                    ││RUNNING WITH                                                │
-│                                    ││  assist       Xbox Wireless Controller ·:3039              │
-│                                    ││  primary      DualSense Wireless Controller ·4e:14         │
-│                                    ││  virtual      ◆ xbox /dev/input/event27                    │
-│                                    ││                                                            │
-│                                    ││SETTINGS                                                    │
-│                                    ││  Mode         Toggle                                       │
-│                                    ││  Primary      DualSense Wireless Controller ·4e:14         │
-│                                    ││  Assist       Xbox Wireless Controller ·:3039              │
-│                                    ││  Identity     Xbox                                         │
-└────────────────────────────────────┘└────────────────────────────────────────────────────────────┘
+ CtrlAssist  [Profiles]  Pads                                           daemon ● 0.5.1 · hiding service
+┌Profiles──────────────────────────────┐┌ couch ▶ Running ─────────────────────────────────────────────┐
+│› ▶ couch                             ││STATUS                                                        │
+│  ○ default                           ││  Stop…        games see its virtual controller               │
+│    graph                             ││                                                              │
+│                                      ││HAS CONTROL                                                   │
+│                                      ││  mux          primary  DualSense Wireless Controller · 4e:14 │
+│                                      ││                                                              │
+│                                      ││RUNNING WITH                                                  │
+│                                      ││  assist       Xbox Wireless Controller · :3039               │
+│                                      ││  primary      DualSense Wireless Controller · 4e:14          │
+│                                      ││  virtual      ◆ xbox /dev/input/event27                      │
+│                                      ││                                                              │
+│                                      ││SETTINGS                                                      │
+│                                      ││  Mode         Toggle                                         │
+│                                      ││  Primary      DualSense Wireless Controller · 4e:14          │
+│                                      ││  Assist       Xbox Wireless Controller · :3039               │
+│                                      ││  Identity     Xbox                                           │
+└──────────────────────────────────────┘└──────────────────────────────────────────────────────────────┘
  ↑↓ move  → open  s start/stop  n new  r reload  Tab pads  ? keys  q quit
 ```
 

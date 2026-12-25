@@ -315,7 +315,7 @@ fn a_running_profile_says_which_controller_a_game_may_see_twice() {
 
 /// A part's name as the window writes it.
 fn profiles_part(name: &str) -> String {
-    ctrlassist_gui::status::capitalized(name)
+    ctrlassist::interface::part_name(name)
 }
 
 #[test]

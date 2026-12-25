@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions under Answered are theirs, and the others are this plan's, to be turned down where they are wrong. Nothing is built.
 - **Branch:** `docs/web-interface-plan`, which the plans were written on and the maintainer chose to build the first pull request on.
-- **Next action:** the labels, the second step. The first is built: the module behind its feature, its domain and template, and the status, with the window, the terminal interface and the tray on it.
+- **Next action:** the lists, the third step, with the daemon's health. The first two are built: the labels a pad, a part and an identity go by; and the module behind its feature, its domain and template, and the status, with the window, the terminal interface and the tray on it.
 
 ## Goal
 
@@ -92,4 +92,7 @@ By the maintainer, 2026-12-25.
 - **The terminal interface says Wrong of a profile that can't be worked out though the daemon found nothing wrong with it,** as the window does, where it said Waiting. No daemon publishes such a profile; its tests' default profile did, and now carries the keys a daemon publishes for one that lacks only its pads, so it reads Not set up.
 - **The tray keeps its own sentences for a setup's phase** (`"{0}: Held · {1}"`, `"{0} (Held)"`), a sentence being one message: it goes by the model's status and not by its word. Its list of what could start is the model's Ready.
 - **`Status::exists` is `has_setup`,** by the conventions' predicate names.
+- **The terminal interface labels a pad as the window does,** "DualSense Wireless Controller · 4e:14" where it had "·4e:14", the window's form being the one kept. The label is a column longer, so in a terminal of 100 columns the longest of the usual names loses the last character of its tag in the pads list and on the line that says who has control; its tests draw those two screens a few columns wider, and the guide's picture is drawn again.
+- **The tray's fallback name for a virtual pad is the identity's own,** "Steam Controller", where it capitalized what a profile writes, "Steam-controller": the window's is kept.
+- **The labels are those the interfaces already said alike:** a part's name, an identity's, a virtual pad's, a pad's with its tag, and how a pad is connected. What a pad is in a pick (not connected, in another profile, closed, changing places) is said differently by each and comes with a profile's detail, and the daemon's health with the lists, since each needs its values first.
 - **The window binds the model's catalogs to its source tree's `lang/`,** where its own are read from until something installs them, and the made-up language is written there for both.

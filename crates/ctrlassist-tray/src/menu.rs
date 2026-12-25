@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 
 use ctrlassist::form::{self, Field, Kind, PRESET, Values};
-use ctrlassist::interface::Status;
+use ctrlassist::interface::{self, Status};
 use ctrlassist::{Audio, Hiding, Pad, Phase, Profile, Setup, binding};
 use ctrlassist_protocol::profile::{DEFAULT, PadRef};
 use ctrlassist_protocol::rpc;
@@ -289,15 +289,6 @@ pub(crate) fn pair(name: &str, value: &str) -> String {
         .replace("{1}", value)
 }
 
-/// A name as a row says it: `primary` as "Primary".
-pub(crate) fn capitalized(name: &str) -> String {
-    let mut letters = name.chars();
-    letters
-        .next()
-        .map(|first| first.to_uppercase().chain(letters).collect())
-        .unwrap_or_default()
-}
-
 /// The most of a pad's name a row of a profile's menu or a line of the
 /// tooltip shows, in characters: a long name widens every row of the
 /// menu, and a desktop wraps a tooltip's long lines.
@@ -314,11 +305,7 @@ pub(crate) fn short(name: &str) -> String {
 
 /// The name a game sees a virtual pad of `identity` under.
 pub(crate) fn virtual_name(view: &View, identity: &str) -> String {
-    view.snapshot
-        .identities
-        .iter()
-        .find(|known| known.id == identity)
-        .map_or_else(|| capitalized(identity), |known| known.name.clone())
+    interface::virtual_pad_name(&view.snapshot.identities, identity)
 }
 
 /// What is amiss with a running setup, if anything: pads a game may see
@@ -330,7 +317,7 @@ fn amiss_entries(view: &View, setup: &Setup, entries: &mut Vec<Entry>) {
     for source in setup.sources_seen_twice(&view.snapshot.pads) {
         lines.push(
             gettext("{0} isn't hidden: some games see it twice and stutter")
-                .replace("{0}", &capitalized(&source.name)),
+                .replace("{0}", &interface::part_name(&source.name)),
         );
     }
     if let Some(Audio::Off { reason }) = audio
@@ -340,7 +327,9 @@ fn amiss_entries(view: &View, setup: &Setup, entries: &mut Vec<Entry>) {
         lines.push(gettext("No audio: {0}").replace("{0}", reason));
     }
     for source in setup.sources.iter().filter(|source| source.no_card) {
-        lines.push(gettext("{0} has no sound card").replace("{0}", &capitalized(&source.name)));
+        lines.push(
+            gettext("{0} has no sound card").replace("{0}", &interface::part_name(&source.name)),
+        );
     }
     if !lines.is_empty() {
         entries.push(Entry::Separator);
@@ -394,7 +383,7 @@ fn control_entries(setup: &Setup, entries: &mut Vec<Entry>) {
 /// no form can show.
 fn part_entries(view: &View, setup: &Setup, entries: &mut Vec<Entry>) {
     for source in &setup.sources {
-        let part = capitalized(&source.name);
+        let part = interface::part_name(&source.name);
         let label = match (&source.pad, source.present) {
             (Some(pad), true) => pair(&part, &short(view.pad_name(pad))),
             (Some(pad), false) => gettext("{0}: {1} (disconnected)")
@@ -405,7 +394,7 @@ fn part_entries(view: &View, setup: &Setup, entries: &mut Vec<Entry>) {
         entries.push(said(icon::PAD, label));
     }
     for sink in &setup.sinks {
-        let part = capitalized(&sink.name);
+        let part = interface::part_name(&sink.name);
         let name = short(&virtual_name(view, &sink.identity));
         let label = if sink.node.is_some() {
             pair(&part, &name)

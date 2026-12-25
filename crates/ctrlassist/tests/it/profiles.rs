@@ -189,6 +189,16 @@ async fn a_client_has_a_preset_s_fields_by_the_time_it_is_hydrated() {
         .await;
         let form = client.preset_form().unwrap();
         assert_eq!(form, PresetForm::Served(form::fields()));
+        // The snapshot holds each part as its own read returns it.
+        let snapshot = client.snapshot();
+        assert!(snapshot.hydrated);
+        assert_eq!(snapshot.preset_form, form);
+        assert_eq!(snapshot.daemon, client.daemon_state().unwrap());
+        assert_eq!(snapshot.pads, client.list_pads().unwrap());
+        assert_eq!(snapshot.identities, client.list_identities().unwrap());
+        assert_eq!(snapshot.profiles, client.list_profiles().unwrap());
+        assert_eq!(snapshot.setups, client.list_setups().unwrap());
+        assert!(!snapshot.profiles.is_empty(), "the default profile is kept");
         assert_eq!(form.fields(), client.fetch_preset_form().await.unwrap());
         daemon.stop().await;
         next_matching(&mut watcher, |event| {
@@ -196,6 +206,10 @@ async fn a_client_has_a_preset_s_fields_by_the_time_it_is_hydrated() {
         })
         .await;
         assert_eq!(client.preset_form().unwrap(), PresetForm::Pending);
+        eventually("the mirror never emptied", async || {
+            client.snapshot() == ctrlassist::Snapshot::default()
+        })
+        .await;
     }
 }
 

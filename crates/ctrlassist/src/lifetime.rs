@@ -262,6 +262,13 @@ impl<M: Mirror> LifetimeMirror<M> {
         read(&self.lock().mirror)
     }
 
+    /// Calls `read` with the mirrored state and whether this lifetime
+    /// counts as hydrated, the two as they are at one moment.
+    pub(crate) fn read_hydrated<R>(&self, read: impl FnOnce(&M, bool) -> R) -> R {
+        let state = self.lock();
+        read(&state.mirror, state.hydrated)
+    }
+
     /// Returns whether the service's token is present and its keys are
     /// subscribed.
     pub(crate) fn is_available(&self) -> bool {

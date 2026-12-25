@@ -294,6 +294,31 @@ pub enum BatteryState {
 }
 
 impl Pad {
+    /// Returns a few characters that tell the pad known by `id` from
+    /// another of its model: the last five of what it is known by, when
+    /// that is the pad's own (an address, a serial number, a port).
+    /// Empty for a pad known only by its model.
+    #[must_use]
+    pub fn tag_of(id: &str) -> &str {
+        if id.starts_with("model:") {
+            return "";
+        }
+        let own = id.split_once(':').map_or(id, |(_, own)| own);
+        let start = own
+            .char_indices()
+            .rev()
+            .nth(4)
+            .map_or(0, |(index, _)| index);
+        &own[start..]
+    }
+
+    /// Returns the pad's tag, as [`Self::tag_of`] gives it for the
+    /// pad's id.
+    #[must_use]
+    pub fn tag(&self) -> &str {
+        Self::tag_of(&self.id)
+    }
+
     /// Returns whether the pad is a Steam Controller (2026), on any of
     /// its transports. A setup reads such a pad through its raw node,
     /// whether or not the hiding service has hidden it, and so can't
@@ -821,6 +846,26 @@ impl PadSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Checks that a pad's tag is the end of what is its own, and
+    /// empty for a pad known only by its model.
+    #[test]
+    fn a_pad_s_tag_is_the_end_of_what_is_its_own() {
+        assert_eq!(Pad::tag_of("address:0a:1b:2c:3d:4e:14"), "4e:14");
+        assert_eq!(Pad::tag_of("serial:045e:0b12:3033363030303435"), "03435");
+        assert_eq!(
+            Pad::tag_of("port:1209:8501:usb-0000:00:14.0-2/input0"),
+            "nput0"
+        );
+        assert_eq!(Pad::tag_of("model:054c:0ce6"), "");
+        // Shorter than a tag, and whole characters.
+        assert_eq!(Pad::tag_of("address:ab"), "ab");
+        assert_eq!(
+            Pad::tag_of("address:\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"),
+            "\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"
+        );
+        assert_eq!(Pad::tag_of("0a:1b"), "1b");
+    }
     use crate::profile::Profile as Schema;
 
     #[test]

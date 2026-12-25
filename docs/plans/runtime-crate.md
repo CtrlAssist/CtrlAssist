@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-24, by question and answer; the decisions below are theirs. Steps 1 to 6, the first pull request, are built: the crate, with `logging`, `fs`, `dirs`, `bus` and `host`; the daemon saying where it reaches the hiding service; and the daemon's crate a dev-dependency of the tray, the window and the terminal interface, and gone from the bundle's library. The tray and the terminal interface link no daemon, device crate, hiding client, PipeWire or Opus; the window links the device crate alone of those, through the bundle's library.
 - **Branch:** `refactor/runtime-crate`, from `main` as of [#150](https://github.com/CtrlAssist/CtrlAssist/pull/150)'s merge.
-- **Next action:** for the first pull request, [#151](https://github.com/CtrlAssist/CtrlAssist/pull/151), the maintainer's look at the About pane's Hiding row and the merge. The second is on `refactor/client-snapshot`, stacked on the first at the maintainer's word: step 7 is built, and step 8 is next, the first pull request, which is open as a draft.
+- **Next action:** for the first pull request, [#151](https://github.com/CtrlAssist/CtrlAssist/pull/151), the maintainer's look at the About pane's Hiding row and the merge. The second is on `refactor/client-snapshot`, stacked on the first at the maintainer's word: steps 7 and 8 are built, and step 9, the terminal interface, is next, the first pull request, which is open as a draft.
 
 ## Goal
 

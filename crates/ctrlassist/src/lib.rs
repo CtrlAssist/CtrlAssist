@@ -35,7 +35,7 @@ pub use ctrlassist_protocol::rpc::{
     NotificationSettingsPatch, ReloadReport, ServiceInfo, SettingsReloadReport, UpdateReport,
 };
 pub use error::{BoxError, Error, Result, Service};
-pub use mirror::PresetForm;
+pub use mirror::{PresetForm, Snapshot};
 pub use presence::Announcement;
 use presence::Clients;
 use tokio::sync::broadcast;
@@ -834,6 +834,26 @@ impl DaemonClient {
             pad: pad.to_string(),
         };
         self.call::<pad::Forget>(&request).await.map(|_| ())
+    }
+
+    /// Returns all the SDK holds of the daemon, read at one moment and
+    /// with no rpc: the daemon's state, the pads, the identities, the
+    /// profiles, the setups and a preset's fields, with whether the
+    /// mirror is hydrated. Each part is what its own read returns, so a
+    /// client that shows several of them reads them together here.
+    ///
+    /// For a daemon known to run an incompatible version, nothing of it
+    /// is read: the snapshot is empty, where the reads of each part
+    /// fail with [`Error::VersionMismatch`].
+    #[must_use]
+    pub fn snapshot(&self) -> Snapshot {
+        if self.handshake.known_mismatch().is_some() {
+            return Snapshot {
+                hydrated: self.mirror.is_hydrated(),
+                ..Snapshot::default()
+            };
+        }
+        self.mirror.read_hydrated(DaemonMirror::snapshot)
     }
 
     /// Returns a preset's fields as the SDK has them, with no rpc: the

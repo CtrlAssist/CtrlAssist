@@ -43,6 +43,50 @@ impl PresetForm {
     }
 }
 
+/// All the SDK holds of the daemon at one moment: what the daemon
+/// publishes, as mirrored, and what the SDK asked it for itself. Each
+/// list is in the order its own read gives it.
+///
+/// A client that shows the daemon reads one of these for each change,
+/// with [`DaemonClient::snapshot`](crate::DaemonClient::snapshot),
+/// and keeps what only it has beside it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Snapshot {
+    /// Whether everything the daemon has published has arrived, so that
+    /// an empty list means there is nothing.
+    pub hydrated: bool,
+    /// The daemon's own state.
+    pub daemon: Option<payload::Daemon>,
+    /// The pads the daemon knows, ordered by id.
+    pub pads: Vec<payload::Pad>,
+    /// The identities a virtual pad can present.
+    pub identities: Vec<payload::Identity>,
+    /// The profiles the daemon keeps, ordered by name.
+    pub profiles: Vec<payload::Profile>,
+    /// The setups that exist, ordered by name.
+    pub setups: Vec<payload::Setup>,
+    /// A preset's fields, as the SDK has them.
+    pub preset_form: PresetForm,
+}
+
+impl DaemonMirror {
+    /// Returns the snapshot of this mirror, with whether it is
+    /// `hydrated`.
+    pub(crate) fn snapshot(&self, hydrated: bool) -> Snapshot {
+        let mut pads: Vec<payload::Pad> = self.pads.values().cloned().collect();
+        pads.sort_by(|a, b| a.id.cmp(&b.id));
+        Snapshot {
+            hydrated,
+            daemon: self.daemon.clone(),
+            pads,
+            identities: self.identities.values().cloned().collect(),
+            profiles: self.profiles.values().cloned().collect(),
+            setups: self.setups.values().cloned().collect(),
+            preset_form: self.preset_form.clone(),
+        }
+    }
+}
+
 /// The state the daemon publishes, and what the SDK asked it for.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DaemonMirror {

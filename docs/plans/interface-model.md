@@ -3,7 +3,8 @@
 ## State
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions under Answered are theirs, and the others are this plan's, to be turned down where they are wrong. Nothing is built.
-- **Next action:** the maintainer's read of this plan, the open questions at its end, then the first step.
+- **Branch:** `docs/web-interface-plan`, which the plans were written on and the maintainer chose to build the first pull request on.
+- **Next action:** the first step.
 
 ## Goal
 
@@ -77,13 +78,13 @@ By the maintainer, 2026-12-25.
 - **Where:** a module of the SDK.
 - **Its text:** the model's, in gettext.
 - **The tray:** yes, where it shows the same thing.
+- **Behind a feature of the SDK:** yes.
+- **Pull requests:** three. What is shown, the first four steps, with this plan and the web interface's on its branch; what is asked, the next three; then the last.
+- **Where two interfaces word a thing differently:** the window's is kept, and each case is listed under Deviations.
 
 ## Open
 
 - **The module's name,** `interface` here; and the domain's, `ctrlassist-interface`.
-- **Pull requests:** one for each step, or a few steps each. One for all eight would touch every client for weeks.
-- **Where two interfaces word a thing differently,** which is kept: the window's, as the one that has been looked at most, unless the maintainer says otherwise case by case.
-- **Whether the feature is right,** or the SDK should simply link gettext.
 
 ## Deviations
 

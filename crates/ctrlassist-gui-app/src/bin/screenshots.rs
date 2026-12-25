@@ -235,6 +235,7 @@ fn pad(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str>)
         identify: true,
         // Bluetooth.
         bus: connected.then_some(5),
+        connection: None,
     }
 }
 

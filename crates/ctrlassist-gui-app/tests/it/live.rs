@@ -53,6 +53,7 @@ fn model(id: &str, name: &str, (vendor, product): (u16, u16), setup: Option<&str
         rumble: Some(true),
         identify: true,
         bus: Some(3),
+        connection: None,
     }
 }
 

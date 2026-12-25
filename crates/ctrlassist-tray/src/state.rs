@@ -767,6 +767,7 @@ pub(crate) mod tests {
             rumble: Some(name != "8BitDo Pro 2"),
             identify: name != "8BitDo Pro 2",
             bus: None,
+            connection: None,
         }
     }
 

@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
 use ctrlassist::lanes::Lanes;
-use ctrlassist::{Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource};
+use ctrlassist::{Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding};
 use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
@@ -91,16 +91,6 @@ fn pad_label(pad: &Pad) -> String {
     label
 }
 
-/// The known pad a profile's name for a pad means, read as the daemon
-/// reads it: its id, its bare address, or either with its address or
-/// its numbers in capitals. Any pad of a model names no one pad.
-fn pad_named<'a>(value: &str, pads: &'a [Pad]) -> Option<&'a Pad> {
-    match crate::status::wanted(value, pads)? {
-        PadRef::Exact(id) => pads.iter().find(|pad| pad.id == id),
-        PadRef::Model(..) => None,
-    }
-}
-
 fn strings(items: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(
         items
@@ -151,7 +141,7 @@ fn field_row(
             });
             row.options = strings(sorted.iter().map(|pad| pad_label(pad)));
             row.option_values = strings(sorted.iter().map(|pad| pad.id.clone()));
-            let chosen = pad_named(value, pads);
+            let chosen = binding::pad_named(value, pads);
             match chosen {
                 Some(pad) => {
                     row.value_label = SharedString::from(pad_label(pad));
@@ -515,7 +505,7 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                             .iter()
                             .map(|source| (source.name.as_str(), &source.pad))
                             .collect();
-                        let meant = crate::status::meant(&known.pads, &parts, setup);
+                        let meant = binding::pads_meant(&known.pads, &parts, setup);
                         (
                             plan.sources
                                 .iter()
@@ -1460,11 +1450,19 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
     if values.get(key).map(String::as_str) == Some(value) {
         return;
     }
+    // A pad picked for one part moves the parts that had it.
     let identify = KNOWN.with_borrow(|known| {
-        change_places(known, name, &mut values, key, value);
-        picked_pad(known, key, value)
+        binding::pick(
+            &known.pads,
+            &known.setups,
+            &known.fields,
+            name,
+            &mut values,
+            key,
+            value,
+        );
+        binding::picked_pad(&known.pads, &known.fields, key, value).map(|pad| pad.id.clone())
     });
-    values.insert(key.to_string(), value.to_string());
     let change = KNOWN.with_borrow(|known| {
         if key == form::PRESET {
             // Another preset: its own fields at their defaults, and
@@ -1592,118 +1590,12 @@ fn copy(app: &AppWindow, writer: &Writer, from: &str, to: &str, rename: bool) {
     );
 }
 
-/// The parts of the profile in `values` that name a pad, each with the
-/// pad it names.
-fn pad_parts(known: &Known, values: &Values) -> Vec<(String, PadRef)> {
-    let preset = values
-        .get(form::PRESET)
-        .map(String::as_str)
-        .unwrap_or_default();
-    known
-        .fields
-        .iter()
-        .filter(|field| field.kind == Kind::Pad && field.applies_to(preset))
-        .filter_map(|field| {
-            let value = values.get(&field.key)?;
-            Some((
-                field.key.clone(),
-                crate::status::wanted(value, &known.pads)?,
-            ))
-        })
-        .collect()
-}
-
-/// The pad each pad part of the profile `name` takes, by its key: while
-/// its setup runs, the pad that setup has for one named by model; or,
-/// with `fresh`, as a start would take them whether or not it runs, its
-/// own pads counting as free. See [`crate::status::bind`].
-fn pads_taken<'a>(
-    known: &'a Known,
-    name: &str,
-    values: &Values,
-    fresh: bool,
-) -> BTreeMap<String, &'a Pad> {
-    let parts = pad_parts(known, values);
-    let parts: Vec<(&str, &PadRef)> = parts.iter().map(|(key, pad)| (key.as_str(), pad)).collect();
-    if fresh {
-        return crate::status::bind(&known.pads, &parts, Some(name));
-    }
-    let setup = known.setups.iter().find(|setup| setup.name == name);
-    crate::status::taken(&known.pads, &parts, setup)
-}
-
 /// The pad each pad field of the profile `name` means, for showing.
 fn pads_meant<'a>(known: &'a Known, name: &str, values: &Values) -> BTreeMap<String, &'a Pad> {
-    let parts = pad_parts(known, values);
+    let parts = binding::parts(&known.fields, values, &known.pads);
     let parts: Vec<(&str, &PadRef)> = parts.iter().map(|(key, pad)| (key.as_str(), pad)).collect();
     let setup = known.setups.iter().find(|setup| setup.name == name);
-    crate::status::meant(&known.pads, &parts, setup)
-}
-
-/// The pad a pick of `value` for the field `key` puts there, for the
-/// window to identify: one named by its id that is connected and has
-/// something to be told by. None for a field that isn't a pad's, a pad
-/// named by its model, or a part left to choose.
-#[must_use]
-pub fn picked_pad(known: &Known, key: &str, value: &str) -> Option<String> {
-    let is_pad = known
-        .fields
-        .iter()
-        .any(|field| field.key == key && field.kind == Kind::Pad);
-    let pad = pad_named(value, &known.pads).filter(|_| is_pad)?;
-    (pad.connected && pad.identify).then(|| pad.id.clone())
-}
-
-/// Before `key` of the profile `name` takes the pad `value`: a part that
-/// names that pad by its id takes the pad `key` had, so the two change
-/// places in one pick, or is left to choose when `key` had none. Without
-/// it two pads could only change parts by way of a profile that names
-/// one pad twice, which is none. A part named by model whose pad is the
-/// one picked keeps its model when a start would give it another pad of
-/// the model, and otherwise takes the pad `key` had; with none, it keeps
-/// its model, never being left to choose by a pick. The tray's menu does
-/// the same, and the tray's `swap_cases.txt` holds the cases both meet.
-pub fn change_places(known: &Known, name: &str, values: &mut Values, key: &str, value: &str) {
-    let is_pad = |key: &str| {
-        known
-            .fields
-            .iter()
-            .any(|field| field.key == key && field.kind == Kind::Pad)
-    };
-    if !is_pad(key) {
-        return;
-    }
-    let Some(picked) = pad_named(value, &known.pads) else {
-        return;
-    };
-    let had = values.get(key).cloned();
-    let others: Vec<String> = pads_taken(known, name, values, false)
-        .into_iter()
-        .filter(|(other, pad)| other != key && pad.id == picked.id)
-        .map(|(other, _)| other)
-        .collect();
-    let mut then = values.clone();
-    then.insert(key.to_string(), value.to_string());
-    let taken_then = pads_taken(known, name, &then, true);
-    for other in others {
-        let by_model = values
-            .get(&other)
-            .and_then(|value| crate::status::wanted(value, &known.pads))
-            .is_some_and(|wanted| matches!(wanted, PadRef::Model(..)));
-        if by_model {
-            let elsewhere = taken_then
-                .get(&other)
-                .is_some_and(|pad| pad.id != picked.id);
-            if !elsewhere && let Some(had) = &had {
-                values.insert(other, had.clone());
-            }
-            continue;
-        }
-        match &had {
-            Some(had) => values.insert(other, had.clone()),
-            None => values.remove(&other),
-        };
-    }
+    binding::pads_meant(&known.pads, &parts, setup)
 }
 
 /// Binds what needs no daemon: making a new profile's draft, dropping
@@ -1968,6 +1860,7 @@ mod tests {
             rumble: Some(true),
             identify: true,
             bus: None,
+            connection: None,
         }
     }
 
@@ -2022,8 +1915,7 @@ mod tests {
 
     /// A pick names the pad it put on a part, to be identified once the
     /// change is kept: the one picked, and not the one it changed
-    /// places with. A pad that is away, one with nothing to be told by,
-    /// one named by its model and a field that isn't a pad's name none.
+    /// places with. A field that isn't a pad's names none.
     #[test]
     fn a_pick_names_the_pad_it_put_on_a_part_to_identify() {
         const FIRST: &str = "address:0a:1b:2c:3d:4e:14";
@@ -2033,27 +1925,20 @@ mod tests {
         // The assist's pad picked for the primary: they change places.
         profiles.invoke_set_field("den".into(), "primary".into(), OTHER.into());
         profiles.invoke_set_field("den".into(), "rumble".into(), "assist".into());
-        let named: Vec<_> = sent(&mut asked)
+        let puts: Vec<Change> = sent(&mut asked)
             .into_iter()
             .map(|op| match op {
-                Op::Put(change) => change.identify,
+                Op::Put(change) => change,
                 other => unreachable!("a field set is a put, not {other:?}"),
             })
             .collect();
+        let named: Vec<_> = puts.iter().map(|put| put.identify.clone()).collect();
         assert_eq!(named, [Some(OTHER.to_string()), None]);
-
-        let mut known = Known {
-            pads: vec![pad(FIRST, "DualSense"), pad(OTHER, "Other DualSense")],
-            fields: form::fields(),
-            ..Known::default()
-        };
-        assert_eq!(picked_pad(&known, "primary", FIRST).as_deref(), Some(FIRST));
-        assert_eq!(picked_pad(&known, "rumble", FIRST), None);
-        assert_eq!(picked_pad(&known, "primary", "model:054c:0ce6"), None);
-        known.pads[0].connected = false;
-        known.pads[1].identify = false;
-        assert_eq!(picked_pad(&known, "primary", FIRST), None);
-        assert_eq!(picked_pad(&known, "primary", OTHER), None);
+        // The pick reached the shared rule: the assist has the pad the
+        // primary had.
+        let values = form::from_toml(&form::fields(), &puts[0].toml).expect("a preset");
+        assert_eq!(values["primary"], OTHER);
+        assert_eq!(values["assist"], FIRST);
     }
 
     /// A change is kept whether or not the pad it names shows itself:

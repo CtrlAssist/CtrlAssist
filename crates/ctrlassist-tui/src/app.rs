@@ -5,7 +5,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ctrlassist::form::{self, Kind};
-use ctrlassist::{Profile, Setup};
+use ctrlassist::{Profile, Setup, binding};
 
 use crate::view::{PadRow, Status, View, pad_label};
 
@@ -705,9 +705,10 @@ impl App {
             .iter()
             .position(|choice| {
                 choice.value == current
-                    || view
-                        .pad_named(&current)
-                        .is_some_and(|pad| pad.id == choice.value)
+                    || field.kind == Kind::Pad
+                        && view
+                            .pad_meant(profile, key)
+                            .is_some_and(|pad| pad.id == choice.value)
             })
             .unwrap_or(0);
         self.modal = Some(Modal::Pick {
@@ -792,38 +793,16 @@ impl App {
             Picking::Field { profile, key } => {
                 let profile = view.profile(profile)?;
                 let mut values = view.form_of(profile)?;
-                let had = values.insert(key.clone(), value.to_string());
-                // A pad picked for one part that another part has is
-                // swapped with it, so the two change places in one pick.
-                let is_pad = |key: &str| {
-                    view.snapshot
-                        .preset_form
-                        .fields()
-                        .iter()
-                        .any(|field| field.key == key && field.kind == Kind::Pad)
-                };
-                if is_pad(key) {
-                    let same = |named: &str| {
-                        named == value || view.pad_named(named).is_some_and(|pad| pad.id == value)
-                    };
-                    let other = values
-                        .iter()
-                        .find(|(other, named)| *other != key && is_pad(other) && same(named))
-                        .map(|(other, _)| other.clone());
-                    if let Some(other) = other {
-                        match had {
-                            Some(had) => values.insert(other, had),
-                            None => values.remove(&other),
-                        };
-                    }
-                }
-                let identify = view
-                    .pad_exactly(value)
-                    .filter(|pad| is_pad(key) && pad.connected && pad.identify)
-                    .map(|pad| pad.id.clone());
+                let fields = view.snapshot.preset_form.fields();
+                let (pads, setups) = (&view.snapshot.pads, &view.snapshot.setups);
+                // A pad picked for one part moves the parts that had
+                // it, as the window's form and the tray's menu do.
+                binding::pick(pads, setups, fields, &profile.name, &mut values, key, value);
+                let identify =
+                    binding::picked_pad(pads, fields, key, value).map(|pad| pad.id.clone());
                 Some(Request::Put {
                     name: profile.name.clone(),
-                    toml: form::to_toml(view.snapshot.preset_form.fields(), &values),
+                    toml: form::to_toml(fields, &values),
                     identify,
                 })
             }
@@ -1591,6 +1570,48 @@ mod tests {
                 identify: Some(DUALSENSE.to_string()),
             }]
         );
+    }
+
+    /// A part named by model whose pad is picked for another part keeps
+    /// its model when a start would give it another pad of the model,
+    /// as the window's form and the tray's menu have it: the pick is
+    /// the one they share.
+    #[test]
+    fn a_part_named_by_model_keeps_it_when_another_pad_of_the_model_is_free() {
+        let mut view = view(None);
+        // Two DualSenses and the Xbox pad.
+        (view.snapshot.pads[0].vendor, view.snapshot.pads[0].product) = (0x054c, 0x0ce6);
+        view.snapshot.pads[0].connected = true;
+        view.snapshot.profiles[1].toml =
+            format!("mode = \"toggle\"\nprimary = \"model:054c:0ce6\"\nassist = \"{XBOX}\"\n");
+        // The pick opens on the pad the primary would take.
+        let mut app = at_field(&view, "couch", "primary");
+        typed(&mut app, &view, &[Enter]);
+        let Some(Modal::Pick {
+            cursor, choices, ..
+        }) = &app.modal
+        else {
+            panic!("no pick opened");
+        };
+        let opened_on = choices[*cursor].value.clone();
+        let couch = view.profile("couch").unwrap();
+        assert_eq!(view.pad_meant(couch, "primary").unwrap().id, opened_on);
+        // That pad picked for the assist: the primary keeps its model,
+        // a start giving it the other DualSense.
+        let fields = view.snapshot.preset_form.fields();
+        let mut app = App::default();
+        let picking = Picking::Field {
+            profile: "couch".to_string(),
+            key: "assist".to_string(),
+        };
+        let Some(Request::Put { toml, identify, .. }) = app.picked(&view, &picking, &opened_on)
+        else {
+            panic!("a pick puts the profile");
+        };
+        let values = form::from_toml(fields, &toml).unwrap();
+        assert_eq!(values["primary"], "model:054c:0ce6");
+        assert_eq!(values["assist"], opened_on);
+        assert_eq!(identify, Some(opened_on));
     }
 
     #[test]

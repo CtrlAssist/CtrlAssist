@@ -2,9 +2,7 @@
 //! name, and what a pad's detail says beside each profile that names
 //! the pad. One place, so the two can't disagree.
 
-use std::collections::BTreeMap;
-
-use ctrlassist::{Pad, Phase, Profile, Setup};
+use ctrlassist::{Pad, Phase, Profile, Setup, binding};
 use ctrlassist_protocol::profile::{PadRef, Plan};
 use gettextrs::gettext;
 
@@ -71,137 +69,6 @@ impl Status {
     }
 }
 
-/// Whether `pad` is one `wanted` means.
-#[must_use]
-pub fn names(wanted: &PadRef, pad: &Pad) -> bool {
-    match wanted {
-        PadRef::Exact(id) => *id == pad.id,
-        PadRef::Model(vendor, product) => (*vendor, *product) == (pad.vendor, pad.product),
-    }
-}
-
-/// What a profile's value for a pad names: a known pad by its id as it
-/// stands, or what the value says in any of the ways a profile names one.
-#[must_use]
-pub fn wanted(value: &str, pads: &[Pad]) -> Option<PadRef> {
-    if pads.iter().any(|pad| pad.id == value) {
-        return Some(PadRef::Exact(value.to_string()));
-    }
-    PadRef::parse(value)
-}
-
-/// The pads `parts` name exactly: each is its part's, and no part named
-/// by model takes it.
-fn named_exactly<'a>(parts: &[(&str, &'a PadRef)]) -> Vec<&'a str> {
-    parts
-        .iter()
-        .filter_map(|(_, wanted)| match wanted {
-            PadRef::Exact(id) => Some(id.as_str()),
-            PadRef::Model(..) => None,
-        })
-        .collect()
-}
-
-/// The pads a profile's `parts`, each a part's name and the pad it
-/// names, would have if it started now, by part, as the daemon binds
-/// them, in two passes: first each part named by its id has that pad, if
-/// it is known; then each part named by model, in the order of the
-/// parts' names, has the first pad of the model that is connected, in no
-/// setup, named by its id by no part, and not taken by a part before it.
-/// A part with no pad to have isn't there. The daemon takes the first of
-/// a model to have connected, which it doesn't publish: the order here
-/// is the one it publishes the pads in, by id. A pad of the setup `own`
-/// counts as free, as a restart of that setup frees it. The tray binds
-/// them the same way.
-#[must_use]
-pub fn bind<'a>(
-    pads: &'a [Pad],
-    parts: &[(&str, &PadRef)],
-    own: Option<&str>,
-) -> BTreeMap<String, &'a Pad> {
-    let named = named_exactly(parts);
-    let mut parts = parts.to_vec();
-    parts.sort_by_key(|(name, _)| *name);
-    let mut bound: BTreeMap<String, &Pad> = BTreeMap::new();
-    for (name, wanted) in &parts {
-        if let PadRef::Exact(id) = wanted
-            && let Some(pad) = pads.iter().find(|pad| pad.id == *id)
-        {
-            bound.insert((*name).to_string(), pad);
-        }
-    }
-    for (name, wanted) in parts {
-        if matches!(wanted, PadRef::Exact(_)) {
-            continue;
-        }
-        let pad = pads.iter().find(|pad| {
-            names(wanted, pad)
-                && pad.connected
-                && !pad.closed
-                && (pad.setup.is_none() || pad.setup.as_deref() == own)
-                && !named.contains(&pad.id.as_str())
-                && !bound.values().any(|taken| taken.id == pad.id)
-        });
-        if let Some(pad) = pad {
-            bound.insert(name.to_string(), pad);
-        }
-    }
-    bound
-}
-
-/// The pad each of the profile `profile`'s `parts` has, by part: one
-/// named by model, while `setup` runs the profile, the pad the setup has
-/// for it unless another part names that pad by its id; otherwise the
-/// pad a start would take now, as [`bind`] has it.
-#[must_use]
-pub fn taken<'a>(
-    pads: &'a [Pad],
-    parts: &[(&str, &PadRef)],
-    setup: Option<&Setup>,
-) -> BTreeMap<String, &'a Pad> {
-    let mut taken = bind(pads, parts, None);
-    let Some(setup) = setup else {
-        return taken;
-    };
-    let named = named_exactly(parts);
-    for (name, wanted) in parts {
-        let has = setup
-            .sources
-            .iter()
-            .find(|source| source.name == *name)
-            .and_then(|source| source.pad.as_deref())
-            .and_then(|id| pads.iter().find(|pad| pad.id == id))
-            .filter(|pad| names(wanted, pad) && !named.contains(&pad.id.as_str()));
-        if let (PadRef::Model(..), Some(pad)) = (wanted, has) {
-            taken.insert((*name).to_string(), pad);
-        }
-    }
-    taken
-}
-
-/// The pad each of a profile's `parts` means, by part, for showing: the
-/// pad it has, as [`taken`] says, and for one named by model that has
-/// none, a pad of the model that is connected, or any that is known.
-#[must_use]
-pub fn meant<'a>(
-    pads: &'a [Pad],
-    parts: &[(&str, &PadRef)],
-    setup: Option<&Setup>,
-) -> BTreeMap<String, &'a Pad> {
-    let mut meant = taken(pads, parts, setup);
-    for (name, wanted) in parts {
-        if meant.contains_key(*name) || !matches!(wanted, PadRef::Model(..)) {
-            continue;
-        }
-        let mut fitting = pads.iter().filter(|pad| names(wanted, pad));
-        let first = fitting.clone().next();
-        if let Some(pad) = fitting.find(|pad| pad.connected).or(first) {
-            meant.insert((*name).to_string(), pad);
-        }
-    }
-    meant
-}
-
 /// The profile worked out, and whether its pads are still to choose.
 /// The daemon keeps a preset that lacks only its pads, as not set up;
 /// it is worked out here with stand-ins in their places, which are then
@@ -252,20 +119,13 @@ pub fn of(name: &str, plan: Option<&Plan>, unset: bool, setups: &[Setup], pads: 
     let Some(plan) = plan else {
         return Status::Wrong;
     };
-    // Each part a pad of its own, as a start would bind them: two parts
-    // named by one model need two pads of it.
+    // Each part a pad of its own, as a start would bind them.
     let parts: Vec<(&str, &PadRef)> = plan
         .sources
         .iter()
         .map(|source| (source.name.as_str(), &source.pad))
         .collect();
-    let bound = bind(pads, &parts, None);
-    let free = |name: &str| {
-        bound
-            .get(name)
-            .is_some_and(|pad| pad.connected && !pad.closed && pad.setup.is_none())
-    };
-    if parts.iter().all(|(name, _)| free(name)) {
+    if binding::is_ready(pads, &parts) {
         Status::Ready
     } else {
         Status::Waiting
@@ -311,6 +171,7 @@ mod tests {
             rumble: Some(true),
             identify: true,
             bus: None,
+            connection: None,
         }
     }
 
@@ -326,21 +187,12 @@ mod tests {
         let two = [pad("address:aa", None), pad("address:bb", None)];
         assert_eq!(of("couch", Some(&plan), false, &[], &two), Status::Ready);
         // One this user may not open is no pad of the two.
-        let mut closed = two.clone();
+        let mut closed = two;
         closed[1].closed = true;
         assert_eq!(
             of("couch", Some(&plan), false, &[], &closed),
             Status::Waiting
         );
-        // Bound in the order of the parts' names, each its own pad.
-        let parts: Vec<(&str, &PadRef)> = plan
-            .sources
-            .iter()
-            .map(|source| (source.name.as_str(), &source.pad))
-            .collect();
-        let bound = bind(&two, &parts, None);
-        assert_eq!(bound["assist"].id, "address:aa");
-        assert_eq!(bound["primary"].id, "address:bb");
     }
 
     /// A part named by model takes no pad another part names by its id,
@@ -356,55 +208,8 @@ mod tests {
             pad("serial:054c:0ce6:aa", None),
             pad("serial:054c:0ce6:bb", None),
         ];
-        let parts: Vec<(&str, &PadRef)> = plan
-            .sources
-            .iter()
-            .map(|source| (source.name.as_str(), &source.pad))
-            .collect();
-        let bound = bind(&two, &parts, None);
-        assert_eq!(bound["assist"].id, "serial:054c:0ce6:bb");
-        assert_eq!(bound["primary"].id, "serial:054c:0ce6:aa");
         assert_eq!(of("couch", Some(&plan), false, &[], &two), Status::Ready);
         let one = [pad("serial:054c:0ce6:aa", None)];
-        assert!(!bind(&one, &parts, None).contains_key("assist"));
         assert_eq!(of("couch", Some(&plan), false, &[], &one), Status::Waiting);
-    }
-
-    /// While a setup runs, a part named by model shows the pad the setup
-    /// has for it, but never one another part names by its id: taking
-    /// the change, the daemon gives that pad up.
-    #[test]
-    fn a_running_part_named_by_model_gives_up_a_pad_named_by_id() {
-        let model = PadRef::Model(0x054c, 0x0ce6);
-        let exact = PadRef::Exact("serial:054c:0ce6:aa".to_string());
-        let parts = [("assist", &model), ("primary", &exact)];
-        let pads = [
-            pad("serial:054c:0ce6:aa", Some("couch")),
-            pad("serial:054c:0ce6:bb", Some("couch")),
-        ];
-        let setup = Setup {
-            name: "couch".to_string(),
-            start: 1,
-            phase: Phase::Running,
-            reason: None,
-            sources: [
-                ("assist", "serial:054c:0ce6:aa"),
-                ("primary", "serial:054c:0ce6:bb"),
-            ]
-            .into_iter()
-            .map(|(name, pad)| ctrlassist::SetupSource {
-                name: name.to_string(),
-                pad: Some(pad.to_string()),
-                present: true,
-                no_card: false,
-            })
-            .collect(),
-            sinks: Vec::new(),
-            nodes: Vec::new(),
-            stale: false,
-        };
-        let taken = taken(&pads, &parts, Some(&setup));
-        assert!(!taken.contains_key("assist"), "{taken:?}");
-        assert_eq!(taken["primary"].id, "serial:054c:0ce6:aa");
     }
 }

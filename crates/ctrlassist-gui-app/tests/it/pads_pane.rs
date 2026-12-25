@@ -26,6 +26,7 @@ fn pad(id: &str, name: &str, connected: bool, setup: Option<&str>) -> Pad {
         rumble: Some(true),
         identify: true,
         bus: connected.then_some(3),
+        connection: None,
     }
 }
 
@@ -160,6 +161,7 @@ fn rows_put_connected_pads_first_and_say_what_each_is() {
     // A bus that is neither, and rumble the daemon couldn't tell.
     let odd = Pad {
         bus: Some(6),
+        connection: None,
         rumble: None,
         identify: true,
         ..pad("port:usb-1/input0", "Odd", true, None)

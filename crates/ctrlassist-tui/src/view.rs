@@ -3,8 +3,8 @@
 //! each profile is, what a pad or a profile is called.
 
 use ctrlassist::form;
-use ctrlassist::{DaemonClient, Hiding, Pad, Phase, Profile, Setup, Snapshot};
-use ctrlassist_protocol::profile::PadRef;
+use ctrlassist::{DaemonClient, Hiding, Pad, Phase, Profile, Setup, Snapshot, binding};
+use ctrlassist_protocol::profile::{PadRef, Profile as Checked};
 
 /// The bus numbers the kernel gives the two a pad is usually on.
 const BUS_USB: u16 = 3;
@@ -42,8 +42,11 @@ pub enum Status {
     NotSetUp,
     /// The daemon can't run it as it is written.
     Wrong,
-    /// It isn't running.
-    Stopped,
+    /// Every controller it names is connected and in no setup: started
+    /// now, it would run.
+    Ready,
+    /// A controller it names is away, or in a setup.
+    Waiting,
 }
 
 impl Status {
@@ -57,7 +60,8 @@ impl Status {
             Self::Failed => "Failed",
             Self::NotSetUp => "Not set up",
             Self::Wrong => "Wrong",
-            Self::Stopped => "Stopped",
+            Self::Ready => "Ready",
+            Self::Waiting => "Waiting",
         }
     }
 
@@ -72,7 +76,7 @@ impl Status {
             Self::Failed => "■",
             Self::NotSetUp => "○",
             Self::Wrong => "!",
-            Self::Stopped => " ",
+            Self::Ready | Self::Waiting => " ",
         }
     }
 
@@ -215,28 +219,25 @@ impl View {
     /// or by a bare address, either with its address or its numbers in
     /// capitals.
     pub fn pad_exactly(&self, named: &str) -> Option<&Pad> {
-        self.pad(named).or_else(|| match PadRef::parse(named)? {
-            PadRef::Exact(id) => self.pad(&id),
-            PadRef::Model(..) => None,
-        })
+        binding::pad_named(named, &self.snapshot.pads)
     }
 
-    /// The pad a profile would take for `named`: the one it names, or
-    /// for `model:<vendor>:<product>` the first listed pad of that
-    /// model. For a pick, which shows where a part's pad is and swaps
-    /// two parts' pads; what a part is called is [`Self::pad_name`]'s.
+    /// The pad the part `key` of a preset's profile means, as
+    /// [`binding::pads_meant`] has it: the pad it names, or for a part
+    /// that names a model the pad its setup has for it, or a start
+    /// would take, or failing those a pad of the model. For a pick,
+    /// which opens on the part's pad; what a part is called is
+    /// [`Self::pad_name`]'s.
     #[must_use]
-    pub fn pad_named(&self, named: &str) -> Option<&Pad> {
-        if let Some(pad) = self.pad_exactly(named) {
-            return Some(pad);
-        }
-        let PadRef::Model(vendor, product) = PadRef::parse(named)? else {
-            return None;
-        };
-        self.listed_pads().into_iter().find_map(|row| match row {
-            PadRow::Known(pad) if (pad.vendor, pad.product) == (vendor, product) => Some(pad),
-            _ => None,
-        })
+    pub fn pad_meant(&self, profile: &Profile, key: &str) -> Option<&Pad> {
+        let values = self.form_of(profile)?;
+        let pads = &self.snapshot.pads;
+        let parts = binding::parts(self.snapshot.preset_form.fields(), &values, pads);
+        let parts: Vec<(&str, &PadRef)> =
+            parts.iter().map(|(key, pad)| (key.as_str(), pad)).collect();
+        binding::pads_meant(pads, &parts, self.setup(&profile.name))
+            .get(key)
+            .copied()
     }
 
     /// What to call the pad a profile or a setup names by `id`: its name
@@ -261,11 +262,25 @@ impl View {
             };
         }
         if !profile.unset.is_empty() {
-            Status::NotSetUp
-        } else if profile.problem.is_some() {
-            Status::Wrong
+            return Status::NotSetUp;
+        }
+        if profile.problem.is_some() {
+            return Status::Wrong;
+        }
+        // Ready as the window and the tray have it: each part a pad of
+        // its own, as a start would bind them.
+        let ready = Checked::check(&profile.toml).is_ok_and(|plan| {
+            let parts: Vec<(&str, &PadRef)> = plan
+                .sources
+                .iter()
+                .map(|source| (source.name.as_str(), &source.pad))
+                .collect();
+            binding::is_ready(&self.snapshot.pads, &parts)
+        });
+        if ready {
+            Status::Ready
         } else {
-            Status::Stopped
+            Status::Waiting
         }
     }
 
@@ -376,6 +391,7 @@ pub(crate) mod tests {
             rumble: Some(true),
             identify: true,
             bus: Some(BUS_USB),
+            connection: None,
         }
     }
 
@@ -495,9 +511,39 @@ pub(crate) mod tests {
             [
                 ("couch", Status::Held),
                 ("default", Status::NotSetUp),
-                ("graph", Status::Stopped),
+                // It names the pad the held setup has.
+                ("graph", Status::Waiting),
             ]
         );
+    }
+
+    /// A profile that isn't running is ready when a start would find
+    /// each of its parts a pad, and waits when one is away or taken, as
+    /// the window and the tray say it.
+    #[test]
+    fn a_profile_that_is_not_running_is_ready_or_waits_for_a_pad() {
+        let mut view = view(None);
+        let status = |view: &View, name: &str| view.status(view.profile(name).unwrap());
+        assert_eq!(status(&view, "couch"), Status::Ready);
+        assert_eq!(status(&view, "graph"), Status::Ready);
+        assert_eq!(Status::Ready.word(), "Ready");
+        // Its Xbox pad is away.
+        view.snapshot.pads[1].connected = false;
+        assert_eq!(status(&view, "couch"), Status::Waiting);
+        assert_eq!(status(&view, "graph"), Status::Ready);
+        assert_eq!(Status::Waiting.word(), "Waiting");
+        assert!(!Status::Ready.exists() && !Status::Waiting.exists());
+        // Two parts of one model need two pads of it.
+        let mut view = self::view(None);
+        view.snapshot.profiles[1].toml =
+            "mode = \"toggle\"\nprimary = \"model:054c:0ce6\"\nassist = \"model:054c:0ce6\"\n"
+                .to_string();
+        for pad in &mut view.snapshot.pads {
+            (pad.vendor, pad.product) = (0x054c, 0x0ce6);
+        }
+        assert_eq!(status(&view, "couch"), Status::Ready);
+        view.snapshot.pads[1].setup = Some("desk".to_string());
+        assert_eq!(status(&view, "couch"), Status::Waiting);
     }
 
     #[test]
@@ -549,16 +595,14 @@ pub(crate) mod tests {
             ("address:0A:1B:2C:3D:4E:14", DUALSENSE),
             ("serial:045E:0B12:3039", XBOX),
         ] {
-            assert_eq!(view.pad_named(written).map(|pad| pad.id.as_str()), Some(id));
+            assert_eq!(
+                view.pad_exactly(written).map(|pad| pad.id.as_str()),
+                Some(id)
+            );
             assert_eq!(view.pad_name(written), pad_label(view.pad(id).unwrap()));
         }
-        // Any pad of a model, its numbers in capitals, is the first
-        // listed of that model.
-        assert_eq!(
-            view.pad_named("model:054C:0CE6"),
-            view.pad_named("model:054c:0ce6")
-        );
-        assert!(view.pad_named("model:054C:0CE6").is_some());
+        // Any pad of a model names no one pad, in either case.
+        assert_eq!(view.pad_exactly("model:054C:0CE6"), None);
         let parts = |id| -> Vec<String> {
             view.profiles_naming(id)
                 .into_iter()

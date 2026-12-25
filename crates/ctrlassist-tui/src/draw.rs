@@ -24,13 +24,15 @@ fn bold() -> Style {
     Style::new().add_modifier(Modifier::BOLD)
 }
 
-/// The color a status is shown in, beside its mark and its word.
+/// The color a status is shown in, beside its mark and its word: the
+/// tone the window gives the same status.
 fn tone(status: Status) -> Style {
     match status {
         Status::Running => Style::new().fg(Color::Green),
-        Status::Held | Status::Starting => Style::new().fg(Color::Blue),
+        Status::Held => Style::new().fg(Color::Yellow),
+        Status::Starting | Status::Ready => Style::new().fg(Color::Blue),
         Status::Failed | Status::Wrong => Style::new().fg(Color::Red),
-        Status::NotSetUp | Status::Stopped => dim(),
+        Status::NotSetUp | Status::Waiting => dim(),
     }
 }
 
@@ -452,6 +454,9 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
                 match status {
                     Status::NotSetUp => "its controllers are still to choose",
                     Status::Wrong => "it can't run as it is written",
+                    Status::Waiting => {
+                        "a controller it names is away, or in a profile that is running"
+                    }
                     _ => "games see only the controllers themselves",
                 },
             ),

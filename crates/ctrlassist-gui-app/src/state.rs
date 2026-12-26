@@ -286,24 +286,7 @@ pub async fn watch(daemon: DaemonClient, tray: TrayClient, mut show: impl FnMut(
 /// What a reload found, in a line for the toast.
 #[must_use]
 pub fn reload_summary(reloaded: &ctrlassist::ReloadReport) -> String {
-    let read = reloaded.changed.len();
-    let gone = reloaded.removed.len();
-    if read == 0 && gone == 0 {
-        return gettext("Nothing changed on disk");
-    }
-    let mut parts = Vec::new();
-    if read > 0 {
-        parts.push(gettext("{0} read again").replace("{0}", &read.to_string()));
-    }
-    if gone > 0 {
-        parts.push(gettext("{0} gone").replace("{0}", &gone.to_string()));
-    }
-    if !reloaded.updating.is_empty() {
-        parts.push(
-            gettext("{0} running updated").replace("{0}", &reloaded.updating.len().to_string()),
-        );
-    }
-    gettext("Profiles: {0}").replace("{0}", &parts.join(", "))
+    interface::reload_line(reloaded)
 }
 
 /// The reload banner for profiles a reload found wrong, one per line as

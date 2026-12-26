@@ -299,19 +299,10 @@ fn settings_summary() -> String {
 }
 
 /// What is said of `action` when it didn't happen, as a notification's
-/// summary; nothing for one that asks nothing of the daemon.
+/// summary: the interface model's sentence for what it asked of the
+/// daemon, and nothing for one that asks nothing of it.
 fn couldnt(action: &Action) -> Option<String> {
-    Some(match action {
-        Action::Start(name) => gettext("Couldn't start {0}").replace("{0}", name),
-        Action::Stop(name) => gettext("Couldn't stop {0}").replace("{0}", name),
-        Action::Select { setup, choice, .. } => gettext("Couldn't hand {0} over to {1}")
-            .replace("{0}", setup)
-            .replace("{1}", choice),
-        Action::Identify(_) => gettext("Couldn't identify the pad"),
-        Action::Forget(_) => gettext("Couldn't forget the pad"),
-        Action::Put { name, .. } => gettext("Couldn't change {0}").replace("{0}", name),
-        Action::Aim(_) | Action::Settings | Action::Quit => return None,
-    })
+    action.request().map(|request| request.refusal())
 }
 
 /// Does one action from a lane, and says what came of it that is news.
@@ -724,7 +715,7 @@ mod tests {
         // What the daemon refuses is said, and the menu goes back to
         // what is kept.
         rig.click(pick("identity", "nobody")).await;
-        rig.told("Couldn't change default").await;
+        rig.told("The change to 'default' couldn't be kept").await;
         rig.shows("Identity: Generic >").await;
         assert_eq!(made(&rig).await, before);
         // Another identity is another virtual pad: picking it restarts
@@ -790,23 +781,23 @@ mod tests {
 
         // What can't be done is said, since a menu has nowhere to say it.
         rig.click(Command::Stop("default".into())).await;
-        let refused = rig.told("Couldn't stop default").await;
+        let refused = rig.told("The setup couldn't be stopped").await;
         assert!(refused.body.contains("unknown-setup"), "{refused:?}");
         rig.click(Command::Start("nothing".into())).await;
-        rig.told("Couldn't start nothing").await;
+        rig.told("The profile couldn't be started").await;
         rig.click(Command::Identify(id("Tray Primary", 0x8701)))
             .await;
-        let silent = rig.told("Couldn't identify the pad").await;
+        let silent = rig.told("The pad couldn't be identified").await;
         assert!(silent.body.contains("pad-without-rumble"), "{silent:?}");
         rig.click(Command::Forget(id("Tray Primary", 0x8701))).await;
-        rig.told("Couldn't forget the pad").await;
+        rig.told("The pad couldn't be forgotten").await;
         rig.click(Command::Select {
             setup: "default".into(),
             node: "mux".into(),
             choice: "assist".into(),
         })
         .await;
-        rig.told("Couldn't hand default over to assist").await;
+        rig.told("Control couldn't be handed over").await;
     }
 
     /// A pad picked for a part of a profile is identified once the pick

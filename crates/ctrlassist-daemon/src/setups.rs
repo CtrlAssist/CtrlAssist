@@ -5627,6 +5627,19 @@ mod tests {
         );
     }
 
+    /// The daemon's own asking has nobody to answer: whatever comes of
+    /// it is a line in the log, and none of it panics.
+    #[tokio::test]
+    async fn the_daemon_s_own_asking_for_an_update_is_answered_in_the_log() {
+        let refusal = WireError::refusal(ErrorCode::PadInUse, "the pad is in use");
+        for asker in [|| Updating::Reload, || Updating::Owed] {
+            asker().ok(&taken(SetupId(7))).await;
+            asker().err(&refusal).await;
+            asker().stopped("couch").await;
+            asker().owed().await;
+        }
+    }
+
     /// A change kept while its setup is on its way to something else is
     /// owed, not refused: the setup says what it is doing first, and why
     /// it runs another text than is kept for as long as it does.

@@ -635,13 +635,18 @@ async fn steam_s_blacklist_follows_the_pads_a_running_setup_holds_grabbed() {
     assert_eq!(listed(), listing("1209/7f21,1209/7f22"));
 
     // Another pad becomes the assist while the setup runs. By the time
-    // the update is answered, the new pad is in the blacklist and the
-    // old one isn't.
-    client
+    // the put is answered, its setup has taken the change, the new pad
+    // is in the blacklist and the old one isn't.
+    let kept = client
         .put_profile("couch", &priority(0x7f21, 0x7f23))
         .await
         .unwrap();
-    assert!(!client.update_setup("couch", true).await.unwrap().disruptive);
+    assert!(
+        !kept
+            .taken
+            .expect("the setup running it took the change")
+            .disruptive
+    );
     assert_eq!(listed(), listing("1209/7f21,1209/7f23"));
 
     // The hiding service starts. Each pad that was grabbed because the
@@ -880,15 +885,12 @@ async fn a_profile_that_asks_for_less_than_hiding_is_left_with_what_it_asks() {
     // With neither, which takes a restart of the setup, a press is read
     // both through the virtual pad and on the pad itself.
     let visible = format!("{}hide = \"none\"\n", priority(0x7f11, 0x7f12));
-    client.put_profile("couch", &visible).await.unwrap();
+    let kept = client.put_profile("couch", &visible).await.unwrap();
     assert!(
-        client
-            .update_setup("couch", false)
-            .await
-            .unwrap()
+        kept.taken
+            .expect("the setup running it took the change")
             .disruptive
     );
-    assert!(client.update_setup("couch", true).await.unwrap().disruptive);
     let setup = in_phase(&client, "couch", Phase::Running).await;
     let mut seen = game(&setup).await;
     primary.south(true).unwrap();
@@ -1145,29 +1147,20 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     south_is(&mut game_before, true).await;
 
     assert!(!before.stale);
-    // Putting a profile doesn't change a setup that is running.
+    // Putting a profile has the setup that runs it take the change up
+    // before the put is answered. The same pads into the same virtual
+    // pad needs no restart: the game keeps the same virtual pad, which
+    // still holds what the primary holds, and the setup now has a node
+    // that selects.
     let toggle = blended.replace("priority", "toggle");
-    client.put_profile("couch", &toggle).await.unwrap();
-    // The setup is now published as stale, because the kept profile
-    // differs from the one it runs. That is published once the put is
-    // finished, together with what the setup runs.
-    let stale = setup_once(&client, "couch", |setup| setup.stale).await;
-    assert!(stale.nodes.is_empty());
-    // Asked what an update would do, the daemon answers without doing
-    // it. The same pads into the same virtual pad needs no restart.
+    let kept = client.put_profile("couch", &toggle).await.unwrap();
+    assert_eq!(kept.untaken, None);
     assert!(
-        !client
-            .update_setup("couch", false)
-            .await
-            .unwrap()
+        !kept
+            .taken
+            .expect("the setup running it took the change")
             .disruptive
     );
-    assert!(client.setup("couch").unwrap().unwrap().nodes.is_empty());
-
-    // When the update is applied, the setup takes the profile while it
-    // runs. The game keeps the same virtual pad, which still holds what
-    // the primary holds, and the setup now has a node that selects.
-    assert!(!client.update_setup("couch", true).await.unwrap().disruptive);
     eventually(
         "the setup never said what its new node selects",
         async || {
@@ -1191,12 +1184,17 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
         .await
         .unwrap();
     south_is(&mut game_before, false).await;
-    // A further update keeps whoever was selected.
-    client
+    // A further change keeps whoever was selected.
+    let kept = client
         .put_profile("couch", &format!("{toggle}managed = true\n"))
         .await
         .unwrap();
-    assert!(!client.update_setup("couch", true).await.unwrap().disruptive);
+    assert!(
+        !kept
+            .taken
+            .expect("the setup running it took the change")
+            .disruptive
+    );
     eventually("the toggle didn't stay with the assist", async || {
         client
             .setup("couch")
@@ -1206,23 +1204,20 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     .await;
     south_is(&mut game_before, false).await;
 
-    // Another identity needs another virtual pad, so the update
-    // restarts the setup on the profile as it is kept now. The old
-    // virtual pad is gone by the time of the reply, and the new setup
-    // has a node that selects.
-    client
+    // Another identity needs another virtual pad, so the setup is
+    // started again on the profile as it is kept now. The old virtual
+    // pad is gone by the time of the put's reply, and the new setup has
+    // a node that selects.
+    assert!(phys_connected(&phys));
+    let kept = client
         .put_profile("couch", &format!("{toggle}identity = \"xbox\"\n"))
         .await
         .unwrap();
     assert!(
-        client
-            .update_setup("couch", false)
-            .await
-            .unwrap()
+        kept.taken
+            .expect("the setup running it took the change")
             .disruptive
     );
-    assert!(phys_connected(&phys));
-    assert!(client.update_setup("couch", true).await.unwrap().disruptive);
     assert!(
         !phys_connected(&phys),
         "the old virtual pad outlived the update"
@@ -1292,18 +1287,16 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
     // virtual pad the game already has. The third pad is hidden, the
     // primary is left as it is, and the old assist is shown again only
     // once nothing of the daemon's reads it.
-    client
+    let kept = client
         .put_profile("couch", &priority(0x8901, 0x8903))
         .await
         .unwrap();
     assert!(
-        !client
-            .update_setup("couch", false)
-            .await
-            .unwrap()
+        !kept
+            .taken
+            .expect("the setup running it took the change")
             .disruptive
     );
-    assert!(!client.update_setup("couch", true).await.unwrap().disruptive);
     let (third_id, primary_id) = (id(0x8903, "Change Third"), id(0x8901, "Change Primary"));
     let after = setup_once(&client, "couch", |setup| {
         setup.sources[0].pad.as_deref() == Some(third_id.as_str())
@@ -1348,11 +1341,16 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
     // The two pads swap roles, and no pad is opened or shown again for
     // that.
     let before = asked(&hider).len();
-    client
+    let kept = client
         .put_profile("couch", &priority(0x8903, 0x8901))
         .await
         .unwrap();
-    assert!(!client.update_setup("couch", true).await.unwrap().disruptive);
+    assert!(
+        !kept
+            .taken
+            .expect("the setup running it took the change")
+            .disruptive
+    );
     assert_eq!(asked(&hider).len(), before);
     let swapped = setup_once(&client, "couch", |setup| {
         let primary = setup.sources.iter().find(|source| source.name == "primary");
@@ -1373,9 +1371,12 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
         "mode = \"priority\"\nprimary = \"{}\"\nassist = \"{third_id}\"\n",
         id(0x8902, "Change Assist")
     );
-    client.put_profile("couch", &exact).await.unwrap();
-    let in_use = client.update_setup("couch", true).await.unwrap_err();
-    assert_eq!(in_use.rpc_code(), Some(ErrorCode::PadInUse));
+    // The profile is kept all the same, and the put says why its setup
+    // runs what it had.
+    let kept = client.put_profile("couch", &exact).await.unwrap();
+    assert_eq!(kept.taken, None);
+    let in_use = kept.untaken.expect("the setup didn't take the change");
+    assert_eq!(in_use.code, ErrorCode::PadInUse);
     assert_eq!(
         client.setup("couch").unwrap().unwrap().sources,
         swapped.sources

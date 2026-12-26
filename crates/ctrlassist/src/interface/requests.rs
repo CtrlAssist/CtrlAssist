@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crate::{DaemonClient, Error, ReloadReport};
+use crate::{DaemonClient, Error, PutReport, ReloadReport};
 
 /// How long Identify buzzes a pad: the command line's default.
 pub const IDENTIFY: Duration = Duration::from_millis(600);
@@ -12,9 +12,9 @@ pub const IDENTIFY: Duration = Duration::from_millis(600);
 /// Something an interface asks of the daemon.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
-    /// Keep a profile as this text, and have a setup running it take
-    /// the change up at once: as it runs where it can, and by a restart
-    /// where it can't.
+    /// Keep a profile as this text. The daemon has a setup running it
+    /// take the change up at once: as it runs where it can, and by a
+    /// restart where it can't.
     Put {
         /// The profile.
         name: String,
@@ -144,7 +144,8 @@ pub enum Outcome {
         start: u32,
     },
     /// A change was kept, and the setup running the profile didn't take
-    /// it up, and why.
+    /// it up, and why: what an update asked for by itself would have
+    /// been refused with.
     Untaken(Error),
     /// A setup took its profile up.
     Updated {
@@ -190,10 +191,21 @@ pub async fn perform(daemon: &DaemonClient, request: &Request) -> Outcome {
             toml,
             identify,
         } => {
-            if let Err(error) = daemon.put_profile(name, toml).await {
-                return Outcome::Refused(error);
-            }
-            let outcome = take_up(daemon, name, toml).await;
+            // The daemon has a setup running it take the change up
+            // before it answers, and says what came of it.
+            let outcome = match daemon.put_profile(name, toml).await {
+                Err(error) => return Outcome::Refused(error),
+                Ok(PutReport {
+                    untaken: Some(why), ..
+                }) => Outcome::Untaken(Error::Rpc {
+                    code: why.code,
+                    message: why.message,
+                }),
+                Ok(PutReport {
+                    taken: Some(taken), ..
+                }) if taken.disruptive => Outcome::Restarted { start: taken.start },
+                Ok(_) => Outcome::Done,
+            };
             // Once the change is taken, so that the pad buzzes as the
             // part it now is.
             if let (Some(pad), Outcome::Done | Outcome::Restarted { .. }) = (identify, &outcome) {
@@ -220,7 +232,7 @@ pub async fn perform(daemon: &DaemonClient, request: &Request) -> Outcome {
             node,
             choice,
         } => plain(daemon.select_choice(setup, node, Some(choice)).await),
-        Request::Copy { to, toml, .. } => plain(daemon.put_profile(to, toml).await),
+        Request::Copy { to, toml, .. } => plain(daemon.put_profile(to, toml).await.map(drop)),
         Request::Rename { from, to, toml } => {
             if let Err(error) = daemon.put_profile(to, toml).await {
                 return Outcome::Refused(error);
@@ -237,24 +249,6 @@ pub async fn perform(daemon: &DaemonClient, request: &Request) -> Outcome {
             Ok(read) => Outcome::Reloaded(read),
             Err(error) => Outcome::Refused(error),
         },
-    }
-}
-
-/// Has the setup running the profile `name`, if one does, take up the
-/// profile now kept as `toml`. A profile still short of its pads is kept
-/// as not set up, which a setup can't take up, so none is asked to; that
-/// is read from the text kept, the mirror's word on the profile being a
-/// moment behind the answer.
-async fn take_up(daemon: &DaemonClient, name: &str, toml: &str) -> Outcome {
-    let runs = matches!(daemon.setup(name), Ok(Some(_)));
-    let whole = ctrlassist_protocol::profile::Profile::unchosen_pads(toml).is_empty();
-    if !(runs && whole) {
-        return Outcome::Done;
-    }
-    match daemon.update_setup(name, true).await {
-        Ok(taken) if taken.disruptive => Outcome::Restarted { start: taken.start },
-        Ok(_) => Outcome::Done,
-        Err(error) => Outcome::Untaken(error),
     }
 }
 

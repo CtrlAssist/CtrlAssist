@@ -21,7 +21,7 @@ use ctrlassist_device::{
     SendError, Setup, SetupId, SteamRawError, Views, VirtualPad, Writes, own_address,
 };
 use ctrlassist_protocol::binding::{self, Candidate, Part};
-use ctrlassist_protocol::endpoint::setup;
+use ctrlassist_protocol::endpoint::{profile, setup};
 use ctrlassist_protocol::error::{ErrorCode, WireError};
 use ctrlassist_protocol::payload::{self, Phase};
 use ctrlassist_protocol::profile::{HideMode, Identity, PadRef, Plan, Profile, ProfileError};
@@ -305,12 +305,22 @@ pub(crate) enum Updating {
     Client(Responder<setup::Update>),
     /// The daemon itself, for a profile a reload found changed.
     Reload,
+    /// A client that kept a profile, which is owed what came of that
+    /// for the setup running it.
+    Put(Responder<profile::Put>),
 }
 
 impl Updating {
     async fn ok(self, updated: &rpc::UpdateReport) {
         match self {
             Self::Client(responder) => responder.ok(updated).await,
+            Self::Put(responder) => {
+                let report = rpc::PutReport {
+                    taken: Some(*updated),
+                    untaken: None,
+                };
+                responder.ok(&report).await;
+            }
             Self::Reload => {
                 info!(
                     disruptive = updated.disruptive,
@@ -324,6 +334,12 @@ impl Updating {
     async fn err(self, refusal: &WireError) {
         match self {
             Self::Client(responder) => responder.err(refusal).await,
+            // The profile is kept all the same: the put isn't refused,
+            // and says why its setup runs what it had.
+            Self::Put(responder) => {
+                warn!(code = %refusal.code, reason = refusal.message, "a setup couldn't take up the profile kept for it");
+                responder.ok(&untaken(refusal.clone())).await;
+            }
             Self::Reload => {
                 warn!(code = %refusal.code, reason = refusal.message, "a setup couldn't take up its reloaded profile");
             }
@@ -336,6 +352,7 @@ impl Updating {
     async fn stopped(self, setup: &str) {
         match self {
             Self::Client(responder) => responder.err(&stopped_as_it_started()).await,
+            Self::Put(responder) => responder.ok(&untaken(stopped_as_it_started())).await,
             Self::Reload => {
                 info!(
                     setup,
@@ -343,6 +360,14 @@ impl Updating {
                 );
             }
         }
+    }
+}
+
+/// A put's answer for a profile kept and not taken up by its setup.
+fn untaken(why: WireError) -> rpc::PutReport {
+    rpc::PutReport {
+        taken: None,
+        untaken: Some(why),
     }
 }
 
@@ -2601,6 +2626,26 @@ impl Reactor {
             self.update(request, Updating::Reload).await;
         }
         updating
+    }
+
+    /// Has the setup running the profile `name`, if one does, take up the
+    /// profile just kept, and answers the put with what came of it. A
+    /// profile kept short of its pads is not set up, which a running
+    /// setup can't become: it goes on as it was, and the put says
+    /// nothing of it.
+    pub(crate) async fn update_put(&mut self, name: &str, responder: Responder<profile::Put>) {
+        let whole = self
+            .profiles
+            .profile(name)
+            .is_some_and(|profile| profile.unset.is_empty());
+        if !(whole && self.setups.entries.contains_key(name)) {
+            return responder.ok(&rpc::PutReport::default()).await;
+        }
+        let request = rpc::UpdateRequest {
+            name: name.to_string(),
+            apply: true,
+        };
+        self.update(request, Updating::Put(responder)).await;
     }
 
     /// Hands the input thread the graph of a change the setup's start

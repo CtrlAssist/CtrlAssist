@@ -736,8 +736,10 @@ mod tests {
         // The pad the other part has can be picked: the two change
         // places in one pick, as the setup runs, and back.
         let menu = rig.shows("Mode: Toggle >").await;
+        // Pads are listed by name, and another test's may come between.
+        assert!(menu.contains("    (o) Tray Primary\n"), "{menu}");
         assert!(
-            menu.contains("    ( ) Tray Assist (swap with Assist)\n    (o) Tray Primary\n"),
+            menu.contains("    ( ) Tray Assist (swap with Assist)\n"),
             "{menu}"
         );
         rig.click(pick("primary", &id("Tray Assist", 0x8702))).await;

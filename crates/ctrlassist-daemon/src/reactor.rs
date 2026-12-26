@@ -586,7 +586,10 @@ impl Reactor {
                         if let Err(error) = self.publish_profile(&request.name).await {
                             warn!(profile = request.name, %error, "publishing a profile failed");
                         }
-                        responder.ok(&rpc::Ack {}).await;
+                        // A setup that runs it takes the change up, as
+                        // one does a profile a reload found changed,
+                        // and the put is answered with what came of it.
+                        self.update_put(&request.name, responder).await;
                         self.profile_changed(&request.name).await;
                         self.start_if_it_can(&request.name).await;
                     }

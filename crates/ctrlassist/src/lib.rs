@@ -37,7 +37,8 @@ pub use ctrlassist_protocol::payload::{
 use ctrlassist_protocol::rpc;
 pub use ctrlassist_protocol::rpc::{
     HostNode, HostReport, HostSession, IdentifyBy, NodeAccess, NotificationSettings,
-    NotificationSettingsPatch, ReloadReport, ServiceInfo, SettingsReloadReport, UpdateReport,
+    NotificationSettingsPatch, PutReport, ReloadReport, ServiceInfo, SettingsReloadReport,
+    UpdateReport,
 };
 pub use error::{BoxError, Error, Result, Service};
 pub use mirror::{PresetForm, Snapshot};
@@ -470,6 +471,12 @@ impl DaemonClient {
     /// then started if its pads are connected, free and open to the
     /// daemon's user, and its virtual pads can be made.
     ///
+    /// A setup that runs the profile takes the change up before the
+    /// daemon answers: as it runs where it can, and by a restart where
+    /// it can't. The answer says which, or why the setup didn't take it
+    /// and runs what it had, the profile being kept all the same; and
+    /// neither where no setup runs it, or it is kept short of its pads.
+    ///
     /// The daemon writes the profile to disk before it answers. The
     /// call waits for the answer for as long as the daemon is there, up
     /// to six hours.
@@ -487,12 +494,12 @@ impl DaemonClient {
     ///
     /// Fails with [`Error::Gone`] if the daemon goes before it answers,
     /// and otherwise as any rpc can.
-    pub async fn put_profile(&self, name: &str, toml: &str) -> Result<()> {
+    pub async fn put_profile(&self, name: &str, toml: &str) -> Result<PutReport> {
         let request = rpc::PutProfileRequest {
             name: name.to_string(),
             toml: toml.to_string(),
         };
-        self.call::<profile::Put>(&request).await.map(|_| ())
+        self.call::<profile::Put>(&request).await
     }
 
     /// Deletes the profile `name`.

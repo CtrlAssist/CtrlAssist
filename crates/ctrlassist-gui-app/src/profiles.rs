@@ -1080,7 +1080,7 @@ async fn perform(
             toml,
             rename,
         } => match daemon.put_profile(&to, &toml).await {
-            Ok(()) => (Ok(()), rename.then_some(Op::Delete(from))),
+            Ok(_) => (Ok(()), rename.then_some(Op::Delete(from))),
             Err(error) => (Err(Failed::Put(error)), None),
         },
     }
@@ -1092,23 +1092,22 @@ async fn apply(
     app: &slint::Weak<AppWindow>,
     change: &Change,
 ) -> Result<(), Failed> {
-    daemon
+    // The daemon has a setup running it take the change up before it
+    // answers, which the row says meanwhile.
+    if change.update && matches!(daemon.setup(&change.name), Ok(Some(_))) {
+        let name = change.name.clone();
+        on_ui(app, move |app| applying(&app, &name));
+    }
+    let kept = daemon
         .put_profile(&change.name, &change.toml)
         .await
         .map_err(Failed::Put)?;
-    // A setup running it takes it at once, as the tray's does.
-    if change.update
-        && daemon
-            .setup(&change.name)
-            .map_err(Failed::Update)?
-            .is_some()
-    {
-        let name = change.name.clone();
-        on_ui(app, move |app| applying(&app, &name));
-        daemon
-            .update_setup(&change.name, true)
-            .await
-            .map_err(Failed::Update)?;
+    if let Some(why) = kept.untaken {
+        // Kept, and not taken up: said as the daemon said it.
+        return Err(Failed::Update(ctrlassist::Error::Rpc {
+            code: why.code,
+            message: why.message,
+        }));
     }
     // The pad picked shows itself, so the pick can be checked against
     // the pad in hand. A pad that won't is no failure of the pick.

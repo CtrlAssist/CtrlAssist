@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer, while planning [the interface model](interface-model.md)'s requests. Nothing is built.
 - **Branch:** `feat/kept-profile-runs`, next on the linear stack, on top of the interface model's requests (`feat/interface-requests`) as they stand, the tray and the window not yet moved onto the one asking, as the maintainer chose on 2026-12-26; not from `main`: the maintainer's stack is one line. CI runs for it all the same, the workflow having been taught to run for a pull request into any branch.
-- **Next action:** the second step. The first is done: the update path is read whole, and the plan's account of it corrected.
+- **Next action:** CI's verdict on the second step, whose tests that make pads were rewritten unseen; then a busy setup owing its change, the rest of that step. Built: a put has the setup running its profile take the change up, and answers with what came of it.
 
 ## Goal
 
@@ -55,4 +55,8 @@ On a screen: the window's Update dialog and the terminal interface's Update row 
 
 ## Deviations
 
-None yet.
+- **A put's answer came with the put taking its change up,** in one step where the plan had two: a client that kept a change and then asked for the update would have found the setup busy taking the first. So the interface model's request no longer asks for it, and the window's own keeping of a change doesn't either.
+- **What a put says of a change not taken is the refusal an update would have been given,** its code and its words, so that a client can still go by the code.
+- **A setup that is busy doesn't owe the change yet:** the put says it wasn't taken because the setup is starting, stopping or taking an earlier change, as an update would have been refused, and the setup stays marked as running another text than is kept. Owing it is the next commit.
+- **The update rpc is still called by the window's Update dialog, the terminal interface's Update row and `ctrlassist update`,** for a setup left running another text than is kept, which a busy one still can be; they go with the rpc.
+- **The SDK's tests of an update asked after a put read the put's answer in its place;** those that ask what an update would cost only to wait for the daemon's turn are left until the rpc goes.

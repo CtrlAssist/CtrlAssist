@@ -590,15 +590,15 @@ async fn a_steam_controller_beside_a_dualsense_and_swapped_in_and_out() {
 
     // Another pad takes its place, and the Steam Controller is given
     // back to its driver.
-    client
+    let kept = client
         .put_profile(
             "couch",
             &format!("mode = \"priority\"\nprimary = \"{plain}\"\nassist = \"{other}\"\n"),
         )
         .await
         .unwrap();
-    let updated = client.update_setup("couch", true).await.unwrap();
-    assert!(!updated.disruptive, "{updated:?}");
+    let updated = kept.taken.expect("the setup running it took the change");
+    assert!(!updated.disruptive, "{kept:?}");
     assert!(fake.gamepad().is_some());
     eventually("the Steam Controller was never let go", async || {
         listed(&client, &id).setup.is_none() && on_a_node(&client, &id).await
@@ -607,9 +607,9 @@ async fn a_steam_controller_beside_a_dualsense_and_swapped_in_and_out() {
 
     // Then both pads again: the Steam Controller is taken while the
     // setup runs.
-    client.put_profile("couch", &both).await.unwrap();
-    let updated = client.update_setup("couch", true).await.unwrap();
-    assert!(!updated.disruptive, "{updated:?}");
+    let kept = client.put_profile("couch", &both).await.unwrap();
+    let updated = kept.taken.expect("the setup running it took the change");
+    assert!(!updated.disruptive, "{kept:?}");
     assert!(fake.inputs_gone());
     eventually("the Steam Controller was never taken", async || {
         client

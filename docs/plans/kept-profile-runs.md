@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer, while planning [the interface model](interface-model.md)'s requests. Nothing is built.
-- **Branch:** `feat/kept-profile-runs`, next on the linear stack, on top of the interface model's requests (`feat/interface-requests`) as they stand, the tray and the window not yet moved onto the one asking, as the maintainer chose on 2026-12-26; not from `main`: the maintainer's stack is one line. It has no CI of its own until what is under it merges, or the workflow is taught to run for a stacked pull request.
+- **Branch:** `feat/kept-profile-runs`, next on the linear stack, on top of the interface model's requests (`feat/interface-requests`) as they stand, the tray and the window not yet moved onto the one asking, as the maintainer chose on 2026-12-26; not from `main`: the maintainer's stack is one line. CI runs for it all the same, the workflow having been taught to run for a pull request into any branch.
 - **Next action:** the second step. The first is done: the update path is read whole, and the plan's account of it corrected.
 
 ## Goal
@@ -39,7 +39,7 @@ Read whole on 2026-12-26, in the daemon's `setups.rs` and `reactor.rs`. The plan
 
 ## Steps
 
-Each is a commit that passes `prek run -a`. The tests that make pads are CI's, which runs only for a pull request into `main`: this change to the daemon's start path isn't judged by them until the stack under it has merged, and it isn't to be merged before it is.
+Each is a commit that passes `prek run -a`. The tests that make pads are CI's, which judges this pull request though it is stacked.
 
 1. This plan, and the update path read whole, which is the account above.
 2. A put takes its change up as a reload does. A setup that is busy owes the change and takes it when it next can, where a reload's is dropped with a line in the log today; the same for a reload. The update rpc still there, with nothing left for it to do. Verified by the daemon's setups tests of an update, asked by a put instead.

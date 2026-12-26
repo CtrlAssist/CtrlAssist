@@ -95,7 +95,6 @@ async fn follow(
 ) {
     let mut watcher = StateWatcher::new(&daemon, None, StateWatcherConfig::default());
     let mut asking: Asking<(Request, Outcome)> = Asking::new();
-    let mut under_way = 0_usize;
     let mut said: Option<String> = None;
     let perform = |request: Request| {
         let daemon = daemon.clone();
@@ -110,17 +109,16 @@ async fn follow(
             event = watcher.next() => if event.is_none() { return },
             request = asked.recv() => match request {
                 Some(request) => {
-                    under_way += 1;
                     asking.ask(request, perform);
                 }
                 None => return,
             },
-            answered = asking.answered(perform), if under_way > 0 => {
-                under_way = under_way.saturating_sub(1);
-                if let Some(answered) = answered {
-                    let (request, outcome) = answered.came;
-                    // A start that a stop was sent past is refused, as
-                    // the stop asked.
+            answered = asking.answered(perform), if !asking.is_idle() => {
+                // A start that a stop was sent past is refused, as the
+                // stop asked, and nothing is said of it.
+                if let Some(answered) = answered
+                    && let Some((request, outcome)) = answered.came
+                {
                     said = interface::notice(&request, &outcome)
                         .filter(|_| !answered.stopped)
                         .map(|notice| notice.line());

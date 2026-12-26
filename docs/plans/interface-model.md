@@ -3,8 +3,8 @@
 ## State
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions under Answered are theirs, and the others are this plan's, to be turned down where they are wrong. Nothing is built.
-- **Branch:** `docs/web-interface-plan`, which the plans were written on and the maintainer chose to build the first pull request on.
-- **Next action:** CI's verdict on the last push and the maintainer's read, which ends the first pull request; then what is asked, the fifth step, on a branch stacked on this one. The first four steps are built, and the guide's pictures of the window's Profiles page and of the tray are drawn again: the module behind its feature with its domain and template, and in it a profile's status; the labels; a service's health and the lists; and a profile's detail, which is what a field stands at, a pad as a choice, who has control, how a profile or its setup is in a line, what is amiss, and a setup's parts and virtual pads.
+- **Branches:** `docs/web-interface-plan`, which the plans were written on and the maintainer chose to build the first pull request on; `feat/interface-requests`, stacked on it, for the second.
+- **Next action:** the requests, the fifth step, on `feat/interface-requests`, stacked on the first pull request's branch. The first four steps are built and are [#158](https://github.com/CtrlAssist/CtrlAssist/pull/158): the module behind its feature with its domain and template, and in it a profile's status; the labels; a service's health and the lists; and a profile's detail.
 
 ## Goal
 
@@ -55,10 +55,12 @@ Each is a commit, or a few, that passes `prek run -a`; the tests that make pads 
 2. **The labels:** a pad's, how it is connected, a part's name, an identity's name, a profile's shown name, how pads are hidden, the daemon's health and a version that differs.
 3. **The lists:** the profiles and the pads in their order, the profiles that name a pad.
 4. **A profile's detail:** its fields with their choices and what each shows now, its parts and the pad each has or means, its virtual pads, who has control at each node, what is amiss with its setup.
-5. **The requests:** the type, the lanes' rules, the driver that asks in turn, and what came of each. The three drivers go; the SDK's `Lanes` stays under the one.
-6. **What is held:** asked and not answered, a pick shown until it is kept, a rename followed, and the three statuses said out of it. The window's thread-locals go.
-7. **What a refusal says,** and what an outcome says where two interfaces say it.
-8. **The architecture, the conventions and the plan retired:** the SDK's row, the clients' account, the i18n doc's list of what stays English; what was left unshared, and why, as an idea.
+5. **The requests:** one type for all an interface asks of the daemon, and its outcomes. Of a profile or its setup: keep a change, start, stop, update, hand over, copy, rename, delete. Of a pad: identify, forget. Of the daemon: reload, and what an update would cost. A rename is one request that does both of its steps and has "kept under the new name, and the old couldn't be deleted" as an outcome of its own. What is an interface's own stays its own: the tray's aim and its opening of the window, leaving.
+6. **The order they are asked in:** the lanes' rules written once, a lane for each profile and for each pad as the tray has them and none for a reload or a question; a stop past what is under way; a later change in place of one still waiting. And the one driver that asks in turn and hands back what came of each. The three drivers go; the SDK's `Lanes` stays under the one.
+7. **A change is taken up at once.** Kept, and the setup running the profile told to take it up, whether or not that is a restart, in all three: the terminal interface no longer waits to be asked. Update, with what it would cost said first, stays for a setup whose profile changed some other way. The pad a pick put on a part is identified once the change is kept, as now.
+8. **What is held:** asked and not answered, for each profile; a pick shown until it is kept; a rename followed; and Saving, Applying and Unfinished said out of it. The window's thread-locals go, and the terminal interface and the tray say the three statuses where they show a status.
+9. **What a refusal says:** one sentence for each kind of request, the daemon's own reason beside it. The window shows the two on its banner, the terminal interface on its status line, the tray in a notification; their own wordings go. What an outcome says where more than one interface says it, as a rename's or a reload's.
+10. **The architecture, the conventions and the plan retired:** the SDK's row, the clients' account, the i18n doc's list of what stays English; what was left unshared, and why, as an idea.
 
 On a screen: the window's and the tray's pictures (`just docs-screenshots`, `just docs-tray-shots`) are drawn again after each step that moves them and looked at for what changed; a wording that changes because two interfaces differed is listed under Deviations with which one was kept. Nothing is owed on hardware.
 
@@ -79,7 +81,7 @@ By the maintainer, 2026-12-25.
 - **Its text:** the model's, in gettext.
 - **The tray:** yes, where it shows the same thing.
 - **Behind a feature of the SDK:** yes.
-- **Pull requests:** three. What is shown, the first four steps, with this plan and the web interface's on its branch; what is asked, the next three; then the last.
+- **Pull requests:** three, the later ones stacked on the first. What is shown, the first four steps, with this plan and the web interface's on its branch; what is asked, the next five; then the last.
 - **Where two interfaces word a thing differently:** the window's is kept, and each case is listed under Deviations.
 - **A pad's label:** the window's form, with a space on each side of the dot, in every interface, though the terminal interface needs a few more columns for it.
 - **The daemon's health:** the window's five states, worked out once; each interface draws them its own way and keeps its own sentence around them.
@@ -90,6 +92,7 @@ By the maintainer, 2026-12-25.
 - **The tray's menu** lists profiles in the shared order, running first.
 - **A field's value:** "Not chosen"; "On" and "Off"; and for a part named by model, the pad and that any of its model would do, the model by a remembered pad's name where there is none.
 - **The tray's Pads menu and tooltip** take the shared label; a setup's rows are the model's, in one wording; the guide's pictures are drawn again at the end of the first pull request; and the later pull requests are stacked on it.
+- **The requests,** on 2026-12-25: a change to a running profile is taken up at once, always, in all three; a rename is one request in the model; a refusal is one sentence of the model's that each interface shows its own way; and identify, forget and reload are the model's requests too.
 - **The first pull request is opened after two steps,** ready for review, so that CI's tests that make pads judge each step as it is pushed.
 
 ## Open

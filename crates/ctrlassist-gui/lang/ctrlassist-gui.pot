@@ -269,69 +269,6 @@ msgid "Connected"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "Held: {0}. Its virtual pad stays, and the rest plays on."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid ""
-"Held: a pad it needs is missing. Its virtual pad stays, and the rest plays "
-"on."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "Failed: {0}. Stop it to clear it."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "it stopped working"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "{0} pad at {1}"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "{0} pad"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "Games see the {0}."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid " and the "
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "Starting."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "Its pads are connected and free."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "It isn't a profile yet."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "Choose its pads to start it."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "The daemon can't run it as it is written."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "A pad it names is missing, or in a profile that is running."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
 msgid "Custom"
 msgstr ""
 

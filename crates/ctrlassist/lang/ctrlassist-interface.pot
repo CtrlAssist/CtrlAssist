@@ -18,26 +18,6 @@ msgstr ""
 
 #: crates/ctrlassist/src/interface/amiss.rs
 #, rust-format
-msgid "{0} isn't hidden, so some games see it twice and stutter. Set Visibility to Hidden."
-msgstr ""
-
-#: crates/ctrlassist/src/interface/amiss.rs
-#, rust-format
-msgid "{0} isn't hidden, so some games see it twice and stutter. The hiding service isn't running."
-msgstr ""
-
-#: crates/ctrlassist/src/interface/amiss.rs
-#, rust-format
-msgid "No audio: {0}."
-msgstr ""
-
-#: crates/ctrlassist/src/interface/amiss.rs
-#, rust-format
-msgid "{0} has no sound card, so it carries no audio."
-msgstr ""
-
-#: crates/ctrlassist/src/interface/amiss.rs
-#, rust-format
 msgid "{0} isn't hidden: some games see it twice and stutter"
 msgstr ""
 
@@ -51,8 +31,66 @@ msgstr ""
 msgid "{0} has no sound card"
 msgstr ""
 
+#: crates/ctrlassist/src/interface/setups.rs
+#, rust-format
+msgid "Held: {0}"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+msgid "Held: a pad it needs is missing"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+#, rust-format
+msgid "Failed: {0}"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+msgid "Failed: it stopped working"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+#, rust-format
+msgid "{0} pad at {1}"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+#, rust-format
+msgid "{0} pad"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+#, rust-format
+msgid "Games see the {0}"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+msgid " and the "
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
 #: crates/ctrlassist/src/interface/status.rs
 msgid "Starting"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+msgid "Its pads are connected and free"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+msgid "It isn't a profile yet"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+msgid "Choose its pads to start it"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+msgid "The daemon can't run it as it is written"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+msgid "A pad it names is missing, or in a profile that is running"
 msgstr ""
 
 #: crates/ctrlassist/src/interface/status.rs

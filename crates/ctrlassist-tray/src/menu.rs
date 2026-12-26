@@ -312,29 +312,12 @@ pub(crate) fn virtual_name(view: &View, identity: &str) -> String {
 /// twice, and what keeps its audio from being heard, which is that there
 /// is none, or which of its pads have no sound card.
 fn amiss_entries(view: &View, setup: &Setup, entries: &mut Vec<Entry>) {
-    let daemon = view.snapshot.daemon.as_ref();
-    // A row for each, in the tray's own messages for now: its test that
-    // every string it shows is a message of its template can't yet read
-    // the model's.
-    let lines: Vec<String> = interface::amiss(
-        setup,
-        &view.snapshot.pads,
-        daemon.map(|daemon| daemon.hiding),
-        daemon.map(|daemon| &daemon.audio),
-    )
-    .into_iter()
-    .map(|amiss| match amiss {
-        Amiss::SeenTwice { part, .. } => {
-            gettext("{0} isn't hidden: some games see it twice and stutter")
-                .replace("{0}", &interface::part_name(part))
-        }
-        // Why is the daemon's own text.
-        Amiss::NoAudio { reason } => gettext("No audio: {0}").replace("{0}", reason),
-        Amiss::NoCard { part } => {
-            gettext("{0} has no sound card").replace("{0}", &interface::part_name(part))
-        }
-    })
-    .collect();
+    let audio = view.snapshot.daemon.as_ref().map(|daemon| &daemon.audio);
+    // A row for each, in the words every interface says them in.
+    let lines: Vec<String> = interface::amiss(setup, &view.snapshot.pads, audio)
+        .iter()
+        .map(Amiss::line)
+        .collect();
     if !lines.is_empty() {
         entries.push(Entry::Separator);
         entries.extend(lines.into_iter().map(|line| said(icon::NONE, line)));

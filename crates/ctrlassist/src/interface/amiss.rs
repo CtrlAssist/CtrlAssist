@@ -1,22 +1,18 @@
-//! What is amiss with a running setup: worked out once, and said in a
-//! sentence for a pane and in a line for a row.
+//! What is amiss with a running setup: worked out once, and said in one
+//! line, short enough for a row, that every interface shows.
 
 use super::i18n::gettext;
 use super::labels::part_name;
-use crate::{Audio, Hiding, Pad, Setup};
+use crate::{Audio, Pad, Setup};
 
-/// One thing amiss with a running setup. Logic goes by the value; an
-/// interface shows [`sentence`](Self::sentence) where it has room for
-/// what to do about it, and [`line`](Self::line) where it has a row.
+/// One thing amiss with a running setup. Logic goes by the value, and
+/// [`line`](Self::line) is what is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Amiss<'a> {
     /// A pad a game may see twice, beside the virtual pad made of it.
     SeenTwice {
         /// The part the pad plays, as the profile writes it.
         part: &'a str,
-        /// Whether the hiding service is there, so that hiding the pad
-        /// is the profile's to ask.
-        can_hide: bool,
     },
     /// The setup routes audio, and the daemon has none.
     NoAudio {
@@ -31,30 +27,11 @@ pub enum Amiss<'a> {
 }
 
 impl Amiss<'_> {
-    /// What is amiss and what to do about it, as a sentence.
-    #[must_use]
-    pub fn sentence(&self) -> String {
-        match *self {
-            Self::SeenTwice { part, can_hide: true } => gettext(
-                "{0} isn't hidden, so some games see it twice and stutter. Set Visibility to Hidden.",
-            )
-            .replace("{0}", &part_name(part)),
-            Self::SeenTwice { part, can_hide: false } => gettext(
-                "{0} isn't hidden, so some games see it twice and stutter. The hiding service isn't running.",
-            )
-            .replace("{0}", &part_name(part)),
-            // Why is the daemon's own text.
-            Self::NoAudio { reason } => gettext("No audio: {0}.").replace("{0}", reason),
-            Self::NoCard { part } => gettext("{0} has no sound card, so it carries no audio.")
-                .replace("{0}", &part_name(part)),
-        }
-    }
-
     /// What is amiss, in a line short enough for a row.
     #[must_use]
     pub fn line(&self) -> String {
         match *self {
-            Self::SeenTwice { part, .. } => {
+            Self::SeenTwice { part } => {
                 gettext("{0} isn't hidden: some games see it twice and stutter")
                     .replace("{0}", &part_name(part))
             }
@@ -70,22 +47,13 @@ impl Amiss<'_> {
 /// What is amiss with `setup`, in the order it is said: the pads a game
 /// may see twice, then what keeps its audio from being heard, which is
 /// that the daemon has none, or which of its pads have no sound card.
-/// `hiding` is how the daemon says pads are hidden, and `audio` how its
-/// audio is. Empty for a setup with nothing amiss.
+/// `audio` is how the daemon's audio is. Empty for a setup with nothing
+/// amiss.
 #[must_use]
-pub fn amiss<'a>(
-    setup: &'a Setup,
-    pads: &'a [Pad],
-    hiding: Option<Hiding>,
-    audio: Option<&'a Audio>,
-) -> Vec<Amiss<'a>> {
-    let can_hide = hiding == Some(Hiding::Service);
+pub fn amiss<'a>(setup: &'a Setup, pads: &'a [Pad], audio: Option<&'a Audio>) -> Vec<Amiss<'a>> {
     let mut found: Vec<Amiss<'a>> = setup
         .sources_seen_twice(pads)
-        .map(|source| Amiss::SeenTwice {
-            part: &source.name,
-            can_hide,
-        })
+        .map(|source| Amiss::SeenTwice { part: &source.name })
         .collect();
     if let Some(Audio::Off { reason }) = audio
         && setup.has_audio()
@@ -117,7 +85,7 @@ mod tests {
     }
 
     #[test]
-    fn what_is_amiss_is_said_in_a_sentence_and_in_a_line() {
+    fn what_is_amiss_is_said_in_a_line_each() {
         let setup = Setup {
             name: "couch".to_string(),
             start: 1,
@@ -157,14 +125,11 @@ mod tests {
         let off = Audio::Off {
             reason: "PipeWire went away".to_string(),
         };
-        let found = amiss(&setup, &pads, Some(Hiding::Grab), Some(&off));
+        let found = amiss(&setup, &pads, Some(&off));
         assert_eq!(
             found,
             [
-                Amiss::SeenTwice {
-                    part: "primary",
-                    can_hide: false
-                },
+                Amiss::SeenTwice { part: "primary" },
                 Amiss::NoAudio {
                     reason: "PipeWire went away"
                 },
@@ -180,17 +145,7 @@ mod tests {
                 "Assist has no sound card",
             ]
         );
-        assert!(
-            found[0]
-                .sentence()
-                .ends_with("The hiding service isn't running.")
-        );
-        assert_eq!(found[1].sentence(), "No audio: PipeWire went away.");
-        assert!(found[2].sentence().ends_with("so it carries no audio."));
-        // With the hiding service there, hiding the pad is the profile's
-        // to ask; and with the daemon's audio on, only the card is said.
-        let hidden = amiss(&setup, &pads, Some(Hiding::Service), Some(&Audio::On));
-        assert!(hidden[0].sentence().ends_with("Set Visibility to Hidden."));
-        assert_eq!(hidden.len(), 2);
+        // With the daemon's audio on, only the card is said of it.
+        assert_eq!(amiss(&setup, &pads, Some(&Audio::On)).len(), 2);
     }
 }

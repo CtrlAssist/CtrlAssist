@@ -440,9 +440,6 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
             Style::new().fg(Color::Red),
         ));
     }
-    if let Some(reason) = setup.and_then(|setup| setup.reason.as_deref()) {
-        shown.text(Line::raw(format!("  {reason}")));
-    }
     if let Some(setup) = setup {
         for line in amiss_lines(view, setup) {
             shown.text(Line::raw(format!("  {line}")));
@@ -450,26 +447,11 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
     }
     while let Some(row) = rows.next_if(|row| matches!(row, Row::Run | Row::Update)) {
         match row {
-            Row::Run if status.has_setup() => shown.row(
-                "Stop…",
-                match status {
-                    Status::Held => "it waits for a controller that left",
-                    Status::Failed => "it failed; stopping clears it",
-                    Status::Starting => "it is starting",
-                    _ => "games see its virtual controller",
-                },
-            ),
-            Row::Run => shown.row(
-                "Start",
-                match status {
-                    Status::NotSetUp => "its controllers are still to choose",
-                    Status::Wrong => "it can't run as it is written",
-                    Status::Waiting => {
-                        "a controller it names is away, or in a profile that is running"
-                    }
-                    _ => "games see only the controllers themselves",
-                },
-            ),
+            // How it is, in the line every interface says.
+            Row::Run => match setup {
+                Some(setup) => shown.row("Stop…", interface::setup_line(setup)),
+                None => shown.row("Start", interface::profile_line(status)),
+            },
             _ => shown.row("Update…", "the profile has changed since this started"),
         }
     }
@@ -570,7 +552,6 @@ fn amiss_lines(view: &View, setup: &Setup) -> Vec<String> {
     interface::amiss(
         setup,
         &view.snapshot.pads,
-        daemon.map(|daemon| daemon.hiding),
         daemon.map(|daemon| &daemon.audio),
     )
     .iter()
@@ -796,7 +777,7 @@ pub(crate) mod tests {
         assert_shows(&screen, "│  ○ default");
         assert_shows(&screen, "│    graph");
         assert_shows(&screen, " couch ▶ Running ");
-        assert_shows(&screen, "Stop…        games see its virtual controller");
+        assert_shows(&screen, "Stop…        Games see the Xbox pad at event27");
         assert_shows(&screen, "HAS CONTROL");
         assert_shows(
             &screen,
@@ -828,7 +809,7 @@ pub(crate) mod tests {
         let app = App::default();
         let screen_held = screen(&held, &app, 100, 30);
         assert_shows(&screen_held, "│› ⏸ couch");
-        assert_shows(&screen_held, "it waits for a controller that left");
+        assert_shows(&screen_held, "Stop…        Held: a pad it needs is missing");
         assert_shows(
             &screen_held,
             "DualSense Wireless Controller · 4e:14  ⏸ away",
@@ -837,8 +818,10 @@ pub(crate) mod tests {
         held.snapshot.setups[0].reason = Some("the virtual pad couldn't be made".to_string());
         let screen_failed = screen(&held, &app, 100, 30);
         assert_shows(&screen_failed, "│› ■ couch");
-        assert_shows(&screen_failed, "the virtual pad couldn't be made");
-        assert_shows(&screen_failed, "it failed; stopping clears it");
+        assert_shows(
+            &screen_failed,
+            "Stop…        Failed: the virtual pad couldn't be made",
+        );
     }
 
     #[test]

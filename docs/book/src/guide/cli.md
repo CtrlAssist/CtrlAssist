@@ -16,7 +16,7 @@ The GUI's everyday use, in a terminal: for a machine reached over SSH, a session
  CtrlAssist  [Profiles]  Pads                                           daemon ● 0.5.1 · hiding service
 ┌Profiles──────────────────────────────┐┌ couch ▶ Running ─────────────────────────────────────────────┐
 │› ▶ couch                             ││STATUS                                                        │
-│  ○ default                           ││  Stop…        games see its virtual controller               │
+│  ○ default                           ││  Stop…        Games see the Xbox pad at event27              │
 │    graph                             ││                                                              │
 │                                      ││HAS CONTROL                                                   │
 │                                      ││  mux          primary  DualSense Wireless Controller · 4e:14 │

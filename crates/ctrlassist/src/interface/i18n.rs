@@ -2,6 +2,8 @@
 //! lookup every string it gives goes through. docs/i18n.md has the
 //! layout and the workflow.
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 
@@ -17,7 +19,41 @@ pub const DOMAIN: &str = "ctrlassist-interface";
 /// Only a string literal is a message: `just i18n-extract` reads the call
 /// sites, and can't follow a constant or a computed string.
 pub(crate) fn gettext(msgid: &'static str) -> String {
+    if let Some(bracketed) = bracketed(msgid) {
+        return bracketed;
+    }
     gettextrs::dgettext(DOMAIN, msgid)
+}
+
+thread_local! {
+    /// The messages asked for on this thread since
+    /// [`collect_messages`], or `None` where nothing collects them.
+    static ASKED: RefCell<Option<BTreeSet<&'static str>>> = const { RefCell::new(None) };
+}
+
+/// `msgid` between brackets, and remembered, while this thread collects
+/// the messages asked for.
+fn bracketed(msgid: &'static str) -> Option<String> {
+    ASKED.with_borrow_mut(|asked| {
+        asked.as_mut()?.insert(msgid);
+        Some(format!("⟦{msgid}⟧"))
+    })
+}
+
+/// Has this thread's lookups answer with each message between `⟦` and
+/// `⟧`, and remembers them, until [`take_messages`]. For an interface's
+/// test that every string it shows is a message of a template: what the
+/// model says is then told from text that never went through gettext,
+/// as the interface's own bracketed messages are.
+pub fn collect_messages() {
+    ASKED.set(Some(BTreeSet::new()));
+}
+
+/// Ends what [`collect_messages`] began, and gives the messages asked
+/// for since; nothing where this thread wasn't collecting.
+#[must_use]
+pub fn take_messages() -> BTreeSet<&'static str> {
+    ASKED.take().unwrap_or_default()
 }
 
 /// Binds the model's catalogs to `directory`, a `share/locale` such as

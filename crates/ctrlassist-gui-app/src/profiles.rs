@@ -207,58 +207,13 @@ fn in_card(fields: &[ProfileFieldRow], belongs: impl Fn(&str) -> bool) -> ModelR
     ))
 }
 
-/// A line of how a running profile is, beside its Stop.
-fn setup_note(setup: &Setup) -> String {
-    match setup.phase {
-        // A pad refused as it came back says why, which is what to do
-        // about it; otherwise one is only missing.
-        ctrlassist::Phase::Held => match &setup.reason {
-            Some(reason) => gettext("Held: {0}. Its virtual pad stays, and the rest plays on.")
-                .replace("{0}", reason),
-            None => gettext(
-                "Held: a pad it needs is missing. Its virtual pad stays, and the rest plays on.",
-            ),
-        },
-        ctrlassist::Phase::Failed => gettext("Failed: {0}. Stop it to clear it.").replace(
-            "{0}",
-            &setup
-                .reason
-                .clone()
-                .unwrap_or_else(|| gettext("it stopped working")),
-        ),
-        ctrlassist::Phase::Running => {
-            let sinks: Vec<String> = setup
-                .sinks
-                .iter()
-                .map(|sink| match &sink.node {
-                    Some(node) => {
-                        let node = node.rsplit('/').next().unwrap_or(node);
-                        gettext("{0} pad at {1}")
-                            .replace("{0}", interface::identity_name(&sink.identity))
-                            .replace("{1}", node)
-                    }
-                    None => {
-                        gettext("{0} pad").replace("{0}", interface::identity_name(&sink.identity))
-                    }
-                })
-                .collect();
-            // "the", which suits every identity's name: "a Xbox pad" doesn't.
-            gettext("Games see the {0}.").replace("{0}", &sinks.join(&gettext(" and the ")))
-        }
-        _ => gettext("Starting."),
-    }
-}
-
-/// What is amiss with a running profile, a line each: controllers a game
-/// may see twice, with what would hide them, and what keeps its audio from
-/// being heard, which is that there is none, or which of its controllers
-/// have no sound card. Empty for a profile with nothing amiss.
+/// What is amiss with a running profile, a line each, as the interface
+/// model says it. Empty for a profile with nothing amiss.
 fn amiss(setup: &Setup, known: &Known) -> String {
-    let lines: Vec<String> =
-        interface::amiss(setup, &known.pads, known.hiding, known.audio.as_ref())
-            .iter()
-            .map(interface::Amiss::sentence)
-            .collect();
+    let lines: Vec<String> = interface::amiss(setup, &known.pads, known.audio.as_ref())
+        .iter()
+        .map(interface::Amiss::line)
+        .collect();
     lines.join("\n")
 }
 
@@ -449,12 +404,8 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                 },
             };
             let note = match (setup, status) {
-                (Some(setup), _) => setup_note(setup),
-                (None, Status::Ready) => gettext("Its pads are connected and free."),
-                (None, Status::Unfinished) => gettext("It isn't a profile yet."),
-                (None, Status::NotSetUp) => gettext("Choose its pads to start it."),
-                (None, Status::Wrong) => gettext("The daemon can't run it as it is written."),
-                (None, _) => gettext("A pad it names is missing, or in a profile that is running."),
+                (Some(setup), _) => interface::setup_line(setup),
+                (None, status) => interface::profile_line(status),
             };
             // The pads it names and its virtual pads, each with where
             // it is while it runs; with no profile left, its setup's.
@@ -1781,31 +1732,6 @@ mod tests {
     use super::*;
 
     const DEN: &str = "mode = \"toggle\"\nprimary = \"address:0a:1b:2c:3d:4e:14\"\nassist = \"address:1a:2b:3c:4d:5e:da\"\n";
-
-    /// A held setup's line says why a pad was refused where the daemon
-    /// said, and that a pad is missing where it didn't.
-    #[test]
-    fn a_held_setup_s_line_says_why_where_the_daemon_said() {
-        let held = Setup {
-            name: "den".to_string(),
-            start: 1,
-            phase: ctrlassist::Phase::Held,
-            reason: None,
-            sources: Vec::new(),
-            sinks: Vec::new(),
-            nodes: Vec::new(),
-            stale: false,
-        };
-        assert!(setup_note(&held).contains("a pad it needs is missing"));
-        let refused = Setup {
-            reason: Some("its raw interface can't be opened".to_string()),
-            ..held
-        };
-        assert_eq!(
-            setup_note(&refused),
-            "Held: its raw interface can't be opened. Its virtual pad stays, and the rest plays on."
-        );
-    }
 
     fn pad(id: &str, name: &str) -> Pad {
         Pad {

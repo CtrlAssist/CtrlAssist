@@ -1398,29 +1398,30 @@ default ✓ (Not set up) >
         );
     }
 
-    /// A pad's long name is cut short on its profile's menu, and in
-    /// full where pads are picked from and under Pads.
+    /// A pad's long name is cut short wherever the tray names the pad, as
+    /// the interface model's label cuts it, and its tag is kept.
     #[test]
-    fn a_long_pad_name_is_cut_on_a_profile_s_menu_and_whole_where_pads_are_listed() {
+    fn a_long_pad_name_is_cut_wherever_the_pad_is_named_and_keeps_its_tag() {
         const LONG: &str = "Sony Interactive Entertainment DualSense Wireless Controller";
+        const CUT: &str = "Sony Interactive Entertainment…";
         let mut view = with_default(Some(Phase::Running));
         view.snapshot.pads[0].name = LONG.to_string();
         let menu = outline(&menu(&view));
         assert!(
             menu.contains(&format!(
-                "  Primary: {LONG} · sense >\n    ( ) 8BitDo Pro 2 · bitdo\n    (o) {LONG} · sense\n"
+                "  Primary: {CUT} · sense >\n    ( ) 8BitDo Pro 2 · bitdo\n    (o) {CUT} · sense\n"
             )),
             "{menu}"
         );
         assert!(
-            menu.contains(&format!("\n  {LONG} · sense (in couch) >\n")),
+            menu.contains(&format!("\n  {CUT} · sense (in couch) >\n")),
             "{menu}"
         );
         // So for a profile no form can show, which says its parts.
         view.snapshot.profiles[0].toml = "[source.a]\npad = \"model:0001:0001\"\n".to_string();
         let menu = outline(&super::menu(&view));
         assert!(
-            menu.contains(&format!("  - Primary: {LONG} · sense\n")),
+            menu.contains(&format!("  - Primary: {CUT} · sense\n")),
             "{menu}"
         );
     }

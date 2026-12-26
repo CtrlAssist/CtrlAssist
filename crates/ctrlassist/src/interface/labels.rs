@@ -45,16 +45,32 @@ pub fn virtual_pad_name(identities: &[Identity], identity: &str) -> String {
         )
 }
 
+/// The most of a pad's name its label shows, in characters. A kernel's
+/// name for a pad can run to sixty, which widens a menu past the screen's
+/// edge and wraps a tooltip's line; the usual names fit whole.
+const NAME_MAX: usize = 32;
+
+/// A pad's name cut to fit a label, with "…" for what was cut.
+fn short_name(name: &str) -> String {
+    if name.chars().count() <= NAME_MAX {
+        return name.to_string();
+    }
+    let kept: String = name.chars().take(NAME_MAX - 1).collect();
+    format!("{}…", kept.trim_end())
+}
+
 /// A pad's name with its tag, which tells it from another of its model:
-/// "DualSense Wireless Controller · 4e:14". The name alone for a pad
-/// that has no tag.
+/// "DualSense Wireless Controller · 4e:14". A long name is cut short,
+/// the tag after it kept whole, so that the label fits a row of a menu
+/// and a column of a terminal alike; the name alone for a pad that has
+/// no tag.
 #[must_use]
 pub fn pad_label(pad: &Pad) -> String {
-    let tag = pad.tag();
+    let (name, tag) = (short_name(&pad.name), pad.tag());
     if tag.is_empty() {
-        pad.name.clone()
+        name
     } else {
-        format!("{} · {tag}", pad.name)
+        format!("{name} · {tag}")
     }
 }
 
@@ -101,6 +117,12 @@ mod tests {
             pad_label(&pad("model:054c:0ce6", None)),
             "DualSense Wireless Controller"
         );
+        // A long name is cut, and its tag kept.
+        let mut long = pad("address:0a:1b:2c:3d:4e:14", None);
+        long.name = "Sony Interactive Entertainment DualSense Wireless Controller".to_string();
+        assert_eq!(pad_label(&long), "Sony Interactive Entertainment… · 4e:14");
+        long.name = "Nintendo Switch Pro Controller".to_string();
+        assert_eq!(pad_label(&long), "Nintendo Switch Pro Controller · 4e:14");
     }
 
     #[test]

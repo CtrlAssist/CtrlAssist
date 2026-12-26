@@ -240,12 +240,12 @@ mod tests {
     }
 
     #[test]
-    fn a_long_pad_name_is_shown_whole() {
+    fn a_long_pad_name_is_cut_to_fit_a_line_and_keeps_its_tag() {
         let mut long = kept(Some(Phase::Running));
         long.snapshot.pads[0].name = "Sony Interactive Entertainment DualSense".to_string();
         assert!(
             description(&long, None)
-                .contains("● Primary: Sony Interactive Entertainment DualSense · sense\n"),
+                .contains("● Primary: Sony Interactive Entertainment… · sense\n"),
             "{}",
             description(&long, None)
         );

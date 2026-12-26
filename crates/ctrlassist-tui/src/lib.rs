@@ -305,6 +305,133 @@ mod tests {
     use super::*;
     use crate::app::{Focus, Row};
 
+    /// What the status line says of each thing that can come of a
+    /// request: the request named, the daemon's reason after it, and a
+    /// rename half done and a change kept and not taken told from a
+    /// refusal.
+    #[test]
+    fn what_came_of_a_request_is_said_on_the_status_line() {
+        let refused = || ctrlassist::Error::Rpc {
+            code: ctrlassist::ErrorCode::BadRequest,
+            message: "no".to_string(),
+        };
+        let name = || "couch".to_string();
+        let pad = || "address:aa".to_string();
+        let put = Request::Put {
+            name: name(),
+            toml: String::new(),
+            identify: None,
+        };
+        let rename = Request::Rename {
+            from: "den".to_string(),
+            to: name(),
+            toml: String::new(),
+        };
+        let copy = Request::Copy {
+            from: "den".to_string(),
+            to: name(),
+            toml: String::new(),
+        };
+        let select = Request::Select {
+            setup: name(),
+            node: "mux".to_string(),
+            choice: "assist".to_string(),
+        };
+        // Refused, each by what was asked.
+        for (request, what) in [
+            (Request::Identify(pad()), "couldn't identify address:aa"),
+            (Request::Forget(pad()), "couldn't forget address:aa"),
+            (Request::Start(name()), "couldn't start couch"),
+            (Request::Stop(name()), "couldn't stop couch"),
+            (select, "couldn't hand mux to assist"),
+            (
+                Request::Cost(name()),
+                "couldn't ask what updating couch costs",
+            ),
+            (Request::Update(name()), "couldn't update couch"),
+            (Request::Reload, "couldn't reload"),
+            (put.clone(), "couldn't keep couch"),
+            (copy.clone(), "couldn't keep couch"),
+            (rename.clone(), "couldn't keep couch"),
+            (Request::Delete(name()), "couldn't delete couch"),
+        ] {
+            let Answer::Refused(why) = said(&request, Outcome::Refused(refused())) else {
+                unreachable!("a refusal is said as one");
+            };
+            assert!(why.starts_with(&format!("{what}: no")), "{why}");
+        }
+        // Done, with a line where the page won't show it.
+        let done = |request: &Request, outcome| match said(request, outcome) {
+            Answer::Done(line) => line,
+            other => unreachable!("done is said as done: {other:?}"),
+        };
+        assert_eq!(done(&Request::Start(name()), Outcome::Done), None);
+        assert_eq!(done(&put, Outcome::Done), None);
+        assert_eq!(done(&copy, Outcome::Done), None);
+        assert_eq!(
+            done(&Request::Forget(pad()), Outcome::Done).as_deref(),
+            Some("forgot address:aa")
+        );
+        assert_eq!(
+            done(&Request::Delete(name()), Outcome::Done).as_deref(),
+            Some("deleted couch")
+        );
+        assert_eq!(
+            done(&rename, Outcome::Done).as_deref(),
+            Some("den is now couch")
+        );
+        assert_eq!(
+            done(&put, Outcome::Restarted { start: 2 }).as_deref(),
+            Some("couch restarted to take the change")
+        );
+        let updated = |disruptive| done(&Request::Update(name()), Outcome::Updated { disruptive });
+        assert_eq!(
+            updated(true).as_deref(),
+            Some("couch restarted with its profile")
+        );
+        assert_eq!(
+            updated(false).as_deref(),
+            Some("couch took its profile up as it runs")
+        );
+        let reloaded = |changed: &[&str]| {
+            let read = ctrlassist::ReloadReport {
+                changed: changed.iter().map(|name| (*name).to_string()).collect(),
+                removed: Vec::new(),
+                wrong: Vec::new(),
+                updating: Vec::new(),
+            };
+            done(&Request::Reload, Outcome::Reloaded(read))
+        };
+        assert_eq!(
+            reloaded(&[]).as_deref(),
+            Some("read again: nothing had changed")
+        );
+        assert_eq!(
+            reloaded(&["couch"]).as_deref(),
+            Some("read again: 1 changed, 0 gone, 0 with something wrong")
+        );
+        // Kept, and something of it not done: said, and not a refusal.
+        assert_eq!(
+            said(&rename, Outcome::HalfRenamed(refused())),
+            Answer::Both(
+                "couch is kept, but den couldn't be deleted: no (bad-request)".to_string()
+            )
+        );
+        assert_eq!(
+            said(&put, Outcome::Untaken(refused())),
+            Answer::Both(
+                "couch is kept, but its setup didn't take the change: no (bad-request)".to_string()
+            )
+        );
+        assert_eq!(
+            said(&Request::Cost(name()), Outcome::Cost { disruptive: true }),
+            Answer::Cost {
+                setup: name(),
+                disruptive: true,
+            }
+        );
+    }
+
     /// Started on a socket that isn't the user's own, with no daemon
     /// there, the interface asks no bus for one: the bus starts a daemon
     /// on the user's own socket and nowhere else.

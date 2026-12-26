@@ -67,7 +67,24 @@ pub(crate) async fn run(socket: &Path, command: Profile) -> Result<()> {
                     })?,
             };
             let (client, _watcher) = connect(socket).await?;
-            client.put_profile(&name, &toml).await?;
+            let kept = client.put_profile(&name, &toml).await?;
+            // What came of it for a setup running the profile, which
+            // the daemon has take the change up; nothing for one kept
+            // that nothing runs.
+            let said = match (&kept.taken, &kept.untaken) {
+                (_, Some(why)) => Some(format!(
+                    "kept, and its setup runs what it had: {}",
+                    printable(&why.message)
+                )),
+                (Some(taken), None) if taken.disruptive => {
+                    Some("restarted: games saw the virtual pads disconnect and connect".to_string())
+                }
+                (Some(_), None) => Some("applied without a game noticing".to_string()),
+                (None, None) => None,
+            };
+            if let Some(said) = said {
+                writeln!(io::stdout(), "{}: {said}", printable(&name))?;
+            }
         }
         Profile::Delete { name } => {
             let (client, _watcher) = connect(socket).await?;

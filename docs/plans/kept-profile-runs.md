@@ -3,8 +3,8 @@
 ## State
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer, while planning [the interface model](interface-model.md)'s requests. Nothing is built.
-- **Branch:** next on the linear stack, on top of the interface model's requests (`feat/interface-requests`), not from `main`: the maintainer's stack is one line. It has no CI of its own until what is under it merges, or the workflow is taught to run for a stacked pull request.
-- **Next action:** the maintainer's read of this plan; then the first step.
+- **Branch:** `feat/kept-profile-runs`, next on the linear stack, on top of the interface model's requests (`feat/interface-requests`) as they stand, the tray and the window not yet moved onto the one asking, as the maintainer chose on 2026-12-26; not from `main`: the maintainer's stack is one line. It has no CI of its own until what is under it merges, or the workflow is taught to run for a stacked pull request.
+- **Next action:** the first step, the update path read whole.
 
 ## Goal
 
@@ -28,7 +28,7 @@ Read on 2026-12-25, in outline; the first step reads the update path whole.
 - **`stale`, the update rpc and the question of cost go from the protocol.** A setup runs what is kept, or says why it couldn't take it. No field or rpc is kept for an older client: the protocol's minor version moves.
 - **Keeping a profile answers with what came of it for a setup running it:** nothing ran it, it was taken as it ran, or the setup was started anew, with its start number, so that the client that asked can say a restart once and tell it from news.
 - **A change kept while its setup is starting or held is taken when the setup next can,** kept at once and owed until then; nothing is refused for when it was asked.
-- **A change the setup can't take** leaves the profile kept and the setup running what it had, and is said: in the answer to the client that kept it, and for a reload in what the reload reports. How a setup shows that afterwards is open, below.
+- **A change the setup can't take leaves it running what it had, and the setup says why,** in its published state, for as long as that holds; every interface lists it with what is amiss. The daemon tries again when the profile is next kept and when a pad connects. So a change can be prepared for a pad about to be turned on. It is said too in the answer to the client that kept it, and for a reload in what the reload reports.
 
 ## Steps
 
@@ -44,7 +44,7 @@ On a screen: the window's Update dialog and the terminal interface's Update row 
 
 ## Open
 
-- **A setup that couldn't take a kept change:** whether it says so for as long as it runs another text than is kept, and by what. Without `stale` nothing published does.
+- Nothing, as answered on 2026-12-26; what the first step's read of the update path turns up goes here.
 
 ## Deviations
 

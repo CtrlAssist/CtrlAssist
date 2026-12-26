@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
-use ctrlassist::interface::PadAvailability;
+use ctrlassist::interface::{Outcome, PadAvailability, Request};
 use ctrlassist::lanes::Lanes;
 use ctrlassist::{
     Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding, interface,
@@ -30,7 +30,7 @@ use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
-use tracing::{debug, warn};
+use tracing::warn;
 
 use crate::nav::NavHandles;
 use crate::status::Status;
@@ -727,17 +727,6 @@ pub enum Ask {
     },
 }
 
-impl Ask {
-    /// What the pane says couldn't be done, when the daemon refuses it.
-    fn refused(&self) -> String {
-        match self {
-            Self::Stop => gettext("The setup couldn't be stopped"),
-            Self::Update => gettext("The setup couldn't be updated"),
-            Self::Select { .. } => gettext("Control couldn't be handed over"),
-        }
-    }
-}
-
 /// What the window asks of the daemon about a profile, or of the setup
 /// running it. Each is taken up on the lane of the profile it is asked
 /// of, after what was asked of that profile before, and beside what is
@@ -779,6 +768,44 @@ pub enum Op {
 }
 
 impl Op {
+    /// What it asks of the daemon, as every interface asks it. A rename
+    /// is asked here as its two steps, the copy and then the delete, so
+    /// its request is the one its refusal is said by.
+    #[must_use]
+    pub fn request(&self) -> Request {
+        match self {
+            Self::Put(change) => Request::Put {
+                name: change.name.clone(),
+                toml: change.toml.clone(),
+                identify: change.identify.clone(),
+            },
+            Self::Start(name) => Request::Start(name.clone()),
+            Self::Copy {
+                from,
+                to,
+                toml,
+                rename,
+            } => {
+                let (from, to, toml) = (from.clone(), to.clone(), toml.clone());
+                if *rename {
+                    Request::Rename { from, to, toml }
+                } else {
+                    Request::Copy { from, to, toml }
+                }
+            }
+            Self::Delete(name) => Request::Delete(name.clone()),
+            Self::Setup { name, ask } => match ask {
+                Ask::Stop => Request::Stop(name.clone()),
+                Ask::Update => Request::Update(name.clone()),
+                Ask::Select { node, choice } => Request::Select {
+                    setup: name.clone(),
+                    node: node.clone(),
+                    choice: choice.clone(),
+                },
+            },
+        }
+    }
+
     /// The profile whose lane it waits on.
     #[must_use]
     pub fn lane(&self) -> &str {
@@ -799,7 +826,7 @@ impl Op {
     /// Whether it is a stop, which is sent past what is under way on its
     /// lane.
     fn stops(&self) -> bool {
-        matches!(self, Self::Setup { ask: Ask::Stop, .. })
+        self.request().is_stop()
     }
 
     /// Whether a stop sent past it while it waits leaves it nothing to
@@ -807,14 +834,14 @@ impl Op {
     /// being stopped. What is asked of the profile itself still waits: a
     /// change is kept and a delete made, whatever runs.
     fn ends_with_its_setup(&self) -> bool {
-        matches!(self, Self::Start(_) | Self::Setup { .. })
+        self.request().ends_with_its_setup()
     }
 
     /// Whether the change `self` is carried whole by `next`, asked of the
     /// same profile after it: both are changes, each the profile's whole
     /// text, so only the later need be put.
     fn carried_by(&self, next: &Self) -> bool {
-        matches!((self, next), (Self::Put(_), Self::Put(_)))
+        self.request().is_carried_by(&next.request())
     }
 }
 
@@ -1049,74 +1076,45 @@ async fn write<P, F>(
     }
 }
 
-/// Does one request of the daemon: what came of it, and a request to
-/// send after it.
+/// Does one request of the daemon, as every interface asks it: what
+/// came of it, and a request to send after it.
 async fn perform(
     daemon: DaemonClient,
     app: slint::Weak<AppWindow>,
     op: Op,
 ) -> (Result<(), Failed>, Option<Op>) {
-    match op {
-        Op::Put(change) => (apply(&daemon, &app, &change).await, None),
-        Op::Start(name) => (daemon.start_setup(&name).await.map_err(Failed::Put), None),
-        Op::Delete(name) => (
-            daemon.delete_profile(&name).await.map_err(Failed::Put),
-            None,
-        ),
-        Op::Setup { name, ask } => {
-            let asked = match ask {
-                Ask::Stop => daemon.stop_setup(&name).await,
-                Ask::Update => daemon.update_setup(&name, true).await.map(|_| ()),
-                Ask::Select { node, choice } => {
-                    daemon.select_choice(&name, &node, Some(&choice)).await
-                }
-            };
-            (asked.map_err(Failed::Put), None)
-        }
-        // The new one first, so a failure leaves the old.
-        Op::Copy {
-            from,
-            to,
-            toml,
-            rename,
-        } => match daemon.put_profile(&to, &toml).await {
-            Ok(_) => (Ok(()), rename.then_some(Op::Delete(from))),
-            Err(error) => (Err(Failed::Put(error)), None),
+    let request = match &op {
+        // The new one first, so a failure leaves the old: the delete
+        // follows as a request of its own, on the old name's lane.
+        Op::Copy { from, to, toml, .. } => Request::Copy {
+            from: from.clone(),
+            to: to.clone(),
+            toml: toml.clone(),
         },
-    }
-}
-
-/// Puts a change, and has a setup running it take it up.
-async fn apply(
-    daemon: &DaemonClient,
-    app: &slint::Weak<AppWindow>,
-    change: &Change,
-) -> Result<(), Failed> {
-    // The daemon has a setup running it take the change up before it
-    // answers, which the row says meanwhile.
-    if change.update && matches!(daemon.setup(&change.name), Ok(Some(_))) {
-        let name = change.name.clone();
-        on_ui(app, move |app| applying(&app, &name));
-    }
-    let kept = daemon
-        .put_profile(&change.name, &change.toml)
-        .await
-        .map_err(Failed::Put)?;
-    if let Some(why) = kept.untaken {
-        // Kept, and not taken up: said as the daemon said it.
-        return Err(Failed::Update(ctrlassist::Error::Rpc {
-            code: why.code,
-            message: why.message,
-        }));
-    }
-    // The pad picked shows itself, so the pick can be checked against
-    // the pad in hand. A pad that won't is no failure of the pick.
-    if let Some(pad) = &change.identify
-        && let Err(error) = daemon.identify_pad(pad, crate::pads::IDENTIFY).await
+        op => op.request(),
+    };
+    // The daemon has a setup running the profile take a change up
+    // before it answers, which the row says meanwhile.
+    if let Op::Put(change) = &op
+        && change.update
+        && matches!(daemon.setup(&change.name), Ok(Some(_)))
     {
-        debug!(%error, pad, "the pad picked wasn't identified");
+        let name = change.name.clone();
+        on_ui(&app, move |app| applying(&app, &name));
     }
-    Ok(())
+    match interface::perform(&daemon, &request).await {
+        Outcome::Refused(error) | Outcome::HalfRenamed(error) => (Err(Failed::Put(error)), None),
+        Outcome::Untaken(error) => (Err(Failed::Update(error)), None),
+        _ => {
+            let then = match op {
+                Op::Copy {
+                    from, rename: true, ..
+                } => Some(Op::Delete(from)),
+                _ => None,
+            };
+            (Ok(()), then)
+        }
+    }
 }
 
 /// The change to `name` under way was kept, and the setup running it is
@@ -1183,10 +1181,10 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
         pending(op.lane(), false);
     }
     let outcome = match op {
-        Op::Setup { ask, .. } => {
+        Op::Setup { .. } => {
             let outcome = outcome.map_err(|failed| {
                 let (Failed::Put(error) | Failed::Update(error)) = failed;
-                (ask.refused(), error)
+                (op.request().refusal(), error)
             });
             app.global::<Errors>()
                 .set_setups(crate::setups::banner(outcome));
@@ -1197,18 +1195,10 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
             render(app);
             return;
         }
-        Op::Start(name) => (
-            format!("start:{name}"),
-            gettext("The profile couldn't be started"),
-            outcome,
-        ),
+        Op::Start(name) => (format!("start:{name}"), op.request().refusal(), outcome),
         Op::Delete(name) => {
             GOING.with_borrow_mut(|going| going.remove(name));
-            (
-                format!("delete:{name}"),
-                gettext("'{0}' couldn't be deleted").replace("{0}", name),
-                outcome,
-            )
+            (format!("delete:{name}"), op.request().refusal(), outcome)
         }
         Op::Copy {
             from, to, rename, ..
@@ -1239,15 +1229,7 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
                     });
                 }
             }
-            (
-                format!("copy:{to}"),
-                if *rename {
-                    gettext("The profile couldn't be renamed")
-                } else {
-                    gettext("The profile couldn't be duplicated")
-                },
-                outcome,
-            )
+            (format!("copy:{to}"), op.request().refusal(), outcome)
         }
     };
     let (kind, title, outcome) = outcome;
@@ -1301,28 +1283,36 @@ fn done(app: &AppWindow, name: &str, number: u64, outcome: Result<(), Failed>) {
             }
             return;
         }
+        // In the interface model's sentences for a change refused and
+        // for one kept that its setup didn't take.
         Err(Failed::Put(error)) => {
             HELD.with_borrow_mut(|held| held.remove(name));
             render(app);
-            refused(
-                &kind,
-                &gettext("The change to '{0}' couldn't be kept").replace("{0}", name),
-                &error,
-            )
+            let put = change_of(name);
+            refused(&kind, &put.refusal(), &error)
         }
-        Err(Failed::Update(error)) => ErrorState {
-            tone: SharedString::from("warn"),
-            ..refused(
-                &kind,
-                &gettext(
-                    "The change to '{0}' was kept, but the running profile couldn't take it up",
-                )
-                .replace("{0}", name),
-                &error,
-            )
-        },
+        Err(Failed::Update(error)) => {
+            let untaken = Outcome::Untaken(error);
+            let (title, why) = match interface::notice(&change_of(name), &untaken) {
+                Some(notice) => (notice.title, notice.reason.unwrap_or_default()),
+                None => (String::new(), String::new()),
+            };
+            ErrorState {
+                tone: SharedString::from("warn"),
+                ..refused(&kind, &title, &why)
+            }
+        }
     };
     errors.set_profiles(banner);
+}
+
+/// A change to the profile `name`, for what is said of one.
+fn change_of(name: &str) -> Request {
+    Request::Put {
+        name: name.to_string(),
+        toml: String::new(),
+        identify: None,
+    }
 }
 
 /// A field was set. The window holds the change and shows it; if it
@@ -1837,13 +1827,20 @@ mod tests {
             identify: Some("address:00:00:00:00:00:00".to_string()),
         };
         // The client's connection has a session only some time after this.
-        let mut kept = apply(&client, &slint::Weak::default(), &change).await;
+        let put = || {
+            perform(
+                client.clone(),
+                slint::Weak::default(),
+                Op::Put(change.clone()),
+            )
+        };
+        let mut kept = put().await.0;
         for _ in 0..200 {
             if kept.is_ok() {
                 break;
             }
             tokio::task::yield_now().await;
-            kept = apply(&client, &slint::Weak::default(), &change).await;
+            kept = put().await.0;
         }
         kept.expect("the change is kept");
     }

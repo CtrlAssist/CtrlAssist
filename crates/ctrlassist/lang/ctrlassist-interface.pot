@@ -75,6 +75,111 @@ msgstr ""
 msgid "{0} (not known)"
 msgstr ""
 
+#. Translators: a sentence, then the daemon's own reason for it
+#: crates/ctrlassist/src/interface/notices.rs
+#, rust-format
+msgid "{0}: {1}"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+#, rust-format
+msgid "The change to '{0}' couldn't be kept"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+msgid "The profile couldn't be started"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+msgid "The setup couldn't be stopped"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+msgid "The setup couldn't be updated"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+msgid "What an update would cost couldn't be asked"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+msgid "Control couldn't be handed over"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+msgid "The profile couldn't be duplicated"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+msgid "The profile couldn't be renamed"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+#, rust-format
+msgid "'{0}' couldn't be deleted"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+msgid "The pad couldn't be identified"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+msgid "The pad couldn't be forgotten"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+msgid "The daemon couldn't reload"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+msgid "Nothing changed on disk"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+#, rust-format
+msgid "{0} read again"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+#, rust-format
+msgid "{0} gone"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+#, rust-format
+msgid "{0} running updated"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+#, rust-format
+msgid "Profiles: {0}"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+#, rust-format
+msgid "The change to '{0}' was kept, but the running profile couldn't take it up"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+#, rust-format
+msgid "'{0}' is kept, but '{1}' couldn't be deleted"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+#, rust-format
+msgid "'{0}' restarted to take the change"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+#, rust-format
+msgid "'{0}' restarted with its profile"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/notices.rs
+#, rust-format
+msgid "'{0}' took its profile up as it runs"
+msgstr ""
+
 #: crates/ctrlassist/src/interface/setups.rs
 #, rust-format
 msgid "Held: {0}"

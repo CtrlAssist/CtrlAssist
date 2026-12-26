@@ -5,6 +5,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ctrlassist::form::{self, Kind};
+use ctrlassist::interface::{self, PadAvailability};
 use ctrlassist::{Profile, Setup, binding};
 
 use crate::view::{PadRow, Status, View, pad_label};
@@ -686,11 +687,11 @@ impl App {
                 .map(|pad| Choice {
                     value: pad.id.clone(),
                     label: pad_label(pad),
-                    note: match (&pad.setup, pad.connected) {
-                        (Some(setup), _) if *setup != profile.name => format!("in {setup}"),
-                        (_, false) => "disconnected".to_string(),
-                        (None, true) if pad.closed => "no access".to_string(),
-                        _ => String::new(),
+                    note: match interface::pad_availability(pad, &profile.name) {
+                        PadAvailability::InSetup(setup) => format!("in {setup}"),
+                        PadAvailability::Disconnected => "disconnected".to_string(),
+                        PadAvailability::Closed => "no access".to_string(),
+                        PadAvailability::Free => String::new(),
                     },
                 })
                 .collect(),

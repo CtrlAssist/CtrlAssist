@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions under Answered are theirs, and the others are this plan's, to be turned down where they are wrong. Nothing is built.
 - **Branch:** `docs/web-interface-plan`, which the plans were written on and the maintainer chose to build the first pull request on.
-- **Next action:** a profile's detail, the fourth step, the window a kind of row at a time. The third is built, a service's health and the lists. So are the first two: the labels a pad, a part and an identity go by; and the module behind its feature, its domain and template, and the status, with the window, the terminal interface and the tray on it.
+- **Next action:** the rest of a profile's detail, the fourth step, the window a kind of row at a time: its fields' rows, then a setup's lines. A pad as a choice is built. The third is built, a service's health and the lists. So are the first two: the labels a pad, a part and an identity go by; and the module behind its feature, its domain and template, and the status, with the window, the terminal interface and the tray on it.
 
 ## Goal
 
@@ -103,4 +103,5 @@ By the maintainer, 2026-12-25.
 - **The lists take the window's order.** Pads: the connected first, by name whatever its capitals, then by id; the terminal interface compared capitals, and the tray listed them as published, by id, in its pads menu and in a part's choices. Profiles: those with a setup first, and among each the default and then by name; the terminal interface didn't put the default first. Virtual pads: by their setup's name.
 - **The tray's menu keeps its own order of profiles,** the default first and then by name, running or not: a menu whose rows changed places as a profile started would move under the pointer. Open for the maintainer to say otherwise.
 - **The terminal interface lists, under a pad, the profiles that name it by its model too,** as the window does, where it listed only those that name it exactly; each with the status the model gives.
+- **A pad that isn't connected is said so in the terminal interface's pick whichever setup is held for it,** as the window and the tray say it, where it said the setup. What a pad is as a choice is one value of the model's (free, disconnected, in another profile's setup, closed), and the part a pick would move is worked out once; each interface keeps its sentence for them.
 - **The window binds the model's catalogs to its source tree's `lang/`,** where its own are read from until something installs them, and the made-up language is written there for both.

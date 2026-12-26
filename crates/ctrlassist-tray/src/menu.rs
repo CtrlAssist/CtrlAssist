@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 
 use ctrlassist::form::{self, Field, Kind, PRESET, Values};
-use ctrlassist::interface::{self, Status};
+use ctrlassist::interface::{self, PadAvailability, Status};
 use ctrlassist::{Audio, Hiding, Pad, Phase, Profile, Setup, binding};
 use ctrlassist_protocol::profile::{DEFAULT, PadRef};
 use ctrlassist_protocol::rpc;
@@ -461,37 +461,35 @@ fn pad_entry(view: &View, name: &str, values: &Values, field: &Field) -> Entry {
     let meant = pads.get(field.key.as_str()).copied();
     // The part a pick of `pad` would move, by its label.
     let moves = |pad: &Pad| {
-        let mut then = values.clone();
-        pick(view, name, &mut then, &field.key, &pad.id);
-        view.snapshot
-            .preset_form
-            .fields()
-            .iter()
-            .find(|other| {
-                other.kind == Kind::Pad
-                    && other.key != field.key
-                    && values.get(&other.key) != then.get(&other.key)
-            })
-            .map(|other| other.label.clone())
+        interface::swapped_part(
+            &view.snapshot.pads,
+            &view.snapshot.setups,
+            view.snapshot.preset_form.fields(),
+            name,
+            values,
+            &field.key,
+            &pad.id,
+        )
+        .map(|other| other.label.clone())
     };
     // In the order every interface lists the pads.
     let listed = interface::listed_pads(&view.snapshot.pads);
     let choices: Vec<Choice> = listed
         .iter()
         .map(|pad| {
-            let (enabled, label) = match (pad.connected, pad.setup.as_deref()) {
-                (false, _) => (
+            let (enabled, label) = match interface::pad_availability(pad, name) {
+                PadAvailability::Disconnected => (
                     false,
                     gettext("{0} (disconnected)").replace("{0}", &pad.name),
                 ),
-                (true, Some(setup)) if setup != name => (
+                PadAvailability::InSetup(setup) => (
                     false,
                     // Translators: a pad's name, then the profile that has the pad while it runs
                     gettext("{0} (in {1})")
                         .replace("{0}", &pad.name)
                         .replace("{1}", setup),
                 ),
-                (true, _) => match moves(pad) {
+                PadAvailability::Free | PadAvailability::Closed => match moves(pad) {
                     Some(part) => (
                         true,
                         // Translators: a pad's name, then the part of the profile it would change places with

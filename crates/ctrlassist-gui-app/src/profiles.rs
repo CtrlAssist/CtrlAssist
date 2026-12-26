@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
+use ctrlassist::interface::PadAvailability;
 use ctrlassist::lanes::Lanes;
 use ctrlassist::{
     Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding, interface,
@@ -184,14 +185,14 @@ fn field_row(
 /// start would be refused. `pad` is none for one the daemon doesn't
 /// know.
 fn connection(pad: Option<&Pad>, profile: &str) -> (String, &'static str) {
-    match pad {
-        None => (gettext("Not known"), "neutral"),
-        Some(pad) if !pad.connected => (gettext("Disconnected"), "neutral"),
-        Some(pad) => match pad.setup.as_deref() {
-            // The profile that has it, by its name alone.
-            Some(other) if other != profile => (other.to_string(), "warn"),
-            _ => (gettext("Connected"), "success"),
-        },
+    let Some(pad) = pad else {
+        return (gettext("Not known"), "neutral");
+    };
+    match interface::pad_availability(pad, profile) {
+        PadAvailability::Disconnected => (gettext("Disconnected"), "neutral"),
+        // The profile that has it, by its name alone.
+        PadAvailability::InSetup(other) => (other.to_string(), "warn"),
+        PadAvailability::Free | PadAvailability::Closed => (gettext("Connected"), "success"),
     }
 }
 

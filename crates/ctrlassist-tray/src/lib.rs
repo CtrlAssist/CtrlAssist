@@ -759,7 +759,7 @@ mod tests {
         // the setup at once, with nothing more to click.
         rig.click(pick("identity", "xbox")).await;
         rig.shows("Identity: Xbox >").await;
-        eventually_pad(&rig, "Microsoft Xbox Series S|X Controller (in default)").await;
+        eventually_pad(&rig, "Microsoft Xbox Series S|X Contr… (in default)").await;
         rig.shows("default ✓ (Running) >").await;
         // Said once, as a restart: not as a stop and a start, and
         // nothing was said of the start and the picks before it either.
@@ -778,7 +778,7 @@ mod tests {
         rig.click(pick("identity", "xbox")).await;
         rig.shows("Identity: Xbox >").await;
         rig.click(Command::Start("default".into())).await;
-        eventually_pad(&rig, "Microsoft Xbox Series S|X Controller (in default)").await;
+        eventually_pad(&rig, "Microsoft Xbox Series S|X Contr… (in default)").await;
         rig.click(pick("identity", "generic")).await;
         eventually_pad(&rig, "CtrlAssist Virtual Pad (in default)").await;
 

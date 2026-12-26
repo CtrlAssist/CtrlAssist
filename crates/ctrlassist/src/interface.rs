@@ -20,7 +20,9 @@ mod setups;
 mod status;
 
 pub use amiss::{Amiss, amiss};
-pub use choices::{PadAvailability, pad_availability, swapped_part};
+pub use choices::{
+    ControlChoice, PadAvailability, control_choices, pad_availability, swapped_part,
+};
 pub use health::{Health, Presence, health, hider_health};
 pub use i18n::{DOMAIN, bind_catalogs, collect_messages, take_messages};
 pub use labels::{identity_name, pad_label, part_name, transport_name, virtual_pad_name};

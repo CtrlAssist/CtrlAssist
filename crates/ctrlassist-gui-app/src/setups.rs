@@ -4,7 +4,7 @@
 //! would cost. What the group asks a setup to do is sent with what the
 //! pane asks of its profile, in `profiles`.
 
-use ctrlassist::{DaemonClient, Setup};
+use ctrlassist::{DaemonClient, Setup, interface};
 use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tracing::warn;
@@ -15,9 +15,7 @@ use crate::{AppWindow, ErrorState, Errors, SetupNodeRow, SetupRow, Setups, on_ui
 /// now.
 #[must_use]
 pub fn rows(setups: &[Setup], kept: &[String]) -> Vec<SetupRow> {
-    let mut sorted: Vec<&Setup> = setups.iter().collect();
-    sorted.sort_by(|a, b| a.name.cmp(&b.name));
-    sorted
+    interface::listed_setups(setups)
         .into_iter()
         .map(|setup| {
             let nodes: Vec<SetupNodeRow> = setup
@@ -26,9 +24,9 @@ pub fn rows(setups: &[Setup], kept: &[String]) -> Vec<SetupRow> {
                 .map(|node| SetupNodeRow {
                     name: SharedString::from(node.name.as_str()),
                     choices: ModelRc::new(VecModel::from(
-                        node.choices
-                            .iter()
-                            .map(|choice| SharedString::from(choice.as_str()))
+                        interface::control_choices(setup, node)
+                            .into_iter()
+                            .map(|choice| SharedString::from(choice.name))
                             .collect::<Vec<_>>(),
                     )),
                     selected: i32::try_from(node.selected).unwrap_or(-1),

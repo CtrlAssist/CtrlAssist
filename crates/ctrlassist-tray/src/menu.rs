@@ -334,24 +334,17 @@ fn control_entries(setup: &Setup, entries: &mut Vec<Entry>) {
         } else {
             node.name.clone()
         };
-        let choices = node
-            .choices
-            .iter()
-            .map(|choice| {
-                // A mux doesn't hand over to a pad that isn't there.
-                let absent = setup
-                    .sources
-                    .iter()
-                    .any(|source| source.name == *choice && !source.present);
-                Choice {
-                    label: choice.clone(),
-                    enabled: !absent,
-                    command: Command::Select {
-                        setup: setup.name.clone(),
-                        node: node.name.clone(),
-                        choice: choice.clone(),
-                    },
-                }
+        let choices = interface::control_choices(setup, node)
+            .into_iter()
+            // A mux doesn't hand over to a pad that isn't there.
+            .map(|choice| Choice {
+                label: choice.name.to_string(),
+                enabled: choice.is_present,
+                command: Command::Select {
+                    setup: setup.name.clone(),
+                    node: node.name.clone(),
+                    choice: choice.name.to_string(),
+                },
             })
             .collect();
         entries.push(Entry::Separator);

@@ -853,18 +853,12 @@ pub fn node_choices(view: &View, setup: &Setup, at: usize) -> Vec<Choice> {
     let Some(node) = setup.nodes.get(at) else {
         return Vec::new();
     };
-    node.choices
-        .iter()
+    interface::control_choices(setup, node)
+        .into_iter()
         .map(|choice| Choice {
-            value: choice.clone(),
-            label: choice.clone(),
-            note: setup
-                .sources
-                .iter()
-                .find(|source| source.name == *choice)
-                .and_then(|source| source.pad.as_deref())
-                .map(|pad| view.pad_name(pad))
-                .unwrap_or_default(),
+            value: choice.name.to_string(),
+            label: choice.name.to_string(),
+            note: choice.pad.map(|pad| view.pad_name(pad)).unwrap_or_default(),
         })
         .collect()
 }

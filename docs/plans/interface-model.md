@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions under Answered are theirs, and the others are this plan's, to be turned down where they are wrong. Nothing is built.
 - **Branch:** `docs/web-interface-plan`, which the plans were written on and the maintainer chose to build the first pull request on.
-- **Next action:** the rest of a profile's detail, the fourth step, the window a kind of row at a time: its fields' rows, its parts with their pads, and who has control. A pad as a choice, how a profile or its setup is in a line and what is amiss with a setup are built. The third is built, a service's health and the lists. So are the first two: the labels a pad, a part and an identity go by; and the module behind its feature, its domain and template, and the status, with the window, the terminal interface and the tray on it.
+- **Next action:** the rest of a profile's detail, the fourth step, the window a kind of row at a time: its fields' rows and its parts with their pads. Who has control, a pad as a choice, how a profile or its setup is in a line and what is amiss with a setup are built. The third is built, a service's health and the lists. So are the first two: the labels a pad, a part and an identity go by; and the module behind its feature, its domain and template, and the status, with the window, the terminal interface and the tray on it.
 
 ## Goal
 

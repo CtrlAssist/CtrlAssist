@@ -2,7 +2,7 @@
 //! could take it, and which other part a pick of it would move.
 
 use crate::form::{Field, Kind, Values};
-use crate::{Pad, Setup, binding};
+use crate::{Pad, Setup, SetupNode, binding};
 
 /// Whether a profile could have a pad, as a choice of it says. An
 /// interface has its own sentence and its own mark for each.
@@ -54,6 +54,36 @@ pub fn swapped_part<'f>(
             && other.key != key
             && values.get(&other.key) != then.get(&other.key)
     })
+}
+
+/// One of the inputs or outputs a node of a running setup selects
+/// between: who could have control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ControlChoice<'a> {
+    /// Its name, as the profile writes it and as it is asked for.
+    pub name: &'a str,
+    /// The pad behind it, by its id, where it is a part that has one.
+    pub pad: Option<&'a str>,
+    /// Whether control can be handed to it: not while it is a part
+    /// whose pad left, which a mux doesn't hand over to.
+    pub is_present: bool,
+}
+
+/// What `node` of `setup` selects between, in the order it has them,
+/// which is the order its selection counts in.
+#[must_use]
+pub fn control_choices<'a>(setup: &'a Setup, node: &'a SetupNode) -> Vec<ControlChoice<'a>> {
+    node.choices
+        .iter()
+        .map(|choice| {
+            let source = setup.sources.iter().find(|source| source.name == *choice);
+            ControlChoice {
+                name: choice,
+                pad: source.and_then(|source| source.pad.as_deref()),
+                is_present: source.is_none_or(|source| source.present),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -120,5 +150,55 @@ mod tests {
         assert_eq!(moved("assist", "address:aa"), Some("primary"));
         // Its own pad again moves nothing.
         assert_eq!(moved("primary", "address:aa"), None);
+    }
+
+    #[test]
+    fn control_is_handed_only_to_a_part_whose_pad_is_there() {
+        use crate::{Phase, SetupSource};
+        let source = |name: &str, present| SetupSource {
+            name: name.to_string(),
+            pad: Some(format!("address:{name}")),
+            present,
+            no_card: false,
+        };
+        let setup = Setup {
+            name: "couch".to_string(),
+            start: 1,
+            phase: Phase::Held,
+            reason: None,
+            sources: vec![source("primary", true), source("assist", false)],
+            sinks: Vec::new(),
+            nodes: vec![SetupNode {
+                name: "mux".to_string(),
+                choices: vec![
+                    "primary".to_string(),
+                    "assist".to_string(),
+                    "virtual".to_string(),
+                ],
+                selected: 0,
+            }],
+            stale: false,
+        };
+        assert_eq!(
+            control_choices(&setup, &setup.nodes[0]),
+            [
+                ControlChoice {
+                    name: "primary",
+                    pad: Some("address:primary"),
+                    is_present: true
+                },
+                ControlChoice {
+                    name: "assist",
+                    pad: Some("address:assist"),
+                    is_present: false
+                },
+                // What isn't a part, as an output, is always there.
+                ControlChoice {
+                    name: "virtual",
+                    pad: None,
+                    is_present: true
+                },
+            ]
+        );
     }
 }

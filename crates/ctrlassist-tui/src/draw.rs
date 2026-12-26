@@ -3,7 +3,7 @@
 //! said by color alone.
 
 use ctrlassist::form::{Field, Kind};
-use ctrlassist::interface::{Tone, transport_name};
+use ctrlassist::interface::{Health, Tone, transport_name};
 use ctrlassist::{Audio, Pad, Phase, Profile, Setup};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -158,16 +158,25 @@ fn draw_header(frame: &mut Frame, area: Rect, view: &View, app: &App) {
             Span::raw(format!(" {name} "))
         }
     };
-    let daemon = match (&view.snapshot.daemon, view.alive) {
+    let daemon = match (view.health(), &view.snapshot.daemon) {
         // Not found yet is not away.
-        (_, false) if !view.known => Span::raw("daemon ○ looking…"),
-        (_, false) => Span::styled("daemon ○ not running", Style::new().fg(Color::Yellow)),
-        (Some(daemon), true) => Span::raw(format!(
+        (Health::Looking, _) => Span::raw("daemon ○ looking…"),
+        (Health::Offline, _) => {
+            Span::styled("daemon ○ not running", Style::new().fg(Color::Yellow))
+        }
+        // Another patch release than this command: usable, and said.
+        (Health::Skew, Some(daemon)) => Span::raw(format!(
+            "daemon ● {}, this command {} · {}",
+            daemon.version,
+            ctrlassist_protocol::VERSION,
+            hiding_word(daemon.hiding)
+        )),
+        (_, Some(daemon)) => Span::raw(format!(
             "daemon ● {} · {}",
             daemon.version,
             hiding_word(daemon.hiding)
         )),
-        (None, true) => Span::raw("daemon ● …"),
+        (_, None) => Span::raw("daemon ● …"),
     };
     let [left, right] = Layout::horizontal([
         Constraint::Min(30),
@@ -741,6 +750,35 @@ pub(crate) mod tests {
             "no {text:?} in:\n{}",
             screen.join("\n")
         );
+    }
+
+    /// A daemon on another patch release is talked to, and the header
+    /// says both versions.
+    #[test]
+    fn a_daemon_a_patch_release_apart_is_said_in_the_header() {
+        let mut view = view(Some(Phase::Running));
+        let ours = ctrlassist_protocol::VERSION;
+        let line = ours
+            .rsplit_once('.')
+            .expect("a version has three numbers")
+            .0;
+        let theirs = format!("{line}.99");
+        view.snapshot
+            .daemon
+            .as_mut()
+            .expect("the fixture's daemon")
+            .version
+            .clone_from(&theirs);
+        let screen = screen(&view, &App::default(), 104, 30);
+        assert!(
+            screen[0].ends_with(&format!(
+                "daemon ● {theirs}, this command {ours} · hiding service"
+            )),
+            "{}",
+            screen[0]
+        );
+        // And the pages are there all the same.
+        assert_shows(&screen, "│› ▶ couch");
     }
 
     #[test]

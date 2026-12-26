@@ -3,6 +3,7 @@
 //! each profile is, what a pad or a profile is called.
 
 use ctrlassist::form;
+use ctrlassist::interface::{Health, Presence};
 pub use ctrlassist::interface::{Status, pad_label};
 use ctrlassist::{DaemonClient, Hiding, Pad, Profile, Setup, Snapshot, binding, interface};
 use ctrlassist_protocol::profile::PadRef;
@@ -86,7 +87,7 @@ impl View {
                 .service_info()
                 .map(|info| info.version)
                 .filter(|theirs| {
-                    !ctrlassist_protocol::is_compatible(ctrlassist_protocol::VERSION, theirs)
+                    interface::health(Presence::Up, Some(theirs)) == Health::Incompatible
                 }),
             snapshot: daemon.snapshot(),
         };
@@ -97,6 +98,19 @@ impl View {
         // of a daemon that is away.
         view.alive &= daemon.is_available();
         view
+    }
+
+    /// The daemon's health: whether it runs, and whether this command
+    /// can talk to it, by the version it serves or the one it publishes.
+    #[must_use]
+    pub fn health(&self) -> Health {
+        let version = self.mismatch.as_deref().or_else(|| {
+            self.snapshot
+                .daemon
+                .as_ref()
+                .map(|daemon| daemon.version.as_str())
+        });
+        interface::health(Presence::read(self.known, self.alive), version)
     }
 
     /// Whether there is anything to show and act on: the daemon is

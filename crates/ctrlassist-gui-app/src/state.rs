@@ -6,61 +6,19 @@
 //! to know what an event changed, and an event that was dropped costs
 //! nothing: the next one reads the same whole.
 
+pub use ctrlassist::interface::Presence;
+use ctrlassist::interface::{self, Health};
 use ctrlassist::{
     Audio, DaemonClient, Hiding, NotificationSettings, PresetForm, StateWatcher,
     StateWatcherConfig, TrayClient,
 };
-use ctrlassist_protocol::{VERSION, is_compatible};
+use ctrlassist_protocol::VERSION;
 use gettextrs::gettext;
 use slint::{ComponentHandle, SharedString};
 use tracing::{debug, warn};
 
 use crate::toast::show_toast;
 use crate::{AppWindow, ErrorState, Errors, ServiceHealth, on_ui};
-
-/// Whether a service runs, as far as its client can tell.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Presence {
-    /// The client hasn't found out yet: it reads as not available
-    /// before it has looked.
-    Unknown,
-    /// Not running.
-    #[default]
-    Away,
-    /// Its liveliness token is up.
-    Up,
-}
-
-impl Presence {
-    /// A client's reading. Read `known` before `available`: a service
-    /// found between the two reads then reads as up.
-    #[must_use]
-    pub const fn read(known: bool, available: bool) -> Self {
-        match (available, known) {
-            (true, _) => Self::Up,
-            (false, true) => Self::Away,
-            (false, false) => Self::Unknown,
-        }
-    }
-
-    /// Whether the service is there.
-    #[must_use]
-    pub fn is_up(self) -> bool {
-        self == Self::Up
-    }
-
-    /// Whether what the service publishes isn't known yet: it hasn't
-    /// been found yet, or it is up and `hydrated` says not all of it
-    /// has arrived.
-    #[must_use]
-    pub const fn is_loading(self, hydrated: bool) -> bool {
-        match self {
-            Self::Unknown => true,
-            Self::Up => !hydrated,
-            Self::Away => false,
-        }
-    }
-}
 
 /// What the window shows of the daemon and the tray, read at one
 /// moment.
@@ -169,19 +127,11 @@ impl Snapshot {
     /// its version where it says one.
     #[must_use]
     pub fn hider_health(&self) -> ServiceHealth {
-        match (self.presence, self.hiding()) {
-            (Presence::Up, Some(Hiding::Service)) => health(Presence::Up, self.hider()),
-            (Presence::Unknown, _) | (Presence::Up, Some(Hiding::Looking)) => {
-                ServiceHealth::Looking
-            }
-            (Presence::Up, Some(Hiding::Grab) | None) | (Presence::Away, _) => {
-                ServiceHealth::Offline
-            }
-            // A mechanism from a later release, which this window can't
-            // tell the service's health by. The protocol marks the enum
-            // non-exhaustive, so this arm can't be left out.
-            (Presence::Up, Some(_)) => ServiceHealth::Offline,
-        }
+        shown(interface::hider_health(
+            self.presence,
+            self.hiding(),
+            self.hider(),
+        ))
     }
 
     /// The tray's health. A tray is seen through the daemon, so it is
@@ -267,15 +217,17 @@ impl Snapshot {
 /// patch release, and taken as fine until it has said.
 #[must_use]
 pub fn health(presence: Presence, version: Option<&str>) -> ServiceHealth {
-    match (presence, version) {
-        (Presence::Unknown, _) => ServiceHealth::Looking,
-        (Presence::Away, _) => ServiceHealth::Offline,
-        (Presence::Up, None) => ServiceHealth::Ok,
-        (Presence::Up, Some(theirs)) if !is_compatible(VERSION, theirs) => {
-            ServiceHealth::Incompatible
-        }
-        (Presence::Up, Some(theirs)) if theirs != VERSION => ServiceHealth::Skew,
-        (Presence::Up, Some(_)) => ServiceHealth::Ok,
+    shown(interface::health(presence, version))
+}
+
+/// The health the window draws for the interface model's.
+fn shown(health: Health) -> ServiceHealth {
+    match health {
+        Health::Looking => ServiceHealth::Looking,
+        Health::Offline => ServiceHealth::Offline,
+        Health::Ok => ServiceHealth::Ok,
+        Health::Skew => ServiceHealth::Skew,
+        Health::Incompatible => ServiceHealth::Incompatible,
     }
 }
 

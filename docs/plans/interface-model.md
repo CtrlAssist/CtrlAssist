@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions under Answered are theirs, and the others are this plan's, to be turned down where they are wrong. Nothing is built.
 - **Branch:** `docs/web-interface-plan`, which the plans were written on and the maintainer chose to build the first pull request on.
-- **Next action:** the lists, the third step, with the daemon's health. The first two are built: the labels a pad, a part and an identity go by; and the module behind its feature, its domain and template, and the status, with the window, the terminal interface and the tray on it.
+- **Next action:** the lists, the rest of the third step; a service's health, its first half, is built. So are the first two: the labels a pad, a part and an identity go by; and the module behind its feature, its domain and template, and the status, with the window, the terminal interface and the tray on it.
 
 ## Goal
 
@@ -99,4 +99,5 @@ By the maintainer, 2026-12-25.
 - **The terminal interface labels a pad as the window does,** "DualSense Wireless Controller · 4e:14" where it had "·4e:14", the window's form being the one kept. The label is a column longer, so in a terminal of 100 columns the longest of the usual names loses the last character of its tag in the pads list and on the line that says who has control; its tests draw those two screens a few columns wider, and the guide's picture is drawn again.
 - **The tray's fallback name for a virtual pad is the identity's own,** "Steam Controller", where it capitalized what a profile writes, "Steam-controller": the window's is kept.
 - **The labels are those the interfaces already said alike:** a part's name, an identity's, a virtual pad's, a pad's with its tag, and how a pad is connected. What a pad is in a pick (not connected, in another profile, closed, changing places) is said differently by each and comes with a profile's detail, and the daemon's health with the lists, since each needs its values first.
+- **The terminal interface says a daemon is a patch release apart,** in its header: "daemon ● 0.5.2, this command 0.5.1 · hiding service", which it didn't say at all. The window's five states of a service's health are the model's, and whether a service runs, as far as its client can tell, with them; the tray's version mismatch is the model's Incompatible, in the tray's own sentence.
 - **The window binds the model's catalogs to its source tree's `lang/`,** where its own are read from until something installs them, and the made-up language is written there for both.

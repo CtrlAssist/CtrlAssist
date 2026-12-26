@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use ctrlassist::interface::{self, Health, Presence};
 use ctrlassist::{DaemonClient, StateEvent, StateWatcher, StateWatcherConfig};
 use tokio::sync::{Notify, mpsc};
 use tracing::{debug, info, warn};
@@ -62,9 +63,7 @@ fn snapshot(daemon: &DaemonClient, lifetime: u64) -> View {
         mismatch: daemon
             .service_info()
             .map(|info| info.version)
-            .filter(|theirs| {
-                !ctrlassist_protocol::is_compatible(ctrlassist_protocol::VERSION, theirs)
-            }),
+            .filter(|theirs| interface::health(Presence::Up, Some(theirs)) == Health::Incompatible),
         snapshot: daemon.snapshot(),
     };
     // The snapshot is one read, and the client empties its mirror of a

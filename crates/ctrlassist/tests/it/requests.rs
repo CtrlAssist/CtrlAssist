@@ -3,8 +3,11 @@
 
 use ctrlassist::interface::{Outcome, Request, perform};
 
-use crate::client::{socket, start_daemon_taking};
-use crate::setups::hydrated;
+use ctrlassist::Phase;
+use ctrlassist_test::{FakePad, can_make_pads};
+
+use crate::client::{socket, start_daemon, start_daemon_taking};
+use crate::setups::{hydrated, in_phase, priority};
 
 const COUCH: &str =
     "mode = \"priority\"\nprimary = \"model:1209:0001\"\nassist = \"model:1209:0002\"\n";
@@ -93,5 +96,66 @@ async fn each_request_is_asked_of_the_daemon_and_says_what_came_of_it() {
         matches!(forgotten, Outcome::Done | Outcome::Refused(_)),
         "{forgotten:?}"
     );
+    daemon.stop().await;
+}
+
+/// A change to a profile that runs says what came of it for the setup:
+/// started anew for another identity, and kept but not taken where the
+/// pad it now names is another setup's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_to_a_running_profile_says_what_came_of_it_for_its_setup() {
+    const TEST: &str = "a_change_to_a_running_profile_says_what_came_of_it_for_its_setup";
+    if !can_make_pads(TEST) {
+        return;
+    }
+    let _primary = FakePad::new("Ask Primary", 0x1209, 0x8a01).unwrap();
+    let _assist = FakePad::new("Ask Assist", 0x1209, 0x8a02).unwrap();
+    let _third = FakePad::new("Ask Third", 0x1209, 0x8a03).unwrap();
+    let (_dir, socket) = socket();
+    let daemon = start_daemon(&socket).await;
+    let client = hydrated(&socket).await;
+    let couch = priority(0x8a01, 0x8a02);
+    assert!(matches!(
+        perform(&client, &put("couch", &couch, None)).await,
+        Outcome::Done
+    ));
+    assert!(matches!(
+        perform(&client, &Request::Start("couch".to_string())).await,
+        Outcome::Done
+    ));
+    in_phase(&client, "couch", Phase::Running).await;
+
+    // The same pads and virtual pad: taken as it runs, and nothing more
+    // to say of it.
+    let toggle = couch.replace("priority", "toggle");
+    let live = perform(&client, &put("couch", &toggle, None)).await;
+    assert!(matches!(live, Outcome::Done), "{live:?}");
+
+    // Another identity is another virtual pad: the setup is started anew.
+    let xbox = format!("{toggle}identity = \"xbox\"\n");
+    let restarted = perform(&client, &put("couch", &xbox, None)).await;
+    assert!(
+        matches!(restarted, Outcome::Restarted { .. }),
+        "{restarted:?}"
+    );
+    in_phase(&client, "couch", Phase::Running).await;
+
+    // A pad another setup has can't be taken: the change is kept, and
+    // the setup runs what it had.
+    let solo = "mode = \"multicast\"\npad = \"model:1209:8a03\"\n";
+    assert!(matches!(
+        perform(&client, &put("solo", solo, None)).await,
+        Outcome::Done
+    ));
+    assert!(matches!(
+        perform(&client, &Request::Start("solo".to_string())).await,
+        Outcome::Done
+    ));
+    in_phase(&client, "solo", Phase::Running).await;
+    let exact = "mode = \"toggle\"\nprimary = \"model:1209:8a01:Ask Primary\"\nassist = \"model:1209:8a03:Ask Third\"\nidentity = \"xbox\"\n";
+    let untaken = perform(&client, &put("couch", exact, None)).await;
+    assert!(matches!(untaken, Outcome::Untaken(_)), "{untaken:?}");
+    assert!(!untaken.is_refused());
+    assert_eq!(client.profile("couch").unwrap().unwrap().toml, exact);
     daemon.stop().await;
 }

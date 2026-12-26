@@ -6,49 +6,17 @@
 
 use std::collections::BTreeMap;
 
+use ctrlassist::interface::Lane;
 use ctrlassist::lanes::Lanes;
 use tokio::task::{Id, JoinSet};
 
 use crate::app::Request;
 
-impl Request {
-    /// The profile whose lane it waits its turn on, or none for one
-    /// asked at once: of a pad, a reload, and what an update would cost,
-    /// a question that changes nothing. A rename waits on the lane of
-    /// the name the profile has.
-    fn lane(&self) -> Option<&str> {
-        match self {
-            Self::Start(name)
-            | Self::Stop(name)
-            | Self::Update(name)
-            | Self::Delete(name)
-            | Self::Put { name, .. } => Some(name),
-            Self::Select { setup, .. } => Some(setup),
-            Self::Rename { from, .. } => Some(from),
-            Self::Identify(_) | Self::Forget(_) | Self::Cost(_) | Self::Reload | Self::Quit => None,
-        }
-    }
-
-    /// Whether it is a stop, which is sent past what is under way on its
-    /// lane.
-    fn stops(&self) -> bool {
-        matches!(self, Self::Stop(_))
-    }
-
-    /// Whether a stop sent past it while it waits leaves it nothing to
-    /// do: a start, or an update or a hand-over of the setup that is
-    /// being stopped. What is asked of the profile itself still waits: a
-    /// change is kept and a delete made, whatever runs.
-    fn ends_with_its_setup(&self) -> bool {
-        matches!(self, Self::Start(_) | Self::Update(_) | Self::Select { .. })
-    }
-}
-
 /// Where one request under way is, and what it is.
 #[derive(Debug)]
 struct UnderWay {
     /// Its lane, if it has one.
-    lane: Option<String>,
+    lane: Option<Lane>,
     /// The request.
     request: Request,
 }
@@ -69,7 +37,7 @@ pub(crate) struct Answered<A> {
 /// gives up what is under way.
 #[derive(Debug)]
 pub(crate) struct Asking<A> {
-    lanes: Lanes<String, Request>,
+    lanes: Lanes<Lane, Request>,
     running: JoinSet<A>,
     /// What each task under way is.
     on: BTreeMap<Id, UnderWay>,
@@ -85,12 +53,8 @@ impl<A: Send + 'static> Asking<A> {
     }
 
     /// Starts `request`, which is on `lane` if on any, by `perform`.
-    fn start<F>(
-        &mut self,
-        lane: Option<String>,
-        request: Request,
-        perform: impl FnOnce(Request) -> F,
-    ) where
+    fn start<F>(&mut self, lane: Option<Lane>, request: Request, perform: impl FnOnce(Request) -> F)
+    where
         F: Future<Output = A> + Send + 'static,
     {
         let id = self.running.spawn(perform(request.clone())).id();
@@ -107,13 +71,13 @@ impl<A: Send + 'static> Asking<A> {
     where
         F: Future<Output = A> + Send + 'static,
     {
-        let Some(lane) = request.lane().map(str::to_string) else {
+        let Some(lane) = request.lane() else {
             self.start(None, request, perform);
             return;
         };
         // What a stop ends was for the setup being stopped, and is asked
         // by nobody.
-        let (_ended, request) = if request.stops() {
+        let (_ended, request) = if request.is_stop() {
             self.lanes
                 .preempt(lane.clone(), request, Request::ends_with_its_setup)
         } else {

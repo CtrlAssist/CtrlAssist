@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use crossterm::event::{Event, EventStream, KeyEventKind};
+use ctrlassist::interface::{self, Outcome};
 use ctrlassist::picks::PendingPicks;
 use ctrlassist::{DaemonClient, PresetForm, StateWatcher, StateWatcherConfig};
 use ctrlassist_runtime::bus;
@@ -29,9 +30,6 @@ use tokio::signal::unix::{SignalKind, signal};
 use app::{App, Request};
 use lanes::{Answered, Asking};
 use view::View;
-
-/// How long Identify buzzes a pad: the command's own default.
-const BUZZ: Duration = Duration::from_millis(600);
 
 /// How something asked of the daemon came out.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,97 +50,58 @@ enum Answer {
     },
 }
 
-/// Asks the daemon for what a key asked for.
+/// Asks the daemon for what a key asked for, as every interface asks.
 async fn perform(daemon: DaemonClient, request: Request) -> Answer {
-    let refused =
-        |what: String, error: &ctrlassist::Error| Answer::Refused(format!("{what}: {error}"));
-    match request {
-        Request::Identify(pad) => match daemon.identify_pad(&pad, BUZZ).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't identify {pad}"), &error),
+    let outcome = interface::perform(&daemon, &request).await;
+    said(&request, outcome)
+}
+
+/// What the status line says of what came of `request`.
+fn said(request: &Request, outcome: Outcome) -> Answer {
+    let what = match request {
+        Request::Identify(pad) => format!("couldn't identify {pad}"),
+        Request::Forget(pad) => format!("couldn't forget {pad}"),
+        Request::Start(name) => format!("couldn't start {name}"),
+        Request::Stop(name) => format!("couldn't stop {name}"),
+        Request::Select { node, choice, .. } => format!("couldn't hand {node} to {choice}"),
+        Request::Cost(setup) => format!("couldn't ask what updating {setup} costs"),
+        Request::Update(setup) => format!("couldn't update {setup}"),
+        Request::Reload => "couldn't reload".to_string(),
+        Request::Put { name, .. } => format!("couldn't keep {name}"),
+        Request::Copy { to, .. } | Request::Rename { to, .. } => format!("couldn't keep {to}"),
+        Request::Delete(name) => format!("couldn't delete {name}"),
+    };
+    match (request, outcome) {
+        (_, Outcome::Refused(error)) => Answer::Refused(format!("{what}: {error}")),
+        (Request::Rename { from, to, .. }, Outcome::HalfRenamed(error)) => Answer::Both(format!(
+            "{to} is kept, but {from} couldn't be deleted: {error}"
+        )),
+        (Request::Cost(setup), Outcome::Cost { disruptive }) => Answer::Cost {
+            setup: setup.clone(),
+            disruptive,
         },
-        Request::Forget(pad) => match daemon.forget_pad(&pad).await {
-            Ok(()) => Answer::Done(Some(format!("forgot {pad}"))),
-            Err(error) => refused(format!("couldn't forget {pad}"), &error),
-        },
-        Request::Start(name) => match daemon.start_setup(&name).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't start {name}"), &error),
-        },
-        Request::Stop(name) => match daemon.stop_setup(&name).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't stop {name}"), &error),
-        },
-        Request::Select {
-            setup,
-            node,
-            choice,
-        } => match daemon.select_choice(&setup, &node, Some(&choice)).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't hand {node} to {choice}"), &error),
-        },
-        Request::Cost(setup) => match daemon.update_setup(&setup, false).await {
-            Ok(cost) => Answer::Cost {
-                setup,
-                disruptive: cost.disruptive,
-            },
-            Err(error) => refused(format!("couldn't ask what updating {setup} costs"), &error),
-        },
-        Request::Update(setup) => match daemon.update_setup(&setup, true).await {
-            Ok(done) if done.disruptive => {
-                Answer::Done(Some(format!("{setup} restarted with its profile")))
-            }
-            Ok(_) => Answer::Done(Some(format!("{setup} took its profile up as it runs"))),
-            Err(error) => refused(format!("couldn't update {setup}"), &error),
-        },
-        Request::Reload => match daemon.reload().await {
-            Ok(read) => Answer::Done(Some(
-                if read.changed.is_empty() && read.removed.is_empty() {
-                    "read again: nothing had changed".to_string()
-                } else {
-                    format!(
-                        "read again: {} changed, {} gone, {} with something wrong",
-                        read.changed.len(),
-                        read.removed.len(),
-                        read.wrong.len()
-                    )
-                },
-            )),
-            Err(error) => refused("couldn't reload".to_string(), &error),
-        },
-        Request::Put {
-            name,
-            toml,
-            identify,
-        } => match daemon.put_profile(&name, &toml).await {
-            Ok(()) => {
-                // The pad picked shows itself, so the pick can be
-                // checked against the pad in hand. A pad that won't is
-                // no failure of the pick.
-                if let Some(pad) = identify {
-                    drop(daemon.identify_pad(&pad, BUZZ).await);
-                }
-                Answer::Done(None)
-            }
-            Err(error) => refused(format!("couldn't keep {name}"), &error),
-        },
-        Request::Delete(name) => match daemon.delete_profile(&name).await {
-            Ok(()) => Answer::Done(Some(format!("deleted {name}"))),
-            Err(error) => refused(format!("couldn't delete {name}"), &error),
-        },
-        Request::Rename { from, to, toml } => {
-            if let Err(error) = daemon.put_profile(&to, &toml).await {
-                return refused(format!("couldn't keep {to}"), &error);
-            }
-            match daemon.delete_profile(&from).await {
-                Ok(()) => Answer::Done(Some(format!("{from} is now {to}"))),
-                Err(error) => Answer::Both(format!(
-                    "{to} is kept, but {from} couldn't be deleted: {error}"
-                )),
-            }
+        (Request::Update(setup), Outcome::Updated { disruptive: true }) => {
+            Answer::Done(Some(format!("{setup} restarted with its profile")))
         }
-        // The loop leaves before it asks for this.
-        Request::Quit => Answer::Done(None),
+        (Request::Update(setup), Outcome::Updated { disruptive: false }) => {
+            Answer::Done(Some(format!("{setup} took its profile up as it runs")))
+        }
+        (_, Outcome::Reloaded(read)) => Answer::Done(Some(
+            if read.changed.is_empty() && read.removed.is_empty() {
+                "read again: nothing had changed".to_string()
+            } else {
+                format!(
+                    "read again: {} changed, {} gone, {} with something wrong",
+                    read.changed.len(),
+                    read.removed.len(),
+                    read.wrong.len()
+                )
+            },
+        )),
+        (Request::Forget(pad), _) => Answer::Done(Some(format!("forgot {pad}"))),
+        (Request::Delete(name), _) => Answer::Done(Some(format!("deleted {name}"))),
+        (Request::Rename { from, to, .. }, _) => Answer::Done(Some(format!("{from} is now {to}"))),
+        _ => Answer::Done(None),
     }
 }
 
@@ -259,14 +218,14 @@ where
         tokio::select! {
             key = keys.next() => match key {
                 Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
-                    match app.on_key(&view, key) {
-                        Some(Request::Quit) => return Ok(()),
-                        Some(request) => {
-                            ask(&mut asking, &mut picks, &view, request, |request| {
-                                perform(daemon.clone(), request)
-                            });
-                        }
-                        None => {}
+                    let request = app.on_key(&view, key);
+                    if app.leaving {
+                        return Ok(());
+                    }
+                    if let Some(request) = request {
+                        ask(&mut asking, &mut picks, &view, request, |request| {
+                            perform(daemon.clone(), request)
+                        });
                     }
                 }
                 // Anything else, a resize among it, is drawn again for.

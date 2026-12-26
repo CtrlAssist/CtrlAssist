@@ -17,6 +17,7 @@ mod health;
 mod i18n;
 mod labels;
 mod lists;
+mod requests;
 mod setups;
 mod status;
 
@@ -29,5 +30,6 @@ pub use health::{Health, Presence, health, hider_health};
 pub use i18n::{DOMAIN, bind_catalogs, collect_messages, take_messages};
 pub use labels::{identity_name, pad_label, part_name, transport_name, virtual_pad_name};
 pub use lists::{PadUse, listed_pads, listed_profiles, listed_setups, profiles_naming};
+pub use requests::{IDENTIFY, Lane, Outcome, Request, perform};
 pub use setups::{part_value, profile_line, setup_line, virtual_pad_value};
 pub use status::{Status, Tone, plan, profile_status, status};

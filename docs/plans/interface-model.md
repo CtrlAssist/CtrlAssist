@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions under Answered are theirs, and the others are this plan's, to be turned down where they are wrong. Nothing is built.
 - **Branches:** `docs/web-interface-plan`, which the plans were written on and the maintainer chose to build the first pull request on; `feat/interface-requests`, stacked on it, for the second.
-- **Next action:** the requests, the fifth step, on `feat/interface-requests`, stacked on the first pull request's branch. The first four steps are built and are [#158](https://github.com/CtrlAssist/CtrlAssist/pull/158): the module behind its feature with its domain and template, and in it a profile's status; the labels; a service's health and the lists; and a profile's detail.
+- **Next action:** the tray and then the window onto the model's requests, the rest of the fifth step, on `feat/interface-requests`, stacked on the first pull request's branch; the request type, its lanes' rules, what comes of each and the asking are in the model, and the terminal interface is on them. The first four steps are [#158](https://github.com/CtrlAssist/CtrlAssist/pull/158).
 
 ## Goal
 
@@ -119,4 +119,6 @@ By the maintainer, 2026-12-25.
 - **The tray labels a pad by its name and tag wherever it names one,** its Pads menu and its tooltip too, at the maintainer's word on 2026-12-25. Its choices say "(not connected)" where they said "(disconnected)".
 - **A pad's label cuts a long name, for every interface,** at 32 characters with "…", the tag after it kept whole: "Sony Interactive Entertainment… · 00:01"; a virtual pad's name is cut the same, which cuts the Xbox identity's own, "Microsoft Xbox Series S|X Contr…", by five characters; the maintainer kept the limit at 32 on 2026-12-25, at which the tray's pictures are known to fit.
 - **A running setup's parts and virtual pads are each one text:** a part's pad by its label, "(not connected)" after it where the pad left, and "Waiting for a pad that fits" where it has none; a virtual pad by the name a game sees and its node, "Xbox at event27", or "(not made)". The terminal interface said "⏸ away" and "◆ xbox /dev/input/event27", the tray "disconnected" and the name alone; the window's header names a part's pad with its tag.
+- **The terminal interface is first onto the model's requests,** its own request type, its lanes' rules and its asking of the daemon gone; its words for what came of a request stay its own until a refusal's sentence is the model's. What it asks of a pad now waits its turn on the pad's lane, as the tray's does, where it was asked at once; and leaving is a flag of its own state, no request.
+- **The lanes' rules came with the request type,** being a few lines on it, where the plan had them a step later; the one driver is still to come.
 - **The window binds the model's catalogs to its source tree's `lang/`,** where its own are read from until something installs them, and the made-up language is written there for both.

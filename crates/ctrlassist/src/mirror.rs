@@ -395,6 +395,7 @@ mod tests {
             sinks: Vec::new(),
             nodes: Vec::new(),
             stale: false,
+            behind: None,
         };
         let setup_changed = Some(StateEvent::SetupChanged {
             setup: "couch".to_string(),

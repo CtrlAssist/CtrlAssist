@@ -131,6 +131,10 @@ pub struct PutReport {
     /// an update asked for by itself would have been refused with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub untaken: Option<crate::error::WireError>,
+    /// Whether the setup owes the change: it was starting, stopping or
+    /// taking an earlier change, and takes this one once it has.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owed: bool,
 }
 
 /// The reply to `schema`: the presets' fields, for a client to build a

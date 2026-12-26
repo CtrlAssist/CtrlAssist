@@ -821,6 +821,9 @@ impl Reactor {
             if !restored {
                 // A profile that was waiting for this pad may start now.
                 self.start_what_can(Some(id)).await;
+                // And a setup refused a kept change for the want of it
+                // may take the change.
+                self.retake_all().await;
             }
         }
     }

@@ -1380,8 +1380,13 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
     assert!(!kept.owed);
     // And the setup says why it runs another text than is kept, in the
     // words the put was told.
-    let behind = setup_once(&client, "couch", |setup| setup.behind.is_some()).await;
-    assert_eq!(behind.behind, Some(in_use.message));
+    // Until the change was given up it said only that it hadn't taken
+    // it yet, which the client may have heard first.
+    let behind = setup_once(&client, "couch", |setup| {
+        setup.behind.as_deref() == Some(in_use.message.as_str())
+    })
+    .await;
+    assert!(behind.stale);
     assert_eq!(
         client.setup("couch").unwrap().unwrap().sources,
         swapped.sources

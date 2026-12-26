@@ -2878,7 +2878,9 @@ impl Reactor {
             self.let_go(&pad).await;
         }
         if let Some(taking) = taking {
-            taking.responder.err(refusal).await;
+            // The setup says why it runs what it had, as it does of a
+            // change refused before any pad was opened.
+            self.refuse_update(name, taking.responder, refusal).await;
         }
         self.show_again(brought, shows);
     }

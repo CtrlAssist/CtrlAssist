@@ -68,21 +68,6 @@ msgstr ""
 
 #: crates/ctrlassist-tray/src/menu.rs
 #, rust-format
-msgid "{0}: {1} (disconnected)"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/menu.rs crates/ctrlassist-tray/src/tip.rs
-#, rust-format
-msgid "{0}: waiting for a pad that fits"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/menu.rs
-#, rust-format
-msgid "{0}: {1} (not made)"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/menu.rs
-#, rust-format
 msgid "{0} (Running)"
 msgstr ""
 
@@ -490,16 +475,6 @@ msgstr ""
 #: crates/ctrlassist-tray/src/tip.rs
 #, rust-format
 msgid "{0}: Starting · {1}"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/tip.rs
-#, rust-format
-msgid "{0}: disconnected"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/tip.rs
-#, rust-format
-msgid "{0}: not made"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/tip.rs

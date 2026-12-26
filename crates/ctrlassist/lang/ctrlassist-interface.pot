@@ -32,6 +32,7 @@ msgid "{0} has no sound card"
 msgstr ""
 
 #: crates/ctrlassist/src/interface/fields.rs
+#: crates/ctrlassist/src/interface/setups.rs
 #, rust-format
 msgid "{0} (not connected)"
 msgstr ""
@@ -129,6 +130,20 @@ msgstr ""
 
 #: crates/ctrlassist/src/interface/setups.rs
 msgid "A pad it names is missing, or in a profile that is running"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+msgid "Waiting for a pad that fits"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+#, rust-format
+msgid "{0} at {1}"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/setups.rs
+#, rust-format
+msgid "{0} (not made)"
 msgstr ""
 
 #: crates/ctrlassist/src/interface/status.rs

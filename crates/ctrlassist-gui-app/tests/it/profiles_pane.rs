@@ -1825,8 +1825,8 @@ fn a_running_profile_that_is_deleted_keeps_a_row_to_stop_it() {
     assert_eq!(
         uses,
         [
-            "Assist Wireless Controller Connected",
-            "Primary DualSense Connected"
+            "Assist Wireless Controller · 5e:da Connected",
+            "Primary DualSense · 4e:14 Connected"
         ]
     );
     let made = gone.outputs.row_data(0).unwrap();

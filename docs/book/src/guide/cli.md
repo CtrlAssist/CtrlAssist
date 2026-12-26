@@ -24,7 +24,7 @@ The GUI's everyday use, in a terminal: for a machine reached over SSH, a session
 │                                      ││RUNNING WITH                                                  │
 │                                      ││  assist       Xbox Wireless Controller · :3039               │
 │                                      ││  primary      DualSense Wireless Controller · 4e:14          │
-│                                      ││  virtual      ◆ xbox /dev/input/event27                      │
+│                                      ││  virtual      ◆ Xbox at event27                              │
 │                                      ││                                                              │
 │                                      ││SETTINGS                                                      │
 │                                      ││  Mode         Toggle                                         │

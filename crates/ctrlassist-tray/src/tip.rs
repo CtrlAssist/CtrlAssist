@@ -10,7 +10,7 @@ use ctrlassist::{Phase, Profile, Setup};
 use ctrlassist_protocol::profile::DEFAULT;
 
 use crate::i18n::gettext;
-use crate::menu::{self, pair, short, virtual_name};
+use crate::menu::{self, pair};
 use crate::state::View;
 
 /// The mark before the profile a middle click acts on, as TisVlay's
@@ -95,19 +95,15 @@ fn setup_lines(view: &View, setup: &Setup, target: Option<&str>, lines: &mut Vec
             " "
         };
         let part = interface::part_name(&source.name);
-        let line = match (&source.pad, source.present) {
-            (Some(pad), true) => pair(&part, &short(view.pad_name(pad))),
-            (Some(_), false) => gettext("{0}: disconnected").replace("{0}", &part),
-            (None, _) => gettext("{0}: waiting for a pad that fits").replace("{0}", &part),
-        };
+        let line = pair(&part, &interface::part_value(source, &view.snapshot.pads));
         lines.push(format!("    {mark} {line}"));
     }
     for sink in &setup.sinks {
         let part = interface::part_name(&sink.name);
-        let line = match sink.node {
-            Some(_) => pair(&part, &short(&virtual_name(view, &sink.identity))),
-            None => gettext("{0}: not made").replace("{0}", &part),
-        };
+        let line = pair(
+            &part,
+            &interface::virtual_pad_value(sink, &view.snapshot.identities),
+        );
         lines.push(format!("      {line}"));
     }
 }
@@ -223,12 +219,12 @@ mod tests {
     fn a_running_setup_says_its_mode_its_pads_and_who_has_control() {
         assert_eq!(
             description(&kept(Some(Phase::Running)), Some("couch")),
-            "► couch: Running · Toggle\n      Assist: Xbox pad\n    ● Primary: DualSense\n      Virtual: Generic"
+            "► couch: Running · Toggle\n      Assist: Xbox pad · xbox\n    ● Primary: DualSense · sense\n      Virtual: Generic at event31"
         );
         // Held, nobody has control, and the pad that left is said so.
         assert_eq!(
             description(&kept(Some(Phase::Held)), None),
-            "  couch: Held · Toggle\n      Assist: disconnected\n      Primary: DualSense\n      Virtual: Generic"
+            "  couch: Held · Toggle\n      Assist: Xbox pad · xbox (not connected)\n      Primary: DualSense · sense\n      Virtual: Generic at event31"
         );
         // One that failed says why, in place of its parts.
         assert_eq!(
@@ -240,20 +236,16 @@ mod tests {
         odd.snapshot.profiles.clear();
         odd.snapshot.setups[0].sinks[0].node = None;
         assert!(description(&odd, None).starts_with("  couch: Starting\n"));
-        assert!(description(&odd, None).ends_with("      Virtual: not made"));
+        assert!(description(&odd, None).ends_with("      Virtual: Generic (not made)"));
     }
 
     #[test]
-    fn a_long_pad_name_is_cut_to_fit_a_line() {
-        assert_eq!(short("Wireless Controller"), "Wireless Controller");
-        assert_eq!(
-            short("Sony Interactive Entertainment DualSense Wireless Controller"),
-            "Sony Interactive Entertainm…"
-        );
+    fn a_long_pad_name_is_shown_whole() {
         let mut long = kept(Some(Phase::Running));
         long.snapshot.pads[0].name = "Sony Interactive Entertainment DualSense".to_string();
         assert!(
-            description(&long, None).contains("● Primary: Sony Interactive Entertainm…\n"),
+            description(&long, None)
+                .contains("● Primary: Sony Interactive Entertainment DualSense · sense\n"),
             "{}",
             description(&long, None)
         );

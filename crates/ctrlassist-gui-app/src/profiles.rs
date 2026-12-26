@@ -242,11 +242,8 @@ fn taken_row(source: &SetupSource, pads: &[Pad], profile: &str) -> ProfileUseRow
         tone: SharedString::from(tone),
         part: SharedString::from(interface::part_name(&source.name)),
         pad: SharedString::from(pad.map_or("", |pad| pad.id.as_str())),
-        name: SharedString::from(match (pad, source.pad.as_deref()) {
-            (Some(pad), _) => pad.name.as_str(),
-            (None, Some(id)) => id,
-            (None, None) => "—",
-        }),
+        // What the part has, as every interface says it.
+        name: SharedString::from(interface::part_value(source, pads)),
     }
 }
 

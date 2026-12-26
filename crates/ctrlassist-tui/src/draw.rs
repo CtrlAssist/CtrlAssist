@@ -3,7 +3,7 @@
 //! said by color alone.
 
 use ctrlassist::interface::{self, Health, Tone, transport_name};
-use ctrlassist::{Pad, Phase, Profile, Setup};
+use ctrlassist::{Pad, Profile, Setup};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -479,24 +479,17 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
         }
         shown.heading("RUNNING WITH");
         for source in &setup.sources {
-            let pad = source
-                .pad
-                .as_deref()
-                .map_or_else(|| "—".to_string(), |pad| view.pad_name(pad));
-            let away = if source.present || setup.phase != Phase::Held {
-                ""
-            } else {
-                "  ⏸ away"
-            };
-            shown.fact(&source.name, format!("{pad}{away}"));
+            shown.fact(
+                &source.name,
+                interface::part_value(source, &view.snapshot.pads),
+            );
         }
         for sink in &setup.sinks {
             shown.fact(
                 &sink.name,
                 format!(
-                    "◆ {} {}",
-                    sink.identity,
-                    sink.node.as_deref().unwrap_or_default()
+                    "◆ {}",
+                    interface::virtual_pad_value(sink, &view.snapshot.identities)
                 ),
             );
         }
@@ -776,7 +769,7 @@ pub(crate) mod tests {
             &screen,
             "primary      DualSense Wireless Controller · 4e:14",
         );
-        assert_shows(&screen, "virtual      ◆ xbox /dev/input/event27");
+        assert_shows(&screen, "virtual      ◆ Xbox at event27");
         assert_shows(&screen, "Mode         Toggle");
         assert_shows(
             &screen,
@@ -796,12 +789,12 @@ pub(crate) mod tests {
     fn a_held_setup_says_which_pad_is_away_and_a_failed_one_why() {
         let mut held = view(Some(Phase::Held));
         let app = App::default();
-        let screen_held = screen(&held, &app, 100, 30);
+        let screen_held = screen(&held, &app, 120, 30);
         assert_shows(&screen_held, "│› ⏸ couch");
         assert_shows(&screen_held, "Stop…        Held: a pad it needs is missing");
         assert_shows(
             &screen_held,
-            "DualSense Wireless Controller · 4e:14  ⏸ away",
+            "DualSense Wireless Controller · 4e:14 (not connected)",
         );
         held.snapshot.setups[0].phase = Phase::Failed;
         held.snapshot.setups[0].reason = Some("the virtual pad couldn't be made".to_string());

@@ -117,6 +117,26 @@ pub struct PutProfileRequest {
     pub toml: String,
 }
 
+/// The reply to `put`: the profile is kept, and what came of that for a
+/// setup running it, which the daemon has take the change up before it
+/// answers. Both are absent where no setup runs the profile, or the
+/// profile is kept short of its pads, which a setup can't take up.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PutReport {
+    /// The setup took the change: as it ran, or by a restart, with the
+    /// start number it has now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken: Option<UpdateReport>,
+    /// Why the setup didn't take the change, and runs what it had: what
+    /// an update asked for by itself would have been refused with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub untaken: Option<crate::error::WireError>,
+    /// Whether the setup owes the change: it was starting, stopping or
+    /// taking an earlier change, and takes this one once it has.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owed: bool,
+}
+
 /// The reply to `schema`: the presets' fields, for a client to build a
 /// form from.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]

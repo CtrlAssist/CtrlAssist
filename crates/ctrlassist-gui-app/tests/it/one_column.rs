@@ -121,6 +121,7 @@ fn snapshot() -> Snapshot {
                     selected: 0,
                 }],
                 stale: true,
+                behind: None,
             }],
             profiles: vec![
                 profile(

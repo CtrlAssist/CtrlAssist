@@ -316,6 +316,7 @@ pub(crate) mod tests {
                 selected: 0,
             }],
             stale: false,
+            behind: None,
         }
     }
 

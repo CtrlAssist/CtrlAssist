@@ -57,6 +57,14 @@ One run of the finished interface from the overlay, on a real session with a set
 5. The profiles and pads as the terminal interface has them; then what the window has more.
 6. Packaging, the guide, the architecture; the run from Steam's overlay; the plan retired.
 
+## Answered since
+
+By the maintainer, 2026-12-26.
+
+- **The rendering spike builds both** plain server-rendered HTML and Leptos rendering on the server, the same one screen each, under `spikes/web-interface/` on the stack, for the maintainer to review. Its programs are removed by a later commit, as a spike's are.
+- **For a first version to try:** started by hand, as `ctrlassist service web`; loopback only, on the fixed port 7878, so that it can be bookmarked in Steam's overlay; any request whose Host or Origin isn't that address refused. No token yet, so another user of the machine could reach it: open, and not for a release.
+- **The shared interface model is finished first.**
+
 ## Deviations
 
 None yet.

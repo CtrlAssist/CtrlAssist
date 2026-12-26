@@ -41,6 +41,7 @@ fn setup(name: &str, phase: Phase) -> Setup {
             selected: 0,
         }],
         stale: false,
+        behind: None,
     }
 }
 
@@ -48,10 +49,12 @@ fn setup(name: &str, phase: Phase) -> Setup {
 fn rows_say_whether_each_setup_s_profile_is_kept_and_its_selections() {
     let stale = Setup {
         stale: true,
+        behind: None,
         ..setup("couch", Phase::Running)
     };
     let orphan = Setup {
         stale: true,
+        behind: None,
         ..setup("attic", Phase::Held)
     };
     let all = [stale, orphan, setup("den", Phase::Failed)];

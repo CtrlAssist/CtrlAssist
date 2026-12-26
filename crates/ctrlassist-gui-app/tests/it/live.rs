@@ -123,6 +123,7 @@ fn couch() -> Setup {
         ],
         nodes: Vec::new(),
         stale: false,
+        behind: None,
     }
 }
 

@@ -105,6 +105,7 @@ fn known() -> Known {
             }],
             // Its profile has changed since it started.
             stale: true,
+            behind: None,
         }],
         pads: vec![
             pad("serial:045e:02dd:7EED821FFB17", "Xbox pad", false),

@@ -67,7 +67,14 @@ pub(crate) async fn run(socket: &Path, command: Profile) -> Result<()> {
                     })?,
             };
             let (client, _watcher) = connect(socket).await?;
-            client.put_profile(&name, &toml).await?;
+            let kept = client.put_profile(&name, &toml).await?;
+            // What came of it for a setup running the profile, which
+            // the daemon has take the change up; nothing for one kept
+            // that nothing runs.
+            let said = kept_line(&kept);
+            if let Some(said) = said {
+                writeln!(io::stdout(), "{}: {said}", printable(&name))?;
+            }
         }
         Profile::Delete { name } => {
             let (client, _watcher) = connect(socket).await?;
@@ -75,4 +82,56 @@ pub(crate) async fn run(socket: &Path, command: Profile) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// What keeping a profile did to a setup running it, which the daemon
+/// has take the change up; nothing for one kept that nothing runs.
+fn kept_line(kept: &ctrlassist::PutReport) -> Option<String> {
+    match (&kept.taken, &kept.untaken) {
+        (_, Some(why)) => Some(format!(
+            "kept, and its setup runs what it had: {}",
+            printable(&why.message)
+        )),
+        (Some(taken), None) if taken.disruptive => {
+            Some("restarted: games saw the virtual pads disconnect and connect".to_string())
+        }
+        (Some(_), None) => Some("applied without a game noticing".to_string()),
+        (None, None) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ctrlassist::{PutReport, UpdateReport};
+    use ctrlassist_protocol::error::{ErrorCode, WireError};
+
+    use super::*;
+
+    #[test]
+    fn keeping_a_profile_says_what_it_did_to_a_setup_running_it() {
+        let taken = |disruptive| PutReport {
+            taken: Some(UpdateReport {
+                disruptive,
+                start: 2,
+            }),
+            ..PutReport::default()
+        };
+        assert_eq!(kept_line(&PutReport::default()), None);
+        assert_eq!(
+            kept_line(&taken(false)).as_deref(),
+            Some("applied without a game noticing")
+        );
+        assert!(kept_line(&taken(true)).unwrap().starts_with("restarted: "));
+        let untaken = PutReport {
+            untaken: Some(WireError {
+                code: ErrorCode::PadInUse,
+                message: "the pad is part of the setup solo".to_string(),
+            }),
+            ..PutReport::default()
+        };
+        assert_eq!(
+            kept_line(&untaken).as_deref(),
+            Some("kept, and its setup runs what it had: the pad is part of the setup solo")
+        );
+    }
 }

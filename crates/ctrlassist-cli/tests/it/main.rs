@@ -799,8 +799,9 @@ async fn a_profile_is_started_listed_and_stopped() {
     assert_eq!(setups[0]["name"], "couch");
     assert_eq!(setups[0]["phase"], "held");
 
-    // An update says what it costs, before and after. A profile of the
-    // same pads and virtual pad is taken as the setup runs: the virtual
+    // Keeping a profile has the setup running it take the change up,
+    // and says what that cost. A profile of the same pads and virtual
+    // pad is taken as the setup runs: the virtual
     // pad is the one it was, and the setup has the new profile's node.
     let node_of = |setups: &[serde_json::Value]| setups[0]["sinks"][0]["node"].clone();
     let before = node_of(&setups);
@@ -811,12 +812,12 @@ async fn a_profile_is_started_listed_and_stopped() {
     .unwrap();
     let put = ctrlassist(&socket, &["profile", "put", file.to_str().unwrap()]);
     assert!(put.status.success(), "{}", text(&put.stderr));
-    let would = ctrlassist(&socket, &["update", "couch", "--dry-run"]);
-    assert!(text(&would.stdout).starts_with("couch: would apply without"));
-    let updated = ctrlassist(&socket, &["update", "couch"]);
-    assert!(updated.status.success(), "{}", text(&updated.stderr));
-    assert!(text(&updated.stdout).starts_with("couch: applied without"));
-    // What the toggle selects follows the update's reply.
+    assert!(
+        text(&put.stdout).starts_with("couch: applied without"),
+        "{}",
+        text(&put.stdout)
+    );
+    // What the toggle selects follows the put's reply.
     let mut taken = Vec::new();
     for _ in 0..200 {
         let json = ctrlassist(&socket, &["setups", "--json"]);
@@ -837,11 +838,11 @@ async fn a_profile_is_started_listed_and_stopped() {
     .unwrap();
     let put = ctrlassist(&socket, &["profile", "put", file.to_str().unwrap()]);
     assert!(put.status.success(), "{}", text(&put.stderr));
-    let would = ctrlassist(&socket, &["update", "couch", "--dry-run"]);
-    assert!(text(&would.stdout).starts_with("couch: would restart"));
-    let updated = ctrlassist(&socket, &["update", "couch"]);
-    assert!(updated.status.success(), "{}", text(&updated.stderr));
-    assert!(text(&updated.stdout).starts_with("couch: restarted"));
+    assert!(
+        text(&put.stdout).starts_with("couch: restarted"),
+        "{}",
+        text(&put.stdout)
+    );
     let json = ctrlassist(&socket, &["setups", "--json"]);
     let restarted: Vec<serde_json::Value> = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(restarted[0]["sinks"][0]["identity"], "xbox");

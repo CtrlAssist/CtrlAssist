@@ -460,6 +460,13 @@ pub struct Setup {
     /// run.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stale: bool,
+    /// Why the setup runs another text than the daemon keeps, for as
+    /// long as it does: the profile is gone or kept short of its pads,
+    /// the setup is on its way to something else and takes the change
+    /// once it has, or it couldn't take the change, in the words it was
+    /// refused with. Absent while it runs what is kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behind: Option<String>,
 }
 
 impl Setup {

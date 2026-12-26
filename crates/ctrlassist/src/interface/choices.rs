@@ -178,6 +178,7 @@ mod tests {
                 selected: 0,
             }],
             stale: false,
+            behind: None,
         };
         assert_eq!(
             control_choices(&setup, &setup.nodes[0]),

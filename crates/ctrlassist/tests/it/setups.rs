@@ -1377,6 +1377,11 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
     assert_eq!(kept.taken, None);
     let in_use = kept.untaken.expect("the setup didn't take the change");
     assert_eq!(in_use.code, ErrorCode::PadInUse);
+    assert!(!kept.owed);
+    // And the setup says why it runs another text than is kept, in the
+    // words the put was told.
+    let behind = setup_once(&client, "couch", |setup| setup.behind.is_some()).await;
+    assert_eq!(behind.behind, Some(in_use.message));
     assert_eq!(
         client.setup("couch").unwrap().unwrap().sources,
         swapped.sources

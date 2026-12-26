@@ -28,34 +28,6 @@ msgstr ""
 msgid "Couldn't open CtrlAssist's settings"
 msgstr ""
 
-#: crates/ctrlassist-tray/src/lib.rs
-#, rust-format
-msgid "Couldn't start {0}"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/lib.rs
-#, rust-format
-msgid "Couldn't stop {0}"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/lib.rs
-#, rust-format
-msgid "Couldn't hand {0} over to {1}"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/lib.rs
-msgid "Couldn't identify the pad"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/lib.rs
-msgid "Couldn't forget the pad"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/lib.rs
-#, rust-format
-msgid "Couldn't change {0}"
-msgstr ""
-
 #. Translators: a name and what it stands at, as in "Rumble: On" or "Primary: DualSense"
 #: crates/ctrlassist-tray/src/menu.rs
 #, rust-format

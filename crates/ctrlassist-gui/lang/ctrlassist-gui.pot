@@ -341,30 +341,6 @@ msgid ""
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/state.rs
-msgid "Nothing changed on disk"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-#, rust-format
-msgid "{0} read again"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-#, rust-format
-msgid "{0} gone"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-#, rust-format
-msgid "{0} running updated"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-#, rust-format
-msgid "Profiles: {0}"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
 msgid "Some profiles can't be run as they are"
 msgstr ""
 

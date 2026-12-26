@@ -1,0 +1,46 @@
+<p class="daemon">Daemon: {{ screen.health }}</p>
+{% if let Some(said) = screen.said -%}
+<p class="said" role="status">{{ said }}</p>
+{% endif -%}
+<ul>
+{% if on_profiles -%}
+{% for profile in screen.profiles -%}
+  <li id="profile-{{ profile.slug }}">
+    <form data-ask="rename" data-name="{{ profile.name }}">
+      <input id="name-{{ profile.slug }}" name="to" value="{{ profile.name }}" aria-label="Name">
+      <button id="rename-{{ profile.slug }}">Rename</button>
+    </form>
+    <button class="act" id="act-{{ profile.slug }}" data-name="{{ profile.name }}"
+      {%- if profile.running %} data-ask="stop"{% else %} data-ask="start"{% endif %}
+      {%- if !profile.can %} disabled{% endif %}>
+      {%- if profile.running %}Stop{% else %}Start{% endif -%}
+    </button>
+    <span class="status {{ profile.tone }}">{{ profile.status }}</span>
+    <p>{{ profile.line }}</p>
+    {% for amiss in profile.amiss -%}
+    <p class="amiss">{{ amiss }}</p>
+    {% endfor -%}
+    {% for part in profile.parts -%}
+    <label>
+      {{ part.label }}
+      <select id="part-{{ profile.slug }}-{{ part.key }}" data-ask="pick" data-name="{{ profile.name }}" data-key="{{ part.key }}">
+        {% for choice in part.choices -%}
+        <option value="{{ choice.value }}"{% if choice.chosen %} selected{% endif %}>{{ choice.label }}</option>
+        {% endfor -%}
+      </select>
+    </label>
+    {% endfor -%}
+  </li>
+{% endfor -%}
+{% else -%}
+{% for pad in screen.pads -%}
+  <li id="pad-{{ pad.slug }}">
+    <h2>{{ pad.label }}</h2>
+    {% if let Some(setup) = pad.setup -%}
+    <p>In {{ setup }}</p>
+    <canvas class="pad" id="card-{{ pad.slug }}" data-pad="{{ pad.slug }}" width="320" height="170"></canvas>
+    {% endif -%}
+  </li>
+{% endfor -%}
+{% endif -%}
+</ul>

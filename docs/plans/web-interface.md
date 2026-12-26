@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** the approach, planned with the maintainer on 2026-12-25 by question and answer. Nothing is built but the rendering spike, whose two programs are throwaway. The decisions below are theirs; what is still open is listed, and the steps are an order of work, not yet commit-sized.
-- **Next action:** the maintainer's choice of what renders the page, from [what else could render it](#what-else-could-render-it), below; they have had both of the spike's programs working in a browser. Then the open questions, and this plan's steps made commit-sized. The shared interface model is being built under it, on the same stack.
+- **Next action:** the maintainer's look at [the second spike](#the-second-spike)'s four programs, in a browser and in Steam's overlay, and their choice of what keeps the page. Then the open questions, and this plan's steps made commit-sized. The shared interface model is being built under it, on the same stack.
 
 ## Goal
 
@@ -110,7 +110,7 @@ There are two choices, and they are independent but for the two frameworks that 
 | | Where the page is written | Escapes by itself | Its text for gettext | What it brings | Standing |
 |---|---|---|---|---|---|
 | Plain strings (spiked) | Rust, `format!` | no | Rust calls, read by `xgettext` as the rest is | nothing | |
-| [maud](https://maud.lambda.xyz/) | Rust, an `html!` macro beside the model's calls | yes | Rust calls inside the macro; that `xgettext` reads them there is to be tried | a proc macro; its axum support is a feature | 0.27, which takes axum 0.8; long kept, slow to change |
+| [maud](https://maud.lambda.xyz/) | Rust, an `html!` macro beside the model's calls | yes | Rust calls inside the macro; that `xgettext` reads them there is to be tried | a proc macro; its axum support is a feature | 0.28; long kept |
 | [hypertext](https://docs.rs/hypertext) | Rust, maud's syntax or JSX's | yes | as maud | a proc macro; also checks element and attribute names when compiling | 0.12, younger, one maintainer |
 | [askama](https://github.com/askama-rs/askama) | `.html` files in Jinja's syntax, checked when compiling | yes | in the template files, which `xgettext` doesn't read: every sentence would be passed in from Rust, or a second extractor added | a derive macro and a parser | 0.16; rinja merged back into it in 2025, and it is the busiest of these |
 | minijinja | `.html` files, read when run | yes | as askama | an interpreter; a template's mistake is found when the page is asked for | kept |
@@ -138,6 +138,47 @@ There are two choices, and they are independent but for the two frameworks that 
 **Recommended, for the maintainer to decide:** maud for the HTML; our own script with Idiomorph for the page; and a third spike program that has one text field in it, to see a field survive a change from the daemon while it is typed in, and to see a pad's focus survive it in Steam's overlay. If maud's macro hides its text from `xgettext`, the page's own sentences move to the interface model, where the other interfaces' are.
 
 **Sources:** [maud](https://maud.lambda.xyz/) and [its 0.27 release](https://newreleases.io/project/cargo/maud/release/0.27.0); [hypertext](https://docs.rs/hypertext); [askama](https://github.com/askama-rs/askama) and [its merge with rinja](https://blog.guillaume-gomez.fr/articles/2025-03-19+Askama+and+Rinja+merge); [Idiomorph](https://github.com/bigskysoftware/idiomorph); [htmx 4's release](https://github.com/bigskysoftware/htmx/releases/tag/v4.0.0) and [its morphing](https://four.htmx.org/docs/morphing-swaps-guide); [Datastar's Rust crate](https://github.com/starfederation/datastar-rust); [dioxus-liveview](https://lib.rs/crates/dioxus-liveview) and [a discussion of it](https://github.com/DioxusLabs/dioxus/discussions/3378); [the Leptos book on islands](https://book.leptos.dev/islands.html).
+
+## The second spike
+
+Built on 2026-12-26, after the maintainer asked for the template and the page's script each to be tried: [four programs](../../spikes/web-interface/README.md) with the same two pages. A profile's name is a field to rename it, each of its parts is a list of pads, and a pad in a running setup has a card drawn from its state; the page comes back by itself when the service does. Three are written with maud and differ in what keeps the page: our own script with Idiomorph, htmx 4, Datastar. The fourth is the first again with askama.
+
+**Seen, in Chrome, against the installed 0.5.0 daemon:**
+
+- **All four serve both pages,** and the link between the pages works.
+- **A field being typed in keeps its text, its caret and the focus when the service sends a change,** with all three scripts; the element is the same one, not a copy. A button with the focus keeps it.
+- **A field typed in and then left loses its text at the next change with Idiomorph as it comes,** and keeps it with htmx and with Datastar. htmx's own pages say it departs from Idiomorph in this.
+- **Each page says the service is gone within a second or two of it stopping, and comes back when it starts:** with our own script by a wait of a second written in the script, there being no event for a service that has returned; with htmx and Datastar by their own waits, which grow.
+- **A rename to a name that is taken is refused and said,** sent by each program's own way: a message on the socket from our script and from htmx's attributes, a posted form from Datastar's.
+- **The card's drawing draws,** given a state by hand.
+
+**Not seen:**
+
+- **A rename or a pick kept by the daemon.** The daemon running here is the installed one, older than this branch, and a kept profile's answer has another form since; nothing of the maintainer's was changed to try it.
+- **A pad's state arriving in a card.** The only setup here was held for a missing pad, so its cards opened their channels and nothing came.
+- **Anything in Steam's overlay,** or steered by a pad.
+
+| | maud, our own script | askama, our own script | maud, htmx 4 | maud, Datastar |
+|---|---|---|---|---|
+| The program, lines | 184 | 134, and 63 of templates | 192 | 207 |
+| Script of ours | 40 lines | 40 lines | 7 lines | none |
+| Script carried | Idiomorph, 10 kB | the same | htmx and its extension, 45 kB | Datastar, 36 kB |
+| Crates, beyond plain's 266 | 4 | 8 | 4 | 5 |
+| What a pick is | a message of ours on the socket | the same | a message htmx makes from attributes | a posted form |
+
+Lines are as `wc` counts them, the libraries as they are carried, not compressed. All share 433 lines that make no HTML, and the card's 57 lines of script.
+
+**Read from it:**
+
+- **maud and askama come out even.** The macro is one file read top to bottom beside the Rust it calls; the templates look like the HTML they make and are checked when compiling just the same. Neither needed a workaround. What separates them is still only where the page's own sentences would be for gettext.
+- **maud's newest release renamed its types** (`Markup` to `Html`, and `PreEscaped` is gone from its root), so "slow to change" was wrong of it; the old name still compiles, with a warning.
+- **htmx's attributes took one wrong turn.** Its pages say `hx-ws-connect` may be written for `hx-ws:connect`; it isn't read unless a setting is changed, and a form then sends itself the browser's way and loads the page anew, with nothing logged. The colon form works, and maud takes it.
+- **A value of ours can't go into a Datastar expression.** An expression is script, and escaping for HTML doesn't make a name safe inside one, so `@post('/start/{name}')` would be an injection by a profile's name. The program sends every name in a hidden field of a form. This is a rule a reviewer has to hold, where the other two have none like it.
+- **Datastar was the least to wire for a live page,** and its retry and its "gone" line came nearly free. Its events and requests in place of a socket were no trouble.
+- **Our own script is all of 40 lines and did everything asked of it,** the unfocused field aside, which is a setting of Idiomorph's to find or a few lines more.
+- **The card is ours whichever is chosen.** With our script and with htmx it is the same socket and the same lines, which neither library touches; Datastar carries the state as a signal, which is tidier and unseen with a real pad.
+
+**For the maintainer to decide,** and to try in the overlay first: which of the three keeps the page. Recommended as before, and now seen to work: maud with our own script and Idiomorph, for the least carried and nothing in the page a reviewer can't read whole; Datastar is the one to prefer if the page's script is to be nobody's to maintain here.
 
 ## Deviations
 

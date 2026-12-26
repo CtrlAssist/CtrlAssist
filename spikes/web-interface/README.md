@@ -1,16 +1,35 @@
 # The web interface's rendering spike
 
-The same one screen drawn two ways, to compare what each costs: the profiles in the order every interface lists them, each with its status, its line and what is amiss, a Start or Stop for each, and the page kept up as the daemon's state changes. Throwaway: a workspace of its own outside the project's, removed once the web service is built. [The plan](../../docs/plans/web-interface.md) has what was found.
+The same screen drawn several ways, to compare what each costs. Throwaway: a workspace of its own outside the project's, removed once the web service is built. [The plan](../../docs/plans/web-interface.md) has what was found.
+
+Run one from this directory, inside the project's dev shell, with a daemon running; then open <http://127.0.0.1:7878/>. They listen on the same port, so one at a time. Each is a client of the daemon on the user's own socket, as the tray is: **Start, Stop, Rename and a pad picked for a part act on the real profiles.** A daemon older than this branch answers a kept profile in a form these can't read.
+
+## The four to compare
+
+Two pages each, Profiles and Pads. A profile has its name in a field to rename it, its status and line, a list for each part's pad, and Start or Stop. A pad in a running setup has a card drawn from its state as it changes. Each page comes back by itself after the service restarts, and says so while it is gone.
+
+| | Makes the HTML with | Kept in the browser by | Channel | Run |
+|---|---|---|---|---|
+| [`own-maud`](own-maud/src/main.rs) | maud, a macro in Rust | [our own script](assets/own.js) and Idiomorph | one WebSocket | `cargo run -p web-spike-own-maud` |
+| [`own-askama`](own-askama/src/main.rs) | askama, [two template files](own-askama/templates/) | the same script | the same | `cargo run -p web-spike-own-askama` |
+| [`htmx`](htmx/src/main.rs) | maud | htmx 4 and its WebSocket extension, by attributes | one WebSocket | `cargo run -p web-spike-htmx` |
+| [`datastar`](datastar/src/main.rs) | maud | Datastar, by attributes | server-sent events, and a request for each pick | `cargo run -p web-spike-datastar` |
+
+`own-maud` and `own-askama` differ only in how the page is written; `own-maud`, `htmx` and `datastar` only in what keeps it. Read those against each other.
+
+What all four share is in [`common`](common/src/lib.rs), which makes no HTML:
+
+- **Loopback only, port 7878,** and a request whose `Host` isn't that address, or whose `Origin` is another page's, is refused with 403. No token: another user of the machine could reach it.
+- **Everything shown and asked is the interface model's** (`ctrlassist::interface`): the lists' order, a profile's status with its word and tone, its line, what is amiss, a pad's label, a part's value, the requests, the one asking in turn, and what is said of each outcome.
+- **The style, and [the pad card's drawing](assets/pad.js),** which no library draws: with our own script and with htmx it is a WebSocket for each card, and with Datastar a stream that patches a signal the card's attribute reads.
+
+The libraries are carried in [`vendor/`](vendor/), each with its license: Idiomorph 0.7.4, htmx 4.0.2 with its `hx-ws` extension, Datastar 1.0.5.
+
+## The first two
+
+One page, the profiles with Start and Stop, sent whole and swapped in whole. Kept for what they found.
 
 | | Makes the page with | Run |
 |---|---|---|
 | [`plain`](plain/src/main.rs) | strings of HTML, escaped by hand | `cargo run -p web-spike-plain` |
 | [`leptos`](leptos/src/main.rs) | Leptos components rendered in the service, nothing hydrated | `cargo run -p web-spike-leptos` |
-
-Run either from this directory, inside the project's dev shell, with a daemon running; then open <http://127.0.0.1:7878/>. Both listen on the same port, so one at a time. Each is a client of the daemon on the user's own socket, as the tray is: Start and Stop on the page start and stop real profiles.
-
-What both share, each in its own file so that either reads whole:
-
-- **Loopback only, port 7878,** and a request whose `Host` isn't that address, or whose `Origin` is another page's, is refused with 403. No token: another user of the machine could reach it.
-- **Everything shown and asked is the interface model's** (`ctrlassist::interface`): the list's order, a profile's status with its word and tone, its line, what is amiss, the requests, the one asking in turn, and what is said of each outcome.
-- **The page's body is sent whole over a WebSocket** at each change and swapped in by a few lines of script, which put the focus back on the button it was on and send each click.

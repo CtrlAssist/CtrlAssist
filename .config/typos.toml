@@ -32,4 +32,6 @@ extend-exclude = [
     ".direnv/",
     # Pad names as their makers and the community spelled them.
     "crates/ctrlassist-device/data/",
+    # Other projects' minified scripts, carried by a spike.
+    "spikes/web-interface/vendor/",
 ]

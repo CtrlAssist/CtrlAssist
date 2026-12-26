@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CtrlAssist</title>
+<link rel="stylesheet" href="/assets/style.css">
+<h1>CtrlAssist <small>askama, our own script</small></h1>
+<nav>
+  <a href="/"{% if on_profiles %} aria-current="page"{% endif %}>Profiles</a>
+  <a href="/pads"{% if !on_profiles %} aria-current="page"{% endif %}>Pads</a>
+</nav>
+<p id="gone" hidden>The connection to CtrlAssist was lost. Trying again…</p>
+<main id="page" data-page="{% if on_profiles %}profiles{% else %}pads{% endif %}">{% include "body.html" %}</main>
+<script src="/assets/idiomorph.min.js"></script>
+<script src="/assets/pad.js"></script>
+<script src="/assets/own.js"></script>
+</html>

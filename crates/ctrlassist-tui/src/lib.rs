@@ -89,7 +89,8 @@ fn ask<F>(
     view: &View,
     request: Request,
     perform: impl FnOnce(Request) -> F,
-) where
+) -> Vec<Request>
+where
     F: Future<Output = Answer> + Send + 'static,
 {
     if let Request::Put { name, toml, .. } = &request {
@@ -98,7 +99,7 @@ fn ask<F>(
         let was = view.profile(name).map_or("", |kept| kept.toml.as_str());
         picks.record(name, was, toml);
     }
-    asking.ask(request, perform);
+    asking.ask(request, perform)
 }
 
 /// Takes the daemon's answer to something asked.
@@ -108,6 +109,7 @@ fn answer(picks: &mut PendingPicks, app: &mut App, view: &View, answered: Answer
         came,
         stopped,
     } = answered;
+    app.under_way.answer(&request);
     if let Request::Put { name, .. } = &request {
         picks.mark_answered(name);
         // The change was shown as made. Refused, the profile is shown
@@ -191,9 +193,19 @@ where
                         return Ok(());
                     }
                     if let Some(request) = request {
-                        ask(&mut asking, &mut picks, &view, request, |request| {
+                        // Said on its profile's row until it is answered:
+                        // as applying, where a setup runs the profile.
+                        let runs = request
+                            .said_on_row()
+                            .is_some_and(|name| view.setup(name).is_some());
+                        app.under_way.ask(&request, runs);
+                        let ended = ask(&mut asking, &mut picks, &view, request, |request| {
                             perform(daemon.clone(), request)
                         });
+                        // What a stop ended is on its way no longer.
+                        for ended in &ended {
+                            app.under_way.answer(ended);
+                        }
                     }
                 }
                 // Anything else, a resize among it, is drawn again for.

@@ -22,6 +22,7 @@ mod notices;
 mod requests;
 mod setups;
 mod status;
+mod under_way;
 
 pub use amiss::{Amiss, amiss};
 pub use asking::{Answered, Asking};
@@ -37,3 +38,4 @@ pub use notices::{Notice, NoticeKind, notice, reload_line};
 pub use requests::{IDENTIFY, Lane, Outcome, Request, perform};
 pub use setups::{part_value, profile_line, setup_line, virtual_pad_value};
 pub use status::{Status, Tone, plan, profile_status, status};
+pub use under_way::UnderWay;

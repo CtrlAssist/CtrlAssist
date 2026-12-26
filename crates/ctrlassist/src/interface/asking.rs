@@ -73,18 +73,17 @@ impl<A: Send + 'static> Asking<A> {
     /// and otherwise after what was asked on its lane before it, beside
     /// what is under way on the others. A stop is the exception: it is
     /// done at once, beside what is under way on its lane, and what
-    /// waited there for the setup it stops is never done.
-    pub fn ask<F>(&mut self, request: Request, perform: impl FnOnce(Request) -> F)
+    /// waited there for the setup it stops is never done: those are
+    /// returned, for the caller to settle as asked by nobody.
+    pub fn ask<F>(&mut self, request: Request, perform: impl FnOnce(Request) -> F) -> Vec<Request>
     where
         F: Future<Output = A> + Send + 'static,
     {
         let Some(lane) = request.lane() else {
             self.start(None, request, perform);
-            return;
+            return Vec::new();
         };
-        // What a stop ends was for the setup being stopped, and is asked
-        // by nobody.
-        let (_ended, request) = if request.is_stop() {
+        let (ended, request) = if request.is_stop() {
             self.lanes
                 .preempt(lane.clone(), request, Request::ends_with_its_setup)
         } else {
@@ -93,6 +92,7 @@ impl<A: Send + 'static> Asking<A> {
         if let Some(request) = request {
             self.start(Some(lane), request, perform);
         }
+        ended
     }
 
     /// Waits for the next answer, and starts by `perform` what waited
@@ -193,14 +193,16 @@ mod tests {
             Request::Update("den".to_string()),
             other.clone(),
         ] {
-            asking.ask(request, &perform);
+            assert!(asking.ask(request, &perform).is_empty());
         }
         // The other profile's start doesn't wait for den's.
         assert_eq!(*asked.lock().unwrap(), [start.clone(), other.clone()]);
         let answered = asking.answered(&perform).await.unwrap();
         assert_eq!((answered.came, answered.stopped), (other.clone(), false));
 
-        asking.ask(stop.clone(), &perform);
+        // What waited for the setup is handed back, to be settled.
+        let ended = asking.ask(stop.clone(), &perform);
+        assert_eq!(ended, [select("den"), Request::Update("den".to_string())]);
         assert_eq!(
             *asked.lock().unwrap(),
             [start.clone(), other.clone(), stop.clone()]
@@ -246,7 +248,7 @@ mod tests {
             Request::Reload,
         ];
         for request in requests.clone() {
-            asking.ask(request, &perform);
+            assert!(asking.ask(request, &perform).is_empty());
         }
         assert_eq!(*asked.lock().unwrap(), requests);
     }

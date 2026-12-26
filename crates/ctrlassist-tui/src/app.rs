@@ -6,7 +6,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ctrlassist::form::{self, Kind};
 pub use ctrlassist::interface::Request;
-use ctrlassist::interface::{self, PadAvailability};
+use ctrlassist::interface::{self, PadAvailability, UnderWay};
 use ctrlassist::{Profile, Setup, binding};
 
 use crate::view::{PadRow, Status, View, pad_label};
@@ -176,6 +176,9 @@ pub struct App {
     pub message: Option<Message>,
     /// Whether the person asked to leave: the loop ends on it.
     pub leaving: bool,
+    /// What was asked of each profile and isn't answered yet: its row
+    /// says so in place of how it is.
+    pub under_way: UnderWay,
 }
 
 impl Default for App {
@@ -191,6 +194,7 @@ impl Default for App {
             modal: None,
             message: None,
             leaving: false,
+            under_way: UnderWay::default(),
         }
     }
 }

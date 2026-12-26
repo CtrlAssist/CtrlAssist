@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
-use ctrlassist::interface::{Outcome, PadAvailability, Request};
+use ctrlassist::interface::{Outcome, PadAvailability, Request, UnderWay};
 use ctrlassist::lanes::Lanes;
 use ctrlassist::{
     Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding, interface,
@@ -537,12 +537,7 @@ fn render(app: &AppWindow) {
     // is, until that has landed.
     PENDING.with_borrow(|pending| {
         for row in &mut rows {
-            if let Some(progress) = pending.get(row.name.as_str()) {
-                let status = if progress.applying {
-                    Status::Applying
-                } else {
-                    Status::Saving
-                };
+            if let Some(status) = pending.status(row.name.as_str()) {
                 row.word = SharedString::from(status.word());
                 row.word_tone = SharedString::from(crate::status::tone_name(status.tone()));
             }
@@ -855,16 +850,6 @@ enum Failed {
     Update(ctrlassist::Error),
 }
 
-/// What is on its way for one profile.
-#[derive(Clone, Copy, Debug, Default)]
-struct Progress {
-    /// Requests asked of it and not settled.
-    ops: usize,
-    /// Whether the one under way is a change kept, that the setup
-    /// running it is taking up.
-    applying: bool,
-}
-
 thread_local! {
     /// The number of the last change asked of each profile whose
     /// outcome is still to come.
@@ -872,7 +857,7 @@ thread_local! {
     /// How many changes have been asked.
     static COUNTED: Cell<u64> = const { Cell::new(0) };
     /// What is on its way for each profile, by name.
-    static PENDING: RefCell<BTreeMap<String, Progress>> = const { RefCell::new(BTreeMap::new()) };
+    static PENDING: RefCell<UnderWay> = RefCell::new(UnderWay::default());
     /// The profiles asked to go, by a delete or a rename, that haven't
     /// gone yet: nothing more is asked of them.
     static GOING: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
@@ -1120,11 +1105,7 @@ async fn perform(
 /// The change to `name` under way was kept, and the setup running it is
 /// taking it up.
 fn applying(app: &AppWindow, name: &str) {
-    PENDING.with_borrow_mut(|pending| {
-        if let Some(progress) = pending.get_mut(name) {
-            progress.applying = true;
-        }
-    });
+    PENDING.with_borrow_mut(|pending| pending.apply(name));
     render(app);
 }
 
@@ -1132,15 +1113,9 @@ fn applying(app: &AppWindow, name: &str) {
 fn pending(name: &str, more: bool) {
     PENDING.with_borrow_mut(|pending| {
         if more {
-            pending.entry(name.to_string()).or_default().ops += 1;
-            return;
-        }
-        if let Some(progress) = pending.get_mut(name) {
-            progress.ops = progress.ops.saturating_sub(1);
-            progress.applying = false;
-            if progress.ops == 0 {
-                pending.remove(name);
-            }
+            pending.begin(name);
+        } else {
+            pending.end(name);
         }
     });
 }
@@ -1689,7 +1664,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) -> 
 pub fn forget_held() {
     HELD.with_borrow_mut(BTreeMap::clear);
     ASKED.with_borrow_mut(BTreeMap::clear);
-    PENDING.with_borrow_mut(BTreeMap::clear);
+    PENDING.with_borrow_mut(UnderWay::clear);
     GOING.with_borrow_mut(BTreeSet::clear);
     RENAMED.set(None);
     KNOWN.set(Known::default());

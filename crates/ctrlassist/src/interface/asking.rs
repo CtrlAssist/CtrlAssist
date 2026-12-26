@@ -223,6 +223,14 @@ mod tests {
         );
     }
 
+    /// With nothing asked there is nothing to wait for.
+    #[tokio::test]
+    async fn an_asking_with_nothing_under_way_answers_nothing() {
+        let mut asking: Asking<Request> = Asking::default();
+        let perform = |request: Request| async move { request };
+        assert_eq!(asking.answered(perform).await, None);
+    }
+
     /// What is asked on another lane, or on none, is asked at once,
     /// whatever waits on a profile's.
     #[tokio::test]

@@ -108,8 +108,21 @@ fn answer(picks: &mut PendingPicks, app: &mut App, view: &View, answered: Answer
         request,
         came,
         stopped,
+        passed,
     } = answered;
+    // A change that waited behind it and is carried whole by the one
+    // after is settled without being asked.
+    for passed in &passed {
+        app.under_way.answer(passed);
+        if let Request::Put { name, .. } = passed {
+            picks.mark_answered(name);
+        }
+    }
     app.under_way.answer(&request);
+    // One whose asking ended early has nothing to say.
+    let Some(came) = came else {
+        return;
+    };
     if let Request::Put { name, .. } = &request {
         picks.mark_answered(name);
         // The change was shown as made. Refused, the profile is shown
@@ -122,7 +135,7 @@ fn answer(picks: &mut PendingPicks, app: &mut App, view: &View, answered: Answer
         Answer::Done(Some(said)) => app.say(said),
         // A start that a stop was sent past is refused, as the stop
         // asked.
-        Answer::Refused(_) if stopped => {}
+        Answer::Refused(_) if stopped && matches!(request, Request::Start(_)) => {}
         Answer::Refused(why) => {
             // The cursor went ahead to a new name that isn't coming.
             if let Request::Rename { from, to, .. } = &request {
@@ -537,8 +550,14 @@ mod tests {
         rig.fake.start.notify_one();
         assert_eq!(rig.answered().await, Request::Start("couch".to_string()));
         assert_eq!(rig.app.message, None);
-        rig.answered().await;
-        rig.answered().await;
+        // The first change is carried whole by the second, which waited
+        // behind it: only the second is asked, and both are settled.
+        let managed = rig.answered().await;
+        assert!(
+            matches!(&managed, Request::Put { toml, .. } if toml.contains(MANAGED)),
+            "{managed:?}"
+        );
+        assert!(rig.asking.is_idle());
         assert_eq!(rig.fake.couch(), shown);
         assert_eq!(rig.shown(), shown);
         assert!(rig.picks.is_empty() && rig.picks.all_answered());

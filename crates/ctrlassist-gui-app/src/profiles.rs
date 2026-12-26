@@ -21,15 +21,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
-use ctrlassist::interface::{Outcome, PadAvailability, Request, UnderWay};
-use ctrlassist::lanes::Lanes;
+use ctrlassist::interface::{
+    Answered, Asking, InTurn, Outcome, PadAvailability, Request, UnderWay,
+};
 use ctrlassist::{
     Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding, interface,
 };
 use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
-use tokio::task::JoinSet;
 use tracing::warn;
 
 use crate::nav::NavHandles;
@@ -762,6 +762,26 @@ pub enum Op {
     },
 }
 
+impl InTurn for Op {
+    type Lane = String;
+
+    fn lane(&self) -> Option<String> {
+        Some(Self::lane(self).to_string())
+    }
+
+    fn is_stop(&self) -> bool {
+        self.stops()
+    }
+
+    fn ends_with_its_setup(&self) -> bool {
+        Self::ends_with_its_setup(self)
+    }
+
+    fn is_carried_by(&self, next: &Self) -> bool {
+        self.carried_by(next)
+    }
+}
+
 impl Op {
     /// What it asks of the daemon, as every interface asks it. A rename
     /// is asked here as its two steps, the copy and then the delete, so
@@ -938,19 +958,6 @@ impl Writer {
     }
 }
 
-/// Takes `op` onto its profile's lane: what is to be settled without
-/// being done, and `op` itself if it starts now. A stop starts now
-/// whatever is under way there, and ends what waited for the setup it
-/// stops; anything else waits its turn.
-fn enter(lanes: &mut Lanes<String, Op>, op: Op) -> (Vec<Op>, Option<Op>) {
-    let lane = op.lane().to_string();
-    if op.stops() {
-        lanes.preempt(lane, op, Op::ends_with_its_setup)
-    } else {
-        (Vec::new(), lanes.enqueue(lane, op))
-    }
-}
-
 /// What came of a request that a stop was sent past while it was under
 /// way, as far as it is said: a start the stop ended, and a change kept
 /// that the stopped setup didn't take up, came to what was asked for
@@ -971,9 +978,10 @@ fn dropped(app: &AppWindow, op: &Op) {
     }
 }
 
-/// Does the requests as they come, each on its profile's lane: in turn
-/// there, and beside the others, but for a stop, which is done at once.
-/// Ends once nothing sends requests any more and every one sent is done.
+/// Does the requests as they come, by the interface model's one asking:
+/// each on its profile's lane, in turn there and beside the others, but
+/// for a stop, which is done at once. Ends once nothing sends requests
+/// any more and every one sent is done.
 async fn write<P, F>(
     mut asked: mpsc::UnboundedReceiver<Op>,
     app: slint::Weak<AppWindow>,
@@ -984,76 +992,55 @@ async fn write<P, F>(
     P: Fn(Op) -> F + Sync,
     F: Future<Output = (Result<(), Failed>, Option<Op>)> + Send + 'static,
 {
-    type Ended = (Op, Result<(), Failed>, Option<Op>);
-    let mut lanes: Lanes<String, Op> = Lanes::default();
-    let mut running: JoinSet<Ended> = JoinSet::new();
-    let mut on: BTreeMap<tokio::task::Id, String> = BTreeMap::new();
+    let mut asking: Asking<(Result<(), Failed>, Option<Op>), Op> = Asking::new();
     let mut settled = 0;
     let mut open = true;
-    let start = |op: Op, running: &mut JoinSet<Ended>, on: &mut BTreeMap<_, _>| {
-        let lane = op.lane().to_string();
-        let doing = perform(op.clone());
-        let id = running
-            .spawn(async move {
-                let (outcome, then) = doing.await;
-                (op, outcome, then)
-            })
-            .id();
-        on.insert(id, lane);
+    // What a stop ended is settled without being done.
+    let drop_ended = |ended: Vec<Op>, settled: &mut u64| {
+        for op in ended {
+            on_ui(&app, move |app| dropped(&app, &op));
+            *settled += 1;
+        }
     };
     loop {
         tokio::select! {
             op = asked.recv(), if open => match op {
                 Some(op) => {
-                    let (ends, op) = enter(&mut lanes, op);
-                    if let Some(op) = op {
-                        start(op, &mut running, &mut on);
-                    }
-                    for op in ends {
-                        on_ui(&app, move |app| dropped(&app, &op));
-                        settled += 1;
+                    let ended = asking.ask(op, &perform);
+                    if !ended.is_empty() {
+                        drop_ended(ended, &mut settled);
                         let _ = settle.send(settled);
                     }
                 }
                 None => open = false,
             },
-            Some(ended) = running.join_next_with_id() => {
-                let (id, then) = match ended {
-                    Ok((id, (op, outcome, then))) => {
+            Some(answered) = asking.answered(&perform), if !asking.is_idle() => {
+                let Answered { request: op, came, stopped: past, passed } = answered;
+                let then = match came {
+                    Some((outcome, then)) => {
                         // A stop sent past it is what it came to.
-                        let outcome = if !op.stops() && lanes.is_preempted(&op.lane().to_string()) {
-                            stopped(&op, outcome)
-                        } else {
-                            outcome
-                        };
+                        let outcome = if past { stopped(&op, outcome) } else { outcome };
                         on_ui(&app, move |app| finished(&app, &op, outcome));
-                        (id, then)
+                        then
                     }
-                    Err(error) => {
-                        warn!(%error, "a request about a profile ended early");
-                        (error.id(), None)
+                    None => {
+                        warn!("a request about a profile ended early");
+                        None
                     }
                 };
                 // Sent before this one is settled, so that a flush
                 // never sees all settled with it still to come.
                 if let Some(then) = then {
                     sent.fetch_add(1, Ordering::SeqCst);
-                    if let Some(then) = lanes.enqueue(then.lane().to_string(), then) {
-                        start(then, &mut running, &mut on);
-                    }
+                    let ended = asking.ask(then, &perform);
+                    drop_ended(ended, &mut settled);
                 }
-                let mut settled_now = 1;
-                if let Some(lane) = on.remove(&id) {
-                    let (passed, next) = lanes.finish(&lane, Op::carried_by);
-                    for op in passed {
-                        on_ui(&app, move |app| finished(&app, &op, Ok(())));
-                        settled_now += 1;
-                    }
-                    if let Some(next) = next {
-                        start(next, &mut running, &mut on);
-                    }
+                // A change carried whole by the one after it.
+                for op in passed {
+                    on_ui(&app, move |app| finished(&app, &op, Ok(())));
+                    settled += 1;
                 }
-                settled += settled_now;
+                settled += 1;
                 let _ = settle.send(settled);
             }
             else => return,
@@ -1673,6 +1660,20 @@ pub fn forget_held() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use ctrlassist::lanes::Lanes;
+
+    /// Takes `op` onto its profile's lane, as the one asking does: what
+    /// is to be settled without being done, and `op` itself if it starts
+    /// now.
+    fn enter(lanes: &mut Lanes<String, Op>, op: Op) -> (Vec<Op>, Option<Op>) {
+        let lane = op.lane().to_string();
+        if op.stops() {
+            lanes.preempt(lane, op, Op::ends_with_its_setup)
+        } else {
+            (Vec::new(), lanes.enqueue(lane, op))
+        }
+    }
 
     const DEN: &str = "mode = \"toggle\"\nprimary = \"address:0a:1b:2c:3d:4e:14\"\nassist = \"address:1a:2b:3c:4d:5e:da\"\n";
 

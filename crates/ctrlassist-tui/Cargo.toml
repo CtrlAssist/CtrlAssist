@@ -18,7 +18,6 @@ ctrlassist-runtime = { workspace = true, features = ["bus"] }
 futures-util = { workspace = true }
 ratatui = { workspace = true }
 tokio = { workspace = true }
-toml = { workspace = true }
 
 [dev-dependencies]
 # A daemon started in a test's own process.

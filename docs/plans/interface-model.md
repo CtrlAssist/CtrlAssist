@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions under Answered are theirs, and the others are this plan's, to be turned down where they are wrong. Nothing is built.
 - **Branches:** `docs/web-interface-plan`, which the plans were written on and the maintainer chose to build the first pull request on; `feat/interface-requests`, stacked on it, for the second.
-- **Next action:** the tray and the window onto the one asking, on `feat/interface-requests` ([#159](https://github.com/CtrlAssist/CtrlAssist/pull/159), stacked on the first pull request's branch and without CI until that merges). The request type, its lanes' rules, what comes of each, the asking of the daemon and the one driver that asks in turn are in the model; the terminal interface is on all of it, and the tray asks through the requests with a driver still its own. The first four steps are [#158](https://github.com/CtrlAssist/CtrlAssist/pull/158).
+- **Next action:** the tray and the window onto the one asking, on `feat/interface-requests` ([#159](https://github.com/CtrlAssist/CtrlAssist/pull/159), stacked on the first pull request's branch). The request type, its lanes' rules, what comes of each, the asking of the daemon and the one driver that asks in turn are in the model; the terminal interface is on all of it, and the tray asks through the requests with a driver still its own. The first four steps are [#158](https://github.com/CtrlAssist/CtrlAssist/pull/158).
 
 ## Goal
 
@@ -94,7 +94,7 @@ By the maintainer, 2026-12-25.
 - **The tray's Pads menu and tooltip** take the shared label; a setup's rows are the model's, in one wording; the guide's pictures are drawn again at the end of the first pull request; and the later pull requests are stacked on it.
 - **The requests,** on 2026-12-25: a change to a running profile is taken up at once, always, in all three; a rename is one request in the model; a refusal is one sentence of the model's that each interface shows its own way; and identify, forget and reload are the model's requests too.
 - **The request flow's order and its notices,** on 2026-12-25: the tray onto the requests next, then the one driver, then the window onto both. A restart a change caused is said once it has happened, in one sentence of the model's, by all three. A setup whose profile was changed some other way, as by a hand edit and a reload, takes it up at once too, so Update and its question of cost go from every interface.
-- **The second pull request is stacked on the first,** opened into its branch. CI runs only for a pull request into `main`, so it has none until the first merges or the workflow is taught; the maintainer chose that, the workflow to be fixed later.
+- **The second pull request is stacked on the first,** opened into its branch. CI ran only for a pull request into `main`, so it had none at first; the workflow was taught to run for a pull request into any branch on 2026-12-26, when the daemon's change came to sit on top of it.
 - **Who takes a kept change up,** on 2026-12-25: the daemon, for every change, however it came to be kept, with the setup's stale mark, the update rpc and its question of cost removed. That is [a plan of its own](kept-profile-runs.md), next on the stack after this plan's requests; this plan's seventh step is then the clients no longer asking for it.
 - **The first pull request is opened after two steps,** ready for review, so that CI's tests that make pads judge each step as it is pushed.
 

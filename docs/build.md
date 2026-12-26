@@ -32,7 +32,7 @@ The Flatpak's recipes (`just flatpak-sources`, `flatpak-build`, `flatpak-bundle`
 
 ## CI
 
-`ci.yml` runs on pushes to `main` and on pull requests, and dispatches through the same recipes, so a failure reproduces locally.
+`ci.yml` runs on pushes to `main` and on pull requests into any branch, so that one stacked on another's branch is judged before the one under it merges, and dispatches through the same recipes, so a failure reproduces locally.
 
 | Job | Runs | Locally |
 |---|---|---|

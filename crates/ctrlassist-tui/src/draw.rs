@@ -2,7 +2,6 @@
 //! own state. Colors are the terminal's own, by name, and nothing is
 //! said by color alone.
 
-use ctrlassist::form::{Field, Kind};
 use ctrlassist::interface::{self, Health, Tone, transport_name};
 use ctrlassist::{Pad, Phase, Profile, Setup};
 use ratatui::Frame;
@@ -516,7 +515,11 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
                 continue;
             };
             let value = values.get(&key).map(String::as_str).unwrap_or_default();
-            shown.row(&field.label, field_value(view, field, value));
+            let meant = view.pad_meant(profile, &field.key);
+            shown.row(
+                &field.label,
+                interface::field_value(field, value, &view.snapshot.pads, meant),
+            );
         }
     } else {
         shown.heading("FILE");
@@ -557,20 +560,6 @@ fn amiss_lines(view: &View, setup: &Setup) -> Vec<String> {
     .iter()
     .map(interface::Amiss::line)
     .collect()
-}
-
-/// What a field has, as a person reads it.
-fn field_value(view: &View, field: &Field, value: &str) -> String {
-    match &field.kind {
-        Kind::Choice { choices } => choices
-            .iter()
-            .find(|choice| choice.value == value)
-            .map_or_else(|| value.to_string(), |choice| choice.label.clone()),
-        Kind::Pad if value.is_empty() => "— choose —".to_string(),
-        Kind::Pad => view.pad_name(value),
-        Kind::Switch => if value == "true" { "on" } else { "off" }.to_string(),
-        _ => value.to_string(),
-    }
 }
 
 /// An area of at most `width` by `height` in the middle of `area`.
@@ -794,7 +783,7 @@ pub(crate) mod tests {
             "Primary      DualSense Wireless Controller · 4e:14",
         );
         assert_shows(&screen, "Identity     Xbox");
-        assert_shows(&screen, "Managed      off");
+        assert_shows(&screen, "Managed      Off");
         assert_shows(&screen, "Rename…      stop it first");
         assert_shows(&screen, "Delete…      stop it first");
         assert_eq!(

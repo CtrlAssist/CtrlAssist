@@ -157,7 +157,9 @@ pub(crate) mod tests {
             }
         }
         DATA.iter()
-            .chain(&["desk", "share", "route"])
+            // And the fixture pads' tags, the ends of their ids, which a
+            // pad's label carries after its name.
+            .chain(&["desk", "share", "route", "bitdo", "sense", "xbox"])
             .fold(outside, |rest, data| rest.replace(data, ""))
     }
 

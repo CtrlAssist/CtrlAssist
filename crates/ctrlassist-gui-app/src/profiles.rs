@@ -81,17 +81,6 @@ fn unfinished_why(fields: &[Field], values: &Values) -> Option<String> {
         .map(|problem| problem.to_string())
 }
 
-/// A pad as a role's dropdown lists it: its label, and that it isn't
-/// connected.
-fn pad_label(pad: &Pad) -> String {
-    let label = interface::pad_label(pad);
-    if pad.connected {
-        label
-    } else {
-        gettext("{0} (not connected)").replace("{0}", &label)
-    }
-}
-
 fn strings(items: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(
         items
@@ -134,26 +123,19 @@ fn field_row(
             row.kind = SharedString::from("pad");
             // Connected pads first, as the Pads pane lists them.
             let sorted = interface::listed_pads(pads);
-            row.options = strings(sorted.iter().map(|pad| pad_label(pad)));
+            row.options = strings(sorted.iter().map(|pad| interface::pad_value(pad)));
             row.option_values = strings(sorted.iter().map(|pad| pad.id.clone()));
             let chosen = binding::pad_named(value, pads);
-            match chosen {
-                Some(pad) => {
-                    row.value_label = SharedString::from(pad_label(pad));
-                    row.pad = SharedString::from(pad.id.as_str());
-                }
-                // Any pad of a model, or one the daemon doesn't know,
-                // as one forgotten: said as what it is, and still a
-                // dropdown, so that another can be picked in its place.
-                None if !value.is_empty() => {
-                    let label = match PadRef::parse(value) {
-                        Some(PadRef::Model(vendor, product)) => gettext("Any pad of model {0}")
-                            .replace("{0}", &format!("{vendor:04x}:{product:04x}")),
-                        _ => gettext("{0} (not known)").replace("{0}", Pad::tag_of(value)),
-                    };
-                    row.value_label = SharedString::from(label);
-                }
-                None => {}
+            if let Some(pad) = chosen {
+                row.pad = SharedString::from(pad.id.as_str());
+            }
+            // What it stands at, as every interface says it: its pad;
+            // for any pad of a model, the pad that means and that any
+            // would do; and one the daemon doesn't know, as one
+            // forgotten. Still a dropdown, so that another can be picked.
+            if !value.is_empty() {
+                row.value_label =
+                    SharedString::from(interface::field_value(field, value, pads, meant));
             }
             // Nothing picked has nothing to say of. Any pad of a model
             // is spoken for by the pad of that model its setup has or a

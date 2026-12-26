@@ -101,11 +101,6 @@ msgstr ""
 msgid "{0} (Starting)"
 msgstr ""
 
-#: crates/ctrlassist-tray/src/menu.rs
-#, rust-format
-msgid "{0} (disconnected)"
-msgstr ""
-
 #. Translators: a pad's name, then the profile that has the pad while it runs
 #: crates/ctrlassist-tray/src/menu.rs
 #, rust-format
@@ -116,11 +111,6 @@ msgstr ""
 #: crates/ctrlassist-tray/src/menu.rs
 #, rust-format
 msgid "{0} (swap with {1})"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/menu.rs
-#, rust-format
-msgid "{0}: not chosen"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/menu.rs

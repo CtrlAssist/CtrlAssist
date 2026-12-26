@@ -242,21 +242,6 @@ msgid "The pad couldn't be forgotten"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "{0} (not connected)"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "Any pad of model {0}"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "{0} (not known)"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
 msgid "Not known"
 msgstr ""
 

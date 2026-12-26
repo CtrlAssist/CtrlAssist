@@ -31,6 +31,44 @@ msgstr ""
 msgid "{0} has no sound card"
 msgstr ""
 
+#: crates/ctrlassist/src/interface/fields.rs
+#, rust-format
+msgid "{0} (not connected)"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/fields.rs
+msgid "On"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/fields.rs
+msgid "Off"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/fields.rs
+msgid "Not chosen"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/fields.rs
+#, rust-format
+msgid "{0} (any of its model)"
+msgstr ""
+
+#. Translators: any pad of a model, by the name pads of the model go by, as in "Any DualSense Wireless Controller"
+#: crates/ctrlassist/src/interface/fields.rs
+#, rust-format
+msgid "Any {0}"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/fields.rs
+#, rust-format
+msgid "Any pad of model {0}"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/fields.rs
+#, rust-format
+msgid "{0} (not known)"
+msgstr ""
+
 #: crates/ctrlassist/src/interface/setups.rs
 #, rust-format
 msgid "Held: {0}"

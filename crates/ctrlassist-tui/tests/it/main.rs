@@ -343,7 +343,7 @@ async fn a_pad_picked_for_a_part_is_identified() {
     // for: the daemon serves them apart from its state, and the cursor
     // moved before they come stays on the row it was moved to, then a
     // row below them.
-    tui.shows("Primary      — choose —").await;
+    tui.shows("Primary      Not chosen").await;
 
     // Its primary, the field under its mode, takes the fake: the list
     // has this machine's own pads too, so the cursor is walked to it.

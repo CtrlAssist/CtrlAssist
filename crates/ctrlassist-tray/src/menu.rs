@@ -457,16 +457,14 @@ fn pad_entry(view: &View, name: &str, values: &Values, field: &Field) -> Entry {
     let choices: Vec<Choice> = listed
         .iter()
         .map(|pad| {
+            let shown = interface::pad_label(pad);
             let (enabled, label) = match interface::pad_availability(pad, name) {
-                PadAvailability::Disconnected => (
-                    false,
-                    gettext("{0} (disconnected)").replace("{0}", &pad.name),
-                ),
+                PadAvailability::Disconnected => (false, interface::pad_value(pad)),
                 PadAvailability::InSetup(setup) => (
                     false,
                     // Translators: a pad's name, then the profile that has the pad while it runs
                     gettext("{0} (in {1})")
-                        .replace("{0}", &pad.name)
+                        .replace("{0}", &shown)
                         .replace("{1}", setup),
                 ),
                 PadAvailability::Free | PadAvailability::Closed => match moves(pad) {
@@ -474,10 +472,10 @@ fn pad_entry(view: &View, name: &str, values: &Values, field: &Field) -> Entry {
                         true,
                         // Translators: a pad's name, then the part of the profile it would change places with
                         gettext("{0} (swap with {1})")
-                            .replace("{0}", &pad.name)
+                            .replace("{0}", &shown)
                             .replace("{1}", &part),
                     ),
-                    None => (true, pad.name.clone()),
+                    None => (true, shown),
                 },
             };
             Choice {
@@ -488,17 +486,14 @@ fn pad_entry(view: &View, name: &str, values: &Values, field: &Field) -> Entry {
         })
         .collect();
     let selected = meant.and_then(|meant| listed.iter().position(|pad| pad.id == meant.id));
-    // A pad the profile names that isn't known goes by what it wrote.
-    // Cut short on the profile's own menu, where a long name widens
-    // every row; the pads to pick from, under it, are named in full.
-    let label = match (meant, picked) {
-        (Some(pad), _) if !pad.connected => gettext("{0}: {1} (disconnected)")
-            .replace("{0}", &field.label)
-            .replace("{1}", &short(&pad.name)),
-        (Some(pad), _) => pair(&field.label, &short(&pad.name)),
-        (None, Some(value)) => pair(&field.label, &short(value)),
-        (None, None) => gettext("{0}: not chosen").replace("{0}", &field.label),
-    };
+    // What it stands at, whole and as every interface says it.
+    let value = interface::field_value(
+        field,
+        picked.unwrap_or_default(),
+        &view.snapshot.pads,
+        meant,
+    );
+    let label = pair(&field.label, &value);
     sub(icon::PAD, label, vec![Entry::Radio { choices, selected }])
 }
 
@@ -1029,14 +1024,14 @@ mod tests {
 default ✓ (Not set up) >
   - Choose its pads to start
   ---
-  Primary: not chosen >
-    ( ) 8BitDo Pro 2
-    ( ) - DualSense (in couch)
-    ( ) - Xbox pad (disconnected)
-  Assist: not chosen >
-    ( ) 8BitDo Pro 2
-    ( ) - DualSense (in couch)
-    ( ) - Xbox pad (disconnected)
+  Primary: Not chosen >
+    ( ) 8BitDo Pro 2 · bitdo
+    ( ) - DualSense · sense (in couch)
+    ( ) - Xbox pad · xbox (not connected)
+  Assist: Not chosen >
+    ( ) 8BitDo Pro 2 · bitdo
+    ( ) - DualSense · sense (in couch)
+    ( ) - Xbox pad · xbox (not connected)
   Identity: Generic >
     (o) Generic
     ( ) Xbox
@@ -1206,7 +1201,7 @@ default ✓ (Not set up) >
         let couch = of(&menu, "couch (Held) >");
         assert!(
             couch.starts_with(
-                "couch (Held) >\n  Stop\n  ---\n  Has control >\n    (o) primary\n    ( ) - assist\n  ---\n  Primary: DualSense >\n    ( ) 8BitDo Pro 2\n    (o) DualSense\n    ( ) - Xbox pad (disconnected)\n  Assist: Xbox pad (disconnected) >\n    ( ) 8BitDo Pro 2\n    ( ) DualSense (swap with Primary)\n    (o) - Xbox pad (disconnected)\n"
+                "couch (Held) >\n  Stop\n  ---\n  Has control >\n    (o) primary\n    ( ) - assist\n  ---\n  Primary: DualSense · sense >\n    ( ) 8BitDo Pro 2 · bitdo\n    (o) DualSense · sense\n    ( ) - Xbox pad · xbox (not connected)\n  Assist: Xbox pad · xbox (not connected) >\n    ( ) 8BitDo Pro 2 · bitdo\n    ( ) DualSense · sense (swap with Primary)\n    (o) - Xbox pad · xbox (not connected)\n"
             ),
             "{couch}"
         );
@@ -1215,7 +1210,7 @@ default ✓ (Not set up) >
         let desk = of(&menu, "desk >");
         assert!(
             desk.starts_with(
-                "desk >\n  Start\n  ---\n  Pad: 8BitDo Pro 2 >\n    (o) 8BitDo Pro 2\n    ( ) - DualSense (in couch)\n"
+                "desk >\n  Start\n  ---\n  Pad: 8BitDo Pro 2 · bitdo >\n    (o) 8BitDo Pro 2 · bitdo\n    ( ) - DualSense · sense (in couch)\n"
             ),
             "{desk}"
         );
@@ -1433,7 +1428,7 @@ default ✓ (Not set up) >
         let menu = outline(&menu(&view));
         assert!(
             menu.contains(&format!(
-                "  Primary: Sony Interactive Entertainm… >\n    ( ) 8BitDo Pro 2\n    (o) {LONG}\n"
+                "  Primary: {LONG} · sense >\n    ( ) 8BitDo Pro 2 · bitdo\n    (o) {LONG} · sense\n"
             )),
             "{menu}"
         );
@@ -1554,7 +1549,7 @@ default ✓ (Not set up) >
         let menu = outline(&super::menu(&empty));
         assert!(menu.contains("- No pads are known"), "{menu}");
         // A pad a profile names that isn't known goes by what it wrote.
-        assert!(menu.contains("Primary: address:dualsense >"), "{menu}");
+        assert!(menu.contains("Primary: sense (not known) >"), "{menu}");
     }
 
     /// The status line says how pads are hidden, and while the daemon
@@ -1629,7 +1624,7 @@ default ✓ (Not set up) >
         let menu = outline(&menu(&away));
         assert!(
             of(&menu, "desk >").contains(
-                "  Pad: 8BitDo Pro 2 >\n    (o) 8BitDo Pro 2\n    ( ) Xbox pad\n    ( ) - DualSense (disconnected)\n"
+                "  Pad: 8BitDo Pro 2 · bitdo (any of its model) >\n    (o) 8BitDo Pro 2 · bitdo\n    ( ) Xbox pad · xbox\n    ( ) - DualSense · sense (not connected)\n"
             ),
             "{menu}"
         );
@@ -1640,8 +1635,14 @@ default ✓ (Not set up) >
                 .to_string();
         let menu = outline(&super::menu(&running));
         let couch = of(&menu, "couch (Running) >");
-        assert!(couch.contains("  Primary: DualSense >\n"), "{couch}");
-        assert!(couch.contains("  Assist: Xbox pad >\n"), "{couch}");
+        assert!(
+            couch.contains("  Primary: DualSense · sense (any of its model) >\n"),
+            "{couch}"
+        );
+        assert!(
+            couch.contains("  Assist: Xbox pad · xbox (any of its model) >\n"),
+            "{couch}"
+        );
         // Stopped, two parts of one model are two pads of it.
         let mut stopped = view(None, Hiding::Service);
         stopped.snapshot.profiles[0]
@@ -1649,8 +1650,14 @@ default ✓ (Not set up) >
             .clone_from(&running.snapshot.profiles[0].toml);
         let menu = outline(&super::menu(&stopped));
         let couch = of(&menu, "couch >");
-        assert!(couch.contains("  Primary: 8BitDo Pro 2 >\n"), "{couch}");
-        assert!(couch.contains("  Assist: DualSense >\n"), "{couch}");
+        assert!(
+            couch.contains("  Primary: 8BitDo Pro 2 · bitdo (any of its model) >\n"),
+            "{couch}"
+        );
+        assert!(
+            couch.contains("  Assist: DualSense · sense (any of its model) >\n"),
+            "{couch}"
+        );
     }
 
     #[test]

@@ -700,7 +700,7 @@ mod tests {
         let mut rig = rig().await;
         // The default profile is there from the start, its pads to
         // choose, and nothing to start yet.
-        let menu = rig.shows("Primary: not chosen >").await;
+        let menu = rig.shows("Primary: Not chosen >").await;
         assert!(menu.starts_with("default ✓ (Not set up) >\n"), "{menu}");
         assert!(menu.contains("  - Choose its pads to start\n"), "{menu}");
         assert!(menu.contains("Hiding: grab"), "{menu}");
@@ -799,7 +799,7 @@ mod tests {
         rig.shows("default ✓ (Held) >").await;
         // The pad's own leaving is published apart from its setup's
         // being held, and may be seen a moment after.
-        rig.shows("Assist: Tray Assist (disconnected) >").await;
+        rig.shows("Assist: Tray Assist (not connected) >").await;
         let held = rig.told("default is held").await;
         assert!(
             held.body.starts_with("Tray Assist disconnected"),
@@ -876,7 +876,7 @@ mod tests {
         let _primary = FakePad::new("Tray Kept Primary", 0x1209, 0x8711).unwrap();
         let _assist = FakePad::new("Tray Kept Assist", 0x1209, 0x8712).unwrap();
         let mut rig = rig().await;
-        rig.shows("Primary: not chosen >").await;
+        rig.shows("Primary: Not chosen >").await;
         rig.click(pick("primary", &id("Tray Kept Primary", 0x8711)))
             .await;
         rig.click(pick("assist", &id("Tray Kept Assist", 0x8712)))

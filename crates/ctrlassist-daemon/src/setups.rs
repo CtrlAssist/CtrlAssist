@@ -2519,7 +2519,7 @@ impl Reactor {
         let bound = live.then(|| rebind(&self.book, &name, &entry.slots, &plan));
         let bound = match bound.transpose() {
             Ok(bound) => bound,
-            Err(refusal) => return responder.err(&refusal).await,
+            Err(refusal) => return self.refuse_update(&name, responder, &refusal).await,
         };
         if !request.apply {
             // Nothing changes: the start is the one it has.

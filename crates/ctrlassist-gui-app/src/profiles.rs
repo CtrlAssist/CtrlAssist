@@ -132,13 +132,7 @@ fn field_row(
         Kind::Pad => {
             row.kind = SharedString::from("pad");
             // Connected pads first, as the Pads pane lists them.
-            let mut sorted: Vec<&Pad> = pads.iter().collect();
-            sorted.sort_by(|a, b| {
-                b.connected
-                    .cmp(&a.connected)
-                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-                    .then_with(|| a.id.cmp(&b.id))
-            });
+            let sorted = interface::listed_pads(pads);
             row.options = strings(sorted.iter().map(|pad| pad_label(pad)));
             row.option_values = strings(sorted.iter().map(|pad| pad.id.clone()));
             let chosen = binding::pad_named(value, pads);
@@ -379,30 +373,18 @@ fn output_row(
 /// still be stopped.
 #[must_use]
 pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
-    let mut names: Vec<&str> = known
-        .profiles
-        .iter()
-        .map(|profile| profile.name.as_str())
-        .chain(held.keys().map(String::as_str))
-        .chain(known.setups.iter().map(|setup| setup.name.as_str()))
-        .collect();
-    let runs = |name: &str| known.setups.iter().any(|setup| setup.name == name);
     // Those with a setup first, as the list shows them; among each, the
     // default profile and then the rest by name.
-    names.sort_unstable_by(|a, b| {
-        runs(b)
-            .cmp(&runs(a))
-            .then_with(|| (*a != DEFAULT).cmp(&(*b != DEFAULT)))
-            .then_with(|| a.cmp(b))
-    });
-    names.dedup();
+    let names = interface::listed_profiles(
+        &known.profiles,
+        &known.setups,
+        held.keys().map(String::as_str),
+    );
     // A setup's place among the Setups rows, which go by name.
-    let mut running: Vec<&str> = known
-        .setups
-        .iter()
+    let running: Vec<&str> = interface::listed_setups(&known.setups)
+        .into_iter()
         .map(|setup| setup.name.as_str())
         .collect();
-    running.sort_unstable();
     names
         .into_iter()
         .map(|name| {

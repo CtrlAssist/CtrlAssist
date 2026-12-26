@@ -474,9 +474,9 @@ fn pad_entry(view: &View, name: &str, values: &Values, field: &Field) -> Entry {
             })
             .map(|other| other.label.clone())
     };
-    let choices: Vec<Choice> = view
-        .snapshot
-        .pads
+    // In the order every interface lists the pads.
+    let listed = interface::listed_pads(&view.snapshot.pads);
+    let choices: Vec<Choice> = listed
         .iter()
         .map(|pad| {
             let (enabled, label) = match (pad.connected, pad.setup.as_deref()) {
@@ -509,8 +509,7 @@ fn pad_entry(view: &View, name: &str, values: &Values, field: &Field) -> Entry {
             }
         })
         .collect();
-    let selected =
-        meant.and_then(|meant| view.snapshot.pads.iter().position(|pad| pad.id == meant.id));
+    let selected = meant.and_then(|meant| listed.iter().position(|pad| pad.id == meant.id));
     // A pad the profile names that isn't known goes by what it wrote.
     // Cut short on the profile's own menu, where a long name widens
     // every row; the pads to pick from, under it, are named in full.
@@ -789,10 +788,8 @@ fn pad_entries(view: &View) -> Vec<Entry> {
     if view.snapshot.pads.is_empty() {
         return vec![said(icon::NONE, gettext("No pads are known"))];
     }
-    let mut pads: Vec<Entry> = view
-        .snapshot
-        .pads
-        .iter()
+    let mut pads: Vec<Entry> = interface::listed_pads(&view.snapshot.pads)
+        .into_iter()
         .map(|pad| {
             let label = match (&pad.setup, pad.connected) {
                 (Some(setup), _) => gettext("{0} (in {1})")
@@ -1062,12 +1059,12 @@ default ✓ (Not set up) >
   - Choose its pads to start
   ---
   Primary: not chosen >
-    ( ) - DualSense (in couch)
     ( ) 8BitDo Pro 2
+    ( ) - DualSense (in couch)
     ( ) - Xbox pad (disconnected)
   Assist: not chosen >
-    ( ) - DualSense (in couch)
     ( ) 8BitDo Pro 2
+    ( ) - DualSense (in couch)
     ( ) - Xbox pad (disconnected)
   Identity: Generic >
     (o) Generic
@@ -1232,7 +1229,7 @@ default ✓ (Not set up) >
         let couch = of(&menu, "couch (Held) >");
         assert!(
             couch.starts_with(
-                "couch (Held) >\n  Stop\n  ---\n  Has control >\n    (o) primary\n    ( ) - assist\n  ---\n  Primary: DualSense >\n    (o) DualSense\n    ( ) 8BitDo Pro 2\n    ( ) - Xbox pad (disconnected)\n  Assist: Xbox pad (disconnected) >\n    ( ) DualSense (swap with Primary)\n    ( ) 8BitDo Pro 2\n    (o) - Xbox pad (disconnected)\n"
+                "couch (Held) >\n  Stop\n  ---\n  Has control >\n    (o) primary\n    ( ) - assist\n  ---\n  Primary: DualSense >\n    ( ) 8BitDo Pro 2\n    (o) DualSense\n    ( ) - Xbox pad (disconnected)\n  Assist: Xbox pad (disconnected) >\n    ( ) 8BitDo Pro 2\n    ( ) DualSense (swap with Primary)\n    (o) - Xbox pad (disconnected)\n"
             ),
             "{couch}"
         );
@@ -1241,7 +1238,7 @@ default ✓ (Not set up) >
         let desk = of(&menu, "desk >");
         assert!(
             desk.starts_with(
-                "desk >\n  Start\n  ---\n  Pad: 8BitDo Pro 2 >\n    ( ) - DualSense (in couch)\n    (o) 8BitDo Pro 2\n"
+                "desk >\n  Start\n  ---\n  Pad: 8BitDo Pro 2 >\n    (o) 8BitDo Pro 2\n    ( ) - DualSense (in couch)\n"
             ),
             "{desk}"
         );
@@ -1252,9 +1249,11 @@ default ✓ (Not set up) >
         assert!(!desk.contains("Rumble"), "{desk}");
         // Then the pads, with the virtual ones after, and the status.
         assert!(
-            menu.contains(
-                "---\nPads (2/3 connected) >\n  DualSense (in couch) >\n    - address:dualsense\n    Identify\n"
-            ),
+            menu.contains("---\nPads (2/3 connected) >\n  8BitDo Pro 2 >\n"),
+            "{menu}"
+        );
+        assert!(
+            menu.contains("\n  DualSense (in couch) >\n    - address:dualsense\n    Identify\n"),
             "{menu}"
         );
         assert!(
@@ -1376,7 +1375,7 @@ default ✓ (Not set up) >
             unreachable!("a pad field is a radio group");
         };
         assert_eq!(
-            choices[1].command,
+            choices[0].command,
             Command::set("default", "primary", "address:8bitdo")
         );
     }
@@ -1457,7 +1456,7 @@ default ✓ (Not set up) >
         let menu = outline(&menu(&view));
         assert!(
             menu.contains(&format!(
-                "  Primary: Sony Interactive Entertainm… >\n    (o) {LONG}\n"
+                "  Primary: Sony Interactive Entertainm… >\n    ( ) 8BitDo Pro 2\n    (o) {LONG}\n"
             )),
             "{menu}"
         );
@@ -1653,7 +1652,7 @@ default ✓ (Not set up) >
         let menu = outline(&menu(&away));
         assert!(
             of(&menu, "desk >").contains(
-                "  Pad: 8BitDo Pro 2 >\n    ( ) - DualSense (disconnected)\n    (o) 8BitDo Pro 2\n"
+                "  Pad: 8BitDo Pro 2 >\n    (o) 8BitDo Pro 2\n    ( ) Xbox pad\n    ( ) - DualSense (disconnected)\n"
             ),
             "{menu}"
         );

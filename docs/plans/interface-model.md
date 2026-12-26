@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer; the decisions under Answered are theirs, and the others are this plan's, to be turned down where they are wrong. Nothing is built.
 - **Branch:** `docs/web-interface-plan`, which the plans were written on and the maintainer chose to build the first pull request on.
-- **Next action:** the lists, the rest of the third step; a service's health, its first half, is built. So are the first two: the labels a pad, a part and an identity go by; and the module behind its feature, its domain and template, and the status, with the window, the terminal interface and the tray on it.
+- **Next action:** a profile's detail, the fourth step, the window a kind of row at a time. The third is built, a service's health and the lists. So are the first two: the labels a pad, a part and an identity go by; and the module behind its feature, its domain and template, and the status, with the window, the terminal interface and the tray on it.
 
 ## Goal
 
@@ -100,4 +100,7 @@ By the maintainer, 2026-12-25.
 - **The tray's fallback name for a virtual pad is the identity's own,** "Steam Controller", where it capitalized what a profile writes, "Steam-controller": the window's is kept.
 - **The labels are those the interfaces already said alike:** a part's name, an identity's, a virtual pad's, a pad's with its tag, and how a pad is connected. What a pad is in a pick (not connected, in another profile, closed, changing places) is said differently by each and comes with a profile's detail, and the daemon's health with the lists, since each needs its values first.
 - **The terminal interface says a daemon is a patch release apart,** in its header: "daemon ● 0.5.2, this command 0.5.1 · hiding service", which it didn't say at all. The window's five states of a service's health are the model's, and whether a service runs, as far as its client can tell, with them; the tray's version mismatch is the model's Incompatible, in the tray's own sentence.
+- **The lists take the window's order.** Pads: the connected first, by name whatever its capitals, then by id; the terminal interface compared capitals, and the tray listed them as published, by id, in its pads menu and in a part's choices. Profiles: those with a setup first, and among each the default and then by name; the terminal interface didn't put the default first. Virtual pads: by their setup's name.
+- **The tray's menu keeps its own order of profiles,** the default first and then by name, running or not: a menu whose rows changed places as a profile started would move under the pointer. Open for the maintainer to say otherwise.
+- **The terminal interface lists, under a pad, the profiles that name it by its model too,** as the window does, where it listed only those that name it exactly; each with the status the model gives.
 - **The window binds the model's catalogs to its source tree's `lang/`,** where its own are read from until something installs them, and the made-up language is written there for both.

@@ -362,13 +362,13 @@ fn known_pad<'a>(shown: &mut Detail<'a>, view: &'a View, pad: &'a Pad) {
     if !pad.tag().is_empty() {
         shown.fact("Tag", pad.tag().to_string());
     }
-    let naming = view.profiles_naming(&pad.id);
+    let naming = view.profiles_naming(pad);
     if !naming.is_empty() {
         shown.heading("PROFILES");
-        for (profile, part) in naming {
-            let status = view.status(profile);
+        for named in naming {
+            let (part, status) = (named.part, named.status);
             shown.fact(
-                &profile.name,
+                &named.profile.name,
                 format!("{part}  {} {}", status.mark(), status.word()),
             );
         }

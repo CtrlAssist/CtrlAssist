@@ -3,7 +3,7 @@
 //! each profile is, what a pad or a profile is called.
 
 use ctrlassist::form;
-use ctrlassist::interface::{Health, Presence};
+use ctrlassist::interface::{Health, PadUse, Presence};
 pub use ctrlassist::interface::{Status, pad_label};
 use ctrlassist::{DaemonClient, Hiding, Pad, Profile, Setup, Snapshot, binding, interface};
 use ctrlassist_protocol::profile::PadRef;
@@ -182,16 +182,15 @@ impl View {
         interface::profile_status(profile, &self.snapshot.setups, &self.snapshot.pads)
     }
 
-    /// The profiles in the order they are listed: those with a setup
-    /// first, then the rest, each by name.
+    /// The kept profiles in the order every interface lists them: those
+    /// with a setup first, and among each the default profile and then
+    /// the rest by name.
     #[must_use]
     pub fn listed_profiles(&self) -> Vec<&Profile> {
-        let mut profiles: Vec<&Profile> = self.snapshot.profiles.iter().collect();
-        profiles.sort_by(|a, b| {
-            let rank = |profile: &Profile| !self.status(profile).has_setup();
-            rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name))
-        });
-        profiles
+        interface::listed_profiles(&self.snapshot.profiles, &self.snapshot.setups, [])
+            .into_iter()
+            .filter_map(|name| self.profile(name))
+            .collect()
     }
 
     /// The Pads page's rows: connected pads, then the remembered ones,
@@ -199,15 +198,11 @@ impl View {
     /// places, then the virtual pads that exist.
     #[must_use]
     pub fn listed_pads(&self) -> Vec<PadRow<'_>> {
-        let mut pads: Vec<&Pad> = self.snapshot.pads.iter().collect();
-        pads.sort_by(|a, b| {
-            b.connected
-                .cmp(&a.connected)
-                .then_with(|| a.name.cmp(&b.name))
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        let mut rows: Vec<PadRow<'_>> = pads.into_iter().map(PadRow::Known).collect();
-        for setup in &self.snapshot.setups {
+        let mut rows: Vec<PadRow<'_>> = interface::listed_pads(&self.snapshot.pads)
+            .into_iter()
+            .map(PadRow::Known)
+            .collect();
+        for setup in interface::listed_setups(&self.snapshot.setups) {
             for sink in &setup.sinks {
                 let Some(node) = &sink.node else { continue };
                 rows.push(PadRow::Virtual(VirtualPad {
@@ -223,34 +218,16 @@ impl View {
         rows
     }
 
-    /// The profiles that name the pad `id`, each with the part the pad
-    /// plays there: a preset's key or a source's name.
+    /// The profiles that name `pad`, by its id or its model, each with
+    /// the part it plays there and how the profile is.
     #[must_use]
-    pub fn profiles_naming(&self, id: &str) -> Vec<(&Profile, String)> {
-        let mut naming = Vec::new();
-        for profile in &self.snapshot.profiles {
-            let Ok(table) = profile.toml.parse::<toml::Table>() else {
-                continue;
-            };
-            let is_it = |value: &toml::Value| {
-                value.as_str().is_some_and(|named| {
-                    named == id || PadRef::parse(named) == Some(PadRef::Exact(id.to_string()))
-                })
-            };
-            for (key, value) in &table {
-                if is_it(value) {
-                    naming.push((profile, key.clone()));
-                }
-            }
-            if let Some(sources) = table.get("source").and_then(toml::Value::as_table) {
-                for (name, source) in sources {
-                    if source.get("pad").is_some_and(is_it) {
-                        naming.push((profile, name.clone()));
-                    }
-                }
-            }
-        }
-        naming
+    pub fn profiles_naming(&self, pad: &Pad) -> Vec<PadUse<'_>> {
+        interface::profiles_naming(
+            pad,
+            &self.snapshot.profiles,
+            &self.snapshot.setups,
+            &self.snapshot.pads,
+        )
     }
 
     /// The values a form shows for the profile, or nothing for one a
@@ -468,9 +445,9 @@ pub(crate) mod tests {
     fn the_profiles_that_name_a_pad_say_its_part_in_each() {
         let view = view(None);
         let naming: Vec<(&str, String)> = view
-            .profiles_naming(DUALSENSE)
+            .profiles_naming(view.pad(DUALSENSE).unwrap())
             .into_iter()
-            .map(|(profile, part)| (profile.name.as_str(), part))
+            .map(|named| (named.profile.name.as_str(), named.part))
             .collect();
         // By its bare address in a preset, and as a source in the full form.
         assert_eq!(
@@ -480,7 +457,10 @@ pub(crate) mod tests {
                 ("graph", "one".to_string())
             ]
         );
-        assert!(view.profiles_naming(EIGHTBITDO).is_empty());
+        assert!(
+            view.profiles_naming(view.pad(EIGHTBITDO).unwrap())
+                .is_empty()
+        );
     }
 
     /// The daemon reads an address, and a name's vendor and product, in
@@ -506,9 +486,9 @@ pub(crate) mod tests {
         // Any pad of a model names no one pad, in either case.
         assert_eq!(view.pad_exactly("model:054C:0CE6"), None);
         let parts = |id| -> Vec<String> {
-            view.profiles_naming(id)
+            view.profiles_naming(view.pad(id).unwrap())
                 .into_iter()
-                .map(|(_, part)| part)
+                .map(|named| named.part)
                 .collect()
         };
         assert_eq!(parts(DUALSENSE), ["primary"]);

@@ -1490,16 +1490,19 @@ mod tests {
 
     #[test]
     fn the_list_s_cursor_stays_on_its_profile_when_another_sorts_above_it() {
-        // Nothing runs: `couch` is first, and under the cursor.
+        // Nothing runs: the default profile is first, and `couch`, after
+        // it, is put under the cursor.
         let mut view = view(None);
         let mut app = App::default();
         app.settle(&view);
+        assert_eq!(app.profile.as_deref(), Some("default"));
+        typed(&mut app, &view, &[Down]);
         assert_eq!(app.profile.as_deref(), Some("couch"));
-        // `default` starts by itself and sorts first.
+        // `graph` starts by itself and sorts first.
         let mut started = crate::view::tests::couch(Phase::Running);
-        started.name = "default".to_string();
+        started.name = "graph".to_string();
         view.snapshot.setups.push(started);
-        assert_eq!(view.listed_profiles()[0].name, "default");
+        assert_eq!(view.listed_profiles()[0].name, "graph");
         assert_eq!(
             typed(&mut app, &view, &chars("s")),
             [Request::Start("couch".to_string())]
@@ -1510,7 +1513,7 @@ mod tests {
             .profiles
             .retain(|profile| profile.name != "couch");
         app.settle(&view);
-        assert_eq!(app.profile.as_deref(), Some("default"));
+        assert_eq!(app.profile.as_deref(), Some("graph"));
         // A name just asked for is waited for, not given up for the first.
         let mut keys = chars("nden");
         keys.push(Enter);

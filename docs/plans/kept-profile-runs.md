@@ -4,25 +4,32 @@
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer, while planning [the interface model](interface-model.md)'s requests. Nothing is built.
 - **Branch:** `feat/kept-profile-runs`, next on the linear stack, on top of the interface model's requests (`feat/interface-requests`) as they stand, the tray and the window not yet moved onto the one asking, as the maintainer chose on 2026-12-26; not from `main`: the maintainer's stack is one line. It has no CI of its own until what is under it merges, or the workflow is taught to run for a stacked pull request.
-- **Next action:** the first step, the update path read whole.
+- **Next action:** the second step. The first is done: the update path is read whole, and the plan's account of it corrected.
 
 ## Goal
 
 A setup always runs its profile as the daemon keeps it. Whenever a profile is kept, by any client, or read again from a file changed by hand, the daemon has the setup running it take the change up: as it runs where it can, and by a restart where it can't.
 
-Today the daemon only marks such a setup stale, and something else has to ask it to update. The window and the tray ask right after a change of their own; the terminal interface waits to be asked; and after a hand edit and a reload nobody asks, so the setup goes on running what is no longer kept until a person finds Update. Three clients each decide when a change takes effect, and one case has no client to decide it.
+Today that is so for a reload and not for a put. A reload already sets each running setup whose profile it found changed to taking it up, with nobody asking. A put only marks the setup as running another text than is kept, and the client that put it asks for the update: the window and the tray right after a change of their own, the terminal interface when the person asks. So the same change takes effect at once from a file and only when a client says so from an interface.
 
 ## What is there now
 
-Read on 2026-12-25, in outline; the first step reads the update path whole.
+Read whole on 2026-12-26, in the daemon's `setups.rs` and `reactor.rs`. The plan's first account, that nobody takes a reloaded change up, was wrong, and was said to the maintainer so; this is as the code has it.
 
-- **One place hears that a profile changed:** `Reactor::profile_changed` in the daemon's `setups.rs`, called when a profile is put, deleted or read again. It compares the text kept with the text the setup took and publishes the setup's `stale`.
-- **The update rpc** (`ctrlassist/rpc/setup/update`) takes the change up when asked with `apply`, replying whether it was disruptive and the setup's start number; without `apply` it only says what it would cost.
-- **A client's part:** the tray kept a change and then asked for the update, as the interface model's request now does for every interface; the window's Update dialog and the terminal interface's Update row ask what it costs and then ask for it.
+- **The update,** `Reactor::update`, is one path with two askers, `Updating::Client`, owed an rpc's reply, and `Updating::Reload`, the daemon itself, which logs what came of it.
+  - It refuses a profile no longer kept, one that is wrong, and one that would leave a Steam Controller to games.
+  - A setup that is running or held, has the virtual pads the new profile makes and hides its pads the same way takes the change as it runs: its pads are bound again, any it brings are opened off the reactor, and the input thread is handed the graph.
+  - Any other running or held setup is stopped and started again, and a failed one cleared and started afresh.
+  - One that is starting, stopping, restarting for an earlier change or taking one is refused as busy, saying which.
+  - Asked without `apply` it changes nothing and says which of the two it would be.
+- **A reload** (`Reactor::reload`) calls `update_reloaded` for the profiles it found changed, which runs that update as `Updating::Reload` for each that has a setup, and reports their names as `updating`. One it couldn't update stays as it runs, and the log says why.
+- **A put** (the profile rpc in `reactor.rs`) keeps the profile and calls `profile_changed`, which only works out and publishes `stale`.
+- **`stale`** is published by `profile_changed`, called after a put, a delete and a reload: the text kept is another than the text the setup took.
+- **A client's part:** the interface model's request for keeping a change asks for the update after it, as the tray's did; the window's Update dialog and the terminal interface's Update row ask what it costs and then ask for it, for a setup left stale.
 
 ## Decisions
 
-- **The daemon takes every kept change up,** from `profile_changed`, however the profile came to be kept. Nothing is left to a client, so it happens the same with no client running.
+- **The daemon takes every kept change up,** a put as it already does a reload, by the one update path with the daemon as its asker. Nothing is left to a client, so a change takes effect the same however it came to be kept.
 - **A profile kept short of its pads is not taken up.** It is kept as not set up, which a running setup can't become; the setup goes on as it was until the profile is whole again, as the clients have it today.
 - **A profile deleted leaves its setup running** what it took, as now.
 - **`stale`, the update rpc and the question of cost go from the protocol.** A setup runs what is kept, or says why it couldn't take it. No field or rpc is kept for an older client: the protocol's minor version moves.
@@ -34,8 +41,8 @@ Read on 2026-12-25, in outline; the first step reads the update path whole.
 
 Each is a commit that passes `prek run -a`. The tests that make pads are CI's, which runs only for a pull request into `main`: this change to the daemon's start path isn't judged by them until the stack under it has merged, and it isn't to be merged before it is.
 
-1. This plan, and the update path read whole: what an update does at each phase of a setup (starting, running, held, failed), and what it refuses.
-2. The daemon takes a kept change up from `profile_changed`, for a put and for a reload. The update rpc still there, now with nothing left to do. Verified by the daemon's setups tests of an update, asked by a put instead.
+1. This plan, and the update path read whole, which is the account above.
+2. A put takes its change up as a reload does. A setup that is busy owes the change and takes it when it next can, where a reload's is dropped with a line in the log today; the same for a reload. The update rpc still there, with nothing left for it to do. Verified by the daemon's setups tests of an update, asked by a put instead.
 3. Keeping a profile answers with what came of it; a reload's report says which setups took a change, which restarted and which couldn't.
 4. `stale`, the update rpc and its cost removed from the protocol, the daemon and the SDK; the clients' uses with them. The architecture's rows.
 5. The plan retired.

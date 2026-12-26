@@ -193,16 +193,18 @@ rustPlatform.buildRustPackage {
       --zsh <(COMPLETE=zsh $out/bin/ctrlassist) \
       --fish <(COMPLETE=fish $out/bin/ctrlassist)
 
-    # The tray's translations, where it looks for them: share/locale under
-    # its own prefix, there with no language in the tree too. The loop is
-    # `just i18n-compile`'s, which the sandbox can't run; a catalog that
-    # doesn't pass the check fails the build.
+    # The tray's translations and the interface model's, where the tray
+    # looks for them: share/locale under its own prefix, there with no
+    # language in the tree too. The loop is `just i18n-compile`'s, which
+    # the sandbox can't run; a catalog that doesn't pass the check fails
+    # the build.
     mkdir -p $out/share/locale
-    for po in crates/ctrlassist-tray/lang/*/LC_MESSAGES/ctrlassist-tray.po; do
+    for po in crates/ctrlassist-tray/lang/*/LC_MESSAGES/ctrlassist-tray.po \
+      crates/ctrlassist/lang/*/LC_MESSAGES/ctrlassist-interface.po; do
       [ -f "$po" ] || continue
       messages="$out/share/locale/$(basename "$(dirname "$(dirname "$po")")")/LC_MESSAGES"
       mkdir -p "$messages"
-      msgfmt --check -o "$messages/ctrlassist-tray.mo" "$po"
+      msgfmt --check -o "$messages/$(basename "$po" .po).mo" "$po"
     done
   '';
 

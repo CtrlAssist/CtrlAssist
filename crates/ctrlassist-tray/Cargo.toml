@@ -12,7 +12,7 @@ publish.workspace = true
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true }
-ctrlassist = { workspace = true }
+ctrlassist = { workspace = true, features = ["interface"] }
 ctrlassist-icons = { workspace = true }
 ctrlassist-protocol = { workspace = true }
 ctrlassist-runtime = { workspace = true, features = ["bus", "dirs", "fs", "logging"] }

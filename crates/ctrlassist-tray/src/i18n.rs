@@ -74,6 +74,9 @@ unsafe fn start(catalogs: Option<&Path>) -> io::Result<Option<String>> {
     let locale = unsafe { gettextrs::setlocale(LocaleCategory::LcMessages, "") };
     if let Some(catalogs) = catalogs {
         gettextrs::bindtextdomain(DOMAIN, catalogs)?;
+        // What the interface model says is in a domain of its own, whose
+        // catalogs are installed beside the tray's.
+        ctrlassist::interface::bind_catalogs(catalogs)?;
     }
     // The catalogs' text arrives as UTF-8 whatever the locale's own
     // encoding, which is what a Rust string holds.
@@ -154,7 +157,9 @@ pub(crate) mod tests {
             }
         }
         DATA.iter()
-            .chain(&["desk", "share", "route"])
+            // And the fixture pads' tags, the ends of their ids, which a
+            // pad's label carries after its name.
+            .chain(&["desk", "share", "route", "bitdo", "sense", "xbox"])
             .fold(outside, |rest, data| rest.replace(data, ""))
     }
 
@@ -274,6 +279,9 @@ pub(crate) mod tests {
     )]
     fn every_string_shown_is_a_message_in_the_template() {
         ASKED.set(Some(BTreeSet::new()));
+        // What the interface model says for the tray is bracketed too,
+        // and is a message of the model's template.
+        ctrlassist::interface::collect_messages();
         let mut shown = Vec::new();
 
         // A daemon not heard of yet, away, another version, still read.
@@ -470,6 +478,20 @@ pub(crate) mod tests {
             );
         }
 
+        let models = ctrlassist::interface::take_messages();
+        let models_template = template_at(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../ctrlassist/lang/ctrlassist-interface.pot"
+        ));
+        let unextracted: Vec<_> = models
+            .iter()
+            .filter(|msgid| !models_template.contains(**msgid))
+            .collect();
+        assert!(
+            unextracted.is_empty(),
+            "asked of the interface model, and not in its template (run `just i18n-extract`): \
+             {unextracted:?}"
+        );
         let extracted = template();
         let asked: BTreeSet<String> = asked.into_iter().map(str::to_owned).collect();
         let unextracted: Vec<_> = asked.difference(&extracted).collect();
@@ -490,13 +512,17 @@ pub(crate) mod tests {
         );
     }
 
-    /// The messages of the committed template.
+    /// The messages of the tray's committed template.
     fn template() -> BTreeSet<String> {
-        let template = std::fs::read_to_string(concat!(
+        template_at(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/lang/ctrlassist-tray.pot"
         ))
-        .unwrap();
+    }
+
+    /// The messages of the template at `path`.
+    fn template_at(path: &str) -> BTreeSet<String> {
+        let template = std::fs::read_to_string(path).unwrap();
         template
             .lines()
             .filter_map(|line| line.strip_prefix("msgid \"")?.strip_suffix('"'))

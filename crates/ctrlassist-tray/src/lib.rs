@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use ctrlassist::interface::{self, Health, Presence};
 use ctrlassist::{DaemonClient, StateEvent, StateWatcher, StateWatcherConfig};
 use tokio::sync::{Notify, mpsc};
 use tracing::{debug, info, warn};
@@ -62,9 +63,7 @@ fn snapshot(daemon: &DaemonClient, lifetime: u64) -> View {
         mismatch: daemon
             .service_info()
             .map(|info| info.version)
-            .filter(|theirs| {
-                !ctrlassist_protocol::is_compatible(ctrlassist_protocol::VERSION, theirs)
-            }),
+            .filter(|theirs| interface::health(Presence::Up, Some(theirs)) == Health::Incompatible),
         snapshot: daemon.snapshot(),
     };
     // The snapshot is one read, and the client empties its mirror of a
@@ -701,7 +700,7 @@ mod tests {
         let mut rig = rig().await;
         // The default profile is there from the start, its pads to
         // choose, and nothing to start yet.
-        let menu = rig.shows("Primary: not chosen >").await;
+        let menu = rig.shows("Primary: Not chosen >").await;
         assert!(menu.starts_with("default ✓ (Not set up) >\n"), "{menu}");
         assert!(menu.contains("  - Choose its pads to start\n"), "{menu}");
         assert!(menu.contains("Hiding: grab"), "{menu}");
@@ -737,8 +736,10 @@ mod tests {
         // The pad the other part has can be picked: the two change
         // places in one pick, as the setup runs, and back.
         let menu = rig.shows("Mode: Toggle >").await;
+        // Pads are listed by name, and another test's may come between.
+        assert!(menu.contains("    (o) Tray Primary\n"), "{menu}");
         assert!(
-            menu.contains("    (o) Tray Primary\n    ( ) Tray Assist (swap with Assist)\n"),
+            menu.contains("    ( ) Tray Assist (swap with Assist)\n"),
             "{menu}"
         );
         rig.click(pick("primary", &id("Tray Assist", 0x8702))).await;
@@ -758,7 +759,7 @@ mod tests {
         // the setup at once, with nothing more to click.
         rig.click(pick("identity", "xbox")).await;
         rig.shows("Identity: Xbox >").await;
-        eventually_pad(&rig, "Microsoft Xbox Series S|X Controller (in default)").await;
+        eventually_pad(&rig, "Microsoft Xbox Series S|X Contr… (in default)").await;
         rig.shows("default ✓ (Running) >").await;
         // Said once, as a restart: not as a stop and a start, and
         // nothing was said of the start and the picks before it either.
@@ -777,7 +778,7 @@ mod tests {
         rig.click(pick("identity", "xbox")).await;
         rig.shows("Identity: Xbox >").await;
         rig.click(Command::Start("default".into())).await;
-        eventually_pad(&rig, "Microsoft Xbox Series S|X Controller (in default)").await;
+        eventually_pad(&rig, "Microsoft Xbox Series S|X Contr… (in default)").await;
         rig.click(pick("identity", "generic")).await;
         eventually_pad(&rig, "CtrlAssist Virtual Pad (in default)").await;
 
@@ -798,7 +799,7 @@ mod tests {
         rig.shows("default ✓ (Held) >").await;
         // The pad's own leaving is published apart from its setup's
         // being held, and may be seen a moment after.
-        rig.shows("Assist: Tray Assist (disconnected) >").await;
+        rig.shows("Assist: Tray Assist (not connected) >").await;
         let held = rig.told("default is held").await;
         assert!(
             held.body.starts_with("Tray Assist disconnected"),
@@ -875,7 +876,7 @@ mod tests {
         let _primary = FakePad::new("Tray Kept Primary", 0x1209, 0x8711).unwrap();
         let _assist = FakePad::new("Tray Kept Assist", 0x1209, 0x8712).unwrap();
         let mut rig = rig().await;
-        rig.shows("Primary: not chosen >").await;
+        rig.shows("Primary: Not chosen >").await;
         rig.click(pick("primary", &id("Tray Kept Primary", 0x8711)))
             .await;
         rig.click(pick("assist", &id("Tray Kept Assist", 0x8712)))

@@ -5,11 +5,12 @@
 //! Plain text from a view, so it is tested without a desktop.
 
 use ctrlassist::form::{self, Kind, PRESET};
-use ctrlassist::{Phase, Profile, Setup, binding};
-use ctrlassist_protocol::profile::{DEFAULT, PadRef, Profile as Checked};
+use ctrlassist::interface::{self, Status};
+use ctrlassist::{Phase, Profile, Setup};
+use ctrlassist_protocol::profile::DEFAULT;
 
 use crate::i18n::gettext;
-use crate::menu::{self, capitalized, pair, short, virtual_name};
+use crate::menu::{self, pair};
 use crate::state::View;
 
 /// The mark before the profile a middle click acts on, as TisVlay's
@@ -48,13 +49,15 @@ fn mode(view: &View, profile: &Profile) -> Option<String> {
 /// the phase, and its mode where it has one. The mode's label is the
 /// daemon's own text.
 fn setup_line(name: &str, phase: Phase, mode: Option<&str>) -> String {
-    let line = match (phase, mode.is_some()) {
-        (Phase::Running, false) => gettext("{0}: Running"),
-        (Phase::Running, true) => gettext("{0}: Running · {1}"),
-        (Phase::Held, false) => gettext("{0}: Held"),
-        (Phase::Held, true) => gettext("{0}: Held · {1}"),
-        (Phase::Failed, false) => gettext("{0}: Failed"),
-        (Phase::Failed, true) => gettext("{0}: Failed · {1}"),
+    // A sentence for each status a setup has, the model's word for it
+    // being one a translator couldn't move within the line.
+    let line = match (Status::from_phase(phase), mode.is_some()) {
+        (Status::Running, false) => gettext("{0}: Running"),
+        (Status::Running, true) => gettext("{0}: Running · {1}"),
+        (Status::Held, false) => gettext("{0}: Held"),
+        (Status::Held, true) => gettext("{0}: Held · {1}"),
+        (Status::Failed, false) => gettext("{0}: Failed"),
+        (Status::Failed, true) => gettext("{0}: Failed · {1}"),
         (_, false) => gettext("{0}: Starting"),
         (_, true) => gettext("{0}: Starting · {1}"),
     };
@@ -91,42 +94,30 @@ fn setup_lines(view: &View, setup: &Setup, target: Option<&str>, lines: &mut Vec
         } else {
             " "
         };
-        let part = capitalized(&source.name);
-        let line = match (&source.pad, source.present) {
-            (Some(pad), true) => pair(&part, &short(view.pad_name(pad))),
-            (Some(_), false) => gettext("{0}: disconnected").replace("{0}", &part),
-            (None, _) => gettext("{0}: waiting for a pad that fits").replace("{0}", &part),
-        };
+        let part = interface::part_name(&source.name);
+        let line = pair(&part, &interface::part_value(source, &view.snapshot.pads));
         lines.push(format!("    {mark} {line}"));
     }
     for sink in &setup.sinks {
-        let part = capitalized(&sink.name);
-        let line = match sink.node {
-            Some(_) => pair(&part, &short(&virtual_name(view, &sink.identity))),
-            None => gettext("{0}: not made").replace("{0}", &part),
-        };
+        let part = interface::part_name(&sink.name);
+        let line = pair(
+            &part,
+            &interface::virtual_pad_value(sink, &view.snapshot.identities),
+        );
         lines.push(format!("      {line}"));
     }
 }
 
-/// The kept profiles that could start now, as the window's "Ready": not
-/// running, nothing wrong, and a pad of its own for each part, as
-/// [`binding::is_ready`] has it.
+/// The kept profiles that could start now: those the interface model
+/// says are [`Status::Ready`], as the window does.
 #[must_use]
 pub fn ready(view: &View) -> Vec<&str> {
     view.snapshot
         .profiles
         .iter()
-        .filter(|profile| profile.problem.is_none() && view.setup(&profile.name).is_none())
         .filter(|profile| {
-            Checked::check(&profile.toml).is_ok_and(|plan| {
-                let parts: Vec<(&str, &PadRef)> = plan
-                    .sources
-                    .iter()
-                    .map(|source| (source.name.as_str(), &source.pad))
-                    .collect();
-                binding::is_ready(&view.snapshot.pads, &parts)
-            })
+            interface::profile_status(profile, &view.snapshot.setups, &view.snapshot.pads)
+                == Status::Ready
         })
         .map(|profile| profile.name.as_str())
         .collect()
@@ -134,8 +125,8 @@ pub fn ready(view: &View) -> Vec<&str> {
 
 /// The profiles a middle click could act on, in the tooltip's order, so
 /// that a notch of the wheel moves the mark a line: the ones that run,
-/// to stop, then the ones that could start, each in the menu's order
-/// with the default profile first.
+/// to stop, then the ones that could start, each in the menu's order,
+/// which is the same: the default profile first among each.
 #[must_use]
 pub fn candidates(view: &View) -> Vec<&str> {
     let ready = ready(view);
@@ -228,12 +219,12 @@ mod tests {
     fn a_running_setup_says_its_mode_its_pads_and_who_has_control() {
         assert_eq!(
             description(&kept(Some(Phase::Running)), Some("couch")),
-            "► couch: Running · Toggle\n      Assist: Xbox pad\n    ● Primary: DualSense\n      Virtual: Generic"
+            "► couch: Running · Toggle\n      Assist: Xbox pad · xbox\n    ● Primary: DualSense · sense\n      Virtual: Generic at event31"
         );
         // Held, nobody has control, and the pad that left is said so.
         assert_eq!(
             description(&kept(Some(Phase::Held)), None),
-            "  couch: Held · Toggle\n      Assist: disconnected\n      Primary: DualSense\n      Virtual: Generic"
+            "  couch: Held · Toggle\n      Assist: Xbox pad · xbox (not connected)\n      Primary: DualSense · sense\n      Virtual: Generic at event31"
         );
         // One that failed says why, in place of its parts.
         assert_eq!(
@@ -245,20 +236,16 @@ mod tests {
         odd.snapshot.profiles.clear();
         odd.snapshot.setups[0].sinks[0].node = None;
         assert!(description(&odd, None).starts_with("  couch: Starting\n"));
-        assert!(description(&odd, None).ends_with("      Virtual: not made"));
+        assert!(description(&odd, None).ends_with("      Virtual: Generic (not made)"));
     }
 
     #[test]
-    fn a_long_pad_name_is_cut_to_fit_a_line() {
-        assert_eq!(short("Wireless Controller"), "Wireless Controller");
-        assert_eq!(
-            short("Sony Interactive Entertainment DualSense Wireless Controller"),
-            "Sony Interactive Entertainm…"
-        );
+    fn a_long_pad_name_is_cut_to_fit_a_line_and_keeps_its_tag() {
         let mut long = kept(Some(Phase::Running));
         long.snapshot.pads[0].name = "Sony Interactive Entertainment DualSense".to_string();
         assert!(
-            description(&long, None).contains("● Primary: Sony Interactive Entertainm…\n"),
+            description(&long, None)
+                .contains("● Primary: Sony Interactive Entertainment… · sense\n"),
             "{}",
             description(&long, None)
         );

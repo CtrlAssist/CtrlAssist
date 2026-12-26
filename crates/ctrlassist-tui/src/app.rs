@@ -5,6 +5,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ctrlassist::form::{self, Kind};
+use ctrlassist::interface::{self, PadAvailability};
 use ctrlassist::{Profile, Setup, binding};
 
 use crate::view::{PadRow, Status, View, pad_label};
@@ -557,7 +558,7 @@ impl App {
         let name = &profile.name;
         match row {
             Row::Run => match view.status(profile) {
-                status if status.exists() => {
+                status if status.has_setup() => {
                     self.modal = Some(Modal::Confirm {
                         question: format!(
                             "Stop {name}? Its virtual pads go, and its controllers are shown to games again."
@@ -603,7 +604,7 @@ impl App {
             // A setup goes by its profile's name: one whose profile is
             // renamed or deleted would go on running with nothing here
             // to stop it by.
-            Row::Rename | Row::Delete if view.status(profile).exists() => {
+            Row::Rename | Row::Delete if view.status(profile).has_setup() => {
                 self.refuse(format!(
                     "{name} is running: stop it before renaming or deleting it"
                 ));
@@ -686,11 +687,11 @@ impl App {
                 .map(|pad| Choice {
                     value: pad.id.clone(),
                     label: pad_label(pad),
-                    note: match (&pad.setup, pad.connected) {
-                        (Some(setup), _) if *setup != profile.name => format!("in {setup}"),
-                        (_, false) => "disconnected".to_string(),
-                        (None, true) if pad.closed => "no access".to_string(),
-                        _ => String::new(),
+                    note: match interface::pad_availability(pad, &profile.name) {
+                        PadAvailability::InSetup(setup) => format!("in {setup}"),
+                        PadAvailability::Disconnected => "disconnected".to_string(),
+                        PadAvailability::Closed => "no access".to_string(),
+                        PadAvailability::Free => String::new(),
                     },
                 })
                 .collect(),
@@ -852,18 +853,12 @@ pub fn node_choices(view: &View, setup: &Setup, at: usize) -> Vec<Choice> {
     let Some(node) = setup.nodes.get(at) else {
         return Vec::new();
     };
-    node.choices
-        .iter()
+    interface::control_choices(setup, node)
+        .into_iter()
         .map(|choice| Choice {
-            value: choice.clone(),
-            label: choice.clone(),
-            note: setup
-                .sources
-                .iter()
-                .find(|source| source.name == *choice)
-                .and_then(|source| source.pad.as_deref())
-                .map(|pad| view.pad_name(pad))
-                .unwrap_or_default(),
+            value: choice.name.to_string(),
+            label: choice.name.to_string(),
+            note: choice.pad.map(|pad| view.pad_name(pad)).unwrap_or_default(),
         })
         .collect()
 }
@@ -1066,8 +1061,8 @@ mod tests {
         assert_eq!(
             listed,
             [
-                ("primary", "DualSense Wireless Controller ·4e:14"),
-                ("assist", "Xbox Wireless Controller ·:3039"),
+                ("primary", "DualSense Wireless Controller · 4e:14"),
+                ("assist", "Xbox Wireless Controller · :3039"),
             ]
         );
         assert_eq!(
@@ -1490,16 +1485,19 @@ mod tests {
 
     #[test]
     fn the_list_s_cursor_stays_on_its_profile_when_another_sorts_above_it() {
-        // Nothing runs: `couch` is first, and under the cursor.
+        // Nothing runs: the default profile is first, and `couch`, after
+        // it, is put under the cursor.
         let mut view = view(None);
         let mut app = App::default();
         app.settle(&view);
+        assert_eq!(app.profile.as_deref(), Some("default"));
+        typed(&mut app, &view, &[Down]);
         assert_eq!(app.profile.as_deref(), Some("couch"));
-        // `default` starts by itself and sorts first.
+        // `graph` starts by itself and sorts first.
         let mut started = crate::view::tests::couch(Phase::Running);
-        started.name = "default".to_string();
+        started.name = "graph".to_string();
         view.snapshot.setups.push(started);
-        assert_eq!(view.listed_profiles()[0].name, "default");
+        assert_eq!(view.listed_profiles()[0].name, "graph");
         assert_eq!(
             typed(&mut app, &view, &chars("s")),
             [Request::Start("couch".to_string())]
@@ -1510,7 +1508,7 @@ mod tests {
             .profiles
             .retain(|profile| profile.name != "couch");
         app.settle(&view);
-        assert_eq!(app.profile.as_deref(), Some("default"));
+        assert_eq!(app.profile.as_deref(), Some("graph"));
         // A name just asked for is waited for, not given up for the first.
         let mut keys = chars("nden");
         keys.push(Enter);

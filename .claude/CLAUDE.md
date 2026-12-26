@@ -117,7 +117,7 @@ One word per thing, in code, docs and messages. The table is in [the architectur
 
 ## Translations
 
-The settings window and the tray are wired for gettext; only English ships. After changing a string either shows, run `just i18n-extract` and commit both templates: the commit hook is the only check of the window's, CI not running it. Nothing may start a thread ahead of the tray's `service::main`, which takes its locale first and is `unsafe` for it. [docs/i18n.md](../docs/i18n.md) has the rest.
+The settings window, the tray and the SDK's interface model (`ctrlassist::interface`) are wired for gettext; only English ships. After changing a string any of them shows, run `just i18n-extract` and commit the templates: the commit hook is the only check of the window's, CI not running it. Nothing may start a thread ahead of the tray's `service::main`, which takes its locale first and is `unsafe` for it. [docs/i18n.md](../docs/i18n.md) has the rest.
 
 ## Tasks and commands (`just`)
 

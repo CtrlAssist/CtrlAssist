@@ -129,8 +129,8 @@ pub fn ready(view: &View) -> Vec<&str> {
 
 /// The profiles a middle click could act on, in the tooltip's order, so
 /// that a notch of the wheel moves the mark a line: the ones that run,
-/// to stop, then the ones that could start, each in the menu's order
-/// with the default profile first.
+/// to stop, then the ones that could start, each in the menu's order,
+/// which is the same: the default profile first among each.
 #[must_use]
 pub fn candidates(view: &View) -> Vec<&str> {
     let ready = ready(view);

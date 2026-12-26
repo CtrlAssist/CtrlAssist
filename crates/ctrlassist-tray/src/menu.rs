@@ -771,19 +771,11 @@ fn profile_entry(view: &View, name: &str) -> Entry {
 }
 
 /// Every kept profile and any setup whose profile is gone, in the order
-/// they are listed: the default profile, then the rest by name.
+/// every interface lists them: those with a setup first, and among each
+/// the default profile and then the rest by name.
 #[must_use]
 pub fn listed(view: &View) -> Vec<&str> {
-    let mut names: Vec<&str> = view
-        .snapshot
-        .profiles
-        .iter()
-        .map(|profile| profile.name.as_str())
-        .chain(view.snapshot.setups.iter().map(|setup| setup.name.as_str()))
-        .collect();
-    names.sort_unstable_by_key(|name| (*name != DEFAULT, *name));
-    names.dedup();
-    names
+    interface::listed_profiles(&view.snapshot.profiles, &view.snapshot.setups, [])
 }
 
 fn pad_entries(view: &View) -> Vec<Entry> {
@@ -1050,9 +1042,10 @@ mod tests {
         &rest[..end]
     }
 
-    /// The default profile is first, with its mark, and before its pads
-    /// are chosen its menu is where they are chosen: the fields in the
-    /// order of the window's cards.
+    /// The default profile is first of those that don't run, after the
+    /// ones that do, with its mark; and before its pads are chosen its
+    /// menu is where they are chosen: the fields in the order of the
+    /// window's cards.
     #[test]
     fn the_default_profile_is_first_and_its_menu_has_its_fields() {
         let menu = outline(&menu(&with_default(Some(Phase::Held))));
@@ -1133,7 +1126,13 @@ default ✓ (Not set up) >
     (o) Off
 ";
         assert_eq!(of(&menu, "default ✓"), expected, "\n{menu}");
-        assert!(menu.starts_with("default ✓ (Not set up) >\n"), "{menu}");
+        assert!(menu.starts_with("couch (Held) >\n"), "{menu}");
+        // With nothing running it is the first of all.
+        let stopped = outline(&super::menu(&with_default(None)));
+        assert!(
+            stopped.starts_with("default ✓ (Not set up) >\n"),
+            "{stopped}"
+        );
         assert!(!menu.contains("Quick start"), "{menu}");
     }
 
@@ -1339,8 +1338,8 @@ default ✓ (Not set up) >
         assert_eq!(
             top,
             [
-                ("default ✓ (Not set up)", icon::STOP),
                 ("couch (Held)", icon::HELD),
+                ("default ✓ (Not set up)", icon::STOP),
                 ("desk", icon::STOP),
                 ("Pads (2/3 connected)", icon::PAD),
                 ("Hiding: service · Real-time: yes", icon::STATUS),

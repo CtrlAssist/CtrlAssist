@@ -335,6 +335,9 @@ async fn a_pad_picked_for_a_part_is_identified() {
     })
     .await;
     let tui = Driven::open(&socket).await;
+    // The default profile is listed first, and under the cursor.
+    tui.shows("│  ○ couch").await;
+    tui.press(KeyCode::Down);
     tui.shows("│› ○ couch").await;
     // The detail's rows are counted below, so its settings are waited
     // for: the daemon serves them apart from its state, and the cursor
@@ -402,6 +405,9 @@ async fn a_profile_is_started_and_stopped_from_the_keys() {
         .await
         .unwrap();
     let tui = Driven::open(&socket).await;
+    // The default profile is listed first, and under the cursor.
+    tui.shows("│    couch").await;
+    tui.press(KeyCode::Down);
     tui.shows("│›   couch").await;
 
     tui.press(KeyCode::Char('s'));

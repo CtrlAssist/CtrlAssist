@@ -32,8 +32,8 @@ pub fn identity_name(id: &str) -> &str {
 }
 
 /// The name a game sees a virtual pad of `identity` under, as the
-/// daemon says it among `identities`, or the identity's own name where
-/// the daemon hasn't said.
+/// daemon says it among `identities`, cut as a pad's is where it is
+/// long, or the identity's own name where the daemon hasn't said.
 #[must_use]
 pub fn virtual_pad_name(identities: &[Identity], identity: &str) -> String {
     identities
@@ -41,7 +41,7 @@ pub fn virtual_pad_name(identities: &[Identity], identity: &str) -> String {
         .find(|known| known.id == identity)
         .map_or_else(
             || part_name(identity_name(identity)),
-            |known| known.name.clone(),
+            |known| short_name(&known.name),
         )
 }
 
@@ -145,6 +145,14 @@ mod tests {
         assert_eq!(
             virtual_pad_name(&known, "dualsense"),
             "DualSense Wireless Controller"
+        );
+        let long = [Identity {
+            name: "Sony Interactive Entertainment DualSense Wireless Controller".to_string(),
+            ..known[0].clone()
+        }];
+        assert_eq!(
+            virtual_pad_name(&long, "dualsense"),
+            "Sony Interactive Entertainment…"
         );
         assert_eq!(
             virtual_pad_name(&[], "steam-controller"),

@@ -5627,6 +5627,44 @@ mod tests {
         );
     }
 
+    /// A put of a profile whose setup is on its way to something else is
+    /// kept and answered at once, as owed: the client isn't kept waiting
+    /// for a start, nor refused for when it asked.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_put_for_a_busy_setup_is_kept_and_answered_as_owed() {
+        let mut rig = rig().await;
+        follow(&mut rig.reactor, 7, Phase::Starting);
+        let puts = rig
+            .client
+            .declare_queryable(profile::Incoming::wild())
+            .await
+            .unwrap();
+        let caller = Caller::new(rig.client.clone());
+        let asked = tokio::spawn(async move {
+            let request = rpc::PutProfileRequest {
+                name: "couch".to_string(),
+                toml: TOGGLE.to_string(),
+            };
+            caller.call::<profile::Put>(&(), &request).await
+        });
+        let query = puts.recv_async().await.unwrap();
+        rig.reactor.profile_rpc(query).await;
+        let kept = asked.await.unwrap().unwrap();
+        assert_eq!(
+            kept,
+            rpc::PutReport {
+                taken: None,
+                untaken: None,
+                owed: true,
+            }
+        );
+        assert_eq!(rig.reactor.profiles.profile("couch").unwrap().toml, TOGGLE);
+        assert_eq!(
+            rig.reactor.setups.setup("couch").unwrap().behind.as_deref(),
+            Some("it is starting, and takes the change once it has")
+        );
+    }
+
     /// The daemon's own asking has nobody to answer: whatever comes of
     /// it is a line in the log, and none of it panics.
     #[tokio::test]

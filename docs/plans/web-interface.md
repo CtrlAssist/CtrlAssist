@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** the approach, planned with the maintainer on 2026-12-25 by question and answer. Nothing is built but the rendering spike, whose two programs are throwaway. The decisions below are theirs; what is still open is listed, and the steps are an order of work, not yet commit-sized.
-- **Next action:** the maintainer's review of the rendering spike's finding, below, and a look at each of its two programs in a browser and in Steam's overlay; then the open questions, and this plan's steps made commit-sized. The shared interface model is being built under it, on the same stack.
+- **Next action:** the maintainer's choice of what renders the page, from [what else could render it](#what-else-could-render-it), below; they have had both of the spike's programs working in a browser. Then the open questions, and this plan's steps made commit-sized. The shared interface model is being built under it, on the same stack.
 
 ## Goal
 
@@ -71,7 +71,7 @@ Built on 2026-12-26, under [`spikes/web-interface/`](../../spikes/web-interface/
 
 **Seen:**
 
-- **Both run, against a daemon that was running here,** and serve the same page: the profiles in the model's order, each with its status, its line and its button. Fetched with `curl`; neither was opened in a browser, so the script that swaps the page in and sends a click has not run at all.
+- **Both run, against a daemon that was running here,** and serve the same page: the profiles in the model's order, each with its status, its line and its button. Fetched with `curl` here; the maintainer then had both working in a browser.
 - **A request for another host, or from another page's origin, is refused** with 403 by both.
 - **The two files differ only in how the page is made:** 300 lines by hand and 319 with Leptos, about 90 of each being the page.
 
@@ -95,6 +95,49 @@ Built on 2026-12-26, under [`spikes/web-interface/`](../../spikes/web-interface/
 **Not measured:** build times; licenses, neither set of crates having been through `just deny`; a release build's size.
 
 **Recommended, for the maintainer to decide:** axum with a template crate that escapes by itself, and no Leptos, unless the page's logic is one day moved into the browser.
+
+## What else could render it
+
+Read up on 2026-12-26, after the maintainer had both spike programs working in a browser and asked for the choices set side by side. Nothing in this section was built or measured here; each claim is from the project's own pages or its crate's, linked at the end, and the versions are as those pages gave them on that day.
+
+There are two choices, and they are independent but for the two frameworks that make both at once:
+
+- **what makes the HTML in the service,** from the interface model's values;
+- **what keeps the page up in the browser:** applies what the service sends, and sends what was picked.
+
+### What makes the HTML
+
+| | Where the page is written | Escapes by itself | Its text for gettext | What it brings | Standing |
+|---|---|---|---|---|---|
+| Plain strings (spiked) | Rust, `format!` | no | Rust calls, read by `xgettext` as the rest is | nothing | |
+| [maud](https://maud.lambda.xyz/) | Rust, an `html!` macro beside the model's calls | yes | Rust calls inside the macro; that `xgettext` reads them there is to be tried | a proc macro; its axum support is a feature | 0.27, which takes axum 0.8; long kept, slow to change |
+| [hypertext](https://docs.rs/hypertext) | Rust, maud's syntax or JSX's | yes | as maud | a proc macro; also checks element and attribute names when compiling | 0.12, younger, one maintainer |
+| [askama](https://github.com/askama-rs/askama) | `.html` files in Jinja's syntax, checked when compiling | yes | in the template files, which `xgettext` doesn't read: every sentence would be passed in from Rust, or a second extractor added | a derive macro and a parser | 0.16; rinja merged back into it in 2025, and it is the busiest of these |
+| minijinja | `.html` files, read when run | yes | as askama | an interpreter; a template's mistake is found when the page is asked for | kept |
+| Leptos, in the service (spiked) | Rust, a `view!` macro | yes | Rust calls | 106 crates more than plain, most for a browser build that isn't made | 0.8, busy |
+
+### What keeps the page up
+
+| | What is ours to write | A field being typed in, when the page changes | Channel | Script carried in the binary | Standing |
+|---|---|---|---|---|---|
+| Our own script, swapping the body (spiked) | about 30 lines | lost: the field is replaced | WebSocket | ours alone | |
+| Our own script and [Idiomorph](https://github.com/bigskysoftware/idiomorph) | about 30 lines; the service still sends whole pages | kept: only what differs is changed, and the field with the focus keeps its value | WebSocket | one more file, no dependencies | 0.7; htmx's authors', and what htmx 4 has built in |
+| [htmx 4](https://four.htmx.org/) | attributes in the HTML in place of a script | kept, by the same morph, built in | its requests, and a WebSocket or server-sent events by an extension | htmx and one extension | 4.0 came out in August 2026, a rewrite of 2; 2 stays kept |
+| [Datastar](https://data-star.dev/) | attributes; the service sends patches through its Rust crate's axum types | kept, by a morph of its own | server-sent events, and a request for each pick; no WebSocket | one file | 1.0 this year, after a year of changes to its attributes; its crate is 0.4 and needs Rust 1.89, under the workspace's 1.95 |
+| [Dioxus liveview](https://docs.rs/dioxus-liveview) | components in Rust; it makes the HTML as well | kept: it sends differences of its own tree | WebSocket | its interpreter | 0.7; its own pages say the page is blank until the socket opens, a discussion there says it doesn't connect again after the socket drops and that the project is moving away from it |
+| Leptos islands, or any page in wasm | components in Rust, compiled for the browser | kept, in the page | ours to choose | a wasm bundle | set aside above, for what it needs of the protocol crate and the packages |
+
+### Read from them
+
+- **Every one of the templates but plain strings closes the escaping gap,** so that isn't what decides between them. What does is where the page's own sentences are: this project's text is gettext read out of Rust, and a template in a file of its own puts them where the extractor doesn't look. That favors a macro in Rust (maud, hypertext) over files (askama, minijinja), unless every sentence is to come from the interface model, which most do already.
+- **The form is what decides the other choice.** A profile's fields can't be swapped whole; all four of the rest keep a field. The least that does is our own script with Idiomorph: the service goes on sending the whole page, as the spike does, and nothing else about it changes.
+- **htmx and Datastar replace a script of about 30 lines with attributes and a library.** What they are for, requests made and parts swapped by what the HTML says, is worth more to a site of many pages than to one page kept by one socket. Either can be taken up later without changing what makes the HTML.
+- **Datastar's channel is not a WebSocket,** which the decision above chose over WebTransport, not over server-sent events. Events and a request for each pick would do here as well: nothing the page sends is frequent. It is open again if Datastar is wanted.
+- **Dioxus liveview is the only one that is this plan's shape as a product,** logic in the service and differences sent to the page, and the one with the least certain future.
+
+**Recommended, for the maintainer to decide:** maud for the HTML; our own script with Idiomorph for the page; and a third spike program that has one text field in it, to see a field survive a change from the daemon while it is typed in, and to see a pad's focus survive it in Steam's overlay. If maud's macro hides its text from `xgettext`, the page's own sentences move to the interface model, where the other interfaces' are.
+
+**Sources:** [maud](https://maud.lambda.xyz/) and [its 0.27 release](https://newreleases.io/project/cargo/maud/release/0.27.0); [hypertext](https://docs.rs/hypertext); [askama](https://github.com/askama-rs/askama) and [its merge with rinja](https://blog.guillaume-gomez.fr/articles/2025-03-19+Askama+and+Rinja+merge); [Idiomorph](https://github.com/bigskysoftware/idiomorph); [htmx 4's release](https://github.com/bigskysoftware/htmx/releases/tag/v4.0.0) and [its morphing](https://four.htmx.org/docs/morphing-swaps-guide); [Datastar's Rust crate](https://github.com/starfederation/datastar-rust); [dioxus-liveview](https://lib.rs/crates/dioxus-liveview) and [a discussion of it](https://github.com/DioxusLabs/dioxus/discussions/3378); [the Leptos book on islands](https://book.leptos.dev/islands.html).
 
 ## Deviations
 

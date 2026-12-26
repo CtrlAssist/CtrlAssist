@@ -25,7 +25,7 @@ mod status;
 mod under_way;
 
 pub use amiss::{Amiss, amiss};
-pub use asking::{Answered, Asking};
+pub use asking::{Answered, Asking, InTurn};
 pub use choices::{
     ControlChoice, PadAvailability, control_choices, pad_availability, swapped_part,
 };

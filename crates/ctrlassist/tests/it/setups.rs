@@ -24,7 +24,7 @@ use crate::client::{eventually, next_matching, socket, start_daemon};
 const VENDOR: u16 = 0x1209;
 
 /// Returns a priority profile over two models of fake pad.
-fn priority(primary: u16, assist: u16) -> String {
+pub(crate) fn priority(primary: u16, assist: u16) -> String {
     format!(
         "mode = \"priority\"\nprimary = \"model:{VENDOR:04x}:{primary:04x}\"\nassist = \"model:{VENDOR:04x}:{assist:04x}\"\n"
     )

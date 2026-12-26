@@ -9,7 +9,6 @@
 
 pub mod app;
 pub mod draw;
-mod lanes;
 pub mod view;
 
 use std::io::IsTerminal;
@@ -18,7 +17,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use crossterm::event::{Event, EventStream, KeyEventKind};
-use ctrlassist::interface::{self, Outcome};
+use ctrlassist::interface::{self, Answered, Asking, Outcome};
 use ctrlassist::picks::PendingPicks;
 use ctrlassist::{DaemonClient, PresetForm, StateWatcher, StateWatcherConfig};
 use ctrlassist_runtime::bus;
@@ -28,7 +27,6 @@ use ratatui::backend::Backend;
 use tokio::signal::unix::{SignalKind, signal};
 
 use app::{App, Request};
-use lanes::{Answered, Asking};
 use view::View;
 
 /// How something asked of the daemon came out.

@@ -11,6 +11,7 @@
 //! A process that never takes its locale is shown the source strings.
 
 mod amiss;
+mod asking;
 mod choices;
 mod fields;
 mod health;
@@ -22,6 +23,7 @@ mod setups;
 mod status;
 
 pub use amiss::{Amiss, amiss};
+pub use asking::{Answered, Asking};
 pub use choices::{
     ControlChoice, PadAvailability, control_choices, pad_availability, swapped_part,
 };

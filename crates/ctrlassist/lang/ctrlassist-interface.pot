@@ -16,6 +16,41 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: crates/ctrlassist/src/interface/amiss.rs
+#, rust-format
+msgid "{0} isn't hidden, so some games see it twice and stutter. Set Visibility to Hidden."
+msgstr ""
+
+#: crates/ctrlassist/src/interface/amiss.rs
+#, rust-format
+msgid "{0} isn't hidden, so some games see it twice and stutter. The hiding service isn't running."
+msgstr ""
+
+#: crates/ctrlassist/src/interface/amiss.rs
+#, rust-format
+msgid "No audio: {0}."
+msgstr ""
+
+#: crates/ctrlassist/src/interface/amiss.rs
+#, rust-format
+msgid "{0} has no sound card, so it carries no audio."
+msgstr ""
+
+#: crates/ctrlassist/src/interface/amiss.rs
+#, rust-format
+msgid "{0} isn't hidden: some games see it twice and stutter"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/amiss.rs
+#, rust-format
+msgid "No audio: {0}"
+msgstr ""
+
+#: crates/ctrlassist/src/interface/amiss.rs
+#, rust-format
+msgid "{0} has no sound card"
+msgstr ""
+
 #: crates/ctrlassist/src/interface/status.rs
 msgid "Starting"
 msgstr ""

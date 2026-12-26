@@ -3,8 +3,8 @@
 //! said by color alone.
 
 use ctrlassist::form::{Field, Kind};
-use ctrlassist::interface::{Health, Tone, transport_name};
-use ctrlassist::{Audio, Pad, Phase, Profile, Setup};
+use ctrlassist::interface::{self, Health, Tone, transport_name};
+use ctrlassist::{Pad, Phase, Profile, Setup};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -566,23 +566,16 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
 /// and what keeps its audio from being heard, which is that there is
 /// none, or which of its pads have no sound card.
 fn amiss_lines(view: &View, setup: &Setup) -> Vec<String> {
-    let mut lines: Vec<String> = setup
-        .sources_seen_twice(&view.snapshot.pads)
-        .map(|source| {
-            format!(
-                "{} isn't hidden: some games see it twice and stutter",
-                source.name
-            )
-        })
-        .collect();
-    if let Some(Audio::Off { reason }) = view.snapshot.daemon.as_ref().map(|daemon| &daemon.audio)
-        && setup.has_audio()
-    {
-        lines.push(format!("no audio: {reason}"));
-    }
-    let silent = setup.sources.iter().filter(|source| source.no_card);
-    lines.extend(silent.map(|source| format!("{} has no sound card", source.name)));
-    lines
+    let daemon = view.snapshot.daemon.as_ref();
+    interface::amiss(
+        setup,
+        &view.snapshot.pads,
+        daemon.map(|daemon| daemon.hiding),
+        daemon.map(|daemon| &daemon.audio),
+    )
+    .iter()
+    .map(interface::Amiss::line)
+    .collect()
 }
 
 /// What a field has, as a person reads it.
@@ -856,11 +849,11 @@ pub(crate) mod tests {
         assert_shows(&said(&view), "Speaker      Off");
         assert!(!shows(&said(&view), "audio"));
         view.snapshot.setups[0].sinks[0].speakers = vec!["primary".to_string()];
-        view.snapshot.daemon.as_mut().unwrap().audio = Audio::Off {
+        view.snapshot.daemon.as_mut().unwrap().audio = ctrlassist::Audio::Off {
             reason: "PipeWire went away".to_string(),
         };
-        assert_shows(&said(&view), "no audio: PipeWire went away");
-        view.snapshot.daemon.as_mut().unwrap().audio = Audio::On;
+        assert_shows(&said(&view), "No audio: PipeWire went away");
+        view.snapshot.daemon.as_mut().unwrap().audio = ctrlassist::Audio::On;
         view.snapshot.setups[0].sources[0].no_card = true;
         assert!(!shows(&said(&view), "twice"));
         view.snapshot.setups[0].sinks[0].identity = "dualsense".to_string();
@@ -868,7 +861,7 @@ pub(crate) mod tests {
             (pad.vendor, pad.hidden) = (0x054c, false);
         }
         assert_shows(&said(&view), "isn't hidden: some games see it twice");
-        let source = view.snapshot.setups[0].sources[0].name.clone();
+        let source = interface::part_name(&view.snapshot.setups[0].sources[0].name);
         assert_shows(&said(&view), &format!("{source} has no sound card"));
     }
 

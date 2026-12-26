@@ -10,6 +10,7 @@
 //! looked up by name, so that a process's default domain is left alone.
 //! A process that never takes its locale is shown the source strings.
 
+mod amiss;
 mod choices;
 mod health;
 mod i18n;
@@ -17,6 +18,7 @@ mod labels;
 mod lists;
 mod status;
 
+pub use amiss::{Amiss, amiss};
 pub use choices::{PadAvailability, pad_availability, swapped_part};
 pub use health::{Health, Presence, health, hider_health};
 pub use i18n::{DOMAIN, bind_catalogs};

@@ -254,31 +254,11 @@ fn setup_note(setup: &Setup) -> String {
 /// being heard, which is that there is none, or which of its controllers
 /// have no sound card. Empty for a profile with nothing amiss.
 fn amiss(setup: &Setup, known: &Known) -> String {
-    let mut lines = Vec::new();
-    for source in setup.sources_seen_twice(&known.pads) {
-        let line = if known.hiding == Some(Hiding::Service) {
-            gettext(
-                "{0} isn't hidden, so some games see it twice and stutter. Set Visibility to Hidden.",
-            )
-        } else {
-            gettext(
-                "{0} isn't hidden, so some games see it twice and stutter. The hiding service isn't running.",
-            )
-        };
-        lines.push(line.replace("{0}", &interface::part_name(&source.name)));
-    }
-    if let Some(Audio::Off { reason }) = &known.audio
-        && setup.has_audio()
-    {
-        // Why is the daemon's own text.
-        lines.push(gettext("No audio: {0}.").replace("{0}", reason));
-    }
-    for source in setup.sources.iter().filter(|source| source.no_card) {
-        lines.push(
-            gettext("{0} has no sound card, so it carries no audio.")
-                .replace("{0}", &interface::part_name(&source.name)),
-        );
-    }
+    let lines: Vec<String> =
+        interface::amiss(setup, &known.pads, known.hiding, known.audio.as_ref())
+            .iter()
+            .map(interface::Amiss::sentence)
+            .collect();
     lines.join("\n")
 }
 

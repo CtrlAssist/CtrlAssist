@@ -12,8 +12,8 @@
 use std::collections::BTreeMap;
 
 use ctrlassist::form::{self, Field, Kind, PRESET, Values};
-use ctrlassist::interface::{self, PadAvailability, Status};
-use ctrlassist::{Audio, Hiding, Pad, Phase, Profile, Setup, binding};
+use ctrlassist::interface::{self, Amiss, PadAvailability, Status};
+use ctrlassist::{Hiding, Pad, Phase, Profile, Setup, binding};
 use ctrlassist_protocol::profile::{DEFAULT, PadRef};
 use ctrlassist_protocol::rpc;
 
@@ -312,25 +312,29 @@ pub(crate) fn virtual_name(view: &View, identity: &str) -> String {
 /// twice, and what keeps its audio from being heard, which is that there
 /// is none, or which of its pads have no sound card.
 fn amiss_entries(view: &View, setup: &Setup, entries: &mut Vec<Entry>) {
-    let audio = view.snapshot.daemon.as_ref().map(|daemon| &daemon.audio);
-    let mut lines = Vec::new();
-    for source in setup.sources_seen_twice(&view.snapshot.pads) {
-        lines.push(
+    let daemon = view.snapshot.daemon.as_ref();
+    // A row for each, in the tray's own messages for now: its test that
+    // every string it shows is a message of its template can't yet read
+    // the model's.
+    let lines: Vec<String> = interface::amiss(
+        setup,
+        &view.snapshot.pads,
+        daemon.map(|daemon| daemon.hiding),
+        daemon.map(|daemon| &daemon.audio),
+    )
+    .into_iter()
+    .map(|amiss| match amiss {
+        Amiss::SeenTwice { part, .. } => {
             gettext("{0} isn't hidden: some games see it twice and stutter")
-                .replace("{0}", &interface::part_name(&source.name)),
-        );
-    }
-    if let Some(Audio::Off { reason }) = audio
-        && setup.has_audio()
-    {
+                .replace("{0}", &interface::part_name(part))
+        }
         // Why is the daemon's own text.
-        lines.push(gettext("No audio: {0}").replace("{0}", reason));
-    }
-    for source in setup.sources.iter().filter(|source| source.no_card) {
-        lines.push(
-            gettext("{0} has no sound card").replace("{0}", &interface::part_name(&source.name)),
-        );
-    }
+        Amiss::NoAudio { reason } => gettext("No audio: {0}").replace("{0}", reason),
+        Amiss::NoCard { part } => {
+            gettext("{0} has no sound card").replace("{0}", &interface::part_name(part))
+        }
+    })
+    .collect();
     if !lines.is_empty() {
         entries.push(Entry::Separator);
         entries.extend(lines.into_iter().map(|line| said(icon::NONE, line)));
@@ -1275,14 +1279,14 @@ default ✓ (Not set up) >
     #[test]
     fn a_running_profile_s_menu_says_what_keeps_its_audio_from_being_heard() {
         let mut view = view(Some(Phase::Running), Hiding::Service);
-        view.snapshot.daemon.as_mut().unwrap().audio = Audio::Off {
+        view.snapshot.daemon.as_mut().unwrap().audio = ctrlassist::Audio::Off {
             reason: "PipeWire went away".to_string(),
         };
         let said = |view: &View| outline(&menu(view));
         assert!(!said(&view).contains("No audio"), "it has none to miss");
         view.snapshot.setups[0].sinks[0].speakers = vec!["primary".to_string()];
         assert!(said(&view).contains("- No audio: PipeWire went away\n"));
-        view.snapshot.daemon.as_mut().unwrap().audio = Audio::On;
+        view.snapshot.daemon.as_mut().unwrap().audio = ctrlassist::Audio::On;
         view.snapshot.setups[0].sources[0].no_card = true;
         let menu = said(&view);
         assert!(menu.contains("- Assist has no sound card\n"), "{menu}");

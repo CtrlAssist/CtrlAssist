@@ -81,6 +81,10 @@ By the maintainer, 2026-12-25.
 - **Behind a feature of the SDK:** yes.
 - **Pull requests:** three. What is shown, the first four steps, with this plan and the web interface's on its branch; what is asked, the next three; then the last.
 - **Where two interfaces word a thing differently:** the window's is kept, and each case is listed under Deviations.
+- **A pad's label:** the window's form, with a space on each side of the dot, in every interface, though the terminal interface needs a few more columns for it.
+- **The daemon's health:** the window's five states, worked out once; each interface draws them its own way and keeps its own sentence around them.
+- **The window's move onto a profile's detail:** a kind of row at a time, each in its own commit with the window's tests passing.
+- **The first pull request is opened after two steps,** ready for review, so that CI's tests that make pads judge each step as it is pushed.
 
 ## Open
 

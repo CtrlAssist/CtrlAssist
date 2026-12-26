@@ -5,6 +5,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ctrlassist::form::{self, Kind};
+pub use ctrlassist::interface::Request;
 use ctrlassist::interface::{self, PadAvailability};
 use ctrlassist::{Profile, Setup, binding};
 
@@ -26,59 +27,6 @@ pub enum Focus {
     List,
     /// The rows of what the list's cursor is on.
     Detail,
-}
-
-/// What to ask of the daemon, or of the loop.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Request {
-    /// Buzz a pad.
-    Identify(String),
-    /// Stop remembering a pad.
-    Forget(String),
-    /// Run a profile.
-    Start(String),
-    /// Stop a setup.
-    Stop(String),
-    /// Have a node of a setup select a choice.
-    Select {
-        /// The setup.
-        setup: String,
-        /// The node.
-        node: String,
-        /// The choice, by name.
-        choice: String,
-    },
-    /// Ask what taking a setup's changed profile up would cost.
-    Cost(String),
-    /// Have a setup take its profile up as it is kept now.
-    Update(String),
-    /// Have the daemon read its files again.
-    Reload,
-    /// Keep a profile.
-    Put {
-        /// Its name.
-        name: String,
-        /// Its text.
-        toml: String,
-        /// The pad a pick put on one of its parts, to identify once the
-        /// profile is kept: one connected, with something to be told
-        /// by. A pad that changed places with it is left alone.
-        identify: Option<String>,
-    },
-    /// Stop keeping a profile.
-    Delete(String),
-    /// Keep a profile under another name, and stop keeping it under
-    /// the one it had.
-    Rename {
-        /// The name it has.
-        from: String,
-        /// The name it gets.
-        to: String,
-        /// Its text.
-        toml: String,
-    },
-    /// Leave the interface.
-    Quit,
 }
 
 /// One row of a profile's detail that Enter acts on.
@@ -226,6 +174,8 @@ pub struct App {
     pub modal: Option<Modal>,
     /// What was last said, until the next key.
     pub message: Option<Message>,
+    /// Whether the person asked to leave: the loop ends on it.
+    pub leaving: bool,
 }
 
 impl Default for App {
@@ -240,6 +190,7 @@ impl Default for App {
             expecting: false,
             modal: None,
             message: None,
+            leaving: false,
         }
     }
 }
@@ -414,13 +365,14 @@ impl App {
         self.message = None;
         self.settle(view);
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            return Some(Request::Quit);
+            self.leaving = true;
+            return None;
         }
         if let Some(modal) = self.modal.take() {
             return self.on_modal_key(view, modal, key.code);
         }
         match key.code {
-            KeyCode::Char('q') => return Some(Request::Quit),
+            KeyCode::Char('q') => self.leaving = true,
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             // Without the daemon's state there is nothing to move over
             // or ask for.
@@ -904,12 +856,12 @@ mod tests {
     fn q_and_ctrl_c_leave_and_r_reloads() {
         let view = view(None);
         let mut app = App::default();
-        assert_eq!(
-            typed(&mut app, &view, &chars("rq")),
-            [Request::Reload, Request::Quit]
-        );
+        assert_eq!(typed(&mut app, &view, &chars("rq")), [Request::Reload]);
+        assert!(app.leaving);
+        let mut app = App::default();
         let interrupt = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        assert_eq!(app.on_key(&view, interrupt), Some(Request::Quit));
+        assert_eq!(app.on_key(&view, interrupt), None);
+        assert!(app.leaving);
     }
 
     #[test]
@@ -1621,7 +1573,8 @@ mod tests {
         keys.extend([Tab, Down, Right, Enter]);
         assert_eq!(typed(&mut app, &gone, &keys), []);
         assert_eq!(app, before);
-        assert_eq!(typed(&mut app, &gone, &chars("??q")), [Request::Quit]);
+        assert_eq!(typed(&mut app, &gone, &chars("??q")), []);
+        assert!(app.leaving);
     }
 
     #[test]

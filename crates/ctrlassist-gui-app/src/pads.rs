@@ -1,8 +1,7 @@
 //! The Pads pane: its rows from the daemon's mirror, and its two
 //! actions.
 
-use std::time::Duration;
-
+use ctrlassist::interface::{Outcome, Request};
 use ctrlassist::{DaemonClient, Pad, Profile, Setup, interface};
 use ctrlassist_protocol::payload;
 use ctrlassist_protocol::profile::HideMode;
@@ -14,9 +13,6 @@ use crate::nav::NavHandles;
 use crate::{
     AppWindow, ErrorState, Errors, PadDrawing, PadProfileRow, PadRow, Pads, on_ui, status,
 };
-
-/// How long Identify buzzes a pad: the command line's default.
-pub(crate) const IDENTIFY: Duration = Duration::from_millis(600);
 
 /// A pad's id made fit for an `accessible-id`: its letters and digits,
 /// and a hyphen for anything else.
@@ -332,6 +328,19 @@ pub fn bind_links(app: &AppWindow, nav: &NavHandles) {
     });
 }
 
+/// Asks the daemon for `request` of a pad, as every interface asks it:
+/// the pane's banner for a refusal, in the interface model's sentence,
+/// or the empty one that clears it.
+async fn asked(client: &DaemonClient, request: Request) -> ErrorState {
+    match interface::perform(client, &request).await {
+        Outcome::Refused(error) => {
+            warn!(%error, ?request, "a request about a pad was refused");
+            refused(&request.refusal(), &error)
+        }
+        _ => ErrorState::default(),
+    }
+}
+
 /// Binds Identify and Forget. What either changes comes back through
 /// the mirror, as any change does.
 pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) {
@@ -341,13 +350,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) {
     pads.on_identify(move |id| {
         let (weak, client, id) = (weak.clone(), client.clone(), id.to_string());
         tokio::spawn(async move {
-            let banner = match client.identify_pad(&id, IDENTIFY).await {
-                Ok(()) => ErrorState::default(),
-                Err(error) => {
-                    warn!(%error, pad = id, "the pad couldn't be identified");
-                    refused(&gettext("The pad couldn't be identified"), &error)
-                }
-            };
+            let banner = asked(&client, Request::Identify(id)).await;
             on_ui(&weak, move |app| app.global::<Errors>().set_pads(banner));
         });
     });
@@ -355,13 +358,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) {
     pads.on_forget(move |id| {
         let (weak, client, id) = (weak.clone(), client.clone(), id.to_string());
         tokio::spawn(async move {
-            let banner = match client.forget_pad(&id).await {
-                Ok(()) => ErrorState::default(),
-                Err(error) => {
-                    warn!(%error, pad = id, "the pad couldn't be forgotten");
-                    refused(&gettext("The pad couldn't be forgotten"), &error)
-                }
-            };
+            let banner = asked(&client, Request::Forget(id)).await;
             on_ui(&weak, move |app| app.global::<Errors>().set_pads(banner));
         });
     });

@@ -12,7 +12,9 @@ pub const IDENTIFY: Duration = Duration::from_millis(600);
 /// Something an interface asks of the daemon.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
-    /// Keep a profile as this text.
+    /// Keep a profile as this text, and have a setup running it take
+    /// the change up at once: as it runs where it can, and by a restart
+    /// where it can't.
     Put {
         /// The profile.
         name: String,
@@ -134,6 +136,16 @@ impl Request {
 pub enum Outcome {
     /// Done, with nothing more to say of it than that.
     Done,
+    /// A change was kept, and the setup running the profile was started
+    /// anew to take it, which a game sees as its pad going and another
+    /// coming.
+    Restarted {
+        /// The start number the setup has now.
+        start: u32,
+    },
+    /// A change was kept, and the setup running the profile didn't take
+    /// it up, and why.
+    Untaken(Error),
     /// A setup took its profile up.
     Updated {
         /// Whether its virtual pads were made anew, which a game sees as
@@ -177,15 +189,18 @@ pub async fn perform(daemon: &DaemonClient, request: &Request) -> Outcome {
             name,
             toml,
             identify,
-        } => match daemon.put_profile(name, toml).await {
-            Ok(()) => {
-                if let Some(pad) = identify {
-                    drop(daemon.identify_pad(pad, IDENTIFY).await);
-                }
-                Outcome::Done
+        } => {
+            if let Err(error) = daemon.put_profile(name, toml).await {
+                return Outcome::Refused(error);
             }
-            Err(error) => Outcome::Refused(error),
-        },
+            let outcome = take_up(daemon, name, toml).await;
+            // Once the change is taken, so that the pad buzzes as the
+            // part it now is.
+            if let (Some(pad), Outcome::Done | Outcome::Restarted { .. }) = (identify, &outcome) {
+                drop(daemon.identify_pad(pad, IDENTIFY).await);
+            }
+            outcome
+        }
         Request::Start(name) => plain(daemon.start_setup(name).await),
         Request::Stop(name) => plain(daemon.stop_setup(name).await),
         Request::Update(setup) => match daemon.update_setup(setup, true).await {
@@ -222,6 +237,24 @@ pub async fn perform(daemon: &DaemonClient, request: &Request) -> Outcome {
             Ok(read) => Outcome::Reloaded(read),
             Err(error) => Outcome::Refused(error),
         },
+    }
+}
+
+/// Has the setup running the profile `name`, if one does, take up the
+/// profile now kept as `toml`. A profile still short of its pads is kept
+/// as not set up, which a setup can't take up, so none is asked to; that
+/// is read from the text kept, the mirror's word on the profile being a
+/// moment behind the answer.
+async fn take_up(daemon: &DaemonClient, name: &str, toml: &str) -> Outcome {
+    let runs = matches!(daemon.setup(name), Ok(Some(_)));
+    let whole = ctrlassist_protocol::profile::Profile::unchosen_pads(toml).is_empty();
+    if !(runs && whole) {
+        return Outcome::Done;
+    }
+    match daemon.update_setup(name, true).await {
+        Ok(taken) if taken.disruptive => Outcome::Restarted { start: taken.start },
+        Ok(_) => Outcome::Done,
+        Err(error) => Outcome::Untaken(error),
     }
 }
 

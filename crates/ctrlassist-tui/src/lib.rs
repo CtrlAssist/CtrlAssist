@@ -76,6 +76,13 @@ fn said(request: &Request, outcome: Outcome) -> Answer {
         (Request::Rename { from, to, .. }, Outcome::HalfRenamed(error)) => Answer::Both(format!(
             "{to} is kept, but {from} couldn't be deleted: {error}"
         )),
+        // Kept, so the pick stands; what its setup made of it is said.
+        (Request::Put { name, .. }, Outcome::Untaken(error)) => Answer::Both(format!(
+            "{name} is kept, but its setup didn't take the change: {error}"
+        )),
+        (Request::Put { name, .. }, Outcome::Restarted { .. }) => {
+            Answer::Done(Some(format!("{name} restarted to take the change")))
+        }
         (Request::Cost(setup), Outcome::Cost { disruptive }) => Answer::Cost {
             setup: setup.clone(),
             disruptive,

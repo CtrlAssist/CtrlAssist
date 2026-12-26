@@ -389,13 +389,21 @@ fn virtual_pad(shown: &mut Detail<'_>, pad: &VirtualPad) {
     shown.fact("Pad ID", pad.id.clone());
 }
 
+/// What a profile's row says: that something asked of it is on its
+/// way, in place of how it is, until that has landed.
+fn shown_status(view: &View, app: &App, profile: &Profile) -> Status {
+    app.under_way
+        .status(&profile.name)
+        .unwrap_or_else(|| view.status(profile))
+}
+
 fn draw_profiles(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App) {
     let profiles = view.listed_profiles();
     let at = app.profile_at(&profiles);
     let items = profiles
         .iter()
         .map(|profile| {
-            let status = view.status(profile);
+            let status = shown_status(view, app, profile);
             ListItem::new(Line::from(vec![
                 Span::styled(format!("{} ", status.mark()), tone(status)),
                 Span::raw(profile.name.as_str()),
@@ -411,7 +419,7 @@ fn draw_profiles(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: 
         none.draw(frame, detail, Line::default(), focused);
         return;
     };
-    let status = view.status(profile);
+    let status = shown_status(view, app, profile);
     let title = Line::from(vec![
         Span::styled(format!(" {} ", profile.name), bold()),
         Span::styled(
@@ -706,6 +714,31 @@ pub(crate) mod tests {
             "no {text:?} in:\n{}",
             screen.join("\n")
         );
+    }
+
+    /// A profile with something asked of it and not answered says so in
+    /// place of how it is: as saving, and as applying where the setup
+    /// running it is taking a change up.
+    #[test]
+    fn a_profile_says_what_is_on_its_way_until_it_lands() {
+        let view = view(Some(Phase::Running));
+        let mut app = App::default();
+        let change = |name: &str| Request::Put {
+            name: name.to_string(),
+            toml: String::new(),
+            identify: None,
+        };
+        app.under_way.ask(&change("couch"), true);
+        app.under_way.ask(&change("graph"), false);
+        let asked = screen(&view, &app, 104, 30);
+        assert_shows(&asked, " couch   Applying… ");
+        assert_shows(&asked, "│›   couch");
+        app.under_way.answer(&change("couch"));
+        let landed = screen(&view, &app, 104, 30);
+        assert_shows(&landed, " couch ▶ Running ");
+        // The one not under the cursor says so in its detail once there.
+        app.profile = Some("graph".to_string());
+        assert_shows(&screen(&view, &app, 104, 30), " graph   Saving… ");
     }
 
     /// A daemon on another patch release is talked to, and the header

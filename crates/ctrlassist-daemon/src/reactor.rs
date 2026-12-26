@@ -561,7 +561,7 @@ impl Reactor {
         }
     }
 
-    async fn profile_rpc(&mut self, query: Query) {
+    pub(crate) async fn profile_rpc(&mut self, query: Query) {
         match profile::Incoming::receive(query).await {
             Some(((), profile::Incoming::Validate(request, responder))) => {
                 let validation = rpc::Validation {

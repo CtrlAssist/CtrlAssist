@@ -30,5 +30,6 @@ Working space for in-progress plan docs. Which changes need one, and the steps f
 - [`diagnostics-command.md`](diagnostics-command.md) — the About page's bundle from one library for every client, `ctrlassist diagnostics` first, with the daemon's own report of what it can open. Built and merged; held open for a run on X11 with a pad and a click of the window's button.
 - [`interface-model.md`](interface-model.md) — what an interface shows and what it asks, written once in the SDK for the window, the terminal interface and the tray, with its text in a gettext domain of its own. Planned; nothing built.
 - [`web-interface.md`](web-interface.md) — the settings window's daily use in a browser on the same machine, for Steam's overlay: a service of its own that runs the interface's logic and sends the page what changed. The approach only; the shared interface model comes first, in a plan of its own.
+- [`kept-profile-runs.md`](kept-profile-runs.md) — the daemon has a setup take its profile up whenever it is kept or read again, with the stale mark, the update rpc and its cost removed. Planned; nothing built.
 
 Remove the entry when the plan retires and its file deletes (per Convention above). Git history is the archive, so there is no retired-plans list here.

@@ -2,8 +2,8 @@
 
 ## State
 
-- **Status:** the approach, planned with the maintainer on 2026-12-25 by question and answer. Nothing is built. The decisions below are theirs; what is still open is listed, and the steps are an order of work, not yet commit-sized.
-- **Next action:** [the interface model](interface-model.md) the window, the terminal interface and this one share, which comes first. Then the open questions here, the rendering one by a spike.
+- **Status:** the approach, planned with the maintainer on 2026-12-25 by question and answer. Nothing is built but the rendering spike, whose two programs are throwaway. The decisions below are theirs; what is still open is listed, and the steps are an order of work, not yet commit-sized.
+- **Next action:** the maintainer's review of the rendering spike's finding, below, and a look at each of its two programs in a browser and in Steam's overlay; then the open questions, and this plan's steps made commit-sized. The shared interface model is being built under it, on the same stack.
 
 ## Goal
 
@@ -64,6 +64,37 @@ By the maintainer, 2026-12-26.
 - **The rendering spike builds both** plain server-rendered HTML and Leptos rendering on the server, the same one screen each, under `spikes/web-interface/` on the stack, for the maintainer to review. Its programs are removed by a later commit, as a spike's are.
 - **For a first version to try:** started by hand, as `ctrlassist service web`; loopback only, on the fixed port 7878, so that it can be bookmarked in Steam's overlay; any request whose Host or Origin isn't that address refused. No token yet, so another user of the machine could reach it: open, and not for a release.
 - **The shared interface model is finished first.**
+
+## The rendering spike
+
+Built on 2026-12-26, under [`spikes/web-interface/`](../../spikes/web-interface/README.md): the same one screen, the profiles with their statuses and a Start or Stop for each, kept up as the daemon's state changes, drawn two ways. Both are a client on the daemon's socket and get everything they show and ask from the interface model.
+
+**Seen:**
+
+- **Both run, against a daemon that was running here,** and serve the same page: the profiles in the model's order, each with its status, its line and its button. Fetched with `curl`; neither was opened in a browser, so the script that swaps the page in and sends a click has not run at all.
+- **A request for another host, or from another page's origin, is refused** with 403 by both.
+- **The two files differ only in how the page is made:** 300 lines by hand and 319 with Leptos, about 90 of each being the page.
+
+| | Plain strings | Leptos, rendered in the service |
+|---|---|---|
+| Crates, beyond the SDK's 234 | 29, axum's | 135: axum's, and 106 of Leptos's |
+| What comes with it unused | nothing | `wasm-bindgen`, `web-sys`, `js-sys`, `server_fn`, its reactive graph and hydration: all built for the host, none of it run |
+| Escaping | by hand, a call at each value: one forgotten is a pad's name or the daemon's own words put into the page as HTML | by the `view!` macro |
+| The HTML | as written | with a `<!>` marker at each dynamic part, for a hydration nothing does |
+| The build | plain `cargo build` | plain `cargo build`, without hydration |
+| Debug binary | 247 MB | 288 MB |
+
+**Read from it:**
+
+- **With the logic in the service, Leptos is a template language here and nothing more.** What it is for, a reactive page, runs in the browser as wasm, which this plan set aside; what is left costs 106 crates to do what the macro of a small template crate does.
+- **Plain strings are not it either:** the escaping by hand is one missed call from an injection, and a pad's name is whatever its maker wrote.
+- **Not tried, and likely the answer:** plain axum with a small template crate that escapes by itself, as maud or askama.
+- **Sending the whole body at each change is enough for this screen and not for a form:** a field being typed in would be swapped out from under the cursor. A profile's fields need either parts sent one at a time, each with a key, or a script that changes only what differs.
+- **The focus is put back by the button's id after each swap,** in the script. Whether that holds for a pad steering the page in Steam's overlay is the maintainer's to see.
+
+**Not measured:** build times; licenses, neither set of crates having been through `just deny`; a release build's size.
+
+**Recommended, for the maintainer to decide:** axum with a template crate that escapes by itself, and no Leptos, unless the page's logic is one day moved into the browser.
 
 ## Deviations
 

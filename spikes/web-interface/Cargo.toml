@@ -1,0 +1,19 @@
+# The web interface's rendering spike: the same one screen drawn two
+# ways, for the maintainer to compare. A workspace of its own, outside
+# the project's, and deleted once the web service is built from what it
+# finds (docs/plans/web-interface.md).
+[workspace]
+resolver = "3"
+members = ["plain", "leptos"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+ctrlassist = { path = "../../crates/ctrlassist", features = ["interface"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync"] }

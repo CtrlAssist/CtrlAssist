@@ -1,0 +1,49 @@
+# A virtual DualSense gets no haptics from a game under Proton, and a stream's never reach a Moonlight V+ client
+
+A game under Proton plays a DualSense's haptics, the waveform its actuators play, only into the sound card it pairs with the pad, and it pairs them by the USB device above both. A virtual DualSense has none: CtrlAssist's and Moonshine's are uhid devices. So a game gives a virtual DualSense rumble and trigger effects, and no haptics at all, on the desktop as in a stream. A stream to Moonlight V+ has two gaps behind that one.
+
+## The pairing, seen and read
+
+**Seen,** on 2026-12-27, on the maintainer's desktop, Cyberpunk 2077 under Proton Experimental with Steam Input off, its audio on the TV:
+
+- **A DualSense on USB, no setup running:** haptics felt. The game had three audio streams, two of them into the pad's own card, `alsa_output.usb-Sony_Interactive_Entertainment_DualSense_Wireless_Controller-00.Direct__Direct__sink`, four channels, one with that card as its `target.object`.
+- **A DualSense on Bluetooth, no setup running:** trigger effects and rumble, no haptics. No DualSense node was in PipeWire, and the game had one stereo stream. Proton's `winedevice.exe` held the pad's raw node.
+- **The same DualSense on USB behind a `solo` setup's virtual DualSense:** trigger effects and rumble, no haptics. The game had one stereo stream, to the desktop's default output, and none to a pad's card; the setup's sink, `CtrlAssist solo`, was linked to the pad's card, front pair to front and rear (the actuators) to rear, as designed.
+- **The desktop's default output set to `CtrlAssist solo`:** the actuators followed the game's whole mix, its music and voices, not the effects a game authors for them. The game's stereo went into the four-channel sink, the rear pair was filled from it, and the rear pair is the actuators.
+
+**Why,** read in Valve's Wine (`ValveSoftware/wine`, branch `experimental_10.0`, 2026-12-27):
+
+- **A pad and an audio device are tied by a container ID,** made the same way on both sides from the `usb_device` above them in sysfs: its vendor and product, bus and device numbers, and when udev initialized it. `winebus.sys/bus_udev.c` makes the pad's (`get_container_id_for_usb_udev_device`); `winepulse.drv/pulse.c` makes the audio device's from its `sysfs.path` (`get_container_id`). A game takes the audio endpoint whose container is its pad's.
+- **A uhid pad has no `usb_device` above it,** so it gets no container ID ("Failed to get parent device"), and no audio endpoint is its. A null sink, as a setup's is, has no `sysfs.path`, and no container either. Nothing a setup links changes that: the game never makes the stream.
+
+## A stream's two further gaps
+
+Seen in a stream from Moonshine 0.24 (the fork's `remapper-2`, rebased onto 0.24.0) to Moonlight V+ on a Galaxy Tab S8 Ultra, the pad on the tablet's Bluetooth:
+
+- **Trigger effects needed a setting of the client's.** Moonlight V+ sends them only to a pad it drives itself: its own USB driver, or its "DualSense system Bluetooth output". With neither, the pad came as `capabilities=0x00bb` and the effects were dropped; with the second, as `0x80bf`, they reached the pad through the setup's virtual DualSense and Moonshine's.
+- **The session's audio is the session's own.** Moonshine 0.24 runs a PipeWire for each session, and the setup's sink is in the desktop's, out of the sandbox's sight. Moonshine makes a four-channel card for the client's pad in the session's PipeWire, named as a real DualSense's, with `device.bus`, vendor and product but no `sysfs.path`: no container, and a game played nothing into it.
+- **Moonshine and the client speak different messages,** read in Moonshine 0.24.0, the Sunshine fork Moonlight V+ is made for (`qiin2333/foundation-sunshine`) and its moonlight-common-c (`qiin2333/moonlight-common-c`, branch `mic`):
+
+| | Moonshine 0.24 | The Sunshine fork and Moonlight V+ |
+|---|---|---|
+| Message | `0x5601` | `0x550A` (raw PCM); `0x550B` (an analysis of it) |
+| Header | 12 bytes: version 1, format 1, pad, sequence, frame count, two zero bytes | 28 bytes: version 1, flags (start 1, end 2, discontinuity 4), header size, pad, frame count, sequence, presentation time in µs, sample rate, channels (2, or 4 with the speaker), bits |
+| Samples | 48 kHz, 16-bit, the two actuators interleaved | the same |
+| Blocks | 48 frames (1 ms); nothing after 960 silent frames | up to 240 frames |
+| Sent when | the pad's capabilities have `0x8000` | the client offers `0x04` (`ML_FF_DS5_HAPTICS_PCM`) in the stream request's `x-ml-general.featureFlags` |
+
+- The client reads `0x550A` from any host whose callback for it is set, and asks for it with a pad it can play a waveform on: its own USB driver, or a Bluetooth pad with "DualSense system Bluetooth output" and "Allow experimental haptic protocols" on.
+- The client's "prefer DS5" bit is `0x8000`, which Moonshine 0.24 reads as "plays haptics": it sends this client `0x5601`, which the client drops.
+
+## What could carry haptics to a virtual pad
+
+None decided.
+
+- **GE-Proton's own path, to be tried.** Its release 11-13 presents a Bluetooth DualSense to a game as a wired one, with Steam Input off (`PROTON_DUALSENSE_BT_AS_USB`), and sends its haptics and speaker over Bluetooth (`PROTON_DUALSENSE_BT_HAPTICS`); its opt-in PipeWire driver routes a DualSense's audio on USB and Bluetooth. Whether that pairs anything with a uhid pad, and so with Moonshine's own pad, which is on Bluetooth, or with a setup's virtual one, which is on USB, isn't known. If it writes haptic reports to a Bluetooth pad's raw node, Moonshine 0.24 already gathers them into the samples above, and a bridge to `0x550A` is what remains.
+- **A virtual DualSense with a USB device above it,** made over USB/IP through the kernel's `vhci_hcd`, with the pad's HID and audio interfaces: `snd-usb-audio` makes its card under the same `usb_device`, and Wine pairs them as a real pad. Faithful, and large.
+- **A change in Wine** pairing a uhid pad with an audio device by something both carry. Proton's to take.
+- **A bridge in the Moonshine fork,** for the stream's end: read `x-ml-general.featureFlags`, and for a client offering `0x04`, send the haptics as `0x550A` with the 28-byte header. About 150 lines with tests, checkable in a virtual machine by `moonshine-session-test`.
+
+**Risk.** Moderate for the maintainer's own use: a game's haptics are lost behind any virtual DualSense, at the desk too, though trigger effects and rumble pass. The game's mix on the actuators, by the default output, is no substitute for them.
+
+**Closes when** a game's authored haptics are felt on a pad behind a setup's virtual DualSense, on the desktop and through a stream.

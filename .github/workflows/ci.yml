@@ -96,7 +96,7 @@ jobs:
 
       # Pinned to the dev shell's versions, so local and CI agree.
       - name: Setup
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: |
             just
@@ -132,7 +132,7 @@ jobs:
             appstream desktop-file-utils
 
       - name: File checks
-        uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
+        uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87 # v3.1.3
         env:
           # zizmor's online audits (such as a pinned SHA that doesn't match
           # its version comment) read the GitHub API.
@@ -184,7 +184,7 @@ jobs:
       # flake's when the action is bumped to one that carries it.
       # cargo-about is for the licenses-html hook the Lint step runs.
       - name: Setup
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: |
             cargo-about@0.9.1
@@ -209,7 +209,7 @@ jobs:
       # is from before xgettext could read Rust, so the hook runs only
       # where the dev shell's is, at a commit.
       - name: Lint
-        uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
+        uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87 # v3.1.3
         with:
           extra-args: >-
             --all-files
@@ -357,7 +357,7 @@ jobs:
         run: rustup show
 
       - name: Setup
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: |
             lychee@0.24.2
@@ -411,7 +411,7 @@ jobs:
         run: rustup show
 
       - name: Setup
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: |
             cargo-about@0.9.1
@@ -478,7 +478,7 @@ jobs:
           persist-credentials: false
 
       - name: Nix
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
       # flatpak-builder builds inside bubblewrap, which makes a user
       # namespace. Ubuntu's AppArmor gives one made by a program with no

@@ -62,7 +62,7 @@ jobs:
       # module made with another version of its crate than its own: it
       # moves with the one in Cargo.lock.
       - name: Setup
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: |
             cargo-about@0.9.1
@@ -262,7 +262,7 @@ jobs:
           persist-credentials: false
 
       - name: Nix
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
       # flatpak-builder builds inside bubblewrap, which makes a user
       # namespace. Ubuntu's AppArmor gives one made by a program with no

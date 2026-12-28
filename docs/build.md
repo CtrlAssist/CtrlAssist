@@ -14,6 +14,7 @@ Every project command is a `just` recipe, and each prek hook runs the recipe of 
 | `just fmt` | rustfmt, and tombi for TOML (formatting only: it doesn't sort, since the manifests group dependencies under comments) |
 | `just build` | The workspace builds: test profile, all targets, all features |
 | `just clippy` | Clippy, warnings denied |
+| `just wasm` | What the web interface's page shares with the settings window builds for a browser (`wasm32-unknown-unknown`), without what each crate has for the desktop, warnings denied: the protocol crate without its `transport` feature |
 | `just doc` | API docs, warnings denied: a broken intra-doc link fails |
 | `just test` | nextest, then doc tests |
 | `just actionlint` | The workflows: syntax, expressions, and shellcheck over their `run:` lines |
@@ -38,7 +39,7 @@ The Flatpak's recipes (`just flatpak-sources`, `flatpak-build`, `flatpak-bundle`
 |---|---|---|
 | `checks` | File checks, spelling, the workflow linters and the validation of the metainfo and the desktop entry; on every run, drafts included | `prek run -a` |
 | `changes` | Decides whether the change touches code or only docs, and whether it touches what the packages, or the Flatpak, are built from | |
-| `ci` | These hooks: formatting, the file checks, `doc`, `deny`, `licenses-html`, `shear` and `typos`; then clippy and the tests under one coverage-instrumented build | `just test-ci` |
+| `ci` | These hooks: formatting, the file checks, `wasm`, `doc`, `deny`, `licenses-html`, `shear` and `typos`; then clippy and the tests under one coverage-instrumented build | `just test-ci` |
 | `msrv` | The workspace builds on its oldest supported compiler | `just msrv` |
 | `docs` | The user guide's generated pages are current, and the guide builds with its local links and anchors intact | `just docs-gen-check`, `just docs-links` |
 | `packages` | The packages and their SBOMs build as the release builds them, unsigned, on both architectures; only for a change to the recipes, `packaging/` outside `packaging/nix/` and `packaging/flatpak/`, `Cargo.lock`, the workspace's or the command's `Cargo.toml`, the toolchain, or `build-packages.yml` and `release.yml` | `just package-all`, `just sbom-check` |

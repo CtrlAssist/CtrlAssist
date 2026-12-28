@@ -42,6 +42,15 @@ build:
 clippy:
     {{ deny_warnings }} cargo clippy {{ check_flags }}
 
+# What the web interface's page shares with the settings window has to
+# build for a browser, which has no sockets, no threads and no zenoh.
+# Each crate named here is checked without what it has for the desktop.
+#
+# Check what a browser runs builds for one, with warnings denied
+[group('check')]
+wasm:
+    {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown --no-default-features -p ctrlassist-protocol
+
 # `--no-deps`: only the workspace's own docs are checked. `--profile test`
 # reuses the dependency metadata `just clippy` built.
 #
@@ -100,7 +109,7 @@ zizmor:
 
 # Run every local gate
 [group('check')]
-check: deny shear typos actionlint zizmor metainfo desktop-entry licenses-html i18n-check fmt build clippy doc test
+check: deny shear typos actionlint zizmor metainfo desktop-entry licenses-html i18n-check fmt build clippy wasm doc test
 
 # --- CI ------------------------------------------------------------------
 #

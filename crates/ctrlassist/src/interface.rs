@@ -40,6 +40,8 @@ pub use notices::{Notice, NoticeKind, notice, reload_line};
 #[cfg(feature = "client")]
 pub use requests::perform;
 pub use requests::{IDENTIFY, Lane, Outcome, Request};
-pub use setups::{part_value, profile_line, setup_line, virtual_pad_value};
+pub use setups::{
+    VirtualPad, listed_virtual_pads, part_value, profile_line, setup_line, virtual_pad_value,
+};
 pub use status::{Status, Tone, plan, profile_status, status};
 pub use under_way::UnderWay;

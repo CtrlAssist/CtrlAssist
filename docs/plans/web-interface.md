@@ -4,7 +4,7 @@
 
 - **Status:** the approach, planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. Nothing is built but the spikes, which are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
 - **Branch:** `feat/web-interface`, the plan and the build on one line, on top of [the removal](kept-profile-runs.md)'s `refactor/remove-update` (#169), which the maintainer put first on 2026-12-27.
-- **Next action:** a virtual pad's row moved into the interface model, with the window on it. Then the seam drawn in the window's driver.
+- **Next action:** the seam drawn in the window's driver, a file at a time with the window's tests passing at each: the daemon first.
 
 ## Goal
 
@@ -116,6 +116,8 @@ Three rounds, on 2026-12-26 and 2026-12-27, each program run in Chrome against t
 - **A stylesheet of 100 lines gives a page of HTML the window's look.**
 
 ## Deviations
+
+- **A virtual pad is listed one way, the window's,** by the interface model (`interface::listed_virtual_pads`): every virtual pad of every running profile, made or not, under the name a game sees it by, cut as a pad's is. The terminal interface had its own, which listed only those made and named each `couch / virtual`, the profile and the name there; it now lists what the window lists, and says the profile and the part in the detail. Not asked of the maintainer, who had chosen the window's wording wherever the interfaces differed; theirs to turn back if the terminal's row was the better.
 
 - **The SDK's clients are behind a feature, `client`,** on by default, and moved out of the crate's root into a module of their own so that they could be: `DaemonClient`, `TrayClient` and the watcher, with the connection, the handshake, the mirrors and zenoh. Every name is where it was for whoever uses the crate. Without the feature the SDK is the snapshot, the lanes, the picks and the error as plain values, and with `interface` the model over them, all but `perform`, which asks a client. `just wasm` builds that for a browser too. Two things were settled on the way, neither asked of the maintainer:
   - **A browser has no gettext, so there the model says its sentences as they are written.** gettext is a dependency of every target but a browser's, by the target and not by a feature, so `interface` means what it meant and no crate that uses it changed.

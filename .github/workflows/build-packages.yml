@@ -57,7 +57,10 @@ jobs:
       # Pinned to the flake's versions, so the release build matches the dev
       # shell's; bump them together after a `nix flake update`. cargo-about
       # is the same 0.9.1 as packaging/nix/cargo-about.nix and ci.yml: older
-      # releases drop Slint's license text from the bundle.
+      # releases drop Slint's license text from the bundle. wasm-bindgen
+      # writes the glue the web interface's page is loaded by, and refuses a
+      # module made with another version of its crate than its own: it
+      # moves with the one in Cargo.lock.
       - name: Setup
         uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
@@ -69,6 +72,32 @@ jobs:
             cargo-zigbuild@0.23.4
             just
             rust-audit-info@0.5.4
+            wasm-bindgen@0.2.130
+
+      # The web interface's page is built for a browser and then gone over
+      # by `wasm-opt`, binaryen's, which is neither in install-action's
+      # manifest nor a crate. Fetched from its release at the dev shell's
+      # version, and checked against that release's own digest for the
+      # runner's architecture.
+      - name: binaryen
+        env:
+          VERSION: 133
+          SHA256_X86_64: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+          SHA256_AARCH64: 89c07ea56faf38d0fbecf36ca8ec0721756716185f265b568e133d427f299bf8
+        run: |
+          machine="$(uname -m)"
+          case "$machine" in
+            x86_64) digest="$SHA256_X86_64" ;;
+            aarch64) digest="$SHA256_AARCH64" ;;
+            *) echo "no binaryen release is pinned for $machine" >&2; exit 1 ;;
+          esac
+          archive="$RUNNER_TEMP/binaryen.tar.gz"
+          curl -fsSL -o "$archive" \
+            "https://github.com/WebAssembly/binaryen/releases/download/version_$VERSION/binaryen-version_$VERSION-$machine-linux.tar.gz"
+          echo "$digest  $archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/binaryen"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/binaryen" --strip-components=1
+          echo "$RUNNER_TEMP/binaryen/bin" >> "$GITHUB_PATH"
 
       # `zig` is not in install-action's manifest, so listing it above sends
       # it to the cargo-binstall fallback — which can only resolve crates.io

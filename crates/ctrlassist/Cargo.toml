@@ -19,6 +19,7 @@ interface = ["dep:gettext-rs", "dep:toml"]
 
 [dependencies]
 ctrlassist-protocol = { workspace = true }
+futures-util = { workspace = true }
 gettext-rs = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

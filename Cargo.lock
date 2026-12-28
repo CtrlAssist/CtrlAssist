@@ -1199,6 +1199,7 @@ dependencies = [
  "ctrlassist-protocol",
  "ctrlassist-runtime",
  "ctrlassist-test",
+ "futures-util",
  "gettext-rs",
  "serde",
  "serde_json",

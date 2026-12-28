@@ -13,10 +13,10 @@ use ctrlassist::{
     StateWatcherConfig, TrayClient,
 };
 use ctrlassist_protocol::VERSION;
-use gettextrs::gettext;
 use slint::{ComponentHandle, SharedString};
 use tracing::{debug, warn};
 
+use crate::platform::{self, gettext};
 use crate::toast::show_toast;
 use crate::{AppWindow, ErrorState, Errors, ServiceHealth, on_ui};
 
@@ -225,9 +225,28 @@ fn shown(health: Health) -> ServiceHealth {
 /// showing each change.
 pub(crate) async fn follow(daemon: DaemonClient, tray: TrayClient, app: slint::Weak<AppWindow>) {
     watch(daemon, tray, move |snapshot| {
-        on_ui(&app, move |app| snapshot.show(&app));
+        on_ui(&app, move |app| {
+            snapshot.show(&app);
+            SHOWN.set(Some(snapshot));
+        });
     })
     .await;
+}
+
+thread_local! {
+    /// What [`follow`] last showed, for [`show_again`].
+    static SHOWN: std::cell::RefCell<Option<Snapshot>> = std::cell::RefCell::default();
+}
+
+/// Puts what was last shown on the window again: for an icon that came
+/// after the rows that wanted it were made, as in a browser.
+#[cfg(target_family = "wasm")]
+pub(crate) fn show_again(app: &AppWindow) {
+    SHOWN.with_borrow(|shown| {
+        if let Some(shown) = shown {
+            shown.show(app);
+        }
+    });
 }
 
 /// Reads the clients' mirrors for as long as they live, handing `show`
@@ -310,7 +329,7 @@ pub(crate) fn wire_reload(app: &AppWindow, daemon: &DaemonClient, tray: &TrayCli
     let tray = tray.clone();
     app.global::<crate::Daemon>().on_reload_config(move || {
         let (weak, daemon, tray) = (weak.clone(), daemon.clone(), tray.clone());
-        tokio::spawn(async move {
+        platform::spawn(async move {
             // The tray's file too, where a tray is there to reread it.
             let tray = if tray.is_available() {
                 Some(tray.reload_settings().await)
@@ -366,6 +385,7 @@ pub(crate) fn wire_reload(app: &AppWindow, daemon: &DaemonClient, tray: &TrayCli
 /// The clients' connection finds each as it comes. A tray that was up and
 /// waiting for a daemon holds its name, and the bus starts no second.
 /// Returns whether a daemon, and a tray, then holds its name.
+#[cfg(not(target_family = "wasm"))]
 pub async fn ask_for_services(
     daemon: DaemonClient,
     tray: TrayClient,

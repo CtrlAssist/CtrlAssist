@@ -8,6 +8,11 @@
 //! reaches the daemon. It keeps nothing and decides nothing: what a page
 //! asks is passed on by its key.
 //!
+//! Beside those it answers what a page can't know from inside a browser
+//! and the window knows by being on the machine: an icon of the
+//! desktop's themes by its names, the diagnostic bundle, and its own
+//! version, which is the command's.
+//!
 //! **Who may ask.** A port on loopback is open to every user of the
 //! machine and to a script on any page a browser has open, where the
 //! daemon's socket is the user's alone. A request is taken only if it
@@ -31,6 +36,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use ctrlassist::DaemonClient;
 use ctrlassist_bridge::{FromBridge, FromPage};
+use ctrlassist_diagnostic::{Inputs, MadeBy};
+use ctrlassist_icons::Variant;
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
@@ -75,6 +82,9 @@ pub async fn serve(
     let app = Router::new()
         .route("/", get(index))
         .route("/bridge", get(bridge))
+        .route("/version", get(version))
+        .route("/diagnostics", get(diagnostics))
+        .route("/icon/{form}/{names}", get(icon))
         .route("/{file}", get(file))
         .layer(middleware::from_fn_with_state(
             served.clone(),
@@ -115,7 +125,10 @@ async fn file(State(served): State<Served>, Named(name): Named<String>) -> Respo
 }
 
 /// Sends one of the page's files, by a plain name: nothing with a
-/// directory in it, and nothing hidden.
+/// directory in it, and nothing hidden. A browser is told to ask again
+/// each time before it uses a copy it kept: the page and the service
+/// are one version, and a page kept from before an upgrade would speak
+/// to the bridge in the older one's frames.
 async fn send(page: &Path, name: &str) -> Response {
     let kind = match name.rsplit_once('.') {
         Some((_, "html")) => "text/html; charset=utf-8",
@@ -132,9 +145,78 @@ async fn send(page: &Path, name: &str) -> Response {
         return StatusCode::NOT_FOUND.into_response();
     }
     match tokio::fs::read(page.join(name)).await {
-        Ok(body) => ([(header::CONTENT_TYPE, kind)], body).into_response(),
+        Ok(body) => (
+            [
+                (header::CONTENT_TYPE, kind),
+                (header::CACHE_CONTROL, "no-cache"),
+            ],
+            body,
+        )
+            .into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// The version of the command that serves the page.
+async fn version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// The diagnostic bundle, made here for a page: of this host, and of
+/// the daemon through the service's own client.
+async fn diagnostics(State(served): State<Served>) -> Response {
+    let inputs = Inputs::collect(Some(&served.daemon), MadeBy::Web).await;
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        ctrlassist_diagnostic::bundle(&inputs),
+    )
+        .into_response()
+}
+
+/// The first of `names`, each an icon's name and a comma between them,
+/// that the desktop's icon themes have, in `form` first: the file as
+/// the theme has it.
+async fn icon(Named((form, names)): Named<(String, String)>) -> Response {
+    let prefer = match form.as_str() {
+        "symbolic" => Variant::Symbolic,
+        "color" => Variant::Color,
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    // A name is a file's in a theme's folders, so nothing that could
+    // lead out of them is looked for.
+    let is_name = |name: &&str| {
+        !name.is_empty()
+            && !name.starts_with('.')
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_.+".contains(&byte))
+    };
+    let names: Vec<&str> = names.split(',').collect();
+    if !names.iter().all(is_name) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    // The themes are read from the disk, a folder at a time.
+    let looked_for: Vec<String> = names.iter().map(ToString::to_string).collect();
+    let found = tokio::task::spawn_blocking(move || {
+        let names: Vec<&str> = looked_for.iter().map(String::as_str).collect();
+        icon_file(&ctrlassist_icons::resolve(&names, prefer)?)
+    })
+    .await;
+    match found {
+        Ok(Some((kind, body))) => ([(header::CONTENT_TYPE, kind)], body).into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// An icon's file as a page is sent it: what kind it is, by its name,
+/// and what it holds. Nothing for a kind a page has no use for.
+fn icon_file(path: &Path) -> Option<(&'static str, Vec<u8>)> {
+    let kind = match path.extension()?.to_str()? {
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        _ => return None,
+    };
+    Some((kind, std::fs::read(path).ok()?))
 }
 
 /// A page's WebSocket: the bridge serves it for as long as it is open.
@@ -225,6 +307,7 @@ mod tests {
         let page = get(address, "/", &host, None).await;
         assert!(page.starts_with("HTTP/1.1 200"), "{page}");
         assert!(page.contains("text/html") && page.ends_with("<p>the page</p>"));
+        assert!(page.contains("cache-control: no-cache"), "{page}");
         let module = get(address, "/page_bg.wasm", &host, None).await;
         assert!(module.contains("application/wasm"), "{module}");
         let style = get(address, "/page.css", &host, None).await;
@@ -252,6 +335,62 @@ mod tests {
         assert!(other.starts_with("HTTP/1.1 403"), "{other}");
         let cross = get(address, "/", &host, Some("http://evil.example")).await;
         assert!(cross.starts_with("HTTP/1.1 403"), "{cross}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_a_page_can_t_know_in_a_browser_is_answered() {
+        let (_page, address) = served().await;
+        let host = format!("127.0.0.1:{}", address.port());
+        let version = get(address, "/version", &host, None).await;
+        assert!(version.starts_with("HTTP/1.1 200"), "{version}");
+        assert!(version.ends_with(env!("CARGO_PKG_VERSION")), "{version}");
+
+        // The bundle is made here, with no daemon to say anything of.
+        let bundle = get(address, "/diagnostics", &host, None).await;
+        assert!(bundle.starts_with("HTTP/1.1 200"), "{bundle}");
+        assert!(bundle.contains("application/json"), "{bundle}");
+        let (_, body) = bundle.split_once("\r\n\r\n").unwrap();
+        let start = body.find('{').unwrap();
+        let end = body.rfind('}').unwrap();
+        let bundle: serde_json::Value = serde_json::from_str(&body[start..=end]).unwrap();
+        assert_eq!(bundle["made_by"]["client"], "web");
+
+        // An icon no theme has, a form there isn't, and names that
+        // aren't an icon's: none is looked for outside the themes.
+        for path in [
+            "/icon/symbolic/no-theme-has-an-icon-of-this-name",
+            "/icon/sideways/edit-copy",
+            "/icon/symbolic/edit-copy,",
+            "/icon/symbolic/.hidden",
+            "/icon/color/a%2F..%2Fb",
+        ] {
+            let answer = get(address, path, &host, None).await;
+            assert!(answer.starts_with("HTTP/1.1 404"), "{path}: {answer}");
+        }
+        let cross = get(address, "/version", &host, Some("http://evil.example")).await;
+        assert!(cross.starts_with("HTTP/1.1 403"), "{cross}");
+    }
+
+    #[test]
+    fn an_icon_s_file_is_sent_as_the_kind_its_name_says() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, name).unwrap();
+            path
+        };
+        assert_eq!(
+            icon_file(&write("a.svg")),
+            Some(("image/svg+xml", b"a.svg".to_vec()))
+        );
+        assert_eq!(
+            icon_file(&write("b.png")),
+            Some(("image/png", b"b.png".to_vec()))
+        );
+        // A kind a page can't load, no kind at all, or no file.
+        assert_eq!(icon_file(&write("c.xpm")), None);
+        assert_eq!(icon_file(&write("d")), None);
+        assert_eq!(icon_file(&dir.path().join("e.svg")), None);
     }
 
     #[tokio::test(flavor = "multi_thread")]

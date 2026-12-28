@@ -4,6 +4,7 @@ import { Design } from "../design.slint";
 import { Group, Chip, Focusable, UriBtn, IconBtn } from "../widgets.slint";
 import { Clipboard } from "../globals/clipboard.slint";
 import { Icons } from "../globals/icons.slint";
+import { Folders } from "../globals/folders.slint";
 import { HelpScrollView, HelpTrigger } from "../globals/help.slint";
 import { Health, ServiceHealth } from "../globals/health.slint";
 import { Nav } from "../globals/nav.slint";
@@ -158,7 +159,7 @@ component ComponentRow {
                         overflow: elide;
                         horizontal-stretch: 1;
                     }
-                    if entry.files: IconBtn {
+                    if entry.files && Folders.shown: IconBtn {
                         source: Icons.folder-open;
                         label: @tr("Config");
                         tip: @tr("Open component config");

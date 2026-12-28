@@ -5,14 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CtrlAssist</title>
     <style>
-      :root { color-scheme: dark light; font: 16px/1.4 system-ui, sans-serif; }
-      body { margin: 2rem auto; max-width: 44rem; padding: 0 1rem; }
-      pre { white-space: pre-wrap; }
+      /* The window fills the page and scrolls inside itself. The canvas
+         is sized here and not by the window, which would give it the
+         size it prefers on a desktop, and whose scale in couch mode
+         isn't the browser's: `!important` is over the size the window
+         writes on the canvas itself. Its least size is left as the
+         window writes it, so a page smaller than that scrolls. A
+         canvas left inline would stand on the text's baseline, and the
+         room under it give the page a scrollbar at any size. */
+      html, body { height: 100%; margin: 0; background: #1b1e20; }
+      canvas { display: block; width: 100vw !important; height: 100vh !important; outline: none; }
+      p { color: #fcfcfc; font: 16px/1.4 system-ui, sans-serif; margin: 2rem; }
     </style>
   </head>
   <body>
-    <h1>CtrlAssist</h1>
-    <pre id="held">Loading…</pre>
+    <canvas id="canvas"></canvas>
+    <noscript><p>CtrlAssist's page is a program the browser runs, and this browser runs none.</p></noscript>
     <script type="module">
       import start from './ctrlassist_web_page.js';
       await start();

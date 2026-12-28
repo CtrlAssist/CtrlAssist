@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ctrlassist::{DaemonClient, PadSnapshot, SnapshotButton, SnapshotTouch};
 use slint::{ComponentHandle, SharedString};
 
-use crate::{AppWindow, Live, LiveState, on_ui};
+use crate::{AppWindow, Live, LiveState, on_ui, platform};
 
 /// The newest state to draw, between the task that is handed them and
 /// the window's thread, which draws.
@@ -140,22 +140,13 @@ pub fn wire_with<F: 'static>(app: &AppWindow, follow: impl Fn(&str) -> F + 'stat
     });
 }
 
-/// A task that ends when this is dropped.
-struct Following(tokio::task::JoinHandle<()>);
-
-impl Drop for Following {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
 /// Follows the pad the window asks for through the daemon, drawing the
 /// newest state it is handed.
 pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
     let (weak, client) = (app.as_weak(), daemon.clone());
     wire_with(app, move |pad| {
         let (weak, client, pad) = (weak.clone(), client.clone(), pad.to_string());
-        Following(tokio::spawn(async move {
+        platform::Task::spawn(async move {
             let mut mirror = client.mirror_pad(&pad);
             let newest = Arc::new(Newest::default());
             loop {
@@ -172,6 +163,6 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
                     });
                 }
             }
-        }))
+        })
     });
 }

@@ -18,6 +18,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
@@ -27,12 +28,12 @@ use ctrlassist::interface::{
 use ctrlassist::{
     Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding, interface,
 };
-use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
 use tracing::warn;
 
 use crate::nav::NavHandles;
+use crate::platform::{self, MaybeSend, MaybeSync, gettext};
 use crate::status::Status;
 use crate::{
     AppWindow, ErrorState, Errors, ProfileFieldRow, ProfileOutputRow, ProfileRow, ProfileUseRow,
@@ -884,6 +885,9 @@ thread_local! {
     static RENAMED: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
+/// What a request came to, and a request to send after it.
+type Done = (Result<(), Failed>, Option<Op>);
+
 /// Where the window's requests about profiles go: one lane for each
 /// profile, so that what is asked of one is done in the order asked, and
 /// what is asked of another doesn't wait for it.
@@ -895,6 +899,10 @@ pub struct Writer {
     sent: Arc<AtomicU64>,
     /// How many have been settled: done, or passed over for a later one
     /// that carries them.
+    #[cfg_attr(
+        target_family = "wasm",
+        expect(dead_code, reason = "a page waits for nothing at its end")
+    )]
     settled: watch::Receiver<u64>,
 }
 
@@ -918,13 +926,13 @@ impl Writer {
     /// answers what came of it, and a request it sends after it.
     fn spawn<P, F>(app: slint::Weak<AppWindow>, perform: P) -> Self
     where
-        P: Fn(Op) -> F + Send + Sync + 'static,
-        F: Future<Output = (Result<(), Failed>, Option<Op>)> + Send + 'static,
+        P: Fn(Op) -> F + MaybeSend + MaybeSync + 'static,
+        F: Future<Output = Done> + MaybeSend + 'static,
     {
         let (ops, asked) = mpsc::unbounded_channel();
         let (settle, settled) = watch::channel(0);
         let sent: Arc<AtomicU64> = Arc::default();
-        tokio::spawn(write(asked, app, perform, Arc::clone(&sent), settle));
+        platform::spawn(write(asked, app, perform, Arc::clone(&sent), settle));
         Self { ops, sent, settled }
     }
 
@@ -941,6 +949,7 @@ impl Writer {
     /// Waits until every request sent so far has been settled, at most
     /// `timeout`; `false` when they hadn't been by then. The couch
     /// preferences' writer is flushed the same way.
+    #[cfg(not(target_family = "wasm"))]
     pub async fn flush(&self, timeout: Duration) -> bool {
         let sent = Arc::clone(&self.sent);
         let mut settled = self.settled.clone();
@@ -986,10 +995,11 @@ async fn write<P, F>(
     sent: Arc<AtomicU64>,
     settle: watch::Sender<u64>,
 ) where
-    P: Fn(Op) -> F + Sync,
-    F: Future<Output = (Result<(), Failed>, Option<Op>)> + Send + 'static,
+    P: Fn(Op) -> F + MaybeSync,
+    F: Future<Output = Done> + MaybeSend + 'static,
 {
-    let mut asking: Asking<(Result<(), Failed>, Option<Op>), Op> = Asking::new();
+    let mut asking: Asking<Done, Op, platform::Tasks, platform::Running<Done>> =
+        Asking::with_spawn(platform::tasks());
     let mut settled = 0;
     let mut open = true;
     // What a stop ended is settled without being done.
@@ -1621,18 +1631,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) -> 
         if directory.is_empty() {
             return;
         }
-        let path = std::path::Path::new(&directory)
-            .join("profiles")
-            .join(format!("{name}.toml"));
-        tokio::spawn(async move {
-            let revealed = match zbus::Connection::session().await {
-                Ok(bus) => crate::file_manager::reveal(&bus, &path).await,
-                Err(error) => Err(error.into()),
-            };
-            if let Err(error) = revealed {
-                warn!(%error, path = %path.display(), "couldn't show the profile's file");
-            }
-        });
+        platform::show_in_folder(format!("{directory}/profiles/{name}.toml"));
     });
     writer
 }

@@ -12,6 +12,7 @@ import { Theme } from "../theme.slint";
 import { Design } from "../design.slint";
 import { ListRow, Group, Chip, ThemedButton, IconBtn, BackBtn, ContextualHelpButton, ConfirmDialog, NameInputDialog, InlineError, ThemedSwitch, ThemedSpinBox, Focusable, ProfileTile, FormRow, ListCaption, ToneText, ToneDot, SlideText, Share } from "../widgets.slint";
 import { Icons } from "../globals/icons.slint";
+import { Folders } from "../globals/folders.slint";
 import { Setups, SetupRow } from "../globals/setups.slint";
 import { ThemedSelect } from "../globals/select.slint";
 import { Help, HelpScrollView, HelpTrigger } from "../globals/help.slint";
@@ -722,7 +723,7 @@ component ProfileDetailHeader inherits Rectangle {
                                 clicked => { root.request-duplicate(); }
                             }
                         }
-                        VerticalLayout {
+                        if Folders.shown: VerticalLayout {
                             alignment: center;
                             IconBtn {
                                 nav-row: root.nav-row;

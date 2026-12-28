@@ -1,11 +1,11 @@
 //! The Pads pane: its rows from the daemon's mirror, and its two
 //! actions.
 
+use crate::platform::{self, gettext};
 use ctrlassist::interface::{Outcome, Request};
 use ctrlassist::{DaemonClient, Pad, Profile, Setup, interface};
 use ctrlassist_protocol::payload;
 use ctrlassist_protocol::profile::HideMode;
-use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tracing::warn;
 
@@ -342,7 +342,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) {
     let (weak, client) = (app.as_weak(), daemon.clone());
     pads.on_identify(move |id| {
         let (weak, client, id) = (weak.clone(), client.clone(), id.to_string());
-        tokio::spawn(async move {
+        platform::spawn(async move {
             let banner = asked(&client, Request::Identify(id)).await;
             on_ui(&weak, move |app| app.global::<Errors>().set_pads(banner));
         });
@@ -350,7 +350,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) {
     let (weak, client) = (app.as_weak(), daemon.clone());
     pads.on_forget(move |id| {
         let (weak, client, id) = (weak.clone(), client.clone(), id.to_string());
-        tokio::spawn(async move {
+        platform::spawn(async move {
             let banner = asked(&client, Request::Forget(id)).await;
             on_ui(&weak, move |app| app.global::<Errors>().set_pads(banner));
         });

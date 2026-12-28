@@ -98,6 +98,17 @@ impl Request {
         }
     }
 
+    /// The second lane it waits its turn on as well, for a rename alone:
+    /// that of the name the profile gets, so that what is asked of that
+    /// name after the rename waits for it.
+    #[must_use]
+    pub fn second_lane(&self) -> Option<Lane> {
+        match self {
+            Self::Rename { to, .. } => Some(Lane::Profile(to.clone())),
+            _ => None,
+        }
+    }
+
     /// Whether it is a stop, which is sent past what is under way on its
     /// lane: a start may not answer until it is stopped.
     #[must_use]
@@ -262,6 +273,10 @@ mod tests {
         };
         assert_eq!(copy(false).lane(), couch);
         assert_eq!(copy(true).lane(), Some(Lane::Profile("den".to_string())));
+        // And of the new as well, which nothing else is.
+        assert_eq!(copy(true).second_lane(), couch);
+        assert_eq!(copy(false).second_lane(), None);
+        assert_eq!(put("couch").second_lane(), None);
         assert_eq!(
             Request::Identify("address:aa".to_string()).lane(),
             Some(Lane::Pad("address:aa".to_string()))

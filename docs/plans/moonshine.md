@@ -264,6 +264,24 @@ All owed, on the maintainer's desktop with Moonlight clients, on the fork.
 | The daemon stopped mid-stream | The client pads are in the stream again |
 | A profile of desk pads beside it | Unchanged: hidden by the service, the virtual pad on the seat |
 
+## Open: a game's sound felt in a stream
+
+A stream's pads feel only the haptics a game writes itself, as GE-Proton does to a virtual DualSense on Bluetooth. A game that writes none, felt at the desk through its sound when CtrlAssist's device is the default output (audio-to-haptics), is felt through nothing in a stream. Which way to close it is the maintainer's to choose.
+
+**What was seen,** on 2026-12-28, with Halo: The Master Chief Collection, which plays through Steam Input's pad and writes no haptics:
+
+- In the session's own PipeWire, all of the game's sound was linked to `moonshine`, the stream's stereo sink and the default, and to nothing else.
+- The setup's virtual DualSense's sink and source were in the desktop's PipeWire, where nothing of the session can reach them. The daemon connects to one PipeWire, its own user's by its environment, and so says the client pads have no sound card: theirs are in the session's.
+- Moonshine gives each client DualSense a card in the session, `alsa_output.usb-Sony_Interactive_Entertainment_DualSense_Wireless_Controller-<index>.analog-surround-40`: FL and FR its speaker, RL and RR its actuators, which go to the client as haptics (`0x5601`, or the Sunshine fork's `0x550A` to a client that asks). Nothing was linked to them.
+- In a stream there is no output to choose for it, as at the desk: the stream's sink must stay the default for the client to hear the game.
+
+**Two ways,** each feeding a copy of the session's mix to actuators, beside the stream's sink:
+
+- **CtrlAssist's device in the session.** For a setup of a stream, the daemon makes the virtual pad's sink and source in the stream's own PipeWire, and links the stream sink's monitor into the sink's rear pair. What the actuators play then goes as it does at the desk: by the profile's haptics source, to the pads its Rumble names, in the reports a client pad on Bluetooth takes, which Moonshine passes on as PCM. Costs: a second PipeWire connection for each stream, the session's socket told to the daemon by the stream protocol rather than guessed, and the daemon making links in a server Moonshine owns.
+- **Moonshine's own cards.** Moonshine links the stream sink's monitor into each client card's rear pair. It sends them already, so CtrlAssist changes nothing. Costs: it is Moonshine's choice, for every client pad of the session, past the profile's Rumble and haptics source; and with a setup's virtual pad also passing a game's own haptics to the same pads, two streams reach one pad's actuators, which nothing was read to say how Moonshine or the client mixes.
+
+**Not read:** how Moonlight V+ takes PCM from two sources at once, and how the session's stereo mix should fill the two actuators (as is, or summed to both).
+
 ## For review
 
 A guide to the branch for whoever reviews it: 39 commits, 66 files, some 4600 lines over `main`, of which about a third is the daemon, a third the checks and a third words. The fork's side is its branch `remapper`, seven commits on Moonshine's `main`.

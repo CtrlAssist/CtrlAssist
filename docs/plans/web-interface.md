@@ -4,7 +4,7 @@
 
 - **Status:** the approach, planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. Nothing is built but the spikes, which are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
 - **Branch:** `feat/web-interface`, the plan and the build on one line, on top of [the removal](kept-profile-runs.md)'s `refactor/remove-update` (#169), which the maintainer put first on 2026-12-27.
-- **Next action:** the protocol crate's plain parts built without zenoh, and the interface model with them, each built for the browser in a gate.
+- **Next action:** the SDK made to build without its client, so that the interface model, the snapshot and the lanes build for a browser: the client moved out of the crate's root into a module of its own behind a feature, and the model's sentences given a way to be said where gettext isn't.
 
 ## Goal
 
@@ -116,6 +116,8 @@ Three rounds, on 2026-12-26 and 2026-12-27, each program run in Chrome against t
 - **A stylesheet of 100 lines gives a page of HTML the window's look.**
 
 ## Deviations
+
+- **The protocol crate's zenoh side is behind a feature, `transport`,** on by default: the socket, the calls, their serving and the watch on the socket, with zenoh, tokio, rustix and tracing. Without it the crate is the payloads, the rpcs' shapes, the keys, a profile's schema, its form and which pads a start binds, and builds for a browser. `just wasm` checks that it does, a gate and a commit hook, the toolchain file naming `wasm32-unknown-unknown` so that the dev shell and CI both have it. The SDK is the step after, apart from this one: its client is the crate's root and has to be moved before anything can be left out.
 
 - **The interface model's one asking is told how its work is run,** where the steps had only the crates built without zenoh. Shown first, on 2026-12-27, as the maintainer asked before anything was changed: the SDK's own `asking.rs` and `lanes.rs`, compiled for the browser unchanged in the spike (`wasm/asking`), build, and the first thing asked panics with "there is no reactor running, must be called from the context of a Tokio 1.x runtime"; inside a runtime made and entered it is asked and never answered, nothing in a browser driving the runtime. Of the two ways to mend it the maintainer chose that the caller says how work is run (`interface::Spawn`) over the asking polling plain futures itself: as tasks of tokio's on the desktop, which is what `Asking::new` has, so that a request still goes on while nobody waits on the asking, a panic in one is still kept to it, and no caller changed; and some other way in a browser, whose work needn't be fit to send between threads.
 

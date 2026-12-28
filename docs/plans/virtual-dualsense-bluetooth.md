@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** planned with the maintainer on 2026-12-27, by question and answer; the decisions below are theirs. Steps one to seven are done: GE-Proton's sources and Valve's read (below); the Bluetooth descriptor, the emulator's Bluetooth form and its reading of a game's haptics, in the device crate; the profile's choices, `bluetooth` and `haptics-source`, in the schema, every client's form and the daemon; and the game's haptics sent on to the Bluetooth pads behind, merged in each pad's writer with the sink's sound by the choice. The Moonshine harness's `server` check has the game's haptics through a stream.
+- **Status:** planned with the maintainer on 2026-12-27, by question and answer; the decisions below are theirs. Steps one to seven are done, and the ninth through a stream: GE-Proton's sources and Valve's read (below); the Bluetooth descriptor, the emulator's Bluetooth form and its reading of a game's haptics, in the device crate; the profile's choices, `bluetooth` and `haptics-source`, in the schema, every client's form and the daemon; and the game's haptics sent on to the Bluetooth pads behind, merged in each pad's writer with the sink's sound by the choice. The Moonshine harness's `server` check has the game's haptics through a stream.
 - **Branch:** the plan on `docs/virtual-dualsense-bluetooth-plan`, from `main` as of [#157](https://github.com/CtrlAssist/CtrlAssist/pull/157)'s merge; the code on `feat/virtual-dualsense-bluetooth`, on the plan's branch.
-- **Next action:** the ninth step on hardware, the eighth's docs after it.
+- **Next action:** the eighth step's docs, and the ninth at the desk, with no stream.
 
 ## Goal
 
@@ -59,6 +59,14 @@ So a virtual DualSense on bus 5 with its own address is paired as a real one wou
 - A game's haptics to a pad on USB behind the virtual DualSense: [the idea](../ideas/virtual-dualsense-haptics-to-usb-pads.md).
 - The speaker's sound a game writes to the virtual DualSense: [the idea](../ideas/virtual-dualsense-game-speaker.md).
 - Valve's Proton, past reading whether it has the way.
+
+## On hardware
+
+On 2026-12-27, the maintainer's machine on this branch as of `764280a5`, Moonshine on the fork's `vplus-haptics`, Cyberpunk 2077 under GE-Proton11-17 with Steam Input off, streamed to Moonlight V+ on a Galaxy Tab S8 Ultra with "DualSense system Bluetooth output" and "Allow experimental haptic protocols" on, each DualSense on the tablet's Bluetooth:
+
+- **One DualSense, a disguise with "On Bluetooth": trigger effects and the game's haptics felt.** Moonshine logged the client's request for PCM. Turned on with the game running, from the USB form, which got none, the haptics came without a restart, GE-Proton taking the new pad as it came.
+- **What GE-Proton made of the virtual pad,** by its log (`PROTON_LOG=+winebus,+hid,+mmdevapi`): "exposing Bluetooth DualSense 054c:0ce6 as a USB DualSense" for its raw node, a container from its address, `{0ce6054c-4254-02ca-55ca-e06d…}`, and an endpoint with it; 926 of the game's output reports translated to Bluetooth `0x31` in a minute; feature report `0x08` held back. The daemon's writer for each pad behind wrote some 93 haptics reports a second, by its thread's counts.
+- **Two DualSenses on the tablet: neither felt anything, trigger effects included,** on either form. Moonshine logged no request for PCM in a session begun with two, though every hop to Moonshine's pads was seen to carry the game's reports. A second joining a session begun with one turned the first's haptics back into rumble, and gave the second nothing. So Moonlight V+ plays a DualSense's haptics, and its trigger effects, for one DualSense alone: its own, past CtrlAssist and Moonshine.
 
 ## Deviations
 

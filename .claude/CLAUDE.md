@@ -29,7 +29,8 @@ crates/
   ctrlassist-gui/             # the settings window's compiled Slint UI (ui/*.slint;
                               # lib name ctrlassist_gui_ui)
   ctrlassist-gui-app/         # the code that drives the window, its tests and the
-                              # ctrlassist-gui binary (lib name ctrlassist_gui)
+                              # ctrlassist-gui binary (lib name ctrlassist_gui); built
+                              # for a browser too, as the web service's page (platform/)
   ctrlassist-hider/           # the hiding service: its library and its binary
   ctrlassist-icons/           # freedesktop icon-theme lookup
   ctrlassist-protocol/        # what the daemon and its clients agree on
@@ -39,7 +40,7 @@ crates/
   ctrlassist-tray/            # the system tray, with a gettext domain of its own
   ctrlassist-tui/             # the terminal interface, `ctrlassist tui`
   ctrlassist-web/             # the web service: the page's files and the bridge, on a loopback port
-  ctrlassist-web-page/        # the page a browser runs: for now, what the SDK's client holds, as text
+  ctrlassist-web-page/        # the page a browser runs: the settings window on a canvas
   ctrlassist-test/            # fake pads, the ctrlassist-fixture binary the VM checks
                               # drive, ctrlassist-bench and ctrlassist-sdl-probe
 docs/

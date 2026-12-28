@@ -6,79 +6,154 @@
 
 use slint::ComponentHandle;
 
-use crate::icon_theme::{load_color_icon, load_symbolic_icon};
+use crate::platform::{self, IconForm};
 use crate::{AppWindow, Clipboard, Icons};
+
+/// Where an icon goes once it is found.
+type Set = fn(&AppWindow, slint::Image);
+
+/// Finds the first of `names` a theme has, in `form` first, and has
+/// `set` put it on the window: now on a desktop, whose themes are
+/// files, and when it comes in a browser. Nothing is set where no
+/// theme has any, or what it has can't be loaded.
+fn find(app: &AppWindow, form: IconForm, names: &[&str], set: Set) {
+    let weak = app.as_weak();
+    platform::with_icon(names, form, move |found| {
+        if let (Some(app), Some(found)) = (weak.upgrade(), found) {
+            set(&app, found.image);
+        }
+    });
+}
 
 /// Loads the sidebar's icons and the action glyphs the panes share.
 pub(crate) fn load(app: &AppWindow) {
+    use IconForm::{Color, Symbolic};
     // CtrlAssist's own icon, the tray's too: in Breeze one pad in color
     // and symbolic, where the other two names' forms differ.
-    app.set_pads_icon(load_symbolic_icon(&[
-        "applications-games",
-        "input-gaming",
-        "input-gamepad",
-    ]));
-    app.set_profiles_icon(load_symbolic_icon(&[
-        "view-list-details",
-        "document-properties",
-        "text-x-generic",
-    ]));
-    app.set_settings_icon(load_symbolic_icon(&[
-        "configure",
-        "settings-configure",
-        "preferences-system",
-    ]));
-    app.set_about_icon(load_symbolic_icon(&["help-about", "dialog-information"]));
+    find(
+        app,
+        Symbolic,
+        &["applications-games", "input-gaming", "input-gamepad"],
+        AppWindow::set_pads_icon,
+    );
+    find(
+        app,
+        Symbolic,
+        &["view-list-details", "document-properties", "text-x-generic"],
+        AppWindow::set_profiles_icon,
+    );
+    find(
+        app,
+        Symbolic,
+        &["configure", "settings-configure", "preferences-system"],
+        AppWindow::set_settings_icon,
+    );
+    find(
+        app,
+        Symbolic,
+        &["help-about", "dialog-information"],
+        AppWindow::set_about_icon,
+    );
 
     // In color, for the About pane's header: the icon the desktop entry
     // and the tray carry.
-    app.set_app_logo(load_color_icon(&["applications-games", "input-gaming"]));
+    find(
+        app,
+        Color,
+        &["applications-games", "input-gaming"],
+        AppWindow::set_app_logo,
+    );
 
-    let icons = app.global::<Icons>();
-    icons.set_edit(load_symbolic_icon(&["document-edit", "edit"]));
-    icons.set_folder_open(load_symbolic_icon(&["document-open-folder", "folder-open"]));
+    find(app, Symbolic, &["document-edit", "edit"], |app, icon| {
+        app.global::<Icons>().set_edit(icon);
+    });
+    find(
+        app,
+        Symbolic,
+        &["document-open-folder", "folder-open"],
+        |app, icon| app.global::<Icons>().set_folder_open(icon),
+    );
     // The same icon the tray would use for the same action.
-    icons.set_reload(load_symbolic_icon(&["view-refresh"]));
-    icons.set_copy(load_symbolic_icon(&["edit-copy"]));
-    icons.set_delete(load_symbolic_icon(&["edit-delete"]));
+    find(app, Symbolic, &["view-refresh"], |app, icon| {
+        app.global::<Icons>().set_reload(icon);
+    });
+    find(app, Symbolic, &["edit-copy"], |app, icon| {
+        app.global::<Icons>().set_copy(icon);
+    });
+    find(app, Symbolic, &["edit-delete"], |app, icon| {
+        app.global::<Icons>().set_delete(icon);
+    });
     // The name KDE's own help button uses first.
-    icons.set_info(load_symbolic_icon(&[
-        "help-contextual",
-        "documentinfo",
-        "dialog-information",
-    ]));
-    icons.set_open_link(load_symbolic_icon(&[
-        "open-link",
-        "external-link",
-        "emblem-symbolic-link",
-        "internet-web-browser",
-        "applications-internet",
-    ]));
-    icons.set_gamepad(load_symbolic_icon(&[
-        "applications-games",
-        "input-gaming",
-        "input-gamepad",
-    ]));
-    icons.set_reset(load_symbolic_icon(&[
-        "edit-reset",
-        "edit-undo",
-        "view-refresh",
-    ]));
-    icons.set_start(load_symbolic_icon(&["media-playback-start"]));
-    icons.set_stop(load_symbolic_icon(&["media-playback-stop"]));
-    icons.set_pause(load_symbolic_icon(&["media-playback-pause"]));
-    icons.set_identify(load_symbolic_icon(&[
-        "notifications",
-        "preferences-desktop-notification-bell",
-        "audio-volume-high",
-    ]));
-    icons.set_back(load_symbolic_icon(&["go-previous", "draw-arrow-back"]));
+    find(
+        app,
+        Symbolic,
+        &["help-contextual", "documentinfo", "dialog-information"],
+        |app, icon| app.global::<Icons>().set_info(icon),
+    );
+    find(
+        app,
+        Symbolic,
+        &[
+            "open-link",
+            "external-link",
+            "emblem-symbolic-link",
+            "internet-web-browser",
+            "applications-internet",
+        ],
+        |app, icon| app.global::<Icons>().set_open_link(icon),
+    );
+    find(
+        app,
+        Symbolic,
+        &["applications-games", "input-gaming", "input-gamepad"],
+        |app, icon| app.global::<Icons>().set_gamepad(icon),
+    );
+    find(
+        app,
+        Symbolic,
+        &["edit-reset", "edit-undo", "view-refresh"],
+        |app, icon| app.global::<Icons>().set_reset(icon),
+    );
+    find(app, Symbolic, &["media-playback-start"], |app, icon| {
+        app.global::<Icons>().set_start(icon);
+    });
+    find(app, Symbolic, &["media-playback-stop"], |app, icon| {
+        app.global::<Icons>().set_stop(icon);
+    });
+    find(app, Symbolic, &["media-playback-pause"], |app, icon| {
+        app.global::<Icons>().set_pause(icon);
+    });
+    find(
+        app,
+        Symbolic,
+        &[
+            "notifications",
+            "preferences-desktop-notification-bell",
+            "audio-volume-high",
+        ],
+        |app, icon| app.global::<Icons>().set_identify(icon),
+    );
+    find(
+        app,
+        Symbolic,
+        &["go-previous", "draw-arrow-back"],
+        |app, icon| app.global::<Icons>().set_back(icon),
+    );
     // A profile's tile. Breeze's names and no other's: a theme without
     // them leaves the tile bare.
-    icons.set_join(load_symbolic_icon(&["kr_combine"]));
-    icons.set_split(load_symbolic_icon(&["split"]));
-    icons.set_relay(load_symbolic_icon(&["view-private", "actor"]));
-    icons.set_written(load_symbolic_icon(&["view-list-text"]));
-    app.global::<Clipboard>()
-        .set_copy_icon(load_symbolic_icon(&["edit-copy"]));
+    find(app, Symbolic, &["kr_combine"], |app, icon| {
+        app.global::<Icons>().set_join(icon);
+    });
+    find(app, Symbolic, &["split"], |app, icon| {
+        app.global::<Icons>().set_split(icon);
+    });
+    find(app, Symbolic, &["view-private", "actor"], |app, icon| {
+        app.global::<Icons>().set_relay(icon);
+    });
+    find(app, Symbolic, &["view-list-text"], |app, icon| {
+        app.global::<Icons>().set_written(icon);
+    });
+    find(app, Symbolic, &["edit-copy"], |app, icon| {
+        app.global::<Clipboard>().set_copy_icon(icon);
+    });
 }

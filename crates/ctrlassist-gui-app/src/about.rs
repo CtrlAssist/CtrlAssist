@@ -6,16 +6,13 @@
 //! the user's files) and the version of the `ctrlassist` on PATH, so
 //! they can never disagree with the sidebar's dots.
 
-use std::path::Path;
-
 use ctrlassist::DaemonClient;
-use ctrlassist_diagnostic::{Inputs, MadeBy};
-use gettextrs::gettext;
 use slint::{ComponentHandle, SharedString};
 use tracing::warn;
 
+use crate::platform::{self, gettext};
 use crate::toast::show_toast;
-use crate::{AboutComponentRow, AppWindow, Clipboard, ServiceHealth, on_ui};
+use crate::{AboutComponentRow, AppWindow, Clipboard, Folders, ServiceHealth, on_ui};
 
 /// This window's version, shown in the header's chip, and the one each
 /// part's health is judged against.
@@ -32,51 +29,6 @@ const _: () = assert!(
     !REPO_URL.is_empty(),
     "ctrlassist-gui-app's manifest must declare `repository`"
 );
-
-/// The third-party license bundle as this build had it: what
-/// `build.rs` copied from the tree, for a build with no installed copy
-/// to open.
-const NOTICES_HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/THIRD-PARTY-LICENSES.html"));
-
-/// Where the packages install the bundle.
-const NOTICES_HTML_FHS: &str = "/usr/share/doc/ctrlassist/THIRD-PARTY-LICENSES.html";
-
-/// An installed copy of the bundle, if there is one: at the usual
-/// path, or under the prefix this binary runs from
-/// (`<prefix>/bin/ctrlassist-gui`, `<prefix>/share/doc/ctrlassist`),
-/// which covers a Nix store path and an install under `/usr/local`.
-fn installed_notices_path() -> Option<std::path::PathBuf> {
-    let fhs = std::path::PathBuf::from(NOTICES_HTML_FHS);
-    if fhs.exists() {
-        return Some(fhs);
-    }
-    let exe = std::env::current_exe().ok()?;
-    let prefix = exe.parent()?.parent()?;
-    let beside = prefix.join("share/doc/ctrlassist/THIRD-PARTY-LICENSES.html");
-    beside.exists().then_some(beside)
-}
-
-/// Opens the bundle in the user's browser: the installed copy, or the
-/// embedded one written to a file made for it.
-fn open_notices_html() -> anyhow::Result<()> {
-    if let Some(installed) = installed_notices_path() {
-        webbrowser::open(&installed.to_string_lossy())?;
-        return Ok(());
-    }
-    // Made with a random name and exclusively, so nothing can be put in
-    // its place first; kept, since the browser reads it after this
-    // returns. The system clears its temporary directory in its own
-    // time.
-    use std::io::Write as _;
-    let mut file = tempfile::Builder::new()
-        .prefix("ctrlassist-third-party-licenses-")
-        .suffix(".html")
-        .tempfile()?;
-    file.write_all(NOTICES_HTML.as_bytes())?;
-    let (_, path) = file.keep()?;
-    webbrowser::open(&path.to_string_lossy())?;
-    Ok(())
-}
 
 /// What the rows are made from.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -248,9 +200,7 @@ pub fn rows(parts: &Parts) -> Vec<AboutComponentRow> {
         health: ServiceHealth::Ok,
         chip: format!("v{GUI_VERSION}"),
         tip: gettext("This window's version"),
-        config_path: crate::couch::default_config_path()
-            .map(|path| path.display().to_string())
-            .unwrap_or_default(),
+        config_path: platform::prefs_file(),
     };
     // The command never talks to the window; both ship in one package,
     // so another version means the one on PATH is another install's.
@@ -354,25 +304,9 @@ pub fn refresh(app: &AppWindow) {
     app.set_about_components(crate::models::sync(&current, rows, |a, b| a.name == b.name));
 }
 
-/// The version of the `ctrlassist` on PATH, from `ctrlassist --version`
-/// (`ctrlassist 0.5.0`); `None` when there is none, it fails, or says
-/// something else.
-async fn probe_cli_version() -> Option<String> {
-    let output = tokio::process::Command::new("ctrlassist")
-        .arg("--version")
-        .output()
-        .await
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let said = String::from_utf8(output.stdout).ok()?;
-    said.split_whitespace().nth(1).map(str::to_string)
-}
-
 fn open(what: &str, url: &str) {
-    if let Err(error) = webbrowser::open(url) {
-        warn!(%error, url, what, "couldn't open a link");
+    if let Err(error) = platform::open_link(url) {
+        warn!(error, url, what, "couldn't open a link");
     }
 }
 
@@ -389,24 +323,25 @@ pub fn copy_failed(label: &str, why: &str) -> String {
 }
 
 /// Binds the clipboard every Copy button goes through: the text onto
-/// the Wayland clipboard, then a toast naming what was copied, or
-/// saying it wasn't.
+/// the clipboard, then a toast naming what was copied, or saying it
+/// wasn't.
 fn wire_clipboard(app: &AppWindow) {
     let weak = app.as_weak();
     app.global::<Clipboard>().on_copy(move |value, label| {
-        use wl_clipboard_rs::copy::{MimeType, Options, Source};
-        let source = Source::Bytes(value.as_bytes().to_vec().into_boxed_slice());
-        if let Err(error) = Options::new().copy(source, MimeType::Text) {
-            warn!(%error, "the clipboard couldn't be written");
-            show_toast(weak.clone(), &copy_failed(&label, &error.to_string()));
-            return;
-        }
-        let message = if label.is_empty() {
-            gettext("Copied to clipboard.")
-        } else {
-            gettext("Copied {0}.").replace("{0}", &label)
-        };
-        show_toast(weak.clone(), &message);
+        let weak = weak.clone();
+        platform::copy(value.as_str(), move |copied| {
+            if let Err(error) = copied {
+                warn!(error, "the clipboard couldn't be written");
+                show_toast(weak, &copy_failed(&label, &error));
+                return;
+            }
+            let message = if label.is_empty() {
+                gettext("Copied to clipboard.")
+            } else {
+                gettext("Copied {0}.").replace("{0}", &label)
+            };
+            show_toast(weak, &message);
+        });
     });
 }
 
@@ -419,15 +354,19 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
     // gathered off the event loop and copied when it is done.
     app.on_copy_diagnostic_clicked(move || {
         let (weak, client) = (weak.clone(), client.clone());
-        tokio::spawn(async move {
-            let inputs = Inputs::collect(Some(&client), MadeBy::Gui).await;
-            let bundle = ctrlassist_diagnostic::bundle(&inputs);
-            on_ui(&weak, move |app| {
-                app.global::<Clipboard>().invoke_copy(
-                    SharedString::from(bundle),
-                    SharedString::from(gettext("diagnostic info")),
-                );
-            });
+        platform::spawn(async move {
+            match platform::diagnostic_bundle(&client).await {
+                Ok(bundle) => on_ui(&weak, move |app| {
+                    app.global::<Clipboard>().invoke_copy(
+                        SharedString::from(bundle),
+                        SharedString::from(gettext("diagnostic info")),
+                    );
+                }),
+                Err(error) => {
+                    warn!(error, "the diagnostic info couldn't be made");
+                    show_toast(weak, &copy_failed(&gettext("diagnostic info"), &error));
+                }
+            }
         });
     });
     app.set_gui_version(SharedString::from(GUI_VERSION));
@@ -441,25 +380,15 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
     });
     app.on_report_issue_clicked(|| open("the issue tracker", &format!("{REPO_URL}/issues")));
     app.on_view_notices_clicked(|| {
-        if let Err(error) = open_notices_html() {
-            warn!(%error, "couldn't open the third-party notices");
+        if let Err(error) = platform::open_notices() {
+            warn!(error, "couldn't open the third-party notices");
         }
     });
-    app.on_open_config_folder(|path| {
-        let path = path.to_string();
-        tokio::spawn(async move {
-            let revealed = match zbus::Connection::session().await {
-                Ok(bus) => crate::file_manager::reveal(&bus, Path::new(&path)).await,
-                Err(error) => Err(error.into()),
-            };
-            if let Err(error) = revealed {
-                warn!(%error, path, "couldn't show the folder");
-            }
-        });
-    });
+    app.global::<Folders>().set_shown(platform::SHOWS_FOLDERS);
+    app.on_open_config_folder(|path| platform::show_in_folder(path.to_string()));
     let weak = app.as_weak();
-    tokio::spawn(async move {
-        let version = probe_cli_version().await.unwrap_or_default();
+    platform::spawn(async move {
+        let version = platform::cli_version().await.unwrap_or_default();
         on_ui(&weak, move |app| {
             app.set_cli_version(SharedString::from(version));
             refresh(&app);

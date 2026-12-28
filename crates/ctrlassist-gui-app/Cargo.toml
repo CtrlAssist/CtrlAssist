@@ -32,30 +32,51 @@ screenshots = [
     "slint/software-renderer-systemfonts",
 ]
 
+# What the driver is made of wherever it runs.
 [dependencies]
+ctrlassist-gui = { workspace = true }
+futures-util = { workspace = true }
+serde = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
+
+# The desktop's side: the daemon's socket, the session bus, the
+# desktop's themes, fonts and clipboard, the user's files.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
 anyhow = { workspace = true }
 ashpd = { workspace = true }
 clap = { workspace = true }
 ctrlassist = { workspace = true, features = ["interface", "zenoh"] }
 ctrlassist-diagnostic = { workspace = true }
-ctrlassist-gui = { workspace = true }
 ctrlassist-icons = { workspace = true }
 ctrlassist-protocol = { workspace = true, features = ["transport"] }
 ctrlassist-runtime = { workspace = true, features = ["bus", "dirs", "fs", "logging"] }
 fontique = { workspace = true }
-futures-util = { workspace = true }
 gettext-rs = { workspace = true }
 i-slint-core = { workspace = true, optional = true }
 png = { workspace = true, optional = true }
-serde = { workspace = true }
-slint = { workspace = true }
+slint = { workspace = true, features = ["backend-winit-wayland", "gettext", "unstable-winit-030"] }
 tempfile = { workspace = true }
 tokio = { workspace = true }
-toml = { workspace = true }
-tracing = { workspace = true }
 webbrowser = { workspace = true }
 wl-clipboard-rs = { workspace = true }
 zbus = { workspace = true }
+
+# A browser's side: the clients without zenoh, which the page that runs
+# this gives a way to the daemon, and the browser's own clipboard,
+# storage, timers and requests. tokio is its channels alone, a browser
+# having no runtime of its.
+[target.'cfg(target_family = "wasm")'.dependencies]
+ctrlassist = { workspace = true, features = ["client", "interface"] }
+ctrlassist-protocol = { workspace = true }
+gloo-timers = { version = "0.3", features = ["futures"] }
+i-slint-backend-winit = { workspace = true }
+js-sys = "0.3"
+slint = { workspace = true, features = ["backend-winit", "unstable-winit-030"] }
+tokio = { version = "1", default-features = false, features = ["macros", "sync"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Clipboard", "Navigator", "Response", "Storage", "Window"] }
 
 [dev-dependencies]
 # A daemon started in a test's own process.

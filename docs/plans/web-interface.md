@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** the approach, planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. Nothing is built but the spikes, which are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
-- **Branch:** a GitHub Stack, one pull request for each piece of work, from `main`: the removal (#169), this plan (#182), the model's changes (#183), what builds for a browser and the SDK's seam (#184), the bridge (#185), the web service.
-- **Next action:** the window's driver built for a browser, a `platform` module at a time, so that the settings window takes the place of the text the page shows now. Built, and seen in Chrome on 2026-12-28: `ctrlassist service web` serves a page in which the SDK's own client, carried by the bridge over a WebSocket, shows the daemon's live state, loses it when the service stops and has it again when the service returns, with nothing reloaded. Before any package ships it: the token for the port.
+- **Status:** built as far as the settings window running in a browser. The approach was planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. The spikes are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
+- **Branch:** a GitHub Stack, one pull request for each piece of work, from `main`: the removal (#169), this plan (#182), the model's changes (#183), what builds for a browser and the SDK's seam (#184), the bridge (#185), the web service (#187), the window as its page.
+- **Next action:** the token for the port, before any package ships the web service; then the run from Steam's overlay with a pad, and the packages. Built, and seen in Chrome on 2026-12-28: `ctrlassist service web` serves [the settings window as a page](#the-window-in-a-browser), every pane of it, steered by keys, fed by the SDK's own client through the bridge. It showed the daemon's pads, profiles and health and the tray's settings, copied the diagnostic bundle, kept its couch mode between visits, and changed a profile of a daemon started for the purpose.
 
 ## Goal
 
@@ -42,27 +42,29 @@ By the maintainer, on the days given.
 
 ## The seam
 
-What the driver asks of the outside, as it was counted on 2026-12-27; the first steps settle its exact shape.
+What the driver asks of where it runs, as it was built: the `platform` module of `ctrlassist-gui-app`, a file for the desktop and a file for a browser with the same names in both. It was counted on 2026-12-27 with the daemon in it; [the bridge](#the-bridge) took the daemon out, the page having the SDK's own client.
 
 | What the driver needs | On the desktop | In the browser |
 |---|---|---|
-| The daemon's state, and a pad's as it changes | the SDK's client, over zenoh | the service's WebSocket, the same values as JSON |
-| What is picked asked of the daemon, each in its turn | the interface model's `perform`, on the client | the same request, sent to the service, which performs it |
-| The clipboard | `wl-clipboard-rs`, and the portal | the browser's |
+| The daemon's and the tray's state, a pad's as it changes, and what is picked asked of them | the SDK's clients, over zenoh | the same clients, over the bridge |
+| A task run and a wait waited | tokio's | the browser's own scheduler and timers |
+| The clipboard | `wl-clipboard-rs` | the browser's |
 | An icon by its names | the desktop's themes, through `ctrlassist-icons` | a request to the service, which looks in the same themes |
-| A link opened, a folder shown | `webbrowser`, the file manager's bus name | a new tab; no folder to show |
-| Starting at login, the tray's and the hiding service's health | D-Bus | the service, which is on the session bus, or left out |
-| Its sentences | gettext | open, below |
-| Fonts and the accent color | fontique, the desktop's settings | the browser's |
-
-The window's driver is 7,482 lines, and 17 of its files touch something in the middle column somewhere; about 60 of its lines name the daemon's client. Nearly all the rest is the plain work the page shares.
+| A link opened, the license bundle shown | `webbrowser`, an installed or an embedded copy | a new tab; the bundle is one of the page's files |
+| A file shown in its folder | the file manager's bus name | left out: what would ask for it isn't shown |
+| The person's preferences | `gui.toml` in the user's configuration directory | the same text, in the browser's storage for the page's address |
+| The diagnostic bundle, the command's version | made here; `ctrlassist --version` | requests to the service, which makes the bundle on its host |
+| The tray started at login | the Background portal, in a Flatpak | not offered: see [Deviations](#deviations) |
+| Its sentences | gettext | as they are written |
+| Fonts and the accent color | fontique, the desktop's settings | the theme's own |
+| Its window: a name on the session bus, the launch's token, a mouse's side buttons, keys the backend drops | D-Bus and winit | none of it: the browser's tab |
 
 ## What this costs
 
 Set down so that it is chosen knowingly; each was seen in the spike or is Slint's own word.
 
 - **The page is one canvas.** Nothing in it is an element a screen reader or a browser's own find and zoom can see. [Slint's documentation](https://docs.slint.dev/latest/docs/slint/guide/platforms/web/) says its web target is for demonstration. The steering is the window's own, by keys, which is why the driver's navigation has to come along whole.
-- **6.6 MB to load,** 2.2 MB compressed, against 36 kB for the page of HTML. On loopback that is a moment; it is the parse that is felt.
+- **11.9 MB to load,** 3.4 MB compressed, as it was built on 2026-12-28 with the whole driver in it and before `wasm-opt`; the spike's one pane was 6.6 MB, and the page of HTML 36 kB. On loopback that is a moment; it is the parse that is felt.
 - **A second compiler target in every package that ships it,** with `wasm-bindgen`'s tool matched to the lock file's version, and `wasm-opt`.
 - **No translation as Slint is built for the browser:** its gettext doesn't build there. Only English ships today.
 - **A refactor of the window and the SDK before any page shows,** guarded by the window's tests.
@@ -82,7 +84,9 @@ Set down so that it is chosen knowingly; each was seen in the spike or is Slint'
 - **How the service knows who asks:** a token, beside the checks of Origin and Host. Where the browser gets it, when the address has to be one a person can type or bookmark in the overlay.
 - **How it is started and stopped** after the first version: a unit of its own, a session bus name, or only the command.
 - **Its sentences in another language.** Slint can carry translations inside the module in place of gettext; whether the window's templates can feed that is not looked at.
-- **What the page leaves out or changes of the window:** starting at login, the tray's settings, showing a profile's folder, the diagnostic bundle's copy. One by one as the seam is drawn.
+- **An icon theme with no scalable icons:** the page loads an SVG and nothing else, so a theme of PNG files alone leaves its icons bare, as a theme without the name does.
+- **The module's size:** `wasm-opt`, and the release profile's `strip`, which `wasm-bindgen` warns of.
+- **Whether the service says it runs:** a page announces itself to the daemon's other clients, as `web`, and the service with no page open doesn't; see [Deviations](#deviations).
 - **The canvas smaller than the window's least size,** as in a small overlay: the page scrolls, where a narrower layout would be the window's to gain.
 - **In a Flatpak,** and whether the Flatpak carries it at all.
 - **Its names:** the crate of the page, the crate of the service, the binary and the command.
@@ -94,11 +98,11 @@ An order of work, each a pull request or a few commits; made commit-sized as eac
 1. [The shared interface model](interface-model.md) as far as its requests and its notices, and a kept profile run by the daemon. Done: #158 to #161, merged on 2026-12-27.
 2. The protocol crate's plain parts behind a feature that leaves zenoh out, and the SDK's interface model with them, each built for `wasm32-unknown-unknown` in a gate so that it stays so. What the model's one asking needs of tokio is settled here.
 3. A virtual pad's row in the interface model, and the window on it.
-4. The seam drawn in the window's driver, a file at a time with the window's tests passing at each: the daemon first, then the clipboard, the icons, links, D-Bus, fonts. No behavior changes, and nothing is built for the browser yet.
-5. The driver's shared part as a crate that builds for the browser, and the window as that crate with the desktop's side of the seam.
-6. The web service: its connection to the daemon, its guard, the relay, the page's files; and the browser's side of the seam. The dev shell and the Nix package build the page. `ctrlassist service web`.
-7. The run from Steam's overlay on a real session with a setup running; what the page leaves out, settled; the guide, the architecture.
-8. The other packages, one at a time; the plan retired.
+4. The seam drawn in the window's driver, and the driver built for the browser: one crate with a module for each, as the maintainer chose over a crate of the shared part. Done on 2026-12-28, with the window's tests passing at the split and after.
+5. The web service: its connection to the daemon, its guard, the bridge, the page's files, and what a page asks it for; and the browser's side of the seam. `ctrlassist service web`. Done but for the token, and the dev shell alone builds the page: the Nix package doesn't yet.
+6. The token for the port.
+7. The run from Steam's overlay on a real session with a setup running; the guide.
+8. The Nix package, then the other packages, one at a time; the plan retired.
 
 [The removal](kept-profile-runs.md) of `stale` and the update rpc comes first, under this branch, as the maintainer chose on 2026-12-27: it takes an rpc and a field out of what the page would otherwise have to carry. The rest of the interface model, the window's rename as one request and the tray onto the one asking, comes after or beside these steps.
 
@@ -173,6 +177,21 @@ Decided with the maintainer on 2026-12-28, who asked what keeps the bridge from 
 
 In order: the protocol's rpc table and call error without `transport`; the seam, with zenoh's side of the SDK behind a feature of its own so that the clients build without it; the crate, with the test through both ends; the browser's socket, tasks and clock, and the gate.
 
+## The window in a browser
+
+Built on 2026-12-28, on what [the bridge](#the-bridge) left: the page has the SDK's own client, so the driver needs no other way to the daemon than the window has.
+
+- **The driver is one crate, `ctrlassist-gui-app`, with a `platform` module:** a file for the desktop and a file for a browser, each with the same names and each with the entry point, `run`. Everything else in the crate is shared and names neither. The desktop's file took what was in the crate's root: the session bus, the runtime, winit's hooks, the preferences' file. What wires the panes to the clients and to the preferences is one function both call.
+- **The page crate is a few lines:** it makes the client on the bridge's socket and hands it to the driver.
+- **The service answers three things a page can't know in a browser,** beside the page's files and the bridge, behind the same guard: `/icon/<form>/<names>`, the first of the names the desktop's icon themes have; `/diagnostics`, the bundle, made on the service's host with its own client and marked as made by `web`; `/version`, its own, which is the command's.
+- **An icon comes when it comes.** The window loads its icons as it opens, the themes being files; the page asks for each and sets it when it arrives, and a pad's row made before its battery's icon came is made again.
+- **The canvas is sized by the page's style, and couch mode's scale by the window's own hook.** Slint's backend takes its scale to be the browser's and resizes the canvas to keep the two agreeing, so a scale of the window's own made the canvas shrink. The page's style holds the canvas to the page, over what the backend writes on it, and the hook that keeps couch mode's scale on top of a compositor's on the desktop does the same on top of the browser's: the two share it.
+- **The browser's loop is joined, not taken over.** Slint's public start in a browser leaves by throwing, which a browser's console shows as an error at every load; its winit backend, named by its own crate for a browser alone, has the other way.
+- **A browser is told to ask again before it uses a kept copy of the page,** the page and the service being one version.
+- **Preferences are kept between visits** in the browser's storage for the page's address, as the text of the window's own file.
+- **Seen:** every pane drawn from the installed daemon's state, with the tray's settings and the three services' health; the diagnostic bundle copied, with the clipboard stood in for so that the maintainer's wasn't written; couch mode turned on, scaled, and kept across a reload; the panes steered by the arrow keys; and, against a daemon started for it on a socket of its own, a profile's switch and a field changed in its file, a reload answered, and the page listed by `ctrlassist status` as `web`.
+- **Not seen:** Steam's overlay; a pad steering it; a profile started or stopped through it, which was left alone on the maintainer's own daemon; a link opened in a new tab.
+
 ## What the spikes found
 
 Three rounds, on 2026-12-26 and 2026-12-27, each program run in Chrome against the installed daemon; their programs and their full findings are on [the spike's pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162), in its copy of this plan. In short:
@@ -187,6 +206,12 @@ Three rounds, on 2026-12-26 and 2026-12-27, each program run in Chrome against t
 - **A stylesheet of 100 lines gives a page of HTML the window's look.**
 
 ## Deviations
+
+- **The tray started at login isn't offered in the page,** though it was among what the page was to have. The window offers it only in a Flatpak, where it is the window that asks the desktop's portal; everywhere else a package's units start the tray. No Flatpak carries the web service, so there is nowhere the page could offer it and be tried. When one does, it is the service that would ask the portal.
+- **A page announces itself, as `web`, and the service doesn't,** where the first decision had the service declare the token. The page is the client since the bridge: its announcement is its own, as the window's is. A service with no page open is then not listed; whether it should be is open above.
+- **The seam's desktop file is left out of the coverage figure,** as the tray's two files of the same kind are: it is what puts the window on a desktop, and needs a compositor and a session bus. What it took from the crate's root wasn't reached by a test there either. The wiring both sides share is tested for the first time, with couch mode's scale.
+- **The bundle has a third maker, `web`,** and the daemon's clients a fourth kind, `web`.
+- **Steps four and five became one,** by the choice of one crate with a module for each platform over a crate of the shared part.
 
 - **A virtual pad is listed one way, the window's,** by the interface model (`interface::listed_virtual_pads`): every virtual pad of every running profile, made or not, under the name a game sees it by, cut as a pad's is. The terminal interface had its own, which listed only those made and named each `couch / virtual`, the profile and the name there; it now lists what the window lists, and says the profile and the part in the detail. Not asked of the maintainer, who had chosen the window's wording wherever the interfaces differed; theirs to turn back if the terminal's row was the better.
 

@@ -111,6 +111,8 @@ pub enum ClientKind {
     Gui,
     /// The terminal interface.
     Tui,
+    /// The web interface's page, open in a browser.
+    Web,
 }
 
 impl ClientKind {
@@ -121,6 +123,7 @@ impl ClientKind {
             Self::Tray => "tray",
             Self::Gui => "gui",
             Self::Tui => "tui",
+            Self::Web => "web",
         }
     }
 }

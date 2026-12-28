@@ -3,8 +3,8 @@
 //! the tray. Couch mode, the pane's other group, is wired with the rest
 //! of couch mode.
 
+use crate::platform::{self, gettext};
 use ctrlassist::{ErrorCode, NotificationSettings, NotificationSettingsPatch, TrayClient};
-use gettextrs::gettext;
 use slint::ComponentHandle;
 use tracing::warn;
 
@@ -67,7 +67,7 @@ pub(crate) fn wire(app: &AppWindow, tray: &TrayClient) {
             return;
         };
         let (weak, client) = (weak.clone(), client.clone());
-        tokio::spawn(async move {
+        platform::spawn(async move {
             if let Err(error) = client.update_notification_settings(patch).await {
                 warn!(%error, "a notification switch wasn't set");
                 show_toast(weak, &not_set(&error));
@@ -77,7 +77,7 @@ pub(crate) fn wire(app: &AppWindow, tray: &TrayClient) {
     let (weak, client) = (app.as_weak(), tray.clone());
     global.on_send_test_notification(move || {
         let (weak, client) = (weak.clone(), client.clone());
-        tokio::spawn(async move {
+        platform::spawn(async move {
             match client.send_test_notification().await {
                 Ok(()) => show_toast(weak, &gettext("The tray was asked to show one")),
                 Err(error) => {

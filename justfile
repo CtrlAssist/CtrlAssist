@@ -51,7 +51,7 @@ clippy:
 wasm:
     {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown --no-default-features -p ctrlassist-protocol
     {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown --no-default-features --features client,interface -p ctrlassist
-    {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown -p ctrlassist-bridge -p ctrlassist-web-page
+    {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown -p ctrlassist-bridge -p ctrlassist-gui-app -p ctrlassist-web-page
 
 # The page is a WebAssembly module, the glue `wasm-bindgen` writes for a
 # browser to load it by, and the page that loads them; `ctrlassist
@@ -63,6 +63,7 @@ web-page:
     cargo build --release --target wasm32-unknown-unknown -p ctrlassist-web-page
     wasm-bindgen --target web --out-dir target/web-page target/wasm32-unknown-unknown/release/ctrlassist_web_page.wasm
     cp crates/ctrlassist-web-page/index.html target/web-page/
+    cp packaging/licensing/THIRD-PARTY-LICENSES.html target/web-page/
 
 # `--no-deps`: only the workspace's own docs are checked. `--profile test`
 # reuses the dependency metadata `just clippy` built.
@@ -138,8 +139,11 @@ cov_baseline_lines := "91"
 # nodes, and are exercised by the virtual machine checks, its client and
 # wire format being counted; and the two files of the tray that need a desktop's
 # session bus, which hold only what puts the rest on a desktop; and the
-# screenshot tool, which is run and looked at, not tested.
-cov_exclude := "--ignore-filename-regex 'ctrlassist-test/|ctrlassist-hider/src/(main|activation|seat|pad|hide)\\.rs|ctrlassist-tray/src/(desktop|service)\\.rs|ctrlassist-gui-app/src/bin/screenshots\\.rs'"
+# settings window's file of the same kind, its desktop's side, which
+# needs a compositor and a session bus where the rest of the window is
+# tested with neither; and the screenshot tool, which is run and looked
+# at, not tested.
+cov_exclude := "--ignore-filename-regex 'ctrlassist-test/|ctrlassist-hider/src/(main|activation|seat|pad|hide)\\.rs|ctrlassist-tray/src/(desktop|service)\\.rs|ctrlassist-gui-app/src/platform/desktop\\.rs|ctrlassist-gui-app/src/bin/screenshots\\.rs'"
 
 # Advisories and yanked crates, which change without the lockfile changing.
 #

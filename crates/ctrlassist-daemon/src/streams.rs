@@ -33,9 +33,10 @@ use crate::book::Handed;
 
 /// What a stream said, or that it came or went.
 pub(crate) enum Said {
-    /// A stream began: the tag its devices carry, and what to send it
+    /// A stream began: the tag its devices carry, the socket of its
+    /// session's PipeWire where the host named one, and what to send it
     /// messages by.
-    Connected(u64, String, UnboundedSender<ToHost>),
+    Connected(u64, String, Option<PathBuf>, UnboundedSender<ToHost>),
     /// A message from it, with the descriptor passed beside it if one
     /// was: a node's has its node open.
     Message(u64, FromHost, Option<OwnedFd>),
@@ -120,8 +121,11 @@ impl Drop for Remapper {
 
 #[zlink::interface("io.github.ctrlassist.Remapper")]
 impl Remapper {
-    /// A stream, and the tag its devices carry.
-    async fn begin(&mut self, tag: String) {
+    /// A stream, the tag its devices carry, and the socket of its
+    /// session's PipeWire, if the host names one: a path that isn't
+    /// absolute is none.
+    async fn begin(&mut self, tag: String, sound: Option<String>) {
+        let sound = sound.map(PathBuf::from).filter(|path| path.is_absolute());
         self.end();
         let (say, changes) = unbounded_channel();
         let id = {
@@ -132,7 +136,7 @@ impl Remapper {
             id
         };
         self.stream = Some((id, tag.clone()));
-        let _ = self.said.send(Said::Connected(id, tag, say));
+        let _ = self.said.send(Said::Connected(id, tag, sound, say));
     }
 
     /// A client's pad has come.
@@ -361,8 +365,9 @@ impl Streams {
     /// name it is asked about by here: one a setup may be waiting to open.
     pub(crate) fn said(&mut self, said: Said, handed: &Handed) -> Option<String> {
         match said {
-            Said::Connected(id, tag, say) => {
-                info!(stream = tag, "a Moonshine stream connected");
+            Said::Connected(id, tag, sound, say) => {
+                let heard = sound.as_ref().map(|socket| socket.display().to_string());
+                info!(stream = tag, sound = heard, "a Moonshine stream connected");
                 self.streams.insert(
                     id,
                     Stream {
@@ -596,7 +601,7 @@ mod tests {
         let (say, sent) = unbounded_channel();
         let tag = "moonshine/1000/moonshine/".to_string();
         assert_eq!(
-            streams.said(Said::Connected(id, tag, say), &Handed::default()),
+            streams.said(Said::Connected(id, tag, None, say), &Handed::default()),
             None
         );
         sent
@@ -903,10 +908,11 @@ mod tests {
             .write_all(call("Begin", watches.clone(), "").as_bytes())
             .unwrap();
         assert_eq!(next(&mut calls).get("error"), None);
-        let Some(Said::Connected(id, begun, say)) = heard.recv().await else {
+        let Some(Said::Connected(id, begun, sound, say)) = heard.recv().await else {
             panic!("no stream heard");
         };
         assert_eq!(begun, TAG);
+        assert_eq!(sound, None, "a host that names no socket");
         watch
             .write_all(call("Watch", watches, "more").as_bytes())
             .unwrap();
@@ -985,6 +991,37 @@ mod tests {
         assert!(matches!(heard.recv().await, Some(Said::Closed(from)) if from == id));
     }
 
+    /// A host that begins a stream may name the socket of its session's
+    /// PipeWire, which is kept with the stream where it is a whole path,
+    /// and is none where it isn't.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stream_begun_with_its_session_s_sound_has_it() {
+        use std::io::Write as _;
+
+        let (_dir, path, mut heard) = listened().await;
+        // Each connection is kept to the end, its stream with it.
+        let mut open = Vec::new();
+        for (named, kept) in [
+            (
+                "/run/user/1000/moonshine/pipewire-0",
+                Some("/run/user/1000/moonshine/pipewire-0"),
+            ),
+            ("moonshine/pipewire-0", None),
+        ] {
+            let mut calls = connect(&path);
+            let begins = serde_json::json!({"tag": TAG, "sound": named});
+            calls
+                .write_all(call("Begin", begins, "").as_bytes())
+                .unwrap();
+            assert_eq!(next(&mut calls).get("error"), None, "{named}");
+            let Some(Said::Connected(_, _, sound, _)) = heard.recv().await else {
+                panic!("no stream heard");
+            };
+            assert_eq!(sound.as_deref(), kept.map(std::path::Path::new), "{named}");
+            open.push(calls);
+        }
+    }
+
     /// A descriptor is the call's that has the last byte of the read it
     /// came with. A read can begin with the end of a call written before,
     /// which passed nothing, and end with the write the descriptor was
@@ -1055,7 +1092,7 @@ mod tests {
         let described = reply["parameters"]["description"].as_str().unwrap();
         for written in [
             "interface io.github.ctrlassist.Remapper",
-            "method Begin(tag: string) -> ()",
+            "method Begin(tag: string, sound: ?string) -> ()",
             "method Pad(index: int, address: string) -> ()",
             "method Node(index: int, path: string, fd: int) -> ()",
             "method Gone(index: int) -> ()",

@@ -16,8 +16,9 @@ The socket appears at its place only once it is listening, so a host that watche
 interface io.github.ctrlassist.Remapper
 
 # A stream, and the tag its devices carry at the start of their phys. It lasts as long as
-# the connection it was begun on, which the three calls below are made on.
-method Begin(tag: string) -> ()
+# the connection it was begun on, which the three calls below are made on. sound, where
+# the host has one, is the socket of the PipeWire its session's applications play to.
+method Begin(tag: string, sound: ?string) -> ()
 # A controller has come, with the address its input device reports. It is held back until
 # Watch says whose it is.
 method Pad(index: int, address: string) -> ()
@@ -37,7 +38,7 @@ error NoSession ()
 
 Varlink is call and reply, and a connection whose replies stream takes no further call, which is why there are two:
 
-- **On the first,** the host calls `Begin` with the stream's tag, and waits for its reply. The stream lasts as long as this connection. Then `Pad` for each controller the client connects, `Node` for each of that controller's device nodes, its raw node among them, and `Gone` when the controller leaves. Those three are one way (`"oneway": true`): nothing is replied.
+- **On the first,** the host calls `Begin` with the stream's tag, and with `sound`, the socket of its session's PipeWire, where its applications play to one of their own, and waits for its reply. A host that sends no `sound`, or a path that isn't whole, is served as one whose applications play to the user's own PipeWire. The stream lasts as long as this connection. Then `Pad` for each controller the client connects, `Node` for each of that controller's device nodes, its raw node among them, and `Gone` when the controller leaves. Those three are one way (`"oneway": true`): nothing is replied.
 - **On the second,** the host calls `Watch` with the same tag and `"more": true`. Each reply says one thing: `pad`, a controller a profile has (`claimed`, keep it from the game) or has no more (the game has it), or `output`, a node of a virtual controller made for the stream, every node of which the game is to have.
 
 A descriptor is passed as systemd's services pass one: as ancillary data (`SCM_RIGHTS`) with the first byte of its call. `fd` is its place among those passed with the call, which is 0 for the one a `Node` has.

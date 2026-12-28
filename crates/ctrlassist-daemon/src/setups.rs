@@ -6821,7 +6821,7 @@ mod tests {
         let tag = "moonshine/1000/moonshine/".to_string();
         rig.reactor
             .streams
-            .said(Said::Connected(1, tag, say), &handed);
+            .said(Said::Connected(1, tag, None, say), &handed);
         for (index, pad) in [(0, PRIMARY), (1, ASSIST), (2, OTHER)] {
             let asks = FromHost::Pad {
                 index,
@@ -6916,7 +6916,7 @@ mod tests {
         let tag = "moonshine/1000/a1b2c3d4/".to_string();
         rig.reactor
             .streams
-            .said(Said::Connected(1, tag, say), &handed);
+            .said(Said::Connected(1, tag, None, say), &handed);
         let mut pad = connecting(OTHER, "/nowhere/event-capitals");
         pad.identifiers.address = Some("0A:1B:2C:3D:4E:21".to_string());
         rig.reactor.book.arrived(&pad);
@@ -6954,7 +6954,7 @@ mod tests {
         let tag = "moonshine/1000/a1b2c3d4/".to_string();
         rig.reactor
             .streams
-            .said(Said::Connected(1, tag, say), &handed);
+            .said(Said::Connected(1, tag, None, say), &handed);
         rig.reactor
             .book
             .arrived(&connecting(PRIMARY, "/nowhere/event1"));
@@ -6982,7 +6982,7 @@ mod tests {
         let tag = "moonshine/1000/e5f6a7b8/".to_string();
         rig.reactor
             .streams
-            .said(Said::Connected(2, tag, say), &handed);
+            .said(Said::Connected(2, tag, None, say), &handed);
         let asks = FromHost::Pad {
             index: 0,
             address: PRIMARY.strip_prefix("address:").unwrap().to_string(),

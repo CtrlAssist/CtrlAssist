@@ -30,6 +30,7 @@ fn setup(name: &str, phase: Phase) -> Setup {
             battery: None,
             name: "virtual".to_string(),
             identity: "dualsense".to_string(),
+            bluetooth: false,
             node: Some("/dev/input/event261".to_string()),
             speakers: Vec::new(),
             microphones: Vec::new(),

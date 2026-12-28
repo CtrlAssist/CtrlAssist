@@ -1015,6 +1015,9 @@ default ✓ (Not set up) >
     ( ) Xbox
     ( ) DualSense
     ( ) Steam Controller
+  On Bluetooth: Off >
+    ( ) On
+    (o) Off
   Mode: Priority >
     (o) Priority
     ( ) Average

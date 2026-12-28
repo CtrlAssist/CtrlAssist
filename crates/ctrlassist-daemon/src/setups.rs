@@ -24,7 +24,9 @@ use ctrlassist_protocol::binding::{self, Candidate, Part};
 use ctrlassist_protocol::endpoint::{profile, setup};
 use ctrlassist_protocol::error::{ErrorCode, WireError};
 use ctrlassist_protocol::payload::{self, Phase};
-use ctrlassist_protocol::profile::{HideMode, Identity, PadRef, Plan, Profile, ProfileError};
+use ctrlassist_protocol::profile::{
+    HideMode, Identity, PadRef, Plan, PlannedSink, Profile, ProfileError,
+};
 use ctrlassist_protocol::serve::Responder;
 use ctrlassist_protocol::{keys, rpc};
 use tracing::{debug, error, info, warn};
@@ -529,16 +531,14 @@ fn audio_nodes(plan: &Plan) -> Vec<AudioNode> {
 
 impl Entry {
     /// Whether `plan` is of the virtual pads this setup has: as many,
-    /// of the same identities in the same order. Then the setup can take
+    /// of the same identities, on the same bus, in the same order. Then the setup can take
     /// it as it runs, whatever else differs, its pads included: a
     /// virtual pad is made anew only to be another thing to a game.
     fn has_the_virtual_pads_of(&self, plan: &Plan) -> bool {
         self.sinks.len() == plan.sinks.len()
-            && self
-                .sinks
-                .iter()
-                .zip(&plan.sinks)
-                .all(|(has, sink)| has.identity == sink.identity.as_str())
+            && self.sinks.iter().zip(&plan.sinks).all(|(has, sink)| {
+                has.identity == sink.identity.as_str() && has.bluetooth == sink.bluetooth
+            })
     }
 
     /// Running with every pad there, held without one.
@@ -1525,14 +1525,16 @@ fn serial_of(home: &Path, setup: &str, sink: &str) -> String {
 /// Makes one virtual pad of a setup.
 fn make_sink(
     setup: &str,
-    name: &str,
-    identity: Identity,
+    sink: &PlannedSink,
     dualsense: &(PathBuf, DualSenseData),
     steam: &[PathBuf],
 ) -> std::io::Result<VirtualPad> {
     let (home, data) = dualsense;
-    match identity {
-        Identity::DualSense => VirtualPad::dualsense(data, address_of(home, setup, name)),
+    let name = &sink.name;
+    match sink.identity {
+        Identity::DualSense => {
+            VirtualPad::dualsense(data, address_of(home, setup, name), sink.bluetooth)
+        }
         Identity::SteamController => {
             // What the installed Steam has for the pad, read as the pad
             // is made, so that Steam has nothing to offer it.
@@ -1641,7 +1643,7 @@ fn make(
         }
         let made = caught(
             "making a virtual pad",
-            || make_sink(setup, &sink.name, sink.identity, dualsense, &steam),
+            || make_sink(setup, sink, dualsense, &steam),
             || Err(std::io::Error::other("making it panicked")),
         );
         match made {
@@ -2157,6 +2159,7 @@ impl Reactor {
                     battery: None,
                     name: sink.name.clone(),
                     identity: sink.identity.as_str().to_string(),
+                    bluetooth: sink.bluetooth,
                     node: None,
                     speakers: Vec::new(),
                     microphones: Vec::new(),
@@ -4437,7 +4440,8 @@ mod tests {
             sinks: vec![payload::SetupSink {
                 battery: None,
                 name: "virtual".to_string(),
-                identity: "generic".to_string(),
+                identity: plan.sinks[0].identity.as_str().to_string(),
+                bluetooth: plan.sinks[0].bluetooth,
                 node: Some("/dev/input/event99".to_string()),
                 speakers: Vec::new(),
                 microphones: Vec::new(),
@@ -5443,6 +5447,22 @@ mod tests {
         rig.reactor.profiles.put("couch", &grabbed).unwrap();
         let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
         assert!(cost.disruptive, "its pads would be taken another way");
+    }
+
+    /// A virtual DualSense on Bluetooth is another thing to a game than one
+    /// on a cable, so a profile that moves it costs a start afresh.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_virtual_dualsense_moved_to_bluetooth_is_another_start() {
+        let mut rig = rig().await;
+        let dualsense = format!("{PROFILE}identity = \"dualsense\"\n");
+        follow_as(&mut rig.reactor, 7, Phase::Held, &dualsense);
+        rig.reactor.profiles.put("couch", &dualsense).unwrap();
+        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
+        assert!(!cost.disruptive, "the same virtual pad");
+        let moved = format!("{dualsense}bluetooth = true\n");
+        rig.reactor.profiles.put("couch", &moved).unwrap();
+        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
+        assert!(cost.disruptive, "its virtual pad would be on Bluetooth");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -6459,6 +6479,7 @@ mod tests {
             battery: None,
             name: "pad".to_string(),
             identity: "dualsense".to_string(),
+            bluetooth: false,
             node: Some("/dev/input/event99".to_string()),
             speakers: Vec::new(),
             microphones: Vec::new(),

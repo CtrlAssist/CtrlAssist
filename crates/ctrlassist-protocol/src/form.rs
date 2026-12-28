@@ -116,7 +116,7 @@ pub const AUDIO: &str = "audio";
 fn group_of(field: &Field) -> &'static str {
     match (&field.kind, field.key.as_str()) {
         (Kind::Pad, _) => INPUTS,
-        (_, "identity" | "outputs") => OUTPUTS,
+        (_, "identity" | "bluetooth" | "outputs") => OUTPUTS,
         (_, "speaker" | "microphone") => AUDIO,
         (_, "managed") => "",
         _ => ARRANGEMENT,
@@ -377,6 +377,16 @@ fn all_fields() -> Vec<Field> {
             },
             presets: Vec::new(),
             default: Identity::default().as_str().to_string(),
+            group: String::new(),
+        },
+        Field {
+            key: "bluetooth".to_string(),
+            label: "On Bluetooth".to_string(),
+            help: "Whether a DualSense identity says it is on Bluetooth, not on a cable. GE-Proton, with Steam Input off for the game, then gives it the game's haptics, which reach the pads behind it that are on Bluetooth. Only a DualSense identity takes it."
+                .to_string(),
+            kind: Kind::Switch,
+            presets: Vec::new(),
+            default: "false".to_string(),
             group: String::new(),
         },
         Field {

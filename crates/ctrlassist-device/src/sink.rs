@@ -159,6 +159,10 @@ pub enum Request {
         /// Whether the pad answered.
         answered: bool,
     },
+    /// What a game had a virtual DualSense on Bluetooth play on its
+    /// actuators, as GE-Proton writes it: 32 frames at 3 kHz, the left
+    /// sample and then the right in each, eight bits a sample.
+    Felt([i8; 64]),
 }
 
 /// The face buttons of a virtual pad made through uinput, each a key
@@ -475,15 +479,18 @@ impl VirtualPad {
     /// Creates a virtual DualSense through uhid from a connected one's
     /// copied data, answers the kernel's driver as it binds, and waits
     /// for the pad's event node. `address` is the pad's own: the driver
-    /// refuses a second pad with an address it already has.
+    /// refuses a second pad with an address it already has. On
+    /// Bluetooth if `bluetooth` says, with the descriptor and reports of a
+    /// pad there, which GE-Proton pairs with a sound device of its own by
+    /// the address; otherwise on a USB cable.
     ///
     /// # Errors
     ///
     /// Fails if uhid can't be opened, the data isn't whole, or the
     /// kernel's PlayStation driver doesn't take the pad.
-    pub fn dualsense(data: &DualSenseData, address: [u8; 6]) -> io::Result<Self> {
+    pub fn dualsense(data: &DualSenseData, address: [u8; 6], bluetooth: bool) -> io::Result<Self> {
         Ok(Self {
-            kind: Kind::DualSense(Box::new(Emulator::create(data, address)?)),
+            kind: Kind::DualSense(Box::new(Emulator::create(data, address, bluetooth)?)),
         })
     }
 

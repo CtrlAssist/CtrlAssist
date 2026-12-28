@@ -873,6 +873,8 @@ impl Setup {
                 }
                 // Only to be seen by whoever is tapping.
                 Request::Feature { .. } => Ok(()),
+                // Nothing here plays it.
+                Request::Felt(_) => Ok(()),
                 // A level is one endless effect of the pad's own, replaced
                 // as the level changes and stopped at none.
                 Request::Level(level) => {

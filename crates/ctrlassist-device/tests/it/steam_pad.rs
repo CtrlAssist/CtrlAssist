@@ -448,8 +448,12 @@ fn pitch(report: &[u8; 64]) -> i16 {
 /// open as a game's; none where that node isn't this user's.
 fn virtual_dualsense(test: &str, last: u32) -> Option<(VirtualPad, File)> {
     let data = ctrlassist_test::synthetic_dualsense(true);
-    let sink =
-        VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5c00 + last)).unwrap();
+    let sink = VirtualPad::dualsense(
+        &data,
+        ctrlassist_device::own_address(0x7e_5c00 + last),
+        false,
+    )
+    .unwrap();
     let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
     if !ctrlassist_test::can_open_raw(test, &raw, false) {
         return None;

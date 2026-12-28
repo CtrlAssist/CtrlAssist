@@ -1085,6 +1085,47 @@ fn a_preset_s_rumble_is_the_mux_s_feedback() {
     );
 }
 
+/// A virtual DualSense says it is on Bluetooth where the profile asks,
+/// in a preset or in the full form; another identity passes over it, as
+/// a form writes it whatever the identity; and a profile with no preset
+/// can't ask in the preset's key.
+#[test]
+fn a_virtual_dualsense_is_on_bluetooth_where_the_profile_asks() {
+    let disguise = |rest: &str| format!("mode = \"disguise\"\npad = \"model:0001:0001\"\n{rest}");
+    let on = plan(&disguise("identity = \"dualsense\"\nbluetooth = true\n")).unwrap();
+    assert_eq!(
+        (on.sinks[0].identity, on.sinks[0].bluetooth),
+        (Identity::DualSense, true)
+    );
+    let off = plan(&disguise("identity = \"dualsense\"\n")).unwrap();
+    assert!(!off.sinks[0].bluetooth);
+    let mux = plan(
+        "mode = \"priority\"\nprimary = \"model:0001:0001\"\nassist = \"model:0002:0002\"\nidentity = \"dualsense\"\nbluetooth = true\n",
+    )
+    .unwrap();
+    assert!(mux.sinks.iter().all(|sink| sink.bluetooth));
+    for identity in ["xbox", "generic", "steam-controller"] {
+        let passed = plan(&disguise(&format!(
+            "identity = \"{identity}\"\nbluetooth = true\n"
+        )))
+        .unwrap();
+        assert!(!passed.sinks[0].bluetooth, "{identity}");
+    }
+
+    let full = |identity: &str| {
+        format!(
+            "[source.pad]\npad = \"model:0001:0001\"\n[node.mux]\nmux = \"priority\"\ninputs = [\"pad\"]\n[sink.virtual]\ninput = \"mux\"\nidentity = \"{identity}\"\nbluetooth = true\n"
+        )
+    };
+    assert!(plan(&full("dualsense")).unwrap().sinks[0].bluetooth);
+    assert!(!plan(&full("generic")).unwrap().sinks[0].bluetooth);
+
+    let (at, problem) =
+        refusal(&full("dualsense").replace("[source.pad]", "bluetooth = true\n[source.pad]"));
+    assert_eq!(at, "bluetooth", "{problem}");
+    assert!(problem.contains("names none"), "{problem}");
+}
+
 #[test]
 fn a_disguise_is_one_pad_a_mux_of_it_and_a_virtual_pad() {
     let disguise = |rest: &str| format!("mode = \"disguise\"\npad = \"model:0001:0001\"\n{rest}");

@@ -773,7 +773,7 @@ pub(crate) mod tests {
     #[test]
     fn the_profiles_page_lists_each_profile_with_its_mark_and_shows_one() {
         let view = view(Some(Phase::Running));
-        let screen = screen(&view, &App::default(), 104, 30);
+        let screen = screen(&view, &App::default(), 104, 31);
         assert!(
             screen[0].starts_with(" CtrlAssist  [Profiles]  Pads"),
             "{}",
@@ -812,8 +812,9 @@ pub(crate) mod tests {
         assert_shows(&screen, "Managed      Off");
         assert_shows(&screen, "Rename…      stop it first");
         assert_shows(&screen, "Delete…      stop it first");
+        assert_shows(&screen, "On Bluetooth Off");
         assert_eq!(
-            screen[29],
+            screen[30],
             " ↑↓ move  → open  s start/stop  n new  r reload  Tab pads  ? keys  q quit"
         );
     }

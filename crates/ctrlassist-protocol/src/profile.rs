@@ -73,6 +73,11 @@ pub struct Profile {
     /// is [`Identity::Generic`].
     #[serde(default)]
     pub identity: Option<Identity>,
+    /// Whether a preset's virtual DualSenses say they are on Bluetooth and
+    /// not on a USB cable. Only a DualSense identity takes it; another
+    /// passes over it. If absent, they are on a cable.
+    #[serde(default)]
+    pub bluetooth: Option<bool>,
     /// Which pads feel a game's rumble, for a mux preset or a disguise.
     /// If absent, it is [`Rumble::All`].
     #[serde(default)]
@@ -623,6 +628,12 @@ pub struct Sink {
     /// [`Identity::Generic`].
     #[serde(default)]
     pub identity: Identity,
+    /// Whether the virtual pad, a DualSense, says it is on Bluetooth and
+    /// not on a USB cable: GE-Proton then pairs it with a sound device of
+    /// its own and writes it a game's haptics. Only a DualSense identity
+    /// takes it; another passes over it. If absent, it is on a cable.
+    #[serde(default)]
+    pub bluetooth: bool,
 }
 
 /// A reference to the pad a source is.
@@ -796,6 +807,8 @@ pub struct PlannedSink {
     pub name: String,
     /// The identity the virtual pad presents.
     pub identity: Identity,
+    /// Whether the virtual pad, a DualSense, says it is on Bluetooth.
+    pub bluetooth: bool,
 }
 
 /// A profile resolved into its graph, with what each numbered source,
@@ -1225,6 +1238,9 @@ impl Profile {
             sinks.push(PlannedSink {
                 name: name.clone(),
                 identity: sink.identity,
+                // Another identity passes over it, as a form writes it
+                // whatever the identity.
+                bluetooth: sink.bluetooth && sink.identity == Identity::DualSense,
             });
         }
         if sinks.is_empty() {
@@ -1592,6 +1608,7 @@ impl Profile {
                 ("pad", self.pad.is_some()),
                 ("outputs", self.outputs.is_some()),
                 ("identity", self.identity.is_some()),
+                ("bluetooth", self.bluetooth.is_some()),
                 ("rumble", self.rumble.is_some()),
                 ("assist-gyro", self.assist_gyro.is_some()),
                 ("speaker", self.speaker.is_some()),
@@ -1613,18 +1630,23 @@ impl Profile {
             );
         }
         let identity = self.identity.unwrap_or_default();
+        let bluetooth = self.bluetooth.unwrap_or_default();
         let source = |pad: String| Source {
             pad,
             deadzone: None,
         };
-        let sink = |input: String| Sink { input, identity };
+        let sink = |input: String| Sink {
+            input,
+            identity,
+            bluetooth,
+        };
         let mode = match preset {
             Preset::Priority => Ok(MuxMode::Priority),
             Preset::Average => Ok(MuxMode::Average),
             Preset::Toggle => Ok(MuxMode::Toggle),
             Preset::Unicast => Err(Fanout::Unicast),
             Preset::Multicast => Err(Fanout::Multicast),
-            Preset::Disguise => return self.into_disguised(identity),
+            Preset::Disguise => return self.into_disguised(identity, bluetooth),
         };
         match mode {
             Ok(mode) => {
@@ -1759,6 +1781,7 @@ impl Profile {
         }
         self.preset = None;
         self.identity = None;
+        self.bluetooth = None;
         Ok(self)
     }
 
@@ -1771,7 +1794,7 @@ impl Profile {
     ///
     /// Fails if the profile has a key or a value that a disguise
     /// doesn't take, or has no `pad`.
-    fn into_disguised(mut self, identity: Identity) -> Result<Self, ProfileError> {
+    fn into_disguised(mut self, identity: Identity, bluetooth: bool) -> Result<Self, ProfileError> {
         const ONE: &str = "a disguise has one pad, so this is `all` or `none`";
         for (key, present) in [
             ("primary", self.primary.is_some()),
@@ -1820,6 +1843,7 @@ impl Profile {
             Sink {
                 input: "mux".to_string(),
                 identity,
+                bluetooth,
             },
         );
         for (key, choice) in [
@@ -1843,6 +1867,7 @@ impl Profile {
         }
         self.preset = None;
         self.identity = None;
+        self.bluetooth = None;
         Ok(self)
     }
 }

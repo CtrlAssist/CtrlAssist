@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** planned with the maintainer on 2026-12-27, by question and answer; the decisions below are theirs. The first step, reading GE-Proton's sources and Valve's, is done (below); nothing built.
-- **Branch:** `docs/virtual-dualsense-bluetooth-plan`, from `main` as of [#157](https://github.com/CtrlAssist/CtrlAssist/pull/157)'s merge.
-- **Next action:** the Bluetooth descriptor, the second step.
+- **Status:** planned with the maintainer on 2026-12-27, by question and answer; the decisions below are theirs. Steps one to five are done: GE-Proton's sources and Valve's read (below); the Bluetooth descriptor, the emulator's Bluetooth form and its reading of a game's haptics, in the device crate; and the profile's choice, `bluetooth`, in the schema, every client's form and the daemon. The haptics read are passed on to nothing yet.
+- **Branch:** the plan on `docs/virtual-dualsense-bluetooth-plan`, from `main` as of [#157](https://github.com/CtrlAssist/CtrlAssist/pull/157)'s merge; the code on `feat/virtual-dualsense-bluetooth`, on the plan's branch.
+- **Next action:** the sixth step, the game's haptics sent on to the Bluetooth pads behind.
 
 ## Goal
 
@@ -60,3 +60,9 @@ So a virtual DualSense on bus 5 with its own address is paired as a real one wou
 - Valve's Proton, past reading whether it has the way.
 
 ## Deviations
+
+- **Another identity passes over `bluetooth`, where step 4 had it refused,** as the maintainer chose on 2026-12-27. A form writes every field whatever the identity, so a refusal would have made every form with another identity and the switch on a profile the daemon refuses. The Gyro choice is the same: only an identity with motion takes it.
+- **`DualSenseData` is as it was, and the Bluetooth descriptor is always the shipped one,** where step 2 had the data take a pad on either bus. The copied data is kept on disk as a pad's on USB, and the firmware report it carries is the same on Bluetooth but for the checksum the emulator adds.
+- **The virtual pad keeps its name on Bluetooth,** the one a DualSense has on USB, where a real one on Bluetooth is `DualSense Wireless Controller`. GE-Proton goes by the bus, the numbers and the address, not the name.
+- **Steps two to five are one commit,** the change to how a virtual DualSense is made reaching from the device crate through the profile to the daemon at once.
+- **Step 3's test that makes a pad was run on the maintainer's machine, with their leave,** on 2026-12-27, Linux 7.3.9: the kernel's driver bound the Bluetooth form, its `uevent` said bus 5 and its address, a rumble came through `0x31` and a game's haptics through `0x32`.

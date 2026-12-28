@@ -809,6 +809,7 @@ pub(crate) mod tests {
                 battery: None,
                 name: "virtual".to_string(),
                 identity: "generic".to_string(),
+                bluetooth: false,
                 node: Some("/dev/input/event31".to_string()),
                 speakers: Vec::new(),
                 microphones: Vec::new(),

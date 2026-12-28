@@ -73,6 +73,10 @@ fn run() -> Result<()> {
             // thread, so this is the process's only one.
             return unsafe { ctrlassist_tray::service::main(args) };
         }
+        Command::Service(Service::Web(mut args)) => {
+            args.socket = args.socket.or(cli.socket);
+            return ctrlassist_web::service::main(args);
+        }
         command => command,
     };
     let socket = ctrlassist_runtime::dirs::given_or(

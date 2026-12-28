@@ -22,6 +22,7 @@
 * [`ctrlassist service`↴](#ctrlassist-service)
 * [`ctrlassist service daemon`↴](#ctrlassist-service-daemon)
 * [`ctrlassist service tray`↴](#ctrlassist-service-tray)
+* [`ctrlassist service web`↴](#ctrlassist-service-web)
 
 ## `ctrlassist`
 
@@ -296,6 +297,7 @@ Become one of CtrlAssist's long-running processes
 
 * `daemon` — The daemon: owns the pads and virtual pads, and serves the clients
 * `tray` — The system tray: what is running, start and stop, each profile's settings, and notifications
+* `web` — The web service: the settings window as a page, for a browser on this machine, such as the one in Steam's overlay
 
 
 
@@ -325,3 +327,16 @@ The system tray: what is running, start and stop, each profile's settings, and n
 * `--socket <SOCKET>` — The daemon's socket, in place of the one in the user's runtime directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no other default
 * `--config <CONFIG>` — The tray's own file, which keeps its notification switches, in place of `tray.toml` beside the daemon's files
 * `--no-autostart` — Don't ask the session bus to start the daemon when none is running; wait for one to come. For running a daemon by hand beside an installed one, which the bus would start in its place
+
+
+
+## `ctrlassist service web`
+
+The web service: the settings window as a page, for a browser on this machine, such as the one in Steam's overlay
+
+**Usage:** `ctrlassist service web [OPTIONS] --page <PAGE>`
+
+###### **Options:**
+
+* `--socket <SOCKET>` — The daemon's socket, in place of the one in the user's runtime directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no other default
+* `--page <PAGE>` — The directory the page's files are in: what building the page for a browser leaves

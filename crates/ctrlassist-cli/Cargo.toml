@@ -178,6 +178,7 @@ ctrlassist-protocol = { workspace = true, features = ["transport"] }
 ctrlassist-runtime = { workspace = true, features = ["bus", "dirs"] }
 ctrlassist-tray = { workspace = true }
 ctrlassist-tui = { workspace = true }
+ctrlassist-web = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 zenoh = { workspace = true }

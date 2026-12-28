@@ -17,7 +17,7 @@ crates/
   ctrlassist-bridge/          # how a client that can't open a zenoh session, a page in a
                               # browser, reaches the daemon through one that can
   ctrlassist-core/            # the routing model; no dependencies
-  ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`,
+  ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `service web`, `status`,
                               # `diagnostics`, `pads`, `identities`, `identify`, `forget`, `profile`,
                               # `start`, `stop`, `reload`, `select`, `setups`, `tui`;
                               # shell completions
@@ -38,6 +38,8 @@ crates/
                               # host report's reader
   ctrlassist-tray/            # the system tray, with a gettext domain of its own
   ctrlassist-tui/             # the terminal interface, `ctrlassist tui`
+  ctrlassist-web/             # the web service: the page's files and the bridge, on a loopback port
+  ctrlassist-web-page/        # the page a browser runs: for now, what the SDK's client holds, as text
   ctrlassist-test/            # fake pads, the ctrlassist-fixture binary the VM checks
                               # drive, ctrlassist-bench and ctrlassist-sdl-probe
 docs/

@@ -194,6 +194,11 @@
             cargo-llvm-cov
             cargo-nextest
             cargo-shear
+            # Writes the glue a browser loads the web interface's page by
+            # (`just web-page`). It refuses a module made by any other
+            # version of the wasm-bindgen crate than its own, so the two
+            # move together: this one with nixpkgs, that one in Cargo.lock.
+            wasm-bindgen-cli
             # The distro packages (`just package-*`). cargo-auditable embeds
             # each binary's dependency list. cargo-zigbuild and zig drive
             # the build: zig is the linker, so the binary carries an

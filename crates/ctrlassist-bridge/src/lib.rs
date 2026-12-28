@@ -20,6 +20,8 @@
 mod page;
 #[cfg(feature = "service")]
 mod serve;
+#[cfg(target_family = "wasm")]
+pub mod web;
 
 use ctrlassist_protocol::error::WireError;
 use serde::{Deserialize, Serialize};

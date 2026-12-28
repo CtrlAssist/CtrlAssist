@@ -4,7 +4,7 @@
 
 - **Status:** the approach, planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. Nothing is built but the spikes, which are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
 - **Branch:** `feat/web-interface`, the plan and the build on one line, on top of [the removal](kept-profile-runs.md)'s `refactor/remove-update` (#169), which the maintainer put first on 2026-12-27.
-- **Next action:** [the bridge](#the-bridge) built, its first step first: the SDK's upper layers taken off zenoh's own types, on the desktop, with nothing changed in what they do.
+- **Next action:** [the bridge](#the-bridge)'s second step: the frames, and the service's end, with a test that speaks the frames to it by hand. Its first is built: nothing in the SDK but its connection touches the zenoh session.
 
 ## Goal
 

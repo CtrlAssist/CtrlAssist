@@ -59,14 +59,17 @@ use ctrlassist_protocol::payload::ClientKind;
 use tokio::sync::watch;
 use tracing::{debug, error, warn};
 use zenoh::Session;
+use zenoh::key_expr::KeyExpr;
+use zenoh::liveliness::LivelinessToken;
 use zenoh::pubsub::Subscriber;
-use zenoh::sample::{Sample, SampleKind};
+use zenoh::sample::SampleKind;
 use zenoh::session::LinkEventsListener;
+use zenoh_ext::{AdvancedSubscriber, AdvancedSubscriberBuilderExt, HistoryConfig, RecoveryConfig};
 
 use self::open::{ZenohOpener, open_next_session};
 use self::socket::{SocketWatcher, WatchSocket};
 use crate::task::Task;
-use crate::{Error, Result, Service};
+use crate::{BoxError, Error, Result, Service};
 
 /// Returns whether the liveliness token `key` belongs to `service`: the
 /// daemon's own token, or a tray's. A tray's token is parsed as the list
@@ -190,7 +193,7 @@ async fn wait_closed(tokens: &mut watch::Receiver<LivelinessTokens>) {
 /// the liveliness tokens its daemon holds.
 #[derive(Debug)]
 pub(crate) struct DaemonSession {
-    pub(crate) zenoh: Session,
+    zenoh: Session,
     caller: Caller,
     tokens: watch::Receiver<LivelinessTokens>,
     /// Whether the session's zenoh link to its daemon is lost. zenoh
@@ -199,7 +202,128 @@ pub(crate) struct DaemonSession {
     link_lost: watch::Receiver<bool>,
 }
 
+/// What tells one session from another, and so one lifetime of the
+/// daemon's from the next.
+pub(crate) type SessionId = zenoh::session::ZenohId;
+
+/// What is on a key now, as a subscription delivers it: what was put
+/// there, or nothing for a key whose value was deleted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Sample {
+    /// The key it is on.
+    pub(crate) key: String,
+    /// What was put, or `None` for a delete.
+    pub(crate) body: Option<Vec<u8>>,
+}
+
+impl From<zenoh::sample::Sample> for Sample {
+    fn from(sample: zenoh::sample::Sample) -> Self {
+        Self {
+            key: sample.key_expr().to_string(),
+            body: match sample.kind() {
+                SampleKind::Put => Some(sample.payload().to_bytes().into_owned()),
+                SampleKind::Delete => None,
+            },
+        }
+    }
+}
+
+/// Returns whether the key expression `expression` takes in the key
+/// `key`. Neither is one if it isn't a key expression at all.
+pub(crate) fn takes_in(expression: &str, key: &str) -> bool {
+    match (KeyExpr::try_from(expression), KeyExpr::try_from(key)) {
+        (Ok(expression), Ok(key)) => expression.intersects(&key),
+        _ => false,
+    }
+}
+
+/// A subscription, for as long as it is kept.
+#[derive(Debug)]
+#[must_use = "dropping it ends the subscription"]
+pub(crate) enum Subscription {
+    /// One that began with what was published before it.
+    FromStart {
+        /// Held: zenoh ends the subscription as it is dropped.
+        _declared: AdvancedSubscriber<()>,
+    },
+    /// One of what is published from now on.
+    FromNow {
+        /// Held, as the other is.
+        _declared: Subscriber<()>,
+    },
+}
+
+/// A liveliness token of this session's own, for as long as it is kept.
+#[derive(Debug)]
+#[must_use = "dropping it withdraws the token"]
+pub(crate) struct Token {
+    /// Held: zenoh withdraws the token as it is dropped.
+    _declared: LivelinessToken,
+}
+
+/// Declares the liveliness token `key` on `session`.
+pub(crate) async fn declare_token(session: &Session, key: String) -> Result<Token> {
+    session
+        .liveliness()
+        .declare_token(key)
+        .await
+        .map(|declared| Token {
+            _declared: declared,
+        })
+        .map_err(|e| Error::transport("couldn't declare this client's liveliness token", e))
+}
+
 impl DaemonSession {
+    /// Returns what tells this session from any other.
+    pub(crate) fn id(&self) -> SessionId {
+        self.zenoh.zid()
+    }
+
+    /// Returns the zenoh session itself, for a caller that is given it
+    /// to declare on.
+    pub(crate) fn zenoh(&self) -> &Session {
+        &self.zenoh
+    }
+
+    /// Subscribes to `key`, beginning with what was published on it
+    /// before, and asking again for what is missed: `on_sample` is given
+    /// each sample in order.
+    pub(crate) async fn subscribe_from_start(
+        &self,
+        key: String,
+        on_sample: impl Fn(Sample) + Send + Sync + 'static,
+    ) -> std::result::Result<Subscription, BoxError> {
+        self.zenoh
+            .declare_subscriber(key)
+            .callback(move |sample| on_sample(sample.into()))
+            .history(HistoryConfig::default().detect_late_publishers())
+            .recovery(RecoveryConfig::default().heartbeat())
+            .await
+            .map(|declared| Subscription::FromStart {
+                _declared: declared,
+            })
+    }
+
+    /// Subscribes to what is published on `key` from now on.
+    pub(crate) async fn subscribe(
+        &self,
+        key: String,
+        on_sample: impl Fn(Sample) + Send + Sync + 'static,
+    ) -> std::result::Result<Subscription, BoxError> {
+        self.zenoh
+            .declare_subscriber(key)
+            .callback(move |sample| on_sample(sample.into()))
+            .await
+            .map(|declared| Subscription::FromNow {
+                _declared: declared,
+            })
+    }
+
+    /// Declares the liveliness token `key` as this session's own.
+    pub(crate) async fn declare_token(&self, key: String) -> Result<Token> {
+        declare_token(&self.zenoh, key).await
+    }
+
     /// Returns a receiver for the tokens the daemon holds.
     pub(crate) fn tokens(&self) -> watch::Receiver<LivelinessTokens> {
         self.tokens.clone()
@@ -494,7 +618,7 @@ impl TokenSubscription {
             .liveliness()
             .declare_subscriber(keys::alive_wild())
             .history(true)
-            .callback(move |sample: Sample| {
+            .callback(move |sample: zenoh::sample::Sample| {
                 let key = sample.key_expr().to_string();
                 let change = TokenChange {
                     kind: sample.kind(),

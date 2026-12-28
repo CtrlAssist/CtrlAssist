@@ -26,9 +26,9 @@
 use std::future::Future;
 use std::sync::Mutex;
 
+use crate::connection::SessionId as ZenohId;
 use ctrlassist_protocol::{VERSION, rpc};
 use tokio::sync::broadcast;
-use zenoh::session::ZenohId;
 
 use crate::{Error, Result, Service, StateEvent};
 

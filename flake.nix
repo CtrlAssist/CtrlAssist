@@ -199,6 +199,9 @@
             # version of the wasm-bindgen crate than its own, so the two
             # move together: this one with nixpkgs, that one in Cargo.lock.
             wasm-bindgen-cli
+            # `wasm-opt`, which goes over the page's module after that:
+            # a fifth less for the browser to parse.
+            binaryen
             # The distro packages (`just package-*`). cargo-auditable embeds
             # each binary's dependency list. cargo-zigbuild and zig drive
             # the build: zig is the linker, so the binary carries an

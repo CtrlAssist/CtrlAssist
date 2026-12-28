@@ -250,6 +250,22 @@ lto = "thin"
 codegen-units = 1
 opt-level = "s"
 
+# What the web interface's page is built with, for a browser: for size,
+# since all of it is parsed before anything shows. Measured on
+# 2026-12-28 with the whole window in it: 11.9 MB as `release` builds
+# it, 8.0 MB here, and 6.5 MB once `wasm-opt -Oz` has been over what
+# `wasm-bindgen` leaves (`just web-page`); compressed it is 3.4 MB
+# before and 2.5 MB after. `opt-level = "s"` was 0.9 MB larger than
+# "z". `strip` keeps what isn't debug info: `wasm-bindgen` reads the
+# module's own sections to know what the browser must support, warns
+# without them, and takes the names out itself.
+[profile.web-page]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+opt-level = "z"
+strip = "debuginfo"
+
 # evdev from the project's fork, at one commit of its `ctrlassist` branch:
 # upstream's main with the fixes that are on their way to it. See
 # docs/build.md, "Dependencies carried ahead of upstream".

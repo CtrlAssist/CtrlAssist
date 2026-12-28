@@ -55,13 +55,16 @@ wasm:
 
 # The page is a WebAssembly module, the glue `wasm-bindgen` writes for a
 # browser to load it by, and the page that loads them; `ctrlassist
-# service web --page target/web-page` serves what this leaves.
+# service web --page target/web-page` serves what this leaves. The
+# module is built for size, by a profile of its own, and `wasm-opt` goes
+# over it last: the workspace's Cargo.toml has what each saves.
 #
 # Build the web interface's page for a browser, into target/web-page
 [group('dev')]
 web-page:
-    cargo build --release --target wasm32-unknown-unknown -p ctrlassist-web-page
-    wasm-bindgen --target web --out-dir target/web-page target/wasm32-unknown-unknown/release/ctrlassist_web_page.wasm
+    cargo build --profile web-page --target wasm32-unknown-unknown -p ctrlassist-web-page
+    wasm-bindgen --target web --remove-name-section --remove-producers-section --out-dir target/web-page target/wasm32-unknown-unknown/web-page/ctrlassist_web_page.wasm
+    wasm-opt -Oz --output target/web-page/ctrlassist_web_page_bg.wasm target/web-page/ctrlassist_web_page_bg.wasm
     cp crates/ctrlassist-web-page/index.html target/web-page/
     cp packaging/licensing/THIRD-PARTY-LICENSES.html target/web-page/
 

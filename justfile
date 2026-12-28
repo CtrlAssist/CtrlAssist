@@ -775,17 +775,17 @@ completions:
 
 # Build the .deb
 [group('package')]
-package-deb: licenses-html completions package-build
+package-deb: licenses-html completions web-page package-build
     cargo nfpm package -p ctrlassist-cli --no-build --profile dist --target {{ _package_triple }} -f deb
 
 # Build the .rpm
 [group('package')]
-package-rpm: licenses-html completions package-build
+package-rpm: licenses-html completions web-page package-build
     cargo nfpm package -p ctrlassist-cli --no-build --profile dist --target {{ _package_triple }} -f rpm
 
 # Build the Arch package
 [group('package')]
-package-archlinux: licenses-html completions package-build
+package-archlinux: licenses-html completions web-page package-build
     cargo nfpm package -p ctrlassist-cli --no-build --profile dist --target {{ _package_triple }} -f archlinux
 
 # Build the .deb, the .rpm and the Arch package
@@ -797,8 +797,10 @@ package-all: package-deb package-rpm package-archlinux
 # no daemon, and completes its own words; the hiding service runs and
 # refuses what isn't a pad; the window's binary runs as far as saying its
 # release, which needs fontconfig, which it links, and not the libraries
-# it loads at run time to draw with; and everything the package ships is
-# in place.
+# it loads at run time to draw with; the web service finds the page the
+# package installed and serves until it is told to stop, where one with
+# no page would end at once and say so; and everything the package ships
+# is in place.
 _package_checks := '''
     set -eu
     ctrlassist --version
@@ -806,7 +808,13 @@ _package_checks := '''
     COMPLETE=fish ctrlassist -- ctrlassist pro | grep -q profile
     ctrlassist-hider check /dev/null | grep -q refused
     ctrlassist-gui --version
+    timeout --preserve-status --signal TERM 2 ctrlassist --socket /tmp/none.sock service web --port 0
     for file in \
+        /usr/share/ctrlassist/web/index.html \
+        /usr/share/ctrlassist/web/ctrlassist_web_page.js \
+        /usr/share/ctrlassist/web/ctrlassist_web_page_bg.wasm \
+        /usr/share/ctrlassist/web/THIRD-PARTY-LICENSES.html \
+        /usr/lib/systemd/user/ctrlassist-web.service \
         /usr/share/applications/io.github.ctrlassist.CtrlAssist.desktop \
         /usr/share/metainfo/io.github.ctrlassist.CtrlAssist.metainfo.xml \
         /usr/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service \

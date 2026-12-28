@@ -40,6 +40,16 @@ contents = [
     # The daemon and the tray, each user's own services.
     { src = "packaging/systemd/ctrlassist-daemon.service", dst = "/usr/lib/systemd/user/ctrlassist-daemon.service" },
     { src = "packaging/systemd/ctrlassist-tray.service", dst = "/usr/lib/systemd/user/ctrlassist-tray.service" },
+    # The web interface: the settings window as a page for a browser on
+    # the same machine, built by `just web-page` (a package-*
+    # prerequisite), where `ctrlassist service web` looks for it; the
+    # license bundle its About pane opens, by a link to the one below;
+    # and the service's unit, which nothing enables.
+    { src = "target/web-page/index.html", dst = "/usr/share/ctrlassist/web/index.html" },
+    { src = "target/web-page/ctrlassist_web_page.js", dst = "/usr/share/ctrlassist/web/ctrlassist_web_page.js" },
+    { src = "target/web-page/ctrlassist_web_page_bg.wasm", dst = "/usr/share/ctrlassist/web/ctrlassist_web_page_bg.wasm" },
+    { src = "/usr/share/doc/ctrlassist/THIRD-PARTY-LICENSES.html", dst = "/usr/share/ctrlassist/web/THIRD-PARTY-LICENSES.html", type = "symlink" },
+    { src = "packaging/systemd/ctrlassist-web.service", dst = "/usr/lib/systemd/user/ctrlassist-web.service" },
     # The session bus's way of starting the daemon's unit, for a client
     # that finds no daemon.
     { src = "packaging/systemd/io.github.ctrlassist.CtrlAssist.Daemon.service", dst = "/usr/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.Daemon.service" },

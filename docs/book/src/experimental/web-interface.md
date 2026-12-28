@@ -6,15 +6,19 @@ The page is the same window, with the same panes. The [GUI & Tray](../guide/gui-
 
 ## Turning it on
 
-The web interface is off until you turn it on, and so far only the NixOS package carries it.
+The web interface is off until you turn it on. To have it start each time you log in, run this once in a terminal:
 
-On NixOS, set the module's option and rebuild:
+```sh
+systemctl --user enable --now ctrlassist-web.service
+```
+
+On NixOS, set the module's option and rebuild instead:
 
 ```nix
 services.ctrlassist.web = true;
 ```
 
-It then starts each time you log in. To have it only when you want it, leave the option off and run this in a terminal, which keeps running until you stop it with Ctrl+C:
+To have it only when you want it, run this in a terminal, which keeps running until you stop it with Ctrl+C:
 
 ```sh
 ctrlassist service web
@@ -39,6 +43,6 @@ ctrlassist service web --port 7900
 ## What to know first
 
 - **Other people logged in to the same computer can open it too,** and change your profiles through it. It can't be reached from another computer. If you share the computer with someone you wouldn't hand your controller settings to, leave it off.
-- **Only the NixOS package has it.** With another package, `ctrlassist service web` says that no page is installed.
+- **The [Flatpak](flatpak.md) does not have it.** There, `ctrlassist service web` says that no page is installed.
 - **It leaves a few things out** that the window has: showing a profile's file in your file manager, your desktop's accent color, and other languages.
 - **It keeps its own preferences,** such as couch mode, in the browser, apart from the window's.

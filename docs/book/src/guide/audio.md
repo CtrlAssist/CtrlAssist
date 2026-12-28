@@ -45,6 +45,8 @@ What a DualSense game plays to be felt travels as sound, on two more channels of
 
 For haptics, the [hiding service](./profiles.md#visibility) matters. A DualSense plays either rumble or haptics, never both at once, and one that is only grabbed stays on rumble after the first time a game rumbles it: its haptics are then gone, usually until it is plugged in again.
 
+**A game under Proton sends a virtual DualSense no haptics.** Proton finds a DualSense's sound card by the USB device the controller and its card both hang from, and a virtual controller has none, so the game gives it rumble and trigger effects, but never the effects it authors for the actuators, its **authored haptics**. Making CtrlAssist's device your desktop's default output doesn't bring them back: the game's stereo sound fills the haptics channels too, and the controllers vibrate to its whole mix, music and voices, which is **audio-to-haptics**, not the game's own.
+
 ## Over Bluetooth
 
 Linux gives a DualSense on Bluetooth no sound card, so CtrlAssist sends it its sound itself: the speaker or headphones, and haptics. Three things differ from USB.

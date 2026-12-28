@@ -2,9 +2,7 @@
 
 [Moonshine](https://github.com/hgaiser/moonshine) streams a game from your computer to a [Moonlight](https://moonlight-stream.org/) client, and makes the client's controllers on your computer for the game to read. CtrlAssist can stand between the two: a profile takes the controllers of the people on the couch at the other end, and the game gets CtrlAssist's one virtual controller in their place.
 
-**This needs a Moonshine that has not been released.** Since 0.20, Moonshine runs each game in a sandbox of its own and keeps a stream's controllers to it, which shuts out every program outside it, CtrlAssist among them. The changes that let the two work together are written and have been offered to Moonshine as a branch, [`remapper`](https://github.com/CtrlAssist/moonshine/tree/remapper), of a copy of it. Until Moonshine has them, streaming through CtrlAssist means building Moonshine from that branch.
-
-**None of this has been played.** It was built and tested in virtual machines with no graphics card and no Moonlight client, against Moonshine's own tools. A real stream, with Steam, is still to be tried.
+**This needs a Moonshine that has not been released.** Since 0.20, Moonshine runs each game in a sandbox of its own and keeps a stream's controllers to it, which shuts out every program outside it, CtrlAssist among them. The changes that let the two work together are written, and are yet to be offered to Moonshine. Until Moonshine has them, streaming through CtrlAssist means building Moonshine from a copy of it that has them: its branch [`vplus-haptics`](https://github.com/CtrlAssist/moonshine/tree/vplus-haptics), or [`remapper-2`](https://github.com/CtrlAssist/moonshine/tree/remapper-2), which lacks only the DualSense haptics a Moonlight V+ client asks for.
 
 ## Setting it up
 
@@ -26,7 +24,7 @@ Make a profile that names the stream's controllers, as you would for controllers
 - **While the profile runs,** the game in the stream has CtrlAssist's virtual controller and none of the client's.
 - **With no profile on them,** the game has the client's controllers, as with no CtrlAssist installed. So it does if CtrlAssist stops, or was never started.
 - **A controller at the desk and one in the stream can share a profile.** Its virtual controller goes to the stream.
-- **You change a running profile from the desk,** in the window or the tray, as you would any other: the stream has no window of CtrlAssist's. This is how it is built, and has not been tried on a stream.
+- **You change a running profile from the desk,** in the window or the tray, as you would any other: the stream has no window of CtrlAssist's.
 - **A DualSense's motion, touchpad, lightbar and rumble** carry through a virtual DualSense, both ways.
 
 ## Several people streaming from one computer

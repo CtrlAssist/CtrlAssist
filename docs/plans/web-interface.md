@@ -241,7 +241,7 @@ The maintainer tried the third spike's Slint page in Steam's overlay on 2026-12-
 | The look | the window's own, and it stays the window's as that changes | close, and kept close by hand |
 | What a browser finds in the page | one canvas | 9 links, buttons and fields on a profile's page |
 | The window's steering by keys and by a pad | not carried: see below | the browser's own, by Tab and by the overlay |
-| Narrower than the window's least size | cut off, with a scroll bar | the columns as they are; a narrow layout is CSS to write |
+| Smaller than the window's least size | scrolls | the columns as they are; a narrow layout is CSS to write |
 | Translations | none: Slint's gettext doesn't build for a browser | the service's, as the tray's and the model's |
 
 **Read from it:**

@@ -1,5 +1,5 @@
-//! The profile schema: the architecture's examples as fixtures, and what
-//! is said about a profile that is wrong.
+//! Tests of the profile schema: the architecture's examples, kept as
+//! fixtures, and the errors reported for a profile that is wrong.
 
 #![expect(clippy::unwrap_used, reason = "tests fail loudly")]
 
@@ -12,14 +12,15 @@ use ctrlassist_core::{
     NamedSwitch, NodeId, NodeSpec, PadState, Rule, SinkId, SourceId, SourceSpec, Switch, gamepad,
 };
 use ctrlassist_protocol::profile::{
-    Hide, Identity, PadRef, Plan, Profile, ProfileError, button_names,
+    HideMode, Identity, PadRef, Plan, Profile, ProfileError, button_names,
 };
 
 fn plan(text: &str) -> Result<Plan, ProfileError> {
     Profile::from_toml(text)?.plan()
 }
 
-/// Where a profile is wrong and what is said, for one that must be.
+/// Returns where a profile that must be refused is wrong, and what the
+/// error says.
 fn refusal(text: &str) -> (String, String) {
     let error = plan(text).unwrap_err();
     (error.at.clone(), error.problem)
@@ -63,7 +64,8 @@ fn a_preset_is_two_pads_a_mux_and_a_virtual_pad() {
         switches: Vec::new(),
         sources: vec![source(0.1), source(0.1)],
         nodes: vec![NodeSpec::Mux {
-            // The primary first, the assist after it and so above it.
+            // The primary comes first. The assist comes after it and so
+            // outranks it.
             inputs: vec![Input::Source(SourceId(1)), Input::Source(SourceId(0))],
             config: MuxConfig::new(Mode::Priority, &Layout::gamepad()),
         }],
@@ -107,7 +109,7 @@ fn the_full_form_is_the_graph_it_describes() {
             tuned.rules[index].1 = Rule::Blended;
         }
     }
-    // Only the first of its inputs, `two`, feels this mux's feedback.
+    // Only the first of its inputs, `two`, receives this mux's feedback.
     tuned.feedback = MuxFeedback::Inputs(0b01);
     let expected = GraphSpec {
         audio: Vec::new(),
@@ -130,7 +132,7 @@ fn the_full_form_is_the_graph_it_describes() {
         sinks: vec![Input::Node(first, 0), Input::Node(second, 0)],
     };
     assert_eq!(plan.graph, expected);
-    // And the core agrees it is a graph.
+    // The core accepts it as a graph too.
     Graph::build(plan.graph).unwrap();
 }
 
@@ -151,8 +153,8 @@ fn every_preset_plans_to_a_graph_that_builds() {
         .unwrap();
         let names: Vec<&str> = plan.sinks.iter().map(|sink| sink.name.as_str()).collect();
         assert_eq!(names, ["virtual-0", "virtual-1", "virtual-2"], "{preset}");
-        // One pad outranks nobody, so no deadzone keeps a small movement
-        // from the games.
+        // The one pad has no other to outrank, so there is no deadzone
+        // to keep a small movement from the games.
         assert!(
             plan.graph
                 .sources
@@ -170,13 +172,13 @@ fn every_preset_plans_to_a_graph_that_builds() {
         );
         Graph::build(plan.graph).unwrap();
     }
-    // One pad as one virtual pad, of the identity asked.
+    // One pad becomes one virtual pad, with the identity asked for.
     let disguise =
         plan("mode = \"disguise\"\npad = \"model:045e:0b12\"\nidentity = \"xbox\"\n").unwrap();
     assert_eq!(disguise.sinks[0].identity, Identity::Xbox);
     assert_eq!(disguise.graph.sinks, [Input::Node(NodeId(0), 0)]);
     Graph::build(disguise.graph).unwrap();
-    // Two virtual pads unless told otherwise.
+    // There are two virtual pads unless the profile says otherwise.
     assert_eq!(
         plan("mode = \"unicast\"\npad = \"model:045e:0b12\"\n")
             .unwrap()
@@ -186,9 +188,9 @@ fn every_preset_plans_to_a_graph_that_builds() {
     );
 }
 
-/// A preset of one pad passes a stick and a trigger barely moved, which
-/// the deadzone a source has unless a profile says would keep from the
-/// games, as it does for a preset of two pads.
+/// Checks that a preset of one pad passes on a stick and a trigger that
+/// have barely moved. The default deadzone of a source would keep such
+/// movements from the games, as it does in a preset of two pads.
 #[test]
 fn a_preset_of_one_pad_passes_what_rests_inside_a_source_s_usual_deadzone() {
     let barely = PadState::NEUTRAL
@@ -210,7 +212,8 @@ fn a_preset_of_one_pad_passes_what_rests_inside_a_source_s_usual_deadzone() {
             "{preset}"
         );
     }
-    // The primary, the second source by its name.
+    // The primary is the second source, because sources are numbered in
+    // name order.
     assert_eq!(
         read(
             "mode = \"priority\"\nprimary = \"model:045e:0b12\"\nassist = \"model:054c:0ce6\"\n",
@@ -263,8 +266,8 @@ fn a_switch_is_a_button_by_name_on_any_input_or_one_or_none() {
         "node.m.switch.input"
     );
     assert_eq!(node("switch = true").unwrap_err().at, "node.m.switch");
-    // A key the table doesn't have is refused where it is, as in any
-    // other table.
+    // A key that the table doesn't have is refused with its line, as in
+    // any other table.
     let error = node("switch = { button = \"start\", input = \"a\", hold = true }").unwrap_err();
     assert_eq!(error.at, "line 8");
     assert!(error.problem.contains("unknown field `hold`"), "{error}");
@@ -303,8 +306,9 @@ fn a_pad_is_an_address_a_known_name_or_a_model() {
         PadRef::parse("model:054c:09cc"),
         Some(PadRef::Model(0x054c, 0x09cc))
     );
-    // The vendor and product in capitals are the numbers the device
-    // crate writes in lowercase; the serial, port or name is kept.
+    // A vendor and product typed in capitals become the lowercase
+    // numbers that the device crate writes. The serial, port or name is
+    // kept as written.
     assert_eq!(
         PadRef::parse("serial:054C:09CC:7EED821FFB17"),
         exact("serial:054c:09cc:7EED821FFB17")
@@ -321,26 +325,27 @@ fn a_pad_is_an_address_a_known_name_or_a_model() {
         PadRef::parse("model:054C:09CC"),
         Some(PadRef::Model(0x054c, 0x09cc))
     );
-    // An address that is no MAC address, as a Steam Controller's serial
-    // number is, is kept as written.
+    // An address that isn't a MAC address, such as a Steam Controller's
+    // serial number, is kept as written.
     assert_eq!(
         PadRef::parse("address:FX12AB34CD"),
         exact("address:FX12AB34CD")
     );
-    // Typed in other capitals, it is the same pad; another serial isn't.
+    // Typed in different capitals, it still refers to the same pad. A
+    // different serial number doesn't.
     let typed = PadRef::parse("address:fx12ab34cd").unwrap();
     assert!(typed.matches("address:FX12AB34CD", 0x28de, 0x1302));
     assert!(!typed.matches("address:FX12AB34CE", 0x28de, 0x1302));
-    assert!(PadRef::names(
+    assert!(PadRef::is_same_id(
         "address:0a:1b:2c:3d:4e:14",
         "address:0a:1b:2c:3d:4e:14"
     ));
-    assert!(!PadRef::names(
+    assert!(!PadRef::is_same_id(
         "serial:054c:09cc:abc",
         "serial:054c:09cc:ABC"
     ));
-    // Twelve hex digits are a MAC address without its colons, refused
-    // with how to write it.
+    // Twelve hex digits are a MAC address without its colons. They are
+    // refused, and the error says how to write the address.
     assert_eq!(PadRef::parse("address:0a1b2c3d4e14"), None);
     let bare = Profile::check("mode = \"unicast\"\npad = \"address:0A1B2C3D4E14\"\n").unwrap_err();
     assert!(bare.problem.contains("without its colons"), "{bare:?}");
@@ -476,7 +481,7 @@ fn what_is_wrong_with_a_profile_is_said_with_where() {
         "`my controller` isn't a pad",
     );
 
-    // What the core refuses is passed on.
+    // An error from the core is passed on.
     said(
         with(
             "[node.x]\nmux = \"priority\"\ninputs = [\"a\", \"y\"]\n[node.y]\nmux = \"priority\"\ninputs = [\"b\", \"x\"]\n[sink.o]\ninput = \"x\"\n",
@@ -486,8 +491,9 @@ fn what_is_wrong_with_a_profile_is_said_with_where() {
     );
 }
 
-/// What the core would refuse of a node or a source is said with where
-/// it is, even where it is a default the profile didn't write.
+/// Checks that a node or a source that the core would refuse is reported
+/// with its location, even if what is wrong is a default that the
+/// profile didn't write.
 #[test]
 fn a_refusal_the_core_would_make_is_said_with_where() {
     let base = "[source.a]\npad = \"model:0001:0001\"\n[source.b]\npad = \"model:0002:0002\"\n";
@@ -502,21 +508,23 @@ fn a_refusal_the_core_would_make_is_said_with_where() {
         )
     };
     for (text, want_at, want) in [
-        // Never reached, so a group never changes hands.
+        // A control can never reach this level, so a group would never
+        // change hands.
         (
             mux("engage = 1.5\nrelease = 0.5\n"),
             "node.m.engage",
             "more than 0 and at most 1",
         ),
         (mux("engage = nan\n"), "node.m.engage", "at most 1"),
-        // Never gone below, so a group never changes hands back.
+        // A control can never go below this level, so a group would
+        // never change hands back.
         (mux("release = 0.0\n"), "node.m.release", "never let go"),
         (
             mux("engage = 0.1\nrelease = 0.5\n"),
             "node.m.release",
             "`release` (0.5) is at most `engage` (0.1)",
         ),
-        // Only one written: it is that one that is wrong.
+        // Only one of the two is written, so the error names that one.
         (
             mux("release = 0.2\n"),
             "node.m.release",
@@ -561,8 +569,8 @@ fn a_refusal_the_core_would_make_is_said_with_where() {
     }
     plan(&mux("engage = 1.0\nrelease = 1.0\n")).unwrap();
     plan(&demux(16)).unwrap();
-    // A deadzone from 0 to just short of 1 leaves some travel; none
-    // written is the default, which does too.
+    // A deadzone from 0 to just short of 1 leaves some travel. So does
+    // the default, which applies if none is written.
     for deadzone in ["deadzone = 0.0\n", "deadzone = 0.99\n", ""] {
         let text =
             format!("[source.a]\npad = \"model:0001:0001\"\n{deadzone}[sink.o]\ninput = \"a\"\n");
@@ -581,8 +589,8 @@ fn a_refusal_the_core_would_make_is_said_with_where() {
         );
     }
 
-    // A toggle of one input switches on that input's button, not on a
-    // second input it doesn't have.
+    // A toggle of one input is switched by that input's button, and not
+    // by the button of a second input, which it doesn't have.
     let one =
         format!("{base}[node.m]\nmux = \"toggle\"\ninputs = [\"a\"]\n[sink.o]\ninput = \"m\"\n");
     match plan(&one).unwrap().graph.nodes.remove(0) {
@@ -597,8 +605,8 @@ fn a_refusal_the_core_would_make_is_said_with_where() {
     }
 }
 
-/// A switch is only for a node that selects: on one that doesn't, it
-/// would only keep its button from the game.
+/// Checks that a switch is accepted only on a node that selects. On any
+/// other node it would only keep its button from the game.
 #[test]
 fn a_switch_is_for_a_node_that_selects() {
     let base = "[source.a]\npad = \"model:0001:0001\"\n[source.b]\npad = \"model:0002:0002\"\n";
@@ -623,7 +631,8 @@ fn a_switch_is_for_a_node_that_selects() {
             ),
             "node.m.switch",
         ),
-        // A toggle whose rules leave nothing switched, with a switch.
+        // A toggle that has a switch, but whose rules leave nothing
+        // switched.
         (
             mux(
                 "toggle",
@@ -653,8 +662,8 @@ fn a_switch_is_for_a_node_that_selects() {
             button: gamepad::SELECT
         })
     );
-    // A toggle whose rules leave nothing switched doesn't take the
-    // toggle's own switch, and a priority mux has none to take.
+    // A toggle whose rules leave nothing switched doesn't get the
+    // toggle's default switch, and a priority mux has no default switch.
     assert_eq!(
         switch_of(&mux(
             "toggle",
@@ -663,7 +672,8 @@ fn a_switch_is_for_a_node_that_selects() {
         None
     );
     assert_eq!(switch_of(&mux("priority", "")), None);
-    // A multicast has no switch of its own, and `false` says as much.
+    // A multicast has no default switch, and writing `false` is accepted
+    // as meaning the same.
     assert_eq!(
         switch_of(&format!(
             "{base}[node.d]\ndemux = \"multicast\"\ninput = \"a\"\noutputs = 2\nswitch = false\n[sink.o]\ninput = \"d\"\n"
@@ -672,8 +682,10 @@ fn a_switch_is_for_a_node_that_selects() {
     );
 }
 
-/// A profile of thousands of virtual pads fits in a file the daemon
-/// takes; it is refused, saying how many, before anything is made.
+/// Checks that a profile with too many pads, nodes or virtual pads is
+/// refused before anything is made, with an error that says how many it
+/// has. A file that the daemon accepts is large enough to describe
+/// thousands of virtual pads.
 #[test]
 fn a_profile_has_at_most_32_pads_64_nodes_and_32_virtual_pads() {
     let sources = |count: usize| -> String {
@@ -715,7 +727,7 @@ fn a_profile_has_at_most_32_pads_64_nodes_and_32_virtual_pads() {
     }
 }
 
-/// The one mux of a profile's plan, as configured.
+/// Returns the configuration of the only mux in a profile's plan.
 fn mux_of(text: &str) -> MuxConfig {
     let nodes = plan(text).unwrap().graph.nodes;
     let mut muxes = nodes.into_iter().filter_map(|node| match node {
@@ -752,8 +764,8 @@ fn a_preset_names_the_assists_button_that_takes_the_motion() {
             .map(|gyro| gyro.button),
         Some(gamepad::TOUCHPAD)
     );
-    // So are the back buttons, in SDL's order, and capacitive touch is
-    // not.
+    // The back buttons have names too, in SDL's order. The capacitive
+    // touches aren't among the buttons' names.
     for (name, paddle) in [
         ("paddle-1", gamepad::PADDLE_1),
         ("paddle-2", gamepad::PADDLE_2),
@@ -931,9 +943,9 @@ fn text_that_is_not_a_profile_is_refused_with_its_line() {
         "schema: this profile is for schema 2, and this version reads up to 1"
     );
     assert_eq!(refused("schema = 0\n").at, "schema");
-    // A newer schema is said to be one even where the file has keys this
-    // version doesn't know, as a newer file may well have, wherever the
-    // schema is written.
+    // A newer schema is reported as such even if the file has keys that
+    // this version doesn't know, as a newer file may well have, at the
+    // top level or in a table.
     for newer in [
         "schema = 2\nmode = \"priority\"\nfuture = true\n",
         "mode = \"priority\"\n[node.m]\nnew-key = 1\n",
@@ -1001,8 +1013,9 @@ fn checking_a_profile_reads_it_and_works_it_out() {
     assert_eq!(Profile::check("preset =").unwrap_err().at, "line 1");
 }
 
-/// Any profile may say how its pads are kept from games, a preset or
-/// the full form, and one that doesn't means as well as can be.
+/// Checks that any profile, whether a preset or in the full form, can
+/// set how its pads are kept from games, and that the pads of one that
+/// doesn't are hidden as well as possible.
 #[test]
 fn a_profile_says_how_its_pads_are_hidden() {
     let preset = |hide: &str| {
@@ -1010,18 +1023,19 @@ fn a_profile_says_how_its_pads_are_hidden() {
             "mode = \"priority\"\nprimary = \"model:0001:0001\"\nassist = \"model:0002:0002\"\n{hide}"
         )
     };
-    assert_eq!(plan(&preset("")).unwrap().hide, Hide::Full);
-    for hide in Hide::ALL {
+    assert_eq!(plan(&preset("")).unwrap().hide, HideMode::Full);
+    for hide in HideMode::ALL {
         let said = format!("hide = \"{}\"\n", hide.as_str());
         assert_eq!(plan(&preset(&said)).unwrap().hide, hide);
         assert_eq!(plan(&format!("{said}{FULL}")).unwrap().hide, hide);
     }
-    assert_eq!(plan(FULL).unwrap().hide, Hide::Full);
+    assert_eq!(plan(FULL).unwrap().hide, HideMode::Full);
     assert!(plan(&preset("hide = \"somewhat\"\n")).is_err());
 }
 
-/// A preset of two pads may say who feels rumble, as a disguise may of
-/// its one, and means what the full form means by a mux's `feedback`.
+/// Checks that `rumble` in a preset of two pads means the same as a
+/// mux's `feedback` in the full form. A disguise may set it too, for its
+/// one pad.
 #[test]
 fn a_preset_s_rumble_is_the_mux_s_feedback() {
     let preset = |rumble: &str| {
@@ -1047,13 +1061,13 @@ fn a_preset_s_rumble_is_the_mux_s_feedback() {
             "{rumble}"
         );
     }
-    // The two that differ really do.
+    // The primary alone and the assist alone give different graphs.
     assert_ne!(
         plan(&preset("rumble = \"primary\"\n")).unwrap().graph,
         plan(&preset("rumble = \"assist\"\n")).unwrap().graph
     );
 
-    // It belongs to those presets and a disguise alone.
+    // The key belongs only to the presets of two pads and to a disguise.
     let (at, problem) =
         refusal("mode = \"unicast\"\npad = \"model:0001:0001\"\nrumble = \"primary\"\n");
     assert_eq!(at, "rumble");
@@ -1079,7 +1093,7 @@ fn a_disguise_is_one_pad_a_mux_of_it_and_a_virtual_pad() {
             "[source.pad]\npad = \"model:0001:0001\"\ndeadzone = 0\n[node.mux]\nmux = \"priority\"\ninputs = [\"pad\"]\n{node}[sink.virtual]\ninput = \"mux\"\nidentity = \"dualsense\"\n{rest}"
         )
     };
-    // What any profile may say of itself, which the expansion carries.
+    // These keys belong to any profile, and the expansion keeps them.
     let kept = "managed = true\nhide = \"grab\"\n";
     let same = |preset: &str, node: &str, rest: &str| {
         let preset = plan(&disguise(&format!(
@@ -1087,11 +1101,12 @@ fn a_disguise_is_one_pad_a_mux_of_it_and_a_virtual_pad() {
         )))
         .unwrap();
         let full = plan(&format!("{kept}{}", full(node, rest))).unwrap();
-        // The whole plan: the graph, each name, the pad and the identity.
+        // This compares the whole plan: the graph, each name, the pad
+        // and the identity.
         assert_eq!(preset, full);
         assert_eq!(
             (preset.sinks[0].identity, preset.managed, preset.hide),
-            (Identity::DualSense, true, Hide::Grab)
+            (Identity::DualSense, true, HideMode::Grab)
         );
         Graph::build(preset.graph).unwrap();
     };
@@ -1105,9 +1120,9 @@ fn a_disguise_is_one_pad_a_mux_of_it_and_a_virtual_pad() {
     );
     same("speaker = \"none\"\n", "", "");
 
-    // Its one pad has no deadzone: nobody is outranked, and a small
-    // movement is the game's to judge. Nor a switch, which would keep a
-    // button from the game.
+    // The one pad has no deadzone, because it has no other to outrank
+    // and a small movement is for the game to judge. The mux has no
+    // switch either, because a switch would keep a button from the game.
     let plan_of = plan(&disguise("")).unwrap();
     assert_eq!(plan_of.graph.sources, [source(0.0)]);
     let NodeSpec::Mux { config, inputs } = &plan_of.graph.nodes[0] else {
@@ -1139,7 +1154,7 @@ fn a_disguise_is_one_pad_a_mux_of_it_and_a_virtual_pad() {
         "assist-gyro",
         "priority and average",
     );
-    // One pad is all of them or none.
+    // With only one pad, the choices are `all` and `none`.
     for (key, words) in [
         ("rumble", &["primary", "assist"][..]),
         ("speaker", &["primary", "assist", "active"][..]),
@@ -1154,22 +1169,25 @@ fn a_disguise_is_one_pad_a_mux_of_it_and_a_virtual_pad() {
         }
     }
 
-    // Lacking only its pad, it is kept with that still to choose.
-    assert_eq!(Profile::unchosen("mode = \"disguise\"\n"), ["pad"]);
+    // A disguise that lacks only its pad can be kept, with the pad still
+    // to be chosen.
+    assert_eq!(Profile::unchosen_pads("mode = \"disguise\"\n"), ["pad"]);
     assert_eq!(
-        Profile::unchosen("mode = \"disguise\"\nrumble = \"none\"\n"),
+        Profile::unchosen_pads("mode = \"disguise\"\nrumble = \"none\"\n"),
         ["pad"]
     );
-    assert!(Profile::unchosen("mode = \"disguise\"\noutputs = 2\n").is_empty());
+    assert!(Profile::unchosen_pads("mode = \"disguise\"\noutputs = 2\n").is_empty());
 }
 
 mod form {
-    //! The described fields against the profiles they stand for.
+    //! Tests of the form's fields against the profiles that they stand
+    //! for.
 
     use ctrlassist_protocol::form::{self, Kind, Values};
     use ctrlassist_protocol::profile::Profile;
 
-    /// A value the field could hold, and another.
+    /// Returns values that the field could hold: each of its choices,
+    /// one pad, the ends of its range, or both settings of a switch.
     fn samples(field: &form::Field) -> Vec<String> {
         match &field.kind {
             Kind::Choice { choices } => choices.iter().map(|choice| choice.value.clone()).collect(),
@@ -1180,19 +1198,20 @@ mod form {
         }
     }
 
-    /// Whether `preset` offers `value` of the field.
+    /// Returns whether `preset` offers `value` of the field.
     fn offers(field: &form::Field, preset: &str, value: &str) -> bool {
         let Kind::Choice { choices } = &field.kind else {
             return true;
         };
         choices
             .iter()
-            .any(|choice| choice.value == value && choice.offered_in(preset))
+            .any(|choice| choice.value == value && choice.is_offered_in(preset))
     }
 
-    /// One pad feels a game or doesn't, and is heard or isn't: a disguise
-    /// is offered those two of each field's choices, by the labels the
-    /// presets of two pads read them by too.
+    /// Checks that a disguise is offered only two choices, on and off,
+    /// for its rumble, its speaker and its microphone, because it has
+    /// only one pad. The choices have the same labels in the presets of
+    /// two pads.
     #[test]
     fn a_disguise_is_offered_on_and_off() {
         let fields = form::fields();
@@ -1206,7 +1225,7 @@ mod form {
             let offered = |preset: &str| -> Vec<(&str, &str)> {
                 choices
                     .iter()
-                    .filter(|choice| choice.offered_in(preset))
+                    .filter(|choice| choice.is_offered_in(preset))
                     .map(|choice| (choice.value.as_str(), choice.label.as_str()))
                     .collect()
             };
@@ -1246,9 +1265,10 @@ mod form {
         assert_eq!(read.get("outputs"), None);
     }
 
-    /// A choice kept from a preset of two pads isn't written for one
-    /// that doesn't offer it, so changing the mode leaves a profile the
-    /// daemon keeps, the field at its default.
+    /// Checks that a choice kept from a preset of two pads isn't written
+    /// for a preset that doesn't offer it. Changing the mode therefore
+    /// leaves a profile that the daemon keeps, with the field at its
+    /// default.
     #[test]
     fn a_choice_the_preset_does_not_offer_is_left_out() {
         let fields = form::fields();
@@ -1270,7 +1290,7 @@ mod form {
             (read["rumble"].as_str(), read["speaker"].as_str()),
             ("all", "none")
         );
-        // The same values are a preset of two pads' own.
+        // A preset of two pads offers all of the same values.
         values.insert("mode".to_string(), "toggle".to_string());
         values.insert("primary".to_string(), "model:0001:0001".to_string());
         values.insert("assist".to_string(), "model:0002:0002".to_string());
@@ -1280,10 +1300,11 @@ mod form {
         Profile::check(&toml).unwrap();
     }
 
-    /// A field says which of its values a preset offers: not a choice of
-    /// other presets alone. A word that is none of its choices is no
-    /// such choice, nor is any value of a field that isn't of choices,
-    /// so a form writes it for the daemon's check to refuse.
+    /// Checks which values a field accepts under a preset. The only
+    /// value it doesn't accept is a choice that only other presets
+    /// offer. It accepts a word that is none of its choices, and a field
+    /// that doesn't have choices accepts any value, so that a form
+    /// writes the value and the daemon's check refuses it.
     #[test]
     fn a_field_says_which_of_its_values_a_preset_offers() {
         let fields = form::fields();
@@ -1301,7 +1322,7 @@ mod form {
             ("managed", "disguise", "perhaps", true),
         ] {
             assert_eq!(
-                field(key).offers(preset, value),
+                field(key).accepts(preset, value),
                 offered,
                 "{key} = {value} in {preset}"
             );
@@ -1319,8 +1340,9 @@ mod form {
         assert!(Profile::check(&toml).is_err());
     }
 
-    /// What a profile leaves out stands at its field's default, so a
-    /// default is a choice that every preset its field belongs to offers.
+    /// Checks that a field's default is offered by every preset that the
+    /// field belongs to, because a field that a profile leaves out is at
+    /// its default.
     #[test]
     fn a_default_is_offered_wherever_its_field_belongs() {
         let fields = form::fields();
@@ -1329,7 +1351,7 @@ mod form {
         for field in fields.iter().filter(|field| !field.default.is_empty()) {
             for preset in presets.iter().filter(|preset| field.applies_to(preset)) {
                 assert!(
-                    offers(field, preset, &field.default) && field.offers(preset, &field.default),
+                    offers(field, preset, &field.default) && field.accepts(preset, &field.default),
                     "{}: {preset}",
                     field.key
                 );
@@ -1339,8 +1361,9 @@ mod form {
         assert!(checked > 20, "only {checked} checked");
     }
 
-    /// Every preset, with every other field at each of its values in
-    /// turn, writes a profile the daemon would keep, and reads back.
+    /// Checks that what a form writes is a profile the daemon would
+    /// keep, and that it reads back as written. The test covers every
+    /// preset, with every other field at each of its values in turn.
     #[test]
     fn what_a_form_writes_is_a_profile_and_reads_back_as_written() {
         let fields = form::fields();
@@ -1348,7 +1371,7 @@ mod form {
         assert_eq!(presets.len(), 6);
         let mut made = 0;
         for preset in &presets {
-            // A filled form, every field at its first value.
+            // A filled-in form, with every field at its first value.
             let mut base = Values::new();
             for field in &fields {
                 base.insert(field.key.clone(), samples(field)[0].clone());
@@ -1356,7 +1379,8 @@ mod form {
             base.insert(form::PRESET.to_string(), preset.clone());
             for field in fields.iter().skip(1) {
                 for value in samples(field) {
-                    // What the preset doesn't offer has a test of its own.
+                    // A choice that the preset doesn't offer has a test
+                    // of its own.
                     if !offers(field, preset, &value) {
                         continue;
                     }
@@ -1366,8 +1390,9 @@ mod form {
                     Profile::check(&toml)
                         .unwrap_or_else(|problem| unreachable!("{problem}\n{toml}"));
                     made += 1;
-                    // Read back: every field of this preset, at what was
-                    // set, and none that isn't its own.
+                    // Reading it back gives every field of this preset
+                    // at the value that was set, and no field that isn't
+                    // the preset's.
                     let read = form::from_toml(&fields, &toml).unwrap();
                     for field in &fields {
                         if field.applies_to(preset) {
@@ -1393,7 +1418,7 @@ mod form {
             ("identity", "generic"),
             ("rumble", "all"),
             ("managed", "false"),
-            // Not this preset's, and so not written.
+            // This field isn't the preset's, so it isn't written.
             ("outputs", "4"),
         ] {
             values.insert(key.to_string(), value.to_string());
@@ -1410,8 +1435,9 @@ mod form {
         assert_eq!(read.get("outputs"), None);
     }
 
-    /// A value that isn't what its field holds is written as a string,
-    /// so it can add nothing to the profile and the check refuses it.
+    /// Checks that a value that isn't of its field's kind is written as
+    /// a string, so that it can add nothing to the profile and the check
+    /// refuses it.
     #[test]
     fn a_value_can_add_nothing_to_what_a_form_writes() {
         let fields = form::fields();
@@ -1429,7 +1455,7 @@ mod form {
         let keys: Vec<&str> = table.keys().map(String::as_str).collect();
         assert_eq!(keys, ["managed", "mode", "outputs", "pad"], "{toml}");
         assert!(Profile::check(&toml).is_err(), "{toml}");
-        // A number is written as one, however it came.
+        // A number is written in plain digits, however it was typed.
         values.insert("outputs".to_string(), "+3".to_string());
         values.insert("managed".to_string(), "true".to_string());
         let toml = form::to_toml(&fields, &values);
@@ -1438,9 +1464,9 @@ mod form {
         Profile::check(&toml).unwrap();
     }
 
-    /// The Gyro field offers every button a profile can name, the back
-    /// buttons among them, and then the capacitive touches, each read
-    /// under "Assist holds".
+    /// Checks that the Gyro field offers every button that a profile can
+    /// name, including the back buttons, and then the capacitive
+    /// touches, each with the caption "Assist holds".
     #[test]
     fn the_gyro_field_offers_the_back_buttons_and_the_touches() {
         let fields = form::fields();
@@ -1462,8 +1488,8 @@ mod form {
                 )
             })
             .collect();
-        // After no button and the sixteen there were before them, and
-        // the touches last.
+        // The back buttons come after `none` and the sixteen other
+        // buttons, and the touches come last.
         assert_eq!(read.len(), 25, "{read:?}");
         assert_eq!(read[0].0, "none");
         assert_eq!(read[16].0, "touchpad");
@@ -1490,8 +1516,9 @@ mod form {
         assert!(choices[21].description.contains("with the motion"));
     }
 
-    /// A touch hands the motion over and is no switch: `assist-gyro`
-    /// takes its name, and a toggle's switch doesn't.
+    /// Checks that a touch can hand the motion over but can't be a
+    /// switch: `assist-gyro` accepts its name, and a toggle's `switch`
+    /// doesn't.
     #[test]
     fn a_touch_is_named_for_the_gyro_and_not_for_a_switch() {
         let gyro = "mode = \"priority\"\nprimary = \"model:0001:0002\"\nassist = \"model:0003:0004\"\nassist-gyro = \"right-stick-touch\"\n";
@@ -1518,24 +1545,25 @@ mod form {
             "not toml =",
             // The full form.
             include_str!("fixtures/full.toml"),
-            // A preset with a key that is no field.
+            // A preset with a key that isn't a field.
             "mode = \"priority\"\nprimary = \"a\"\nassist = \"b\"\n[source.x]\npad = \"c\"\n",
-            // A field holding what no field holds.
+            // A field with a kind of value that no field holds.
             "mode = \"priority\"\nprimary = [\"a\"]\n",
             "primary = \"a\"\n",
         ] {
             assert_eq!(form::from_toml(&fields, toml), None, "{toml}");
         }
-        // The file's own schema number is no field, and is passed over
-        // where it is this version's.
+        // The file's `schema` key isn't a field. It is skipped if it
+        // gives this version's schema.
         let preset = include_str!("fixtures/preset.toml");
         assert!(form::from_toml(&fields, preset).is_some());
         assert!(form::from_toml(&fields, &format!("schema = 1\n{preset}")).is_some());
     }
 
-    /// A form shows nothing of a profile for another schema: what it
-    /// writes carries no schema, so writing a newer profile's values
-    /// back would quietly make it this version's.
+    /// Checks that a form shows nothing of a profile for another schema.
+    /// The profile a form writes doesn't state a schema, so writing a
+    /// newer profile's values back would silently turn it into a profile
+    /// of this version's schema.
     #[test]
     fn a_form_shows_nothing_of_a_profile_for_another_schema() {
         let fields = form::fields();
@@ -1560,8 +1588,10 @@ mod form {
     }
 }
 
-/// Two pads, two toggles each with the other's pad second, and two
-/// virtual pads: the swap, with `switches` and each toggle's `rest`.
+/// Returns a profile that can swap two pads between two virtual pads:
+/// two toggles, each with the other's pad as its second input.
+/// `switches` is the text of the switch tables, and `first` and `second`
+/// are added to the table of the toggle of that name.
 fn swap(switches: &str, first: &str, second: &str) -> String {
     format!(
         "[source.one]\npad = \"model:0001:0001\"\n[source.two]\npad = \"model:0002:0002\"\n\
@@ -1594,8 +1624,9 @@ fn a_named_switch_is_followed_by_the_nodes_that_name_it() {
         assert_eq!(config.switch, None, "a follower has no switch of its own");
     }
 
-    // Its button by name, and a switch only one of the toggles follows:
-    // the other keeps a toggle's own, on its second input.
+    // The switch names its button, and only one of the toggles follows
+    // it. The other keeps a toggle's default switch, on its second
+    // input.
     let text = swap("[switch.swap]\nbutton = \"select\"\n", FOLLOWS, "");
     let one = plan(&text).unwrap();
     assert_eq!(
@@ -1621,15 +1652,18 @@ fn a_named_switch_is_followed_by_the_nodes_that_name_it() {
 fn a_named_switch_that_could_not_work_is_refused_with_where() {
     let table = "[switch.swap]\n";
     let cases: [(String, &str, &str); 10] = [
-        // Nothing follows it.
+        // Nothing follows the switch.
         (swap(table, "", ""), "switch.swap", "nothing follows"),
-        // A button's name, which a node's `switch` would mean.
+        // The switch has a button's name, which a node's `switch` would
+        // mean instead.
         (
             swap("[switch.mode]\n", "switch = \"mode\"\n", ""),
             "switch.mode",
             "is a button's name",
         ),
-        // A button that isn't one, and a key it doesn't have.
+        // A button that doesn't exist, and a `button` that isn't a name.
+        // The second is refused as the text is read, so only the refusal
+        // is checked.
         (
             swap("[switch.swap]\nbutton = \"nope\"\n", FOLLOWS, FOLLOWS),
             "switch.swap.button",
@@ -1640,7 +1674,8 @@ fn a_named_switch_that_could_not_work_is_refused_with_where() {
             "",
             "",
         ),
-        // A name that is neither a button nor a switch: both are listed.
+        // A name that is neither a button nor a switch. The error lists
+        // both.
         (
             swap(table, FOLLOWS, "switch = \"swop\"\n"),
             "node.second.switch",
@@ -1671,7 +1706,7 @@ fn a_named_switch_that_could_not_work_is_refused_with_where() {
             "node.second.inputs",
             "as many inputs as `first` has, which is 2",
         ),
-        // A demux.
+        // A demux that names the switch.
         (
             format!(
                 "{}[node.share]\ndemux = \"unicast\"\ninput = \"one\"\noutputs = 2\nswitch = \"swap\"\n",
@@ -1680,7 +1715,7 @@ fn a_named_switch_that_could_not_work_is_refused_with_where() {
             "node.share.switch",
             "only a toggle follows a named switch",
         ),
-        // A node whose own button the switch takes from its pad.
+        // A node whose own button the switch takes from the node's pad.
         (
             format!(
                 "{}[node.share]\ndemux = \"unicast\"\ninput = \"one\"\noutputs = 2\n",
@@ -1698,7 +1733,8 @@ fn a_named_switch_that_could_not_work_is_refused_with_where() {
         assert!(found.contains(problem), "{found}");
     }
 
-    // Followers with no pad among their inputs give it nothing to read.
+    // If no follower has a pad among its inputs, there is no pad to read
+    // the switch's button from.
     let text = "[source.one]\npad = \"model:0001:0001\"\n\
         [node.both]\ndemux = \"multicast\"\ninput = \"one\"\noutputs = 2\n\
         [switch.swap]\n\
@@ -1711,7 +1747,7 @@ fn a_named_switch_that_could_not_work_is_refused_with_where() {
         "{problem}"
     );
 
-    // A preset has no switches of its own.
+    // A preset can't have named switches of its own.
     let (at, problem) = refusal("mode = \"toggle\"\n[switch.swap]\n");
     assert_eq!(at, "mode");
     assert!(problem.contains("not both"), "{problem}");

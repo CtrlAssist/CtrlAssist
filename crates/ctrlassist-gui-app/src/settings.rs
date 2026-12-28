@@ -58,10 +58,7 @@ pub fn not_set(error: &ctrlassist::Error) -> String {
 /// the state loop, so nothing is set here ahead of the tray's own word.
 /// A request that fails is said in a toast, and the switch, which never
 /// moved, still shows the tray's setting.
-pub(crate) fn wire(app: &AppWindow, tray: Option<&TrayClient>) {
-    let Some(tray) = tray else {
-        return;
-    };
+pub(crate) fn wire(app: &AppWindow, tray: &TrayClient) {
     let global = app.global::<Tray>();
     let (weak, client) = (app.as_weak(), tray.clone());
     global.on_set_notification(move |key, enabled| {

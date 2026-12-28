@@ -193,7 +193,7 @@ async fn proxy_activate(connection: &zbus::Connection) -> Result<()> {
 }
 
 // ----------------------------------------------------------------
-// io.github.ctrlassist.CtrlAssist1 — the window's release and file, as the
+// io.github.ctrlassist.CtrlAssist1 — the window's version and file, as the
 // daemon's and the tray's `info` rpcs say theirs.
 // ----------------------------------------------------------------
 

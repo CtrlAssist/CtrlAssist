@@ -200,7 +200,7 @@ enum Command {
         #[arg(long)]
         control: PathBuf,
     },
-    /// Ask the hiding service its release, and print it.
+    /// Ask the hiding service its version, and print it.
     Version {
         #[arg(long)]
         socket: PathBuf,
@@ -740,7 +740,7 @@ fn run(command: Command) -> Result<()> {
         Command::Version { socket } => {
             let client = Client::connect(&socket).context("connecting to the hiding service")?;
             match client.version() {
-                Ok(release) => say(format_args!("version: {release}"))?,
+                Ok(version) => say(format_args!("version: {version}"))?,
                 Err(error) => say(format_args!("version: refused: {error}"))?,
             }
             Ok(())

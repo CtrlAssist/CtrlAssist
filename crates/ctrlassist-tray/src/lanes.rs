@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
+use ctrlassist::interface;
 use ctrlassist::lanes::Lanes;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
@@ -31,30 +32,30 @@ pub(crate) enum Lane {
 
 impl Action {
     /// The lane the action waits its turn on, or none for one taken up
-    /// at once: quitting and opening the window.
+    /// at once: quitting and opening the window. What it asks of the
+    /// daemon waits where the interface model has it wait.
     pub(crate) fn lane(&self) -> Option<Lane> {
-        match self {
-            Self::Start(name) | Self::Stop(name) | Self::Put { name, .. } => {
-                Some(Lane::Profile(name.clone()))
-            }
-            Self::Select { setup, .. } => Some(Lane::Profile(setup.clone())),
-            Self::Identify(pad) | Self::Forget(pad) => Some(Lane::Pad(pad.clone())),
-            Self::Aim(_) => Some(Lane::Target),
-            Self::Settings | Self::Quit => None,
+        match (self.request().and_then(|request| request.lane()), self) {
+            (Some(interface::Lane::Profile(name)), _) => Some(Lane::Profile(name)),
+            (Some(interface::Lane::Pad(pad)), _) => Some(Lane::Pad(pad)),
+            (None, Self::Aim(_)) => Some(Lane::Target),
+            (None, _) => None,
         }
     }
 
     /// Whether it is a stop, which is sent past what is under way on its
     /// lane.
     fn stops(&self) -> bool {
-        matches!(self, Self::Stop(_))
+        self.request().is_some_and(|request| request.is_stop())
     }
 
     /// Whether a stop sent past it while it waits leaves it nothing to
-    /// do: a start, or a hand-over of the setup that is being stopped. A
-    /// pick still waits: it is kept, whatever runs.
+    /// do, as the interface model has it: a start, or a hand-over of the
+    /// setup that is being stopped. A pick still waits: it is kept,
+    /// whatever runs.
     fn ends_with_its_setup(&self) -> bool {
-        matches!(self, Self::Start(_) | Self::Select { .. })
+        self.request()
+            .is_some_and(|request| request.ends_with_its_setup())
     }
 }
 
@@ -107,9 +108,9 @@ pub(crate) async fn dispatch<F, R>(
                 };
                 let stops = action.stops();
                 let (ends, action) = if stops {
-                    lanes.cut(lane.clone(), action, Action::ends_with_its_setup)
+                    lanes.preempt(lane.clone(), action, Action::ends_with_its_setup)
                 } else {
-                    (Vec::new(), lanes.take(lane.clone(), action))
+                    (Vec::new(), lanes.enqueue(lane.clone(), action))
                 };
                 if let Some(action) = action {
                     on.insert(running.spawn(job(action)).id(), (lane, stops));
@@ -130,10 +131,10 @@ pub(crate) async fn dispatch<F, R>(
                     continue;
                 };
                 if let Some(came) = came {
-                    let stopped = !stops && lanes.is_cut(&lane);
+                    let stopped = !stops && lanes.is_preempted(&lane);
                     settled(Settled::Done { came, stopped });
                 }
-                if let (_, Some(next)) = lanes.done(&lane, |_, _| false) {
+                if let (_, Some(next)) = lanes.finish(&lane, |_, _| false) {
                     let stops = next.stops();
                     on.insert(running.spawn(job(next)).id(), (lane, stops));
                 }

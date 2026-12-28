@@ -44,7 +44,7 @@ use std::sync::mpsc::{self, SendError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ctrlassist_hider::{
-    Refusal, Reply, Request, Token, is_unknown_to_the_kernel, pack_release, receive, send,
+    Refusal, Reply, Request, Token, is_unknown_to_the_kernel, pack_version, receive, send,
     take_descriptors, takes_descriptors,
 };
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
@@ -534,7 +534,7 @@ fn serve(shared: &Arc<Shared>, socket: &OwnedFd, owner: u64, user: Option<u32>) 
         }
         match request {
             Some(Request::Version) => {
-                reply(socket, ok(pack_release(env!("CARGO_PKG_VERSION"))), None);
+                reply(socket, ok(pack_version(env!("CARGO_PKG_VERSION"))), None);
             }
             Some(Request::Hide) => {
                 let Some(fd) = fd else {

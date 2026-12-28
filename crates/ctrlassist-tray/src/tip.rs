@@ -5,11 +5,12 @@
 //! Plain text from a view, so it is tested without a desktop.
 
 use ctrlassist::form::{self, Kind, PRESET};
-use ctrlassist::{Pad, Phase, Profile, Setup};
-use ctrlassist_protocol::profile::{DEFAULT, PadRef, Profile as Checked};
+use ctrlassist::interface::{self, Status};
+use ctrlassist::{Phase, Profile, Setup};
+use ctrlassist_protocol::profile::DEFAULT;
 
 use crate::i18n::gettext;
-use crate::menu::{self, capitalized, pair, short, virtual_name};
+use crate::menu::{self, pair};
 use crate::state::View;
 
 /// The mark before the profile a middle click acts on, as TisVlay's
@@ -27,9 +28,14 @@ fn marked(name: &str, target: Option<&str>) -> &'static str {
 /// The label of the mode `profile` is written in; nothing for one
 /// written by hand, or before the daemon has said what the modes are.
 fn mode(view: &View, profile: &Profile) -> Option<String> {
-    let values = form::from_toml(&view.fields, &profile.toml)?;
+    let values = form::from_toml(view.snapshot.preset_form.fields(), &profile.toml)?;
     let value = values.get(PRESET)?;
-    let field = view.fields.iter().find(|field| field.key == PRESET)?;
+    let field = view
+        .snapshot
+        .preset_form
+        .fields()
+        .iter()
+        .find(|field| field.key == PRESET)?;
     let Kind::Choice { choices } = &field.kind else {
         return None;
     };
@@ -43,13 +49,15 @@ fn mode(view: &View, profile: &Profile) -> Option<String> {
 /// the phase, and its mode where it has one. The mode's label is the
 /// daemon's own text.
 fn setup_line(name: &str, phase: Phase, mode: Option<&str>) -> String {
-    let line = match (phase, mode.is_some()) {
-        (Phase::Running, false) => gettext("{0}: Running"),
-        (Phase::Running, true) => gettext("{0}: Running · {1}"),
-        (Phase::Held, false) => gettext("{0}: Held"),
-        (Phase::Held, true) => gettext("{0}: Held · {1}"),
-        (Phase::Failed, false) => gettext("{0}: Failed"),
-        (Phase::Failed, true) => gettext("{0}: Failed · {1}"),
+    // A sentence for each status a setup has, the model's word for it
+    // being one a translator couldn't move within the line.
+    let line = match (Status::from_phase(phase), mode.is_some()) {
+        (Status::Running, false) => gettext("{0}: Running"),
+        (Status::Running, true) => gettext("{0}: Running · {1}"),
+        (Status::Held, false) => gettext("{0}: Held"),
+        (Status::Held, true) => gettext("{0}: Held · {1}"),
+        (Status::Failed, false) => gettext("{0}: Failed"),
+        (Status::Failed, true) => gettext("{0}: Failed · {1}"),
         (_, false) => gettext("{0}: Starting"),
         (_, true) => gettext("{0}: Starting · {1}"),
     };
@@ -61,6 +69,7 @@ fn setup_line(name: &str, phase: Phase, mode: Option<&str>) -> String {
 /// its pads and its virtual pads.
 fn setup_lines(view: &View, setup: &Setup, target: Option<&str>, lines: &mut Vec<String>) {
     let mode = view
+        .snapshot
         .profiles
         .iter()
         .find(|profile| profile.name == setup.name)
@@ -85,103 +94,30 @@ fn setup_lines(view: &View, setup: &Setup, target: Option<&str>, lines: &mut Vec
         } else {
             " "
         };
-        let part = capitalized(&source.name);
-        let line = match (&source.pad, source.present) {
-            (Some(pad), true) => pair(&part, &short(view.pad_name(pad))),
-            (Some(_), false) => gettext("{0}: disconnected").replace("{0}", &part),
-            (None, _) => gettext("{0}: waiting for a pad that fits").replace("{0}", &part),
-        };
+        let part = interface::part_name(&source.name);
+        let line = pair(&part, &interface::part_value(source, &view.snapshot.pads));
         lines.push(format!("    {mark} {line}"));
     }
     for sink in &setup.sinks {
-        let part = capitalized(&sink.name);
-        let line = match sink.node {
-            Some(_) => pair(&part, &short(&virtual_name(view, &sink.identity))),
-            None => gettext("{0}: not made").replace("{0}", &part),
-        };
+        let part = interface::part_name(&sink.name);
+        let line = pair(
+            &part,
+            &interface::virtual_pad_value(sink, &view.snapshot.identities),
+        );
         lines.push(format!("      {line}"));
     }
 }
 
-/// Whether `pad` is one `wanted` means.
-pub(crate) fn names(wanted: &PadRef, pad: &Pad) -> bool {
-    match wanted {
-        PadRef::Exact(id) => *id == pad.id,
-        PadRef::Model(vendor, product) => (*vendor, *product) == (pad.vendor, pad.product),
-    }
-}
-
-/// The pads named exactly among `wanted`: each is its part's, and no
-/// part named by model takes it.
-pub(crate) fn named_exactly<'a>(wanted: &[&'a PadRef]) -> Vec<&'a str> {
-    wanted
-        .iter()
-        .filter_map(|wanted| match wanted {
-            PadRef::Exact(id) => Some(id.as_str()),
-            PadRef::Model(..) => None,
-        })
-        .collect()
-}
-
-/// The pads that `wanted`, a profile's pads in the order of their
-/// names, would have if it started now, as the daemon binds them, in two
-/// passes: first each part named by its id has that pad, if it is known;
-/// then each part named by model, in order, has the first connected pad
-/// of the model that no setup has, no part names by its id, and none
-/// before it took. None where no pad would be. The daemon takes the
-/// first of a model to have connected, which it doesn't publish: the
-/// order here is the one it publishes the pads in, by id. A pad of the
-/// setup `own` counts as free, as a restart of that setup frees it.
-pub(crate) fn bind<'a>(
-    view: &'a View,
-    wanted: &[&PadRef],
-    own: Option<&str>,
-) -> Vec<Option<&'a Pad>> {
-    let named = named_exactly(wanted);
-    let mut bound: Vec<Option<&Pad>> = wanted
-        .iter()
-        .map(|wanted| match wanted {
-            PadRef::Exact(id) => view.pad(id),
-            PadRef::Model(..) => None,
-        })
-        .collect();
-    for (at, wanted) in wanted.iter().enumerate() {
-        if matches!(wanted, PadRef::Exact(_)) {
-            continue;
-        }
-        bound[at] = view.pads.iter().find(|pad| {
-            names(wanted, pad)
-                && pad.connected
-                && !pad.closed
-                && (pad.setup.is_none() || pad.setup.as_deref() == own)
-                && !named.contains(&pad.id.as_str())
-                && !bound.iter().flatten().any(|taken| taken.id == pad.id)
-        });
-    }
-    bound
-}
-
-/// The kept profiles that could start now, as the window's "Ready": not
-/// running, nothing wrong, and a pad of its own for each part, connected
-/// and in no setup. Two parts named by one model need two such pads.
+/// The kept profiles that could start now: those the interface model
+/// says are [`Status::Ready`], as the window does.
 #[must_use]
 pub fn ready(view: &View) -> Vec<&str> {
-    view.profiles
+    view.snapshot
+        .profiles
         .iter()
-        .filter(|profile| profile.problem.is_none() && view.setup(&profile.name).is_none())
         .filter(|profile| {
-            Checked::check(&profile.toml).is_ok_and(|plan| {
-                let wanted: Vec<&PadRef> = plan.sources.iter().map(|source| &source.pad).collect();
-                let bound = bind(view, &wanted, None);
-                bound.iter().enumerate().all(|(at, pad)| {
-                    pad.is_some_and(|pad| {
-                        pad.connected
-                            && !pad.closed
-                            && pad.setup.is_none()
-                            && !bound[..at].iter().flatten().any(|other| other.id == pad.id)
-                    })
-                })
-            })
+            interface::profile_status(profile, &view.snapshot.setups, &view.snapshot.pads)
+                == Status::Ready
         })
         .map(|profile| profile.name.as_str())
         .collect()
@@ -189,8 +125,8 @@ pub fn ready(view: &View) -> Vec<&str> {
 
 /// The profiles a middle click could act on, in the tooltip's order, so
 /// that a notch of the wheel moves the mark a line: the ones that run,
-/// to stop, then the ones that could start, each in the menu's order
-/// with the default profile first.
+/// to stop, then the ones that could start, each in the menu's order,
+/// which is the same: the default profile first among each.
 #[must_use]
 pub fn candidates(view: &View) -> Vec<&str> {
     let ready = ready(view);
@@ -210,7 +146,7 @@ pub fn target<'a>(view: &'a View, remembered: Option<&str>) -> Option<&'a str> {
     if let Some(kept) = candidates.iter().find(|name| Some(**name) == remembered) {
         return Some(kept);
     }
-    match (view.setups.as_slice(), candidates.as_slice()) {
+    match (view.snapshot.setups.as_slice(), candidates.as_slice()) {
         ([only], _) => Some(only.name.as_str()),
         (_, [only]) => Some(only),
         // The default profile is the one the tray is quickest to.
@@ -229,13 +165,18 @@ pub fn description(view: &View, target: Option<&str>) -> String {
         return menu::mismatch_text(theirs);
     }
     let mut lines = Vec::new();
-    if view.setups.is_empty() {
+    if view.snapshot.setups.is_empty() {
         lines.push(gettext("Nothing is running"));
-        let connected = view.pads.iter().filter(|pad| pad.connected).count();
+        let connected = view
+            .snapshot
+            .pads
+            .iter()
+            .filter(|pad| pad.connected)
+            .count();
         lines.push(
             gettext("{0} of {1} pads connected")
                 .replace("{0}", &connected.to_string())
-                .replace("{1}", &view.pads.len().to_string()),
+                .replace("{1}", &view.snapshot.pads.len().to_string()),
         );
     }
     // In the wheel's order. A profile that could start has a line of
@@ -267,10 +208,10 @@ mod tests {
 
     fn kept(phase: Option<Phase>) -> View {
         let mut view = view(phase, Hiding::Service);
-        (view.pads[0].vendor, view.pads[0].product) = (0x054c, 0x0ce6);
-        (view.pads[2].vendor, view.pads[2].product) = (0x045e, 0x0b12);
-        view.profiles[0].toml = COUCH.to_string();
-        view.profiles[1].toml = DESK.to_string();
+        (view.snapshot.pads[0].vendor, view.snapshot.pads[0].product) = (0x054c, 0x0ce6);
+        (view.snapshot.pads[2].vendor, view.snapshot.pads[2].product) = (0x045e, 0x0b12);
+        view.snapshot.profiles[0].toml = COUCH.to_string();
+        view.snapshot.profiles[1].toml = DESK.to_string();
         view
     }
 
@@ -278,12 +219,12 @@ mod tests {
     fn a_running_setup_says_its_mode_its_pads_and_who_has_control() {
         assert_eq!(
             description(&kept(Some(Phase::Running)), Some("couch")),
-            "► couch: Running · Toggle\n      Assist: Xbox pad\n    ● Primary: DualSense\n      Virtual: Generic"
+            "► couch: Running · Toggle\n      Assist: Xbox pad · xbox\n    ● Primary: DualSense · sense\n      Virtual: Generic at event31"
         );
         // Held, nobody has control, and the pad that left is said so.
         assert_eq!(
             description(&kept(Some(Phase::Held)), None),
-            "  couch: Held · Toggle\n      Assist: disconnected\n      Primary: DualSense\n      Virtual: Generic"
+            "  couch: Held · Toggle\n      Assist: Xbox pad · xbox (not connected)\n      Primary: DualSense · sense\n      Virtual: Generic at event31"
         );
         // One that failed says why, in place of its parts.
         assert_eq!(
@@ -292,23 +233,19 @@ mod tests {
         );
         // A virtual pad not made yet, and a profile written by hand.
         let mut odd = kept(Some(Phase::Starting));
-        odd.profiles.clear();
-        odd.setups[0].sinks[0].node = None;
+        odd.snapshot.profiles.clear();
+        odd.snapshot.setups[0].sinks[0].node = None;
         assert!(description(&odd, None).starts_with("  couch: Starting\n"));
-        assert!(description(&odd, None).ends_with("      Virtual: not made"));
+        assert!(description(&odd, None).ends_with("      Virtual: Generic (not made)"));
     }
 
     #[test]
-    fn a_long_pad_name_is_cut_to_fit_a_line() {
-        assert_eq!(short("Wireless Controller"), "Wireless Controller");
-        assert_eq!(
-            short("Sony Interactive Entertainment DualSense Wireless Controller"),
-            "Sony Interactive Entertainm…"
-        );
+    fn a_long_pad_name_is_cut_to_fit_a_line_and_keeps_its_tag() {
         let mut long = kept(Some(Phase::Running));
-        long.pads[0].name = "Sony Interactive Entertainment DualSense".to_string();
+        long.snapshot.pads[0].name = "Sony Interactive Entertainment DualSense".to_string();
         assert!(
-            description(&long, None).contains("● Primary: Sony Interactive Entertainm…\n"),
+            description(&long, None)
+                .contains("● Primary: Sony Interactive Entertainment… · sense\n"),
             "{}",
             description(&long, None)
         );
@@ -318,7 +255,8 @@ mod tests {
     fn a_middle_click_acts_on_the_remembered_profile_or_the_only_one() {
         // Two could start: there is a choice until one is remembered.
         let mut two = kept(None);
-        two.profiles[1].toml = "mode = \"unicast\"\npad = \"model:054c:0ce6\"\n".to_string();
+        two.snapshot.profiles[1].toml =
+            "mode = \"unicast\"\npad = \"model:054c:0ce6\"\n".to_string();
         assert_eq!(candidates(&two), ["couch", "desk"]);
         assert_eq!(target(&two, None), None);
         assert_eq!(target(&two, Some("desk")), Some("desk"));
@@ -338,11 +276,12 @@ mod tests {
     #[test]
     fn the_wheel_goes_through_the_tooltip_in_its_order() {
         let mut view = view(Some(Phase::Running), Hiding::Service);
-        view.profiles[1].toml = "mode = \"unicast\"\npad = \"model:2dc8:6003\"\n".to_string();
-        (view.pads[1].vendor, view.pads[1].product) = (0x2dc8, 0x6003);
-        let mut alpha = view.profiles[1].clone();
+        view.snapshot.profiles[1].toml =
+            "mode = \"unicast\"\npad = \"model:2dc8:6003\"\n".to_string();
+        (view.snapshot.pads[1].vendor, view.snapshot.pads[1].product) = (0x2dc8, 0x6003);
+        let mut alpha = view.snapshot.profiles[1].clone();
         alpha.name = "alpha".to_string();
-        view.profiles.insert(0, alpha);
+        view.snapshot.profiles.insert(0, alpha);
         assert_eq!(candidates(&view), ["couch", "alpha", "desk"]);
         let lines: Vec<String> = description(&view, Some("couch"))
             .lines()
@@ -365,15 +304,15 @@ mod tests {
         const TWO: &str =
             "mode = \"toggle\"\nprimary = \"model:054c:0ce6\"\nassist = \"model:054c:0ce6\"\n";
         let mut one = kept(None);
-        (one.pads[1].vendor, one.pads[1].product) = (0x2dc8, 0x6003);
-        one.profiles[1].toml = TWO.to_string();
+        (one.snapshot.pads[1].vendor, one.snapshot.pads[1].product) = (0x2dc8, 0x6003);
+        one.snapshot.profiles[1].toml = TWO.to_string();
         assert_eq!(ready(&one), ["couch"]);
         // A second of the model, and it is.
         let mut two = one.clone();
-        (two.pads[1].vendor, two.pads[1].product) = (0x054c, 0x0ce6);
+        (two.snapshot.pads[1].vendor, two.snapshot.pads[1].product) = (0x054c, 0x0ce6);
         assert_eq!(ready(&two), ["couch", "desk"]);
         // Not while one of them is in a setup.
-        two.pads[1].setup = Some("other".to_string());
+        two.snapshot.pads[1].setup = Some("other".to_string());
         assert_eq!(ready(&two), ["couch"]);
     }
 
@@ -385,34 +324,22 @@ mod tests {
         const MIXED: &str = "mode = \"toggle\"\nassist = \"model:054c:0ce6\"\nprimary = \"serial:054c:0ce6:xbox\"\n";
         let mut view = view(None, Hiding::Service);
         // The pad named by id is the first of the model.
-        view.pads.rotate_right(1);
-        view.pads[0].id = "serial:054c:0ce6:xbox".to_string();
-        for pad in &mut view.pads {
+        view.snapshot.pads.rotate_right(1);
+        view.snapshot.pads[0].id = "serial:054c:0ce6:xbox".to_string();
+        for pad in &mut view.snapshot.pads {
             (pad.vendor, pad.product) = (0x054c, 0x0ce6);
         }
-        view.profiles[0].toml = MIXED.to_string();
-        view.profiles.truncate(1);
-        let wanted = [
-            &PadRef::Model(0x054c, 0x0ce6),
-            &PadRef::Exact("serial:054c:0ce6:xbox".to_string()),
-        ];
-        let bound: Vec<Option<&str>> = bind(&view, &wanted, None)
-            .into_iter()
-            .map(|pad| pad.map(|pad| pad.id.as_str()))
-            .collect();
-        assert_eq!(
-            bound,
-            [Some("address:dualsense"), Some("serial:054c:0ce6:xbox")]
-        );
+        view.snapshot.profiles[0].toml = MIXED.to_string();
+        view.snapshot.profiles.truncate(1);
         assert_eq!(ready(&view), ["couch"]);
         // With no other pad of the model, the part named by model has
         // none, and the profile isn't ready.
-        view.pads[1].connected = false;
-        view.pads[2].connected = false;
+        view.snapshot.pads[1].connected = false;
+        view.snapshot.pads[2].connected = false;
         assert!(ready(&view).is_empty());
         // Nor with one that this user may not open.
-        view.pads[1].connected = true;
-        view.pads[1].closed = true;
+        view.snapshot.pads[1].connected = true;
+        view.snapshot.pads[1].closed = true;
         assert!(ready(&view).is_empty());
     }
 
@@ -424,14 +351,14 @@ mod tests {
             "Nothing is running\n3 of 3 pads connected\n  couch: Ready"
         );
         let mut away = kept(None);
-        away.pads[2].connected = false;
+        away.snapshot.pads[2].connected = false;
         assert_eq!(
             description(&away, None),
             "Nothing is running\n2 of 3 pads connected"
         );
         // A profile that is wrong is never ready.
         let mut wrong = kept(None);
-        wrong.profiles[0].problem = Some(ctrlassist::Problem {
+        wrong.snapshot.profiles[0].problem = Some(ctrlassist::Problem {
             at: String::new(),
             message: "changed".to_string(),
         });

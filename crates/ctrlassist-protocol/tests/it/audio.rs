@@ -1,5 +1,6 @@
-//! A profile's audio: the presets' two keys and the full form's tables,
-//! as the audio nodes they become, and what is said of one that is wrong.
+//! Tests of a profile's audio: the audio nodes that a preset's two keys
+//! and the full form's tables become, and the errors reported for a
+//! table that is wrong.
 
 use ctrlassist_core::{
     AudioEnd, AudioMode, AudioSpec, AudioSwitch, Graph, MAX_AUDIO, NamedSwitch, NodeId, SinkId,
@@ -11,8 +12,8 @@ use super::{plan, refusal};
 const PRIMARY: SourceId = SourceId(1);
 const ASSIST: SourceId = SourceId(0);
 
-/// A preset of two pads with these lines after it. Its sources are
-/// numbered by name, so the assist is the first.
+/// Returns a preset of two pads, followed by the lines in `rest`. Its
+/// sources are numbered in name order, so the assist is the first.
 fn preset(mode: &str, rest: &str) -> String {
     format!(
         "mode = \"{mode}\"\nprimary = \"model:0001:0001\"\nassist = \"model:0002:0002\"\n{rest}"
@@ -34,7 +35,7 @@ fn a_preset_that_says_nothing_of_audio_has_none() {
     let quiet = plan(&preset("priority", "")).unwrap();
     assert!(quiet.graph.audio.is_empty());
     assert!(quiet.audio.is_empty());
-    // And `none` says the same.
+    // Writing `none` means the same as leaving the keys out.
     let none = plan(&preset(
         "priority",
         "speaker = \"none\"\nmicrophone = \"none\"\n",
@@ -69,7 +70,8 @@ fn a_preset_s_two_keys_are_an_audio_node_each() {
         );
     }
 
-    // Both keys, each its own node, in the order of their names.
+    // Each key becomes an audio node of its own, and the nodes are in
+    // the order of their names.
     let two = plan(&preset(
         "priority",
         "speaker = \"all\"\nmicrophone = \"active\"\n",
@@ -94,7 +96,8 @@ fn an_active_preset_s_sound_goes_with_the_toggle() {
     assert_eq!(graph.speakers(SinkId(0)), ASSIST.into());
 }
 
-/// Two players and a virtual pad, in the full form, with these tables.
+/// Returns a profile in the full form that has two pads and a virtual
+/// pad, followed by the tables in `rest`.
 fn full(rest: &str) -> String {
     format!(
         "[source.one]\npad = \"model:0001:0001\"\n[source.two]\npad = \"model:0002:0002\"\n\
@@ -118,7 +121,7 @@ fn the_full_form_s_audio_tables_are_the_nodes_they_describe() {
     assert_eq!(
         planned.graph.audio,
         [
-            // All of its pads, where no mode is written.
+            // A node without a mode joins all of its pads.
             node(AudioEnd::Speaker, &[TWO, ONE], AudioMode::All),
             node(
                 AudioEnd::Microphone,
@@ -159,7 +162,9 @@ fn an_audio_node_that_selects_has_a_switch_a_named_one_or_none() {
     );
 }
 
-/// A toggle and a voice that follow one switch.
+/// Returns a profile in which a toggle and the audio node of a
+/// microphone follow the same switch. `pads` is the audio node's list of
+/// pads.
 fn handing_over(pads: &str) -> String {
     format!(
         "[source.one]\npad = \"model:0001:0001\"\n[source.two]\npad = \"model:0002:0002\"\n\
@@ -191,7 +196,7 @@ fn an_audio_node_follows_a_named_switch_with_the_toggles_that_do() {
         "with the controls"
     );
 
-    // A switch only audio nodes follow is a switch all the same.
+    // A named switch that only audio nodes follow is valid too.
     let alone = full(
         "[switch.voices]\nbutton = \"select\"\n\
          [audio.voice]\nmicrophone = \"game\"\npads = [\"one\", \"two\"]\nmode = \"selected\"\nswitch = \"voices\"\n",
@@ -295,14 +300,15 @@ fn what_is_wrong_with_an_audio_node_is_said_with_where() {
             "audio.voice.switch.button",
             "no button named `nope`",
         ),
-        // A node's name, which `select` asks by.
+        // An audio node with the name of a node, because `select` asks
+        // for either by its name.
         (
             full("[audio.share]\nspeaker = \"game\"\npads = [\"one\"]\n"),
             "audio.share",
             "is a node's name too",
         ),
-        // A name no table may have, a word no mode is, and a key no
-        // table has.
+        // A name that no table may have, a mode that doesn't exist, and
+        // a key that no audio table has.
         (
             full("[audio.Voice]\nspeaker = \"game\"\npads = [\"one\"]\n"),
             "audio.Voice",
@@ -318,7 +324,8 @@ fn what_is_wrong_with_an_audio_node_is_said_with_where() {
             "line",
             "unknown field `gain`",
         ),
-        // Another number of pads than the switch it follows has choices.
+        // A number of pads that differs from the number of choices of
+        // the switch that the node follows.
         (
             handing_over("[\"one\"]"),
             "audio.voice.pads",
@@ -327,7 +334,7 @@ fn what_is_wrong_with_an_audio_node_is_said_with_where() {
     ];
     for (text, want_at, want) in cases {
         let (at, problem) = refusal(&text);
-        // What isn't a profile at all is said with its line.
+        // Text that isn't a profile at all is reported with its line.
         let at = if at.starts_with("line ") {
             "line"
         } else {
@@ -340,8 +347,9 @@ fn what_is_wrong_with_an_audio_node_is_said_with_where() {
 
 #[test]
 fn a_button_an_audio_node_takes_is_not_also_a_node_s_own() {
-    // The toggle's own switch is its second input's Mode button, which
-    // this node would take from that pad before the toggle saw it.
+    // The toggle's own switch is the Mode button of its second input.
+    // The audio node would take that button from the pad before the
+    // toggle saw it.
     let text = full(
         "[audio.voice]\nmicrophone = \"game\"\npads = [\"one\", \"two\"]\nmode = \"selected\"\nswitch = \"mode\"\n",
     );
@@ -351,12 +359,13 @@ fn a_button_an_audio_node_takes_is_not_also_a_node_s_own() {
         problem.contains("the audio node `voice` takes this node's button from the pad `two`"),
         "{problem}"
     );
-    // The same of a button that is held.
+    // The same applies to a button that is held.
     let text = full(
         "[audio.voice]\nmicrophone = \"game\"\npads = [\"two\"]\nmode = \"held\"\nbutton = \"mode\"\n",
     );
     assert_eq!(refusal(&text).0, "node.share");
-    // From the other pad alone, the toggle's is left to it.
+    // If the audio node takes the button only from the other pad, the
+    // toggle keeps its own.
     let text = full(
         "[audio.voice]\nmicrophone = \"game\"\npads = [\"one\", \"two\"]\nmode = \"selected\"\nswitch = { button = \"mode\", input = \"one\" }\n",
     );
@@ -381,8 +390,8 @@ fn audio_belongs_to_the_presets_of_one_virtual_pad_or_to_the_full_form() {
             key,
             "priority, average, toggle and disguise",
         );
-        // A preset's key, in a profile that names no preset: the full
-        // form says the same with an `[audio.*]` table.
+        // This is a preset's key in a profile that names no preset. The
+        // full form uses an `[audio.*]` table for the same thing.
         said(
             &format!("{key} = \"all\"\n{}", full("")),
             key,

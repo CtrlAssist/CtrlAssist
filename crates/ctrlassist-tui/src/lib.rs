@@ -9,7 +9,6 @@
 
 pub mod app;
 pub mod draw;
-mod lanes;
 pub mod view;
 
 use std::io::IsTerminal;
@@ -18,22 +17,17 @@ use std::time::Duration;
 
 use anyhow::Result;
 use crossterm::event::{Event, EventStream, KeyEventKind};
-use ctrlassist::form::Field;
-use ctrlassist::picks::Picks;
-use ctrlassist::{DaemonClient, StateWatcher, StateWatcherConfig};
-use ctrlassist_daemon::bus;
+use ctrlassist::interface::{self, Answered, Asking, NoticeKind, Outcome};
+use ctrlassist::picks::PendingPicks;
+use ctrlassist::{DaemonClient, PresetForm, StateWatcher, StateWatcherConfig};
+use ctrlassist_runtime::bus;
 use futures_util::{Stream, StreamExt};
 use ratatui::Terminal;
 use ratatui::backend::Backend;
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::mpsc;
 
 use app::{App, Request};
-use lanes::{Answered, Asking};
 use view::View;
-
-/// How long Identify buzzes a pad: the command's own default.
-const BUZZ: Duration = Duration::from_millis(600);
 
 /// How something asked of the daemon came out.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,129 +48,36 @@ enum Answer {
     },
 }
 
-/// A preset's fields, asked once of each daemon that comes, and beside
-/// the loop: a daemon that is slow to answer holds up no key.
-#[derive(Debug)]
-enum Fields {
-    /// Not asked of this daemon yet.
-    Unasked,
-    /// Asked, and not answered.
-    Asking,
-    /// The daemon didn't serve them. Not asked again until the daemon
-    /// comes anew or a reload is asked for.
-    Refused,
-    /// What the daemon served.
-    Served(Vec<Field>),
-}
-
-impl Fields {
-    fn served(&self) -> &[Field] {
-        match self {
-            Self::Served(fields) => fields,
-            _ => &[],
-        }
-    }
-}
-
-/// Asks the daemon for what a key asked for.
+/// Asks the daemon for what a key asked for, as every interface asks.
 async fn perform(daemon: DaemonClient, request: Request) -> Answer {
-    let refused =
-        |what: String, error: &ctrlassist::Error| Answer::Refused(format!("{what}: {error}"));
-    match request {
-        Request::Identify(pad) => match daemon.identify_pad(&pad, BUZZ).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't identify {pad}"), &error),
+    let outcome = interface::perform(&daemon, &request).await;
+    said(&request, outcome)
+}
+
+/// What the status line says of what came of `request`: the interface
+/// model's sentence, with the daemon's reason after it.
+fn said(request: &Request, outcome: Outcome) -> Answer {
+    if let (Request::Cost(setup), Outcome::Cost { disruptive }) = (request, &outcome) {
+        return Answer::Cost {
+            setup: setup.clone(),
+            disruptive: *disruptive,
+        };
+    }
+    match interface::notice(request, &outcome) {
+        Some(notice) => match notice.kind {
+            NoticeKind::Refused => Answer::Refused(notice.line()),
+            NoticeKind::Partial => Answer::Both(notice.line()),
+            NoticeKind::Done => Answer::Done(Some(notice.line())),
         },
-        Request::Forget(pad) => match daemon.forget_pad(&pad).await {
-            Ok(()) => Answer::Done(Some(format!("forgot {pad}"))),
-            Err(error) => refused(format!("couldn't forget {pad}"), &error),
-        },
-        Request::Start(name) => match daemon.start_setup(&name).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't start {name}"), &error),
-        },
-        Request::Stop(name) => match daemon.stop_setup(&name).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't stop {name}"), &error),
-        },
-        Request::Select {
-            setup,
-            node,
-            choice,
-        } => match daemon.select(&setup, &node, Some(&choice)).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't hand {node} to {choice}"), &error),
-        },
-        Request::Cost(setup) => match daemon.update_setup(&setup, false).await {
-            Ok(cost) => Answer::Cost {
-                setup,
-                disruptive: cost.disruptive,
-            },
-            Err(error) => refused(format!("couldn't ask what updating {setup} costs"), &error),
-        },
-        Request::Update(setup) => match daemon.update_setup(&setup, true).await {
-            Ok(done) if done.disruptive => {
-                Answer::Done(Some(format!("{setup} restarted with its profile")))
-            }
-            Ok(_) => Answer::Done(Some(format!("{setup} took its profile up as it runs"))),
-            Err(error) => refused(format!("couldn't update {setup}"), &error),
-        },
-        Request::Reload => match daemon.reload().await {
-            Ok(read) => Answer::Done(Some(
-                if read.changed.is_empty() && read.removed.is_empty() {
-                    "read again: nothing had changed".to_string()
-                } else {
-                    format!(
-                        "read again: {} changed, {} gone, {} with something wrong",
-                        read.changed.len(),
-                        read.removed.len(),
-                        read.wrong.len()
-                    )
-                },
-            )),
-            Err(error) => refused("couldn't reload".to_string(), &error),
-        },
-        Request::Put {
-            name,
-            toml,
-            identify,
-        } => match daemon.put_profile(&name, &toml).await {
-            Ok(()) => {
-                // The pad picked shows itself, so the pick can be
-                // checked against the pad in hand. A pad that won't is
-                // no failure of the pick.
-                if let Some(pad) = identify {
-                    drop(daemon.identify_pad(&pad, BUZZ).await);
-                }
-                Answer::Done(None)
-            }
-            Err(error) => refused(format!("couldn't keep {name}"), &error),
-        },
-        Request::Delete(name) => match daemon.delete_profile(&name).await {
-            Ok(()) => Answer::Done(Some(format!("deleted {name}"))),
-            Err(error) => refused(format!("couldn't delete {name}"), &error),
-        },
-        Request::Rename { from, to, toml } => {
-            if let Err(error) = daemon.put_profile(&to, &toml).await {
-                return refused(format!("couldn't keep {to}"), &error);
-            }
-            match daemon.delete_profile(&from).await {
-                Ok(()) => Answer::Done(Some(format!("{from} is now {to}"))),
-                Err(error) => Answer::Both(format!(
-                    "{to} is kept, but {from} couldn't be deleted: {error}"
-                )),
-            }
-        }
-        // The loop leaves before it asks for this.
-        Request::Quit => Answer::Done(None),
+        None => Answer::Done(None),
     }
 }
 
 /// What the daemon keeps as the interface shows it: each profile with a
 /// change of the interface's own that the daemon hasn't published yet
 /// as that change leaves it, so that the next is built on it.
-fn seen(picks: &mut Picks, mut view: View) -> View {
-    picks.show(&mut view.profiles);
+fn seen(picks: &mut PendingPicks, mut view: View) -> View {
+    picks.apply_to(&mut view.snapshot.profiles);
     view
 }
 
@@ -184,42 +85,57 @@ fn seen(picks: &mut Picks, mut view: View) -> View {
 /// to a profile is held, and shown as made from the next view on.
 fn ask<F>(
     asking: &mut Asking<Answer>,
-    picks: &mut Picks,
+    picks: &mut PendingPicks,
     view: &View,
     request: Request,
     perform: impl FnOnce(Request) -> F,
-) where
+) -> Vec<Request>
+where
     F: Future<Output = Answer> + Send + 'static,
 {
     if let Request::Put { name, toml, .. } = &request {
         // A profile being made has nothing to hold over: its change is
         // counted until answered, as any is.
         let was = view.profile(name).map_or("", |kept| kept.toml.as_str());
-        picks.pick(name, was, toml);
+        picks.record(name, was, toml);
     }
-    asking.ask(request, perform);
+    asking.ask(request, perform)
 }
 
 /// Takes the daemon's answer to something asked.
-fn answer(picks: &mut Picks, app: &mut App, view: &View, answered: Answered<Answer>) {
+fn answer(picks: &mut PendingPicks, app: &mut App, view: &View, answered: Answered<Answer>) {
     let Answered {
         request,
         came,
         stopped,
+        passed,
     } = answered;
+    // A change that waited behind it and is carried whole by the one
+    // after is settled without being asked.
+    for passed in &passed {
+        app.under_way.answer(passed);
+        if let Request::Put { name, .. } = passed {
+            picks.mark_answered(name);
+        }
+    }
+    app.under_way.answer(&request);
+    // One whose asking ended early has nothing to say.
+    let Some(came) = came else {
+        return;
+    };
     if let Request::Put { name, .. } = &request {
-        picks.answered(name);
+        picks.mark_answered(name);
         // The change was shown as made. Refused, the profile is shown
         // as the daemon keeps it again.
         if matches!(came, Answer::Refused(_)) {
-            picks.release(name);
+            picks.discard(name);
         }
     }
     match came {
         Answer::Done(Some(said)) => app.say(said),
         // A start that a stop was sent past is refused, as the stop
         // asked.
-        Answer::Refused(_) if stopped => {}
+        Answer::Refused(_) if stopped && matches!(request, Request::Start(_)) => {}
         Answer::Refused(why) => {
             // The cursor went ahead to a new name that isn't coming.
             if let Request::Rename { from, to, .. } = &request {
@@ -251,59 +167,58 @@ where
     B: Backend,
     B::Error: std::error::Error + Send + Sync + 'static,
 {
+    // Said to the daemon's other clients for as long as this runs.
+    let _announcement = daemon.announce(ctrlassist::ClientKind::Tui);
     // No tick of the watcher's own: nothing here is timed, and what the
     // mirror holds is read again at every event.
     let mut untimed = StateWatcherConfig::default();
     untimed.fallback_poll_interval = Duration::ZERO;
     let mut watcher = StateWatcher::new(&daemon, None, untimed);
-    // A preset's fields as they are served, or why they weren't, each
-    // with which asking it answers, by its count.
-    let (served, mut serves) = mpsc::unbounded_channel::<(u64, Result<Vec<Field>, String>)>();
     let mut asking = Asking::new();
-    let mut picks = Picks::default();
+    let mut picks = PendingPicks::default();
     let mut terminate = signal(SignalKind::terminate())?;
     let mut hangup = signal(SignalKind::hangup())?;
     let mut app = App::default();
-    let mut fields = Fields::Unasked;
-    // How many times the fields were asked for: an answer to an earlier
-    // asking, of a daemon since gone, is not this daemon's.
-    let mut asked = 0;
-    let mut answered = std::pin::pin!(daemon.presence_known());
+    // Why the daemon last served no fields, as it was last told to
+    // the person: told once for each refusal, the client asking again
+    // by itself.
+    let mut told: Option<String> = None;
+    let mut answered = std::pin::pin!(daemon.wait_presence_known());
     loop {
-        if !daemon.is_available() {
-            fields = Fields::Unasked;
-        } else if matches!(fields, Fields::Unasked) {
-            fields = Fields::Asking;
-            asked += 1;
-            let (daemon, served) = (daemon.clone(), served.clone());
-            tokio::spawn(async move {
-                let fields = daemon
-                    .preset_form()
-                    .await
-                    .map_err(|error| error.to_string());
-                // The loop having left is no failure.
-                let _ = served.send((asked, fields));
-            });
+        let view = seen(&mut picks, View::of(&daemon));
+        match &view.snapshot.preset_form {
+            PresetForm::Refused(why) if told.as_ref() != Some(why) => {
+                app.refuse(format!(
+                    "the daemon didn't say what a profile's settings are ({why}); it is asked again"
+                ));
+                told = Some(why.clone());
+            }
+            PresetForm::Refused(_) => {}
+            _ => told = None,
         }
-        let view = seen(&mut picks, View::of(&daemon, fields.served()));
         app.settle(&view);
         terminal.draw(|frame| draw::draw(frame, &view, &app))?;
         tokio::select! {
             key = keys.next() => match key {
                 Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
-                    match app.on_key(&view, key) {
-                        Some(Request::Quit) => return Ok(()),
-                        Some(request) => {
-                            // A reload asks again for fields that were
-                            // refused.
-                            if request == Request::Reload && matches!(fields, Fields::Refused) {
-                                fields = Fields::Unasked;
-                            }
-                            ask(&mut asking, &mut picks, &view, request, |request| {
-                                perform(daemon.clone(), request)
-                            });
+                    let request = app.on_key(&view, key);
+                    if app.leaving {
+                        return Ok(());
+                    }
+                    if let Some(request) = request {
+                        // Said on its profile's row until it is answered:
+                        // as applying, where a setup runs the profile.
+                        let runs = request
+                            .said_on_row()
+                            .is_some_and(|name| view.setup(name).is_some());
+                        app.under_way.ask(&request, runs);
+                        let ended = ask(&mut asking, &mut picks, &view, request, |request| {
+                            perform(daemon.clone(), request)
+                        });
+                        // What a stop ended is on its way no longer.
+                        for ended in &ended {
+                            app.under_way.answer(ended);
                         }
-                        None => {}
                     }
                 }
                 // Anything else, a resize among it, is drawn again for.
@@ -322,16 +237,6 @@ where
             Some(answered) = asking.answered(|request| perform(daemon.clone(), request)) => {
                 answer(&mut picks, &mut app, &view, answered);
             }
-            Some(served) = serves.recv() => match served {
-                (answers, _) if answers != asked => {}
-                (_, Ok(served)) => fields = Fields::Served(served),
-                (_, Err(why)) => {
-                    fields = Fields::Refused;
-                    app.refuse(format!(
-                        "the daemon didn't say what a profile's settings are ({why}); r asks again"
-                    ));
-                }
-            },
             _ = terminate.recv() => return Ok(()),
             _ = hangup.recv() => return Ok(()),
         }
@@ -339,32 +244,36 @@ where
 }
 
 /// With no daemon on `socket`, asks the session bus for one, once, as
-/// the interface starts: the session keeps dialing and finds it. Returns
+/// the interface starts: the client's connection finds it as it comes. Returns
 /// whether a daemon then holds its name.
 async fn ask_for_daemon(daemon: DaemonClient, socket: PathBuf) -> bool {
     let absent = async {
-        daemon.presence_known().await;
+        daemon.wait_presence_known().await;
         !daemon.is_available()
     };
     bus::ask_where_absent(ctrlassist_protocol::DAEMON_BUS_NAME, &socket, absent).await
 }
 
-/// Runs the interface on the terminal until the person leaves it.
+/// Runs the interface on the terminal until the person leaves it. With
+/// `autostart`, the session bus is asked to start the daemon when none
+/// is running.
 ///
 /// # Errors
 ///
 /// Fails if standard input or output isn't a terminal, if the session
 /// to the daemon can't be opened, or if the terminal can't be drawn on
 /// or read. The terminal is given back first.
-pub async fn run(socket: &Path) -> Result<()> {
+pub async fn run(socket: &Path, autostart: bool) -> Result<()> {
     // Said here, where raw mode's own refusal is only an errno.
     if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
         anyhow::bail!(
             "the terminal interface needs a terminal to draw on and read keys from; for a script, see `ctrlassist --help`"
         );
     }
-    let daemon = DaemonClient::connect(socket).await?;
-    tokio::spawn(ask_for_daemon(daemon.clone(), socket.to_path_buf()));
+    let daemon = DaemonClient::connect(socket)?;
+    if autostart {
+        tokio::spawn(ask_for_daemon(daemon.clone(), socket.to_path_buf()));
+    }
     // This puts the terminal back as it was on a panic as well.
     let mut terminal = ratatui::try_init()?;
     let outcome = follow(&mut terminal, daemon, EventStream::new()).await;
@@ -384,6 +293,48 @@ mod tests {
     use super::*;
     use crate::app::{Focus, Row};
 
+    /// What the status line says of what came of a request is the
+    /// interface model's sentence, as a refusal, as something kept and
+    /// not finished, or as done; and what an update would cost is its
+    /// own answer.
+    #[test]
+    fn what_came_of_a_request_is_said_on_the_status_line() {
+        let refused = || ctrlassist::Error::Rpc {
+            code: ctrlassist::ErrorCode::BadRequest,
+            message: "no".to_string(),
+        };
+        let name = || "couch".to_string();
+        let put = Request::Put {
+            name: name(),
+            toml: String::new(),
+            identify: None,
+        };
+        assert_eq!(
+            said(&Request::Start(name()), Outcome::Refused(refused())),
+            Answer::Refused("The profile couldn't be started: no (bad-request)".to_string())
+        );
+        assert_eq!(
+            said(&put, Outcome::Untaken(refused())),
+            Answer::Both(
+                "The change to 'couch' was kept, but the running profile couldn't take it up: \
+                 no (bad-request)"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            said(&put, Outcome::Restarted { start: 2 }),
+            Answer::Done(Some("'couch' restarted to take the change".to_string()))
+        );
+        assert_eq!(said(&put, Outcome::Done), Answer::Done(None));
+        assert_eq!(
+            said(&Request::Cost(name()), Outcome::Cost { disruptive: true }),
+            Answer::Cost {
+                setup: name(),
+                disruptive: true,
+            }
+        );
+    }
+
     /// Started on a socket that isn't the user's own, with no daemon
     /// there, the interface asks no bus for one: the bus starts a daemon
     /// on the user's own socket and nowhere else.
@@ -394,7 +345,7 @@ mod tests {
             .tempdir_in("/tmp")
             .unwrap();
         let socket = dir.path().join("zenoh.sock");
-        let daemon = DaemonClient::connect(&socket).await.unwrap();
+        let daemon = DaemonClient::connect(&socket).unwrap();
         assert!(!ask_for_daemon(daemon, socket).await);
     }
 
@@ -412,7 +363,7 @@ mod tests {
     impl Fake {
         fn new(refuses: bool) -> Arc<Self> {
             Arc::new(Self {
-                kept: Mutex::new(view::tests::view(None).profiles),
+                kept: Mutex::new(view::tests::view(None).snapshot.profiles),
                 changes: Semaphore::new(0),
                 refuses,
                 start: Notify::new(),
@@ -420,9 +371,11 @@ mod tests {
         }
 
         /// What it publishes now, as the interface shows it.
-        fn seen(&self, picks: &mut Picks) -> View {
+        fn seen(&self, picks: &mut PendingPicks) -> View {
             let mut view = view::tests::view(None);
-            view.profiles.clone_from(&self.kept.lock().unwrap());
+            view.snapshot
+                .profiles
+                .clone_from(&self.kept.lock().unwrap());
             seen(picks, view)
         }
 
@@ -466,7 +419,7 @@ mod tests {
     struct Rig {
         fake: Arc<Fake>,
         asking: Asking<Answer>,
-        picks: Picks,
+        picks: PendingPicks,
         app: App,
     }
 
@@ -475,7 +428,7 @@ mod tests {
             Self {
                 fake: Fake::new(refuses),
                 asking: Asking::new(),
-                picks: Picks::default(),
+                picks: PendingPicks::default(),
                 app: App {
                     profile: Some("couch".to_string()),
                     focus: Focus::Detail,
@@ -597,8 +550,14 @@ mod tests {
         rig.fake.start.notify_one();
         assert_eq!(rig.answered().await, Request::Start("couch".to_string()));
         assert_eq!(rig.app.message, None);
-        rig.answered().await;
-        rig.answered().await;
+        // The first change is carried whole by the second, which waited
+        // behind it: only the second is asked, and both are settled.
+        let managed = rig.answered().await;
+        assert!(
+            matches!(&managed, Request::Put { toml, .. } if toml.contains(MANAGED)),
+            "{managed:?}"
+        );
+        assert!(rig.asking.is_idle());
         assert_eq!(rig.fake.couch(), shown);
         assert_eq!(rig.shown(), shown);
         assert!(rig.picks.is_empty() && rig.picks.all_answered());

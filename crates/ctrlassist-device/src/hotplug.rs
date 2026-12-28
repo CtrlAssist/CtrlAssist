@@ -437,6 +437,43 @@ pub fn connected() -> io::Result<Vec<Found>> {
         .collect())
 }
 
+/// What a connected pad's event node hangs from, as udev has it.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct NodeOrigin {
+    /// The kernel driver of the nearest device above the node that has
+    /// one: `nintendo` or `hid-generic` for a HID pad, `xpad` for an
+    /// Xbox pad on USB. None for a pad no driver binds, as one another
+    /// program made through uinput.
+    pub driver: Option<String>,
+    /// The pad's raw nodes: its HID device's own, and for a Steam
+    /// Controller the one a program reads the pad by.
+    pub raw_nodes: Vec<PathBuf>,
+}
+
+/// Reads what `found`'s event node hangs from. Nothing is opened: it is
+/// read from udev, and is empty for a pad that has gone since it was
+/// found.
+#[must_use]
+pub fn node_origin(found: &Found) -> NodeOrigin {
+    let Ok(node) = udev::Device::from_syspath(&found.syspath) else {
+        return NodeOrigin::default();
+    };
+    let driver = std::iter::successors(node.parent(), udev::Device::parent)
+        .find_map(|above| Some(above.driver()?.to_str()?.to_string()));
+    let mut raw_nodes: Vec<PathBuf> = hid_of(&node)
+        .map(|hid| {
+            let own = raw_node_under(&hid).ok().flatten();
+            own.into_iter()
+                .chain(steam_raw_beside(&hid))
+                .filter_map(|raw| Some(raw.devnode()?.to_path_buf()))
+                .collect()
+        })
+        .unwrap_or_default();
+    raw_nodes.sort();
+    raw_nodes.dedup();
+    NodeOrigin { driver, raw_nodes }
+}
+
 /// Opens the event node `node` with `options`, as the node at `syspath`
 /// in sysfs. A node's name is handed on: one opened a while after it was
 /// found may be another pad's by then, which is refused. Opened first and

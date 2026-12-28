@@ -16,7 +16,7 @@ use ctrlassist_protocol::payload;
 use ctrlassist_protocol::profile::{self, Profile, is_name};
 use tracing::warn;
 
-use crate::durable;
+use ctrlassist_runtime::fs::{remove_durable, write_durable};
 
 /// The most a profile's text may be. The largest sensible profile is a
 /// few kilobytes; this stops a client filling the disk or the bus.
@@ -87,7 +87,7 @@ impl Profiles {
             return;
         }
         if !unread
-            && let Err(error) = durable::write(&self.path(profile::DEFAULT), profile::DEFAULT_TOML)
+            && let Err(error) = write_durable(&self.path(profile::DEFAULT), profile::DEFAULT_TOML)
         {
             warn!(%error, "the default profile couldn't be written; it is kept until the daemon stops");
         }
@@ -130,7 +130,7 @@ impl Profiles {
     /// A profile's published state.
     pub(crate) fn profile(&self, name: &str) -> Option<payload::Profile> {
         let toml = self.kept.get(name)?;
-        let unset = Profile::unchosen(toml);
+        let unset = Profile::unchosen_pads(toml);
         Some(payload::Profile {
             name: name.to_string(),
             toml: toml.clone(),
@@ -157,7 +157,7 @@ impl Profiles {
     /// until they are chosen. One too large is wrong whatever it is.
     fn wrong(toml: &str) -> Option<payload::Problem> {
         Self::too_large(toml)
-            .or_else(|| Self::problem(toml).filter(|_| Profile::unchosen(toml).is_empty()))
+            .or_else(|| Self::problem(toml).filter(|_| Profile::unchosen_pads(toml).is_empty()))
     }
 
     /// Keeps `toml` as the profile `name`, durably, in place of any it
@@ -175,7 +175,7 @@ impl Profiles {
                 problem.to_string(),
             ));
         }
-        durable::write(&self.path(name), toml).map_err(|error| {
+        write_durable(&self.path(name), toml).map_err(|error| {
             WireError::internal(format!("the profile couldn't be written: {error}"))
         })?;
         self.kept.insert(name.to_string(), toml.to_string());
@@ -197,7 +197,7 @@ impl Profiles {
                 format!("no profile is called {}", name.escape_debug()),
             ));
         }
-        durable::remove(&self.path(name)).map_err(|error| {
+        remove_durable(&self.path(name)).map_err(|error| {
             WireError::internal(format!("the profile couldn't be removed: {error}"))
         })?;
         self.kept.remove(name);
@@ -379,7 +379,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut profiles = Profiles::open(dir.path());
         let padded = format!("{}# {}\n", profile::DEFAULT_TOML, "x".repeat(MOST_BYTES));
-        assert!(!Profile::unchosen(&padded).is_empty(), "pads to choose");
+        assert!(
+            !Profile::unchosen_pads(&padded).is_empty(),
+            "pads to choose"
+        );
         let refused = profiles.put("couch", &padded).unwrap_err();
         assert_eq!(refused.code, ErrorCode::InvalidProfile);
         assert!(refused.message.contains("at most 65536 bytes"));

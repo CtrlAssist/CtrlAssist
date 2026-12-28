@@ -21,13 +21,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
-use ctrlassist::lanes::Lanes;
-use ctrlassist::{Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource};
+use ctrlassist::interface::{
+    Answered, Asking, InTurn, Outcome, PadAvailability, Request, UnderWay,
+};
+use ctrlassist::{
+    Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding, interface,
+};
 use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
-use tokio::task::JoinSet;
-use tracing::{debug, warn};
+use tracing::warn;
 
 use crate::nav::NavHandles;
 use crate::status::Status;
@@ -78,29 +81,6 @@ fn unfinished_why(fields: &[Field], values: &Values) -> Option<String> {
         .map(|problem| problem.to_string())
 }
 
-/// A pad as a role's dropdown lists it.
-fn pad_label(pad: &Pad) -> String {
-    let tag = crate::pads::tag_of(&pad.id);
-    let mut label = pad.name.clone();
-    if !tag.is_empty() {
-        label.push_str(&format!(" · {tag}"));
-    }
-    if !pad.connected {
-        label = gettext("{0} (not connected)").replace("{0}", &label);
-    }
-    label
-}
-
-/// The known pad a profile's name for a pad means, read as the daemon
-/// reads it: its id, its bare address, or either with its address or
-/// its numbers in capitals. Any pad of a model names no one pad.
-fn pad_named<'a>(value: &str, pads: &'a [Pad]) -> Option<&'a Pad> {
-    match crate::status::wanted(value, pads)? {
-        PadRef::Exact(id) => pads.iter().find(|pad| pad.id == id),
-        PadRef::Model(..) => None,
-    }
-}
-
 fn strings(items: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(
         items
@@ -132,7 +112,7 @@ fn field_row(
         Kind::Choice { choices } => {
             row.kind = SharedString::from("choice");
             // A choice of other presets alone isn't this profile's to make.
-            let offered = || choices.iter().filter(|choice| choice.offered_in(preset));
+            let offered = || choices.iter().filter(|choice| choice.is_offered_in(preset));
             row.options = strings(offered().map(|choice| choice.label.clone()));
             row.option_values = strings(offered().map(|choice| choice.value.clone()));
             if let Some(chosen) = choices.iter().find(|choice| choice.value == value) {
@@ -142,33 +122,20 @@ fn field_row(
         Kind::Pad => {
             row.kind = SharedString::from("pad");
             // Connected pads first, as the Pads pane lists them.
-            let mut sorted: Vec<&Pad> = pads.iter().collect();
-            sorted.sort_by(|a, b| {
-                b.connected
-                    .cmp(&a.connected)
-                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-                    .then_with(|| a.id.cmp(&b.id))
-            });
-            row.options = strings(sorted.iter().map(|pad| pad_label(pad)));
+            let sorted = interface::listed_pads(pads);
+            row.options = strings(sorted.iter().map(|pad| interface::pad_value(pad)));
             row.option_values = strings(sorted.iter().map(|pad| pad.id.clone()));
-            let chosen = pad_named(value, pads);
-            match chosen {
-                Some(pad) => {
-                    row.value_label = SharedString::from(pad_label(pad));
-                    row.pad = SharedString::from(pad.id.as_str());
-                }
-                // Any pad of a model, or one the daemon doesn't know,
-                // as one forgotten: said as what it is, and still a
-                // dropdown, so that another can be picked in its place.
-                None if !value.is_empty() => {
-                    let label = match PadRef::parse(value) {
-                        Some(PadRef::Model(vendor, product)) => gettext("Any pad of model {0}")
-                            .replace("{0}", &format!("{vendor:04x}:{product:04x}")),
-                        _ => gettext("{0} (not known)").replace("{0}", &crate::pads::tag_of(value)),
-                    };
-                    row.value_label = SharedString::from(label);
-                }
-                None => {}
+            let chosen = binding::pad_named(value, pads);
+            if let Some(pad) = chosen {
+                row.pad = SharedString::from(pad.id.as_str());
+            }
+            // What it stands at, as every interface says it: its pad;
+            // for any pad of a model, the pad that means and that any
+            // would do; and one the daemon doesn't know, as one
+            // forgotten. Still a dropdown, so that another can be picked.
+            if !value.is_empty() {
+                row.value_label =
+                    SharedString::from(interface::field_value(field, value, pads, meant));
             }
             // Nothing picked has nothing to say of. Any pad of a model
             // is spoken for by the pad of that model its setup has or a
@@ -200,14 +167,14 @@ fn field_row(
 /// start would be refused. `pad` is none for one the daemon doesn't
 /// know.
 fn connection(pad: Option<&Pad>, profile: &str) -> (String, &'static str) {
-    match pad {
-        None => (gettext("Not known"), "neutral"),
-        Some(pad) if !pad.connected => (gettext("Disconnected"), "neutral"),
-        Some(pad) => match pad.setup.as_deref() {
-            // The profile that has it, by its name alone.
-            Some(other) if other != profile => (other.to_string(), "warn"),
-            _ => (gettext("Connected"), "success"),
-        },
+    let Some(pad) = pad else {
+        return (gettext("Not known"), "neutral");
+    };
+    match interface::pad_availability(pad, profile) {
+        PadAvailability::Disconnected => (gettext("Disconnected"), "neutral"),
+        // The profile that has it, by its name alone.
+        PadAvailability::InSetup(other) => (other.to_string(), "warn"),
+        PadAvailability::Free | PadAvailability::Closed => (gettext("Connected"), "success"),
     }
 }
 
@@ -222,78 +189,13 @@ fn in_card(fields: &[ProfileFieldRow], belongs: impl Fn(&str) -> bool) -> ModelR
     ))
 }
 
-/// A line of how a running profile is, beside its Stop.
-fn setup_note(setup: &Setup) -> String {
-    match setup.phase {
-        // A pad refused as it came back says why, which is what to do
-        // about it; otherwise one is only missing.
-        ctrlassist::Phase::Held => match &setup.reason {
-            Some(reason) => gettext("Held: {0}. Its virtual pad stays, and the rest plays on.")
-                .replace("{0}", reason),
-            None => gettext(
-                "Held: a pad it needs is missing. Its virtual pad stays, and the rest plays on.",
-            ),
-        },
-        ctrlassist::Phase::Failed => gettext("Failed: {0}. Stop it to clear it.").replace(
-            "{0}",
-            &setup
-                .reason
-                .clone()
-                .unwrap_or_else(|| gettext("it stopped working")),
-        ),
-        ctrlassist::Phase::Running => {
-            let sinks: Vec<String> = setup
-                .sinks
-                .iter()
-                .map(|sink| match &sink.node {
-                    Some(node) => {
-                        let node = node.rsplit('/').next().unwrap_or(node);
-                        gettext("{0} pad at {1}")
-                            .replace("{0}", crate::status::identity(&sink.identity))
-                            .replace("{1}", node)
-                    }
-                    None => {
-                        gettext("{0} pad").replace("{0}", crate::status::identity(&sink.identity))
-                    }
-                })
-                .collect();
-            // "the", which suits every identity's name: "a Xbox pad" doesn't.
-            gettext("Games see the {0}.").replace("{0}", &sinks.join(&gettext(" and the ")))
-        }
-        _ => gettext("Starting."),
-    }
-}
-
-/// What is amiss with a running profile, a line each: controllers a game
-/// may see twice, with what would hide them, and what keeps its audio from
-/// being heard, which is that there is none, or which of its controllers
-/// have no sound card. Empty for a profile with nothing amiss.
+/// What is amiss with a running profile, a line each, as the interface
+/// model says it. Empty for a profile with nothing amiss.
 fn amiss(setup: &Setup, known: &Known) -> String {
-    let mut lines = Vec::new();
-    for source in setup.seen_twice(&known.pads) {
-        let line = if known.hiding == Some(Hiding::Service) {
-            gettext(
-                "{0} isn't hidden, so some games see it twice and stutter. Set Visibility to Hidden.",
-            )
-        } else {
-            gettext(
-                "{0} isn't hidden, so some games see it twice and stutter. The hiding service isn't running.",
-            )
-        };
-        lines.push(line.replace("{0}", &crate::status::capitalized(&source.name)));
-    }
-    if let Some(Audio::Off { reason }) = &known.audio
-        && setup.has_audio()
-    {
-        // Why is the daemon's own text.
-        lines.push(gettext("No audio: {0}.").replace("{0}", reason));
-    }
-    for source in setup.sources.iter().filter(|source| source.no_card) {
-        lines.push(
-            gettext("{0} has no sound card, so it carries no audio.")
-                .replace("{0}", &crate::status::capitalized(&source.name)),
-        );
-    }
+    let lines: Vec<String> = interface::amiss(setup, &known.pads, known.audio.as_ref())
+        .iter()
+        .map(interface::Amiss::line)
+        .collect();
     lines.join("\n")
 }
 
@@ -315,7 +217,7 @@ fn use_row(
     ProfileUseRow {
         word: SharedString::from(word),
         tone: SharedString::from(tone),
-        part: SharedString::from(crate::status::capitalized(&source.name)),
+        part: SharedString::from(interface::part_name(&source.name)),
         pad: SharedString::from(pad.map_or("", |pad| pad.id.as_str())),
         name: SharedString::from(match (pad, &source.pad) {
             (Some(pad), _) => pad.name.clone(),
@@ -338,13 +240,10 @@ fn taken_row(source: &SetupSource, pads: &[Pad], profile: &str) -> ProfileUseRow
     ProfileUseRow {
         word: SharedString::from(word),
         tone: SharedString::from(tone),
-        part: SharedString::from(crate::status::capitalized(&source.name)),
+        part: SharedString::from(interface::part_name(&source.name)),
         pad: SharedString::from(pad.map_or("", |pad| pad.id.as_str())),
-        name: SharedString::from(match (pad, source.pad.as_deref()) {
-            (Some(pad), _) => pad.name.as_str(),
-            (None, Some(id)) => id,
-            (None, None) => "—",
-        }),
+        // What the part has, as every interface says it.
+        name: SharedString::from(interface::part_value(source, pads)),
     }
 }
 
@@ -373,11 +272,9 @@ fn output_row(
             gettext("Disconnected")
         }),
         tone: SharedString::from(if made { "success" } else { "neutral" }),
-        name: SharedString::from(crate::status::capitalized(sink)),
+        name: SharedString::from(interface::part_name(sink)),
         // A row's own word, so with a capital.
-        identity: SharedString::from(crate::status::capitalized(crate::status::identity(
-            identity,
-        ))),
+        identity: SharedString::from(interface::part_name(interface::identity_name(identity))),
         node: SharedString::from(
             node.map(|node| node.rsplit('/').next().unwrap_or(node))
                 .unwrap_or_default(),
@@ -391,30 +288,18 @@ fn output_row(
 /// still be stopped.
 #[must_use]
 pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
-    let mut names: Vec<&str> = known
-        .profiles
-        .iter()
-        .map(|profile| profile.name.as_str())
-        .chain(held.keys().map(String::as_str))
-        .chain(known.setups.iter().map(|setup| setup.name.as_str()))
-        .collect();
-    let runs = |name: &str| known.setups.iter().any(|setup| setup.name == name);
     // Those with a setup first, as the list shows them; among each, the
     // default profile and then the rest by name.
-    names.sort_unstable_by(|a, b| {
-        runs(b)
-            .cmp(&runs(a))
-            .then_with(|| (*a != DEFAULT).cmp(&(*b != DEFAULT)))
-            .then_with(|| a.cmp(b))
-    });
-    names.dedup();
+    let names = interface::listed_profiles(
+        &known.profiles,
+        &known.setups,
+        held.keys().map(String::as_str),
+    );
     // A setup's place among the Setups rows, which go by name.
-    let mut running: Vec<&str> = known
-        .setups
-        .iter()
+    let running: Vec<&str> = interface::listed_setups(&known.setups)
+        .into_iter()
         .map(|setup| setup.name.as_str())
         .collect();
-    running.sort_unstable();
     names
         .into_iter()
         .map(|name| {
@@ -463,17 +348,16 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
             // form leaves out what the preset doesn't take, so a profile
             // wrong for that alone would read as lacking only its pads.
             let unset = match held {
-                Some(held) => !ctrlassist_protocol::profile::Profile::unchosen(&form::to_toml(
-                    &known.fields,
-                    held,
-                ))
+                Some(held) => !ctrlassist_protocol::profile::Profile::unchosen_pads(
+                    &form::to_toml(&known.fields, held),
+                )
                 .is_empty(),
                 None => kept.is_some_and(|kept| !kept.unset.is_empty()),
             };
             let status = if why.is_some() || (kept.is_none() && !gone) {
                 Status::Unfinished
             } else {
-                crate::status::of(name, plan.as_ref(), unset, &known.setups, &known.pads)
+                interface::status(name, plan.as_ref(), unset, &known.setups, &known.pads)
             };
             // How many pads it takes and makes: as the profile says, or
             // as its setup has them when the profile is gone.
@@ -499,12 +383,8 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                 },
             };
             let note = match (setup, status) {
-                (Some(setup), _) => setup_note(setup),
-                (None, Status::Ready) => gettext("Its pads are connected and free."),
-                (None, Status::Unfinished) => gettext("It isn't a profile yet."),
-                (None, Status::NotSetUp) => gettext("Choose its pads to start it."),
-                (None, Status::Wrong) => gettext("The daemon can't run it as it is written."),
-                (None, _) => gettext("A pad it names is missing, or in a profile that is running."),
+                (Some(setup), _) => interface::setup_line(setup),
+                (None, status) => interface::profile_line(status),
             };
             // The pads it names and its virtual pads, each with where
             // it is while it runs; with no profile left, its setup's.
@@ -516,7 +396,7 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                             .iter()
                             .map(|source| (source.name.as_str(), &source.pad))
                             .collect();
-                        let meant = crate::status::meant(&known.pads, &parts, setup);
+                        let meant = binding::pads_meant(&known.pads, &parts, setup);
                         (
                             plan.sources
                                 .iter()
@@ -569,7 +449,7 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                 shape: SharedString::from(shape),
                 mode_label: SharedString::from(mode_label),
                 word: SharedString::from(status.word()),
-                word_tone: SharedString::from(status.tone()),
+                word_tone: SharedString::from(crate::status::tone_name(status.tone())),
                 note: SharedString::from(note),
                 amiss: SharedString::from(
                     setup.map(|setup| amiss(setup, known)).unwrap_or_default(),
@@ -657,14 +537,9 @@ fn render(app: &AppWindow) {
     // is, until that has landed.
     PENDING.with_borrow(|pending| {
         for row in &mut rows {
-            if let Some(progress) = pending.get(row.name.as_str()) {
-                let status = if progress.applying {
-                    Status::Applying
-                } else {
-                    Status::Saving
-                };
+            if let Some(status) = pending.status(row.name.as_str()) {
                 row.word = SharedString::from(status.word());
-                row.word_tone = SharedString::from(status.tone());
+                row.word_tone = SharedString::from(crate::status::tone_name(status.tone()));
             }
         }
     });
@@ -847,17 +722,6 @@ pub enum Ask {
     },
 }
 
-impl Ask {
-    /// What the pane says couldn't be done, when the daemon refuses it.
-    fn refused(&self) -> String {
-        match self {
-            Self::Stop => gettext("The setup couldn't be stopped"),
-            Self::Update => gettext("The setup couldn't be updated"),
-            Self::Select { .. } => gettext("Control couldn't be handed over"),
-        }
-    }
-}
-
 /// What the window asks of the daemon about a profile, or of the setup
 /// running it. Each is taken up on the lane of the profile it is asked
 /// of, after what was asked of that profile before, and beside what is
@@ -898,7 +762,65 @@ pub enum Op {
     },
 }
 
+impl InTurn for Op {
+    type Lane = String;
+
+    fn lane(&self) -> Option<String> {
+        Some(Self::lane(self).to_string())
+    }
+
+    fn is_stop(&self) -> bool {
+        self.stops()
+    }
+
+    fn ends_with_its_setup(&self) -> bool {
+        Self::ends_with_its_setup(self)
+    }
+
+    fn is_carried_by(&self, next: &Self) -> bool {
+        self.carried_by(next)
+    }
+}
+
 impl Op {
+    /// What it asks of the daemon, as every interface asks it. A rename
+    /// is asked here as its two steps, the copy and then the delete, so
+    /// its request is the one its refusal is said by.
+    #[must_use]
+    pub fn request(&self) -> Request {
+        match self {
+            Self::Put(change) => Request::Put {
+                name: change.name.clone(),
+                toml: change.toml.clone(),
+                identify: change.identify.clone(),
+            },
+            Self::Start(name) => Request::Start(name.clone()),
+            Self::Copy {
+                from,
+                to,
+                toml,
+                rename,
+            } => {
+                let (from, to, toml) = (from.clone(), to.clone(), toml.clone());
+                if *rename {
+                    Request::Rename { from, to, toml }
+                } else {
+                    Request::Copy { from, to, toml }
+                }
+            }
+            Self::Delete(name) => Request::Delete(name.clone()),
+            Self::Setup { name, ask } => match ask {
+                Ask::Stop => Request::Stop(name.clone()),
+                Ask::Update => Request::Update(name.clone()),
+                Ask::Select { node, choice } => Request::Select {
+                    setup: name.clone(),
+                    node: node.clone(),
+                    choice: choice.clone(),
+                },
+            },
+        }
+    }
+
     /// The profile whose lane it waits on.
     #[must_use]
     pub fn lane(&self) -> &str {
@@ -919,7 +841,7 @@ impl Op {
     /// Whether it is a stop, which is sent past what is under way on its
     /// lane.
     fn stops(&self) -> bool {
-        matches!(self, Self::Setup { ask: Ask::Stop, .. })
+        self.request().is_stop()
     }
 
     /// Whether a stop sent past it while it waits leaves it nothing to
@@ -927,14 +849,14 @@ impl Op {
     /// being stopped. What is asked of the profile itself still waits: a
     /// change is kept and a delete made, whatever runs.
     fn ends_with_its_setup(&self) -> bool {
-        matches!(self, Self::Start(_) | Self::Setup { .. })
+        self.request().ends_with_its_setup()
     }
 
     /// Whether the change `self` is carried whole by `next`, asked of the
     /// same profile after it: both are changes, each the profile's whole
     /// text, so only the later need be put.
     fn carried_by(&self, next: &Self) -> bool {
-        matches!((self, next), (Self::Put(_), Self::Put(_)))
+        self.request().is_carried_by(&next.request())
     }
 }
 
@@ -948,16 +870,6 @@ enum Failed {
     Update(ctrlassist::Error),
 }
 
-/// What is on its way for one profile.
-#[derive(Clone, Copy, Debug, Default)]
-struct Progress {
-    /// Requests asked of it and not settled.
-    ops: usize,
-    /// Whether the one under way is a change kept, that the setup
-    /// running it is taking up.
-    applying: bool,
-}
-
 thread_local! {
     /// The number of the last change asked of each profile whose
     /// outcome is still to come.
@@ -965,7 +877,7 @@ thread_local! {
     /// How many changes have been asked.
     static COUNTED: Cell<u64> = const { Cell::new(0) };
     /// What is on its way for each profile, by name.
-    static PENDING: RefCell<BTreeMap<String, Progress>> = const { RefCell::new(BTreeMap::new()) };
+    static PENDING: RefCell<UnderWay> = RefCell::new(UnderWay::default());
     /// The profiles asked to go, by a delete or a rename, that haven't
     /// gone yet: nothing more is asked of them.
     static GOING: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
@@ -1046,19 +958,6 @@ impl Writer {
     }
 }
 
-/// Takes `op` onto its profile's lane: what is to be settled without
-/// being done, and `op` itself if it starts now. A stop starts now
-/// whatever is under way there, and ends what waited for the setup it
-/// stops; anything else waits its turn.
-fn enter(lanes: &mut Lanes<String, Op>, op: Op) -> (Vec<Op>, Option<Op>) {
-    let lane = op.lane().to_string();
-    if op.stops() {
-        lanes.cut(lane, op, Op::ends_with_its_setup)
-    } else {
-        (Vec::new(), lanes.take(lane, op))
-    }
-}
-
 /// What came of a request that a stop was sent past while it was under
 /// way, as far as it is said: a start the stop ended, and a change kept
 /// that the stopped setup didn't take up, came to what was asked for
@@ -1079,9 +978,10 @@ fn dropped(app: &AppWindow, op: &Op) {
     }
 }
 
-/// Does the requests as they come, each on its profile's lane: in turn
-/// there, and beside the others, but for a stop, which is done at once.
-/// Ends once nothing sends requests any more and every one sent is done.
+/// Does the requests as they come, by the interface model's one asking:
+/// each on its profile's lane, in turn there and beside the others, but
+/// for a stop, which is done at once. Ends once nothing sends requests
+/// any more and every one sent is done.
 async fn write<P, F>(
     mut asked: mpsc::UnboundedReceiver<Op>,
     app: slint::Weak<AppWindow>,
@@ -1092,76 +992,55 @@ async fn write<P, F>(
     P: Fn(Op) -> F + Sync,
     F: Future<Output = (Result<(), Failed>, Option<Op>)> + Send + 'static,
 {
-    type Ended = (Op, Result<(), Failed>, Option<Op>);
-    let mut lanes: Lanes<String, Op> = Lanes::default();
-    let mut running: JoinSet<Ended> = JoinSet::new();
-    let mut on: BTreeMap<tokio::task::Id, String> = BTreeMap::new();
+    let mut asking: Asking<(Result<(), Failed>, Option<Op>), Op> = Asking::new();
     let mut settled = 0;
     let mut open = true;
-    let start = |op: Op, running: &mut JoinSet<Ended>, on: &mut BTreeMap<_, _>| {
-        let lane = op.lane().to_string();
-        let doing = perform(op.clone());
-        let id = running
-            .spawn(async move {
-                let (outcome, then) = doing.await;
-                (op, outcome, then)
-            })
-            .id();
-        on.insert(id, lane);
+    // What a stop ended is settled without being done.
+    let drop_ended = |ended: Vec<Op>, settled: &mut u64| {
+        for op in ended {
+            on_ui(&app, move |app| dropped(&app, &op));
+            *settled += 1;
+        }
     };
     loop {
         tokio::select! {
             op = asked.recv(), if open => match op {
                 Some(op) => {
-                    let (ends, op) = enter(&mut lanes, op);
-                    if let Some(op) = op {
-                        start(op, &mut running, &mut on);
-                    }
-                    for op in ends {
-                        on_ui(&app, move |app| dropped(&app, &op));
-                        settled += 1;
+                    let ended = asking.ask(op, &perform);
+                    if !ended.is_empty() {
+                        drop_ended(ended, &mut settled);
                         let _ = settle.send(settled);
                     }
                 }
                 None => open = false,
             },
-            Some(ended) = running.join_next_with_id() => {
-                let (id, then) = match ended {
-                    Ok((id, (op, outcome, then))) => {
+            Some(answered) = asking.answered(&perform), if !asking.is_idle() => {
+                let Answered { request: op, came, stopped: past, passed } = answered;
+                let then = match came {
+                    Some((outcome, then)) => {
                         // A stop sent past it is what it came to.
-                        let outcome = if !op.stops() && lanes.is_cut(&op.lane().to_string()) {
-                            stopped(&op, outcome)
-                        } else {
-                            outcome
-                        };
+                        let outcome = if past { stopped(&op, outcome) } else { outcome };
                         on_ui(&app, move |app| finished(&app, &op, outcome));
-                        (id, then)
+                        then
                     }
-                    Err(error) => {
-                        warn!(%error, "a request about a profile ended early");
-                        (error.id(), None)
+                    None => {
+                        warn!("a request about a profile ended early");
+                        None
                     }
                 };
                 // Sent before this one is settled, so that a flush
                 // never sees all settled with it still to come.
                 if let Some(then) = then {
                     sent.fetch_add(1, Ordering::SeqCst);
-                    if let Some(then) = lanes.take(then.lane().to_string(), then) {
-                        start(then, &mut running, &mut on);
-                    }
+                    let ended = asking.ask(then, &perform);
+                    drop_ended(ended, &mut settled);
                 }
-                let mut settled_now = 1;
-                if let Some(lane) = on.remove(&id) {
-                    let (passed, next) = lanes.done(&lane, Op::carried_by);
-                    for op in passed {
-                        on_ui(&app, move |app| finished(&app, &op, Ok(())));
-                        settled_now += 1;
-                    }
-                    if let Some(next) = next {
-                        start(next, &mut running, &mut on);
-                    }
+                // A change carried whole by the one after it.
+                for op in passed {
+                    on_ui(&app, move |app| finished(&app, &op, Ok(())));
+                    settled += 1;
                 }
-                settled += settled_now;
+                settled += 1;
                 let _ = settle.send(settled);
             }
             else => return,
@@ -1169,83 +1048,51 @@ async fn write<P, F>(
     }
 }
 
-/// Does one request of the daemon: what came of it, and a request to
-/// send after it.
+/// Does one request of the daemon, as every interface asks it: what
+/// came of it, and a request to send after it.
 async fn perform(
     daemon: DaemonClient,
     app: slint::Weak<AppWindow>,
     op: Op,
 ) -> (Result<(), Failed>, Option<Op>) {
-    match op {
-        Op::Put(change) => (apply(&daemon, &app, &change).await, None),
-        Op::Start(name) => (daemon.start_setup(&name).await.map_err(Failed::Put), None),
-        Op::Delete(name) => (
-            daemon.delete_profile(&name).await.map_err(Failed::Put),
-            None,
-        ),
-        Op::Setup { name, ask } => {
-            let asked = match ask {
-                Ask::Stop => daemon.stop_setup(&name).await,
-                Ask::Update => daemon.update_setup(&name, true).await.map(|_| ()),
-                Ask::Select { node, choice } => daemon.select(&name, &node, Some(&choice)).await,
-            };
-            (asked.map_err(Failed::Put), None)
-        }
-        // The new one first, so a failure leaves the old.
-        Op::Copy {
-            from,
-            to,
-            toml,
-            rename,
-        } => match daemon.put_profile(&to, &toml).await {
-            Ok(()) => (Ok(()), rename.then_some(Op::Delete(from))),
-            Err(error) => (Err(Failed::Put(error)), None),
+    let request = match &op {
+        // The new one first, so a failure leaves the old: the delete
+        // follows as a request of its own, on the old name's lane.
+        Op::Copy { from, to, toml, .. } => Request::Copy {
+            from: from.clone(),
+            to: to.clone(),
+            toml: toml.clone(),
         },
-    }
-}
-
-/// Puts a change, and has a setup running it take it up.
-async fn apply(
-    daemon: &DaemonClient,
-    app: &slint::Weak<AppWindow>,
-    change: &Change,
-) -> Result<(), Failed> {
-    daemon
-        .put_profile(&change.name, &change.toml)
-        .await
-        .map_err(Failed::Put)?;
-    // A setup running it takes it at once, as the tray's does.
-    if change.update
-        && daemon
-            .setup(&change.name)
-            .map_err(Failed::Update)?
-            .is_some()
+        op => op.request(),
+    };
+    // The daemon has a setup running the profile take a change up
+    // before it answers, which the row says meanwhile.
+    if let Op::Put(change) = &op
+        && change.update
+        && matches!(daemon.setup(&change.name), Ok(Some(_)))
     {
         let name = change.name.clone();
-        on_ui(app, move |app| applying(&app, &name));
-        daemon
-            .update_setup(&change.name, true)
-            .await
-            .map_err(Failed::Update)?;
+        on_ui(&app, move |app| applying(&app, &name));
     }
-    // The pad picked shows itself, so the pick can be checked against
-    // the pad in hand. A pad that won't is no failure of the pick.
-    if let Some(pad) = &change.identify
-        && let Err(error) = daemon.identify_pad(pad, crate::pads::IDENTIFY).await
-    {
-        debug!(%error, pad, "the pad picked wasn't identified");
+    match interface::perform(&daemon, &request).await {
+        Outcome::Refused(error) | Outcome::HalfRenamed(error) => (Err(Failed::Put(error)), None),
+        Outcome::Untaken(error) => (Err(Failed::Update(error)), None),
+        _ => {
+            let then = match op {
+                Op::Copy {
+                    from, rename: true, ..
+                } => Some(Op::Delete(from)),
+                _ => None,
+            };
+            (Ok(()), then)
+        }
     }
-    Ok(())
 }
 
 /// The change to `name` under way was kept, and the setup running it is
 /// taking it up.
 fn applying(app: &AppWindow, name: &str) {
-    PENDING.with_borrow_mut(|pending| {
-        if let Some(progress) = pending.get_mut(name) {
-            progress.applying = true;
-        }
-    });
+    PENDING.with_borrow_mut(|pending| pending.apply(name));
     render(app);
 }
 
@@ -1253,15 +1100,9 @@ fn applying(app: &AppWindow, name: &str) {
 fn pending(name: &str, more: bool) {
     PENDING.with_borrow_mut(|pending| {
         if more {
-            pending.entry(name.to_string()).or_default().ops += 1;
-            return;
-        }
-        if let Some(progress) = pending.get_mut(name) {
-            progress.ops = progress.ops.saturating_sub(1);
-            progress.applying = false;
-            if progress.ops == 0 {
-                pending.remove(name);
-            }
+            pending.begin(name);
+        } else {
+            pending.end(name);
         }
     });
 }
@@ -1302,10 +1143,10 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
         pending(op.lane(), false);
     }
     let outcome = match op {
-        Op::Setup { ask, .. } => {
+        Op::Setup { .. } => {
             let outcome = outcome.map_err(|failed| {
                 let (Failed::Put(error) | Failed::Update(error)) = failed;
-                (ask.refused(), error)
+                (op.request().refusal(), error)
             });
             app.global::<Errors>()
                 .set_setups(crate::setups::banner(outcome));
@@ -1316,18 +1157,10 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
             render(app);
             return;
         }
-        Op::Start(name) => (
-            format!("start:{name}"),
-            gettext("The profile couldn't be started"),
-            outcome,
-        ),
+        Op::Start(name) => (format!("start:{name}"), op.request().refusal(), outcome),
         Op::Delete(name) => {
             GOING.with_borrow_mut(|going| going.remove(name));
-            (
-                format!("delete:{name}"),
-                gettext("'{0}' couldn't be deleted").replace("{0}", name),
-                outcome,
-            )
+            (format!("delete:{name}"), op.request().refusal(), outcome)
         }
         Op::Copy {
             from, to, rename, ..
@@ -1358,15 +1191,7 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
                     });
                 }
             }
-            (
-                format!("copy:{to}"),
-                if *rename {
-                    gettext("The profile couldn't be renamed")
-                } else {
-                    gettext("The profile couldn't be duplicated")
-                },
-                outcome,
-            )
+            (format!("copy:{to}"), op.request().refusal(), outcome)
         }
     };
     let (kind, title, outcome) = outcome;
@@ -1420,28 +1245,36 @@ fn done(app: &AppWindow, name: &str, number: u64, outcome: Result<(), Failed>) {
             }
             return;
         }
+        // In the interface model's sentences for a change refused and
+        // for one kept that its setup didn't take.
         Err(Failed::Put(error)) => {
             HELD.with_borrow_mut(|held| held.remove(name));
             render(app);
-            refused(
-                &kind,
-                &gettext("The change to '{0}' couldn't be kept").replace("{0}", name),
-                &error,
-            )
+            let put = change_of(name);
+            refused(&kind, &put.refusal(), &error)
         }
-        Err(Failed::Update(error)) => ErrorState {
-            tone: SharedString::from("warn"),
-            ..refused(
-                &kind,
-                &gettext(
-                    "The change to '{0}' was kept, but the running profile couldn't take it up",
-                )
-                .replace("{0}", name),
-                &error,
-            )
-        },
+        Err(Failed::Update(error)) => {
+            let untaken = Outcome::Untaken(error);
+            let (title, why) = match interface::notice(&change_of(name), &untaken) {
+                Some(notice) => (notice.title, notice.reason.unwrap_or_default()),
+                None => (String::new(), String::new()),
+            };
+            ErrorState {
+                tone: SharedString::from("warn"),
+                ..refused(&kind, &title, &why)
+            }
+        }
     };
     errors.set_profiles(banner);
+}
+
+/// A change to the profile `name`, for what is said of one.
+fn change_of(name: &str) -> Request {
+    Request::Put {
+        name: name.to_string(),
+        toml: String::new(),
+        identify: None,
+    }
 }
 
 /// A field was set. The window holds the change and shows it; if it
@@ -1459,11 +1292,19 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
     if values.get(key).map(String::as_str) == Some(value) {
         return;
     }
+    // A pad picked for one part moves the parts that had it.
     let identify = KNOWN.with_borrow(|known| {
-        change_places(known, name, &mut values, key, value);
-        picked_pad(known, key, value)
+        binding::pick(
+            &known.pads,
+            &known.setups,
+            &known.fields,
+            name,
+            &mut values,
+            key,
+            value,
+        );
+        binding::picked_pad(&known.pads, &known.fields, key, value).map(|pad| pad.id.clone())
     });
-    values.insert(key.to_string(), value.to_string());
     let change = KNOWN.with_borrow(|known| {
         if key == form::PRESET {
             // Another preset: its own fields at their defaults, and
@@ -1472,7 +1313,7 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
             // to its default as the profile written for it has it.
             values.retain(|key, held| {
                 known.fields.iter().any(|field| {
-                    field.key == *key && field.applies_to(value) && field.offers(value, held)
+                    field.key == *key && field.applies_to(value) && field.accepts(value, held)
                 })
             });
             for field in &known.fields {
@@ -1503,7 +1344,7 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
 /// to give.
 fn change(fields: &[Field], name: &str, values: &Values) -> Option<Change> {
     let toml = form::to_toml(fields, values);
-    let unchosen = ctrlassist_protocol::profile::Profile::unchosen(&toml);
+    let unchosen = ctrlassist_protocol::profile::Profile::unchosen_pads(&toml);
     if unfinished_why(fields, values).is_some() && unchosen.is_empty() {
         return None;
     }
@@ -1591,118 +1432,12 @@ fn copy(app: &AppWindow, writer: &Writer, from: &str, to: &str, rename: bool) {
     );
 }
 
-/// The parts of the profile in `values` that name a pad, each with the
-/// pad it names.
-fn pad_parts(known: &Known, values: &Values) -> Vec<(String, PadRef)> {
-    let preset = values
-        .get(form::PRESET)
-        .map(String::as_str)
-        .unwrap_or_default();
-    known
-        .fields
-        .iter()
-        .filter(|field| field.kind == Kind::Pad && field.applies_to(preset))
-        .filter_map(|field| {
-            let value = values.get(&field.key)?;
-            Some((
-                field.key.clone(),
-                crate::status::wanted(value, &known.pads)?,
-            ))
-        })
-        .collect()
-}
-
-/// The pad each pad part of the profile `name` takes, by its key: while
-/// its setup runs, the pad that setup has for one named by model; or,
-/// with `fresh`, as a start would take them whether or not it runs, its
-/// own pads counting as free. See [`crate::status::bind`].
-fn pads_taken<'a>(
-    known: &'a Known,
-    name: &str,
-    values: &Values,
-    fresh: bool,
-) -> BTreeMap<String, &'a Pad> {
-    let parts = pad_parts(known, values);
-    let parts: Vec<(&str, &PadRef)> = parts.iter().map(|(key, pad)| (key.as_str(), pad)).collect();
-    if fresh {
-        return crate::status::bind(&known.pads, &parts, Some(name));
-    }
-    let setup = known.setups.iter().find(|setup| setup.name == name);
-    crate::status::taken(&known.pads, &parts, setup)
-}
-
 /// The pad each pad field of the profile `name` means, for showing.
 fn pads_meant<'a>(known: &'a Known, name: &str, values: &Values) -> BTreeMap<String, &'a Pad> {
-    let parts = pad_parts(known, values);
+    let parts = binding::parts(&known.fields, values, &known.pads);
     let parts: Vec<(&str, &PadRef)> = parts.iter().map(|(key, pad)| (key.as_str(), pad)).collect();
     let setup = known.setups.iter().find(|setup| setup.name == name);
-    crate::status::meant(&known.pads, &parts, setup)
-}
-
-/// The pad a pick of `value` for the field `key` puts there, for the
-/// window to identify: one named by its id that is connected and has
-/// something to be told by. None for a field that isn't a pad's, a pad
-/// named by its model, or a part left to choose.
-#[must_use]
-pub fn picked_pad(known: &Known, key: &str, value: &str) -> Option<String> {
-    let is_pad = known
-        .fields
-        .iter()
-        .any(|field| field.key == key && field.kind == Kind::Pad);
-    let pad = pad_named(value, &known.pads).filter(|_| is_pad)?;
-    (pad.connected && pad.identify).then(|| pad.id.clone())
-}
-
-/// Before `key` of the profile `name` takes the pad `value`: a part that
-/// names that pad by its id takes the pad `key` had, so the two change
-/// places in one pick, or is left to choose when `key` had none. Without
-/// it two pads could only change parts by way of a profile that names
-/// one pad twice, which is none. A part named by model whose pad is the
-/// one picked keeps its model when a start would give it another pad of
-/// the model, and otherwise takes the pad `key` had; with none, it keeps
-/// its model, never being left to choose by a pick. The tray's menu does
-/// the same, and the tray's `swap_cases.txt` holds the cases both meet.
-pub fn change_places(known: &Known, name: &str, values: &mut Values, key: &str, value: &str) {
-    let is_pad = |key: &str| {
-        known
-            .fields
-            .iter()
-            .any(|field| field.key == key && field.kind == Kind::Pad)
-    };
-    if !is_pad(key) {
-        return;
-    }
-    let Some(picked) = pad_named(value, &known.pads) else {
-        return;
-    };
-    let had = values.get(key).cloned();
-    let others: Vec<String> = pads_taken(known, name, values, false)
-        .into_iter()
-        .filter(|(other, pad)| other != key && pad.id == picked.id)
-        .map(|(other, _)| other)
-        .collect();
-    let mut then = values.clone();
-    then.insert(key.to_string(), value.to_string());
-    let taken_then = pads_taken(known, name, &then, true);
-    for other in others {
-        let by_model = values
-            .get(&other)
-            .and_then(|value| crate::status::wanted(value, &known.pads))
-            .is_some_and(|wanted| matches!(wanted, PadRef::Model(..)));
-        if by_model {
-            let elsewhere = taken_then
-                .get(&other)
-                .is_some_and(|pad| pad.id != picked.id);
-            if !elsewhere && let Some(had) = &had {
-                values.insert(other, had.clone());
-            }
-            continue;
-        }
-        match &had {
-            Some(had) => values.insert(other, had.clone()),
-            None => values.remove(&other),
-        };
-    }
+    binding::pads_meant(&known.pads, &parts, setup)
 }
 
 /// Binds what needs no daemon: making a new profile's draft, dropping
@@ -1916,7 +1651,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) -> 
 pub fn forget_held() {
     HELD.with_borrow_mut(BTreeMap::clear);
     ASKED.with_borrow_mut(BTreeMap::clear);
-    PENDING.with_borrow_mut(BTreeMap::clear);
+    PENDING.with_borrow_mut(UnderWay::clear);
     GOING.with_borrow_mut(BTreeSet::clear);
     RENAMED.set(None);
     KNOWN.set(Known::default());
@@ -1926,32 +1661,21 @@ pub fn forget_held() {
 mod tests {
     use super::*;
 
-    const DEN: &str = "mode = \"toggle\"\nprimary = \"address:0a:1b:2c:3d:4e:14\"\nassist = \"address:1a:2b:3c:4d:5e:da\"\n";
+    use ctrlassist::lanes::Lanes;
 
-    /// A held setup's line says why a pad was refused where the daemon
-    /// said, and that a pad is missing where it didn't.
-    #[test]
-    fn a_held_setup_s_line_says_why_where_the_daemon_said() {
-        let held = Setup {
-            name: "den".to_string(),
-            start: 1,
-            phase: ctrlassist::Phase::Held,
-            reason: None,
-            sources: Vec::new(),
-            sinks: Vec::new(),
-            nodes: Vec::new(),
-            stale: false,
-        };
-        assert!(setup_note(&held).contains("a pad it needs is missing"));
-        let refused = Setup {
-            reason: Some("its raw interface can't be opened".to_string()),
-            ..held
-        };
-        assert_eq!(
-            setup_note(&refused),
-            "Held: its raw interface can't be opened. Its virtual pad stays, and the rest plays on."
-        );
+    /// Takes `op` onto its profile's lane, as the one asking does: what
+    /// is to be settled without being done, and `op` itself if it starts
+    /// now.
+    fn enter(lanes: &mut Lanes<String, Op>, op: Op) -> (Vec<Op>, Option<Op>) {
+        let lane = op.lane().to_string();
+        if op.stops() {
+            lanes.preempt(lane, op, Op::ends_with_its_setup)
+        } else {
+            (Vec::new(), lanes.enqueue(lane, op))
+        }
     }
+
+    const DEN: &str = "mode = \"toggle\"\nprimary = \"address:0a:1b:2c:3d:4e:14\"\nassist = \"address:1a:2b:3c:4d:5e:da\"\n";
 
     fn pad(id: &str, name: &str) -> Pad {
         Pad {
@@ -1967,6 +1691,7 @@ mod tests {
             rumble: Some(true),
             identify: true,
             bus: None,
+            connection: None,
         }
     }
 
@@ -2021,8 +1746,7 @@ mod tests {
 
     /// A pick names the pad it put on a part, to be identified once the
     /// change is kept: the one picked, and not the one it changed
-    /// places with. A pad that is away, one with nothing to be told by,
-    /// one named by its model and a field that isn't a pad's name none.
+    /// places with. A field that isn't a pad's names none.
     #[test]
     fn a_pick_names_the_pad_it_put_on_a_part_to_identify() {
         const FIRST: &str = "address:0a:1b:2c:3d:4e:14";
@@ -2032,27 +1756,20 @@ mod tests {
         // The assist's pad picked for the primary: they change places.
         profiles.invoke_set_field("den".into(), "primary".into(), OTHER.into());
         profiles.invoke_set_field("den".into(), "rumble".into(), "assist".into());
-        let named: Vec<_> = sent(&mut asked)
+        let puts: Vec<Change> = sent(&mut asked)
             .into_iter()
             .map(|op| match op {
-                Op::Put(change) => change.identify,
+                Op::Put(change) => change,
                 other => unreachable!("a field set is a put, not {other:?}"),
             })
             .collect();
+        let named: Vec<_> = puts.iter().map(|put| put.identify.clone()).collect();
         assert_eq!(named, [Some(OTHER.to_string()), None]);
-
-        let mut known = Known {
-            pads: vec![pad(FIRST, "DualSense"), pad(OTHER, "Other DualSense")],
-            fields: form::fields(),
-            ..Known::default()
-        };
-        assert_eq!(picked_pad(&known, "primary", FIRST).as_deref(), Some(FIRST));
-        assert_eq!(picked_pad(&known, "rumble", FIRST), None);
-        assert_eq!(picked_pad(&known, "primary", "model:054c:0ce6"), None);
-        known.pads[0].connected = false;
-        known.pads[1].identify = false;
-        assert_eq!(picked_pad(&known, "primary", FIRST), None);
-        assert_eq!(picked_pad(&known, "primary", OTHER), None);
+        // The pick reached the shared rule: the assist has the pad the
+        // primary had.
+        let values = form::from_toml(&form::fields(), &puts[0].toml).expect("a preset");
+        assert_eq!(values["primary"], OTHER);
+        assert_eq!(values["assist"], FIRST);
     }
 
     /// A change is kept whether or not the pad it names shows itself:
@@ -2077,7 +1794,7 @@ mod tests {
         let _daemon = ctrlassist_daemon::Daemon::start(&paths, input, reports)
             .await
             .unwrap();
-        let client = DaemonClient::connect(&socket).await.unwrap();
+        let client = DaemonClient::connect(&socket).unwrap();
         let change = Change {
             name: "den".to_string(),
             number: 1,
@@ -2085,14 +1802,21 @@ mod tests {
             update: false,
             identify: Some("address:00:00:00:00:00:00".to_string()),
         };
-        // The client's link comes up after it connects.
-        let mut kept = apply(&client, &slint::Weak::default(), &change).await;
+        // The client's connection has a session only some time after this.
+        let put = || {
+            perform(
+                client.clone(),
+                slint::Weak::default(),
+                Op::Put(change.clone()),
+            )
+        };
+        let mut kept = put().await.0;
         for _ in 0..200 {
             if kept.is_ok() {
                 break;
             }
             tokio::task::yield_now().await;
-            kept = apply(&client, &slint::Weak::default(), &change).await;
+            kept = put().await.0;
         }
         kept.expect("the change is kept");
     }
@@ -2125,7 +1849,7 @@ mod tests {
         assert_eq!(started.len(), 2, "{started:?}");
         assert!(matches!(&started[1], Op::Start(name) if name == "loft"));
         assert_eq!(
-            lanes.done(&"den".to_string(), Op::carried_by),
+            lanes.finish(&"den".to_string(), Op::carried_by),
             (Vec::new(), Some(ops[1].clone()))
         );
         // Settled, the profile has nothing on its way and can be asked
@@ -2401,7 +2125,7 @@ mod tests {
         // In the order asked, and none passed over as carried.
         for next in &ops[1..] {
             assert_eq!(
-                lanes.done(&"den".to_string(), Op::carried_by),
+                lanes.finish(&"den".to_string(), Op::carried_by),
                 (Vec::new(), Some(next.clone()))
             );
         }
@@ -2449,11 +2173,11 @@ mod tests {
             enter(&mut lanes, op);
         }
         let den = "den".to_string();
-        assert!(!lanes.is_cut(&den));
+        assert!(!lanes.is_preempted(&den));
         let (ends, stop) = enter(&mut lanes, ops[5].clone());
         assert_eq!(stop, Some(ops[5].clone()), "started at once");
         assert_eq!(ends, [ops[1].clone(), ops[2].clone(), ops[4].clone()]);
-        assert!(lanes.is_cut(&den));
+        assert!(lanes.is_preempted(&den));
 
         // What ended is no longer on its way; the changes still are.
         for op in &ends {
@@ -2465,19 +2189,19 @@ mod tests {
         let untaken = stopped(&ops[0], Err(Failed::Update(refused_error())));
         finished(&app, &ops[0], untaken);
         assert_eq!(errors.get_profiles(), ErrorState::default());
-        assert_eq!(lanes.done(&den, Op::carried_by), (Vec::new(), None));
+        assert_eq!(lanes.finish(&den, Op::carried_by), (Vec::new(), None));
         // The stop is refused, and said.
         finished(&app, &ops[5], Err(Failed::Put(refused_error())));
         assert_eq!(errors.get_setups().title, "The setup couldn't be stopped");
         // Both done, the change that waited is put.
         assert_eq!(
-            lanes.done(&den, Op::carried_by),
+            lanes.finish(&den, Op::carried_by),
             (Vec::new(), Some(ops[3].clone()))
         );
-        assert!(!lanes.is_cut(&den));
+        assert!(!lanes.is_preempted(&den));
         finished(&app, &ops[3], Ok(()));
         assert_eq!(word(&app, "den"), before);
-        assert_eq!(lanes.done(&den, Op::carried_by), (Vec::new(), None));
+        assert_eq!(lanes.finish(&den, Op::carried_by), (Vec::new(), None));
         assert!(lanes.is_idle());
 
         // A change the daemon didn't keep is said whatever was stopped,

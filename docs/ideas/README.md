@@ -6,8 +6,13 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 ## Clients
 
 - [`status-says-how-pads-are-hidden.md`](status-says-how-pads-are-hidden.md) — `ctrlassist status` saying how pads are hidden and whether real-time scheduling was granted, as the tray's menu does.
+- [`bundle-keys-in-reading-order.md`](bundle-keys-in-reading-order.md) — the diagnostic bundle's keys in the order its doc shows, where they are printed alphabetically.
 - [`profile-reset-all.md`](profile-reset-all.md) — one reset for every field of a profile in the settings window.
 - [`live-view-only-while-seen.md`](live-view-only-while-seen.md) — the window following a pad's state only while it is seen, not minimized or covered.
+- [`clients-shown-in-the-uis.md`](clients-shown-in-the-uis.md) — a row for each connected client on the window's About page and in the terminal interface.
+- [`serve-without-zenoh-types.md`](serve-without-zenoh-types.md) — a client serving on each of its sessions through the SDK, without holding zenoh's session.
+- [`unanswered-state-for-a-stalled-daemon.md`](unanswered-state-for-a-stalled-daemon.md) — a state for a daemon that doesn't answer, in place of the two seconds a call waits to find out.
+- [`web-interface-on-the-network.md`](web-interface-on-the-network.md) — the web interface listening on the network, for a phone or a laptop in the room.
 - [`cli-watch.md`](cli-watch.md) — a verb that stays running and prints each change.
 - [`graph-editor.md`](graph-editor.md) — editing a graph visually.
 - [`switch-chords.md`](switch-chords.md) — a button chord as the switch.
@@ -43,13 +48,14 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 
 - [`survive-daemon-restart.md`](survive-daemon-restart.md) — keeping virtual pads across a daemon restart.
 - [`inputplumber.md`](inputplumber.md) — cooperating with InputPlumber.
+- [`tisvlay-sdk-names.md`](tisvlay-sdk-names.md) — the SDK's and the protocol crate's names, renamed here to the conventions, carried to TisVlay's copies of the same modules.
 - [`flatpak.md`](flatpak.md) — what the experimental Flatpak leaves out, and why it is on the releases only.
 - [`flatpak-run-in-ci.md`](flatpak-run-in-ci.md) — the Flatpak's bundle installed and run in CI, where it is only built, and the wait that needs finding first.
 - [`flatpak-start-at-login.md`](flatpak-start-at-login.md) — the Flatpak's daemon restarted when it fails, and started in a session with no desktop: user units the guide gives.
 - [`flatpak-host-hiding-service.md`](flatpak-host-hiding-service.md) — the hiding service alone on a host that can't take a package, for the Flatpak to use as it uses one already there.
 - [`virtual-pad-permissions.md`](virtual-pad-permissions.md) — access to virtual pads for other users or sandboxes.
 - [`appstream-metainfo-and-icon.md`](appstream-metainfo-and-icon.md) — a release list for the metainfo a software center reads, and an icon of CtrlAssist's own, where the Flatpak has Breeze's pad and the packages the theme's.
-- [`runtime-crate.md`](runtime-crate.md) — a crate for the paths, durable write and logging the tray and the window take from the daemon crate.
+- [`clients-still-to-share.md`](clients-still-to-share.md) — what the clients could still share: the device crate the window links for its host report.
 - [`hider-rebind-options.md`](hider-rebind-options.md) — the two ways an unprivileged hiding service can have a pad's driver re-bound, and the root kept and shrunk that was set aside.
 - [`uhid-behind-the-service.md`](uhid-behind-the-service.md) — the hiding service could make the virtual DualSense so the seat user needs no uhid grant; the form that closes the risk puts a process in every report's path.
 - [`hider-reload-on-upgrade.md`](hider-reload-on-upgrade.md) — a reload that has the hiding service exit once its last connection closes, so an upgrade shows no hidden pad.

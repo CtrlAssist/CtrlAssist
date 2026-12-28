@@ -409,17 +409,17 @@ impl Reactor {
     /// connection may break. What was found is read as it stands, never
     /// waiting on a request to the service under way.
     pub(crate) async fn publish_hiding(&mut self) {
-        let (now, release) = (self.hiding.mechanism(), self.hiding.service_release());
+        let (now, version) = (self.hiding.mechanism(), self.hiding.service_version());
         let Some(state) = self
             .state
             .clone()
-            .filter(|state| state.hiding != now || state.hider_version != release)
+            .filter(|state| state.hiding != now || state.hider_version != version)
         else {
             return;
         };
         let state = payload::Daemon {
             hiding: now,
-            hider_version: release,
+            hider_version: version,
             ..state
         };
         if let Err(error) = self.publish_daemon(state).await {
@@ -598,7 +598,7 @@ impl Reactor {
         }
     }
 
-    async fn profile_rpc(&mut self, query: Query) {
+    pub(crate) async fn profile_rpc(&mut self, query: Query) {
         match profile::Incoming::receive(query).await {
             Some(((), profile::Incoming::Validate(request, responder))) => {
                 let validation = rpc::Validation {
@@ -623,7 +623,10 @@ impl Reactor {
                         if let Err(error) = self.publish_profile(&request.name).await {
                             warn!(profile = request.name, %error, "publishing a profile failed");
                         }
-                        responder.ok(&rpc::Ack {}).await;
+                        // A setup that runs it takes the change up, as
+                        // one does a profile a reload found changed,
+                        // and the put is answered with what came of it.
+                        self.update_put(&request.name, responder).await;
                         self.profile_changed(&request.name).await;
                         self.start_if_it_can(&request.name).await;
                     }
@@ -855,6 +858,9 @@ impl Reactor {
             if !restored {
                 // A profile that was waiting for this pad may start now.
                 self.start_what_can(Some(id)).await;
+                // And a setup refused a kept change for the want of it
+                // may take the change.
+                self.retake_all().await;
             }
         }
     }
@@ -877,6 +883,21 @@ impl Reactor {
                 };
                 responder.ok(&info).await;
             }
+            // Read off the reactor's task, so that a slow `/proc` or udev
+            // holds up nothing else.
+            Some(((), daemon::Incoming::Host((), responder))) => {
+                tokio::spawn(async move {
+                    match tokio::task::spawn_blocking(ctrlassist_runtime::host::read).await {
+                        Ok(report) => responder.ok(&report).await,
+                        Err(error) => {
+                            let refusal = WireError::internal(format!(
+                                "the host report couldn't be read: {error}"
+                            ));
+                            responder.err(&refusal).await;
+                        }
+                    }
+                });
+            }
             Some(((), daemon::Incoming::Reload((), responder))) => {
                 let reloaded = self.reload().await;
                 responder.ok(&reloaded).await;
@@ -889,7 +910,7 @@ impl Reactor {
     /// Reads the daemon's files again, publishes what changed, starts
     /// what can now start by itself, and sets the running setups whose
     /// profiles changed to taking them up.
-    async fn reload(&mut self) -> rpc::Reloaded {
+    async fn reload(&mut self) -> rpc::ReloadReport {
         let (changed, removed) = self
             .change_profiles(Profiles::reload)
             .await
@@ -920,7 +941,7 @@ impl Reactor {
                 self.start_if_it_can(name).await;
             }
         }
-        rpc::Reloaded {
+        rpc::ReloadReport {
             changed,
             removed,
             wrong,
@@ -942,7 +963,7 @@ impl Reactor {
                 request.millis
             )));
         }
-        if !request.by.any() {
+        if !request.by.has_any() {
             return Err(WireError::bad_request(
                 "nothing to identify the pad by was asked for",
             ));
@@ -1174,8 +1195,8 @@ impl Reactor {
                     // nothing it was asked will be reported, so a stop or
                     // an update waiting on it would hold its caller for as
                     // long as the daemon lives. The daemon ends instead,
-                    // as when its reactor panics: every rpc held is
-                    // dropped, which ends its call.
+                    // as when it is stopped: every rpc held or queued is
+                    // answered that the daemon is stopping.
                     None => {
                         error!("the input thread ended by itself; no setup can run");
                         break;

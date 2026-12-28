@@ -2,12 +2,12 @@
 
 ## Where to look first
 
-The GUI's **About** page says which parts of CtrlAssist are running and the release each runs, and its **Diagnostics** button copies a report to paste into a bug report. The dots at the foot of the GUI's sidebar say the same at a glance.
+The GUI's **About** page says which parts of CtrlAssist are running and the version each runs, and its **Diagnostics** button copies a report to paste into a bug report. Where the GUI doesn't open, `ctrlassist diagnostics` in a terminal prints the same report, with or without the daemon running. The dots at the foot of the GUI's sidebar say the same at a glance.
 
 From a terminal, which is where the logs are:
 
 ```sh
-ctrlassist status          # is the daemon there, which release, and is there audio
+ctrlassist status          # is the daemon there, which version, is there audio, and what is connected to it
 ctrlassist pads            # which controllers it sees
 ctrlassist setups          # what is running, and what each is waiting for
 journalctl --user -u ctrlassist-daemon -e
@@ -54,9 +54,9 @@ Look at the tray menu's **Hiding:** line, just above **Settings**, or the daemon
 
 The picture and the sound stall at each press, and not when the profile is stopped. It happens in a game with its own support for the DualSense, when the real one isn't hidden: the game has the real controller and the virtual one, and gets every press from both.
 
-The GUI's **Profiles** page says so on the running profile: "isn't hidden, so some games see it twice and stutter". To hide it:
+The GUI's **Profiles** page, the tray's menu and `ctrlassist tui` each say so on the running profile: "isn't hidden: some games see it twice and stutter". To hide it:
 
-- if it says the hiding service isn't running, start it: `sudo systemctl start ctrlassist-hider.socket`;
+- if the hiding service isn't running, which the GUI's sidebar and `ctrlassist status` show, start it: `sudo systemctl start ctrlassist-hider.socket`;
 - otherwise set the profile's **Visibility** to **Hidden**.
 
 Then restart the game.
@@ -127,9 +127,9 @@ journalctl --user -u ctrlassist-daemon | grep -i real-time
 
 If it was refused, the limit that allows it hasn't reached your session: log out and back in after installing. On NixOS, check `services.ctrlassist.realtime` is on.
 
-## "runs release … can't talk to"
+## "runs version … can't talk to"
 
-The daemon and the command (or the tray) are from different releases, usually just after an upgrade while the old daemon is still running. Restart it:
+The daemon and the command (or the tray) are from different release lines, usually just after an upgrade while the old daemon is still running. Restart it:
 
 ```sh
 systemctl --user restart ctrlassist-daemon ctrlassist-tray

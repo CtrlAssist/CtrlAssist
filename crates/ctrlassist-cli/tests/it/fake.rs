@@ -90,7 +90,7 @@ async fn serve_daemon(session: &Session) -> JoinHandle<()> {
                 }
                 Some(((), daemon::Incoming::Reload((), responder))) => {
                     let name = format!("odd{HOSTILE}");
-                    let reloaded = rpc::Reloaded {
+                    let reloaded = rpc::ReloadReport {
                         changed: vec![name.clone()],
                         removed: vec![name.clone()],
                         wrong: vec![Profile {
@@ -102,6 +102,9 @@ async fn serve_daemon(session: &Session) -> JoinHandle<()> {
                         updating: vec![name],
                     };
                     responder.ok(&reloaded).await;
+                }
+                Some(((), daemon::Incoming::Host((), responder))) => {
+                    responder.err(&WireError::internal("not served")).await;
                 }
                 None => {}
             }

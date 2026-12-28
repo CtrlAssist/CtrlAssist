@@ -76,7 +76,7 @@ pub(crate) async fn select(
     choice: Option<&str>,
 ) -> Result<()> {
     let (client, _watcher) = connect(socket).await?;
-    client.select(setup, node, choice).await?;
+    client.select_choice(setup, node, choice).await?;
     Ok(())
 }
 
@@ -253,6 +253,7 @@ mod tests {
             sinks: vec![sink.clone()],
             nodes: Vec::new(),
             stale: false,
+            behind: None,
         };
         let parts = |audio: Audio| audio_parts(&setup, &sink, Some(&audio));
         let part = |part: &str, pads: &str| (part.to_string(), pads.to_string());

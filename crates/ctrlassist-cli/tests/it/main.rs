@@ -75,7 +75,7 @@ fn ctrlassist_ending(socket: &Path, arguments: &[&str]) -> Output {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn status_reports_a_running_daemon_and_its_release() {
+async fn status_reports_a_running_daemon_and_its_version() {
     let (_dir, socket) = socket();
     let daemon = start(&socket).await;
 
@@ -88,7 +88,7 @@ async fn status_reports_a_running_daemon_and_its_release() {
     );
     assert!(
         said.contains(&format!(
-            "daemon release: {VERSION} (this command: {VERSION})"
+            "daemon version: {VERSION} (this command: {VERSION})"
         )),
         "{said}"
     );
@@ -98,7 +98,7 @@ async fn status_reports_a_running_daemon_and_its_release() {
     let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(found["alive"], true);
     assert!(found["reason"].is_null());
-    assert_eq!(found["release"], VERSION);
+    assert_eq!(found["version"], VERSION);
     assert_eq!(found["compatible"], true);
     assert_eq!(
         found["audio"],
@@ -107,6 +107,161 @@ async fn status_reports_a_running_daemon_and_its_release() {
     assert_eq!(found["socket"], socket.to_str().unwrap());
 
     daemon.stop().await;
+}
+
+/// `status` lists the clients that say they are there: none in so many
+/// words, then each kind with its version and how many where several
+/// are alike, and each one of them as JSON.
+#[tokio::test(flavor = "multi_thread")]
+async fn status_lists_the_clients_connected_to_the_daemon() {
+    let (_dir, socket) = socket();
+    let daemon = start(&socket).await;
+    let alone = text(&ctrlassist(&socket, &["status"]).stdout);
+    assert!(alone.contains("clients: none"), "{alone}");
+    let json = ctrlassist(&socket, &["status", "--json"]);
+    let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(found["clients"], serde_json::json!([]));
+
+    // A window and two terminal interfaces say they are there.
+    let clients = [
+        ctrlassist::ClientKind::Gui,
+        ctrlassist::ClientKind::Tui,
+        ctrlassist::ClientKind::Tui,
+    ];
+    let mut there = Vec::new();
+    for kind in clients {
+        let client = ctrlassist::DaemonClient::connect(&socket).unwrap();
+        there.push((client.announce(kind), client));
+    }
+    let wanted = format!("clients: gui {VERSION}, tui {VERSION} (2)");
+    let deadline = Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let said = text(&ctrlassist(&socket, &["status"]).stdout);
+        if said.contains(&wanted) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{said}");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let json = ctrlassist(&socket, &["status", "--json"]);
+    let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    let kinds: Vec<&str> = found["clients"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|client| {
+            assert_eq!(client["version"], VERSION);
+            assert!(client["instance"].is_string());
+            client["kind"].as_str().unwrap()
+        })
+        .collect();
+    assert_eq!(kinds, ["gui", "tui", "tui"]);
+
+    daemon.stop().await;
+}
+
+/// Checks that `diagnostics` prints the bundle of a running daemon:
+/// nothing wrong with the daemon, its version and state, its report of
+/// its host beside this command's own, and no client listed, a command
+/// announcing nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn diagnostics_prints_the_bundle_of_a_running_daemon() {
+    let (_dir, socket) = socket();
+    let daemon = start(&socket).await;
+    let printed = ctrlassist_ending(&socket, &["diagnostics"]);
+    assert!(printed.status.success(), "{}", text(&printed.stderr));
+    let bundle: serde_json::Value = serde_json::from_slice(&printed.stdout).unwrap();
+    assert_eq!(bundle["schema_version"], 2);
+    assert_eq!(bundle["made_by"]["client"], "cli");
+    assert_eq!(bundle["made_by"]["version"], VERSION);
+    assert!(bundle["daemon_problem"].is_null(), "{bundle}");
+    assert_eq!(
+        bundle["parts"]["daemon"],
+        serde_json::json!({ "version": VERSION, "state": "running" })
+    );
+    assert_eq!(bundle["parts"]["clients"], serde_json::json!([]));
+    assert_eq!(bundle["daemon"]["version"], VERSION);
+    assert!(bundle["hosts"]["daemon"]["kernel"].is_string(), "{bundle}");
+    assert_eq!(
+        bundle["hosts"]["daemon"]["kernel"],
+        bundle["hosts"]["client"]["kernel"]
+    );
+    assert!(bundle["hosts"]["daemon"]["nodes"].is_array());
+    daemon.stop().await;
+}
+
+/// Checks that `diagnostics` prints a bundle with no daemon, and
+/// succeeds: the bundle says the daemon is unreachable and holds this
+/// command's side alone. No daemon is started for it, and the socket's
+/// path, which names the user's runtime directory, isn't in the text.
+#[test]
+fn diagnostics_prints_a_bundle_with_no_daemon_and_starts_none() {
+    let (dir, socket) = socket();
+    let printed = ctrlassist_ending(&socket, &["diagnostics"]);
+    assert!(printed.status.success(), "{}", text(&printed.stderr));
+    let said = text(&printed.stdout);
+    let bundle: serde_json::Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(bundle["daemon_problem"], "unreachable");
+    assert_eq!(
+        bundle["parts"]["daemon"],
+        serde_json::json!({ "version": null, "state": "absent" })
+    );
+    assert_eq!(bundle["parts"]["hider"]["state"], "unknown");
+    assert!(bundle["parts"]["clients"].is_null());
+    assert!(bundle["daemon"].is_null());
+    assert!(bundle["hosts"]["daemon"].is_null());
+    assert!(bundle["hosts"]["client"]["kernel"].is_string(), "{bundle}");
+    assert!(!socket.exists(), "no daemon was started");
+    assert!(
+        !said.contains(&*dir.path().to_string_lossy()),
+        "the socket's path is in the bundle: {said}"
+    );
+}
+
+/// Checks the word `diagnostics` has for each way there is nothing of
+/// a daemon to report, or less than all of it: a socket that opens with
+/// no daemon's token behind it is `no-token`; a daemon that holds its
+/// token and answers nothing is `unreachable`; and one that answers but
+/// can't report its host is no problem, with its host left out.
+#[tokio::test(flavor = "multi_thread")]
+async fn diagnostics_says_why_it_has_nothing_of_a_daemon() {
+    let bundle_of = |socket: &Path| -> serde_json::Value {
+        let printed = ctrlassist_ending(socket, &["diagnostics"]);
+        assert!(printed.status.success(), "{}", text(&printed.stderr));
+        serde_json::from_slice(&printed.stdout).unwrap()
+    };
+    for (answers, alive, problem) in [
+        (true, false, serde_json::json!("no-token")),
+        (false, true, serde_json::json!("unreachable")),
+        (true, true, serde_json::Value::Null),
+    ] {
+        let (_dir, socket) = socket();
+        let daemon = FakeDaemon::start(&socket, answers, alive).await;
+        let bundle = bundle_of(&socket);
+        assert_eq!(bundle["daemon_problem"], problem, "{answers} {alive}");
+        assert!(bundle["hosts"]["daemon"].is_null(), "{bundle}");
+        assert!(bundle["hosts"]["client"]["kernel"].is_string(), "{bundle}");
+        daemon.stop().await;
+    }
+}
+
+/// Checks that `diagnostics` prints a bundle with no socket to ask on,
+/// as without a runtime directory: the daemon is unreachable, and this
+/// command's side is there all the same.
+#[test]
+fn diagnostics_prints_a_bundle_without_a_runtime_directory() {
+    for value in NO_RUNTIME_DIRECTORY {
+        let printed = ctrlassist_in(runtime_directory(value), &["diagnostics"]);
+        assert!(
+            printed.status.success(),
+            "{value:?}: {}",
+            text(&printed.stderr)
+        );
+        let bundle: serde_json::Value = serde_json::from_slice(&printed.stdout).unwrap();
+        assert_eq!(bundle["daemon_problem"], "unreachable", "{value:?}");
+        assert_eq!(bundle["made_by"]["client"], "cli");
+        assert!(bundle["hosts"]["client"]["kernel"].is_string(), "{bundle}");
+    }
 }
 
 #[test]
@@ -127,7 +282,7 @@ fn status_reports_no_daemon_as_a_failure_that_says_so() {
     assert_eq!(found["alive"], false);
     assert_eq!(found["reason"], "unreachable");
     assert!(found["error"].is_null());
-    assert!(found["release"].is_null() && found["compatible"].is_null());
+    assert!(found["version"].is_null() && found["compatible"].is_null());
     assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
 }
 
@@ -417,7 +572,7 @@ async fn status_tells_a_socket_with_no_token_from_one_that_does_not_open() {
     let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(found["alive"], false);
     assert_eq!(found["reason"], "no-token");
-    assert!(found["release"].is_null() && found["error"].is_null());
+    assert!(found["version"].is_null() && found["error"].is_null());
     assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
 
     daemon.stop().await;
@@ -445,7 +600,7 @@ fn status_reports_a_socket_that_refuses_the_caller_as_unreachable() {
     assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
 }
 
-/// A daemon whose token is up but that doesn't say its release isn't
+/// A daemon whose token is up but that doesn't say its version isn't
 /// healthy, and `status --json` says so in its one object.
 #[tokio::test(flavor = "multi_thread")]
 async fn status_reports_a_daemon_that_does_not_answer_as_a_failure() {
@@ -460,7 +615,7 @@ async fn status_reports_a_daemon_that_does_not_answer_as_a_failure() {
         text(&plain.stdout)
     );
     assert!(
-        text(&plain.stderr).contains("the daemon didn't say its release"),
+        text(&plain.stderr).contains("the daemon didn't say its version"),
         "{}",
         text(&plain.stderr)
     );
@@ -470,12 +625,12 @@ async fn status_reports_a_daemon_that_does_not_answer_as_a_failure() {
     let found: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(found["alive"], true);
     assert!(found["reason"].is_null());
-    assert!(found["release"].is_null() && found["compatible"].is_null());
+    assert!(found["version"].is_null() && found["compatible"].is_null());
     assert!(
         found["error"]
             .as_str()
             .unwrap()
-            .contains("didn't say its release"),
+            .contains("didn't say its version"),
         "{found}"
     );
     assert!(json.stderr.is_empty(), "{}", text(&json.stderr));
@@ -644,8 +799,9 @@ async fn a_profile_is_started_listed_and_stopped() {
     assert_eq!(setups[0]["name"], "couch");
     assert_eq!(setups[0]["phase"], "held");
 
-    // An update says what it costs, before and after. A profile of the
-    // same pads and virtual pad is taken as the setup runs: the virtual
+    // Keeping a profile has the setup running it take the change up,
+    // and says what that cost. A profile of the same pads and virtual
+    // pad is taken as the setup runs: the virtual
     // pad is the one it was, and the setup has the new profile's node.
     let node_of = |setups: &[serde_json::Value]| setups[0]["sinks"][0]["node"].clone();
     let before = node_of(&setups);
@@ -656,12 +812,12 @@ async fn a_profile_is_started_listed_and_stopped() {
     .unwrap();
     let put = ctrlassist(&socket, &["profile", "put", file.to_str().unwrap()]);
     assert!(put.status.success(), "{}", text(&put.stderr));
-    let would = ctrlassist(&socket, &["update", "couch", "--dry-run"]);
-    assert!(text(&would.stdout).starts_with("couch: would apply without"));
-    let updated = ctrlassist(&socket, &["update", "couch"]);
-    assert!(updated.status.success(), "{}", text(&updated.stderr));
-    assert!(text(&updated.stdout).starts_with("couch: applied without"));
-    // What the toggle selects follows the update's reply.
+    assert!(
+        text(&put.stdout).starts_with("couch: applied without"),
+        "{}",
+        text(&put.stdout)
+    );
+    // What the toggle selects follows the put's reply.
     let mut taken = Vec::new();
     for _ in 0..200 {
         let json = ctrlassist(&socket, &["setups", "--json"]);
@@ -682,11 +838,11 @@ async fn a_profile_is_started_listed_and_stopped() {
     .unwrap();
     let put = ctrlassist(&socket, &["profile", "put", file.to_str().unwrap()]);
     assert!(put.status.success(), "{}", text(&put.stderr));
-    let would = ctrlassist(&socket, &["update", "couch", "--dry-run"]);
-    assert!(text(&would.stdout).starts_with("couch: would restart"));
-    let updated = ctrlassist(&socket, &["update", "couch"]);
-    assert!(updated.status.success(), "{}", text(&updated.stderr));
-    assert!(text(&updated.stdout).starts_with("couch: restarted"));
+    assert!(
+        text(&put.stdout).starts_with("couch: restarted"),
+        "{}",
+        text(&put.stdout)
+    );
     let json = ctrlassist(&socket, &["setups", "--json"]);
     let restarted: Vec<serde_json::Value> = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(restarted[0]["sinks"][0]["identity"], "xbox");
@@ -995,9 +1151,10 @@ fn status_as_json_says_there_is_no_socket_without_a_runtime_directory() {
                 "alive": false,
                 "reason": "unreachable",
                 "socket": null,
-                "release": null,
+                "version": null,
                 "compatible": null,
                 "audio": null,
+                "clients": null,
                 "error": "XDG_RUNTIME_DIR isn't set to an absolute path, so there is no default socket: pass --socket",
             }),
             "{value:?}"

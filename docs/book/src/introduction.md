@@ -1,5 +1,9 @@
 {{#include ../../../README.md:overview}}
 
+## 📚 Background
+
+{{#include ../../../README.md:background}}
+
 ## 📖 Where to go next
 
 - 🧭 New here? Start with [Installation](./getting-started/installation.md), then the [Quick Start](./getting-started/quick-start.md).

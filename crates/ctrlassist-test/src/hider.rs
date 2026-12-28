@@ -239,7 +239,7 @@ fn serve_scripted(connection: &OwnedFd, asked: &Mutex<Vec<Asked>>, hold: &Hold) 
         }
         let answered = match request {
             Request::Version => answer(
-                done(Token(ctrlassist_hider::pack_release(env!(
+                done(Token(ctrlassist_hider::pack_version(env!(
                     "CARGO_PKG_VERSION"
                 )))),
                 &[],
@@ -329,7 +329,7 @@ fn serve(connection: &OwnedFd, asked: &Mutex<Vec<Asked>>, before_restore: &Befor
         }
         let mut pass = None;
         let reply = match Request::decode(&buffer[..length]) {
-            Some(Request::Version) => done(Token(ctrlassist_hider::pack_release(env!(
+            Some(Request::Version) => done(Token(ctrlassist_hider::pack_version(env!(
                 "CARGO_PKG_VERSION"
             )))),
             Some(Request::Hide) => match fds.first().and_then(pad_of) {

@@ -1191,17 +1191,20 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "ctrlassist-core",
  "ctrlassist-daemon",
  "ctrlassist-device",
  "ctrlassist-protocol",
+ "ctrlassist-runtime",
  "ctrlassist-test",
+ "gettext-rs",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "toml 1.2.3+spec-1.1.0",
  "tracing",
  "zenoh",
  "zenoh-ext",
@@ -1209,14 +1212,16 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-cli"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "clap",
  "clap_complete",
  "ctrlassist",
  "ctrlassist-daemon",
+ "ctrlassist-diagnostic",
  "ctrlassist-protocol",
+ "ctrlassist-runtime",
  "ctrlassist-test",
  "ctrlassist-tray",
  "ctrlassist-tui",
@@ -1228,14 +1233,14 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "ctrlassist-daemon"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1243,6 +1248,7 @@ dependencies = [
  "ctrlassist-device",
  "ctrlassist-hider",
  "ctrlassist-protocol",
+ "ctrlassist-runtime",
  "ctrlassist-test",
  "futures-util",
  "opus-rs",
@@ -1257,10 +1263,6 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
- "tracing-journald",
- "tracing-log",
- "tracing-subscriber",
- "zbus",
  "zenoh",
  "zenoh-ext",
  "zlink",
@@ -1268,7 +1270,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-device"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "ctrlassist-core",
  "ctrlassist-test",
@@ -1280,8 +1282,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctrlassist-diagnostic"
+version = "0.5.1"
+dependencies = [
+ "ctrlassist",
+ "ctrlassist-runtime",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "ctrlassist-docgen"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "clap-markdown",
@@ -1290,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-gui"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "slint",
  "slint-build",
@@ -1298,16 +1310,18 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-gui-app"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "ashpd",
  "clap",
  "ctrlassist",
  "ctrlassist-daemon",
+ "ctrlassist-diagnostic",
  "ctrlassist-gui",
  "ctrlassist-icons",
  "ctrlassist-protocol",
+ "ctrlassist-runtime",
  "fontique",
  "futures-util",
  "gettext-rs",
@@ -1315,7 +1329,6 @@ dependencies = [
  "i-slint-core",
  "png",
  "serde",
- "serde_json",
  "slint",
  "tempfile",
  "tokio",
@@ -1329,7 +1342,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-hider"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "libc",
  "rustix 1.1.6",
@@ -1340,7 +1353,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-icons"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "freedesktop-icons",
  "tracing",
@@ -1348,9 +1361,10 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-protocol"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "ctrlassist-core",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "tempfile",
@@ -1361,8 +1375,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctrlassist-runtime"
+version = "0.5.1"
+dependencies = [
+ "anyhow",
+ "ctrlassist-device",
+ "ctrlassist-protocol",
+ "rustix 1.1.6",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-journald",
+ "tracing-log",
+ "tracing-subscriber",
+ "zbus",
+]
+
+[[package]]
 name = "ctrlassist-test"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1378,7 +1409,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-tray"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1386,6 +1417,7 @@ dependencies = [
  "ctrlassist-daemon",
  "ctrlassist-icons",
  "ctrlassist-protocol",
+ "ctrlassist-runtime",
  "ctrlassist-test",
  "gettext-rs",
  "ksni",
@@ -1404,19 +1436,19 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-tui"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "crossterm",
  "ctrlassist",
  "ctrlassist-daemon",
  "ctrlassist-protocol",
+ "ctrlassist-runtime",
  "ctrlassist-test",
  "futures-util",
  "ratatui",
  "tempfile",
  "tokio",
- "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]

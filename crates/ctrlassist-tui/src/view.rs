@@ -2,13 +2,11 @@
 //! interface reads from it: the pads in the order they are listed, how
 //! each profile is, what a pad or a profile is called.
 
-use ctrlassist::form::{self, Field};
-use ctrlassist::{DaemonClient, DaemonState, Hiding, Pad, Phase, Profile, Setup};
+use ctrlassist::form;
+use ctrlassist::interface::{Health, PadUse, Presence};
+pub use ctrlassist::interface::{Status, pad_label};
+use ctrlassist::{DaemonClient, Hiding, Pad, Profile, Setup, Snapshot, binding, interface};
 use ctrlassist_protocol::profile::PadRef;
-
-/// The bus numbers the kernel gives the two a pad is usually on.
-const BUS_USB: u16 = 3;
-const BUS_BLUETOOTH: u16 = 5;
 
 /// What the client mirrors right now.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -19,80 +17,12 @@ pub struct View {
     pub known: bool,
     /// Whether the daemon is there.
     pub alive: bool,
-    /// Whether the mirror holds all the daemon has published.
-    pub hydrated: bool,
-    /// The daemon's release, when it isn't one this command can talk to.
+    /// The daemon's version, when it isn't one this command can talk to.
     pub mismatch: Option<String>,
-    /// The daemon's own state.
-    pub daemon: Option<DaemonState>,
-    /// The pads the daemon knows.
-    pub pads: Vec<Pad>,
-    /// The profiles it keeps.
-    pub profiles: Vec<Profile>,
-    /// The setups that exist.
-    pub setups: Vec<Setup>,
-    /// A preset's fields, as the daemon serves them. Asked for by the
-    /// loop that follows the daemon, not mirrored.
-    pub fields: Vec<Field>,
-}
-
-/// How a profile is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Status {
-    /// Its setup is on its way to running.
-    Starting,
-    /// Its setup runs, with its virtual pads there.
-    Running,
-    /// Its setup waits for a pad that left.
-    Held,
-    /// Its setup stopped working; stopping it clears it.
-    Failed,
-    /// Its pads are still to choose.
-    NotSetUp,
-    /// The daemon can't run it as it is written.
-    Wrong,
-    /// It isn't running.
-    Stopped,
-}
-
-impl Status {
-    /// The word a person reads.
-    #[must_use]
-    pub fn word(self) -> &'static str {
-        match self {
-            Self::Starting => "Starting",
-            Self::Running => "Running",
-            Self::Held => "Held",
-            Self::Failed => "Failed",
-            Self::NotSetUp => "Not set up",
-            Self::Wrong => "Wrong",
-            Self::Stopped => "Stopped",
-        }
-    }
-
-    /// Its mark in a list, each of a shape of its own so that none rests
-    /// on its color: the tray's, and a blank for one that isn't running.
-    #[must_use]
-    pub fn mark(self) -> &'static str {
-        match self {
-            Self::Starting => "⟳",
-            Self::Running => "▶",
-            Self::Held => "⏸",
-            Self::Failed => "■",
-            Self::NotSetUp => "○",
-            Self::Wrong => "!",
-            Self::Stopped => " ",
-        }
-    }
-
-    /// Whether a setup of the profile exists, in whatever phase.
-    #[must_use]
-    pub fn exists(self) -> bool {
-        matches!(
-            self,
-            Self::Starting | Self::Running | Self::Held | Self::Failed
-        )
-    }
+    /// All the client holds of the daemon: whether it has everything
+    /// the daemon published, the daemon's own state, the pads, the
+    /// profiles, the setups and a preset's fields.
+    pub snapshot: Snapshot,
 }
 
 /// A virtual pad that exists now.
@@ -133,40 +63,6 @@ impl PadRow<'_> {
     }
 }
 
-/// A few characters that tell a pad from another of its model: the end
-/// of whatever it is known by, when that is its own (an address, a
-/// serial number, a port) and not just its model. As the window's.
-#[must_use]
-pub fn tag_of(id: &str) -> String {
-    if id.starts_with("model:") {
-        return String::new();
-    }
-    let own = id.split_once(':').map_or(id, |(_, own)| own);
-    let tail: Vec<char> = own.chars().rev().take(5).collect();
-    tail.into_iter().rev().collect()
-}
-
-/// A pad's name with its tag, as a list and a pick say it.
-#[must_use]
-pub fn pad_label(pad: &Pad) -> String {
-    let tag = tag_of(&pad.id);
-    if tag.is_empty() {
-        pad.name.clone()
-    } else {
-        format!("{} ·{tag}", pad.name)
-    }
-}
-
-/// How a pad is connected, or nothing where the daemon doesn't say.
-#[must_use]
-pub fn connection(pad: &Pad) -> &'static str {
-    match pad.bus {
-        Some(BUS_USB) => "USB",
-        Some(BUS_BLUETOOTH) => "Bluetooth",
-        _ => "",
-    }
-}
-
 /// How pads are kept from games, as the daemon's line says it.
 #[must_use]
 pub fn hiding_word(hiding: Hiding) -> &'static str {
@@ -179,89 +75,96 @@ pub fn hiding_word(hiding: Hiding) -> &'static str {
 }
 
 impl View {
-    /// What `daemon` mirrors now, with the fields it was last served.
+    /// What `daemon` mirrors now.
     #[must_use]
-    pub fn of(daemon: &DaemonClient, fields: &[Field]) -> Self {
+    pub fn of(daemon: &DaemonClient) -> Self {
         let mut view = Self {
             // Known first, so that the two reads agree: a daemon found
             // between them reads as there.
             known: daemon.is_presence_known(),
             alive: daemon.is_available(),
-            hydrated: daemon.is_hydrated(),
             mismatch: daemon
                 .service_info()
                 .map(|info| info.version)
                 .filter(|theirs| {
-                    !ctrlassist_protocol::compatible(ctrlassist_protocol::VERSION, theirs)
+                    interface::health(Presence::Up, Some(theirs)) == Health::Incompatible
                 }),
-            daemon: daemon.daemon_state().ok().flatten(),
-            pads: daemon.list_pads().unwrap_or_default(),
-            profiles: daemon.list_profiles().unwrap_or_default(),
-            setups: daemon.list_setups().unwrap_or_default(),
-            fields: fields.to_vec(),
+            snapshot: daemon.snapshot(),
         };
-        // Each of these is a read of its own, and the client empties its
-        // mirror of a daemon that goes between two of them. It drops both
-        // flags as it does, so read again they tell a view read across
-        // that from one of a daemon that is there with nothing: it is a
-        // view of a daemon that is away.
+        // The snapshot is one read, and the client empties its mirror of
+        // a daemon that goes before it. It drops this flag as it does,
+        // so read again it tells a snapshot read after the daemon went
+        // from one of a daemon that is there with nothing: it is a view
+        // of a daemon that is away.
         view.alive &= daemon.is_available();
-        view.hydrated &= daemon.is_hydrated();
         view
     }
 
+    /// The daemon's health: whether it runs, and whether this command
+    /// can talk to it, by the version it serves or the one it publishes.
+    #[must_use]
+    pub fn health(&self) -> Health {
+        let version = self.mismatch.as_deref().or_else(|| {
+            self.snapshot
+                .daemon
+                .as_ref()
+                .map(|daemon| daemon.version.as_str())
+        });
+        interface::health(Presence::read(self.known, self.alive), version)
+    }
+
     /// Whether there is anything to show and act on: the daemon is
-    /// there, on a release this command can talk to, and all it has
+    /// there, on a version this command can talk to, and all it has
     /// published has arrived.
     #[must_use]
     pub fn ready(&self) -> bool {
-        self.alive && self.hydrated && self.mismatch.is_none()
+        self.alive && self.snapshot.hydrated && self.mismatch.is_none()
     }
 
     /// The setup running the profile `name`.
     #[must_use]
     pub fn setup(&self, name: &str) -> Option<&Setup> {
-        self.setups.iter().find(|setup| setup.name == name)
+        self.snapshot.setups.iter().find(|setup| setup.name == name)
     }
 
     /// The profile `name`.
     #[must_use]
     pub fn profile(&self, name: &str) -> Option<&Profile> {
-        self.profiles.iter().find(|profile| profile.name == name)
+        self.snapshot
+            .profiles
+            .iter()
+            .find(|profile| profile.name == name)
     }
 
     /// The pad known by `id`.
     #[must_use]
     pub fn pad(&self, id: &str) -> Option<&Pad> {
-        self.pads.iter().find(|pad| pad.id == id)
+        self.snapshot.pads.iter().find(|pad| pad.id == id)
     }
 
     /// The one pad `named` is, read as the daemon reads it: by its id,
     /// or by a bare address, either with its address or its numbers in
     /// capitals.
     pub fn pad_exactly(&self, named: &str) -> Option<&Pad> {
-        self.pad(named).or_else(|| match PadRef::parse(named)? {
-            PadRef::Exact(id) => self.pad(&id),
-            PadRef::Model(..) => None,
-        })
+        binding::pad_named(named, &self.snapshot.pads)
     }
 
-    /// The pad a profile would take for `named`: the one it names, or
-    /// for `model:<vendor>:<product>` the first listed pad of that
-    /// model. For a pick, which shows where a part's pad is and swaps
-    /// two parts' pads; what a part is called is [`Self::pad_name`]'s.
+    /// The pad the part `key` of a preset's profile means, as
+    /// [`binding::pads_meant`] has it: the pad it names, or for a part
+    /// that names a model the pad its setup has for it, or a start
+    /// would take, or failing those a pad of the model. For a pick,
+    /// which opens on the part's pad; what a part is called is
+    /// [`Self::pad_name`]'s.
     #[must_use]
-    pub fn pad_named(&self, named: &str) -> Option<&Pad> {
-        if let Some(pad) = self.pad_exactly(named) {
-            return Some(pad);
-        }
-        let PadRef::Model(vendor, product) = PadRef::parse(named)? else {
-            return None;
-        };
-        self.listed_pads().into_iter().find_map(|row| match row {
-            PadRow::Known(pad) if (pad.vendor, pad.product) == (vendor, product) => Some(pad),
-            _ => None,
-        })
+    pub fn pad_meant(&self, profile: &Profile, key: &str) -> Option<&Pad> {
+        let values = self.form_of(profile)?;
+        let pads = &self.snapshot.pads;
+        let parts = binding::parts(self.snapshot.preset_form.fields(), &values, pads);
+        let parts: Vec<(&str, &PadRef)> =
+            parts.iter().map(|(key, pad)| (key.as_str(), pad)).collect();
+        binding::pads_meant(pads, &parts, self.setup(&profile.name))
+            .get(key)
+            .copied()
     }
 
     /// What to call the pad a profile or a setup names by `id`: its name
@@ -273,37 +176,21 @@ impl View {
             .map_or_else(|| id.to_string(), pad_label)
     }
 
-    /// How the profile is.
+    /// How the profile is, as every interface says it.
     #[must_use]
     pub fn status(&self, profile: &Profile) -> Status {
-        if let Some(setup) = self.setup(&profile.name) {
-            return match setup.phase {
-                Phase::Running => Status::Running,
-                Phase::Held => Status::Held,
-                Phase::Failed => Status::Failed,
-                // Starting, and any phase a later daemon adds.
-                _ => Status::Starting,
-            };
-        }
-        if !profile.unset.is_empty() {
-            Status::NotSetUp
-        } else if profile.problem.is_some() {
-            Status::Wrong
-        } else {
-            Status::Stopped
-        }
+        interface::profile_status(profile, &self.snapshot.setups, &self.snapshot.pads)
     }
 
-    /// The profiles in the order they are listed: those with a setup
-    /// first, then the rest, each by name.
+    /// The kept profiles in the order every interface lists them: those
+    /// with a setup first, and among each the default profile and then
+    /// the rest by name.
     #[must_use]
     pub fn listed_profiles(&self) -> Vec<&Profile> {
-        let mut profiles: Vec<&Profile> = self.profiles.iter().collect();
-        profiles.sort_by(|a, b| {
-            let rank = |profile: &Profile| !self.status(profile).exists();
-            rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name))
-        });
-        profiles
+        interface::listed_profiles(&self.snapshot.profiles, &self.snapshot.setups, [])
+            .into_iter()
+            .filter_map(|name| self.profile(name))
+            .collect()
     }
 
     /// The Pads page's rows: connected pads, then the remembered ones,
@@ -311,15 +198,11 @@ impl View {
     /// places, then the virtual pads that exist.
     #[must_use]
     pub fn listed_pads(&self) -> Vec<PadRow<'_>> {
-        let mut pads: Vec<&Pad> = self.pads.iter().collect();
-        pads.sort_by(|a, b| {
-            b.connected
-                .cmp(&a.connected)
-                .then_with(|| a.name.cmp(&b.name))
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        let mut rows: Vec<PadRow<'_>> = pads.into_iter().map(PadRow::Known).collect();
-        for setup in &self.setups {
+        let mut rows: Vec<PadRow<'_>> = interface::listed_pads(&self.snapshot.pads)
+            .into_iter()
+            .map(PadRow::Known)
+            .collect();
+        for setup in interface::listed_setups(&self.snapshot.setups) {
             for sink in &setup.sinks {
                 let Some(node) = &sink.node else { continue };
                 rows.push(PadRow::Virtual(VirtualPad {
@@ -335,34 +218,16 @@ impl View {
         rows
     }
 
-    /// The profiles that name the pad `id`, each with the part the pad
-    /// plays there: a preset's key or a source's name.
+    /// The profiles that name `pad`, by its id or its model, each with
+    /// the part it plays there and how the profile is.
     #[must_use]
-    pub fn profiles_naming(&self, id: &str) -> Vec<(&Profile, String)> {
-        let mut naming = Vec::new();
-        for profile in &self.profiles {
-            let Ok(table) = profile.toml.parse::<toml::Table>() else {
-                continue;
-            };
-            let is_it = |value: &toml::Value| {
-                value.as_str().is_some_and(|named| {
-                    named == id || PadRef::parse(named) == Some(PadRef::Exact(id.to_string()))
-                })
-            };
-            for (key, value) in &table {
-                if is_it(value) {
-                    naming.push((profile, key.clone()));
-                }
-            }
-            if let Some(sources) = table.get("source").and_then(toml::Value::as_table) {
-                for (name, source) in sources {
-                    if source.get("pad").is_some_and(is_it) {
-                        naming.push((profile, name.clone()));
-                    }
-                }
-            }
-        }
-        naming
+    pub fn profiles_naming(&self, pad: &Pad) -> Vec<PadUse<'_>> {
+        interface::profiles_naming(
+            pad,
+            &self.snapshot.profiles,
+            &self.snapshot.setups,
+            &self.snapshot.pads,
+        )
     }
 
     /// The values a form shows for the profile, or nothing for one a
@@ -370,16 +235,16 @@ impl View {
     /// the daemon served its fields.
     #[must_use]
     pub fn form_of(&self, profile: &Profile) -> Option<form::Values> {
-        if self.fields.is_empty() {
+        if self.snapshot.preset_form.fields().is_empty() {
             return None;
         }
-        form::from_toml(&self.fields, &profile.toml)
+        form::from_toml(self.snapshot.preset_form.fields(), &profile.toml)
     }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use ctrlassist::{SetupNode, SetupSink, SetupSource};
+    use ctrlassist::{DaemonState, Phase, PresetForm, SetupNode, SetupSink, SetupSource};
 
     use super::*;
 
@@ -400,7 +265,9 @@ pub(crate) mod tests {
             setup: setup.map(str::to_string),
             rumble: Some(true),
             identify: true,
-            bus: Some(BUS_USB),
+            // On USB, by the kernel's number for it.
+            bus: Some(3),
+            connection: None,
         }
     }
 
@@ -449,6 +316,7 @@ pub(crate) mod tests {
                 selected: 0,
             }],
             stale: false,
+            behind: None,
         }
     }
 
@@ -463,28 +331,36 @@ pub(crate) mod tests {
         View {
             known: true,
             alive: true,
-            hydrated: true,
             mismatch: None,
-            daemon: Some(DaemonState {
-                version: ctrlassist_protocol::VERSION.to_string(),
-                realtime: true,
-                hiding: Hiding::Service,
-                config: "/home/alice/.config/ctrlassist".to_string(),
-                hider_version: None,
-                audio: ctrlassist::Audio::Idle,
-            }),
-            pads: vec![
-                pad(EIGHTBITDO, "8BitDo Pro 2", false, None),
-                pad(XBOX, "Xbox Wireless Controller", true, taken),
-                pad(DUALSENSE, "DualSense Wireless Controller", true, taken),
-            ],
-            profiles: vec![
-                profile("default", "mode = \"priority\"\n"),
-                profile("couch", COUCH),
-                profile("graph", FULL),
-            ],
-            setups: couch_is.map(couch).into_iter().collect(),
-            fields: form::fields(),
+            snapshot: Snapshot {
+                hydrated: true,
+                identities: Vec::new(),
+                daemon: Some(DaemonState {
+                    version: ctrlassist_protocol::VERSION.to_string(),
+                    realtime: true,
+                    hiding: Hiding::Service,
+                    config: "/home/alice/.config/ctrlassist".to_string(),
+                    hider_version: None,
+                    hider_socket: String::new(),
+                    audio: ctrlassist::Audio::Idle,
+                }),
+                pads: vec![
+                    pad(EIGHTBITDO, "8BitDo Pro 2", false, None),
+                    pad(XBOX, "Xbox Wireless Controller", true, taken),
+                    pad(DUALSENSE, "DualSense Wireless Controller", true, taken),
+                ],
+                profiles: vec![
+                    // As the daemon publishes one that lacks only its pads.
+                    Profile {
+                        unset: vec!["primary".to_string(), "assist".to_string()],
+                        ..profile("default", "mode = \"priority\"\n")
+                    },
+                    profile("couch", COUCH),
+                    profile("graph", FULL),
+                ],
+                setups: couch_is.map(couch).into_iter().collect(),
+                preset_form: PresetForm::Served(form::fields()),
+            },
         }
     }
 
@@ -504,8 +380,7 @@ pub(crate) mod tests {
 
     #[test]
     fn profiles_are_listed_with_those_that_have_a_setup_first() {
-        let mut view = view(Some(Phase::Held));
-        view.profiles[0].unset = vec!["primary".to_string(), "assist".to_string()];
+        let view = view(Some(Phase::Held));
         let listed: Vec<(&str, Status)> = view
             .listed_profiles()
             .into_iter()
@@ -516,26 +391,54 @@ pub(crate) mod tests {
             [
                 ("couch", Status::Held),
                 ("default", Status::NotSetUp),
-                ("graph", Status::Stopped),
+                // It names the pad the held setup has.
+                ("graph", Status::Waiting),
             ]
         );
     }
 
+    /// A profile that isn't running is ready when a start would find
+    /// each of its parts a pad, and waits when one is away or taken, as
+    /// the window and the tray say it.
+    #[test]
+    fn a_profile_that_is_not_running_is_ready_or_waits_for_a_pad() {
+        let mut view = view(None);
+        let status = |view: &View, name: &str| view.status(view.profile(name).unwrap());
+        assert_eq!(status(&view, "couch"), Status::Ready);
+        assert_eq!(status(&view, "graph"), Status::Ready);
+        assert_eq!(Status::Ready.word(), "Ready");
+        // Its Xbox pad is away.
+        view.snapshot.pads[1].connected = false;
+        assert_eq!(status(&view, "couch"), Status::Waiting);
+        assert_eq!(status(&view, "graph"), Status::Ready);
+        assert_eq!(Status::Waiting.word(), "Waiting");
+        assert!(!Status::Ready.has_setup() && !Status::Waiting.has_setup());
+        // Two parts of one model need two pads of it.
+        let mut view = self::view(None);
+        view.snapshot.profiles[1].toml =
+            "mode = \"toggle\"\nprimary = \"model:054c:0ce6\"\nassist = \"model:054c:0ce6\"\n"
+                .to_string();
+        for pad in &mut view.snapshot.pads {
+            (pad.vendor, pad.product) = (0x054c, 0x0ce6);
+        }
+        assert_eq!(status(&view, "couch"), Status::Ready);
+        view.snapshot.pads[1].setup = Some("desk".to_string());
+        assert_eq!(status(&view, "couch"), Status::Waiting);
+    }
+
     #[test]
     fn a_pad_is_told_from_another_of_its_model_by_a_tag() {
-        assert_eq!(tag_of(DUALSENSE), "4e:14");
-        assert_eq!(tag_of("model:054c:0ce6"), "");
         let view = view(None);
         assert_eq!(
             view.pad_name(DUALSENSE),
-            "DualSense Wireless Controller ·4e:14"
+            "DualSense Wireless Controller · 4e:14"
         );
         // One the daemon doesn't know is called what the profile calls it.
         assert_eq!(view.pad_name("model:054c:0ce6"), "model:054c:0ce6");
         // A profile may name a pad by its bare address.
         assert_eq!(
             view.pad_name("0a:1b:2c:3d:4e:14"),
-            "DualSense Wireless Controller ·4e:14"
+            "DualSense Wireless Controller · 4e:14"
         );
     }
 
@@ -543,9 +446,9 @@ pub(crate) mod tests {
     fn the_profiles_that_name_a_pad_say_its_part_in_each() {
         let view = view(None);
         let naming: Vec<(&str, String)> = view
-            .profiles_naming(DUALSENSE)
+            .profiles_naming(view.pad(DUALSENSE).unwrap())
             .into_iter()
-            .map(|(profile, part)| (profile.name.as_str(), part))
+            .map(|named| (named.profile.name.as_str(), named.part))
             .collect();
         // By its bare address in a preset, and as a source in the full form.
         assert_eq!(
@@ -555,7 +458,10 @@ pub(crate) mod tests {
                 ("graph", "one".to_string())
             ]
         );
-        assert!(view.profiles_naming(EIGHTBITDO).is_empty());
+        assert!(
+            view.profiles_naming(view.pad(EIGHTBITDO).unwrap())
+                .is_empty()
+        );
     }
 
     /// The daemon reads an address, and a name's vendor and product, in
@@ -563,7 +469,7 @@ pub(crate) mod tests {
     #[test]
     fn a_pad_a_profile_names_in_capitals_is_the_pad_the_daemon_binds() {
         let mut view = view(None);
-        view.profiles = vec![profile(
+        view.snapshot.profiles = vec![profile(
             "loud",
             "mode = \"toggle\"\nprimary = \"0A:1B:2C:3D:4E:14\"\nassist = \"serial:045E:0B12:3039\"\n",
         )];
@@ -572,20 +478,18 @@ pub(crate) mod tests {
             ("address:0A:1B:2C:3D:4E:14", DUALSENSE),
             ("serial:045E:0B12:3039", XBOX),
         ] {
-            assert_eq!(view.pad_named(written).map(|pad| pad.id.as_str()), Some(id));
+            assert_eq!(
+                view.pad_exactly(written).map(|pad| pad.id.as_str()),
+                Some(id)
+            );
             assert_eq!(view.pad_name(written), pad_label(view.pad(id).unwrap()));
         }
-        // Any pad of a model, its numbers in capitals, is the first
-        // listed of that model.
-        assert_eq!(
-            view.pad_named("model:054C:0CE6"),
-            view.pad_named("model:054c:0ce6")
-        );
-        assert!(view.pad_named("model:054C:0CE6").is_some());
+        // Any pad of a model names no one pad, in either case.
+        assert_eq!(view.pad_exactly("model:054C:0CE6"), None);
         let parts = |id| -> Vec<String> {
-            view.profiles_naming(id)
+            view.profiles_naming(view.pad(id).unwrap())
                 .into_iter()
-                .map(|(_, part)| part)
+                .map(|named| named.part)
                 .collect()
         };
         assert_eq!(parts(DUALSENSE), ["primary"]);

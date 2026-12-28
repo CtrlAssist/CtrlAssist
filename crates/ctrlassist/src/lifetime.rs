@@ -1,188 +1,196 @@
-//! Following one service's lifetime: the same way for every mirror.
+//! Follows one service's lifetime, and keeps a mirror of its state for
+//! as long as it lasts. Every mirror is kept the same way.
 //!
-//! The daemon's lifetime is its liveliness token's presence. While the
-//! token is present, the mirror holds one subscription per key expression
-//! it mirrors, each replaying the daemon's caches as history; when the
-//! token goes, the subscriptions go first, then the mirror's state.
+//! A daemon's lifetime is the time its liveliness token is present.
+//! While the token is present, the mirror holds one subscription for
+//! each key expression it mirrors, and each subscription replays the
+//! daemon's caches as history. When the token goes, the subscriptions
+//! are dropped first and the mirror's state is cleared after them.
 //!
-//! The subscriptions can't be kept across a lifetime: zenoh-ext's
-//! advanced subscriber keeps each publisher's last delivered sequence
-//! number and drops replayed samples at or below it, so a mirror that
-//! cleared would never get an unchanged value back. A token that returns,
-//! a restarted daemon's or the same one's after its links dropped (the
-//! PC woke with this process frozen past the link lease), gets fresh
-//! subscriptions that hydrate from the caches again.
+//! The subscriptions can't be kept from one lifetime to the next.
+//! zenoh-ext's advanced subscriber remembers the last sequence number
+//! each publisher delivered and drops replayed samples at or below it,
+//! so a mirror that had been cleared would never receive an unchanged
+//! value again. Each time a token appears, new subscriptions are
+//! declared and hydrate from the caches again. The token may be a
+//! restarted daemon's, or the same daemon's after the session's link to
+//! it was lost, as when the PC wakes and this process was frozen for longer
+//! than zenoh's lease.
 //!
-//! Within a lifetime, recovery retransmits a sample lost on the way from
-//! the publisher's cache, once the publisher's heartbeat shows the gap.
+//! Within a lifetime, zenoh-ext's recovery retransmits a lost sample
+//! from the publisher's cache, once the publisher's heartbeat reveals
+//! the gap.
 //!
-//! A lifetime starts hydrating: the history arrives after the
-//! subscriptions are declared, and zenoh-ext doesn't say when it's all
-//! in. The daemon's `info` reply lists the keys it publishes from a
-//! cache, so the mirror is hydrated once it holds a sample for each one
-//! its subscriptions match, or at a deadline, since keys can change
-//! between the reply and the history.
+//! # Hydration
 //!
-//! Before the first lifetime, a mirror can't tell a service that is away
-//! from one it hasn't found yet: its link dials in the background, the
-//! liveliness history has no end, and a liveliness query over a link
-//! still coming up ends at once with no reply, as it does with no link
-//! at all. What can tell is a session that has its link before it asks,
-//! the way a command that runs once opens one: it fails to open when
-//! nothing is reachable at the socket, and its liveliness query ends
-//! when the daemon has declared every token it holds.
-//! [`LifetimeMirror::look_up`] asks that once, and the service's
-//! presence is known from its answer that no token is there, or from the
-//! first lifetime's subscriptions.
+//! A lifetime begins unhydrated: the history arrives after the
+//! subscriptions are declared, and zenoh-ext doesn't report when all of
+//! it has arrived. The daemon's `info` reply lists the keys it publishes
+//! from a cache, so the mirror counts as hydrated once it has received a
+//! sample for each listed key that its subscriptions match. It also
+//! counts as hydrated at a deadline, because keys can change between the
+//! reply and the history.
+//!
+//! # Presence
+//!
+//! Whether a service is present is learned from the connection. If
+//! nothing is listening on the socket, the service is absent. A session
+//! already holds the complete set of its daemon's tokens when it becomes
+//! the connection's, so a service whose token isn't in that set is
+//! absent too. A service whose token is in the set becomes known once
+//! its keys are subscribed, and it reads as available from that moment.
 
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ctrlassist_protocol::caller::{Caller, RpcError};
 use ctrlassist_protocol::endpoint::{daemon, tray};
-use ctrlassist_protocol::{bootstrap, keys};
 use tokio::sync::{Notify, broadcast, mpsc, watch};
-use tokio::task::{AbortHandle, JoinHandle};
 use tracing::{debug, warn};
 use zenoh::Session;
 use zenoh::key_expr::KeyExpr;
-use zenoh::pubsub::Subscriber;
-use zenoh::sample::{Sample, SampleKind};
+use zenoh::sample::Sample;
 use zenoh_ext::{AdvancedSubscriber, AdvancedSubscriberBuilderExt, HistoryConfig, RecoveryConfig};
 
+use crate::connection::{self, Connection, ConnectionState, DaemonSession};
 use crate::handshake::Handshake;
-use crate::{EVENT_CAPACITY, Error, Result, Service, ServiceInfo, StateEvent};
+use crate::task::Task;
+use crate::{EVENT_CAPACITY, Result, Service, ServiceInfo, StateEvent};
 
-/// The first wait before a failed subscription is retried, doubling up
-/// to [`SUBSCRIBE_RETRY_MAX`].
+/// The wait before a failed subscription is first retried. It doubles
+/// with each retry, up to [`SUBSCRIBE_RETRY_MAX`].
 const SUBSCRIBE_RETRY_FIRST: Duration = Duration::from_millis(100);
 const SUBSCRIBE_RETRY_MAX: Duration = Duration::from_secs(5);
 
-/// The first wait before a failed release check is retried, doubling up
-/// to [`CHECK_RETRY_MAX`].
+/// The wait before a failed version check is first retried. It doubles
+/// with each retry, up to [`CHECK_RETRY_MAX`].
 const CHECK_RETRY_FIRST: Duration = Duration::from_secs(1);
 
-/// The longest wait between release-check retries.
+/// The longest wait between retries of a version check.
 const CHECK_RETRY_MAX: Duration = Duration::from_secs(30);
 
-/// How long a lifetime hydrates at most, from its token appearing: past
-/// it, the mirror counts as hydrated with whatever arrived.
+/// The longest a lifetime waits to be hydrated, measured from its token
+/// appearing. After that, the mirror counts as hydrated with whatever
+/// has arrived.
 const HYDRATE_DEADLINE: Duration = Duration::from_secs(5);
 
-/// One service's mirrored state: what [`LifetimeMirror`] keeps current.
+/// The mirrored state of one service, which [`LifetimeMirror`] keeps
+/// current.
 pub(crate) trait Mirror: Default + std::fmt::Debug + Send + 'static {
-    /// The service whose keys this mirrors.
+    /// The service whose keys are mirrored.
     const SERVICE: Service;
 
-    /// The key expressions to subscribe.
+    /// Returns the key expressions to subscribe to.
     fn keys() -> Vec<String>;
 
-    /// Apply one sample; the returned event (if any) is what a watcher
-    /// should broadcast.
+    /// Applies one sample, and returns the event to broadcast to
+    /// watchers, if there is one.
     fn apply(&mut self, sample: &Sample) -> Option<StateEvent>;
 
-    /// Drop everything, the daemon having gone; one event per thing that
-    /// was showing.
+    /// Clears the mirror when the service has gone, and returns one event
+    /// for each thing that was showing.
     fn clear(&mut self) -> Vec<StateEvent>;
+
+    /// What the mirror keeps that the service doesn't publish: the
+    /// answer to a question the SDK asks it once in each lifetime.
+    type Asked: Send;
+
+    /// Asks the service on `session` for it. `None` from a mirror that
+    /// asks for nothing.
+    fn ask(session: &DaemonSession) -> impl Future<Output = Option<Result<Self::Asked>>> + Send;
+
+    /// Keeps the service's answer, a refusal included, and returns the
+    /// event to broadcast to watchers, if what is kept changed.
+    fn keep(&mut self, answer: Result<Self::Asked>) -> Option<StateEvent>;
+
+    /// Returns whether an answer has been kept in this lifetime, a
+    /// refusal included. Always true of a mirror that asks for nothing.
+    fn is_answered(&self) -> bool;
 }
 
 #[derive(Debug, Default)]
-struct Tracked<M> {
+struct MirrorState<M> {
     mirror: M,
-    /// Whether the daemon's token is present and every subscription is
+    /// Whether the service's token is present and every subscription is
     /// declared.
     alive: bool,
-    /// Whether this lifetime's history has arrived.
+    /// Whether this lifetime counts as hydrated: its history has
+    /// arrived, the deadline for it has passed, or the service's version
+    /// is incompatible, in which case nothing it publishes is read. The
+    /// module docs have the detail.
     hydrated: bool,
-    /// The keys a sample has arrived on this lifetime.
+    /// The keys on which a sample has arrived during this lifetime.
     seen: HashSet<String>,
 }
 
-/// A mirror that follows the daemon's lifetime: see the module docs.
+/// A mirror that follows a service's lifetime. See the module docs.
 #[derive(Debug)]
 pub(crate) struct LifetimeMirror<M> {
-    tracked: Arc<Mutex<Tracked<M>>>,
+    state: Arc<Mutex<MirrorState<M>>>,
     events: broadcast::Sender<StateEvent>,
     handshake: Arc<Handshake>,
-    /// Woken whenever a sample arrives, for the hydration wait.
+    /// Notified whenever a sample arrives, for the task waiting for
+    /// hydration.
     arrived: Arc<Notify>,
-    /// Whether the service's liveliness token is present, as last
-    /// delivered: set as it arrives, before the follow task takes it up.
-    token: Arc<watch::Sender<bool>>,
-    /// Whether the service's presence is known: see the module docs. Set
-    /// once, never cleared.
+    /// Whether it is known if the service is present. See the module
+    /// docs. Once set, it is never cleared.
     known: Arc<watch::Sender<bool>>,
-    /// The client copies' hold on the follow task, which ends it once the
-    /// last copy drops and so releases the session it holds. The task's
-    /// own copies have none, or it would keep itself alive.
-    owner: Option<Arc<FollowOwner>>,
-}
-
-/// Aborts the follow task when dropped, and a lookup still asking.
-#[derive(Debug)]
-struct FollowOwner(Mutex<Vec<AbortHandle>>);
-
-impl Drop for FollowOwner {
-    fn drop(&mut self) {
-        for task in self
-            .0
-            .lock()
-            .expect("nothing panics while the task list is held")
-            .iter()
-        {
-            task.abort();
-        }
-    }
+    /// The task that follows the service, held by each of the client's
+    /// clones of this mirror. When the last clone is dropped, the task ends
+    /// and releases the session it holds. The task's own clones hold
+    /// `None`, because otherwise the task would keep itself alive.
+    owner: Option<Arc<Task>>,
 }
 
 impl<M> Clone for LifetimeMirror<M> {
     fn clone(&self) -> Self {
         Self {
-            tracked: Arc::clone(&self.tracked),
+            state: Arc::clone(&self.state),
             events: self.events.clone(),
             handshake: Arc::clone(&self.handshake),
             arrived: Arc::clone(&self.arrived),
-            token: Arc::clone(&self.token),
             known: Arc::clone(&self.known),
             owner: self.owner.clone(),
         }
     }
 }
 
-/// One lifetime's tasks: the setup that subscribes (retrying until it
-/// can), checks the service's release and waits for its history, and a
-/// task per subscription.
+/// The tasks of one lifetime. The setup task subscribes, retrying until
+/// it succeeds, then checks the service's version and waits for its
+/// history. Each subscription has a pump task of its own.
 struct Lifetime {
-    setup: JoinHandle<()>,
-    pumps: Pumps,
+    setup: Task,
+    pumps: PumpTasks,
 }
 
 impl Lifetime {
-    /// Stop every task and wait for each, so no sample is still being
-    /// applied once this returns.
+    /// Stops every task and waits for each to stop, so no sample is
+    /// still being applied once this returns.
     async fn end(mut self) {
         self.setup.abort();
         // Once it has stopped, it registers no more pumps.
-        let _ = (&mut self.setup).await;
+        self.setup.wait_stopped().await;
         let mut pumps = self.pumps.take();
-        // All stopped before any is waited for: dropped between two waits
-        // (its follow task aborted), the rest are stopped all the same.
+        // Abort every pump before waiting for any. If this future is
+        // dropped between two waits, because the task that follows the
+        // service ended, the remaining pumps have been aborted all the
+        // same.
         for pump in &pumps {
-            pump.0.abort();
+            pump.abort();
         }
         for pump in &mut pumps {
-            let _ = (&mut pump.0).await;
+            pump.wait_stopped().await;
         }
     }
 }
 
-/// A lifetime dropped without [`Lifetime::end`] (its follow task aborted)
-/// still stops its tasks, so their subscriptions and session go too. A
-/// pump its setup task registers after this, while finishing what it
-/// was doing when aborted, is stopped as the setup task lets go of the
-/// list.
+/// Ends the tasks of a lifetime dropped without [`Lifetime::end`], as when
+/// the task that follows the service ended, so their subscriptions and
+/// session are released too.
+///
+/// The setup task may still register pumps after this, while it
+/// finishes what it was doing when it was aborted. They end when the
+/// setup task drops its own handle to the list.
 impl Drop for Lifetime {
     fn drop(&mut self) {
         self.setup.abort();
@@ -190,265 +198,318 @@ impl Drop for Lifetime {
     }
 }
 
-/// The pumps of one lifetime, each registered as it is spawned, so none
-/// is left running when the lifetime ends or is dropped partway through
-/// subscribing.
+/// The pump tasks of one lifetime. Each is registered as it is spawned,
+/// so none is left running if the lifetime ends or is dropped partway
+/// through subscribing.
 #[derive(Clone, Default)]
-struct Pumps(Arc<Mutex<Vec<Pump>>>);
+struct PumpTasks(Arc<Mutex<Vec<Task>>>);
 
-impl Pumps {
-    fn register(&self, pump: JoinHandle<()>) {
-        self.lock().push(Pump(pump));
+impl PumpTasks {
+    fn register(&self, pump: Task) {
+        self.lock().push(pump);
     }
 
-    /// Every pump registered so far, leaving none.
-    fn take(&self) -> Vec<Pump> {
+    /// Removes and returns every pump registered so far.
+    fn take(&self) -> Vec<Task> {
         std::mem::take(&mut *self.lock())
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Pump>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Task>> {
         self.0
             .lock()
             .expect("nothing panics while the pump list is held")
     }
 }
 
-/// A pump's task, stopped when this is dropped: by the list going with
-/// the last of its lifetime's tasks, or by a retry letting go of it.
-struct Pump(JoinHandle<()>);
-
-impl Drop for Pump {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
 impl<M: Mirror> LifetimeMirror<M> {
-    /// Follow `M`'s service on `session`: its liveliness from history on,
-    /// then a lifetime per token.
-    pub(crate) async fn start(session: &Session, caller: &Arc<Caller>) -> Result<Self> {
-        let token = Arc::new(watch::Sender::new(false));
-        // Liveliness edges are few: one each way per lifetime.
-        let (edges, liveliness) = mpsc::unbounded_channel();
-        let subscriber = session
-            .liveliness()
-            .declare_subscriber(alive_key(M::SERVICE))
-            .callback({
-                let token = Arc::clone(&token);
-                move |sample: Sample| {
-                    token.send_replace(sample.kind() == SampleKind::Put);
-                    // Nobody is reading once the follow task has gone.
-                    let _ = edges.send(sample);
-                }
-            })
-            .history(true)
-            .await
-            .map_err(|e| Error::transport("subscribe to the service's liveliness", e))?;
+    /// Starts following `M`'s service on each session `connection` has.
+    /// A lifetime begins when the session holds a token of the
+    /// service's, and ends when any token it began with goes.
+    pub(crate) fn start(connection: &Connection) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let mut this = Self {
-            tracked: Arc::new(Mutex::new(Tracked::default())),
+            state: Arc::new(Mutex::new(MirrorState::default())),
             events,
             handshake: Arc::new(Handshake::new(M::SERVICE)),
             arrived: Arc::new(Notify::new()),
-            token,
             known: Arc::new(watch::Sender::new(false)),
             owner: None,
         };
-        let follow = tokio::spawn(this.clone().follow(
-            subscriber,
-            liveliness,
-            session.clone(),
-            Arc::clone(caller),
-        ));
-        this.owner = Some(Arc::new(FollowOwner(Mutex::new(vec![
-            follow.abort_handle(),
-        ]))));
-        Ok(this)
+        // The task is given the connection's state and not the
+        // connection: a task that held the connection would keep it
+        // alive, and so keep itself running.
+        let task = Task::spawn(this.clone().run(connection.subscribe()));
+        this.owner = Some(Arc::new(task));
+        this
     }
 
-    /// Ask once, at the socket this mirror's session is on, whether the
-    /// service is there: an answer that it isn't makes its presence
-    /// known. One that it is leaves that to the first lifetime, which
-    /// says so once the mirror reads as available.
-    pub(crate) fn look_up(&self, socket: &Path) {
-        let Some(owner) = &self.owner else {
-            return;
-        };
-        let socket = socket.to_path_buf();
-        let known = Arc::clone(&self.known);
-        let lookup = tokio::spawn(async move {
-            if token_at(&socket, alive_key(M::SERVICE)).await == Some(false) {
-                known.send_replace(true);
-            }
-        });
-        owner
-            .0
-            .lock()
-            .expect("nothing panics while the task list is held")
-            .push(lookup.abort_handle());
-    }
-
-    /// Whether the service's presence is known: its token was found and
-    /// its keys subscribed, or a lookup answered that it isn't there.
+    /// Returns whether it is known if the service is present: either its
+    /// token was found and its keys are subscribed, or it was found to
+    /// be absent.
     pub(crate) fn is_known(&self) -> bool {
         *self.known.borrow()
     }
 
-    /// Wait until the service's presence is known.
-    pub(crate) async fn known(&self) {
+    /// Waits until it is known whether the service is present.
+    pub(crate) async fn wait_known(&self) {
         // The sender lives as long as this mirror, which is borrowed, so
         // the wait ends only with the answer.
         let _ = self.known.subscribe().wait_for(|known| *known).await;
     }
 
-    /// Read the mirror.
+    /// Calls `read` with the mirrored state, and returns its result.
     pub(crate) fn read<R>(&self, read: impl FnOnce(&M) -> R) -> R {
         read(&self.lock().mirror)
     }
 
-    /// Whether the daemon's token is present and its keys subscribed.
+    /// Calls `read` with the mirrored state and whether this lifetime
+    /// counts as hydrated, the two as they are at one moment.
+    pub(crate) fn read_hydrated<R>(&self, read: impl FnOnce(&M, bool) -> R) -> R {
+        let state = self.lock();
+        read(&state.mirror, state.hydrated)
+    }
+
+    /// Returns whether the service's token is present and its keys are
+    /// subscribed.
     pub(crate) fn is_available(&self) -> bool {
         self.lock().alive
     }
 
-    /// Whether this lifetime's history has arrived; `false` while the
-    /// daemon is down.
+    /// Returns whether this lifetime counts as hydrated: its history has
+    /// arrived, the deadline for it has passed, or the service's version
+    /// is incompatible. `false` while the service is down.
     pub(crate) fn is_hydrated(&self) -> bool {
         self.lock().hydrated
     }
 
-    /// The service this mirrors.
-    pub(crate) const fn service(&self) -> Service {
-        M::SERVICE
-    }
-
-    /// Whether the service's token is present, as last delivered, whether
-    /// or not its keys are subscribed yet.
-    pub(crate) fn token_present(&self) -> bool {
-        *self.token.borrow()
-    }
-
-    /// Returns once the service's token is absent, as delivered: at once
-    /// if it is absent now. What an untimed rpc's call waits on beside
-    /// its reply.
-    pub(crate) async fn gone(&self) {
-        let mut token = self.token.subscribe();
-        // The sender lives as long as this mirror, which is borrowed.
-        let _ = token.wait_for(|present| !present).await;
-    }
-
-    /// Where the mirror's events, and the release check's, go out.
+    /// Returns the channel on which the mirror's events and the version
+    /// check's are sent.
     pub(crate) fn events(&self) -> &broadcast::Sender<StateEvent> {
         &self.events
     }
 
-    /// The daemon's release check, cleared with each lifetime.
+    /// Returns the service's version check, whose answer is cleared with
+    /// each lifetime.
     pub(crate) fn handshake(&self) -> &Arc<Handshake> {
         &self.handshake
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Tracked<M>> {
-        self.tracked
+    fn lock(&self) -> std::sync::MutexGuard<'_, MirrorState<M>> {
+        self.state
             .lock()
             .expect("nothing panics while the mirror lock is held")
     }
 
-    async fn follow(
-        self,
-        subscriber: Subscriber<()>,
-        mut liveliness: mpsc::UnboundedReceiver<Sample>,
-        session: Session,
-        caller: Arc<Caller>,
-    ) {
-        let _subscriber = subscriber;
-        let mut lifetime: Option<Lifetime> = None;
-        while let Some(sample) = liveliness.recv().await {
-            if sample.kind() == SampleKind::Put {
-                if lifetime.is_none() {
-                    lifetime = Some(self.begin(&session, &caller));
+    /// Follows the service through each state of the connection, until
+    /// the connection ends.
+    async fn run(self, mut states: watch::Receiver<ConnectionState>) {
+        loop {
+            let state = states.borrow_and_update().clone();
+            let there = match state {
+                ConnectionState::Connecting => states.changed().await.is_ok(),
+                ConnectionState::NoDaemon => {
+                    // With no daemon, nothing is served through it
+                    // either.
+                    self.known.send_replace(true);
+                    states.changed().await.is_ok()
                 }
-                continue;
-            }
-            if let Some(lifetime) = lifetime.take() {
-                lifetime.end().await;
-            }
-            let removed = {
-                let mut tracked = self.lock();
-                tracked.alive = false;
-                tracked.hydrated = false;
-                tracked.seen.clear();
-                tracked.mirror.clear()
+                ConnectionState::Connected(session) => {
+                    self.run_on_session(&session, &mut states).await
+                }
             };
-            for event in removed {
-                let _ = self.events.send(event);
+            if !there {
+                return;
             }
-            self.handshake.disappeared(&self.events);
         }
     }
 
-    /// Subscribe, then report the daemon available: a client that waits
-    /// for it finds the subscriptions in place, their history replaying
-    /// as it arrives. Then check its release, and wait for the history
-    /// to arrive.
-    fn begin(&self, session: &Session, caller: &Arc<Caller>) -> Lifetime {
+    /// Follows the service on one session, for as long as that session
+    /// is the connection's. Returns whether the connection still exists.
+    ///
+    /// A lifetime begins when the session holds a token of the
+    /// service's; it may hold more than one, as when two trays are
+    /// running. The lifetime ends when any token it began with goes,
+    /// and another begins at once if a token remains, so the service
+    /// that is left is asked its own version. The last lifetime is
+    /// ended when the session goes.
+    async fn run_on_session(
+        &self,
+        session: &Arc<DaemonSession>,
+        states: &mut watch::Receiver<ConnectionState>,
+    ) -> bool {
+        let mut tokens = session.tokens();
+        // The current lifetime, and the service's tokens it began with.
+        // It ends when any of those tokens goes, even if another of the
+        // service's is present, as when a tray started while the last
+        // one was going, or two were found at once. Which of them
+        // answered the version check isn't known, and the one that is
+        // left has to be asked its own version.
+        let mut lifetime: Option<(Lifetime, BTreeSet<String>)> = None;
+        let there = loop {
+            let present = tokens.borrow_and_update().of_service(M::SERVICE);
+            if let Some((ended, _)) = lifetime.take_if(|(_, with)| !with.is_subset(&present)) {
+                self.end_lifetime(ended).await;
+            }
+            if lifetime.is_none() {
+                if present.is_empty() {
+                    // The session's set of tokens is complete, so the
+                    // service isn't there.
+                    self.known.send_replace(true);
+                } else {
+                    lifetime = Some((self.begin_lifetime(session), present));
+                }
+            }
+            tokio::select! {
+                () = connection::wait_changed(&mut tokens) => {}
+                changed = states.changed() => break changed.is_ok(),
+            }
+        };
+        if let Some((begun, _)) = lifetime {
+            self.end_lifetime(begun).await;
+        }
+        there
+    }
+
+    /// Ends a lifetime. Its tasks are stopped first, then the state they
+    /// mirrored is cleared, with an event for each thing that was
+    /// showing. The event for the service's own disappearance is sent
+    /// last.
+    async fn end_lifetime(&self, lifetime: Lifetime) {
+        lifetime.end().await;
+        let removed = {
+            let mut state = self.lock();
+            state.alive = false;
+            state.hydrated = false;
+            state.seen.clear();
+            state.mirror.clear()
+        };
+        for event in removed {
+            let _ = self.events.send(event);
+        }
+        self.handshake.end_lifetime(&self.events);
+    }
+
+    /// Starts a lifetime on `session`, and returns its tasks.
+    ///
+    /// The setup task subscribes first and only then reports the
+    /// service available, so a client that waits for the service finds
+    /// the subscriptions in place, with their history replaying as it
+    /// arrives. It then checks the service's version and waits for the
+    /// history to arrive.
+    fn begin_lifetime(&self, session: &Arc<DaemonSession>) -> Lifetime {
         let deadline = tokio::time::Instant::now() + HYDRATE_DEADLINE;
-        let pumps = Pumps::default();
-        let setup = tokio::spawn({
+        let pumps = PumpTasks::default();
+        let setup = Task::spawn({
             let this = self.clone();
-            let session = session.clone();
-            let caller = Arc::clone(caller);
+            let session = Arc::clone(session);
             let pumps = pumps.clone();
             async move {
-                this.subscribe(&session, &pumps).await;
-                // Before announcing, so the release check's settling can't
-                // be missed.
+                this.subscribe(&session.zenoh, &pumps).await;
+                // Subscribe before the lifetime is announced, so the
+                // event for its settled version check can't be missed.
                 let events = this.events.subscribe();
                 this.lock().alive = true;
                 this.known.send_replace(true);
-                let lifetime = this.handshake.appeared(&this.events);
+                let lifetime = this
+                    .handshake
+                    .begin_lifetime(&this.events, session.zenoh.zid());
+                let checked = this.events.subscribe();
                 tokio::join!(
-                    this.check(lifetime, &caller),
-                    this.hydrate(events, deadline)
+                    this.check_version(lifetime, &session),
+                    this.ask(&session, checked),
+                    this.wait_hydrated(events, deadline)
                 );
             }
         });
         Lifetime { setup, pumps }
     }
 
-    /// Check the service's release at once, so its release (and a
-    /// mismatch) reaches a watcher without waiting for a call, retrying
-    /// a check that got no answer, backing off, until one settles or the
-    /// lifetime ends. Runs on the lifetime's setup task, so it ends with
-    /// the lifetime, and with the client.
-    async fn check(&self, lifetime: u64, caller: &Arc<Caller>) {
+    /// Checks the service's version as soon as its keys are subscribed, so
+    /// that the version, and any mismatch, reaches a watcher without
+    /// waiting for a call.
+    ///
+    /// A check that gets no answer is retried, with a growing wait
+    /// between attempts, until one settles or the lifetime ends. This
+    /// runs on the lifetime's setup task, so it ends with the lifetime
+    /// and with the client.
+    async fn check_version(&self, lifetime: u64, session: &DaemonSession) {
         let mut backoff = CHECK_RETRY_FIRST;
         loop {
             let checked = self
                 .handshake
-                .ensure(&self.events, || async {
-                    service_info(Arc::clone(caller), M::SERVICE)
-                        .await
-                        .map_err(|e| Error::from_rpc(M::SERVICE, e))
+                .ensure_checked(&self.events, session.zenoh.zid(), || {
+                    fetch_service_info(session, M::SERVICE)
                 })
                 .await;
-            // Settled, a mismatch included; or the service went away, and
-            // its next lifetime gets its own check.
+            // Stop once the check has settled, even on a mismatch. Stop
+            // too if the service went away: its next lifetime gets its
+            // own check.
             if self.handshake.info().is_some() || self.handshake.lifetime() != lifetime {
                 return;
             }
             if let Err(e) = checked {
-                debug!(service = %M::SERVICE, error = %e, ?backoff, "release check failed; retrying");
+                debug!(service = %M::SERVICE, error = &e as &(dyn std::error::Error + 'static), ?backoff, "version check failed; retrying");
             }
             tokio::time::sleep(backoff).await;
             backoff = (backoff * 2).min(CHECK_RETRY_MAX);
         }
     }
 
-    /// Wait for the release check's `info` reply, then for a sample on each
-    /// cached key it lists that this mirror subscribes; at the deadline,
-    /// stop waiting. A mismatched daemon lists nothing this client can
-    /// read, so it's hydrated at once.
-    async fn hydrate(
+    /// Asks the service for what the mirror keeps beside what is
+    /// published, once its version is known to be compatible, and keeps
+    /// the answer.
+    ///
+    /// A refusal, or no answer, is kept too, for a client to show, and
+    /// the question is asked again with the waits the version check
+    /// has, until it is answered or the lifetime ends. This runs on the
+    /// lifetime's setup task, so it ends with the lifetime and with the
+    /// client. A service of a mismatched version isn't asked.
+    async fn ask(&self, session: &DaemonSession, mut events: broadcast::Receiver<StateEvent>) {
+        while self.handshake.info().is_none() {
+            // Any event, a lag included, is a cue to look again.
+            if matches!(
+                events.recv().await,
+                Err(broadcast::error::RecvError::Closed)
+            ) {
+                return;
+            }
+        }
+        if self.handshake.known_mismatch().is_some() {
+            return;
+        }
+        let mut backoff = CHECK_RETRY_FIRST;
+        loop {
+            let Some(answer) = M::ask(session).await else {
+                return;
+            };
+            let answered = answer.is_ok();
+            if let Err(error) = &answer {
+                debug!(service = %M::SERVICE, error = error as &(dyn std::error::Error + 'static), ?backoff, "the service didn't answer what the client keeps of it; asking again");
+            }
+            let event = self.lock().mirror.keep(answer);
+            self.arrived.notify_one();
+            if let Some(event) = event {
+                let _ = self.events.send(event);
+            }
+            if answered {
+                return;
+            }
+            tokio::time::sleep(backoff).await;
+            backoff = (backoff * 2).min(CHECK_RETRY_MAX);
+        }
+    }
+
+    /// Waits until the mirror is hydrated, then marks it so and sends
+    /// [`StateEvent::Hydrated`].
+    ///
+    /// Waits first for the version check's `info` reply, then for a
+    /// sample on each cached key the reply lists that this mirror
+    /// subscribes to, and for the answer to what the mirror asks the
+    /// service itself, a refusal counting as one. Every wait stops at
+    /// `deadline`. A service with a mismatched version lists nothing
+    /// this client can read and isn't asked, so the mirror is hydrated
+    /// at once.
+    async fn wait_hydrated(
         &self,
         mut events: broadcast::Receiver<StateEvent>,
         deadline: tokio::time::Instant,
@@ -463,6 +524,7 @@ impl<M: Mirror> LifetimeMirror<M> {
                 () = tokio::time::sleep_until(deadline) => break None,
             }
         };
+        let asked = info.is_some() && self.handshake.known_mismatch().is_none();
         let expected: Vec<String> = match info {
             Some(info) if self.handshake.known_mismatch().is_none() => {
                 let subscribed: Vec<KeyExpr<'static>> = M::keys()
@@ -481,7 +543,12 @@ impl<M: Mirror> LifetimeMirror<M> {
         };
         loop {
             let arrived = self.arrived.notified();
-            if expected.iter().all(|key| self.lock().seen.contains(key)) {
+            let arrived_all = {
+                let state = self.lock();
+                expected.iter().all(|key| state.seen.contains(key))
+                    && (!asked || state.mirror.is_answered())
+            };
+            if arrived_all {
                 break;
             }
             tokio::select! {
@@ -493,18 +560,19 @@ impl<M: Mirror> LifetimeMirror<M> {
         let _ = self.events.send(StateEvent::Hydrated(M::SERVICE));
     }
 
-    /// Subscribes to every key `M` mirrors, from history on and with
-    /// recovery, retrying until all are declared, and registers in
-    /// `pumps` each task that reads one as soon as it is spawned.
+    /// Subscribes to every key `M` mirrors, with history and recovery,
+    /// retrying until all are declared. Each task that reads a
+    /// subscription is registered in `pumps` as soon as it is spawned.
     ///
-    /// What a subscription delivers is queued without bound. Its history
-    /// arrives while it is still being declared, before there is
-    /// anything to read it from, and zenoh's own queue holds 256 samples
-    /// and stops the session's reader when full: a daemon with more
-    /// state under one key than that stopped the declaration for good,
-    /// and the client never found the daemon alive. What a daemon
-    /// publishes is its state, which is what bounds the queue.
-    async fn subscribe(&self, session: &Session, pumps: &Pumps) {
+    /// The samples a subscription delivers are queued without a bound.
+    /// Its history arrives while it is still being declared, before
+    /// anything can read from it. zenoh's own queue holds 256 samples
+    /// and blocks the session's reader when it is full, so a daemon with
+    /// more state than that under one key would block the declaration
+    /// forever, and the client would never find the daemon alive. The
+    /// queue is bounded in practice by what the daemon publishes, which
+    /// is its state.
+    async fn subscribe(&self, session: &Session, pumps: &PumpTasks) {
         let mut backoff = SUBSCRIBE_RETRY_FIRST;
         loop {
             let mut failed = None;
@@ -513,7 +581,8 @@ impl<M: Mirror> LifetimeMirror<M> {
                 let declared = session
                     .declare_subscriber(key)
                     .callback(move |sample| {
-                        // Nobody is reading once the pump has gone.
+                        // The send fails once the pump has stopped,
+                        // when nothing reads the samples any more.
                         let _ = samples.send(sample);
                     })
                     .history(HistoryConfig::default().detect_late_publishers())
@@ -521,7 +590,7 @@ impl<M: Mirror> LifetimeMirror<M> {
                     .await;
                 match declared {
                     Ok(subscriber) => {
-                        pumps.register(tokio::spawn(self.clone().pump(subscriber, arriving)));
+                        pumps.register(Task::spawn(self.clone().pump(subscriber, arriving)));
                     }
                     Err(e) => {
                         failed = Some(e);
@@ -533,15 +602,16 @@ impl<M: Mirror> LifetimeMirror<M> {
                 return;
             };
             warn!(service = %M::SERVICE, %error, ?backoff, "couldn't subscribe to the service's keys; retrying");
-            // Each takes its subscription with it.
+            // Dropping each pump drops its subscription.
             drop(pumps.take());
             tokio::time::sleep(backoff).await;
             backoff = (backoff * 2).min(SUBSCRIBE_RETRY_MAX);
         }
     }
 
-    /// Applies what a subscription delivers, for as long as it lives:
-    /// the subscription is held here, and goes with this task.
+    /// Applies the samples a subscription delivers, for as long as the
+    /// subscription lives. This task holds the subscription, which is
+    /// dropped when the task ends.
     async fn pump(
         self,
         subscriber: AdvancedSubscriber<()>,
@@ -550,9 +620,9 @@ impl<M: Mirror> LifetimeMirror<M> {
         let _subscriber = subscriber;
         while let Some(sample) = arriving.recv().await {
             let event = {
-                let mut tracked = self.lock();
-                tracked.seen.insert(sample.key_expr().to_string());
-                tracked.mirror.apply(&sample)
+                let mut state = self.lock();
+                state.seen.insert(sample.key_expr().to_string());
+                state.mirror.apply(&sample)
             };
             self.arrived.notify_one();
             if let Some(event) = event {
@@ -562,47 +632,14 @@ impl<M: Mirror> LifetimeMirror<M> {
     }
 }
 
-/// Whether the token `key` is declared at `socket`, asked over a session
-/// that has its link before it asks. `None` for no answer: the session's
-/// config was refused, or zenoh gave up on the query.
-async fn token_at(socket: &Path, key: String) -> Option<bool> {
-    let config = bootstrap::client_config(socket).ok()?;
-    // Nothing reachable at the socket is no service there.
-    let Ok(asking) = zenoh::open(config).await else {
-        return Some(false);
-    };
-    let found = async {
-        let replies = asking.liveliness().get(key).await.ok()?;
-        let mut found = false;
-        // The replies end when the daemon has declared every token it
-        // holds.
-        while let Ok(reply) = replies.recv_async().await {
-            match reply.result() {
-                Ok(_) => found = true,
-                Err(_) => return None,
-            }
-        }
-        Some(found)
-    }
-    .await;
-    let _ = asking.close().await;
-    found
-}
-
-fn alive_key(service: Service) -> String {
-    match service {
-        Service::Daemon => keys::daemon_alive(),
-        Service::Tray => keys::tray_alive(),
-    }
-}
-
-async fn service_info(
-    caller: Arc<Caller>,
+/// Asks `service` on `session` for its version and what it publishes.
+pub(crate) async fn fetch_service_info(
+    session: &DaemonSession,
     service: Service,
-) -> std::result::Result<ServiceInfo, RpcError> {
+) -> Result<ServiceInfo> {
     match service {
-        Service::Daemon => caller.call::<daemon::Info>(&(), &()).await,
-        Service::Tray => caller.call::<tray::Info>(&(), &()).await,
+        Service::Daemon => session.call::<daemon::Info>(service, &()).await,
+        Service::Tray => session.call::<tray::Info>(service, &()).await,
     }
 }
 
@@ -612,23 +649,24 @@ mod tests {
 
     use super::*;
 
-    /// A pump that holds `alive` for as long as its task lives.
-    fn pump(alive: oneshot::Sender<()>) -> JoinHandle<()> {
-        tokio::spawn(async move {
+    /// Spawns a pump that holds `alive` for as long as its task lives.
+    fn pump(alive: oneshot::Sender<()>) -> Task {
+        Task::spawn(async move {
             let _alive = alive;
             std::future::pending::<()>().await;
         })
     }
 
-    /// A lifetime dropped while its setup task is busy declaring (zenoh
-    /// declares without yielding, so an abort can't stop it there) still
-    /// stops the pumps that task goes on to spawn.
+    /// Checks that dropping a lifetime while its setup task is busy
+    /// declaring still stops the pumps that task goes on to spawn.
+    /// zenoh declares without yielding, so an abort can't stop the task
+    /// there.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_lifetime_dropped_while_subscribing_stops_its_pumps() {
-        let pumps = Pumps::default();
+        let pumps = PumpTasks::default();
         let (alive, gone) = oneshot::channel();
         let (busy, declaring) = oneshot::channel();
-        let setup = tokio::spawn({
+        let setup = Task::spawn({
             let pumps = pumps.clone();
             async move {
                 let _ = busy.send(());
@@ -646,17 +684,18 @@ mod tests {
         );
     }
 
-    /// Ending a lifetime stops every pump, and waits for each.
+    /// Checks that ending a lifetime stops every pump, and waits for
+    /// each.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn ending_a_lifetime_stops_every_pump() {
-        let pumps = Pumps::default();
+        let pumps = PumpTasks::default();
         let mut gone = Vec::new();
         for _ in 0..3 {
             let (alive, went) = oneshot::channel();
             pumps.register(pump(alive));
             gone.push(went);
         }
-        let setup = tokio::spawn(std::future::pending::<()>());
+        let setup = Task::spawn(std::future::pending::<()>());
         Lifetime { setup, pumps }.end().await;
         for mut went in gone {
             assert!(

@@ -15,15 +15,16 @@ flake.nix, rust-toolchain.toml # the dev shell every tool comes from, and the to
 crates/
   ctrlassist/                 # the client SDK
   ctrlassist-core/            # the routing model; no dependencies
-  ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`, `pads`,
-                              # `identities`, `identify`, `forget`, `profile`, `start`,
-                              # `stop`, `update`, `reload`, `select`, `setups`, `tui`; shell completions
-  ctrlassist-daemon/          # the control side, the setups' audio (audio/), and the
-                              # logging every service shares
+  ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`,
+                              # `diagnostics`, `pads`, `identities`, `identify`, `forget`, `profile`,
+                              # `start`, `stop`, `update`, `reload`, `select`, `setups`, `tui`;
+                              # shell completions
+  ctrlassist-daemon/          # the control side, and the setups' audio (audio/)
   ctrlassist-device/          # the kernel side: pads, virtual pads, the input thread,
                               # a Steam Controller through its raw node (steam/), and
                               # what is known of Moonshine, a game-streaming host
                               # (moonshine.rs)
+  ctrlassist-diagnostic/      # the diagnostic bundle, made alike by the window and the command
   ctrlassist-docgen/          # writes the user guide's generated pages
   ctrlassist-gui/             # the settings window's compiled Slint UI (ui/*.slint;
                               # lib name ctrlassist_gui_ui)
@@ -32,6 +33,9 @@ crates/
   ctrlassist-hider/           # the hiding service: its library and its binary
   ctrlassist-icons/           # freedesktop icon-theme lookup
   ctrlassist-protocol/        # what the daemon and its clients agree on
+  ctrlassist-runtime/         # what the services share by linking, a feature each: logging,
+                              # durable writes, the user's directories, the bus name, the
+                              # host report's reader
   ctrlassist-tray/            # the system tray, with a gettext domain of its own
   ctrlassist-tui/             # the terminal interface, `ctrlassist tui`
   ctrlassist-test/            # fake pads, the ctrlassist-fixture binary the VM checks
@@ -41,7 +45,8 @@ docs/
   build.md                    # gates, toolchain, lint policy, CI, dependency review triggers
   testing.md                  # the test layers, the fake pads, the VM checks
   i18n.md                     # the settings window's and the tray's translations
-  diagnostics.md              # the bundle the window's About pane copies for a bug report
+  diagnostics.md              # the bundle for a bug report, which the window's About pane copies
+                              # and `ctrlassist diagnostics` prints
   conventions.md              # code conventions (imported below)
   book/                       # the user guide, an mdBook; src/generated is written by
                               # `just docs-gen`, and README.md has its rules
@@ -87,7 +92,7 @@ What each crate holds is in [the architecture's Crates table](../docs/architectu
 - **The plans in flight** are listed in [docs/plans/README.md](../docs/plans/README.md); a plan can stay listed after its code merges, held open by what it owes (looks on a screen, a real pad). Each plan's State says where it stands and what is next, as of its last commit: check it against `git log origin/main`, since a State written on a branch can lag what has merged since. The settings window's decisions are in [docs/gui/](../docs/gui/) and the architecture's sections on the tray, the control plane and a pad's state.
 - **A plan in flight** is the source of truth for its decisions and order of work. When work departs from it, record what changed and why in its Deviations section, in the same commit.
 - **Cutting a release:** [packaging/README.md](../packaging/README.md#releasing) § Releasing. The bump runs locally (`just release-bump`): the release-PR workflow's pull request gets no CI.
-- **TisVlay** ([github.com/TisVlay/TisVlay](https://github.com/TisVlay/TisVlay), usually checked out at `~/ws/lgtv/orlgtv`) is the template for tooling, lint policy, CI, docs layout, release flow and code conventions. Stay aligned with it wherever that makes sense, so an improvement in one project carries to the other: copy from it and trim, don't re-derive or restyle, and name the TisVlay commit copied from in the commit message. Its `.claude/CLAUDE.md`, `docs/conventions.md`, `docs/build.md` and `docs/testing.md` say how things are done there.
+- **TisVlay** ([github.com/TisVlay/TisVlay](https://github.com/TisVlay/TisVlay), usually checked out at `~/ws/lgtv/orlgtv`) is the template for tooling, lint policy, CI, docs layout, release flow and code conventions. Stay aligned with it wherever that makes sense, so an improvement in one project carries to the other: copy from it and trim, don't re-derive or restyle, and name the TisVlay commit copied from in the commit message. Its `.claude/CLAUDE.md`, `docs/conventions.md`, `docs/build.md` and `docs/testing.md` say how things are done there. The SDK's and the protocol crate's names here lead TisVlay's since [conventions § Names](../docs/conventions.md#names): carry them there, don't copy its older ones back.
 - **The legacy version** (0.4.0) is at the `v0.4.0` tag; there is no legacy branch on GitHub, though a local `legacy/0.4` worktree may have the tag checked out. It is a reference for what users could do, not a compatibility target and not a design to follow. Build it from a `git worktree`; it carries its own flake.
 
 ## How changes land
@@ -114,7 +119,7 @@ One word per thing, in code, docs and messages. The table is in [the architectur
 
 ## Translations
 
-The settings window and the tray are wired for gettext; only English ships. After changing a string either shows, run `just i18n-extract` and commit both templates: the commit hook is the only check of the window's, CI not running it. Nothing may start a thread ahead of the tray's `service::main`, which takes its locale first and is `unsafe` for it. [docs/i18n.md](../docs/i18n.md) has the rest.
+The settings window, the tray and the SDK's interface model (`ctrlassist::interface`) are wired for gettext; only English ships. After changing a string any of them shows, run `just i18n-extract` and commit the templates: the commit hook is the only check of the window's, CI not running it. Nothing may start a thread ahead of the tray's `service::main`, which takes its locale first and is `unsafe` for it. [docs/i18n.md](../docs/i18n.md) has the rest.
 
 ## Tasks and commands (`just`)
 

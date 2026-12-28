@@ -17,11 +17,11 @@ pub mod tray;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
+use ctrlassist::interface::{self, Health, Outcome, Presence, Request};
 use ctrlassist::{DaemonClient, StateEvent, StateWatcher, StateWatcherConfig};
 use tokio::sync::{Notify, mpsc};
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 
 pub use desktop::{TrayOptions, run};
 
@@ -30,9 +30,6 @@ use lanes::Settled;
 use notify::Notifier;
 use state::{Toast, View};
 use tray::{Action, PadTray};
-
-/// How long `Identify` in the menu buzzes a pad.
-const BUZZ: Duration = Duration::from_millis(600);
 
 /// Where the tray's state lives: in the desktop's tray, or for tests in
 /// none.
@@ -58,29 +55,19 @@ impl Handle {
 fn snapshot(daemon: &DaemonClient, lifetime: u64) -> View {
     let mut view = View {
         alive: daemon.is_available(),
-        hydrated: daemon.is_hydrated(),
         lifetime,
         mismatch: daemon
             .service_info()
             .map(|info| info.version)
-            .filter(|theirs| {
-                !ctrlassist_protocol::compatible(ctrlassist_protocol::VERSION, theirs)
-            }),
-        daemon: daemon.daemon_state().ok().flatten(),
-        pads: daemon.list_pads().unwrap_or_default(),
-        profiles: daemon.list_profiles().unwrap_or_default(),
-        setups: daemon.list_setups().unwrap_or_default(),
-        identities: daemon.list_identities().unwrap_or_default(),
-        // Asked for by the loop that follows the daemon, not mirrored.
-        fields: Vec::new(),
+            .filter(|theirs| interface::health(Presence::Up, Some(theirs)) == Health::Incompatible),
+        snapshot: daemon.snapshot(),
     };
-    // Each of these is a read of its own, and the client empties its
-    // mirror of a daemon that goes between two of them. It drops both
-    // flags as it does, so read again they tell a view read across that
-    // from one of a daemon that is there with nothing: it is a view of
-    // a daemon that is away.
+    // The snapshot is one read, and the client empties its mirror of a
+    // daemon that goes before it. It drops this flag as it does, so read
+    // again it tells a snapshot read after the daemon went from one of a
+    // daemon that is there with nothing: it is a view of a daemon that is
+    // away.
     view.alive &= daemon.is_available();
-    view.hydrated &= daemon.is_hydrated();
     view
 }
 
@@ -109,32 +96,32 @@ pub(crate) async fn follow(
     // that falls more than its queue behind loses the events, and with
     // them a restart in that gap.
     let mut lifetime = 0;
-    // A preset's fields, asked once of each daemon that comes.
-    let mut fields = Vec::new();
-    let mut answered = std::pin::pin!(daemon.presence_known());
+    // Why the daemon last served no fields, as it was last logged: once
+    // for each refusal, the client asking again by itself.
+    let mut logged: Option<String> = None;
+    let mut answered = std::pin::pin!(daemon.wait_presence_known());
     loop {
         // Before the view is read: known first, the view then agrees.
         let known = daemon.is_presence_known();
-        if !daemon.is_available() {
-            fields.clear();
-        } else if fields.is_empty() {
-            match daemon.preset_form().await {
-                Ok(served) => fields = served,
-                Err(error) => warn!(%error, "the daemon didn't say what a preset's fields are"),
+        match daemon.preset_form() {
+            Ok(ctrlassist::PresetForm::Refused(why)) if logged.as_ref() != Some(&why) => {
+                warn!(why, "the daemon didn't say what a preset's fields are");
+                logged = Some(why);
             }
+            Ok(ctrlassist::PresetForm::Refused(_)) => {}
+            _ => logged = None,
         }
         // Read under the tray's lock, as the answers to its picks read
         // it too: the views it takes are in the order they were read.
         let (news, alive) = handle
             .update(|tray| {
-                let mut view = snapshot(&daemon, lifetime);
-                view.fields.clone_from(&fields);
+                let view = snapshot(&daemon, lifetime);
                 let alive = view.alive;
                 let mut news = view.news_for(&tray.view, &mut tray.asked);
                 news.extend(state::daemon_news(
                     was_alive,
                     alive,
-                    !tray.view.setups.is_empty(),
+                    !tray.view.snapshot.setups.is_empty(),
                 ));
                 tray.see(view);
                 if known {
@@ -167,11 +154,14 @@ pub(crate) async fn follow(
 /// what changed: as the loop that follows the daemon does, for a daemon
 /// that is there and whose state has arrived. That loop says the rest.
 fn catch_up(tray: &mut PadTray, daemon: &DaemonClient) -> Vec<Toast> {
-    let mut view = snapshot(daemon, tray.view.lifetime);
-    if !(view.alive && view.hydrated) {
+    let view = snapshot(daemon, tray.view.lifetime);
+    if !(view.alive && view.snapshot.hydrated) {
         return Vec::new();
     }
-    view.fields.clone_from(&tray.view.fields);
+    view.snapshot
+        .preset_form
+        .fields()
+        .clone_from(&tray.view.snapshot.preset_form.fields());
     let news = view.news_for(&tray.view, &mut tray.asked);
     tray.see(view);
     news
@@ -309,19 +299,10 @@ fn settings_summary() -> String {
 }
 
 /// What is said of `action` when it didn't happen, as a notification's
-/// summary; nothing for one that asks nothing of the daemon.
+/// summary: the interface model's sentence for what it asked of the
+/// daemon, and nothing for one that asks nothing of it.
 fn couldnt(action: &Action) -> Option<String> {
-    Some(match action {
-        Action::Start(name) => gettext("Couldn't start {0}").replace("{0}", name),
-        Action::Stop(name) => gettext("Couldn't stop {0}").replace("{0}", name),
-        Action::Select { setup, choice, .. } => gettext("Couldn't hand {0} over to {1}")
-            .replace("{0}", setup)
-            .replace("{1}", choice),
-        Action::Identify(_) => gettext("Couldn't identify the pad"),
-        Action::Forget(_) => gettext("Couldn't forget the pad"),
-        Action::Put { name, .. } => gettext("Couldn't change {0}").replace("{0}", name),
-        Action::Aim(_) | Action::Settings | Action::Quit => return None,
-    })
+    action.request().map(|request| request.refusal())
 }
 
 /// Does one action from a lane, and says what came of it that is news.
@@ -343,12 +324,12 @@ async fn perform(
             return None;
         }
         Action::Start(name) => {
-            let outcome = daemon.start_setup(&name).await;
+            let outcome = asked(daemon, Request::Start(name.clone())).await;
             answered_mark(handle, daemon, notifier, &name, state::Mark::Start).await;
             (outcome, true)
         }
         Action::Stop(name) => {
-            let outcome = daemon.stop_setup(&name).await;
+            let outcome = asked(daemon, Request::Stop(name.clone())).await;
             answered_mark(handle, daemon, notifier, &name, state::Mark::Stop).await;
             (outcome, true)
         }
@@ -356,9 +337,20 @@ async fn perform(
             setup,
             node,
             choice,
-        } => (daemon.select(&setup, &node, Some(&choice)).await, true),
-        Action::Identify(pad) => (daemon.identify_pad(&pad, BUZZ).await, false),
-        Action::Forget(pad) => (daemon.forget_pad(&pad).await, false),
+        } => (
+            asked(
+                daemon,
+                Request::Select {
+                    setup,
+                    node,
+                    choice,
+                },
+            )
+            .await,
+            true,
+        ),
+        Action::Identify(pad) => (asked(daemon, Request::Identify(pad)).await, false),
+        Action::Forget(pad) => (asked(daemon, Request::Forget(pad)).await, false),
         Action::Put {
             name,
             toml,
@@ -367,12 +359,22 @@ async fn perform(
             // The daemon the change is asked of: one that comes after
             // has nothing of it to answer.
             let asked_in = handle.update(|tray| tray.view.lifetime).await;
-            let outcome = put_and_apply(daemon, &name, &toml).await;
+            // Kept, and taken up at once by a setup that runs it, as
+            // every interface's change is; the pad picked shows itself.
+            let outcome = interface::perform(
+                daemon,
+                &Request::Put {
+                    name: name.clone(),
+                    toml,
+                    identify,
+                },
+            )
+            .await;
             let restarted = match outcome {
-                Ok(Applied::Restarted(start)) => Some(start),
+                Outcome::Restarted { start } => Some(start),
                 _ => None,
             };
-            let refused = matches!(outcome, Err(Unapplied::Refused(_)));
+            let refused = outcome.is_refused();
             // The answer is taken with the view caught up with the
             // daemon as it gave it: a restart is said once, and what
             // was seen meanwhile that wasn't the restart is said too.
@@ -401,25 +403,15 @@ async fn perform(
                 notifier.notify(toast);
             }
             match outcome {
-                Ok(_) => {
-                    // The pad picked shows itself, so the pick can be
-                    // checked against the pad in hand. A pad that won't
-                    // is no failure of the pick.
-                    if let Some(pad) = identify
-                        && let Err(error) = daemon.identify_pad(&pad, BUZZ).await
-                    {
-                        debug!(%error, pad, "the pad picked wasn't identified");
-                    }
-                    return None;
-                }
-                Err(Unapplied::Refused(error)) => (Err(error), false),
-                Err(Unapplied::Untaken(error)) => {
+                Outcome::Refused(error) => (Err(error), false),
+                Outcome::Untaken(error) => {
                     warn!(%error, setup = name, "a change was kept but not taken");
                     return Some(Failure {
                         toast: state::untaken(&name, &error, running),
                         of_the_setup: true,
                     });
                 }
+                _ => return None,
             }
         }
         // Taken up at once, never on a lane.
@@ -429,47 +421,14 @@ async fn perform(
     Some(refused(what?, &error, of_the_setup))
 }
 
-/// What came of a pick that was kept.
-#[derive(Debug)]
-enum Applied {
-    /// Kept: a setup that runs it took it as it ran, or none runs it.
-    Kept,
-    /// Kept, and the setup that runs it restarted with it, as the start
-    /// numbered so (0 from a daemon too old to say).
-    Restarted(u32),
-}
-
-/// Why a pick didn't come to all it asked.
-#[derive(Debug)]
-enum Unapplied {
-    /// It wasn't kept: nothing changed.
-    Refused(ctrlassist::Error),
-    /// It was kept, but the setup that runs it didn't take it.
-    Untaken(ctrlassist::Error),
-}
-
-/// Keeps `toml` as the profile `name`, and has a setup that runs it
-/// take the change: as it runs where it can, and by a restart where it
-/// can't. One that doesn't run is only kept.
-async fn put_and_apply(
-    daemon: &DaemonClient,
-    name: &str,
-    toml: &str,
-) -> Result<Applied, Unapplied> {
-    daemon
-        .put_profile(name, toml)
-        .await
-        .map_err(Unapplied::Refused)?;
-    let taken = async {
-        if daemon.setup(name)?.is_some() {
-            return daemon.update_setup(name, true).await.map(Some);
+/// Asks `daemon` for `request` as every interface asks, for one whose
+/// answer is only whether it was done.
+async fn asked(daemon: &DaemonClient, request: Request) -> Result<(), ctrlassist::Error> {
+    match interface::perform(daemon, &request).await {
+        Outcome::Refused(error) | Outcome::Untaken(error) | Outcome::HalfRenamed(error) => {
+            Err(error)
         }
-        Ok(None)
-    };
-    match taken.await {
-        Ok(Some(updated)) if updated.disruptive => Ok(Applied::Restarted(updated.start)),
-        Ok(_) => Ok(Applied::Kept),
-        Err(error) => Err(Unapplied::Untaken(error)),
+        _ => Ok(()),
     }
 }
 
@@ -504,6 +463,7 @@ mod tests {
     //! caught instead of shown.
 
     use std::path::Path;
+    use std::time::Duration;
 
     use ctrlassist_daemon::{Daemon, Paths};
     use ctrlassist_test::{FakePad, RumblePad, can_make_pads};
@@ -598,7 +558,7 @@ mod tests {
         daemon: Option<Daemon>,
         watching: StateWatcherConfig,
     ) -> Rig {
-        let client = DaemonClient::connect(&paths.socket).await.unwrap();
+        let client = DaemonClient::connect(&paths.socket).unwrap();
         let (actions, clicked) = mpsc::unbounded_channel();
         let (notifier, toasts) = Notifier::capturing(notify::NotificationSettings::default());
         let tray = Arc::new(Mutex::new(PadTray::new(actions)));
@@ -703,7 +663,7 @@ mod tests {
         let mut rig = rig().await;
         // The default profile is there from the start, its pads to
         // choose, and nothing to start yet.
-        let menu = rig.shows("Primary: not chosen >").await;
+        let menu = rig.shows("Primary: Not chosen >").await;
         assert!(menu.starts_with("default ✓ (Not set up) >\n"), "{menu}");
         assert!(menu.contains("  - Choose its pads to start\n"), "{menu}");
         assert!(menu.contains("Hiding: grab"), "{menu}");
@@ -739,8 +699,10 @@ mod tests {
         // The pad the other part has can be picked: the two change
         // places in one pick, as the setup runs, and back.
         let menu = rig.shows("Mode: Toggle >").await;
+        // Pads are listed by name, and another test's may come between.
+        assert!(menu.contains("    (o) Tray Primary\n"), "{menu}");
         assert!(
-            menu.contains("    (o) Tray Primary\n    ( ) Tray Assist (swap with Assist)\n"),
+            menu.contains("    ( ) Tray Assist (swap with Assist)\n"),
             "{menu}"
         );
         rig.click(pick("primary", &id("Tray Assist", 0x8702))).await;
@@ -753,14 +715,14 @@ mod tests {
         // What the daemon refuses is said, and the menu goes back to
         // what is kept.
         rig.click(pick("identity", "nobody")).await;
-        rig.told("Couldn't change default").await;
+        rig.told("The change to 'default' couldn't be kept").await;
         rig.shows("Identity: Generic >").await;
         assert_eq!(made(&rig).await, before);
         // Another identity is another virtual pad: picking it restarts
         // the setup at once, with nothing more to click.
         rig.click(pick("identity", "xbox")).await;
         rig.shows("Identity: Xbox >").await;
-        eventually_pad(&rig, "Microsoft Xbox Series S|X Controller (in default)").await;
+        eventually_pad(&rig, "Microsoft Xbox Series S|X Contr… (in default)").await;
         rig.shows("default ✓ (Running) >").await;
         // Said once, as a restart: not as a stop and a start, and
         // nothing was said of the start and the picks before it either.
@@ -779,7 +741,7 @@ mod tests {
         rig.click(pick("identity", "xbox")).await;
         rig.shows("Identity: Xbox >").await;
         rig.click(Command::Start("default".into())).await;
-        eventually_pad(&rig, "Microsoft Xbox Series S|X Controller (in default)").await;
+        eventually_pad(&rig, "Microsoft Xbox Series S|X Contr… (in default)").await;
         rig.click(pick("identity", "generic")).await;
         eventually_pad(&rig, "CtrlAssist Virtual Pad (in default)").await;
 
@@ -800,7 +762,7 @@ mod tests {
         rig.shows("default ✓ (Held) >").await;
         // The pad's own leaving is published apart from its setup's
         // being held, and may be seen a moment after.
-        rig.shows("Assist: Tray Assist (disconnected) >").await;
+        rig.shows("Assist: Tray Assist (not connected) >").await;
         let held = rig.told("default is held").await;
         assert!(
             held.body.starts_with("Tray Assist disconnected"),
@@ -819,23 +781,23 @@ mod tests {
 
         // What can't be done is said, since a menu has nowhere to say it.
         rig.click(Command::Stop("default".into())).await;
-        let refused = rig.told("Couldn't stop default").await;
+        let refused = rig.told("The setup couldn't be stopped").await;
         assert!(refused.body.contains("unknown-setup"), "{refused:?}");
         rig.click(Command::Start("nothing".into())).await;
-        rig.told("Couldn't start nothing").await;
+        rig.told("The profile couldn't be started").await;
         rig.click(Command::Identify(id("Tray Primary", 0x8701)))
             .await;
-        let silent = rig.told("Couldn't identify the pad").await;
+        let silent = rig.told("The pad couldn't be identified").await;
         assert!(silent.body.contains("pad-without-rumble"), "{silent:?}");
         rig.click(Command::Forget(id("Tray Primary", 0x8701))).await;
-        rig.told("Couldn't forget the pad").await;
+        rig.told("The pad couldn't be forgotten").await;
         rig.click(Command::Select {
             setup: "default".into(),
             node: "mux".into(),
             choice: "assist".into(),
         })
         .await;
-        rig.told("Couldn't hand default over to assist").await;
+        rig.told("Control couldn't be handed over").await;
     }
 
     /// A pad picked for a part of a profile is identified once the pick
@@ -877,7 +839,7 @@ mod tests {
         let _primary = FakePad::new("Tray Kept Primary", 0x1209, 0x8711).unwrap();
         let _assist = FakePad::new("Tray Kept Assist", 0x1209, 0x8712).unwrap();
         let mut rig = rig().await;
-        rig.shows("Primary: not chosen >").await;
+        rig.shows("Primary: Not chosen >").await;
         rig.click(pick("primary", &id("Tray Kept Primary", 0x8711)))
             .await;
         rig.click(pick("assist", &id("Tray Kept Assist", 0x8712)))
@@ -905,9 +867,7 @@ mod tests {
 
         // A tray that starts later shows what was picked: it is the
         // profile, and nothing of it is the tray's to remember.
-        let client = DaemonClient::connect(Path::new(&rig.paths.socket))
-            .await
-            .unwrap();
+        let client = DaemonClient::connect(Path::new(&rig.paths.socket)).unwrap();
         let (actions, _clicked) = mpsc::unbounded_channel();
         let (notifier, _toasts) = Notifier::capturing(notify::NotificationSettings::default());
         let later = Arc::new(Mutex::new(PadTray::new(actions)));
@@ -977,17 +937,17 @@ mod tests {
     }
 
     /// A tray started with the daemon already up never says the daemon
-    /// isn't running: its client reads no daemon until its link is up
-    /// and the daemon's keys subscribed, and until the daemon's presence
-    /// is known the tray says only that it is reading.
+    /// isn't running: its client reads no daemon until its connection has
+    /// a session and the daemon's keys subscribed, and until the daemon's
+    /// presence is known the tray says only that it is reading.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_tray_started_beside_a_running_daemon_never_says_it_is_away() {
         let (_dir, paths) = place(0);
         let _daemon = start_daemon(&paths).await;
-        // Each tray's client dials a link of its own, so each run races
+        // Each tray's client has a connection of its own, so each run races
         // the first looks against the daemon being found anew.
         for _ in 0..10 {
-            let client = DaemonClient::connect(&paths.socket).await.unwrap();
+            let client = DaemonClient::connect(&paths.socket).unwrap();
             let (actions, _clicked) = mpsc::unbounded_channel();
             let (notifier, _toasts) = Notifier::capturing(notify::NotificationSettings::default());
             let tray = Arc::new(Mutex::new(PadTray::new(actions)));
@@ -1015,12 +975,12 @@ mod tests {
     }
 
     /// A tray started with no daemon says only that it is reading until
-    /// its client's lookup has answered that none is there, and that the
+    /// its client's connection has found nobody on the socket, and that the
     /// daemon isn't running from then. No event comes with that answer:
     /// the tray looks again for it. The daemon's coming after that is
     /// said by no notification.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_tray_with_no_daemon_says_so_once_the_lookup_has_answered_and_not_that_it_came() {
+    async fn a_tray_with_no_daemon_says_so_once_nobody_is_found_and_not_that_it_came() {
         let (dir, paths) = place(0);
         // No poll: only the answer has the tray look again.
         let mut watching = StateWatcherConfig::default();
@@ -1034,7 +994,7 @@ mod tests {
                 let (title, menu) = said_of_the_daemon(&rig.tray).await;
                 let known = rig.client.is_presence_known();
                 let away = title == "CtrlAssist [daemon not running]";
-                assert!(known || !away, "away before the lookup answered");
+                assert!(known || !away, "away before nobody was found");
                 assert_eq!(
                     away,
                     menu.starts_with("- The CtrlAssist daemon isn't running\n"),
@@ -1073,7 +1033,7 @@ mod tests {
             let mut tray = rig.tray.lock().await;
             tray.activate(pick("managed", "true"));
             tray.activate(pick("managed", "false"));
-            let off = tray.view.profiles[0].toml.clone();
+            let off = tray.view.snapshot.profiles[0].toml.clone();
             tray.activate(pick("managed", "true"));
             off
         };
@@ -1088,7 +1048,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         rig.shows("Managed: On >").await;
-        let elsewhere = DaemonClient::connect(&rig.paths.socket).await.unwrap();
+        let elsewhere = DaemonClient::connect(&rig.paths.socket).unwrap();
         elsewhere.put_profile("default", &off).await.unwrap();
         rig.shows("Managed: Off >").await;
     }

@@ -34,3 +34,8 @@ pub const GETTEXT_DOMAIN: &str = env!("CARGO_PKG_NAME");
 pub fn init_translations() {
     slint::init_translations!(concat!(env!("CARGO_MANIFEST_DIR"), "/lang"));
 }
+
+/// The directory [`init_translations`] binds, for what else the window
+/// shows from a domain of its own: the interface model's words, whose
+/// catalog for the window is looked for beside the window's.
+pub const LANG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/lang");

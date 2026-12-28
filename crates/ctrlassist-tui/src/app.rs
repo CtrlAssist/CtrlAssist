@@ -5,7 +5,9 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ctrlassist::form::{self, Kind};
-use ctrlassist::{Profile, Setup};
+pub use ctrlassist::interface::Request;
+use ctrlassist::interface::{self, PadAvailability, UnderWay};
+use ctrlassist::{Profile, Setup, binding};
 
 use crate::view::{PadRow, Status, View, pad_label};
 
@@ -25,59 +27,6 @@ pub enum Focus {
     List,
     /// The rows of what the list's cursor is on.
     Detail,
-}
-
-/// What to ask of the daemon, or of the loop.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Request {
-    /// Buzz a pad.
-    Identify(String),
-    /// Stop remembering a pad.
-    Forget(String),
-    /// Run a profile.
-    Start(String),
-    /// Stop a setup.
-    Stop(String),
-    /// Have a node of a setup select a choice.
-    Select {
-        /// The setup.
-        setup: String,
-        /// The node.
-        node: String,
-        /// The choice, by name.
-        choice: String,
-    },
-    /// Ask what taking a setup's changed profile up would cost.
-    Cost(String),
-    /// Have a setup take its profile up as it is kept now.
-    Update(String),
-    /// Have the daemon read its files again.
-    Reload,
-    /// Keep a profile.
-    Put {
-        /// Its name.
-        name: String,
-        /// Its text.
-        toml: String,
-        /// The pad a pick put on one of its parts, to identify once the
-        /// profile is kept: one connected, with something to be told
-        /// by. A pad that changed places with it is left alone.
-        identify: Option<String>,
-    },
-    /// Stop keeping a profile.
-    Delete(String),
-    /// Keep a profile under another name, and stop keeping it under
-    /// the one it had.
-    Rename {
-        /// The name it has.
-        from: String,
-        /// The name it gets.
-        to: String,
-        /// Its text.
-        toml: String,
-    },
-    /// Leave the interface.
-    Quit,
 }
 
 /// One row of a profile's detail that Enter acts on.
@@ -225,6 +174,11 @@ pub struct App {
     pub modal: Option<Modal>,
     /// What was last said, until the next key.
     pub message: Option<Message>,
+    /// Whether the person asked to leave: the loop ends on it.
+    pub leaving: bool,
+    /// What was asked of each profile and isn't answered yet: its row
+    /// says so in place of how it is.
+    pub under_way: UnderWay,
 }
 
 impl Default for App {
@@ -239,6 +193,8 @@ impl Default for App {
             expecting: false,
             modal: None,
             message: None,
+            leaving: false,
+            under_way: UnderWay::default(),
         }
     }
 }
@@ -256,7 +212,9 @@ pub fn profile_rows(view: &View, profile: &Profile) -> Vec<Row> {
     if let Some(values) = view.form_of(profile) {
         let preset = values.get(form::PRESET).cloned().unwrap_or_default();
         rows.extend(
-            view.fields
+            view.snapshot
+                .preset_form
+                .fields()
                 .iter()
                 .filter(|field| field.applies_to(&preset))
                 .map(|field| Row::Field(field.key.clone())),
@@ -411,13 +369,14 @@ impl App {
         self.message = None;
         self.settle(view);
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            return Some(Request::Quit);
+            self.leaving = true;
+            return None;
         }
         if let Some(modal) = self.modal.take() {
             return self.on_modal_key(view, modal, key.code);
         }
         match key.code {
-            KeyCode::Char('q') => return Some(Request::Quit),
+            KeyCode::Char('q') => self.leaving = true,
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             // Without the daemon's state there is nothing to move over
             // or ask for.
@@ -555,7 +514,7 @@ impl App {
         let name = &profile.name;
         match row {
             Row::Run => match view.status(profile) {
-                status if status.exists() => {
+                status if status.has_setup() => {
                     self.modal = Some(Modal::Confirm {
                         question: format!(
                             "Stop {name}? Its virtual pads go, and its controllers are shown to games again."
@@ -601,7 +560,7 @@ impl App {
             // A setup goes by its profile's name: one whose profile is
             // renamed or deleted would go on running with nothing here
             // to stop it by.
-            Row::Rename | Row::Delete if view.status(profile).exists() => {
+            Row::Rename | Row::Delete if view.status(profile).has_setup() => {
                 self.refuse(format!(
                     "{name} is running: stop it before renaming or deleting it"
                 ));
@@ -636,7 +595,12 @@ impl App {
     /// Acts on a field: flips a switch at once, and opens a pick for
     /// anything else.
     fn on_field(&mut self, view: &View, profile: &Profile, key: &str) -> Option<Request> {
-        let field = view.fields.iter().find(|field| field.key == key)?;
+        let field = view
+            .snapshot
+            .preset_form
+            .fields()
+            .iter()
+            .find(|field| field.key == key)?;
         let mut values = view.form_of(profile)?;
         let current = values.get(key).cloned().unwrap_or_default();
         let choices: Vec<Choice> = match &field.kind {
@@ -645,7 +609,7 @@ impl App {
                 values.insert(key.to_string(), flipped.to_string());
                 return Some(Request::Put {
                     name: profile.name.clone(),
-                    toml: form::to_toml(&view.fields, &values),
+                    toml: form::to_toml(view.snapshot.preset_form.fields(), &values),
                     identify: None,
                 });
             }
@@ -654,7 +618,7 @@ impl App {
                 choices
                     .iter()
                     // A choice of other presets alone isn't this profile's.
-                    .filter(|choice| choice.offered_in(&preset))
+                    .filter(|choice| choice.is_offered_in(&preset))
                     .map(|choice| Choice {
                         value: choice.value.clone(),
                         label: choice.label.clone(),
@@ -679,15 +643,15 @@ impl App {
                 .map(|pad| Choice {
                     value: pad.id.clone(),
                     label: pad_label(pad),
-                    note: match (&pad.setup, pad.connected) {
-                        (Some(setup), _) if *setup != profile.name => format!("in {setup}"),
-                        (_, false) => "disconnected".to_string(),
-                        (None, true) if pad.closed => "no access".to_string(),
-                        _ => String::new(),
+                    note: match interface::pad_availability(pad, &profile.name) {
+                        PadAvailability::InSetup(setup) => format!("in {setup}"),
+                        PadAvailability::Disconnected => "disconnected".to_string(),
+                        PadAvailability::Closed => "no access".to_string(),
+                        PadAvailability::Free => String::new(),
                     },
                 })
                 .collect(),
-            // A kind a later daemon serves that this release can't show.
+            // A kind a later daemon serves that this version can't show.
             _ => Vec::new(),
         };
         if choices.is_empty() {
@@ -698,9 +662,10 @@ impl App {
             .iter()
             .position(|choice| {
                 choice.value == current
-                    || view
-                        .pad_named(&current)
-                        .is_some_and(|pad| pad.id == choice.value)
+                    || field.kind == Kind::Pad
+                        && view
+                            .pad_meant(profile, key)
+                            .is_some_and(|pad| pad.id == choice.value)
             })
             .unwrap_or(0);
         self.modal = Some(Modal::Pick {
@@ -785,36 +750,16 @@ impl App {
             Picking::Field { profile, key } => {
                 let profile = view.profile(profile)?;
                 let mut values = view.form_of(profile)?;
-                let had = values.insert(key.clone(), value.to_string());
-                // A pad picked for one part that another part has is
-                // swapped with it, so the two change places in one pick.
-                let is_pad = |key: &str| {
-                    view.fields
-                        .iter()
-                        .any(|field| field.key == key && field.kind == Kind::Pad)
-                };
-                if is_pad(key) {
-                    let same = |named: &str| {
-                        named == value || view.pad_named(named).is_some_and(|pad| pad.id == value)
-                    };
-                    let other = values
-                        .iter()
-                        .find(|(other, named)| *other != key && is_pad(other) && same(named))
-                        .map(|(other, _)| other.clone());
-                    if let Some(other) = other {
-                        match had {
-                            Some(had) => values.insert(other, had),
-                            None => values.remove(&other),
-                        };
-                    }
-                }
-                let identify = view
-                    .pad_exactly(value)
-                    .filter(|pad| is_pad(key) && pad.connected && pad.identify)
-                    .map(|pad| pad.id.clone());
+                let fields = view.snapshot.preset_form.fields();
+                let (pads, setups) = (&view.snapshot.pads, &view.snapshot.setups);
+                // A pad picked for one part moves the parts that had
+                // it, as the window's form and the tray's menu do.
+                binding::pick(pads, setups, fields, &profile.name, &mut values, key, value);
+                let identify =
+                    binding::picked_pad(pads, fields, key, value).map(|pad| pad.id.clone());
                 Some(Request::Put {
                     name: profile.name.clone(),
-                    toml: form::to_toml(&view.fields, &values),
+                    toml: form::to_toml(fields, &values),
                     identify,
                 })
             }
@@ -864,18 +809,12 @@ pub fn node_choices(view: &View, setup: &Setup, at: usize) -> Vec<Choice> {
     let Some(node) = setup.nodes.get(at) else {
         return Vec::new();
     };
-    node.choices
-        .iter()
+    interface::control_choices(setup, node)
+        .into_iter()
         .map(|choice| Choice {
-            value: choice.clone(),
-            label: choice.clone(),
-            note: setup
-                .sources
-                .iter()
-                .find(|source| source.name == *choice)
-                .and_then(|source| source.pad.as_deref())
-                .map(|pad| view.pad_name(pad))
-                .unwrap_or_default(),
+            value: choice.name.to_string(),
+            label: choice.name.to_string(),
+            note: choice.pad.map(|pad| view.pad_name(pad)).unwrap_or_default(),
         })
         .collect()
 }
@@ -921,12 +860,12 @@ mod tests {
     fn q_and_ctrl_c_leave_and_r_reloads() {
         let view = view(None);
         let mut app = App::default();
-        assert_eq!(
-            typed(&mut app, &view, &chars("rq")),
-            [Request::Reload, Request::Quit]
-        );
+        assert_eq!(typed(&mut app, &view, &chars("rq")), [Request::Reload]);
+        assert!(app.leaving);
+        let mut app = App::default();
         let interrupt = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        assert_eq!(app.on_key(&view, interrupt), Some(Request::Quit));
+        assert_eq!(app.on_key(&view, interrupt), None);
+        assert!(app.leaving);
     }
 
     #[test]
@@ -939,7 +878,7 @@ mod tests {
         typed(&mut app, &view, &[Down]);
         assert_eq!(app.pad.as_deref(), Some(XBOX));
         // The pad above it leaves: the cursor is still on the Xbox pad.
-        view.pads.retain(|pad| pad.id != DUALSENSE);
+        view.snapshot.pads.retain(|pad| pad.id != DUALSENSE);
         assert_eq!(app.pad_at(&view.listed_pads()), 0);
         // And it doesn't run off either end.
         typed(&mut app, &view, &[Up, Up, Down, Down, Down, Down]);
@@ -1028,8 +967,8 @@ mod tests {
     #[test]
     fn a_profile_that_cannot_start_says_why_and_asks_for_nothing() {
         let mut view = view(None);
-        view.profiles[0].unset = vec!["primary".to_string(), "assist".to_string()];
-        view.profiles[2].problem = Some(ctrlassist::Problem {
+        view.snapshot.profiles[0].unset = vec!["primary".to_string(), "assist".to_string()];
+        view.snapshot.profiles[2].problem = Some(ctrlassist::Problem {
             at: "sink.out".to_string(),
             message: "no such input".to_string(),
         });
@@ -1078,8 +1017,8 @@ mod tests {
         assert_eq!(
             listed,
             [
-                ("primary", "DualSense Wireless Controller ·4e:14"),
-                ("assist", "Xbox Wireless Controller ·:3039"),
+                ("primary", "DualSense Wireless Controller · 4e:14"),
+                ("assist", "Xbox Wireless Controller · :3039"),
             ]
         );
         assert_eq!(
@@ -1096,7 +1035,7 @@ mod tests {
     #[test]
     fn a_changed_profile_is_taken_up_after_its_cost_is_said() {
         let mut view = view(Some(Phase::Running));
-        view.setups[0].stale = true;
+        view.snapshot.setups[0].stale = true;
         let mut app = App {
             profile: Some("couch".to_string()),
             ..App::default()
@@ -1146,7 +1085,7 @@ mod tests {
     #[test]
     fn a_disguise_s_pick_offers_on_and_off() {
         let mut view = view(None);
-        view.profiles.push(crate::view::tests::profile(
+        view.snapshot.profiles.push(crate::view::tests::profile(
             "solo",
             "mode = \"disguise\"\npad = \"0a:1b:2c:3d:4e:14\"\n",
         ));
@@ -1185,7 +1124,7 @@ mod tests {
         // A pick opens on what the profile stands at, counted among what
         // is offered: Off is the second of a disguise's two, and the
         // fourth of the field's choices.
-        view.profiles.push(crate::view::tests::profile(
+        view.snapshot.profiles.push(crate::view::tests::profile(
             "quiet",
             "mode = \"disguise\"\npad = \"0a:1b:2c:3d:4e:14\"\nrumble = \"none\"\n",
         ));
@@ -1290,7 +1229,7 @@ mod tests {
     #[test]
     fn a_number_is_picked_from_its_range() {
         let mut view = view(None);
-        view.profiles[0].toml = "mode = \"unicast\"\n".to_string();
+        view.snapshot.profiles[0].toml = "mode = \"unicast\"\n".to_string();
         let mut app = at_field(&view, "default", "outputs");
         assert_eq!(
             typed(&mut app, &view, &[Enter, Down, Enter]),
@@ -1433,7 +1372,7 @@ mod tests {
     #[test]
     fn a_cost_that_arrives_late_takes_no_key_meant_for_something_else() {
         let mut view = view(Some(Phase::Running));
-        view.setups[0].stale = true;
+        view.snapshot.setups[0].stale = true;
         // A name is being typed by the time the answer comes.
         let mut app = App {
             profile: Some("couch".to_string()),
@@ -1473,7 +1412,7 @@ mod tests {
         typed(&mut app, &view, &keys);
         assert_eq!(app.on, Some(Row::Field("identity".to_string())));
         // The pick made the setup stale: Update… is a row above now.
-        view.setups[0].stale = true;
+        view.snapshot.setups[0].stale = true;
         assert_eq!(row_of(&view, "couch", "identity"), identity + 1);
         typed(&mut app, &view, &[Enter]);
         let Some(Modal::Pick { title, .. }) = &app.modal else {
@@ -1483,7 +1422,7 @@ mod tests {
         typed(&mut app, &view, &[Esc]);
         // The setup stops: the rows above go, and the cursor is still
         // on Identity.
-        view.setups.clear();
+        view.snapshot.setups.clear();
         typed(&mut app, &view, &[Enter]);
         assert!(
             matches!(&app.modal, Some(Modal::Pick { title, .. }) if title == "Identity"),
@@ -1502,25 +1441,30 @@ mod tests {
 
     #[test]
     fn the_list_s_cursor_stays_on_its_profile_when_another_sorts_above_it() {
-        // Nothing runs: `couch` is first, and under the cursor.
+        // Nothing runs: the default profile is first, and `couch`, after
+        // it, is put under the cursor.
         let mut view = view(None);
         let mut app = App::default();
         app.settle(&view);
+        assert_eq!(app.profile.as_deref(), Some("default"));
+        typed(&mut app, &view, &[Down]);
         assert_eq!(app.profile.as_deref(), Some("couch"));
-        // `default` starts by itself and sorts first.
+        // `graph` starts by itself and sorts first.
         let mut started = crate::view::tests::couch(Phase::Running);
-        started.name = "default".to_string();
-        view.setups.push(started);
-        assert_eq!(view.listed_profiles()[0].name, "default");
+        started.name = "graph".to_string();
+        view.snapshot.setups.push(started);
+        assert_eq!(view.listed_profiles()[0].name, "graph");
         assert_eq!(
             typed(&mut app, &view, &chars("s")),
             [Request::Start("couch".to_string())]
         );
         // The profile under the cursor is deleted elsewhere: the cursor
         // goes to the first, and stays on that one.
-        view.profiles.retain(|profile| profile.name != "couch");
+        view.snapshot
+            .profiles
+            .retain(|profile| profile.name != "couch");
         app.settle(&view);
-        assert_eq!(app.profile.as_deref(), Some("default"));
+        assert_eq!(app.profile.as_deref(), Some("graph"));
         // A name just asked for is waited for, not given up for the first.
         let mut keys = chars("nden");
         keys.push(Enter);
@@ -1556,11 +1500,11 @@ mod tests {
         let mut view = view(None);
         // The primary is any DualSense, which the one known pad of that
         // model is; the Xbox pad is another model.
-        view.pads[1].product = 0x0b12;
-        view.pads[1].vendor = 0x045e;
-        view.pads[0].product = 0x6003;
-        view.pads[0].vendor = 0x2dc8;
-        view.profiles[1].toml =
+        view.snapshot.pads[1].product = 0x0b12;
+        view.snapshot.pads[1].vendor = 0x045e;
+        view.snapshot.pads[0].product = 0x6003;
+        view.snapshot.pads[0].vendor = 0x2dc8;
+        view.snapshot.profiles[1].toml =
             format!("mode = \"toggle\"\nprimary = \"model:054c:0ce6\"\nassist = \"{XBOX}\"\n");
         let mut app = at_field(&view, "couch", "primary");
         typed(&mut app, &view, &[Enter]);
@@ -1582,6 +1526,48 @@ mod tests {
         );
     }
 
+    /// A part named by model whose pad is picked for another part keeps
+    /// its model when a start would give it another pad of the model,
+    /// as the window's form and the tray's menu have it: the pick is
+    /// the one they share.
+    #[test]
+    fn a_part_named_by_model_keeps_it_when_another_pad_of_the_model_is_free() {
+        let mut view = view(None);
+        // Two DualSenses and the Xbox pad.
+        (view.snapshot.pads[0].vendor, view.snapshot.pads[0].product) = (0x054c, 0x0ce6);
+        view.snapshot.pads[0].connected = true;
+        view.snapshot.profiles[1].toml =
+            format!("mode = \"toggle\"\nprimary = \"model:054c:0ce6\"\nassist = \"{XBOX}\"\n");
+        // The pick opens on the pad the primary would take.
+        let mut app = at_field(&view, "couch", "primary");
+        typed(&mut app, &view, &[Enter]);
+        let Some(Modal::Pick {
+            cursor, choices, ..
+        }) = &app.modal
+        else {
+            panic!("no pick opened");
+        };
+        let opened_on = choices[*cursor].value.clone();
+        let couch = view.profile("couch").unwrap();
+        assert_eq!(view.pad_meant(couch, "primary").unwrap().id, opened_on);
+        // That pad picked for the assist: the primary keeps its model,
+        // a start giving it the other DualSense.
+        let fields = view.snapshot.preset_form.fields();
+        let mut app = App::default();
+        let picking = Picking::Field {
+            profile: "couch".to_string(),
+            key: "assist".to_string(),
+        };
+        let Some(Request::Put { toml, identify, .. }) = app.picked(&view, &picking, &opened_on)
+        else {
+            panic!("a pick puts the profile");
+        };
+        let values = form::from_toml(fields, &toml).unwrap();
+        assert_eq!(values["primary"], "model:054c:0ce6");
+        assert_eq!(values["assist"], opened_on);
+        assert_eq!(identify, Some(opened_on));
+    }
+
     #[test]
     fn without_the_daemon_s_state_only_help_and_leaving_do_anything() {
         let gone = View::default();
@@ -1591,7 +1577,8 @@ mod tests {
         keys.extend([Tab, Down, Right, Enter]);
         assert_eq!(typed(&mut app, &gone, &keys), []);
         assert_eq!(app, before);
-        assert_eq!(typed(&mut app, &gone, &chars("??q")), [Request::Quit]);
+        assert_eq!(typed(&mut app, &gone, &chars("??q")), []);
+        assert!(app.leaving);
     }
 
     #[test]

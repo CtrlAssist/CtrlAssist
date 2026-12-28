@@ -2,8 +2,8 @@
 //! own state. Colors are the terminal's own, by name, and nothing is
 //! said by color alone.
 
-use ctrlassist::form::{Field, Kind};
-use ctrlassist::{Audio, Pad, Phase, Profile, Setup};
+use ctrlassist::interface::{self, Health, Tone, transport_name};
+use ctrlassist::{Pad, Profile, Setup};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::app::{App, Focus, Modal, PadAct, Page, Row, pad_rows, profile_rows};
-use crate::view::{PadRow, Status, View, VirtualPad, connection, hiding_word, pad_label, tag_of};
+use crate::view::{PadRow, Status, View, VirtualPad, hiding_word, pad_label};
 
 /// How wide a detail's labels are.
 const LABEL: usize = 12;
@@ -24,13 +24,15 @@ fn bold() -> Style {
     Style::new().add_modifier(Modifier::BOLD)
 }
 
-/// The color a status is shown in, beside its mark and its word.
+/// The color a status is shown in, beside its mark and its word: the
+/// tone the window gives the same status.
 fn tone(status: Status) -> Style {
-    match status {
-        Status::Running => Style::new().fg(Color::Green),
-        Status::Held | Status::Starting => Style::new().fg(Color::Blue),
-        Status::Failed | Status::Wrong => Style::new().fg(Color::Red),
-        Status::NotSetUp | Status::Stopped => dim(),
+    match status.tone() {
+        Tone::Success => Style::new().fg(Color::Green),
+        Tone::Warn => Style::new().fg(Color::Yellow),
+        Tone::Info => Style::new().fg(Color::Blue),
+        Tone::Danger => Style::new().fg(Color::Red),
+        Tone::Neutral => dim(),
     }
 }
 
@@ -155,16 +157,25 @@ fn draw_header(frame: &mut Frame, area: Rect, view: &View, app: &App) {
             Span::raw(format!(" {name} "))
         }
     };
-    let daemon = match (&view.daemon, view.alive) {
+    let daemon = match (view.health(), &view.snapshot.daemon) {
         // Not found yet is not away.
-        (_, false) if !view.known => Span::raw("daemon ○ looking…"),
-        (_, false) => Span::styled("daemon ○ not running", Style::new().fg(Color::Yellow)),
-        (Some(daemon), true) => Span::raw(format!(
+        (Health::Looking, _) => Span::raw("daemon ○ looking…"),
+        (Health::Offline, _) => {
+            Span::styled("daemon ○ not running", Style::new().fg(Color::Yellow))
+        }
+        // Another patch release than this command: usable, and said.
+        (Health::Skew, Some(daemon)) => Span::raw(format!(
+            "daemon ● {}, this command {} · {}",
+            daemon.version,
+            ctrlassist_protocol::VERSION,
+            hiding_word(daemon.hiding)
+        )),
+        (_, Some(daemon)) => Span::raw(format!(
             "daemon ● {} · {}",
             daemon.version,
             hiding_word(daemon.hiding)
         )),
-        (None, true) => Span::raw("daemon ● …"),
+        (_, None) => Span::raw("daemon ● …"),
     };
     let [left, right] = Layout::horizontal([
         Constraint::Min(30),
@@ -188,7 +199,7 @@ fn draw_absent(frame: &mut Frame, area: Rect, view: &View) {
     let lines = if let Some(theirs) = &view.mismatch {
         vec![
             Line::raw(format!(
-                "The daemon is release {theirs}, and this command is {}.",
+                "The daemon is version {theirs}, and this command is {}.",
                 ctrlassist_protocol::VERSION
             )),
             Line::raw("Restart the daemon, usually one left running from before an upgrade:"),
@@ -335,8 +346,8 @@ fn known_pad<'a>(shown: &mut Detail<'a>, view: &'a View, pad: &'a Pad) {
     }
     shown.heading("INFO");
     shown.fact("Model", format!("{:04x}:{:04x}", pad.vendor, pad.product));
-    if !connection(pad).is_empty() {
-        shown.fact("Connection", connection(pad));
+    if !transport_name(pad).is_empty() {
+        shown.fact("Connection", transport_name(pad));
     }
     match pad.rumble {
         Some(true) => shown.fact("Rumble", "yes"),
@@ -347,16 +358,16 @@ fn known_pad<'a>(shown: &mut Detail<'a>, view: &'a View, pad: &'a Pad) {
         shown.fact("Battery", battery.to_string());
     }
     shown.fact("Pad ID", pad.id.clone());
-    if !tag_of(&pad.id).is_empty() {
-        shown.fact("Tag", tag_of(&pad.id));
+    if !pad.tag().is_empty() {
+        shown.fact("Tag", pad.tag().to_string());
     }
-    let naming = view.profiles_naming(&pad.id);
+    let naming = view.profiles_naming(pad);
     if !naming.is_empty() {
         shown.heading("PROFILES");
-        for (profile, part) in naming {
-            let status = view.status(profile);
+        for named in naming {
+            let (part, status) = (named.part, named.status);
             shown.fact(
-                &profile.name,
+                &named.profile.name,
                 format!("{part}  {} {}", status.mark(), status.word()),
             );
         }
@@ -378,13 +389,21 @@ fn virtual_pad(shown: &mut Detail<'_>, pad: &VirtualPad) {
     shown.fact("Pad ID", pad.id.clone());
 }
 
+/// What a profile's row says: that something asked of it is on its
+/// way, in place of how it is, until that has landed.
+fn shown_status(view: &View, app: &App, profile: &Profile) -> Status {
+    app.under_way
+        .status(&profile.name)
+        .unwrap_or_else(|| view.status(profile))
+}
+
 fn draw_profiles(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App) {
     let profiles = view.listed_profiles();
     let at = app.profile_at(&profiles);
     let items = profiles
         .iter()
         .map(|profile| {
-            let status = view.status(profile);
+            let status = shown_status(view, app, profile);
             ListItem::new(Line::from(vec![
                 Span::styled(format!("{} ", status.mark()), tone(status)),
                 Span::raw(profile.name.as_str()),
@@ -400,7 +419,7 @@ fn draw_profiles(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: 
         none.draw(frame, detail, Line::default(), focused);
         return;
     };
-    let status = view.status(profile);
+    let status = shown_status(view, app, profile);
     let title = Line::from(vec![
         Span::styled(format!(" {} ", profile.name), bold()),
         Span::styled(
@@ -428,9 +447,6 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
             Style::new().fg(Color::Red),
         ));
     }
-    if let Some(reason) = setup.and_then(|setup| setup.reason.as_deref()) {
-        shown.text(Line::raw(format!("  {reason}")));
-    }
     if let Some(setup) = setup {
         for line in amiss_lines(view, setup) {
             shown.text(Line::raw(format!("  {line}")));
@@ -438,23 +454,11 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
     }
     while let Some(row) = rows.next_if(|row| matches!(row, Row::Run | Row::Update)) {
         match row {
-            Row::Run if status.exists() => shown.row(
-                "Stop…",
-                match status {
-                    Status::Held => "it waits for a controller that left",
-                    Status::Failed => "it failed; stopping clears it",
-                    Status::Starting => "it is starting",
-                    _ => "games see its virtual controller",
-                },
-            ),
-            Row::Run => shown.row(
-                "Start",
-                match status {
-                    Status::NotSetUp => "its controllers are still to choose",
-                    Status::Wrong => "it can't run as it is written",
-                    _ => "games see only the controllers themselves",
-                },
-            ),
+            // How it is, in the line every interface says.
+            Row::Run => match setup {
+                Some(setup) => shown.row("Stop…", interface::setup_line(setup)),
+                None => shown.row("Start", interface::profile_line(status)),
+            },
             _ => shown.row("Update…", "the profile has changed since this started"),
         }
     }
@@ -483,24 +487,17 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
         }
         shown.heading("RUNNING WITH");
         for source in &setup.sources {
-            let pad = source
-                .pad
-                .as_deref()
-                .map_or_else(|| "—".to_string(), |pad| view.pad_name(pad));
-            let away = if source.present || setup.phase != Phase::Held {
-                ""
-            } else {
-                "  ⏸ away"
-            };
-            shown.fact(&source.name, format!("{pad}{away}"));
+            shown.fact(
+                &source.name,
+                interface::part_value(source, &view.snapshot.pads),
+            );
         }
         for sink in &setup.sinks {
             shown.fact(
                 &sink.name,
                 format!(
-                    "◆ {} {}",
-                    sink.identity,
-                    sink.node.as_deref().unwrap_or_default()
+                    "◆ {}",
+                    interface::virtual_pad_value(sink, &view.snapshot.identities)
                 ),
             );
         }
@@ -509,15 +506,25 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
     if let Some(values) = &values {
         shown.heading("SETTINGS");
         while let Some(Row::Field(key)) = rows.next_if(|row| matches!(row, Row::Field(_))) {
-            let Some(field) = view.fields.iter().find(|field| field.key == key) else {
+            let Some(field) = view
+                .snapshot
+                .preset_form
+                .fields()
+                .iter()
+                .find(|field| field.key == key)
+            else {
                 continue;
             };
             let value = values.get(&key).map(String::as_str).unwrap_or_default();
-            shown.row(&field.label, field_value(view, field, value));
+            let meant = view.pad_meant(profile, &field.key);
+            shown.row(
+                &field.label,
+                interface::field_value(field, value, &view.snapshot.pads, meant),
+            );
         }
     } else {
         shown.heading("FILE");
-        if view.fields.is_empty() {
+        if view.snapshot.preset_form.fields().is_empty() {
             shown.text(Line::styled("  (waiting for the daemon's fields)", dim()));
         }
         for line in profile.toml.lines() {
@@ -526,7 +533,11 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
     }
 
     shown.heading("PROFILE");
-    let held_by_setup = if status.exists() { "stop it first" } else { "" };
+    let held_by_setup = if status.has_setup() {
+        "stop it first"
+    } else {
+        ""
+    };
     for row in rows {
         match row {
             Row::Rename => shown.row("Rename…", held_by_setup),
@@ -541,37 +552,15 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
 /// and what keeps its audio from being heard, which is that there is
 /// none, or which of its pads have no sound card.
 fn amiss_lines(view: &View, setup: &Setup) -> Vec<String> {
-    let mut lines: Vec<String> = setup
-        .seen_twice(&view.pads)
-        .map(|source| {
-            format!(
-                "{} isn't hidden: some games see it twice and stutter",
-                source.name
-            )
-        })
-        .collect();
-    if let Some(Audio::Off { reason }) = view.daemon.as_ref().map(|daemon| &daemon.audio)
-        && setup.has_audio()
-    {
-        lines.push(format!("no audio: {reason}"));
-    }
-    let silent = setup.sources.iter().filter(|source| source.no_card);
-    lines.extend(silent.map(|source| format!("{} has no sound card", source.name)));
-    lines
-}
-
-/// What a field has, as a person reads it.
-fn field_value(view: &View, field: &Field, value: &str) -> String {
-    match &field.kind {
-        Kind::Choice { choices } => choices
-            .iter()
-            .find(|choice| choice.value == value)
-            .map_or_else(|| value.to_string(), |choice| choice.label.clone()),
-        Kind::Pad if value.is_empty() => "— choose —".to_string(),
-        Kind::Pad => view.pad_name(value),
-        Kind::Switch => if value == "true" { "on" } else { "off" }.to_string(),
-        _ => value.to_string(),
-    }
+    let daemon = view.snapshot.daemon.as_ref();
+    interface::amiss(
+        setup,
+        &view.snapshot.pads,
+        daemon.map(|daemon| &daemon.audio),
+    )
+    .iter()
+    .map(interface::Amiss::line)
+    .collect()
 }
 
 /// An area of at most `width` by `height` in the middle of `area`.
@@ -727,37 +716,100 @@ pub(crate) mod tests {
         );
     }
 
+    /// A profile with something asked of it and not answered says so in
+    /// place of how it is: as saving, and as applying where the setup
+    /// running it is taking a change up.
+    #[test]
+    fn a_profile_says_what_is_on_its_way_until_it_lands() {
+        let view = view(Some(Phase::Running));
+        let mut app = App::default();
+        let change = |name: &str| Request::Put {
+            name: name.to_string(),
+            toml: String::new(),
+            identify: None,
+        };
+        app.under_way.ask(&change("couch"), true);
+        app.under_way.ask(&change("graph"), false);
+        let asked = screen(&view, &app, 104, 30);
+        assert_shows(&asked, " couch   Applying… ");
+        assert_shows(&asked, "│›   couch");
+        app.under_way.answer(&change("couch"));
+        let landed = screen(&view, &app, 104, 30);
+        assert_shows(&landed, " couch ▶ Running ");
+        // The one not under the cursor says so in its detail once there.
+        app.profile = Some("graph".to_string());
+        assert_shows(&screen(&view, &app, 104, 30), " graph   Saving… ");
+    }
+
+    /// A daemon on another patch release is talked to, and the header
+    /// says both versions.
+    #[test]
+    fn a_daemon_a_patch_release_apart_is_said_in_the_header() {
+        let mut view = view(Some(Phase::Running));
+        let ours = ctrlassist_protocol::VERSION;
+        let line = ours
+            .rsplit_once('.')
+            .expect("a version has three numbers")
+            .0;
+        let theirs = format!("{line}.99");
+        view.snapshot
+            .daemon
+            .as_mut()
+            .expect("the fixture's daemon")
+            .version
+            .clone_from(&theirs);
+        let screen = screen(&view, &App::default(), 104, 30);
+        assert!(
+            screen[0].ends_with(&format!(
+                "daemon ● {theirs}, this command {ours} · hiding service"
+            )),
+            "{}",
+            screen[0]
+        );
+        // And the pages are there all the same.
+        assert_shows(&screen, "│› ▶ couch");
+    }
+
     #[test]
     fn the_profiles_page_lists_each_profile_with_its_mark_and_shows_one() {
         let view = view(Some(Phase::Running));
-        let screen = screen(&view, &App::default(), 100, 30);
+        let screen = screen(&view, &App::default(), 104, 30);
         assert!(
             screen[0].starts_with(" CtrlAssist  [Profiles]  Pads"),
             "{}",
             screen[0]
         );
         assert!(
-            screen[0].ends_with("daemon ● 0.5.0 · hiding service"),
+            screen[0].ends_with(&format!(
+                "daemon ● {} · hiding service",
+                ctrlassist_protocol::VERSION
+            )),
             "{}",
             screen[0]
         );
         // The running one first, and under the cursor.
         assert_shows(&screen, "│› ▶ couch");
-        assert_shows(&screen, "│    default");
+        assert_shows(&screen, "│  ○ default");
         assert_shows(&screen, "│    graph");
         assert_shows(&screen, " couch ▶ Running ");
-        assert_shows(&screen, "Stop…        games see its virtual controller");
+        assert_shows(&screen, "Stop…        Games see the Xbox pad at event27");
         assert_shows(&screen, "HAS CONTROL");
         assert_shows(
             &screen,
-            "mux          primary  DualSense Wireless Controller ·4e:14",
+            "mux          primary  DualSense Wireless Controller · 4e:14",
         );
-        assert_shows(&screen, "primary      DualSense Wireless Controller ·4e:14");
-        assert_shows(&screen, "virtual      ◆ xbox /dev/input/event27");
+        assert_shows(
+            &screen,
+            "primary      DualSense Wireless Controller · 4e:14",
+        );
+        assert_shows(&screen, "virtual      ◆ Xbox at event27");
         assert_shows(&screen, "Mode         Toggle");
-        assert_shows(&screen, "Primary      DualSense Wireless Controller ·4e:14");
+        assert_shows(
+            &screen,
+            "Primary      DualSense Wireless Controller · 4e:14",
+        );
         assert_shows(&screen, "Identity     Xbox");
-        assert_shows(&screen, "Managed      off");
+        assert_shows(&screen, "Managed      Off");
         assert_shows(&screen, "Rename…      stop it first");
         assert_shows(&screen, "Delete…      stop it first");
         assert_eq!(
@@ -770,16 +822,21 @@ pub(crate) mod tests {
     fn a_held_setup_says_which_pad_is_away_and_a_failed_one_why() {
         let mut held = view(Some(Phase::Held));
         let app = App::default();
-        let screen_held = screen(&held, &app, 100, 30);
+        let screen_held = screen(&held, &app, 120, 30);
         assert_shows(&screen_held, "│› ⏸ couch");
-        assert_shows(&screen_held, "it waits for a controller that left");
-        assert_shows(&screen_held, "DualSense Wireless Controller ·4e:14  ⏸ away");
-        held.setups[0].phase = Phase::Failed;
-        held.setups[0].reason = Some("the virtual pad couldn't be made".to_string());
+        assert_shows(&screen_held, "Stop…        Held: a pad it needs is missing");
+        assert_shows(
+            &screen_held,
+            "DualSense Wireless Controller · 4e:14 (not connected)",
+        );
+        held.snapshot.setups[0].phase = Phase::Failed;
+        held.snapshot.setups[0].reason = Some("the virtual pad couldn't be made".to_string());
         let screen_failed = screen(&held, &app, 100, 30);
         assert_shows(&screen_failed, "│› ■ couch");
-        assert_shows(&screen_failed, "the virtual pad couldn't be made");
-        assert_shows(&screen_failed, "it failed; stopping clears it");
+        assert_shows(
+            &screen_failed,
+            "Stop…        Failed: the virtual pad couldn't be made",
+        );
     }
 
     #[test]
@@ -789,20 +846,20 @@ pub(crate) mod tests {
         let said = |view: &View| screen(view, &app, 100, 30);
         assert_shows(&said(&view), "Speaker      Off");
         assert!(!shows(&said(&view), "audio"));
-        view.setups[0].sinks[0].speakers = vec!["primary".to_string()];
-        view.daemon.as_mut().unwrap().audio = Audio::Off {
+        view.snapshot.setups[0].sinks[0].speakers = vec!["primary".to_string()];
+        view.snapshot.daemon.as_mut().unwrap().audio = ctrlassist::Audio::Off {
             reason: "PipeWire went away".to_string(),
         };
-        assert_shows(&said(&view), "no audio: PipeWire went away");
-        view.daemon.as_mut().unwrap().audio = Audio::On;
-        view.setups[0].sources[0].no_card = true;
+        assert_shows(&said(&view), "No audio: PipeWire went away");
+        view.snapshot.daemon.as_mut().unwrap().audio = ctrlassist::Audio::On;
+        view.snapshot.setups[0].sources[0].no_card = true;
         assert!(!shows(&said(&view), "twice"));
-        view.setups[0].sinks[0].identity = "dualsense".to_string();
-        for pad in &mut view.pads {
+        view.snapshot.setups[0].sinks[0].identity = "dualsense".to_string();
+        for pad in &mut view.snapshot.pads {
             (pad.vendor, pad.hidden) = (0x054c, false);
         }
         assert_shows(&said(&view), "isn't hidden: some games see it twice");
-        let source = view.setups[0].sources[0].name.clone();
+        let source = interface::part_name(&view.snapshot.setups[0].sources[0].name);
         assert_shows(&said(&view), &format!("{source} has no sound card"));
     }
 
@@ -827,7 +884,7 @@ pub(crate) mod tests {
     #[test]
     fn a_profile_in_the_full_form_shows_its_text_and_a_wrong_one_why() {
         let mut view = view(None);
-        view.profiles[2].problem = Some(ctrlassist::Problem {
+        view.snapshot.profiles[2].problem = Some(ctrlassist::Problem {
             at: "sink.out".to_string(),
             message: "no such input".to_string(),
         });
@@ -851,11 +908,11 @@ pub(crate) mod tests {
             page: Page::Pads,
             ..App::default()
         };
-        let first = screen(&view, &app, 110, 30);
+        let first = screen(&view, &app, 114, 30);
         assert_shows(&first, "[Pads]");
-        assert_shows(&first, "│› ▶ DualSense Wireless Controller ·4e:14");
-        assert_shows(&first, "│  ▶ Xbox Wireless Controller ·:3039");
-        assert_shows(&first, "│  ○ 8BitDo Pro 2 ·02:03");
+        assert_shows(&first, "│› ▶ DualSense Wireless Controller · 4e:14");
+        assert_shows(&first, "│  ▶ Xbox Wireless Controller · :3039");
+        assert_shows(&first, "│  ○ 8BitDo Pro 2 · 02:03");
         assert_shows(&first, "│  ◆ couch / virtual");
         assert_shows(&first, "▶ couch");
         assert_shows(&first, "Visibility   Hidden from games");
@@ -876,7 +933,7 @@ pub(crate) mod tests {
 
         // Connected again, and another user's to open.
         let mut theirs = view.clone();
-        for pad in &mut theirs.pads {
+        for pad in &mut theirs.snapshot.pads {
             if pad.id == EIGHTBITDO {
                 (pad.connected, pad.closed) = (true, true);
             }
@@ -897,12 +954,12 @@ pub(crate) mod tests {
             percent: 25,
             state: ctrlassist::BatteryState::Charging,
         };
-        for pad in &mut charged.pads {
+        for pad in &mut charged.snapshot.pads {
             if pad.id.ends_with("4e:14") {
                 pad.battery = Some(low);
             }
         }
-        charged.setups[0].sinks[0].battery = Some(low);
+        charged.snapshot.setups[0].sinks[0].battery = Some(low);
         let said = screen(&charged, &app, 100, 30);
         assert_shows(&said, "Battery      25%, charging");
         app.pad = None;
@@ -929,7 +986,7 @@ pub(crate) mod tests {
         let mut other = view(None);
         other.mismatch = Some("0.4.0".to_string());
         let screen_other = screen(&other, &app, 100, 12);
-        assert_shows(&screen_other, "The daemon is release 0.4.0");
+        assert_shows(&screen_other, "The daemon is version 0.4.0");
         let arriving = View {
             known: true,
             alive: true,

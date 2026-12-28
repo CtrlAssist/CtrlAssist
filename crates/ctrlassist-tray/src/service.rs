@@ -23,6 +23,12 @@ pub struct Args {
     /// place of `tray.toml` beside the daemon's files.
     #[arg(long)]
     pub config: Option<PathBuf>,
+
+    /// Don't ask the session bus to start the daemon when none is
+    /// running; wait for one to come. For running a daemon by hand
+    /// beside an installed one, which the bus would start in its place.
+    #[arg(long)]
+    pub no_autostart: bool,
 }
 
 impl Args {
@@ -37,16 +43,17 @@ impl Args {
     /// it has nowhere of the user's alone to be.
     fn options(self) -> anyhow::Result<crate::TrayOptions> {
         Ok(crate::TrayOptions {
-            socket: ctrlassist_daemon::given_or(
+            socket: ctrlassist_runtime::dirs::given_or(
                 self.socket,
                 ctrlassist::default_socket_path,
                 "--socket",
             )?,
-            config: ctrlassist_daemon::given_or(
+            config: ctrlassist_runtime::dirs::given_or(
                 self.config,
                 crate::notify::default_config_path,
                 "--config",
             )?,
+            autostart: !self.no_autostart,
         })
     }
 }
@@ -78,7 +85,7 @@ pub unsafe fn main(args: Args) -> anyhow::Result<()> {
         .block_on(async {
             // journald when run as a service, stderr at a terminal;
             // RUST_LOG overrides these defaults.
-            ctrlassist_daemon::logging::init("ctrlassist-tray", &["zbus=warn", "ksni=warn"])?;
+            ctrlassist_runtime::logging::init("ctrlassist-tray", &["zbus=warn", "ksni=warn"])?;
             match language {
                 Ok(Some(locale)) => debug!(locale, "took the language of the tray's text"),
                 Ok(None) => info!(
@@ -101,10 +108,18 @@ mod tests {
         let options = Args {
             socket: Some(PathBuf::from("/srv/pads.sock")),
             config: Some(PathBuf::from("/srv/tray.toml")),
-        }
-        .options()
-        .unwrap();
+            no_autostart: false,
+        };
+        let told_not_to = Args {
+            no_autostart: true,
+            ..options.clone()
+        };
+        let options = options.options().unwrap();
         assert_eq!(options.socket, PathBuf::from("/srv/pads.sock"));
         assert_eq!(options.config, PathBuf::from("/srv/tray.toml"));
+        // The session bus is asked for a daemon unless the tray is told
+        // not to.
+        assert!(options.autostart);
+        assert!(!told_not_to.options().unwrap().autostart);
     }
 }

@@ -1,6 +1,6 @@
 //! The tray's settings service against a live daemon, with no desktop:
 //! what the tray serves is read as the window reads it, through the
-//! SDK's tray client on another link to the same daemon.
+//! SDK's tray client on another connection to the same daemon.
 
 #![expect(
     clippy::unwrap_used,

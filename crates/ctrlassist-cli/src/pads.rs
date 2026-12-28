@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use ctrlassist::{DaemonClient, Error, IdentifyBy, StateEvent, StateWatcher, StateWatcherConfig};
 use ctrlassist_cli::By;
 pub(crate) use ctrlassist_cli::printable;
@@ -23,8 +23,8 @@ pub(crate) async fn connect(socket: &Path) -> Result<(DaemonClient, StateWatcher
 /// says there is none, so that asking whether a daemon is up never
 /// brings one up.
 pub(crate) async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, StateWatcher)> {
-    // A session that doesn't keep dialing: a command that runs once says
-    // at once when nothing is listening.
+    // A session of the command's own, which fails at once when nothing
+    // listens, where a client's connection would wait.
     let open = || async {
         zenoh::open(ctrlassist_protocol::bootstrap::client_config(socket)?)
             .await
@@ -35,22 +35,20 @@ pub(crate) async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, 
         // The bus answers once the daemon's socket listens.
         Err(_)
             if start
-                && ctrlassist_daemon::bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, socket)
+                && ctrlassist_runtime::bus::ask(ctrlassist_protocol::DAEMON_BUS_NAME, socket)
                     .await =>
         {
             open().await?
         }
         Err(none) => return Err(none),
     };
-    let client = DaemonClient::with_session(session)
-        .await
-        .context("following the daemon's state")?;
+    let client = DaemonClient::with_session(session).await;
     // The watcher before anything is asked, so the daemon going away
     // after that can't be missed.
     let mut config = StateWatcherConfig::default();
     config.fallback_poll_interval = Duration::ZERO;
     let mut watcher = StateWatcher::new(&client, None, config);
-    match client.check_release().await {
+    match client.check_version().await {
         Ok(()) => {}
         Err(Error::Unavailable { .. }) => bail!("no daemon is running on {}", socket.display()),
         Err(Error::Stopping { .. }) => bail!("the daemon on {} is stopping", socket.display()),
@@ -60,7 +58,7 @@ pub(crate) async fn follow(socket: &Path, start: bool) -> Result<(DaemonClient, 
     // reached the client if it held one: a daemon declares it before it
     // answers anything, and withdraws it only as it goes, so one that
     // answered without it is going away, and is no daemon to a command.
-    if !client.token_present() {
+    if !client.is_token_present() {
         bail!("no daemon is running on {}", socket.display());
     }
     // It has, and the client takes it up, or sees it going.
@@ -248,6 +246,7 @@ mod tests {
             rumble,
             identify: true,
             bus: None,
+            connection: None,
         };
         assert_eq!(
             rumble_word(&pad(0x28de, 0x1302, Some(false))),
@@ -273,6 +272,7 @@ mod tests {
             rumble: None,
             identify: true,
             bus: None,
+            connection: None,
         };
         assert_eq!(connected_word(&pad(true, false)), "yes");
         assert_eq!(connected_word(&pad(true, true)), "no access");

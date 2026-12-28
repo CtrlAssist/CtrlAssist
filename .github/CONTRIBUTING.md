@@ -37,7 +37,7 @@ just gui-start       # the settings window
 
 In VS Code, the `all: start`, `all: stop` and `all: restart` tasks run the stack with a panel per service. They need the dev shell's environment to find `just`, so start VS Code from the dev shell or use a direnv extension.
 
-`just cli <verb>` runs any command against that stack, and `just stop-all` ends it. Run `just` to list every recipe. The dev daemon keeps its profiles and its list of pads under `target/`, apart from an installed daemon's, but it uses the same socket: stop an installed one first (`systemctl --user stop ctrlassist-daemon ctrlassist-tray`).
+`just cli <verb>` runs any command against that stack, and `just stop-all` ends it. Each of `just daemon-start`, `just tray-start` and `just gui-start` stops the one it starts first, where one is running, so running it again from a terminal restarts that service. In VS Code a task that is running isn't run again, so `all: restart` stops the daemon, the tray and the window and then starts each again, and starts the hiding service only where it isn't running, `just stop-all` leaving it alone; each service's task counts as ready once its program is launched, which is what lets a task that depends on it finish. Run `just` to list every recipe. The dev daemon keeps its profiles and its list of pads under `target/`, apart from an installed daemon's, but it uses the same socket: stop an installed one first (`systemctl --user stop ctrlassist-daemon ctrlassist-tray`). The dev tray and window are started with `--no-autostart`, so that neither asks the session bus for a daemon it doesn't find, which would start the installed one in the dev daemon's place; `just cli tui --no-autostart` does the same for the terminal interface.
 
 Tests that make fake pads need `/dev/uinput`, and some of them `/dev/uhid`, to be writable by you, which the packaged udev rule arranges. Where one isn't, those tests skip and say so; the virtual machine checks (`just vm <name>`) drive the same fakes by scripts of their own, as root on a clean machine, and never skip ([testing](/docs/testing.md#fake-pads)).
 
@@ -55,7 +55,7 @@ Small fixes go straight to a PR. Anything that changes what the daemon and its c
 ## Before opening a PR
 
 - Run `prek run -a`. CI also checks the minimum Rust version, coverage and the book. For a docs-only change, `prek run -a --skip build --skip clippy --skip test --skip doc` is enough, plus `just docs-links` if you touched the book. A change to one of the guide's recipe profiles isn't docs-only: tests compile them in, so run them all.
-- If you changed the command line, run `just docs-gen` and commit what it regenerates; CI fails on a stale reference. If you changed a string the settings window or the tray shows, run `just i18n-extract` and commit the template it rewrites; the commit hook fails on a stale one.
+- If you changed the command line, run `just docs-gen` and commit what it regenerates; CI fails on a stale reference. If you changed a string the settings window, the tray or the SDK's interface model shows, run `just i18n-extract` and commit the template it rewrites; the commit hook fails on a stale one.
 - Add tests for what you changed, where it applies. [docs/testing.md](/docs/testing.md) covers the layers, the fake pads and where new tests go.
 - The hiding service, which needs its own user and udev rule installed, is tested only in the virtual machine checks: `just vm hider` and `just vm daemon`.
 

@@ -6,7 +6,17 @@
             "type": "shell",
             "command": "just daemon-start",
             "isBackground": true,
-            "problemMatcher": [],
+            "problemMatcher": {
+                "owner": "ctrlassist-dev",
+                "pattern": {
+                    "regexp": "a^"
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "a^",
+                    "endsPattern": "^\\s*Running `target/"
+                }
+            },
             "presentation": {
                 "reveal": "always",
                 "panel": "dedicated",
@@ -18,7 +28,17 @@
             "type": "shell",
             "command": "just tray-start",
             "isBackground": true,
-            "problemMatcher": [],
+            "problemMatcher": {
+                "owner": "ctrlassist-dev",
+                "pattern": {
+                    "regexp": "a^"
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "a^",
+                    "endsPattern": "^\\s*Running `target/"
+                }
+            },
             "presentation": {
                 "reveal": "always",
                 "panel": "dedicated",
@@ -30,7 +50,17 @@
             "type": "shell",
             "command": "just gui-start",
             "isBackground": true,
-            "problemMatcher": [],
+            "problemMatcher": {
+                "owner": "ctrlassist-dev",
+                "pattern": {
+                    "regexp": "a^"
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "a^",
+                    "endsPattern": "^\\s*Running `target/"
+                }
+            },
             "presentation": {
                 "reveal": "always",
                 "panel": "dedicated",
@@ -42,7 +72,17 @@
             "type": "shell",
             "command": "just hider-dev",
             "isBackground": true,
-            "problemMatcher": [],
+            "problemMatcher": {
+                "owner": "ctrlassist-dev",
+                "pattern": {
+                    "regexp": "a^"
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "a^",
+                    "endsPattern": "^the hiding service is starting"
+                }
+            },
             "presentation": {
                 "reveal": "always",
                 "panel": "dedicated",
@@ -75,7 +115,10 @@
             "label": "all: restart",
             "dependsOn": [
                 "all: stop",
-                "all: start"
+                "daemon: start",
+                "tray: start",
+                "gui: start",
+                "hider: start"
             ],
             "dependsOrder": "sequence",
             "problemMatcher": []

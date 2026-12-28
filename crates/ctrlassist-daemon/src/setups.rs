@@ -22,13 +22,14 @@ use ctrlassist_device::{
     Command, Database, DualSenseData, Found, InputThread, NewGraph, Pad, Place, Report, Rested,
     SendError, Setup, SetupId, SteamRawError, Views, VirtualPad, Writes, own_address,
 };
-use ctrlassist_protocol::endpoint::setup;
+use ctrlassist_protocol::binding::{self, Candidate, Part};
+use ctrlassist_protocol::endpoint::{profile, setup};
 use ctrlassist_protocol::error::{ErrorCode, WireError};
 use ctrlassist_protocol::payload::{self, Phase};
-use ctrlassist_protocol::profile::{Hide, Identity, PadRef, Plan, Profile, ProfileError};
+use ctrlassist_protocol::profile::{HideMode, Identity, PadRef, Plan, Profile, ProfileError};
 use ctrlassist_protocol::serve::Responder;
 use ctrlassist_protocol::{keys, rpc};
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 use zenoh::query::Query;
 
 use crate::audio;
@@ -115,9 +116,13 @@ struct Entry {
     toml: String,
     /// Whether the profile as kept now is another text, or gone.
     stale: bool,
+    /// Why it runs another text than is kept, where something says:
+    /// what the daemon's own asking it to take the change was refused
+    /// with, or what it is on its way to before it can.
+    untaken: Option<String>,
     /// How its pads are kept from games, as its profile says: how each
     /// was taken, and how one that returns is taken again.
-    hide: Hide,
+    hide: HideMode,
     /// The models its virtual pads present themselves as, by vendor and
     /// product, once they are made: Steam is never told to leave one of
     /// those alone.
@@ -225,42 +230,48 @@ fn rebind(
             }
         }
     }
-    // The sources that name a pad exactly first, so that one that names
-    // a model takes none of theirs.
-    let mut pads: Vec<Option<String>> = vec![None; plan.sources.len()];
-    for exact in [true, false] {
-        for (place, (source, keep)) in plan.sources.iter().zip(&keep).enumerate() {
-            if matches!(source.pad, PadRef::Exact(_)) != exact {
-                continue;
-            }
-            let taken = |id: &str| pads.iter().flatten().any(|pad| pad == id);
-            let kept = keep.and_then(|kept| has.get(kept));
-            let pad = match (kept, &source.pad) {
-                (Some(kept), _) => kept.pad.clone(),
-                (None, PadRef::Exact(id)) => {
-                    match book.user(id) {
-                        // Its own pad, which another source keeps.
-                        Some(user) if user == name => return Err(twice(&source.name, id)),
-                        Some(user) => {
-                            return Err(WireError::refusal(
-                                ErrorCode::PadInUse,
-                                format!("{id} is part of the setup {user}"),
-                            ));
-                        }
-                        None if taken(id) => return Err(twice(&source.name, id)),
-                        None => {}
-                    }
-                    Some(id.clone())
-                }
-                (None, wanted) => book
-                    .fitting(wanted)
-                    .into_iter()
-                    .find(|id| !taken(id) && !named.contains(id))
-                    .map(str::to_string),
-            };
-            pads[place] = pad;
+    // A pad a source names exactly and doesn't keep has to be free for
+    // it: no other setup's, and no other source's that names one exactly.
+    let mut exact: Vec<&str> = Vec::new();
+    for (source, keep) in plan.sources.iter().zip(&keep) {
+        let PadRef::Exact(id) = &source.pad else {
+            continue;
+        };
+        if let Some(kept) = keep.and_then(|kept| has.get(kept)) {
+            exact.extend(kept.pad.as_deref());
+            continue;
         }
+        match book.user(id) {
+            // Its own pad, which another source keeps.
+            Some(user) if user == name => return Err(twice(&source.name, id)),
+            Some(user) => {
+                return Err(WireError::refusal(
+                    ErrorCode::PadInUse,
+                    format!("{id} is part of the setup {user}"),
+                ));
+            }
+            None if exact.contains(&id.as_str()) => return Err(twice(&source.name, id)),
+            None => {}
+        }
+        exact.push(id);
     }
+    // A source that keeps a slot has that slot's pad; any other is found
+    // one as at a start.
+    let parts: Vec<Part> = plan
+        .sources
+        .iter()
+        .zip(&keep)
+        .map(|(source, keep)| Part {
+            wanted: &source.pad,
+            kept: keep
+                .and_then(|kept| has.get(kept))
+                .map(|kept| kept.pad.as_deref()),
+        })
+        .collect();
+    let pads: Vec<Option<String>> = binding::bind(&parts, &book.candidates())
+        .into_iter()
+        .map(|pad| pad.map(str::to_string))
+        .collect();
     let slots = plan
         .sources
         .iter()
@@ -282,13 +293,7 @@ fn rebind(
 /// The pads `plan`'s sources name exactly: each is that source's, and
 /// no source that names a model takes it.
 fn named_exactly(plan: &Plan) -> Vec<&str> {
-    plan.sources
-        .iter()
-        .filter_map(|source| match &source.pad {
-            PadRef::Exact(id) => Some(id.as_str()),
-            _ => None,
-        })
-        .collect()
+    binding::named_exactly(plan.sources.iter().map(|source| &source.pad))
 }
 
 /// The pads a setup's sources name exactly, as [`named_exactly`].
@@ -312,12 +317,27 @@ pub(crate) enum Updating {
     /// The daemon itself, for a setup whose virtual pads were made for
     /// no stream, or another's, before a pad of a stream's came to it.
     Stream,
+    /// A client that kept a profile, which is owed what came of that
+    /// for the setup running it.
+    Put(Responder<profile::Put>),
+    /// The daemon itself, for a change a setup owed: one kept while it
+    /// was on its way to something else, or refused for a pad that has
+    /// come since.
+    Owed,
 }
 
 impl Updating {
-    async fn ok(self, updated: &rpc::Updated) {
+    async fn ok(self, updated: &rpc::UpdateReport) {
         match self {
             Self::Client(responder) => responder.ok(updated).await,
+            Self::Put(responder) => {
+                let report = rpc::PutReport {
+                    taken: Some(*updated),
+                    untaken: None,
+                    owed: false,
+                };
+                responder.ok(&report).await;
+            }
             Self::Reload => {
                 info!(
                     disruptive = updated.disruptive,
@@ -331,18 +351,49 @@ impl Updating {
                     "a setup started again, its virtual pads made for its pad's stream"
                 );
             }
+            Self::Owed => {
+                info!(
+                    disruptive = updated.disruptive,
+                    start = updated.start,
+                    "a setup took up the change it owed"
+                );
+            }
         }
     }
 
     async fn err(self, refusal: &WireError) {
         match self {
             Self::Client(responder) => responder.err(refusal).await,
+            // The profile is kept all the same: the put isn't refused,
+            // and says why its setup runs what it had.
+            Self::Put(responder) => {
+                warn!(code = %refusal.code, reason = refusal.message, "a setup couldn't take up the profile kept for it");
+                responder.ok(&untaken(refusal.clone())).await;
+            }
             Self::Reload => {
                 warn!(code = %refusal.code, reason = refusal.message, "a setup couldn't take up its reloaded profile");
             }
             Self::Stream => {
                 warn!(code = %refusal.code, reason = refusal.message, "a setup couldn't start again for its pad's stream");
             }
+            // Tried again at each pad that comes: said once, where it
+            // was first refused.
+            Self::Owed => {
+                debug!(code = %refusal.code, reason = refusal.message, "a setup still can't take up the change it owes");
+            }
+        }
+    }
+
+    /// The setup is on its way to something else, and takes the change
+    /// once it has: nothing is refused for when it was asked.
+    async fn owed(self) {
+        if let Self::Put(responder) = self {
+            let report = rpc::PutReport {
+                taken: None,
+                untaken: None,
+                owed: true,
+            };
+            responder.ok(&report).await;
         }
     }
 
@@ -352,7 +403,8 @@ impl Updating {
     async fn stopped(self, setup: &str) {
         match self {
             Self::Client(responder) => responder.err(&stopped_as_it_started()).await,
-            Self::Reload => {
+            Self::Put(responder) => responder.ok(&untaken(stopped_as_it_started())).await,
+            Self::Reload | Self::Owed => {
                 info!(
                     setup,
                     "a setup was stopped as it restarted for its reloaded profile"
@@ -365,6 +417,15 @@ impl Updating {
                 );
             }
         }
+    }
+}
+
+/// A put's answer for a profile kept and not taken up by its setup.
+fn untaken(why: WireError) -> rpc::PutReport {
+    rpc::PutReport {
+        taken: None,
+        untaken: Some(why),
+        owed: false,
     }
 }
 
@@ -385,16 +446,16 @@ fn stopped_as_it_started() -> WireError {
 
 /// What an update by stopping and starting costs, and the start it comes
 /// to.
-const fn restarted(start: SetupId) -> rpc::Updated {
-    rpc::Updated {
+const fn restarted(start: SetupId) -> rpc::UpdateReport {
+    rpc::UpdateReport {
         disruptive: true,
         start: start.0,
     }
 }
 
 /// What an update by a new graph costs, and the start that takes it.
-const fn taken(start: SetupId) -> rpc::Updated {
-    rpc::Updated {
+const fn taken(start: SetupId) -> rpc::UpdateReport {
+    rpc::UpdateReport {
         disruptive: false,
         start: start.0,
     }
@@ -660,6 +721,12 @@ impl Setups {
                 .collect(),
             sinks: entry.sinks.clone(),
             stale: entry.stale,
+            behind: entry.stale.then(|| {
+                entry
+                    .untaken
+                    .clone()
+                    .unwrap_or_else(|| "it hasn't taken the change yet".to_string())
+            }),
             nodes: entry
                 .nodes
                 .iter()
@@ -1225,11 +1292,11 @@ impl RawFrom<'_> {
 fn hold_raw(
     mut pad: Pad,
     id: &str,
-    hide: Hide,
+    hide: HideMode,
     holds: &Holds,
     from: RawFrom<'_>,
 ) -> Result<Pad, Untaken> {
-    if hide == Hide::None {
+    if hide == HideMode::None {
         return Err(Untaken::Refused(cant_be_left(id)));
     }
     let raw = match ctrlassist_device::steam_raw_node(pad.as_fd()) {
@@ -1377,7 +1444,7 @@ fn take(
     wanted: &Wanted,
     database: &Database,
     (asking, holds): (Asking<'_>, &Holds),
-    hide: Hide,
+    hide: HideMode,
 ) -> Result<(Pad, Option<Token>), Untaken> {
     let (hiding, errand) = asking;
     let node = wanted.node.as_path();
@@ -1388,7 +1455,7 @@ fn take(
     let of_a_stream = ctrlassist_device::moonshine::is_of_a_stream(opened.identifiers());
     // Holding the pad open is what shows the service it is ours to hide.
     let mut refused = false;
-    if hide == Hide::Full && !of_a_stream {
+    if hide == HideMode::Full && !of_a_stream {
         match hiding.hide(errand, &wanted.id, fd.as_fd()) {
             Ok(Hidden { event, hold }) => {
                 drop(opened);
@@ -1436,7 +1503,7 @@ fn take(
         return hold_raw(opened, &wanted.id, hide, holds, RawFrom::Path).map(|pad| (pad, None));
     }
     let mut pad = opened;
-    if hide != Hide::None
+    if hide != HideMode::None
         && let Err(error) = pad.grab()
     {
         // The kernel answers for a node that was removed with ENODEV.
@@ -1491,7 +1558,7 @@ fn retake(
     token: Option<Token>,
     database: &Database,
     (asking, holds): (Asking<'_>, &Holds),
-    hide: Hide,
+    hide: HideMode,
 ) -> Result<(Pad, Option<Token>), Untaken> {
     let (hiding, errand) = asking;
     if let Some(token) = token
@@ -1620,13 +1687,18 @@ fn listing_key(setup: &str, id: SetupId) -> String {
 /// Steam: the list is one file for every Steam the user runs, and its
 /// model there would hide the stream's other pads of that model from the
 /// stream's own Steam.
-fn listing(pad: &Pad, token: Option<Token>, hide: Hide, presents: &[(u16, u16)]) -> Option<String> {
+fn listing(
+    pad: &Pad,
+    token: Option<Token>,
+    hide: HideMode,
+    presents: &[(u16, u16)],
+) -> Option<String> {
     let ids = pad.identifiers();
     if ctrlassist_device::moonshine::is_of_a_stream(ids) {
         return None;
     }
     let model = (ids.vendor, ids.product);
-    let grabbed = hide == Hide::Full && token.is_none();
+    let grabbed = hide == HideMode::Full && token.is_none();
     (grabbed && !presents.contains(&model)).then(|| crate::blacklist::entry(model.0, model.1))
 }
 
@@ -1964,8 +2036,21 @@ impl Reactor {
             return;
         };
         let stale = kept.as_deref() != Some(entry.toml.as_str());
-        if entry.stale != stale {
+        // Why, where nothing has said: the profile is gone, or kept
+        // short of its pads, which a running setup can't become.
+        let short = self
+            .profiles
+            .profile(name)
+            .is_some_and(|profile| !profile.unset.is_empty());
+        let untaken = match (stale, &kept) {
+            (false, _) => None,
+            (true, None) => Some("its profile is no longer kept".to_string()),
+            (true, Some(_)) if short => Some("its profile is kept short of its pads".to_string()),
+            (true, Some(_)) => entry.untaken.clone(),
+        };
+        if entry.stale != stale || entry.untaken != untaken {
             entry.stale = stale;
+            entry.untaken = untaken;
             self.publish_setup(name).await;
         }
     }
@@ -2108,7 +2193,7 @@ impl Reactor {
     /// takes it from games. A pad that turns out to be one once it is
     /// connected is refused as it is taken.
     fn left_to_games(&self, plan: &Plan) -> Option<WireError> {
-        if plan.hide != Hide::None {
+        if plan.hide != HideMode::None {
             return None;
         }
         let source = plan.sources.iter().find(|source| match &source.pad {
@@ -2128,47 +2213,40 @@ impl Reactor {
         ))
     }
 
-    /// Finds a pad for each source of `plan`, and notes them as `name`'s:
-    /// first each pad a source names exactly, then for each source that
-    /// names a model, in the order of their names, the first pad of the
-    /// model to have connected that no setup uses, no source names
-    /// exactly and no source before it has taken.
+    /// Finds a pad for each source of `plan`, as [`binding::bind`] has
+    /// it, and notes them as `name`'s. A source that names a pad exactly
+    /// has that pad and no other, there or not, and is refused a pad
+    /// that another setup uses or another source names; one that names a
+    /// model and finds none has a pad to wait for.
     fn bind(&mut self, name: &str, plan: &Plan) -> Result<Vec<Slot>, WireError> {
-        let named = named_exactly(plan);
-        let mut pads: Vec<Option<String>> = vec![None; plan.sources.len()];
-        for exact in [true, false] {
-            for (place, source) in plan.sources.iter().enumerate() {
-                if matches!(source.pad, PadRef::Exact(_)) != exact {
-                    continue;
-                }
-                let taken = |id: &str| pads.iter().flatten().any(|pad| pad == id);
-                let pad = match &source.pad {
-                    // That pad and no other, there or not.
-                    PadRef::Exact(id) => {
-                        if let Some(user) = self.book.user(id) {
-                            return Err(WireError::refusal(
-                                ErrorCode::PadInUse,
-                                format!("{id} is part of the setup {user}"),
-                            ));
-                        }
-                        if taken(id) {
-                            return Err(twice(&source.name, id));
-                        }
-                        Some(id.clone())
-                    }
-                    // The first of the model to have connected that
-                    // nothing else has taken; none yet is a pad to wait
-                    // for.
-                    wanted => self
-                        .book
-                        .fitting(wanted)
-                        .into_iter()
-                        .find(|id| !taken(id) && !named.contains(id))
-                        .map(str::to_string),
-                };
-                pads[place] = pad;
+        let mut exact: Vec<&str> = Vec::new();
+        for source in &plan.sources {
+            let PadRef::Exact(id) = &source.pad else {
+                continue;
+            };
+            if let Some(user) = self.book.user(id) {
+                return Err(WireError::refusal(
+                    ErrorCode::PadInUse,
+                    format!("{id} is part of the setup {user}"),
+                ));
             }
+            if exact.contains(&id.as_str()) {
+                return Err(twice(&source.name, id));
+            }
+            exact.push(id);
         }
+        let parts: Vec<Part> = plan
+            .sources
+            .iter()
+            .map(|source| Part {
+                wanted: &source.pad,
+                kept: None,
+            })
+            .collect();
+        let pads: Vec<Option<String>> = binding::bind(&parts, &self.book.candidates())
+            .into_iter()
+            .map(|pad| pad.map(str::to_string))
+            .collect();
         let slots: Vec<Slot> = plan
             .sources
             .iter()
@@ -2252,6 +2330,7 @@ impl Reactor {
             taking: None,
             toml: profile.toml,
             stale: false,
+            untaken: None,
             hide: plan.hide,
             presents: Vec::new(),
             retiring: false,
@@ -2387,6 +2466,9 @@ impl Reactor {
                 for source in 0..sources {
                     self.bring_back(&name, source);
                 }
+                // A change kept while it started is owed.
+                self.profile_changed(&name).await;
+                self.retake(&name).await;
             }
             Err((
                 Unmade {
@@ -2470,9 +2552,7 @@ impl Reactor {
         let named = named_by(&entry.slots);
         for slot in &mut entry.slots {
             if slot.pad.is_none() {
-                slot.pad = self
-                    .book
-                    .fitting(&slot.wanted)
+                slot.pad = binding::fitting(&slot.wanted, &self.book.candidates())
                     .into_iter()
                     .find(|id| !named.iter().any(|named| named == id))
                     .map(ToString::to_string);
@@ -2579,16 +2659,16 @@ impl Reactor {
                     ErrorCode::UnknownProfile,
                     format!("the profile {name} is no longer kept; the setup runs it as it was"),
                 );
-                return responder.err(&refusal).await;
+                return self.refuse_update(&name, responder, &refusal).await;
             }
             Some(Err(problem)) => {
                 let refusal = WireError::refusal(ErrorCode::InvalidProfile, problem.to_string());
-                return responder.err(&refusal).await;
+                return self.refuse_update(&name, responder, &refusal).await;
             }
             Some(Ok(plan)) => plan,
         };
         if let Some(refusal) = self.left_to_games(&plan) {
-            return responder.err(&refusal).await;
+            return self.refuse_update(&name, responder, &refusal).await;
         }
         let Some(entry) = self.setups.entries.get_mut(&name) else {
             return responder.err(&unknown(&name)).await;
@@ -2602,7 +2682,7 @@ impl Reactor {
         let bound = live.then(|| rebind(&self.book, &name, &entry.slots, &plan));
         let bound = match bound.transpose() {
             Ok(bound) => bound,
-            Err(refusal) => return responder.err(&refusal).await,
+            Err(refusal) => return self.refuse_update(&name, responder, &refusal).await,
         };
         if !request.apply {
             // Nothing changes: the start is the one it has.
@@ -2633,7 +2713,7 @@ impl Reactor {
                     Err(error) => {
                         let refusal =
                             WireError::internal(format!("the graph didn't build: {error}"));
-                        return responder.err(&refusal).await;
+                        return self.refuse_update(&name, responder, &refusal).await;
                     }
                 };
                 // The pads it brings are its own from here, so that
@@ -2731,13 +2811,82 @@ impl Reactor {
                     }
                 }
             }
+            // It is on its way to something else, and says to what: an
+            // update asked while an earlier one is taken up isn't told
+            // that the setup is stopping.
             _ => {
-                let refusal = WireError::refusal(
-                    ErrorCode::SetupBusy,
-                    format!("the setup {name} is starting or stopping; ask again once it has"),
-                );
-                responder.err(&refusal).await;
+                let doing = match (&entry.stopping, &entry.taking) {
+                    (Some(Waiting::Stop(_)), _) => "is stopping",
+                    (Some(Waiting::Update(_)), _) => "is restarting for an earlier change",
+                    (None, Some(_)) => "is taking an earlier change",
+                    (None, None) => "is starting",
+                };
+                // A client's own asking is refused, to ask again. The
+                // daemon's is owed: taken once the setup has done what
+                // it is on its way to, and said of the setup meanwhile.
+                if matches!(responder, Updating::Client(_)) {
+                    let refusal = WireError::refusal(
+                        ErrorCode::SetupBusy,
+                        format!("the setup {name} {doing}; ask again once it has"),
+                    );
+                    return responder.err(&refusal).await;
+                }
+                let why = format!("it {doing}, and takes the change once it has");
+                self.behind(&name, Some(why)).await;
+                responder.owed().await;
             }
+        }
+    }
+
+    /// Refuses an update of the setup `name`. Where the daemon asked it
+    /// of itself, the setup says why it runs another text than is kept.
+    async fn refuse_update(&mut self, name: &str, responder: Updating, refusal: &WireError) {
+        if !matches!(responder, Updating::Client(_)) {
+            self.behind(name, Some(refusal.message.clone())).await;
+        }
+        responder.err(refusal).await;
+    }
+
+    /// Notes why the setup `name` runs another text than is kept, and
+    /// says so if that is news.
+    async fn behind(&mut self, name: &str, why: Option<String>) {
+        let Some(entry) = self.setups.entries.get_mut(name) else {
+            return;
+        };
+        if entry.untaken != why {
+            entry.untaken = why;
+            self.publish_setup(name).await;
+        }
+    }
+
+    /// Has the setup `name` take up the profile as it is kept now, if it
+    /// runs another text and the kept one is whole: for when it has done
+    /// what it was on its way to, and when a pad has come that it may
+    /// have been refused for the want of.
+    pub(crate) async fn retake(&mut self, name: &str) {
+        let stale = self
+            .setups
+            .entries
+            .get(name)
+            .is_some_and(|entry| entry.stale);
+        let whole = self
+            .profiles
+            .profile(name)
+            .is_some_and(|profile| profile.unset.is_empty());
+        if stale && whole {
+            let request = rpc::UpdateRequest {
+                name: name.to_string(),
+                apply: true,
+            };
+            self.update(request, Updating::Owed).await;
+        }
+    }
+
+    /// The same of every setup, as a pad comes.
+    pub(crate) async fn retake_all(&mut self) {
+        let names: Vec<String> = self.setups.entries.keys().cloned().collect();
+        for name in names {
+            self.retake(&name).await;
         }
     }
 
@@ -2759,6 +2908,26 @@ impl Reactor {
             self.update(request, Updating::Reload).await;
         }
         updating
+    }
+
+    /// Has the setup running the profile `name`, if one does, take up the
+    /// profile just kept, and answers the put with what came of it. A
+    /// profile kept short of its pads is not set up, which a running
+    /// setup can't become: it goes on as it was, and the put says
+    /// nothing of it.
+    pub(crate) async fn update_put(&mut self, name: &str, responder: Responder<profile::Put>) {
+        let whole = self
+            .profiles
+            .profile(name)
+            .is_some_and(|profile| profile.unset.is_empty());
+        if !(whole && self.setups.entries.contains_key(name)) {
+            return responder.ok(&rpc::PutReport::default()).await;
+        }
+        let request = rpc::UpdateRequest {
+            name: name.to_string(),
+            apply: true,
+        };
+        self.update(request, Updating::Put(responder)).await;
     }
 
     /// Hands the input thread the graph of a change the setup's start
@@ -2873,7 +3042,9 @@ impl Reactor {
             self.let_go(&pad).await;
         }
         if let Some(taking) = taking {
-            taking.responder.err(refusal).await;
+            // The setup says why it runs what it had, as it does of a
+            // change refused before any pad was opened.
+            self.refuse_update(name, taking.responder, refusal).await;
         }
         self.show_again(brought, shows);
     }
@@ -3000,9 +3171,7 @@ impl Reactor {
             }
             // A source still without a pad takes one that came meanwhile.
             if slot.pad.is_none() {
-                let came = self
-                    .book
-                    .fitting(&slot.wanted)
+                let came = binding::fitting(&slot.wanted, &self.book.candidates())
                     .into_iter()
                     .find(|id| !named.iter().any(|named| named == id));
                 slot.pad = came.map(str::to_string);
@@ -3023,6 +3192,9 @@ impl Reactor {
         // its profile may have been put again since, or deleted.
         let kept = self.profiles.profile(&name).map(|profile| profile.toml);
         entry.stale = kept.as_deref() != Some(entry.toml.as_str());
+        if !entry.stale {
+            entry.untaken = None;
+        }
         for (sink, name) in entry.sinks.iter_mut().zip(sinks) {
             sink.name = name;
             // Joined to none until the input thread says of the new graph.
@@ -3075,6 +3247,8 @@ impl Reactor {
         for source in 0..sources {
             self.bring_back(&name, source);
         }
+        // A change kept while this one was being taken is owed.
+        self.retake(&name).await;
     }
 
     /// Buzzes a pad that a setup holds at `level`, if one is given, and
@@ -3298,27 +3472,35 @@ impl Reactor {
         {
             return false;
         }
-        // Bound as a start binds them: each pad named exactly first.
-        let named = named_exactly(plan);
-        let mut taken: Vec<&str> = Vec::new();
-        let (exact, by_model): (Vec<_>, Vec<_>) = plan
+        // Each pad named exactly has to be there, free, and named once.
+        let mut exact: Vec<&str> = Vec::new();
+        for id in named_exactly(plan) {
+            let free = self.book.node(id).is_some() && self.book.user(id).is_none();
+            if !free || exact.contains(&id) || self.closed_now(id) {
+                return false;
+            }
+            exact.push(id);
+        }
+        // And each source that names a model has to find one, bound as a
+        // start binds them, among the pads that are open now.
+        let pads: Vec<Candidate> = self
+            .book
+            .candidates()
+            .into_iter()
+            .map(|pad| Candidate {
+                free: pad.free && !self.closed_now(pad.id),
+                ..pad
+            })
+            .collect();
+        let parts: Vec<Part> = plan
             .sources
             .iter()
-            .partition(|source| matches!(source.pad, PadRef::Exact(_)));
-        exact.into_iter().chain(by_model).all(|source| {
-            let pad =
-                match &source.pad {
-                    PadRef::Exact(id) => {
-                        let free = self.book.node(id).is_some() && self.book.user(id).is_none();
-                        (free && !taken.contains(&id.as_str()) && !self.closed_now(id))
-                            .then_some(id.as_str())
-                    }
-                    wanted => self.book.fitting(wanted).into_iter().find(|id| {
-                        !taken.contains(id) && !named.contains(id) && !self.closed_now(id)
-                    }),
-                };
-            pad.inspect(|pad| taken.push(pad)).is_some()
-        })
+            .map(|source| Part {
+                wanted: &source.pad,
+                kept: None,
+            })
+            .collect();
+        binding::bind(&parts, &pads).iter().all(Option::is_some)
     }
 
     /// Whether the pad `id` is closed to the daemon's user, asked now: a
@@ -3454,6 +3636,8 @@ impl Reactor {
     pub(crate) async fn pad_opened(&mut self, id: &str) {
         self.pad_arrived(id, false).await;
         self.start_what_can(Some(id)).await;
+        // A setup refused a kept change for the want of it may take it.
+        self.retake_all().await;
     }
 
     /// Starts each kept profile that asks to start by itself and now
@@ -3801,7 +3985,7 @@ impl Reactor {
             let runs = matches!(entry.phase, Phase::Running | Phase::Held)
                 && entry.stopping.is_none()
                 && entry.taking.is_none()
-                && entry.hide == Hide::Full;
+                && entry.hide == HideMode::Full;
             if !runs {
                 continue;
             }
@@ -4371,7 +4555,7 @@ impl Reactor {
                         .placed_node(&id)
                         .and_then(|(_, syspath)| ctrlassist_device::battery_of(syspath)),
                     ctrlassist_device::BatterySaid::Level(level) => level,
-                    // A way of saying it this release doesn't know.
+                    // A way of saying it this version doesn't know.
                     _ => return,
                 };
                 let battery = battery.and_then(crate::hotplug::on_the_wire);
@@ -4414,7 +4598,7 @@ impl Reactor {
                 }
                 self.publish_setup(&name).await;
             }
-            // A report this release doesn't know says nothing it can act
+            // A report this version doesn't know says nothing it can act
             // on.
             _ => {}
         }
@@ -4537,6 +4721,7 @@ mod tests {
             taking: None,
             toml: String::new(),
             stale: false,
+            untaken: None,
             hide: plan.hide,
             presents: Vec::new(),
             retiring: false,
@@ -4640,6 +4825,16 @@ mod tests {
         // A second request has to wait for the first.
         let second = ask(&mut rig, true).await;
         assert_eq!(refusal(second.await.unwrap()).code, ErrorCode::SetupBusy);
+        // An update is refused for the same reason, and says it.
+        let update = ask_update(&mut rig, true).await.await.unwrap();
+        assert!(
+            matches!(
+                &update,
+                Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
+                    && refusal.message == "the setup couch is stopping; ask again once it has"
+            ),
+            "{update:?}"
+        );
         // A pad that turns up meanwhile isn't brought into it.
         rig.reactor.bring_back("couch", 0);
         assert!(!rig.reactor.setups.entries["couch"].slots[0].returning);
@@ -4961,6 +5156,7 @@ mod tests {
             hiding: payload::Hiding::Grab,
             config: String::new(),
             hider_version: None,
+            hider_socket: String::new(),
             audio: payload::Audio::Idle,
         });
         let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
@@ -5267,7 +5463,7 @@ mod tests {
     }
 
     /// Asks for an update of `couch` as a client would.
-    async fn ask_update(rig: &mut Rig, apply: bool) -> Asked<rpc::Updated> {
+    async fn ask_update(rig: &mut Rig, apply: bool) -> Asked<rpc::UpdateReport> {
         let caller = Caller::new(rig.client.clone());
         let asked = tokio::spawn(async move {
             let request = rpc::UpdateRequest {
@@ -5294,6 +5490,7 @@ mod tests {
         assert!(matches!(
             busy,
             Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
+                && refusal.message == "the setup couch is starting; ask again once it has"
         ));
 
         // Running, an update to another identity waits for the input
@@ -5316,10 +5513,14 @@ mod tests {
             rig.reactor.setups.entries["couch"].stopping,
             Some(Waiting::Update(_))
         ));
+        // The second is told what the setup is doing, which isn't
+        // stopping.
         let second = ask_update(&mut rig, true).await.await.unwrap();
         assert!(matches!(
             second,
             Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
+                && refusal.message
+                    == "the setup couch is restarting for an earlier change; ask again once it has"
         ));
         drop(updating);
 
@@ -5357,7 +5558,7 @@ mod tests {
     /// update was asked.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_setup_stopped_as_it_restarts_stays_stopped() {
-        let stopped = |outcome: Result<rpc::Updated, RpcError>| {
+        let stopped = |outcome: Result<rpc::UpdateReport, RpcError>| {
             let Err(RpcError::Service(refusal)) = outcome else {
                 unreachable!("expected a refusal, got {outcome:?}")
             };
@@ -5505,7 +5706,7 @@ mod tests {
     async fn another_way_of_hiding_is_another_start() {
         let mut rig = rig().await;
         follow(&mut rig.reactor, 7, Phase::Held);
-        assert_eq!(rig.reactor.setups.entries["couch"].hide, Hide::Full);
+        assert_eq!(rig.reactor.setups.entries["couch"].hide, HideMode::Full);
         let said_again = format!("{PROFILE}hide = \"full\"\n");
         rig.reactor.profiles.put("couch", &said_again).unwrap();
         let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
@@ -5638,7 +5839,7 @@ mod tests {
     async fn a_profile_put_again_while_a_change_is_taken_is_not_the_one_the_setup_runs() {
         /// The input thread has `couch`'s new graph, and the update is
         /// answered.
-        async fn graph_taken(rig: &mut Rig, updating: Asked<rpc::Updated>) {
+        async fn graph_taken(rig: &mut Rig, updating: Asked<rpc::UpdateReport>) {
             rig.reactor
                 .reported(Report::GraphTaken {
                     setup: SetupId(7),
@@ -5664,11 +5865,25 @@ mod tests {
         assert_eq!(rig.reactor.setups.entries["couch"].toml, TOGGLE);
         assert!(stale(&rig), "the kept profile is another than it took");
 
-        // With nothing put meanwhile, it runs what is kept.
-        let updating = ask_update(&mut rig, true).await;
-        graph_taken(&mut rig, updating).await;
+        // The one put meanwhile is owed, and the daemon set about it as
+        // the first was taken, with nobody asking: a client that asks
+        // now finds the setup taking it. With nothing put meanwhile, it
+        // then runs what is kept, and says nothing of being behind.
+        let busy = ask_update(&mut rig, true).await.await.unwrap();
+        assert!(matches!(
+            busy,
+            Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
+        ));
+        rig.reactor
+            .reported(Report::GraphTaken {
+                setup: SetupId(7),
+                old: graph_of(TOGGLE),
+            })
+            .await;
+        finish(&mut rig.reactor).await;
         assert_eq!(rig.reactor.setups.entries["couch"].toml, later);
         assert!(!stale(&rig), "it runs the kept profile again");
+        assert_eq!(rig.reactor.setups.setup("couch").unwrap().behind, None);
 
         // Deleted once the change is asked.
         rig.reactor.profiles.put("couch", TOGGLE).unwrap();
@@ -5678,11 +5893,120 @@ mod tests {
         rig.reactor.profile_changed("couch").await;
         graph_taken(&mut rig, updating).await;
         assert!(stale(&rig), "the profile it took is no longer kept");
+        assert_eq!(
+            rig.reactor.setups.setup("couch").unwrap().behind.as_deref(),
+            Some("its profile is no longer kept")
+        );
+    }
+
+    /// A put of a profile whose setup is on its way to something else is
+    /// kept and answered at once, as owed: the client isn't kept waiting
+    /// for a start, nor refused for when it asked.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_put_for_a_busy_setup_is_kept_and_answered_as_owed() {
+        let mut rig = rig().await;
+        follow(&mut rig.reactor, 7, Phase::Starting);
+        let puts = rig
+            .client
+            .declare_queryable(profile::Incoming::wild())
+            .await
+            .unwrap();
+        let caller = Caller::new(rig.client.clone());
+        let asked = tokio::spawn(async move {
+            let request = rpc::PutProfileRequest {
+                name: "couch".to_string(),
+                toml: TOGGLE.to_string(),
+            };
+            caller.call::<profile::Put>(&(), &request).await
+        });
+        let query = puts.recv_async().await.unwrap();
+        rig.reactor.profile_rpc(query).await;
+        let kept = asked.await.unwrap().unwrap();
+        assert_eq!(
+            kept,
+            rpc::PutReport {
+                taken: None,
+                untaken: None,
+                owed: true,
+            }
+        );
+        assert_eq!(rig.reactor.profiles.profile("couch").unwrap().toml, TOGGLE);
+        assert_eq!(
+            rig.reactor.setups.setup("couch").unwrap().behind.as_deref(),
+            Some("it is starting, and takes the change once it has")
+        );
+    }
+
+    /// The daemon's own asking has nobody to answer: whatever comes of
+    /// it is a line in the log, and none of it panics.
+    #[tokio::test]
+    async fn the_daemon_s_own_asking_for_an_update_is_answered_in_the_log() {
+        let refusal = WireError::refusal(ErrorCode::PadInUse, "the pad is in use");
+        for asker in [|| Updating::Reload, || Updating::Owed] {
+            asker().ok(&taken(SetupId(7))).await;
+            asker().err(&refusal).await;
+            asker().stopped("couch").await;
+            asker().owed().await;
+        }
+    }
+
+    /// A change kept while its setup is on its way to something else is
+    /// owed, not refused: the setup says what it is doing first, and why
+    /// it runs another text than is kept for as long as it does.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_change_kept_while_its_setup_is_busy_is_owed_and_the_setup_says_so() {
+        let behind = |rig: &Rig| rig.reactor.setups.setup("couch").unwrap().behind;
+        let mut rig = rig().await;
+        follow(&mut rig.reactor, 7, Phase::Starting);
+        assert_eq!(behind(&rig), None);
+        rig.reactor.profiles.put("couch", TOGGLE).unwrap();
+        rig.reactor.profile_changed("couch").await;
+        // Nothing has said why yet.
+        assert_eq!(
+            behind(&rig).as_deref(),
+            Some("it hasn't taken the change yet")
+        );
+        // The daemon's own asking isn't refused as a client's is.
+        rig.reactor.retake("couch").await;
+        assert_eq!(
+            behind(&rig).as_deref(),
+            Some("it is starting, and takes the change once it has")
+        );
+        assert!(rig.reactor.setups.entries["couch"].taking.is_none());
+        // Every setup is asked as a pad comes, and this one still owes.
+        rig.reactor.retake_all().await;
+        assert!(behind(&rig).is_some());
+
+        // Kept short of its pads, a running setup can't become it, and
+        // isn't asked to.
+        rig.reactor
+            .profiles
+            .put(
+                "couch",
+                "mode = \"toggle\"\nprimary = \"model:1209:0001\"\n",
+            )
+            .unwrap();
+        rig.reactor.profile_changed("couch").await;
+        assert_eq!(
+            behind(&rig).as_deref(),
+            Some("its profile is kept short of its pads")
+        );
+        rig.reactor.retake("couch").await;
+        assert_eq!(
+            behind(&rig).as_deref(),
+            Some("its profile is kept short of its pads")
+        );
+
+        // Kept again as what it runs, it is behind nothing.
+        rig.reactor.profiles.put("couch", TOGGLE).unwrap();
+        rig.reactor.setups.entries.get_mut("couch").unwrap().toml = TOGGLE.to_string();
+        rig.reactor.profile_changed("couch").await;
+        assert_eq!(behind(&rig), None);
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn an_update_under_way_is_answered_whatever_becomes_of_the_setup() {
-        let refused = |outcome: Result<rpc::Updated, RpcError>, code| {
+        let refused = |outcome: Result<rpc::UpdateReport, RpcError>, code| {
             assert!(matches!(
                 outcome,
                 Err(RpcError::Service(refusal)) if refusal.code == code
@@ -6960,7 +7284,7 @@ mod tests {
     async fn a_pad_grabbed_for_want_of_the_service_is_sent_to_be_hidden_once_it_is_found() {
         let mut rig = rig().await;
         let hider = grabbed_for_want(&mut rig).await;
-        rig.reactor.setups.entries.get_mut("couch").unwrap().hide = Hide::Grab;
+        rig.reactor.setups.entries.get_mut("couch").unwrap().hide = HideMode::Grab;
         rig.reactor.saw(Seen::HiderSocket).await;
         finish(&mut rig.reactor).await;
         assert_eq!(rig.reactor.hiding.mechanism(), payload::Hiding::Service);
@@ -6984,7 +7308,7 @@ mod tests {
         assert_eq!(rig.reactor.hiding.mechanism(), payload::Hiding::Grab);
         let path = rig._dir.path().join("hider.sock");
         let _hider = FakeHider::scripted(&path, Script::default()).unwrap();
-        rig.reactor.setups.entries.get_mut("couch").unwrap().hide = Hide::Full;
+        rig.reactor.setups.entries.get_mut("couch").unwrap().hide = HideMode::Full;
         rig.reactor.saw(Seen::HiderSocket).await;
         // Looked for, and once found, the pad sent to be hidden.
         let looked = rig.reactor.work.join_next().await.unwrap().unwrap();
@@ -7094,7 +7418,7 @@ mod tests {
         finish(&mut rig.reactor).await;
         follow(&mut rig.reactor, 7, Phase::Running);
         let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
-        entry.hide = Hide::Full;
+        entry.hide = HideMode::Full;
         entry.slots[1].pad = Some(id.clone());
         entry.slots[1].present = true;
         let (hiding, errand) = (Arc::clone(&rig.reactor.hiding), Arc::clone(&entry.errand));
@@ -7456,6 +7780,18 @@ mod tests {
             }
             let updating = ask_update(&mut rig, true).await;
             assert!(rig.reactor.setups.entries["couch"].taking.is_some());
+            // Another update asked meanwhile is told what the setup is
+            // doing, which isn't stopping.
+            let second = ask_update(&mut rig, true).await.await.unwrap();
+            assert!(
+                matches!(
+                    &second,
+                    Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
+                        && refusal.message
+                            == "the setup couch is taking an earlier change; ask again once it has"
+                ),
+                "{second:?}"
+            );
             if refused_first {
                 rig.reactor.pad_arrived(PRIMARY, true).await;
             } else {
@@ -7606,7 +7942,7 @@ mod tests {
         };
         let refused = rig.reactor.buzzable(&by(sound)).unwrap_err();
         assert_eq!(refused.code, ErrorCode::NothingToIdentifyBy);
-        assert!(!nothing.any());
+        assert!(!nothing.has_any());
         let refused = rig.reactor.buzzable(&by(nothing)).unwrap_err();
         assert_eq!(refused.code, ErrorCode::BadRequest);
         finish(&mut rig.reactor).await;
@@ -7746,7 +8082,7 @@ mod tests {
                     &wanted,
                     &Database::parse(""),
                     ((&hiding, &errand), &holds),
-                    Hide::Full,
+                    HideMode::Full,
                 )
             })
         };
@@ -7907,7 +8243,7 @@ mod tests {
                 &wanted,
                 &Database::parse(""),
                 ((&hiding, &errand), &holds),
-                Hide::Full,
+                HideMode::Full,
             )
             .map(|_| ())
         })
@@ -7985,7 +8321,7 @@ mod tests {
                     &wanted,
                     &Database::parse(""),
                     ((&hiding, &errand), &holds),
-                    Hide::Full,
+                    HideMode::Full,
                 )
             })
         };

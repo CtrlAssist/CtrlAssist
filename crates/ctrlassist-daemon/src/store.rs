@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use crate::book::Known;
-use crate::durable;
+use ctrlassist_runtime::fs::write_durable;
 
-/// The schema this release writes and reads.
+/// The schema this version writes and reads.
 const SCHEMA: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -98,7 +98,7 @@ impl Store {
             outcome => {
                 let reason = match outcome {
                     Ok(stored) => format!(
-                        "it is schema {}, and this release reads {SCHEMA}",
+                        "it is schema {}, and this version reads {SCHEMA}",
                         stored.schema
                     ),
                     Err(error) => error.to_string(),
@@ -134,7 +134,7 @@ impl Store {
                 .collect(),
         };
         let text = toml::to_string(&stored).map_err(io::Error::other)?;
-        durable::write(&self.path, &text)
+        write_durable(&self.path, &text)
     }
 }
 

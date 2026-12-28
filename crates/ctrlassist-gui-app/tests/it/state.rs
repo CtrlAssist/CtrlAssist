@@ -1,7 +1,7 @@
 //! The daemon's state in the window: what a snapshot of the mirror
 //! says, and what the window shows of it.
 
-use ctrlassist::{DaemonClient, Hiding, Problem, Profile, Reloaded, TrayClient};
+use ctrlassist::{DaemonClient, Hiding, Problem, Profile, ReloadReport, TrayClient};
 use ctrlassist_daemon::{Daemon, Paths};
 use ctrlassist_gui::state::{
     Presence, Snapshot, ask_for_services, health, reload_banner, reload_summary, watch,
@@ -13,13 +13,31 @@ use tokio::sync::mpsc;
 
 use crate::support::find_by_accessible_id;
 
+/// What a client holds of a daemon that has said everything, and hides
+/// pads by `hiding`.
+fn hiding_by(hiding: Hiding) -> ctrlassist::Snapshot {
+    ctrlassist::Snapshot {
+        hydrated: true,
+        daemon: Some(ctrlassist::DaemonState {
+            version: VERSION.to_string(),
+            realtime: false,
+            hiding,
+            config: String::new(),
+            hider_version: None,
+            hider_socket: String::new(),
+            audio: ctrlassist::Audio::Idle,
+        }),
+        ..ctrlassist::Snapshot::default()
+    }
+}
+
 fn app() -> AppWindow {
     i_slint_backend_testing::init_no_event_loop();
     AppWindow::new().expect("the window builds on the testing backend")
 }
 
 #[test]
-fn health_goes_by_whether_a_service_runs_and_the_release_it_reports() {
+fn health_goes_by_whether_a_service_runs_and_the_version_it_reports() {
     let (unknown, away, up) = (Presence::Unknown, Presence::Away, Presence::Up);
     assert_eq!(health(away, None), ServiceHealth::Offline);
     assert_eq!(health(away, Some(VERSION)), ServiceHealth::Offline);
@@ -31,7 +49,7 @@ fn health_goes_by_whether_a_service_runs_and_the_release_it_reports() {
     assert_eq!(health(up, Some(VERSION)), ServiceHealth::Ok);
     assert_eq!(health(up, Some("99.0.0")), ServiceHealth::Incompatible);
     assert_eq!(
-        health(up, Some("not a release")),
+        health(up, Some("not a version")),
         ServiceHealth::Incompatible
     );
 }
@@ -71,7 +89,7 @@ fn empty_lines(app: &AppWindow) -> [String; 2] {
 }
 
 #[test]
-fn the_window_shows_a_snapshot_and_the_banner_for_another_release() {
+fn the_window_shows_a_snapshot_and_the_banner_for_another_version() {
     let app = app();
     // As it opens: nothing known yet, of any of the three.
     assert!(!app.get_daemon_available());
@@ -99,9 +117,7 @@ fn the_window_shows_a_snapshot_and_the_banner_for_another_release() {
 
     let loading = Snapshot {
         presence: Presence::Up,
-        hydrated: false,
         version: None,
-        hiding: None,
         ..Snapshot::default()
     };
     loading.show(&app);
@@ -116,9 +132,8 @@ fn the_window_shows_a_snapshot_and_the_banner_for_another_release() {
 
     let running = Snapshot {
         presence: Presence::Up,
-        hydrated: true,
         version: Some(VERSION.to_string()),
-        hiding: Some(Hiding::Service),
+        daemon: hiding_by(Hiding::Service),
         ..Snapshot::default()
     };
     running.show(&app);
@@ -128,7 +143,7 @@ fn the_window_shows_a_snapshot_and_the_banner_for_another_release() {
 
     // Pads only grabbed: the hiding service isn't there.
     Snapshot {
-        hiding: Some(Hiding::Grab),
+        daemon: hiding_by(Hiding::Grab),
         ..running.clone()
     }
     .show(&app);
@@ -137,7 +152,7 @@ fn the_window_shows_a_snapshot_and_the_banner_for_another_release() {
     // The daemon just started and still looking for the service: being
     // looked for, not absent.
     Snapshot {
-        hiding: Some(Hiding::Looking),
+        daemon: hiding_by(Hiding::Looking),
         ..running.clone()
     }
     .show(&app);
@@ -165,10 +180,10 @@ fn the_window_shows_a_snapshot_and_the_banner_for_another_release() {
 #[test]
 fn a_reload_is_summed_up_and_its_wrong_profiles_listed() {
     assert_eq!(
-        reload_summary(&Reloaded::default()),
+        reload_summary(&ReloadReport::default()),
         "Nothing changed on disk"
     );
-    let reloaded = Reloaded {
+    let reloaded = ReloadReport {
         changed: vec!["couch".into(), "den".into()],
         removed: vec!["desk".into()],
         wrong: vec![Profile {
@@ -186,7 +201,7 @@ fn a_reload_is_summed_up_and_its_wrong_profiles_listed() {
         reload_summary(&reloaded),
         "Profiles: 2 read again, 1 gone, 1 running updated"
     );
-    assert_eq!(reload_banner(&Reloaded::default()).title, "");
+    assert_eq!(reload_banner(&ReloadReport::default()).title, "");
     let banner = reload_banner(&reloaded);
     assert_eq!(banner.message, "den.toml: mode: needs a primary");
 }
@@ -198,14 +213,18 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
         .tempdir_in("/tmp")
         .unwrap();
     let socket = dir.path().join("zenoh.sock");
-    let client = DaemonClient::connect(&socket).await.unwrap();
-    // Not known to be away until the client's lookup has answered so.
-    let first = Snapshot::read(&client, None);
+    let client = DaemonClient::connect(&socket).unwrap();
+    let tray = TrayClient::with_daemon(&client);
+    // Not known to be away until the client's connection has found nobody.
+    let first = Snapshot::read(&client, &tray);
     assert!(first.presence != Presence::Up);
-    tokio::time::timeout(std::time::Duration::from_secs(20), client.presence_known())
-        .await
-        .expect("the lookup answers for a daemon that isn't there");
-    assert_eq!(Snapshot::read(&client, None), Snapshot::default());
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        client.wait_presence_known().await;
+        tray.wait_presence_known().await;
+    })
+    .await
+    .expect("nobody on the socket is no daemon, and no tray");
+    assert_eq!(Snapshot::read(&client, &tray), Snapshot::default());
 
     let (input, reports) = Daemon::input_thread().unwrap();
     let paths = Paths {
@@ -220,12 +239,12 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
     let daemon = Daemon::start(&paths, input, reports).await.unwrap();
     let mut snapshot = Snapshot::default();
     for _ in 0..500 {
-        snapshot = Snapshot::read(&client, None);
+        snapshot = Snapshot::read(&client, &tray);
         // Until the daemon has looked for the hiding service, it says
         // it is looking.
-        if snapshot.hydrated
+        if snapshot.daemon.hydrated
             && snapshot.version.is_some()
-            && snapshot.hiding != Some(Hiding::Looking)
+            && snapshot.hiding() != Some(Hiding::Looking)
         {
             break;
         }
@@ -234,44 +253,56 @@ async fn a_snapshot_reads_a_live_daemon_and_its_going() {
     assert_eq!(
         snapshot,
         Snapshot {
-            audio: Some(ctrlassist::Audio::Off {
-                reason: "none in a test".to_string(),
-            }),
             presence: Presence::Up,
-            hydrated: true,
             version: Some(VERSION.to_string()),
-            // No hiding service at that socket: pads would be grabbed.
-            hiding: Some(Hiding::Grab),
-            hider: None,
-            config: socket.with_file_name("config").display().to_string(),
-            // Granted or not is the machine's to say.
-            realtime: snapshot.realtime,
+            // What the client holds of the daemon, looked at below.
+            daemon: snapshot.daemon.clone(),
             tray_presence: Presence::Away,
             tray: None,
             tray_config: String::new(),
             notifications: None,
-            // Whatever pads this machine has are its own.
-            pads: snapshot.pads.clone(),
-            setups: Vec::new(),
-            // The default profile, which a daemon always keeps.
-            profiles: snapshot.profiles.clone(),
-            identities: snapshot.identities.clone(),
-            // Asked for by the loop that follows the daemon, not read.
-            fields: Vec::new(),
         }
+    );
+    assert_eq!(snapshot.daemon, client.snapshot());
+    assert!(snapshot.daemon.hydrated);
+    // No hiding service at that socket: pads would be grabbed.
+    assert_eq!(snapshot.hiding(), Some(Hiding::Grab));
+    assert_eq!(snapshot.hider(), None);
+    // The socket this daemon was started with, as it says it.
+    assert_eq!(
+        snapshot.hider_socket(),
+        socket.with_file_name("hider.sock").display().to_string()
+    );
+    assert_eq!(
+        snapshot.config(),
+        socket.with_file_name("config").display().to_string()
+    );
+    assert_eq!(
+        snapshot.audio(),
+        Some(&ctrlassist::Audio::Off {
+            reason: "none in a test".to_string(),
+        })
+    );
+    assert!(snapshot.daemon.setups.is_empty());
+    // The default profile, which a daemon always keeps.
+    assert!(!snapshot.daemon.profiles.is_empty());
+    // A preset's fields, which the client asked the daemon for itself.
+    assert_eq!(
+        snapshot.daemon.preset_form.fields(),
+        ctrlassist_protocol::form::fields()
     );
     assert_eq!(snapshot.daemon_health(), ServiceHealth::Ok);
 
     daemon.stop().await;
     for _ in 0..500 {
-        snapshot = Snapshot::read(&client, None);
+        snapshot = Snapshot::read(&client, &tray);
         if !snapshot.presence.is_up() {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert_eq!(snapshot.daemon_health(), ServiceHealth::Offline);
-    assert_eq!(snapshot.hiding, None);
+    assert_eq!(snapshot.hiding(), None);
 }
 
 /// How long a case waits for the clients to converge.
@@ -297,15 +328,10 @@ async fn start_daemon(socket: &std::path::Path) -> Daemon {
 /// The snapshots a window's loop would show, over fresh clients at
 /// `socket` set up as the window sets its own up.
 async fn watched(socket: &std::path::Path) -> mpsc::UnboundedReceiver<Snapshot> {
-    let daemon = DaemonClient::connect(socket)
-        .await
-        .expect("a client needs no daemon to connect");
-    let tray = TrayClient::beside(&daemon)
-        .await
-        .expect("a tray client shares the daemon client's session");
-    tray.look_up(socket);
+    let daemon = DaemonClient::connect(socket).expect("a client needs no daemon to connect");
+    let tray = TrayClient::with_daemon(&daemon);
     let (shown, snapshots) = mpsc::unbounded_channel();
-    tokio::spawn(watch(daemon, Some(tray), move |snapshot| {
+    tokio::spawn(watch(daemon, tray, move |snapshot| {
         // Nobody is reading once the case has ended.
         let _ = shown.send(snapshot);
     }));
@@ -313,8 +339,9 @@ async fn watched(socket: &std::path::Path) -> mpsc::UnboundedReceiver<Snapshot> 
 }
 
 /// A window opened beside a running daemon and tray never shows either
-/// as away: its clients read neither until their links are up and the
-/// services' keys subscribed, and until then each is being looked for.
+/// as away: its clients read neither until their connection has a session
+/// and the services' keys subscribed, and until then each is being looked
+/// for.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away() {
     let dir = tempfile::Builder::new()
@@ -323,42 +350,25 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
         .unwrap();
     let socket = dir.path().join("zenoh.sock");
     let _daemon = start_daemon(&socket).await;
-    // As a tray declares that it is there: on a link in client mode,
-    // which the daemon relays to its other clients.
+    // As a tray says that it is there: on a session of its own, in
+    // client mode, which the daemon relays to its other clients.
     let serving = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
         .await
         .unwrap();
-    let _token = serving
-        .liveliness()
-        .declare_token(ctrlassist_protocol::keys::tray_alive())
+    let _there = ctrlassist::Announcement::declare(&serving, ctrlassist::ClientKind::Tray)
         .await
         .unwrap();
     // Declared is sent, not yet the daemon's to relay: up, for a window,
-    // is from when a lookup through the daemon finds it.
-    let looking = zenoh::open(ctrlassist_protocol::bootstrap::client_config(&socket).unwrap())
-        .await
-        .unwrap();
+    // is from when the daemon holds it.
+    let looking = DaemonClient::connect(&socket).unwrap();
     tokio::time::timeout(CONVERGE, async {
-        loop {
-            let mut found = false;
-            if let Ok(replies) = looking
-                .liveliness()
-                .get(ctrlassist_protocol::keys::tray_alive())
-                .await
-            {
-                while let Ok(reply) = replies.recv_async().await {
-                    found |= reply.result().is_ok();
-                }
-            }
-            if found {
-                return;
-            }
+        while looking.list_clients().is_empty() {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
     })
     .await
     .expect("the tray's token reaches the daemon");
-    // Each window's clients dial a link of their own, so each run races
+    // Each window's clients have a connection of their own, so each run races
     // the first snapshots against the services being found anew.
     for _ in 0..10 {
         let mut snapshots = watched(&socket).await;
@@ -383,11 +393,11 @@ async fn a_window_opened_beside_a_running_daemon_and_tray_shows_neither_as_away(
 }
 
 /// With no daemon, the window shows the daemon and the tray as being
-/// looked for until each client's lookup has answered that it isn't
-/// there, and as away from then. No event comes with those answers: the
+/// looked for until the clients' connection has found nobody on the socket,
+/// and as away from then. No event comes with those answers: the
 /// loop reads again for them.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_window_opened_with_no_daemon_shows_it_away_once_the_lookups_have_answered() {
+async fn a_window_opened_with_no_daemon_shows_it_away_once_nobody_is_found() {
     let dir = tempfile::Builder::new()
         .prefix("ca")
         .tempdir_in("/tmp")
@@ -419,12 +429,7 @@ async fn on_a_socket_not_the_users_own_the_window_asks_no_bus_for_a_daemon_or_a_
         .tempdir_in("/tmp")
         .unwrap();
     let socket = dir.path().join("zenoh.sock");
-    let daemon = DaemonClient::connect(&socket).await.unwrap();
-    let tray = TrayClient::beside(&daemon).await.unwrap();
-    tray.look_up(&socket);
-    assert_eq!(
-        ask_for_services(daemon.clone(), Some(tray), socket.clone()).await,
-        (false, false)
-    );
-    assert_eq!(ask_for_services(daemon, None, socket).await, (false, false));
+    let daemon = DaemonClient::connect(&socket).unwrap();
+    let tray = TrayClient::with_daemon(&daemon);
+    assert_eq!(ask_for_services(daemon, tray, socket).await, (false, false));
 }

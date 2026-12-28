@@ -17,7 +17,7 @@ fn directory(path: &Path) -> io::Result<&Path> {
 ///
 /// Fails if the file can't be written or put in place; what was there
 /// is then still there.
-pub fn write(path: &Path, text: &str) -> io::Result<()> {
+pub fn write_durable(path: &Path, text: &str) -> io::Result<()> {
     let directory = directory(path)?;
     fs::create_dir_all(directory)?;
     let mut partial = path.as_os_str().to_owned();
@@ -36,7 +36,7 @@ pub fn write(path: &Path, text: &str) -> io::Result<()> {
 /// # Errors
 ///
 /// Fails if there is no such file, or it can't be removed.
-pub fn remove(path: &Path) -> io::Result<()> {
+pub fn remove_durable(path: &Path) -> io::Result<()> {
     fs::remove_file(path)?;
     File::open(directory(path)?)?.sync_all()
 }
@@ -49,27 +49,27 @@ mod tests {
     fn a_file_is_written_whole_replaced_whole_and_removed() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("made/on-demand/file.toml");
-        write(&path, "one").unwrap();
-        write(&path, "two").unwrap();
+        write_durable(&path, "one").unwrap();
+        write_durable(&path, "two").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "two");
         let beside: Vec<_> = fs::read_dir(path.parent().unwrap()).unwrap().collect();
         assert_eq!(beside.len(), 1, "nothing partial is left: {beside:?}");
-        remove(&path).unwrap();
+        remove_durable(&path).unwrap();
         assert!(!path.exists());
-        assert!(remove(&path).is_err());
+        assert!(remove_durable(&path).is_err());
     }
 
     #[test]
     fn a_write_that_cannot_be_made_says_so_and_leaves_what_was_there() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("file.toml");
-        write(&path, "kept").unwrap();
+        write_durable(&path, "kept").unwrap();
         // Something sits where the new file is written before it takes
         // the old one's place.
         fs::create_dir(dir.path().join("file.toml.partial")).unwrap();
-        assert!(write(&path, "lost").is_err());
+        assert!(write_durable(&path, "lost").is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "kept");
-        assert!(write(Path::new("/"), "x").is_err());
-        assert!(remove(Path::new("/")).is_err());
+        assert!(write_durable(Path::new("/"), "x").is_err());
+        assert!(remove_durable(Path::new("/")).is_err());
     }
 }

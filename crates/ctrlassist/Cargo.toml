@@ -1,6 +1,6 @@
 [package]
 name = "ctrlassist"
-description = "Client library for CtrlAssist, the Linux daemon that lets several game controllers act as one: reach the daemon, check its release and watch its state"
+description = "Client library for CtrlAssist, the Linux daemon that lets several game controllers act as one: reach the daemon, check its version and watch its state"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,11 +10,20 @@ repository.workspace = true
 publish.workspace = true
 readme = "README.md"
 
+[features]
+# The interface model, `ctrlassist::interface`: what an interface shows of
+# the daemon's state and the text it says it in, which is gettext's. Off
+# by default, so that a client that only watches the daemon links no
+# gettext.
+interface = ["dep:gettext-rs", "dep:toml"]
+
 [dependencies]
 ctrlassist-protocol = { workspace = true }
+gettext-rs = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
+toml = { workspace = true, optional = true }
 tracing = { workspace = true }
 zenoh = { workspace = true }
 zenoh-ext = { workspace = true }
@@ -23,6 +32,7 @@ zenoh-ext = { workspace = true }
 ctrlassist-core = { workspace = true }
 ctrlassist-test = { workspace = true }
 ctrlassist-daemon = { workspace = true }
+ctrlassist-runtime = { workspace = true, features = ["host"] }
 ctrlassist-device = { workspace = true }
 tempfile = { workspace = true }
 

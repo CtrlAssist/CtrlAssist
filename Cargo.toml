@@ -14,7 +14,7 @@ default-members = [
 exclude = ["spikes"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 # The oldest compiler the workspace supports. Never above the rustc that
 # nixpkgs ships: the Nix package builds with the consumer's compiler. The
@@ -34,9 +34,11 @@ ctrlassist-gui = { path = "crates/ctrlassist-gui" }
 ctrlassist-icons = { path = "crates/ctrlassist-icons" }
 ctrlassist-core = { path = "crates/ctrlassist-core" }
 ctrlassist-daemon = { path = "crates/ctrlassist-daemon" }
+ctrlassist-diagnostic = { path = "crates/ctrlassist-diagnostic" }
 ctrlassist-device = { path = "crates/ctrlassist-device" }
 ctrlassist-hider = { path = "crates/ctrlassist-hider" }
 ctrlassist-protocol = { path = "crates/ctrlassist-protocol" }
+ctrlassist-runtime = { path = "crates/ctrlassist-runtime" }
 ctrlassist-test = { path = "crates/ctrlassist-test" }
 ctrlassist-tray = { path = "crates/ctrlassist-tray" }
 ctrlassist-tui = { path = "crates/ctrlassist-tui" }

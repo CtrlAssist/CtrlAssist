@@ -237,3 +237,24 @@ pub(crate) fn activate_shown(app: &AppWindow, id: &str) {
         settle();
     }
 }
+
+/// A daemon's own state as it publishes it, for a snapshot a test
+/// makes: how it hides pads, the hiding service's version if it gave
+/// one, where it keeps the user's files, and whether its input thread
+/// has real-time scheduling.
+pub(crate) fn daemon_state(
+    hiding: ctrlassist::Hiding,
+    hider: Option<&str>,
+    config: &str,
+    realtime: bool,
+) -> ctrlassist::DaemonState {
+    ctrlassist::DaemonState {
+        version: ctrlassist_protocol::VERSION.to_string(),
+        realtime,
+        hiding,
+        config: config.to_string(),
+        hider_version: hider.map(str::to_string),
+        hider_socket: "/run/ctrlassist/hider.sock".to_string(),
+        audio: ctrlassist::Audio::Idle,
+    }
+}

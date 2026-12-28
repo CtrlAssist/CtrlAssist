@@ -10,7 +10,6 @@ mod accent;
 mod battery;
 mod couch;
 mod dbus;
-pub mod diagnostic;
 mod file_manager;
 mod fonts;
 mod icon_theme;
@@ -60,13 +59,18 @@ pub fn load_icons(app: &AppWindow) {
 
 /// Binds the window's gettext catalog: for Slint's `@tr()` strings, through
 /// the crate that compiles them, and for this crate's `gettext()` calls,
-/// which read the process's default domain. Only English ships: with no
+/// which read the process's default domain; and the interface model's. Only English ships: with no
 /// catalog for the user's language, every string is its literal in the
 /// source.
 pub fn bind_catalog() {
     init_translations();
     if let Err(error) = gettextrs::textdomain(GETTEXT_DOMAIN) {
         warn!(%error, "the gettext domain couldn't be selected: the window's own words stay in English");
+    }
+    // What the interface model says, a status's word among it, is in a
+    // domain of the model's own, read from beside the window's.
+    if let Err(error) = ctrlassist::interface::bind_catalogs(std::path::Path::new(LANG_DIR)) {
+        warn!(%error, "the interface model's catalogs couldn't be bound: its words stay in English");
     }
 }
 
@@ -81,20 +85,27 @@ struct Args {
     /// required when XDG_RUNTIME_DIR is unset).
     #[arg(long)]
     socket: Option<std::path::PathBuf>,
+
+    /// Don't ask the session bus to start the daemon or the tray when
+    /// one isn't running; wait for each to come. For running them by
+    /// hand beside installed ones, which the bus would start in their
+    /// place.
+    #[arg(long)]
+    no_autostart: bool,
 }
 
 /// Process entry point. The `ctrlassist-gui` binary's `main()` is a thin
 /// shim that calls this; the integration tests reach the types behind
 /// this library crate directly.
 pub fn run() -> Result<()> {
-    ctrlassist_daemon::logging::init("ctrlassist-gui", &["slint=warn"])?;
+    ctrlassist_runtime::logging::init("ctrlassist-gui", &["slint=warn"])?;
     bind_catalog();
 
     let args = Args::parse();
     // Before anything is claimed or opened: with no runtime directory
     // and no socket named there is no daemon of the user's own to show,
     // and nothing here looks for one where other users could answer.
-    let socket = ctrlassist_daemon::given_or(
+    let socket = ctrlassist_runtime::dirs::given_or(
         args.socket,
         ctrlassist_protocol::bootstrap::default_socket_path,
         "--socket",
@@ -198,28 +209,28 @@ pub fn run() -> Result<()> {
     let nav = nav::wire(&app);
     icons::load(&app);
 
-    // The daemon: connected to whether or not it is there yet, and
-    // followed from then on.
-    let daemon = rt
-        .block_on(ctrlassist::DaemonClient::connect(&socket))
-        .context("couldn't open a session for the daemon's socket")?;
-    // The tray, on the same session: it serves through the daemon. With
-    // no client for it the window still works, and shows no tray.
-    let tray = rt
-        .block_on(ctrlassist::TrayClient::beside(&daemon))
-        .map_err(|error| tracing::warn!(%error, "the tray can't be followed"))
-        .ok();
-    // So the window can tell no tray from one it hasn't found yet.
-    if let Some(tray) = &tray {
-        tray.look_up(&socket);
+    // The daemon: a client of it whether or not it is there yet, which
+    // follows it from when it is. The tray on the same connection: it serves
+    // through the daemon. Each of these starts tasks, on the runtime.
+    let (daemon, tray, _announcement) = {
+        let _on = rt.enter();
+        let daemon = ctrlassist::DaemonClient::connect(&socket)
+            .context("the daemon's socket can't be named to zenoh")?;
+        let tray = ctrlassist::TrayClient::with_daemon(&daemon);
+        // Said to the daemon's other clients for as long as the window
+        // runs.
+        let announcement = daemon.announce(ctrlassist::ClientKind::Gui);
+        (daemon, tray, announcement)
+    };
+    if !args.no_autostart {
+        rt.spawn(state::ask_for_services(
+            daemon.clone(),
+            tray.clone(),
+            socket,
+        ));
     }
-    rt.spawn(state::ask_for_services(
-        daemon.clone(),
-        tray.clone(),
-        socket,
-    ));
-    state::wire_reload(&app, &daemon, tray.as_ref());
-    settings::wire(&app, tray.as_ref());
+    state::wire_reload(&app, &daemon, &tray);
+    settings::wire(&app, &tray);
     about::wire(&app, &daemon);
     pads::wire(&app, &daemon, &nav);
     live::wire(&app, &daemon);

@@ -13,25 +13,25 @@ ctrlassist tui
 The GUI's everyday use, in a terminal: for a machine reached over SSH, a session with no desktop, or anyone who would sooner stay where they are. It shows what the daemon reports and asks it for what you pick, as the GUI and the tray do, so leaving it changes nothing that runs.
 
 ```text
- CtrlAssist  [Profiles]  Pads                                       daemon ● 0.5.0 · hiding service
-┌Profiles────────────────────────────┐┌ couch ▶ Running ───────────────────────────────────────────┐
-│› ▶ couch                           ││STATUS                                                      │
-│    default                         ││  Stop…        games see its virtual controller             │
-│    graph                           ││                                                            │
-│                                    ││HAS CONTROL                                                 │
-│                                    ││  mux          primary  DualSense Wireless Controller ·4e:14│
-│                                    ││                                                            │
-│                                    ││RUNNING WITH                                                │
-│                                    ││  assist       Xbox Wireless Controller ·:3039              │
-│                                    ││  primary      DualSense Wireless Controller ·4e:14         │
-│                                    ││  virtual      ◆ xbox /dev/input/event27                    │
-│                                    ││                                                            │
-│                                    ││SETTINGS                                                    │
-│                                    ││  Mode         Toggle                                       │
-│                                    ││  Primary      DualSense Wireless Controller ·4e:14         │
-│                                    ││  Assist       Xbox Wireless Controller ·:3039              │
-│                                    ││  Identity     Xbox                                         │
-└────────────────────────────────────┘└────────────────────────────────────────────────────────────┘
+ CtrlAssist  [Profiles]  Pads                                           daemon ● 0.5.1 · hiding service
+┌Profiles──────────────────────────────┐┌ couch ▶ Running ─────────────────────────────────────────────┐
+│› ▶ couch                             ││STATUS                                                        │
+│  ○ default                           ││  Stop…        Games see the Xbox pad at event27              │
+│    graph                             ││                                                              │
+│                                      ││HAS CONTROL                                                   │
+│                                      ││  mux          primary  DualSense Wireless Controller · 4e:14 │
+│                                      ││                                                              │
+│                                      ││RUNNING WITH                                                  │
+│                                      ││  assist       Xbox Wireless Controller · :3039               │
+│                                      ││  primary      DualSense Wireless Controller · 4e:14          │
+│                                      ││  virtual      ◆ Xbox at event27                              │
+│                                      ││                                                              │
+│                                      ││SETTINGS                                                      │
+│                                      ││  Mode         Toggle                                         │
+│                                      ││  Primary      DualSense Wireless Controller · 4e:14          │
+│                                      ││  Assist       Xbox Wireless Controller · :3039               │
+│                                      ││  Identity     Xbox                                           │
+└──────────────────────────────────────┘└──────────────────────────────────────────────────────────────┘
  ↑↓ move  → open  s start/stop  n new  r reload  Tab pads  ? keys  q quit
 ```
 
@@ -67,6 +67,8 @@ A remote that sends arrows, OK and Back drives it. What the daemon refuses is sa
 | **Pads** | `ctrlassist pads` |
 | **Identify**, **Forget** | `ctrlassist identify <pad>`, `ctrlassist forget <pad>` |
 
+`ctrlassist diagnostics` prints the report that the GUI's **Diagnostics** button copies, to paste into a bug report. It needs no daemon and no GUI, so it is the way to a report on a machine where either doesn't start.
+
 ## For scripts
 
 Each command that lists takes `--json` and prints one JSON value, as `status` does; the reference below says which.
@@ -75,7 +77,7 @@ Each command that lists takes `--json` and prints one JSON value, as `status` do
 ctrlassist setups --json | jq -r '.[] | "\(.name) \(.phase)"'
 ```
 
-`ctrlassist status --json` prints its JSON whatever it finds, with nothing on standard error, and its exit status says whether the daemon can be used. When its `alive` is `false`, `reason` says why: `unreachable` when the daemon's socket doesn't open, as when no daemon is running, and `no-token` when the socket opens but no daemon has announced itself there, as while a daemon is stopping. `reason` is `null` for a daemon that is alive, and `error` has the detail when something failed. Where there is no socket to ask, as [without a runtime directory](../operations/troubleshooting.md#xdg_runtime_dir-isnt-set-to-an-absolute-path) and no `--socket`, `socket` is `null` and `reason` is `unreachable`.
+`ctrlassist status --json` prints its JSON whatever it finds, with nothing on standard error, and its exit status says whether the daemon can be used. When its `alive` is `false`, `reason` says why: `unreachable` when the daemon's socket doesn't open, as when no daemon is running, and `no-token` when the socket opens but no daemon has announced itself there, as while a daemon is stopping. `reason` is `null` for a daemon that is alive, and `error` has the detail when something failed. Where there is no socket to ask, as [without a runtime directory](../operations/troubleshooting.md#xdg_runtime_dir-isnt-set-to-an-absolute-path) and no `--socket`, `socket` is `null` and `reason` is `unreachable`. `clients` lists what is connected to the daemon and stays so, the tray, the GUI and `ctrlassist tui`: each one's `kind`, its `version`, and an `instance` that tells two of a kind apart. It is `null` where the daemon can't be used, or went as it was asked. Plain `status` says each kind and version in a line, with a count where several are alike.
 
 A request the daemon refuses ends with a code in brackets that a script can match on, such as `(unknown-pad)`, `(pad-in-use)`, `(invalid-profile)` or `(setup-exists)`.
 

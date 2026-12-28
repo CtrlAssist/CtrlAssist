@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 use ctrlassist_device::InputThread;
+use ctrlassist_runtime::dirs::{default_config_dir, default_state_dir, given_or};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::info;
 
@@ -54,13 +55,13 @@ impl Args {
         // leaves Steam's files alone.
         let test_pads = self.test_pads || std::env::var_os("CTRLASSIST_TEST_PADS").is_some();
         Ok(Paths {
-            socket: crate::given_or(
+            socket: given_or(
                 self.socket,
                 ctrlassist_protocol::bootstrap::default_socket_path,
                 "--socket",
             )?,
-            state: crate::given_or(self.state_dir, crate::default_state_dir, "--state-dir")?,
-            config: crate::given_or(self.config_dir, crate::default_config_dir, "--config-dir")?,
+            state: given_or(self.state_dir, default_state_dir, "--state-dir")?,
+            config: given_or(self.config_dir, default_config_dir, "--config-dir")?,
             hider: self
                 .hider_socket
                 .unwrap_or_else(crate::default_hider_socket),
@@ -113,11 +114,12 @@ pub unsafe fn main(args: Args) -> Result<()> {
 }
 
 async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> {
-    crate::logging::init("ctrlassist-daemon", &[])?;
+    ctrlassist_runtime::logging::init("ctrlassist-daemon", &[])?;
     let mut daemon = Daemon::start(paths, input, reports).await?;
     // After the socket listens: the bus answers whoever asked it for a
     // daemon when the name is taken, and they connect then.
-    let name = crate::bus::take(ctrlassist_protocol::DAEMON_BUS_NAME, &paths.socket).await;
+    let name =
+        ctrlassist_runtime::bus::take(ctrlassist_protocol::DAEMON_BUS_NAME, &paths.socket).await;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let ended = tokio::select! {
@@ -130,7 +132,7 @@ async fn run(paths: &Paths, input: InputThread, reports: Reports) -> Result<()> 
     // unit, the new daemon follows this one's end; where it runs the
     // command, as in a Flatpak, one started before this has let go of the
     // socket is refused there, and the client says there is no daemon.
-    if let crate::bus::Taken::Ours(name) = name {
+    if let ctrlassist_runtime::bus::Taken::Ours(name) = name {
         name.release().await;
     }
     daemon.stop().await;

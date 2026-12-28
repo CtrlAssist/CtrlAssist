@@ -9,7 +9,10 @@
 mod client;
 mod fake;
 mod pads;
+mod presence;
 mod profiles;
 mod recipes;
+#[cfg(feature = "interface")]
+mod requests;
 mod setups;
 mod steam;

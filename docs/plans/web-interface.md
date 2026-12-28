@@ -38,6 +38,7 @@ By the maintainer, on the days given.
 - **Started by hand for a first version,** as `ctrlassist service web`. (2026-12-26)
 - **The Nix package and the dev shell build the page first.** The deb, rpm, Arch and Flatpak packages ship without the web interface until each is taught the second compiler target, one at a time. (2026-12-27)
 - **A virtual pad's row moves into the interface model** from the window's own code, so that every interface says it one way. (2026-12-27)
+- **The port can be named, and the service stops when told to.** `--port` serves on another port than 7878 when another program has it, which closes what was open here; nothing looks for a free one, since an address that moves can't be bookmarked. An interrupt or systemd's request to stop ends the service with status 0, as it does the daemon: it holds nothing a page can't ask for again, so stopping is dropping what it serves. (2026-12-28)
 
 ## The seam
 
@@ -79,7 +80,6 @@ Set down so that it is chosen knowingly; each was seen in the spike or is Slint'
 ## Open
 
 - **How the service knows who asks:** a token, beside the checks of Origin and Host. Where the browser gets it, when the address has to be one a person can type or bookmark in the overlay.
-- **Its port,** if 7878 is taken.
 - **How it is started and stopped** after the first version: a unit of its own, a session bus name, or only the command.
 - **Its sentences in another language.** Slint can carry translations inside the module in place of gettext; whether the window's templates can feed that is not looked at.
 - **What the page leaves out or changes of the window:** starting at login, the tray's settings, showing a profile's folder, the diagnostic bundle's copy. One by one as the seam is drawn.

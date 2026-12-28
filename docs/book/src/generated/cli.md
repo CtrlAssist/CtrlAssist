@@ -340,3 +340,6 @@ The web service: the settings window as a page, for a browser on this machine, s
 
 * `--socket <SOCKET>` — The daemon's socket, in place of the one in the user's runtime directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no other default
 * `--page <PAGE>` — The directory the page's files are in: what building the page for a browser leaves
+* `--port <PORT>` — The loopback port to serve on, in place of the usual one, as when another program has it. 0 has the system choose one, which the log then names
+
+  Default value: `7878`

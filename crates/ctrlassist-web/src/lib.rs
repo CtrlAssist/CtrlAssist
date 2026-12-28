@@ -82,8 +82,7 @@ pub async fn serve(
         ))
         .with_state(served);
     listening(address);
-    axum::serve(listener, app).await?;
-    Ok(())
+    axum::serve(listener, app).await.map_err(Into::into)
 }
 
 /// Refuses a request not made to this address, or made by a page from
@@ -156,13 +155,14 @@ async fn carry(socket: WebSocket, daemon: DaemonClient) {
         }
     });
     let (say, mut said) = mpsc::unbounded_channel::<FromBridge>();
+    // Until the bridge has no more to say, or the page takes no more.
     let sending = async {
-        while let Some(frame) = said.recv().await {
-            let text = serde_json::to_string(&frame).expect("a frame is plain data, which encodes");
-            if to_page.send(Message::Text(text.into())).await.is_err() {
-                return;
-            }
-        }
+        while let Some(frame) = said.recv().await
+            && to_page
+                .send(Message::Text(text_of(&frame).into()))
+                .await
+                .is_ok()
+        {}
     };
     debug!("a page is on the bridge");
     tokio::select! {
@@ -170,6 +170,10 @@ async fn carry(socket: WebSocket, daemon: DaemonClient) {
         () = sending => {}
     }
     debug!("a page left the bridge");
+}
+
+fn text_of(frame: &FromBridge) -> String {
+    serde_json::to_string(frame).expect("a frame is plain data, which encodes")
 }
 
 #[cfg(test)]
@@ -185,6 +189,7 @@ mod tests {
         let page = tempfile::tempdir().unwrap();
         std::fs::write(page.path().join("index.html"), "<p>the page</p>").unwrap();
         std::fs::write(page.path().join("page_bg.wasm"), [0, 97, 115, 109]).unwrap();
+        std::fs::write(page.path().join("page.css"), "p {}").unwrap();
         std::fs::write(page.path().join("secret.toml"), "no").unwrap();
         let (_none, states) = tokio::sync::watch::channel(ctrlassist::seam::State::NoDaemon);
         let daemon = DaemonClient::with_states(states);
@@ -222,6 +227,8 @@ mod tests {
         assert!(page.contains("text/html") && page.ends_with("<p>the page</p>"));
         let module = get(address, "/page_bg.wasm", &host, None).await;
         assert!(module.contains("application/wasm"), "{module}");
+        let style = get(address, "/page.css", &host, None).await;
+        assert!(style.contains("text/css"), "{style}");
         let own = format!("http://{host}");
         assert!(
             get(address, "/", &host, Some(&own))

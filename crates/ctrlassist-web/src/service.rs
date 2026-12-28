@@ -4,10 +4,11 @@
 use std::path::PathBuf;
 
 use ctrlassist::DaemonClient;
+use tokio::signal::unix::{SignalKind, signal};
 use tracing::info;
 
 /// The web service's arguments.
-#[derive(clap::Args, Clone, Debug, Default)]
+#[derive(clap::Args, Clone, Debug)]
 pub struct Args {
     /// The daemon's socket, in place of the one in the user's runtime
     /// directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no
@@ -19,9 +20,16 @@ pub struct Args {
     /// for a browser leaves.
     #[arg(long)]
     pub page: PathBuf,
+
+    /// The loopback port to serve on, in place of the usual one, as
+    /// when another program has it. 0 has the system choose one, which
+    /// the log then names.
+    #[arg(long, default_value_t = crate::PORT)]
+    pub port: u16,
 }
 
-/// Runs the web service until it is ended.
+/// Runs the web service until it is told to stop, by an interrupt or
+/// as systemd asks.
 ///
 /// # Errors
 ///
@@ -41,9 +49,18 @@ pub fn main(args: Args) -> anyhow::Result<()> {
             // RUST_LOG overrides these defaults.
             ctrlassist_runtime::logging::init("ctrlassist-web", &[])?;
             let daemon = DaemonClient::connect(&socket)?;
-            crate::serve(daemon, &args.page, crate::PORT, |address| {
+            let mut interrupt = signal(SignalKind::interrupt())?;
+            let mut terminate = signal(SignalKind::terminate())?;
+            let serving = crate::serve(daemon, &args.page, args.port, |address| {
                 info!(%address, "serving the page; open http://{address}/ in a browser on this machine");
-            })
-            .await
+            });
+            // It holds nothing a page can't ask for again, so stopping
+            // is dropping what it serves: a page's socket closes, and
+            // the page waits for the service to be back.
+            tokio::select! {
+                served = serving => served,
+                _ = interrupt.recv() => Ok(()),
+                _ = terminate.recv() => Ok(()),
+            }
         })
 }

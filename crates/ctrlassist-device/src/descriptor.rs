@@ -44,6 +44,20 @@ const DUALSENSE_REPORTS: [(Kind, u8); 5] = [
     (Kind::Feature, 0x20),
 ];
 
+/// The reports a DualSense exchanges over Bluetooth: its input report,
+/// its output report, the audio reports that carry its actuators' samples
+/// alone and with the speaker's sound, and the same feature reports.
+#[cfg(test)]
+const DUALSENSE_BLUETOOTH_REPORTS: [(Kind, u8); 7] = [
+    (Kind::Input, 0x31),
+    (Kind::Output, 0x31),
+    (Kind::Output, 0x32),
+    (Kind::Output, 0x36),
+    (Kind::Feature, 0x05),
+    (Kind::Feature, 0x09),
+    (Kind::Feature, 0x20),
+];
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Input,
@@ -122,6 +136,17 @@ fn signed(data: &[u8]) -> i32 {
 pub(crate) fn is_dualsense(descriptor: &[u8]) -> bool {
     parse(descriptor).is_some_and(|reports| {
         DUALSENSE_REPORTS
+            .iter()
+            .all(|(kind, id)| reports.declares(*kind, *id))
+    })
+}
+
+/// Whether the kernel's parser takes `descriptor`, and it declares the
+/// reports a DualSense exchanges over Bluetooth.
+#[cfg(test)]
+pub(crate) fn is_dualsense_on_bluetooth(descriptor: &[u8]) -> bool {
+    parse(descriptor).is_some_and(|reports| {
+        DUALSENSE_BLUETOOTH_REPORTS
             .iter()
             .all(|(kind, id)| reports.declares(*kind, *id))
     })

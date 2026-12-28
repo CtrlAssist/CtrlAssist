@@ -110,6 +110,7 @@ fn snapshot() -> Snapshot {
                     battery: None,
                     name: "game".to_string(),
                     identity: "dualsense".to_string(),
+                    bluetooth: false,
                     node: Some("/dev/input/event27".to_string()),
                     speakers: Vec::new(),
                     microphones: Vec::new(),

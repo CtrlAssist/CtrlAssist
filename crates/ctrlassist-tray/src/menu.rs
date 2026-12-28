@@ -1015,6 +1015,9 @@ default ✓ (Not set up) >
     ( ) Xbox
     ( ) DualSense
     ( ) Steam Controller
+  On Bluetooth: Off >
+    ( ) On
+    (o) Off
   Mode: Priority >
     (o) Priority
     ( ) Average
@@ -1070,6 +1073,11 @@ default ✓ (Not set up) >
     ( ) Primary only
     ( ) Assist only
     ( ) Active pad
+  Haptics source: Auto >
+    (o) Auto
+    ( ) Game only
+    ( ) Sound only
+    ( ) Both
   Managed: Off >
     ( ) On
     (o) Off
@@ -1101,7 +1109,7 @@ default ✓ (Not set up) >
             "  Mode: Disguise >\n",
             "  Rumble: Off >\n    ( ) On\n    (o) Off\n",
             "  Speaker: On >\n    ( ) Off\n    (o) On\n",
-            "  Microphone: Off >\n    (o) Off\n    ( ) On\n  Managed",
+            "  Microphone: Off >\n    (o) Off\n    ( ) On\n  Haptics source: Auto >\n    (o) Auto\n",
             "  Pad: ",
         ] {
             assert!(menu.contains(lines), "{lines:?} in\n{menu}");

@@ -98,6 +98,7 @@ fn couch() -> Setup {
         battery: None,
         name: name.to_string(),
         identity: identity.to_string(),
+        bluetooth: false,
         node: Some(format!("/dev/input/event{node}")),
         speakers: Vec::new(),
         microphones: Vec::new(),

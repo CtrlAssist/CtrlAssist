@@ -1147,7 +1147,8 @@ fn a_virtual_dualsense_in_a_setup_reports_all_the_time() {
     }
     let primary = FakePad::new("Thread Beat Primary", 0x1209, 0x5eed).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
-    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b01)).unwrap();
+    let sink =
+        VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b01), false).unwrap();
     let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
     if !ctrlassist_test::can_open_raw(TEST, &raw, false) {
         return;
@@ -1209,7 +1210,8 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
     }
     let real = ctrlassist_test::FakeDualSense::new(0x32).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
-    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b02)).unwrap();
+    let sink =
+        VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b02), false).unwrap();
     let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
     if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
@@ -1282,7 +1284,8 @@ fn a_pad_told_apart_blinks_its_lights_and_gets_the_game_s_back() {
     }
     let real = ctrlassist_test::FakeDualSense::new(0x39).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
-    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b09)).unwrap();
+    let sink =
+        VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b09), false).unwrap();
     let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
     if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
@@ -1398,7 +1401,8 @@ fn a_pad_behind_a_virtual_dualsense_keeps_the_audio_route_its_own_driver_sets() 
     }
     let real = ctrlassist_test::FakeDualSense::new(0x38).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
-    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b38)).unwrap();
+    let sink =
+        VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b38), false).unwrap();
     let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
     if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
@@ -1493,7 +1497,8 @@ fn a_pad_the_feedback_leaves_is_let_go_by_the_triggers() {
     let real = ctrlassist_test::FakeDualSense::new(0x34).unwrap();
     let assist = FakePad::new("Thread Trigger Assist", 0x1209, 0x5eed).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
-    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b03)).unwrap();
+    let sink =
+        VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b03), false).unwrap();
     let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
     if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)

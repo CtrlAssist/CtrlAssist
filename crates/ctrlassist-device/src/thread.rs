@@ -1007,6 +1007,26 @@ impl Setup {
                 }
             }
         }
+        // What a game wrote a virtual DualSense on Bluetooth for its
+        // actuators goes, block by block, to the pads its feedback goes to,
+        // with where its profile has their actuators' haptics come from: a
+        // DualSense on Bluetooth among them plays it, and no other pad does.
+        for (index, sink) in sinks.iter_mut().enumerate() {
+            let targets = graph.feedback_targets(SinkId(index));
+            let haptics_source = sink.haptics_source();
+            for source in targets.iter() {
+                if let Some(Some(pad)) = pads.get_mut(source.0) {
+                    pad.set_haptics_source(haptics_source);
+                }
+            }
+            while let Some(felt) = sink.take_felt() {
+                for source in targets.iter() {
+                    if let Some(Some(pad)) = pads.get_mut(source.0) {
+                        pad.felt(&felt);
+                    }
+                }
+            }
+        }
         // What the games set on a virtual pad beyond rumble goes to the
         // pads its feedback goes to, as everything they have set: to all
         // of them when a report is new, and to one that has just become

@@ -112,6 +112,7 @@ mod tests {
             sinks: vec![SetupSink {
                 name: "virtual".to_string(),
                 identity: "dualsense".to_string(),
+                bluetooth: false,
                 node: Some("/dev/input/event31".to_string()),
                 battery: None,
                 speakers: vec!["primary".to_string()],

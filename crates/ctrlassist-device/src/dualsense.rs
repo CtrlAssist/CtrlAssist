@@ -24,6 +24,7 @@
     clippy::cast_possible_truncation
 )]
 
+use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -103,18 +104,7 @@ impl DualSenseData {
     /// Never: the data is this crate's own, and a test reads it whole.
     #[must_use]
     pub fn shipped() -> Self {
-        let descriptor = include_str!("../data/dualsense-usb.hex")
-            .lines()
-            .filter(|line| !line.starts_with('#'))
-            .flat_map(|line| {
-                line.as_bytes().as_chunks::<2>().0.iter().map(|pair| {
-                    std::str::from_utf8(pair)
-                        .ok()
-                        .and_then(|digits| u8::from_str_radix(digits, 16).ok())
-                        .expect("the shipped descriptor is hex digits, which a test checks")
-                })
-            })
-            .collect();
+        let descriptor = from_hex(include_str!("../data/dualsense-usb.hex"));
         let mut firmware = [0u8; FIRMWARE_SIZE];
         firmware[0] = FIRMWARE;
         firmware[44..46].copy_from_slice(&SHIPPED_UPDATE.to_le_bytes());
@@ -166,6 +156,33 @@ impl DualSenseData {
             && self.firmware.len() == FIRMWARE_SIZE
             && self.firmware.first() == Some(&FIRMWARE)
     }
+}
+
+/// The report descriptor a virtual DualSense on Bluetooth presents: a
+/// retail pad's there. It is always the shipped one, as the copied data
+/// is a pad's on USB; the firmware report is the same on either bus.
+fn bluetooth_descriptor() -> Vec<u8> {
+    from_hex(include_str!("../data/dualsense-bluetooth.hex"))
+}
+
+/// The bytes of a shipped hex file, its comment lines left out.
+///
+/// # Panics
+///
+/// On a digit that isn't hex: the files are this crate's own, and a
+/// test reads each whole.
+fn from_hex(text: &str) -> Vec<u8> {
+    text.lines()
+        .filter(|line| !line.starts_with('#'))
+        .flat_map(|line| {
+            line.as_bytes().as_chunks::<2>().0.iter().map(|pair| {
+                std::str::from_utf8(pair)
+                    .ok()
+                    .and_then(|digits| u8::from_str_radix(digits, 16).ok())
+                    .expect("a shipped descriptor is hex digits, which a test checks")
+            })
+        })
+        .collect()
 }
 
 /// An address as the kernel writes one: `aa:bb:cc:dd:ee:ff`.
@@ -923,6 +940,85 @@ pub fn is_model(vendor: u16, product: u16) -> bool {
 
 /// The bus type for Bluetooth, from linux/input.h.
 const BUS_BLUETOOTH: u16 = 5;
+/// The version a DualSense reports over Bluetooth, which the kernel's
+/// driver gives its input devices as `0x8100`.
+const BLUETOOTH_VERSION: u32 = 0x0100;
+/// The input report a DualSense sends over Bluetooth once its driver has
+/// read its calibration, and its size.
+const BLUETOOTH_INPUT_REPORT: u8 = 0x31;
+const BLUETOOTH_INPUT_SIZE: usize = 78;
+/// The seeds of the checksums over Bluetooth: of an input report, and of
+/// a feature report.
+const INPUT_SEED: u8 = 0xa1;
+const FEATURE_SEED: u8 = 0xa3;
+/// The reports that carry sound to a DualSense over Bluetooth, and the
+/// block in them that carries what the actuators play.
+const AUDIO_REPORTS: std::ops::RangeInclusive<u8> = 0x32..=0x39;
+const FELT_BLOCK: u8 = 0x92;
+/// How many blocks a game wrote for the actuators a virtual pad keeps for
+/// the input thread to take: some 85 ms. The input thread takes them at
+/// each turn, so more is one that was held up, and the oldest are let go.
+const FELT_KEPT: usize = 8;
+
+/// A USB input report as a DualSense sends it over Bluetooth: another
+/// report number, a byte the readers pass over, the same body, and a
+/// checksum of it all.
+fn input_over_bluetooth(usb: &[u8; INPUT_SIZE]) -> [u8; BLUETOOTH_INPUT_SIZE] {
+    let mut report = [0u8; BLUETOOTH_INPUT_SIZE];
+    report[0] = BLUETOOTH_INPUT_REPORT;
+    report[2..2 + INPUT_SIZE - 1].copy_from_slice(&usb[1..]);
+    let checksum = crc32(INPUT_SEED, &report[..BLUETOOTH_INPUT_SIZE - 4]);
+    report[BLUETOOTH_INPUT_SIZE - 4..].copy_from_slice(&checksum.to_le_bytes());
+    report
+}
+
+/// Puts a feature report's checksum over Bluetooth in its last four
+/// bytes, which carry nothing over USB in the reports the driver asks.
+fn sign_feature(report: &mut [u8]) {
+    let Some(body) = report.len().checked_sub(4) else {
+        return;
+    };
+    let (data, end) = report.split_at_mut(body);
+    end.copy_from_slice(&crc32(FEATURE_SEED, data).to_le_bytes());
+}
+
+/// A Bluetooth output report as the USB one it stands for, whose
+/// settings are the same block. The kernel's driver, and GE-Proton
+/// writing a game's USB report, put a tag after the sequence byte and
+/// leave its `0x02` bit clear; SDL sets that bit and has no tag.
+fn output_from_bluetooth(report: &[u8]) -> Option<[u8; OUTPUT_SIZE]> {
+    let (&number, rest) = report.split_first()?;
+    if number != BLUETOOTH_OUTPUT_REPORT {
+        return None;
+    }
+    let skip = if rest.first()? & 0x02 != 0 { 1 } else { 2 };
+    let settings = rest.get(skip..)?.get(..OUTPUT_SIZE - 1)?;
+    let mut usb = [0u8; OUTPUT_SIZE];
+    usb[0] = OUTPUT_REPORT;
+    usb[1..].copy_from_slice(settings);
+    Some(usb)
+}
+
+/// What the actuators are to play from an audio report, as GE-Proton
+/// writes them for a game: 32 frames, the left sample and then the right
+/// in each. The report's number and a sequence byte come first, then its
+/// blocks, each its type, a length and its data, and a checksum last.
+fn felt_of(report: &[u8]) -> Option<[i8; 64]> {
+    if !AUDIO_REPORTS.contains(report.first()?) {
+        return None;
+    }
+    let mut rest = report.get(2..report.len().checked_sub(4)?)?;
+    while let [kind @ 0x80..=0xff, length, after @ ..] = rest {
+        let (data, next) = after.split_at_checked(usize::from(*length))?;
+        if *kind == FELT_BLOCK {
+            let samples: &[u8; 64] = data.try_into().ok()?;
+            return Some(samples.map(|sample| i8::from_le_bytes([sample])));
+        }
+        rest = next;
+    }
+    None
+}
+
 /// The size of the output report a DualShock 4 takes over Bluetooth.
 const DS4_BLUETOOTH_SIZE: usize = 78;
 
@@ -1340,8 +1436,13 @@ fn field(event: &mut Vec<u8>, text: &str, width: usize) {
 
 /// `UHID_CREATE2`, packed: type u32, name[128], phys[64], uniq[64],
 /// rd_size u16, bus u16, vendor u32, product u32, version u32, country
-/// u32, rd_data[4096].
-fn create2(phys: &str, uniq: &str, descriptor: &[u8]) -> Vec<u8> {
+/// u32, rd_data[4096]. On Bluetooth or on USB, as `bluetooth` says.
+fn create2(phys: &str, uniq: &str, descriptor: &[u8], bluetooth: bool) -> Vec<u8> {
+    let (bus, version) = if bluetooth {
+        (BUS_BLUETOOTH, BLUETOOTH_VERSION)
+    } else {
+        (BUS_USB, VERSION)
+    };
     let mut event = Vec::with_capacity(UHID_EVENT);
     event.extend_from_slice(&UHID_CREATE2.to_ne_bytes());
     field(&mut event, NAME, 128);
@@ -1349,10 +1450,10 @@ fn create2(phys: &str, uniq: &str, descriptor: &[u8]) -> Vec<u8> {
     field(&mut event, uniq, 64);
     let size = u16::try_from(descriptor.len().min(UHID_DATA)).unwrap_or(0);
     event.extend_from_slice(&size.to_ne_bytes());
-    event.extend_from_slice(&BUS_USB.to_ne_bytes());
+    event.extend_from_slice(&bus.to_ne_bytes());
     event.extend_from_slice(&u32::from(VENDOR).to_ne_bytes());
     event.extend_from_slice(&u32::from(PRODUCT).to_ne_bytes());
-    event.extend_from_slice(&VERSION.to_ne_bytes());
+    event.extend_from_slice(&version.to_ne_bytes());
     event.extend_from_slice(&0u32.to_ne_bytes());
     event.extend_from_slice(descriptor.get(..usize::from(size)).unwrap_or_default());
     event.resize(UHID_EVENT, 0);
@@ -1451,6 +1552,10 @@ fn asked(event: &[u8]) -> Asked {
 /// A virtual DualSense.
 pub(crate) struct Emulator {
     uhid: File,
+    /// Whether it is on Bluetooth, and not on a USB cable: its reports are
+    /// then the ones a pad sends and takes there, which it changes at its
+    /// edge to and from the USB ones the rest of it handles.
+    bluetooth: bool,
     event_node: PathBuf,
     /// What it has reported.
     reports: Reports,
@@ -1472,6 +1577,9 @@ pub(crate) struct Emulator {
     /// What the games have set through every output report, for the
     /// pads behind it.
     settings: Settings,
+    /// What the games had a pad on Bluetooth play on its actuators that
+    /// nothing has taken yet, the oldest first: 32 frames at 3 kHz each.
+    felt: VecDeque<[i8; 64]>,
     /// Kept between calls so that serving allocates nothing.
     event: Box<[u8; UHID_EVENT]>,
     /// Its number among the virtual pads this process has, kept while it is.
@@ -1487,6 +1595,7 @@ impl Emulator {
     pub(crate) fn create(
         data: &DualSenseData,
         address: [u8; 6],
+        bluetooth: bool,
         stream: Option<&crate::moonshine::Stream>,
     ) -> io::Result<Self> {
         let firmware: [u8; FIRMWARE_SIZE] = data
@@ -1523,6 +1632,7 @@ impl Emulator {
             .open("/dev/uhid")?;
         let mut pad = Self {
             uhid,
+            bluetooth,
             event_node: PathBuf::new(),
             reports: Reports::START,
             reported_ms: 0,
@@ -1535,12 +1645,23 @@ impl Emulator {
             sent: false,
             fresh: false,
             settings: Settings::NONE,
+            felt: VecDeque::new(),
             event: Box::new([0; UHID_EVENT]),
             number,
         };
+        if bluetooth {
+            sign_feature(&mut pad.pairing);
+            sign_feature(&mut pad.firmware);
+            sign_feature(&mut pad.calibration);
+        }
         let uniq = address_text(address);
+        let descriptor = if bluetooth {
+            bluetooth_descriptor()
+        } else {
+            data.descriptor.clone()
+        };
         pad.uhid
-            .write_all(&create2(&phys, &uniq, &data.descriptor))?;
+            .write_all(&create2(&phys, &uniq, &descriptor, bluetooth))?;
         // The driver reads its three feature reports as it binds, then
         // registers the pad's input devices, and only once it is bound
         // does the kernel pass on what the pad reports. All of that is
@@ -1637,19 +1758,57 @@ impl Emulator {
         Ok(())
     }
 
-    /// Sends one input report.
+    /// Sends one input report, the USB one or the Bluetooth one it stands
+    /// for, as the pad is on.
     fn send(&mut self, report: &[u8; INPUT_SIZE]) -> io::Result<()> {
-        // UHID_INPUT2: type u32, size u16, then the report.
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "the input report's size is a constant, 64"
-        )]
-        const SIZE: u16 = INPUT_SIZE as u16;
-        let mut event = [0u8; 6 + INPUT_SIZE];
-        event[..4].copy_from_slice(&UHID_INPUT2.to_ne_bytes());
-        event[4..6].copy_from_slice(&SIZE.to_ne_bytes());
-        event[6..].copy_from_slice(report);
+        if self.bluetooth {
+            self.send_input(&input_over_bluetooth(report))
+        } else {
+            self.send_input(report)
+        }
+    }
+
+    fn send_input<const SIZE: usize>(&mut self, report: &[u8; SIZE]) -> io::Result<()> {
+        // UHID_INPUT2: type u32, size u16, then the report, which is one
+        // of the pad's, 64 or 78 bytes.
+        let size = u16::try_from(SIZE).unwrap_or(u16::MAX);
+        let mut event = Vec::with_capacity(SIZE.saturating_add(6));
+        event.extend_from_slice(&UHID_INPUT2.to_ne_bytes());
+        event.extend_from_slice(&size.to_ne_bytes());
+        event.extend_from_slice(report);
         self.uhid.write_all(&event)
+    }
+
+    /// Changes the event just read, if it is a Bluetooth output report,
+    /// into the USB one it stands for, and keeps what an audio report has
+    /// the actuators play, for the pads behind to play it. The event is
+    /// left as it is on USB, and is any other.
+    fn translate_bluetooth(&mut self) {
+        if !self.bluetooth || u32_at(self.event.as_slice(), 0) != UHID_OUTPUT {
+            return;
+        }
+        // data[4096], then size u16.
+        let size = usize::from(u16_at(self.event.as_slice(), 4 + UHID_DATA)).min(UHID_DATA);
+        let Some(report) = self.event.get(4..).and_then(|data| data.get(..size)) else {
+            return;
+        };
+        if let Some(felt) = felt_of(report) {
+            // What nothing took in time is past.
+            if self.felt.len() >= FELT_KEPT {
+                self.felt.pop_front();
+            }
+            self.felt.push_back(felt);
+        }
+        let Some(usb) = output_from_bluetooth(report) else {
+            return;
+        };
+        if let Some(data) = self.event.get_mut(4..4 + OUTPUT_SIZE) {
+            data.copy_from_slice(&usb);
+        }
+        let usb_size = u16::try_from(OUTPUT_SIZE).unwrap_or(0).to_ne_bytes();
+        if let Some(place) = self.event.get_mut(4 + UHID_DATA..4 + UHID_DATA + 2) {
+            place.copy_from_slice(&usb_size);
+        }
     }
 
     /// Keeps the event just read if it is an output report, and takes in
@@ -1669,6 +1828,12 @@ impl Emulator {
         self.output = output;
         self.settings.take(&output);
         (self.sent, self.fresh) = (true, true);
+    }
+
+    /// The oldest block a game wrote a pad on Bluetooth for its actuators
+    /// that nothing has taken yet: one for each call, until none is left.
+    pub(crate) fn take_felt(&mut self) -> Option<[i8; 64]> {
+        self.felt.pop_front()
     }
 
     /// The last output report a game sent, if one came since this was
@@ -1750,6 +1915,7 @@ impl Emulator {
                 Err(error) => return Err(error),
             }
             let last = last(self.event.as_slice());
+            self.translate_bluetooth();
             self.keep_output();
             match asked(self.event.as_slice()) {
                 // The driver let the pad go. That is the pad's end only
@@ -2436,6 +2602,119 @@ mod tests {
         assert_eq!(crc32(b'1', b"23456789"), 0xcbf4_3926);
     }
 
+    /// A virtual DualSense on Bluetooth reports as one does there: its
+    /// USB report's body under another number, after a byte, and a
+    /// checksum the kernel's driver takes, by the test crate's own CRC.
+    #[test]
+    fn on_bluetooth_the_pad_reports_its_usb_body_with_a_checksum() {
+        let usb = first_report(&PadState::NEUTRAL);
+        let report = input_over_bluetooth(&usb);
+        assert_eq!(report[0], 0x31);
+        assert_eq!(report[2..65], usb[1..]);
+        assert!(report[65..74].iter().all(|byte| *byte == 0));
+        let checksum = u32::from_le_bytes(report[74..].try_into().unwrap());
+        assert_eq!(
+            checksum,
+            ctrlassist_test::playstation_crc32(0xa1, &report[..74])
+        );
+    }
+
+    /// Its feature reports carry their checksum in their last four
+    /// bytes, which the reports the driver asks for leave empty on USB.
+    #[test]
+    fn on_bluetooth_the_feature_reports_end_in_their_checksum() {
+        let address = [0x02, 0xca, 0x55, 0xca, 0x00, 0x01];
+        let reports: [Vec<u8>; 3] = [
+            calibration().to_vec(),
+            pairing(address).to_vec(),
+            DualSenseData::shipped().firmware,
+        ];
+        for usb in reports {
+            assert!(
+                usb[usb.len() - 4..].iter().all(|byte| *byte == 0),
+                "{usb:02x?}"
+            );
+            let mut report = usb.clone();
+            sign_feature(&mut report);
+            let body = report.len() - 4;
+            assert_eq!(report[..body], usb[..body]);
+            let checksum = u32::from_le_bytes(report[body..].try_into().unwrap());
+            assert_eq!(
+                checksum,
+                ctrlassist_test::playstation_crc32(0xa3, &report[..body])
+            );
+        }
+    }
+
+    /// A Bluetooth output report is read as the USB one it carries, as
+    /// the kernel's driver and GE-Proton write it, with a tag, and as SDL
+    /// does, without; any other report is not one.
+    #[test]
+    fn a_bluetooth_output_report_is_read_as_its_usb_one() {
+        let mut game = [0u8; OUTPUT_SIZE];
+        game[0] = OUTPUT_REPORT;
+        game[2] = 0x04;
+        (game[45], game[46], game[47]) = (0x11, 0x22, 0x33);
+        let usb = with_rumble(game, level_of(0x80, 0x40), true);
+        assert_eq!(output_from_bluetooth(&over_bluetooth(usb, 5)), Some(usb));
+
+        let mut sdl = vec![0x31, 0x02];
+        sdl.extend_from_slice(&usb[1..]);
+        sdl.resize(78, 0);
+        assert_eq!(output_from_bluetooth(&sdl), Some(usb));
+
+        assert_eq!(output_from_bluetooth(&usb), None);
+        assert_eq!(output_from_bluetooth(&[0x31, 0x00, 0x10, 0x01]), None);
+        assert_eq!(output_from_bluetooth(&[]), None);
+    }
+
+    /// What the actuators play is found in either audio report GE-Proton
+    /// writes: `0x32` with it alone, after the block of settings, and
+    /// `0x36` with the speaker's sound after it. Another report, a block
+    /// of the wrong length or one that runs past the end, carries none.
+    #[test]
+    fn the_actuators_samples_are_read_from_an_audio_report() {
+        let samples: [u8; 64] = std::array::from_fn(|at| (at as u8).wrapping_mul(7));
+        let wanted = samples.map(|sample| sample as i8);
+        let checksum = [0u8; 4];
+
+        let mut felt_alone = vec![0x32, 0x00, 0x91, 7, 0xfe, 0, 0, 0, 0, 0, 0, 0x92, 64];
+        felt_alone.extend_from_slice(&samples);
+        felt_alone.resize(142 - 4, 0);
+        felt_alone.extend_from_slice(&checksum);
+        assert_eq!(felt_of(&felt_alone), Some(wanted));
+
+        let mut with_speaker = vec![0x36, 0x10, 0x92, 64];
+        with_speaker.extend_from_slice(&samples);
+        with_speaker.extend_from_slice(&[0x93, 200]);
+        with_speaker.extend_from_slice(&[0u8; 200]);
+        with_speaker.resize(398 - 4, 0);
+        with_speaker.extend_from_slice(&checksum);
+        assert_eq!(felt_of(&with_speaker), Some(wanted));
+
+        let mut short = vec![0x32, 0x00, 0x92, 32];
+        short.extend_from_slice(&samples[..32]);
+        short.resize(142, 0);
+        assert_eq!(felt_of(&short), None);
+        let mut past_the_end = vec![0x32, 0x00, 0x92, 64];
+        past_the_end.extend_from_slice(&samples[..40]);
+        assert_eq!(felt_of(&past_the_end), None);
+        assert_eq!(felt_of(&over_bluetooth([0; OUTPUT_SIZE], 1)), None);
+        assert_eq!(felt_of(&[]), None);
+    }
+
+    /// The shipped Bluetooth descriptor is one the kernel's parser takes,
+    /// and declares the reports a DualSense exchanges there.
+    #[test]
+    fn the_shipped_bluetooth_descriptor_is_a_dualsense_s_there() {
+        let descriptor = bluetooth_descriptor();
+        assert_eq!(descriptor.len(), 320);
+        assert!(descriptor::is_dualsense_on_bluetooth(&descriptor));
+        assert!(!descriptor::is_dualsense_on_bluetooth(
+            &DualSenseData::shipped().descriptor
+        ));
+    }
+
     /// A DualShock 4 flashes its lightbar, which is all it has, over the
     /// color a game gave it, and the game's is what it is said to have.
     /// A DualSense on Bluetooth flashes in its own report, and a game
@@ -2823,6 +3102,7 @@ mod tests {
             "ctrlassist/virtual/1/hid/0",
             "02:00:00:00:00:01",
             &data.descriptor,
+            false,
         );
         assert_eq!(event.len(), UHID_EVENT);
         assert_eq!(u32_at(&event, 0), UHID_CREATE2);
@@ -2835,6 +3115,19 @@ mod tests {
         assert_eq!(u32_at(&event, numbers + 4), u32::from(VENDOR));
         assert_eq!(u32_at(&event, numbers + 8), u32::from(PRODUCT));
         assert_eq!(event[numbers + 20..numbers + 293], data.descriptor[..]);
+
+        // On Bluetooth: its bus, its version, and its own descriptor.
+        let bluetooth = bluetooth_descriptor();
+        let event = create2(
+            "ctrlassist/virtual/1/hid/0",
+            "02:00:00:00:00:01",
+            &bluetooth,
+            true,
+        );
+        assert_eq!(usize::from(u16_at(&event, numbers)), bluetooth.len());
+        assert_eq!(u16_at(&event, numbers + 2), BUS_BLUETOOTH);
+        assert_eq!(u32_at(&event, numbers + 12), BLUETOOTH_VERSION);
+        assert!(event[numbers + 20..].starts_with(&bluetooth));
 
         let short = DualSenseData {
             firmware: vec![FIRMWARE; 3],
@@ -2856,7 +3149,7 @@ mod tests {
         };
         for broken in [short, empty, other, corrupt] {
             assert!(!broken.is_whole());
-            assert!(Emulator::create(&broken, [2, 0, 0, 0, 0, 1], None).is_err());
+            assert!(Emulator::create(&broken, [2, 0, 0, 0, 0, 1], false, None).is_err());
         }
     }
 

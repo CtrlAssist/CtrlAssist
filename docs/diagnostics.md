@@ -59,7 +59,7 @@ The bundle is printed with its keys in alphabetical order at every level, not in
 
 | Path | Source |
 |---|---|
-| `made_by.client` | which client made the bundle: `gui` for the settings window, `cli` for the command |
+| `made_by.client` | which client made the bundle: `gui` for the settings window, `cli` for the command, `web` for the web service, which makes it for its page |
 | `made_by.version`, `made_by.profile`, `made_by.target` | the library's own `CARGO_PKG_VERSION`, which is the workspace's; `debug` or `release`, by `debug_assertions`; and the target triple, set by the library's build script |
 | `made_by.desktop`, `made_by.session_type` | the client's `XDG_CURRENT_DESKTOP` and `XDG_SESSION_TYPE`, lowercased; `null` when unset or empty |
 | `daemon_problem` | `null` with a daemon; else one fixed word for why there is nothing of one: `unreachable` (nothing answered on the socket), `no-token` (what is on the socket holds no daemon's token), `incompatible` (a daemon of a version this client can't talk to). The error's own text names the socket, a path, and is left out |

@@ -173,7 +173,15 @@ pub struct NavHandles {
     pub(crate) go_pad: GoToFn,
 
     pub(crate) go_profile: GoToFn,
+    #[cfg_attr(
+        target_family = "wasm",
+        expect(dead_code, reason = "no mouse steers a page's history")
+    )]
     pub(crate) back: NavActionFn,
+    #[cfg_attr(
+        target_family = "wasm",
+        expect(dead_code, reason = "no mouse steers a page's history")
+    )]
     pub(crate) forward: NavActionFn,
 }
 

@@ -73,6 +73,10 @@ fn run() -> Result<()> {
             // thread, so this is the process's only one.
             return unsafe { ctrlassist_tray::service::main(args) };
         }
+        Command::Service(Service::Web(mut args)) => {
+            args.socket = args.socket.or(cli.socket);
+            return ctrlassist_web::service::main(args);
+        }
         command => command,
     };
     let socket = ctrlassist_runtime::dirs::given_or(
@@ -109,9 +113,6 @@ fn run() -> Result<()> {
                 Command::Start { profile } => setups::start(&socket, &profile).await,
                 Command::Stop { setup } => setups::stop(&socket, &setup).await,
                 Command::Setups { json } => setups::setups(&socket, json).await,
-                Command::Update { setup, dry_run } => {
-                    setups::update(&socket, &setup, dry_run).await
-                }
                 Command::Select {
                     setup,
                     node,

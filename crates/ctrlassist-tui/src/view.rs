@@ -25,31 +25,14 @@ pub struct View {
     pub snapshot: Snapshot,
 }
 
-/// A virtual pad that exists now.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VirtualPad {
-    /// The name it is asked for by: `virtual:<setup>/<sink>`.
-    pub id: String,
-    /// The setup that made it.
-    pub setup: String,
-    /// Its name in the setup's profile.
-    pub sink: String,
-    /// What it presents itself as.
-    pub identity: String,
-    /// Its event node.
-    pub node: String,
-    /// The battery it says it has, to games: the lowest of the pads
-    /// behind it, for an identity that has one.
-    pub battery: Option<ctrlassist::Battery>,
-}
-
 /// One line of the Pads page's list.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PadRow<'a> {
     /// A pad the daemon knows.
     Known(&'a Pad),
-    /// A virtual pad.
-    Virtual(VirtualPad),
+    /// A virtual pad of a running profile, as the interface model lists
+    /// it.
+    Virtual(interface::VirtualPad<'a>),
 }
 
 impl PadRow<'_> {
@@ -195,26 +178,18 @@ impl View {
 
     /// The Pads page's rows: connected pads, then the remembered ones,
     /// each by name and then by id so that two of one name keep their
-    /// places, then the virtual pads that exist.
+    /// places, then the running profiles' virtual pads.
     #[must_use]
     pub fn listed_pads(&self) -> Vec<PadRow<'_>> {
         let mut rows: Vec<PadRow<'_>> = interface::listed_pads(&self.snapshot.pads)
             .into_iter()
             .map(PadRow::Known)
             .collect();
-        for setup in interface::listed_setups(&self.snapshot.setups) {
-            for sink in &setup.sinks {
-                let Some(node) = &sink.node else { continue };
-                rows.push(PadRow::Virtual(VirtualPad {
-                    id: ctrlassist_protocol::rpc::virtual_pad(&setup.name, &sink.name),
-                    setup: setup.name.clone(),
-                    sink: sink.name.clone(),
-                    identity: sink.identity.clone(),
-                    node: node.clone(),
-                    battery: sink.battery,
-                }));
-            }
-        }
+        rows.extend(
+            interface::listed_virtual_pads(&self.snapshot.setups, &self.snapshot.identities)
+                .into_iter()
+                .map(PadRow::Virtual),
+        );
         rows
     }
 
@@ -316,7 +291,6 @@ pub(crate) mod tests {
                 choices: vec!["primary".to_string(), "assist".to_string()],
                 selected: 0,
             }],
-            stale: false,
             behind: None,
         }
     }

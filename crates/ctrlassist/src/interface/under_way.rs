@@ -35,8 +35,6 @@ impl Request {
             Self::Copy { to, .. } => Some(to),
             Self::Rename { from, .. } => Some(from),
             Self::Stop(_)
-            | Self::Update(_)
-            | Self::Cost(_)
             | Self::Select { .. }
             | Self::Identify(_)
             | Self::Forget(_)
@@ -181,8 +179,6 @@ mod tests {
         let mut under_way = UnderWay::default();
         for request in [
             Request::Stop(name()),
-            Request::Update(name()),
-            Request::Cost(name()),
             Request::Select {
                 setup: name(),
                 node: "mux".to_string(),

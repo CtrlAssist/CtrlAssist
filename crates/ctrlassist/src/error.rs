@@ -4,7 +4,8 @@
 
 use std::fmt;
 
-use ctrlassist_protocol::caller::RpcError;
+#[cfg(feature = "client")]
+use ctrlassist_protocol::call::RpcError;
 use ctrlassist_protocol::error::ErrorCode;
 
 /// A boxed cause, kept for `source()` chains and logs.
@@ -175,6 +176,7 @@ impl Error {
 
     /// Creates an [`Error::Transport`], a failure of the client's own
     /// side, with its cause.
+    #[cfg(feature = "client")]
     pub(crate) fn transport(what: &'static str, source: impl Into<BoxError>) -> Self {
         Self::Transport {
             what,
@@ -186,6 +188,7 @@ impl Error {
     /// service. For a transport or decoding failure, the call's error is
     /// kept as the source, with its key and the cause from zenoh or
     /// serde.
+    #[cfg(feature = "client")]
     pub(crate) fn from_rpc(service: Service, error: RpcError) -> Self {
         match error {
             RpcError::Service(refusal) if refusal.code == ErrorCode::DaemonShuttingDown => {
@@ -211,7 +214,9 @@ impl Error {
     }
 }
 
-#[cfg(test)]
+// What is tested here is how a call's error reads, which only a client
+// has.
+#[cfg(all(test, feature = "client"))]
 mod tests {
     use ctrlassist_protocol::error::WireError;
 

@@ -4,70 +4,12 @@
 
 use std::collections::BTreeMap;
 
+use crate::connection::{DaemonSession, Sample};
+use crate::lifetime::Mirror;
+use crate::{PresetForm, Result, Service, Snapshot, StateEvent};
 use ctrlassist_protocol::endpoint::profile;
 use ctrlassist_protocol::rpc::NotificationSettings;
 use ctrlassist_protocol::{form, keys, payload};
-use zenoh::sample::{Sample, SampleKind};
-
-use crate::connection::DaemonSession;
-use crate::lifetime::Mirror;
-use crate::{Result, Service, StateEvent};
-
-/// A preset's fields, as the SDK has them of the daemon. The daemon
-/// doesn't publish them: the SDK asks for them once in each of the
-/// daemon's lifetimes, and keeps the answer for a client to read.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum PresetForm {
-    /// Nothing has been answered: no daemon is there, its version
-    /// isn't one this client can talk to, or its answer hasn't come.
-    #[default]
-    Pending,
-    /// The fields the daemon serves.
-    Served(Vec<form::Field>),
-    /// The daemon refused, or didn't answer; the text says which and
-    /// why. The SDK asks again by itself, and this is replaced when the
-    /// daemon answers.
-    Refused(String),
-}
-
-impl PresetForm {
-    /// Returns the fields, which are none unless the daemon served
-    /// them.
-    #[must_use]
-    pub fn fields(&self) -> &[form::Field] {
-        match self {
-            Self::Served(fields) => fields,
-            Self::Pending | Self::Refused(_) => &[],
-        }
-    }
-}
-
-/// All the SDK holds of the daemon at one moment: what the daemon
-/// publishes, as mirrored, and what the SDK asked it for itself. Each
-/// list is in the order its own read gives it.
-///
-/// A client that shows the daemon reads one of these for each change,
-/// with [`DaemonClient::snapshot`](crate::DaemonClient::snapshot),
-/// and keeps what only it has beside it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Snapshot {
-    /// Whether everything the daemon has published has arrived, so that
-    /// an empty list means there is nothing.
-    pub hydrated: bool,
-    /// The daemon's own state.
-    pub daemon: Option<payload::Daemon>,
-    /// The pads the daemon knows, ordered by id.
-    pub pads: Vec<payload::Pad>,
-    /// The identities a virtual pad can present.
-    pub identities: Vec<payload::Identity>,
-    /// The profiles the daemon keeps, ordered by name.
-    pub profiles: Vec<payload::Profile>,
-    /// The setups that exist, ordered by name.
-    pub setups: Vec<payload::Setup>,
-    /// A preset's fields, as the SDK has them.
-    pub preset_form: PresetForm,
-}
 
 impl DaemonMirror {
     /// Returns the snapshot of this mirror, with whether it is
@@ -114,15 +56,15 @@ fn assign<T: serde::de::DeserializeOwned>(
     id: &str,
     sample: &Sample,
 ) -> bool {
-    match sample.kind() {
-        SampleKind::Put => match serde_json::from_slice(&sample.payload().to_bytes()) {
+    match &sample.body {
+        Some(body) => match serde_json::from_slice(body) {
             Ok(row) => {
                 rows.insert(id.to_string(), row);
                 true
             }
             Err(_) => false,
         },
-        SampleKind::Delete => rows.remove(id).is_some(),
+        None => rows.remove(id).is_some(),
     }
 }
 
@@ -193,7 +135,7 @@ impl Mirror for DaemonMirror {
     }
 
     fn apply(&mut self, sample: &Sample) -> Option<StateEvent> {
-        let key = sample.key_expr().as_str();
+        let key = sample.key.as_str();
         if let Some(id) = keys::parse_pad(key) {
             // The event names the pad by its id, as a person would, and
             // not by its key segment. For a delete, the id can come
@@ -220,9 +162,9 @@ impl Mirror for DaemonMirror {
         if key != keys::daemon() {
             return None;
         }
-        self.daemon = match sample.kind() {
-            SampleKind::Put => Some(serde_json::from_slice(&sample.payload().to_bytes()).ok()?),
-            SampleKind::Delete => None,
+        self.daemon = match &sample.body {
+            Some(body) => Some(serde_json::from_slice(body).ok()?),
+            None => None,
         };
         Some(StateEvent::DaemonStateChanged)
     }
@@ -252,9 +194,9 @@ impl Mirror for TrayMirror {
     }
 
     fn apply(&mut self, sample: &Sample) -> Option<StateEvent> {
-        self.settings = match sample.kind() {
-            SampleKind::Put => Some(serde_json::from_slice(&sample.payload().to_bytes()).ok()?),
-            SampleKind::Delete => None,
+        self.settings = match &sample.body {
+            Some(body) => Some(serde_json::from_slice(body).ok()?),
+            None => None,
         };
         Some(StateEvent::TrayNotificationSettingsChanged)
     }
@@ -276,27 +218,22 @@ impl Mirror for TrayMirror {
 
 #[cfg(test)]
 mod tests {
-    use zenoh::key_expr::KeyExpr;
-    use zenoh::sample::SampleBuilder;
-
     use super::*;
 
-    fn key() -> KeyExpr<'static> {
-        KeyExpr::try_from(keys::daemon()).expect("the daemon's key is a valid key expression")
-    }
-
     fn put(body: &str) -> Sample {
-        SampleBuilder::put(key(), body.as_bytes().to_vec()).into()
+        Sample {
+            key: keys::daemon(),
+            body: Some(body.as_bytes().to_vec()),
+        }
     }
 
     fn put_on(key: String, body: &impl serde::Serialize) -> Sample {
-        let key = KeyExpr::try_from(key).expect("a state key is a valid key expression");
-        SampleBuilder::put(key, serde_json::to_vec(body).expect("a payload serializes")).into()
+        let body = Some(serde_json::to_vec(body).expect("a payload serializes"));
+        Sample { key, body }
     }
 
     fn delete_on(key: String) -> Sample {
-        let key = KeyExpr::try_from(key).expect("a state key is a valid key expression");
-        SampleBuilder::delete(key).into()
+        Sample { key, body: None }
     }
 
     fn pad(id: &str, connected: bool) -> payload::Pad {
@@ -394,7 +331,6 @@ mod tests {
             sources: Vec::new(),
             sinks: Vec::new(),
             nodes: Vec::new(),
-            stale: false,
             behind: None,
         };
         let setup_changed = Some(StateEvent::SetupChanged {
@@ -442,7 +378,7 @@ mod tests {
         assert!(mirror.apply(&put("[]")).is_none());
         assert!(mirror.daemon.is_some());
 
-        let delete: Sample = SampleBuilder::delete(key()).into();
+        let delete = delete_on(keys::daemon());
         assert!(mirror.apply(&delete).is_some());
         assert!(mirror.daemon.is_none());
     }

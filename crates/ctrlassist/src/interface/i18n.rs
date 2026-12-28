@@ -4,7 +4,9 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
+#[cfg(not(target_family = "wasm"))]
 use std::io;
+#[cfg(not(target_family = "wasm"))]
 use std::path::Path;
 
 /// The interface model's gettext domain: the name of its template and
@@ -22,7 +24,19 @@ pub(crate) fn gettext(msgid: &'static str) -> String {
     if let Some(bracketed) = bracketed(msgid) {
         return bracketed;
     }
+    translated(msgid)
+}
+
+/// What gettext has for `msgid`.
+#[cfg(not(target_family = "wasm"))]
+fn translated(msgid: &'static str) -> String {
     gettextrs::dgettext(DOMAIN, msgid)
+}
+
+/// A browser has no gettext: the message as it is written.
+#[cfg(target_family = "wasm")]
+fn translated(msgid: &'static str) -> String {
+    msgid.to_string()
 }
 
 thread_local! {
@@ -66,6 +80,7 @@ pub fn take_messages() -> BTreeSet<&'static str> {
 /// # Errors
 ///
 /// Fails if the directory or the encoding can't be bound.
+#[cfg(not(target_family = "wasm"))]
 pub fn bind_catalogs(directory: &Path) -> io::Result<()> {
     gettextrs::bindtextdomain(DOMAIN, directory)?;
     // The catalogs' text arrives as UTF-8 whatever the locale's own

@@ -71,6 +71,7 @@ Then restart the game.
 - **"on", and still silent:** the game is playing somewhere else. Choose the device called **CtrlAssist** and the profile's name, in the game or in your desktop's sound settings, and check its volume there.
 - **Only one side is heard:** the controller's speaker plays the right side alone. Headphones have both. Over Bluetooth it plays both together.
 - **No haptics, or not for long:** they follow **Rumble**, and need the controller [hidden](../guide/audio.md#haptics-follow-rumble).
+- **Haptics that follow the music and voices, not what happens in the game:** CtrlAssist's device is your default output, and a game under Proton sends a virtual DualSense no haptics of its own; the controllers vibrate to its whole sound, [audio-to-haptics](../guide/audio.md#haptics-follow-rumble).
 
 ## The game sees two controllers with a Steam Controller
 
@@ -93,6 +94,21 @@ loginctl               # is your session the one in front of seat0?
 </details>
 
 If it says the raw interface "can't be opened" or "can't be read" instead, unplug the controller and plug it in again; the daemon's log has the details.
+
+## A controller has no raw interface at all
+
+A profile with a Steam Controller fails, saying the kernel's driver "made the pad no raw node"; or a game finds no virtual DualSense or Steam Controller through its raw interface, and so loses its haptics and trigger effects; or a controller plugged in has no raw interface. The machine has 64 raw interfaces in all, and each is free again only once every program that opened it has closed it. A program that keeps them open after their controllers are gone uses them up, and a controller that comes after gets none, with no error.
+
+Chrome does this: once a page in it has asked for controllers through the Gamepad API, it keeps the raw interfaces of controllers that come and go together, as when profiles are changed often ([Chromium issue 601128241](https://issues.chromium.org/issues/601128241)). Firefox doesn't. Quitting Chrome, every window of it, frees all it kept at once; then unplug the controller and plug it in again, or restart the profile.
+
+<details><summary id="raw-interfaces-kept-from-a-terminal">From a terminal</summary>
+
+```sh
+journalctl -k | grep ': : USB HID'      # controllers given no raw interface: "hidrawN" is missing before "USB HID"
+for p in $(pgrep -x chrome); do ls -l /proc/$p/fd | grep -c 'hidraw.*(deleted)'; done   # how many Chrome kept of controllers gone
+```
+
+</details>
 
 ## "no virtual pad can be made"
 

@@ -7,12 +7,14 @@
 # checked on their own schedule, so a newly disclosed one against an
 # unchanged dependency doesn't gate unrelated changes.
 
-# Only the platforms shipped for. Without this, cargo-deny considers every
-# target triple and reports duplicates among crates never compiled here.
+# Only the platforms shipped for, a browser among them for the web
+# interface's page. Without this, cargo-deny considers every target
+# triple and reports duplicates among crates never compiled here.
 [graph]
 targets = [
     { triple = "x86_64-unknown-linux-gnu" },
     { triple = "aarch64-unknown-linux-gnu" },
+    { triple = "wasm32-unknown-unknown" },
 ]
 
 [licenses]
@@ -75,6 +77,12 @@ skip = [
     { crate = "toml@0.9.12", reason = "zenoh-config (under zenoh-ext's unstable feature) pins toml 0.9; the workspace is on 1.x" },
     { crate = "toml_datetime@0.7.5", reason = "toml 0.9 counterpart (zenoh-config)" },
     { crate = "winnow@0.7.15", reason = "toml 0.9 counterpart (zenoh-config)" },
+
+    # axum 0.8, the web service's HTTP and WebSocket.
+    { crate = "base64@0.22.1", reason = "axum 0.8 pins base64 0.22 for a WebSocket's handshake; the rest of the tree is on 0.23" },
+    { crate = "rand@0.9.5", reason = "tungstenite 0.29, axum 0.8's WebSocket, pins rand 0.9; the rest of the tree is on 0.10, and zenoh on 0.8" },
+    { crate = "rand_chacha@0.9.0", reason = "rand 0.9 counterpart (tungstenite)" },
+    { crate = "rand_core@0.9.5", reason = "rand 0.9 counterpart (tungstenite)" },
 
     # ratatui 0.30, the terminal interface's toolkit.
     { crate = "lru@0.16.4", reason = "zenoh-ext pins lru 0.16; ratatui-core needs 0.18, with or without its layout cache" },

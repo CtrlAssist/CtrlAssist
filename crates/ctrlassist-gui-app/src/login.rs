@@ -13,12 +13,12 @@ use std::path::Path;
 use std::rc::Rc;
 
 use ashpd::desktop::background::Background;
-use gettextrs::gettext;
 use slint::ComponentHandle;
 use tokio::sync::watch;
 use tracing::{info, warn};
 
 use crate::couch::{Prefs, PrefsWriter};
+use crate::platform::gettext;
 use crate::toast::show_toast;
 use crate::{AppWindow, Login};
 

@@ -420,9 +420,9 @@ async fn a_profile_is_started_and_stopped_from_the_keys() {
             .is_some_and(|setup| setup.phase == Phase::Running)
     );
     // Its pads are listed as its own on the other page, with its
-    // virtual pad.
+    // virtual pad, which goes by the name a game sees it under.
     tui.press(KeyCode::Tab);
-    tui.shows("◆ couch / virtual").await;
+    tui.shows("│  ◆ ").await;
     tui.press(KeyCode::Tab);
 
     // Stopping asks first.

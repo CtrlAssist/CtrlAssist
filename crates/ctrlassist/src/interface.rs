@@ -25,17 +25,23 @@ mod status;
 mod under_way;
 
 pub use amiss::{Amiss, amiss};
-pub use asking::{Answered, Asking, InTurn};
+pub use asking::{Answered, Asking, InTurn, Spawn, TokioTask, TokioTasks};
 pub use choices::{
     ControlChoice, PadAvailability, control_choices, pad_availability, swapped_part,
 };
 pub use fields::{field_value, pad_value};
 pub use health::{Health, Presence, health, hider_health};
-pub use i18n::{DOMAIN, bind_catalogs, collect_messages, take_messages};
+#[cfg(not(target_family = "wasm"))]
+pub use i18n::bind_catalogs;
+pub use i18n::{DOMAIN, collect_messages, take_messages};
 pub use labels::{identity_name, pad_label, part_name, transport_name, virtual_pad_name};
 pub use lists::{PadUse, listed_pads, listed_profiles, listed_setups, profiles_naming};
 pub use notices::{Notice, NoticeKind, notice, reload_line};
-pub use requests::{IDENTIFY, Lane, Outcome, Request, perform};
-pub use setups::{part_value, profile_line, setup_line, virtual_pad_value};
+#[cfg(feature = "client")]
+pub use requests::perform;
+pub use requests::{IDENTIFY, Lane, Outcome, Request};
+pub use setups::{
+    VirtualPad, listed_virtual_pads, part_value, profile_line, setup_line, virtual_pad_value,
+};
 pub use status::{Status, Tone, plan, profile_status, status};
 pub use under_way::UnderWay;

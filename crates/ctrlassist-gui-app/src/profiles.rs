@@ -18,6 +18,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
@@ -27,12 +28,12 @@ use ctrlassist::interface::{
 use ctrlassist::{
     Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding, interface,
 };
-use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
 use tracing::warn;
 
 use crate::nav::NavHandles;
+use crate::platform::{self, MaybeSend, MaybeSync, gettext};
 use crate::status::Status;
 use crate::{
     AppWindow, ErrorState, Errors, ProfileFieldRow, ProfileOutputRow, ProfileRow, ProfileUseRow,
@@ -711,8 +712,6 @@ pub struct Change {
 pub enum Ask {
     /// Stop it.
     Stop,
-    /// Take up its profile as it is kept now.
-    Update,
     /// Have a node select a choice.
     Select {
         /// The node.
@@ -811,7 +810,6 @@ impl Op {
             Self::Delete(name) => Request::Delete(name.clone()),
             Self::Setup { name, ask } => match ask {
                 Ask::Stop => Request::Stop(name.clone()),
-                Ask::Update => Request::Update(name.clone()),
                 Ask::Select { node, choice } => Request::Select {
                     setup: name.clone(),
                     node: node.clone(),
@@ -887,6 +885,9 @@ thread_local! {
     static RENAMED: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
+/// What a request came to, and a request to send after it.
+type Done = (Result<(), Failed>, Option<Op>);
+
 /// Where the window's requests about profiles go: one lane for each
 /// profile, so that what is asked of one is done in the order asked, and
 /// what is asked of another doesn't wait for it.
@@ -898,6 +899,10 @@ pub struct Writer {
     sent: Arc<AtomicU64>,
     /// How many have been settled: done, or passed over for a later one
     /// that carries them.
+    #[cfg_attr(
+        target_family = "wasm",
+        expect(dead_code, reason = "a page waits for nothing at its end")
+    )]
     settled: watch::Receiver<u64>,
 }
 
@@ -921,13 +926,13 @@ impl Writer {
     /// answers what came of it, and a request it sends after it.
     fn spawn<P, F>(app: slint::Weak<AppWindow>, perform: P) -> Self
     where
-        P: Fn(Op) -> F + Send + Sync + 'static,
-        F: Future<Output = (Result<(), Failed>, Option<Op>)> + Send + 'static,
+        P: Fn(Op) -> F + MaybeSend + MaybeSync + 'static,
+        F: Future<Output = Done> + MaybeSend + 'static,
     {
         let (ops, asked) = mpsc::unbounded_channel();
         let (settle, settled) = watch::channel(0);
         let sent: Arc<AtomicU64> = Arc::default();
-        tokio::spawn(write(asked, app, perform, Arc::clone(&sent), settle));
+        platform::spawn(write(asked, app, perform, Arc::clone(&sent), settle));
         Self { ops, sent, settled }
     }
 
@@ -944,6 +949,7 @@ impl Writer {
     /// Waits until every request sent so far has been settled, at most
     /// `timeout`; `false` when they hadn't been by then. The couch
     /// preferences' writer is flushed the same way.
+    #[cfg(not(target_family = "wasm"))]
     pub async fn flush(&self, timeout: Duration) -> bool {
         let sent = Arc::clone(&self.sent);
         let mut settled = self.settled.clone();
@@ -989,10 +995,11 @@ async fn write<P, F>(
     sent: Arc<AtomicU64>,
     settle: watch::Sender<u64>,
 ) where
-    P: Fn(Op) -> F + Sync,
-    F: Future<Output = (Result<(), Failed>, Option<Op>)> + Send + 'static,
+    P: Fn(Op) -> F + MaybeSync,
+    F: Future<Output = Done> + MaybeSend + 'static,
 {
-    let mut asking: Asking<(Result<(), Failed>, Option<Op>), Op> = Asking::new();
+    let mut asking: Asking<Done, Op, platform::Tasks, platform::Running<Done>> =
+        Asking::with_spawn(platform::tasks());
     let mut settled = 0;
     let mut open = true;
     // What a stop ended is settled without being done.
@@ -1598,12 +1605,6 @@ pub fn bind_edits(app: &AppWindow, writer: &Writer) {
         }
     });
     let (weak, client) = (app.as_weak(), writer.clone());
-    setups.on_update(move |name| {
-        if let Some(app) = weak.upgrade() {
-            ask(&app, &client, name, Ask::Update);
-        }
-    });
-    let (weak, client) = (app.as_weak(), writer.clone());
     setups.on_select(move |name, node, choice| {
         if let Some(app) = weak.upgrade() {
             let (node, choice) = (node.to_string(), choice.to_string());
@@ -1630,18 +1631,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) -> 
         if directory.is_empty() {
             return;
         }
-        let path = std::path::Path::new(&directory)
-            .join("profiles")
-            .join(format!("{name}.toml"));
-        tokio::spawn(async move {
-            let revealed = match zbus::Connection::session().await {
-                Ok(bus) => crate::file_manager::reveal(&bus, &path).await,
-                Err(error) => Err(error.into()),
-            };
-            if let Err(error) = revealed {
-                warn!(%error, path = %path.display(), "couldn't show the profile's file");
-            }
-        });
+        platform::show_in_folder(format!("{directory}/profiles/{name}.toml"));
     });
     writer
 }
@@ -2088,13 +2078,13 @@ mod tests {
         }
     }
 
-    /// A hand-over and an update asked while a change to the profile is
-    /// on its way wait for it on the profile's lane, so neither reaches a
-    /// setup in the middle of taking the change up. Neither is said on
-    /// the profile's row, and what the daemon refuses has the setups'
+    /// A hand-over asked while a change to the profile is on its way
+    /// waits for it on the profile's lane, so it doesn't reach a setup
+    /// in the middle of taking the change up. It isn't said on the
+    /// profile's row, and what the daemon refuses has the setups'
     /// banner.
     #[test]
-    fn an_update_or_a_hand_over_waits_for_the_change_before_it() {
+    fn a_hand_over_waits_for_the_change_before_it() {
         let (app, mut asked) = window();
         let profiles = app.global::<Profiles>();
         let setups = app.global::<Setups>();
@@ -2102,17 +2092,13 @@ mod tests {
         let before = word(&app, "den");
         profiles.invoke_set_field("den".into(), "rumble".into(), "assist".into());
         setups.invoke_select("den".into(), "control".into(), "assist".into());
-        setups.invoke_update("den".into());
         let ops = sent(&mut asked);
         let select = Ask::Select {
             node: "control".to_string(),
             choice: "assist".to_string(),
         };
         assert!(matches!(&ops[0], Op::Put(change) if change.name == "den"));
-        assert_eq!(
-            ops[1..],
-            [asked_of("den", select), asked_of("den", Ask::Update)]
-        );
+        assert_eq!(ops[1..], [asked_of("den", select)]);
 
         let mut lanes = Lanes::default();
         let mut started = Vec::new();
@@ -2138,14 +2124,12 @@ mod tests {
         assert_eq!(errors.get_setups().title, "Control couldn't be handed over");
         assert_eq!(errors.get_profiles(), ErrorState::default());
         assert_eq!(word(&app, "den"), before);
-        finished(&app, &ops[2], Ok(()));
-        assert_eq!(errors.get_setups(), ErrorState::default());
         forget_held();
     }
 
     /// A stop waits for nothing on its profile's lane: it starts beside
-    /// a change and a start still on their way. The start, the hand-over
-    /// and the update that waited end with the setup, done and said by
+    /// a change and a start still on their way. The start and the
+    /// hand-over that waited end with the setup, done and said by
     /// nobody; a change that waited is still put, once the stop and what
     /// it passed are done. What the change under way then says of the
     /// setup not taking it up isn't said, and what the daemon refuses of
@@ -2161,22 +2145,21 @@ mod tests {
         profiles.invoke_start("den".into());
         setups.invoke_select("den".into(), "control".into(), "assist".into());
         profiles.invoke_set_field("den".into(), "rumble".into(), "primary".into());
-        setups.invoke_update("den".into());
         setups.invoke_stop("den".into());
         let ops = sent(&mut asked);
-        assert_eq!(ops.len(), 6, "{ops:?}");
+        assert_eq!(ops.len(), 5, "{ops:?}");
         assert!(matches!(&ops[3], Op::Put(change) if change.name == "den"));
-        assert_eq!(ops[5], asked_of("den", Ask::Stop));
+        assert_eq!(ops[4], asked_of("den", Ask::Stop));
 
         let mut lanes = Lanes::default();
-        for op in ops[..5].iter().cloned() {
+        for op in ops[..4].iter().cloned() {
             enter(&mut lanes, op);
         }
         let den = "den".to_string();
         assert!(!lanes.is_preempted(&den));
-        let (ends, stop) = enter(&mut lanes, ops[5].clone());
-        assert_eq!(stop, Some(ops[5].clone()), "started at once");
-        assert_eq!(ends, [ops[1].clone(), ops[2].clone(), ops[4].clone()]);
+        let (ends, stop) = enter(&mut lanes, ops[4].clone());
+        assert_eq!(stop, Some(ops[4].clone()), "started at once");
+        assert_eq!(ends, [ops[1].clone(), ops[2].clone()]);
         assert!(lanes.is_preempted(&den));
 
         // What ended is no longer on its way; the changes still are.
@@ -2191,7 +2174,7 @@ mod tests {
         assert_eq!(errors.get_profiles(), ErrorState::default());
         assert_eq!(lanes.finish(&den, Op::carried_by), (Vec::new(), None));
         // The stop is refused, and said.
-        finished(&app, &ops[5], Err(Failed::Put(refused_error())));
+        finished(&app, &ops[4], Err(Failed::Put(refused_error())));
         assert_eq!(errors.get_setups().title, "The setup couldn't be stopped");
         // Both done, the change that waited is put.
         assert_eq!(

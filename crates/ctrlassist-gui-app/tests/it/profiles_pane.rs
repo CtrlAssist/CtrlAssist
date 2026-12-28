@@ -104,8 +104,6 @@ fn known() -> Known {
                 choices: vec!["primary".to_string(), "assist".to_string()],
                 selected: 0,
             }],
-            // Its profile has changed since it started.
-            stale: true,
             behind: None,
         }],
         pads: vec![
@@ -620,12 +618,7 @@ pub(crate) fn app() -> AppWindow {
     app.window()
         .set_size(slint::LogicalSize::new(1000.0, 1600.0));
     let known = known();
-    let kept: Vec<String> = known
-        .profiles
-        .iter()
-        .map(|profile| profile.name.clone())
-        .collect();
-    setups::show(&app, setups::rows(&known.setups, &kept));
+    setups::show(&app, setups::rows(&known.setups));
     profiles::show(&app, known);
     app
 }
@@ -1068,11 +1061,10 @@ fn the_pane_s_buttons_go_by_what_a_profile_is_and_the_dialogs_name_and_confirm()
     };
 
     // Running: its one button is Stop, which asks first; it can't be
-    // renamed from under its setup; and what its setup has is here: an
-    // update to take, its pads, who has control.
+    // renamed from under its setup; and what its setup has is here: its
+    // pads, who has control.
     let running = app.global::<Setups>();
     running.on_stop(log("stop"));
-    running.on_ask_update(log("ask-update"));
     let handed = asked.clone();
     running.on_select(move |name, node, choice| {
         handed
@@ -1088,7 +1080,6 @@ fn the_pane_s_buttons_go_by_what_a_profile_is_and_the_dialogs_name_and_confirm()
     // Stop is done as pressed, with no dialog: Start undoes it.
     activate_shown(&app, "profiles-stop");
     assert!(find_by_accessible_id(&app, "dialog-confirm").is_none());
-    activate_shown(&app, "profiles-update");
     activate_shown(&app, "profiles-pad-assist");
     activate_shown(&app, "profiles-pad-primary");
     assert!(find_by_accessible_id(&app, "profiles-select-mux").is_some());
@@ -1096,20 +1087,10 @@ fn the_pane_s_buttons_go_by_what_a_profile_is_and_the_dialogs_name_and_confirm()
         *asked.borrow(),
         [
             "stop quick",
-            "ask-update quick",
             "pad address:1a:2b:3c:4d:5e:da",
             "pad address:0a:1b:2c:3d:4e:14"
         ]
     );
-    asked.borrow_mut().clear();
-    // What the update costs is said before it is done.
-    running.on_update(log("update"));
-    running.set_pending_update_cost("restart".into());
-    running.set_pending_update("quick".into());
-    settle();
-    activate_shown(&app, "dialog-confirm");
-    assert_eq!(*asked.borrow(), ["update quick"]);
-    assert_eq!(running.get_pending_update(), "");
     asked.borrow_mut().clear();
 
     // Something wrong with it: not startable, and it says what.
@@ -1121,7 +1102,6 @@ fn the_pane_s_buttons_go_by_what_a_profile_is_and_the_dialogs_name_and_confirm()
     select("attic");
     assert!(find_by_accessible_id(&app, "profiles-by-hand").is_some());
     assert!(find_by_accessible_id(&app, "profiles-field-mode").is_none());
-    assert!(find_by_accessible_id(&app, "profiles-update").is_none());
 
     // The default profile keeps its name and is always kept; its row
     // carries its mark.
@@ -1249,29 +1229,6 @@ fn a_step_through_the_history_closes_a_dropdown_s_open_list() {
     assert!(!select.get_open());
 }
 
-/// What an update costs is answered a while after it is asked. An
-/// answer that comes with the Profiles pane left, or a dialog the pane
-/// was left with, isn't shown when the pane is next made: the ask is
-/// dropped, to be made again.
-#[test]
-fn an_update_asked_before_the_pane_was_left_is_not_shown_on_the_way_back() {
-    let app = app();
-    app.show().expect("the testing backend shows a window");
-    settle();
-    assert!(find_by_accessible_id(&app, "profiles-new").is_some());
-    app.invoke_navigate(Pane::Settings);
-    settle();
-    assert!(find_by_accessible_id(&app, "profiles-new").is_none());
-    let running = app.global::<Setups>();
-    running.set_pending_update_cost("restart".into());
-    running.set_pending_update("quick".into());
-    app.invoke_navigate(Pane::Profiles);
-    settle();
-    assert!(find_by_accessible_id(&app, "profiles-new").is_some());
-    assert!(find_by_accessible_id(&app, "dialog-confirm").is_none());
-    assert_eq!(running.get_pending_update(), "");
-}
-
 /// A profile's pad and a pad's profile are a click apart, and back
 /// returns to each in turn: what the Setups pane's links did, between
 /// the two panes that are left.
@@ -1293,12 +1250,7 @@ fn a_profile_s_pad_and_a_pad_s_profile_are_a_click_apart_and_back_returns() {
     app.window()
         .set_size(slint::LogicalSize::new(1000.0, 1600.0));
     let known = known();
-    let kept: Vec<String> = known
-        .profiles
-        .iter()
-        .map(|profile| profile.name.clone())
-        .collect();
-    setups::show(&app, setups::rows(&known.setups, &kept));
+    setups::show(&app, setups::rows(&known.setups));
     pads::show(
         &app,
         pads::rows(&known.pads, &known.setups, &known.profiles, &[]),
@@ -1761,30 +1713,6 @@ fn a_served_switch_has_a_control_of_its_own() {
     assert_eq!(*asked.borrow(), ["couch lights true"]);
 }
 
-/// A running profile with a change to take up and another the window
-/// still holds has Discard and, under it, Update…: Down goes from the
-/// one to the other.
-#[test]
-fn down_from_discard_is_the_update_under_it() {
-    use slint::platform::Key;
-    let app = app();
-    let (writer, _asked) = profiles::Writer::detached();
-    profiles::bind_edits(&app, &writer);
-    let pane = app.global::<Profiles>();
-    pane.invoke_select("quick".into());
-    settle();
-    // Its setup is stale already; a preset that needs a pad it hasn't
-    // been given is unfinished as well.
-    pane.invoke_set_field("quick".into(), "mode".into(), "unicast".into());
-    settle();
-    focus_by_keys(&app, "profiles-discard");
-    crate::support::press(&app, Key::DownArrow);
-    assert_eq!(
-        app.global::<ctrlassist_gui::Nav>().get_focus_id(),
-        "profiles-update"
-    );
-}
-
 /// Walking one profile's detail by keys scrolls that detail alone.
 /// Every profile has a detail at the same place, one of them shown:
 /// another's is at its top when it is next shown.
@@ -1862,21 +1790,13 @@ fn a_running_profile_that_is_deleted_keeps_a_row_to_stop_it() {
     let log = stopped.clone();
     app.global::<Setups>()
         .on_stop(move |name| log.borrow_mut().push(name.to_string()));
-    let kept: Vec<String> = known_now
-        .profiles
-        .iter()
-        .map(|profile| profile.name.clone())
-        .collect();
-    setups::show(&app, setups::rows(&known_now.setups, &kept));
+    setups::show(&app, setups::rows(&known_now.setups));
     profiles::show(&app, known_now);
     app.global::<Profiles>().invoke_select("quick".into());
     settle();
-    for id in ["profiles-gone", "profiles-stale"] {
-        assert!(find_by_accessible_id(&app, id).is_some(), "{id}");
-    }
-    // Nothing to update to, delete, or say how it starts.
+    assert!(find_by_accessible_id(&app, "profiles-gone").is_some());
+    // Nothing to delete, or say how it starts.
     for id in [
-        "profiles-update",
         "profiles-delete",
         "profiles-managed",
         "profiles-managed-chip",
@@ -1926,12 +1846,7 @@ fn a_running_profile_s_row_in_the_sidebar_says_its_state_and_opens_it() {
         ..known.setups[0].clone()
     };
     known.setups.push(long);
-    let kept: Vec<String> = known
-        .profiles
-        .iter()
-        .map(|profile| profile.name.clone())
-        .collect();
-    setups::show(&app, setups::rows(&known.setups, &kept));
+    setups::show(&app, setups::rows(&known.setups));
     profiles::show(&app, known);
     settle();
     let label = |name: &str| {
@@ -2075,7 +1990,7 @@ fn a_running_profile_s_row_in_the_sidebar_says_its_state_and_opens_it() {
         name: "attic".to_string(),
         ..more[0].clone()
     });
-    setups::show(&app, setups::rows(&more, &kept));
+    setups::show(&app, setups::rows(&more));
     for _ in 0..4 {
         settle();
     }
@@ -2091,10 +2006,7 @@ fn a_running_profile_s_row_in_the_sidebar_says_its_state_and_opens_it() {
     };
     setups::show(
         &app,
-        setups::rows(
-            &[state("den", Phase::Failed), state("nook", Phase::Starting)],
-            &kept,
-        ),
+        setups::rows(&[state("den", Phase::Failed), state("nook", Phase::Starting)]),
     );
     settle();
     assert_eq!(label("den").as_deref(), Some("den: failed"));
@@ -2118,18 +2030,13 @@ fn a_profile_that_stopped_under_focus_takes_none_as_it_runs_again() {
 
     let app = app();
     app.show().expect("the testing backend shows a window");
-    let kept: Vec<String> = known()
-        .profiles
-        .iter()
-        .map(|profile| profile.name.clone())
-        .collect();
     let quick = known().setups.remove(0);
     let attic = Setup {
         name: "attic".to_string(),
         ..quick.clone()
     };
     let both = [attic.clone(), quick];
-    setups::show(&app, setups::rows(&both, &kept));
+    setups::show(&app, setups::rows(&both));
     settle();
     let focus = || app.global::<Nav>().get_focus_id().to_string();
     // Down the rail to its row, past the panes' items, each showing
@@ -2146,7 +2053,7 @@ fn a_profile_that_stopped_under_focus_takes_none_as_it_runs_again() {
 
     // It stops, and its row goes with focus on it; the keys go on from
     // the active pane's item.
-    setups::show(&app, setups::rows(&[attic], &kept));
+    setups::show(&app, setups::rows(&[attic]));
     for _ in 0..4 {
         settle();
     }
@@ -2156,7 +2063,7 @@ fn a_profile_that_stopped_under_focus_takes_none_as_it_runs_again() {
     assert_eq!(focus(), "sidebar-about");
 
     // It runs again: its row is back, and focus is where it was.
-    setups::show(&app, setups::rows(&both, &kept));
+    setups::show(&app, setups::rows(&both));
     for _ in 0..4 {
         settle();
     }
@@ -2176,13 +2083,8 @@ fn a_running_profile_s_row_keeps_focus_through_rows_made_in_the_background() {
 
     let app = app();
     app.show().expect("the testing backend shows a window");
-    let kept: Vec<String> = known()
-        .profiles
-        .iter()
-        .map(|profile| profile.name.clone())
-        .collect();
     let quick = known().setups.remove(0);
-    setups::show(&app, setups::rows(std::slice::from_ref(&quick), &kept));
+    setups::show(&app, setups::rows(std::slice::from_ref(&quick)));
     settle();
     let focus = || app.global::<Nav>().get_focus_id().to_string();
     app.invoke_focus_active_sidebar_item();
@@ -2202,7 +2104,7 @@ fn a_running_profile_s_row_keeps_focus_through_rows_made_in_the_background() {
         name: "attic".to_string(),
         ..quick.clone()
     };
-    setups::show(&app, setups::rows(&[attic, quick], &kept));
+    setups::show(&app, setups::rows(&[attic, quick]));
     refocus();
     refocus();
     window.dispatch_event(WindowEvent::WindowActiveChanged(true));
@@ -2392,7 +2294,7 @@ fn a_dropdown_closes_its_open_list_as_the_daemon_goes() {
     assert!(select.get_open());
 
     app.set_daemon_available(false);
-    setups::show(&app, setups::rows(&[], &[]));
+    setups::show(&app, setups::rows(&[]));
     profiles::show(&app, Known::default());
     for _ in 0..4 {
         settle();

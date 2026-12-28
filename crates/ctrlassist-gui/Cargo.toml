@@ -15,8 +15,13 @@ publish.workspace = true
 name = "ctrlassist_gui_ui"
 path = "src/lib.rs"
 
-[dependencies]
-slint = { workspace = true }
+# The desktop's side of Slint, and a browser's: the workspace's entry
+# says which is which.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+slint = { workspace = true, features = ["backend-winit-wayland", "gettext", "unstable-winit-030"] }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+slint = { workspace = true, features = ["backend-winit"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

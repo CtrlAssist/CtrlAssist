@@ -69,3 +69,5 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 
 - [`rumble-routing-model.md`](rumble-routing-model.md) — the alternatives to level-based rumble routing and the prior art behind the choice, kept in case it is revisited.
 - [`steam-controller-haptics.md`](steam-controller-haptics.md) — a Haptics choice of its own beside Rumble, for a trackpad's clicks to go to whoever touches it.
+- [`virtual-dualsense-haptics-to-usb-pads.md`](virtual-dualsense-haptics-to-usb-pads.md) — a game's haptics, written to a Bluetooth virtual DualSense, passed on to a USB pad behind it too.
+- [`virtual-dualsense-game-speaker.md`](virtual-dualsense-game-speaker.md) — the speaker sound a game writes to a Bluetooth virtual DualSense sent on to the pads' speakers.

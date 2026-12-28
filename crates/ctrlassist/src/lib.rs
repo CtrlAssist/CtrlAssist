@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 
+pub mod bridge;
 #[cfg(feature = "client")]
 mod client;
 #[cfg(feature = "client")]

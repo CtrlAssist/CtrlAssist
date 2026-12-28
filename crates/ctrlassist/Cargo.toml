@@ -22,8 +22,6 @@ interface = ["dep:gettext-rs", "dep:toml"]
 # them, which is what builds for a browser.
 client = [
     "ctrlassist-protocol/transport",
-    "dep:serde",
-    "dep:serde_json",
     "dep:tracing",
     "dep:zenoh",
     "dep:zenoh-ext",
@@ -35,8 +33,8 @@ default = ["client"]
 [dependencies]
 ctrlassist-protocol = { workspace = true }
 futures-util = { workspace = true }
-serde = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 # Not the workspace's, whose features a browser can't build: the model's
 # asking needs a task and a channel of it and no more, and the clients
 # add what they use.

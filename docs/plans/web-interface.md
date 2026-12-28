@@ -4,7 +4,7 @@
 
 - **Status:** the approach, planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. Nothing is built but the spikes, which are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
 - **Branch:** `feat/web-interface`, the plan and the build on one line, on top of [the removal](kept-profile-runs.md)'s `refactor/remove-update` (#169), which the maintainer put first on 2026-12-27.
-- **Next action:** [the bridge](#the-bridge)'s second step: the frames, and the service's end, with a test that speaks the frames to it by hand. Its first is built: nothing in the SDK but its connection touches the zenoh session.
+- **Next action:** [the bridge](#the-bridge)'s third step: tasks and time behind functions of the SDK's with a side for each target. Built: nothing in the SDK but its connection touches the zenoh session; and the frames, with the service's end, `ctrlassist::bridge::serve`, which a test speaks to by hand. The token for the port is planned with the maintainer before any port is given the bridge.
 
 ## Goal
 
@@ -138,7 +138,7 @@ How the page reaches the daemon, as the maintainer chose on 2026-12-28 after [th
 | | the services' tokens, whole at each change |
 | | the session's id, and whether its link to the daemon is lost, at each change |
 
-Only keys under `ctrlassist/` are taken. The frames' types are a plain module of the SDK, so both ends are one definition.
+Only keys under `ctrlassist/` are taken. The frames' types are a plain module of the SDK, so both ends are one definition. As built, each thing the page asks names the session it is asked on, and one asked on a session that has gone is not done: the page declares again on each session, as a client's own mirrors do, in place of the bridge doing it for the page.
 
 **Both ends live in the SDK.** The page's end is the connection built for a browser. The service's end is a function of the SDK's that takes a socket's two halves and serves one page on the SDK's own connection, so that it finds the daemon, waits for it and loses it exactly as a client does; the web service hands it each WebSocket and is otherwise the guard and the page's files. One test then runs a client through both ends against a daemon, with no browser.
 

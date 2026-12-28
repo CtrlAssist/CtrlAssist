@@ -108,6 +108,12 @@ pub(crate) enum LivelinessTokens {
 impl LivelinessTokens {
     /// Returns the keys of the tokens held. Empty unless the set is
     /// `Complete`.
+    /// Returns whether every token there was when the session began
+    /// has arrived, so that the set is whole.
+    pub(crate) fn is_complete(&self) -> bool {
+        matches!(self, Self::Complete(_))
+    }
+
     pub(crate) fn keys(&self) -> impl Iterator<Item = &String> {
         let complete = match self {
             Self::Complete(keys) => Some(keys),
@@ -317,6 +323,26 @@ impl DaemonSession {
             .map(|declared| Subscription::FromNow {
                 _declared: declared,
             })
+    }
+
+    /// Calls the rpc at `key` with the encoded request `body`, and
+    /// returns the reply as it came: for the bridge, which passes a call
+    /// on for a page and doesn't know its types. Nothing ends it sooner
+    /// than the call ends itself.
+    pub(crate) async fn call_raw(
+        &self,
+        key: &str,
+        body: &[u8],
+        untimed: bool,
+        reissue: bool,
+    ) -> std::result::Result<Vec<u8>, RpcError> {
+        self.caller.call_raw(key, body, untimed, reissue).await
+    }
+
+    /// Returns a receiver for whether the session's link to its daemon
+    /// is lost.
+    pub(crate) fn link_lost(&self) -> watch::Receiver<bool> {
+        self.link_lost.clone()
     }
 
     /// Declares the liveliness token `key` as this session's own.

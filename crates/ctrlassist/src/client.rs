@@ -211,6 +211,11 @@ impl DaemonClient {
         Self::from_connection(Connection::with_session(session).await)
     }
 
+    /// Returns the connection this client keeps.
+    pub(crate) fn connection(&self) -> &Connection {
+        &self.connection
+    }
+
     fn from_connection(connection: Connection) -> Self {
         let mirror = LifetimeMirror::<DaemonMirror>::start(&connection);
         Self {

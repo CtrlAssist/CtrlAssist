@@ -1,12 +1,12 @@
-# Web interface
+# WebUI
 
-The settings window can be opened as a page in a web browser on the same computer. It is meant for Steam's Big Picture mode and the Steam overlay, whose built-in browser can show it without leaving a game, steered with a controller. It is experimental: read [what to know first](#what-to-know-first).
+The WebUI is the settings window opened as a page in a web browser on the same computer. It is meant for Steam's Big Picture mode and the Steam overlay, whose built-in browser can show it without leaving a game, steered with a controller. It is experimental: read [what to know first](#what-to-know-first).
 
 The page is the same window, with the same panes. The [GUI & Tray](../guide/gui-tray.md) page describes them.
 
 ## Turning it on
 
-The web interface is off until you turn it on. To have it start each time you log in, run this once in a terminal:
+The WebUI is off until you turn it on. To have it start each time you log in, run this once in a terminal:
 
 ```sh
 systemctl --user enable --now ctrlassist-web.service
@@ -15,7 +15,7 @@ systemctl --user enable --now ctrlassist-web.service
 On NixOS, set the module's option and rebuild instead:
 
 ```nix
-services.ctrlassist.web = true;
+services.ctrlassist.webui = true;
 ```
 
 To have it only when you want it, run this in a terminal, which keeps running until you stop it with Ctrl+C:
@@ -34,10 +34,16 @@ http://127.0.0.1:7878/
 
 In Steam, open the overlay's web browser, or the browser in Big Picture mode, and enter the same address. Add it as a bookmark there so you don't have to type it again.
 
-If another program already uses that port, start the web interface with another one, and use that number in the address:
+If another program already uses that port, start the WebUI on another one, and use that number in the address:
 
 ```sh
 ctrlassist service web --port 7900
+```
+
+On NixOS, with the option above turned on, name the port beside it:
+
+```nix
+services.ctrlassist.port = 7900;
 ```
 
 ## What to know first

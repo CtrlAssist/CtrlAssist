@@ -9,6 +9,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`bundle-keys-in-reading-order.md`](bundle-keys-in-reading-order.md) — the diagnostic bundle's keys in the order its doc shows, where they are printed alphabetically.
 - [`profile-reset-all.md`](profile-reset-all.md) — one reset for every field of a profile in the settings window.
 - [`live-view-only-while-seen.md`](live-view-only-while-seen.md) — the window following a pad's state only while it is seen, not minimized or covered.
+- [`interfaces-still-apart.md`](interfaces-still-apart.md) — what the window, the terminal interface and the tray still each do their own way, where the interface model has a rule or could.
 - [`clients-shown-in-the-uis.md`](clients-shown-in-the-uis.md) — a row for each connected client on the window's About page and in the terminal interface.
 - [`serve-without-zenoh-types.md`](serve-without-zenoh-types.md) — a client serving on each of its sessions through the SDK, without holding zenoh's session.
 - [`unanswered-state-for-a-stalled-daemon.md`](unanswered-state-for-a-stalled-daemon.md) — a state for a daemon that doesn't answer, in place of the two seconds a call waits to find out.

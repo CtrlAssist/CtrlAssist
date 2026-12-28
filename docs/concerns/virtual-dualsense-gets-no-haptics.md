@@ -9,7 +9,7 @@ A game under Proton plays a DualSense's haptics, the waveform its actuators play
 - **A DualSense on USB, no setup running:** haptics felt. The game had three audio streams, two of them into the pad's own card, `alsa_output.usb-Sony_Interactive_Entertainment_DualSense_Wireless_Controller-00.Direct__Direct__sink`, four channels, one with that card as its `target.object`.
 - **A DualSense on Bluetooth, no setup running:** trigger effects and rumble, no haptics. No DualSense node was in PipeWire, and the game had one stereo stream. Proton's `winedevice.exe` held the pad's raw node.
 - **The same DualSense on USB behind a `solo` setup's virtual DualSense:** trigger effects and rumble, no haptics. The game had one stereo stream, to the desktop's default output, and none to a pad's card; the setup's sink, `CtrlAssist solo`, was linked to the pad's card, front pair to front and rear (the actuators) to rear, as designed.
-- **The desktop's default output set to `CtrlAssist solo`:** the actuators followed the game's whole mix, its music and voices, not the effects a game authors for them. The game's stereo went into the four-channel sink, the rear pair was filled from it, and the rear pair is the actuators.
+- **The desktop's default output set to `CtrlAssist solo`:** the actuators followed the game's whole mix, its music and voices, not the effects a game authors for them: audio-to-haptics, not authored haptics. The game's stereo went into the four-channel sink, the rear pair was filled from it, and the rear pair is the actuators.
 
 **Why,** read in Valve's Wine (`ValveSoftware/wine`, branch `experimental_10.0`, 2026-12-27):
 

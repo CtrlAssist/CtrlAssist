@@ -600,9 +600,9 @@ impl DaemonClient {
     ///
     /// A setup that is still starting is stopped too: whatever its
     /// start is waiting on is abandoned, and the start is refused with
-    /// [`ErrorCode::SetupFailed`]. The same goes for a setup that an
-    /// update is restarting: it stays stopped, and the update is
-    /// refused with [`ErrorCode::SetupFailed`].
+    /// [`ErrorCode::SetupFailed`]. The same goes for a setup that a
+    /// change kept for it is restarting: it stays stopped, and the put
+    /// says the change wasn't taken, with [`ErrorCode::SetupFailed`].
     ///
     /// # Errors
     ///
@@ -619,54 +619,6 @@ impl DaemonClient {
             name: name.to_string(),
         };
         self.call::<setup::Stop>(&request).await.map(|_| ())
-    }
-
-    /// Updates the setup `name` to its profile as the daemon keeps it
-    /// now, for use after [`Self::put_profile`]. With `apply` set to
-    /// `false`, only reports what the update would cost.
-    ///
-    /// [`UpdateReport::disruptive`] in the result says whether the setup's
-    /// virtual pads are created again, which a game sees as its pad
-    /// disconnecting. A profile that keeps the setup's virtual pads and
-    /// its way of hiding pads is applied live, without that. Any other
-    /// change, or a setup that has failed, needs a restart.
-    ///
-    /// With `apply`, returns once the setup is running again, or held
-    /// if a pad it needs isn't connected. [`UpdateReport::start`] is then
-    /// the number of the start it runs as.
-    /// After a restart, that is the number the new start is published
-    /// under, which distinguishes it from any other start of the same
-    /// name, whatever this client's mirror has seen of it.
-    ///
-    /// As for a start, the call waits for the answer for as long as the
-    /// daemon is there, up to six hours.
-    ///
-    /// # Errors
-    ///
-    /// The daemon refuses with:
-    ///
-    /// - [`ErrorCode::UnknownSetup`] if there is no setup of that name.
-    /// - [`ErrorCode::InvalidProfile`] or [`ErrorCode::UnknownProfile`]
-    ///   if what is kept now can't be run. The setup then carries on as
-    ///   it was.
-    /// - [`ErrorCode::SetupBusy`], with `apply`, while the setup is
-    ///   starting, stopping or taking up an earlier change, or if it
-    ///   stops before the change is made.
-    /// - [`ErrorCode::SetupFailed`] if a pad can't be taken as the
-    ///   profile asks, and the setup carries on as it was; if the setup
-    ///   failed as it took up the change, and is left failed; or if a
-    ///   restart's new start failed, and it is left stopped.
-    ///
-    /// Otherwise fails as [`Self::start_setup`] does, including with
-    /// [`Error::Gone`], and as any rpc can. An update that needs a
-    /// restart stops the setup before it starts it again, so if the new
-    /// start is refused, the setup is left stopped.
-    pub async fn update_setup(&self, name: &str, apply: bool) -> Result<UpdateReport> {
-        let request = rpc::UpdateRequest {
-            name: name.to_string(),
-            apply,
-        };
-        self.call::<setup::Update>(&request).await
     }
 
     /// Selects another input or output of the node `node` in the setup

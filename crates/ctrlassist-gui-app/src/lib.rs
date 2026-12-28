@@ -235,7 +235,6 @@ pub fn run() -> Result<()> {
     pads::wire(&app, &daemon, &nav);
     live::wire(&app, &daemon);
     setups::bind_links(&app, &nav);
-    setups::wire(&app, &daemon);
     let profile_writer = profiles::wire(&app, &daemon, &nav);
     rt.spawn(state::follow(daemon, tray, app.as_weak()));
     // The desktop's accent color, from the settings portal: with no

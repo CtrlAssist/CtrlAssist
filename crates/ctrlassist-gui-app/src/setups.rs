@@ -1,20 +1,17 @@
 //! The running profiles: a row for each setup from the daemon's mirror,
-//! which the Profiles pane's STATUS group shows, the banner for what the
-//! daemon refuses of a setup, and the group's question of what an update
-//! would cost. What the group asks a setup to do is sent with what the
-//! pane asks of its profile, in `profiles`.
+//! which the Profiles pane's STATUS group shows, and the banner for what
+//! the daemon refuses of a setup. What the group asks a setup to do is
+//! sent with what the pane asks of its profile, in `profiles`.
 
-use ctrlassist::{DaemonClient, Setup, interface};
-use gettextrs::gettext;
+use ctrlassist::{Setup, interface};
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tracing::warn;
 
-use crate::{AppWindow, ErrorState, Errors, SetupNodeRow, SetupRow, Setups, on_ui};
+use crate::{AppWindow, ErrorState, SetupNodeRow, SetupRow, Setups};
 
-/// The rows, in name order. `kept` is the names of the profiles kept
-/// now.
+/// The rows, in name order.
 #[must_use]
-pub fn rows(setups: &[Setup], kept: &[String]) -> Vec<SetupRow> {
+pub fn rows(setups: &[Setup]) -> Vec<SetupRow> {
     interface::listed_setups(setups)
         .into_iter()
         .map(|setup| {
@@ -35,8 +32,6 @@ pub fn rows(setups: &[Setup], kept: &[String]) -> Vec<SetupRow> {
             SetupRow {
                 name: SharedString::from(setup.name.as_str()),
                 phase: SharedString::from(setup.phase.as_str()),
-                stale: setup.stale,
-                profile_kept: kept.contains(&setup.name),
                 nodes: ModelRc::new(VecModel::from(nodes)),
             }
         })
@@ -91,33 +86,5 @@ pub fn bind_links(app: &AppWindow, nav: &crate::nav::NavHandles) {
         if let Some(app) = weak.upgrade() {
             go_profile(&app, profile);
         }
-    });
-}
-
-/// Binds the pane's question of what an update would cost, which its
-/// dialog says. It changes nothing, so it is asked at once; the stop,
-/// the update itself and the hand-over go by the profile's lane, with
-/// what the pane asks of the profile (`profiles::bind_edits`).
-pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient) {
-    let (weak, client) = (app.as_weak(), daemon.clone());
-    app.global::<Setups>().on_ask_update(move |name| {
-        let (weak, client, name) = (weak.clone(), client.clone(), name.to_string());
-        tokio::spawn(async move {
-            match client.update_setup(&name, false).await {
-                Ok(cost) => on_ui(&weak, move |app| {
-                    let setups = app.global::<Setups>();
-                    setups.set_pending_update_cost(SharedString::from(if cost.disruptive {
-                        "restart"
-                    } else {
-                        "seamless"
-                    }));
-                    setups.set_pending_update(SharedString::from(name));
-                }),
-                Err(error) => {
-                    let banner = banner(Err((gettext("The setup can't be updated"), error)));
-                    on_ui(&weak, move |app| app.global::<Errors>().set_setups(banner));
-                }
-            }
-        });
     });
 }

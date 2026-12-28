@@ -39,13 +39,6 @@ enum Answer {
     /// A rename whose new name is kept and whose old one couldn't be
     /// deleted, and why.
     Both(String),
-    /// What taking a setup's changed profile up would cost.
-    Cost {
-        /// The setup.
-        setup: String,
-        /// Whether its virtual pads would be made anew.
-        disruptive: bool,
-    },
 }
 
 /// Asks the daemon for what a key asked for, as every interface asks.
@@ -57,12 +50,6 @@ async fn perform(daemon: DaemonClient, request: Request) -> Answer {
 /// What the status line says of what came of `request`: the interface
 /// model's sentence, with the daemon's reason after it.
 fn said(request: &Request, outcome: Outcome) -> Answer {
-    if let (Request::Cost(setup), Outcome::Cost { disruptive }) = (request, &outcome) {
-        return Answer::Cost {
-            setup: setup.clone(),
-            disruptive: *disruptive,
-        };
-    }
     match interface::notice(request, &outcome) {
         Some(notice) => match notice.kind {
             NoticeKind::Refused => Answer::Refused(notice.line()),
@@ -103,7 +90,7 @@ where
 }
 
 /// Takes the daemon's answer to something asked.
-fn answer(picks: &mut PendingPicks, app: &mut App, view: &View, answered: Answered<Answer>) {
+fn answer(picks: &mut PendingPicks, app: &mut App, answered: Answered<Answer>) {
     let Answered {
         request,
         came,
@@ -144,7 +131,6 @@ fn answer(picks: &mut PendingPicks, app: &mut App, view: &View, answered: Answer
             app.refuse(why);
         }
         Answer::Both(why) => app.refuse(why),
-        Answer::Cost { setup, disruptive } => app.costed(view, &setup, disruptive),
         Answer::Done(None) => {}
     }
 }
@@ -235,7 +221,7 @@ where
             // draw again on.
             () = &mut answered, if !view.known => {}
             Some(answered) = asking.answered(|request| perform(daemon.clone(), request)) => {
-                answer(&mut picks, &mut app, &view, answered);
+                answer(&mut picks, &mut app, answered);
             }
             _ = terminate.recv() => return Ok(()),
             _ = hangup.recv() => return Ok(()),
@@ -295,8 +281,7 @@ mod tests {
 
     /// What the status line says of what came of a request is the
     /// interface model's sentence, as a refusal, as something kept and
-    /// not finished, or as done; and what an update would cost is its
-    /// own answer.
+    /// not finished, or as done.
     #[test]
     fn what_came_of_a_request_is_said_on_the_status_line() {
         let refused = || ctrlassist::Error::Rpc {
@@ -326,13 +311,6 @@ mod tests {
             Answer::Done(Some("'couch' restarted to take the change".to_string()))
         );
         assert_eq!(said(&put, Outcome::Done), Answer::Done(None));
-        assert_eq!(
-            said(&Request::Cost(name()), Outcome::Cost { disruptive: true }),
-            Answer::Cost {
-                setup: name(),
-                disruptive: true,
-            }
-        );
     }
 
     /// Started on a socket that isn't the user's own, with no daemon
@@ -465,8 +443,7 @@ mod tests {
             let perform = performer(&self.fake);
             let answered = self.asking.answered(perform).await.unwrap();
             let request = answered.request.clone();
-            let view = self.seen();
-            answer(&mut self.picks, &mut self.app, &view, answered);
+            answer(&mut self.picks, &mut self.app, answered);
             request
         }
 

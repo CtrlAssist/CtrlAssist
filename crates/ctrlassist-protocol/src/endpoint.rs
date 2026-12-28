@@ -317,10 +317,6 @@ pub mod setup {
             Start = "start" (rpc::SetupRequest) -> rpc::Ack, untimed;
             /// Stops a setup. Replies once its virtual pads are gone.
             Stop = "stop" (rpc::SetupRequest) -> rpc::Ack, untimed;
-            /// Updates a setup to its profile as it is kept now, or
-            /// reports what doing so would cost. Replies once the setup
-            /// is running or held again.
-            Update = "update" (rpc::UpdateRequest) -> rpc::UpdateReport, untimed;
             /// Makes a node select another input or output. Replies
             /// once the input thread has been asked; the setup's state
             /// shows when the change has been made.

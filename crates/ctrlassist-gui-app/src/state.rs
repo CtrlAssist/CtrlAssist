@@ -171,17 +171,7 @@ impl Snapshot {
             app,
             crate::pads::rows(&seen.pads, &seen.setups, &seen.profiles, &seen.identities),
         );
-        crate::setups::show(
-            app,
-            crate::setups::rows(
-                &seen.setups,
-                &seen
-                    .profiles
-                    .iter()
-                    .map(|profile| profile.name.clone())
-                    .collect::<Vec<_>>(),
-            ),
-        );
+        crate::setups::show(app, crate::setups::rows(&seen.setups));
         crate::profiles::show(
             app,
             crate::profiles::Known {

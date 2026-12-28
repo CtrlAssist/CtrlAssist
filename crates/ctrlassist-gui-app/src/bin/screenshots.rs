@@ -292,7 +292,6 @@ fn running(
             haptics: Vec::new(),
         }],
         nodes,
-        stale: false,
         behind: None,
     }
 }

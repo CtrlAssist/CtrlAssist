@@ -545,7 +545,6 @@ mod tests {
                 .collect(),
             sinks: Vec::new(),
             nodes: Vec::new(),
-            stale: false,
             behind: None,
         }
     }

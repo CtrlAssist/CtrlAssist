@@ -95,14 +95,6 @@ msgid "The setup couldn't be stopped"
 msgstr ""
 
 #: crates/ctrlassist/src/interface/notices.rs
-msgid "The setup couldn't be updated"
-msgstr ""
-
-#: crates/ctrlassist/src/interface/notices.rs
-msgid "What an update would cost couldn't be asked"
-msgstr ""
-
-#: crates/ctrlassist/src/interface/notices.rs
 msgid "Control couldn't be handed over"
 msgstr ""
 
@@ -168,16 +160,6 @@ msgstr ""
 #: crates/ctrlassist/src/interface/notices.rs
 #, rust-format
 msgid "'{0}' restarted to take the change"
-msgstr ""
-
-#: crates/ctrlassist/src/interface/notices.rs
-#, rust-format
-msgid "'{0}' restarted with its profile"
-msgstr ""
-
-#: crates/ctrlassist/src/interface/notices.rs
-#, rust-format
-msgid "'{0}' took its profile up as it runs"
 msgstr ""
 
 #: crates/ctrlassist/src/interface/setups.rs

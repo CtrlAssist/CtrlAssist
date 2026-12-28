@@ -104,15 +104,6 @@ pub enum Command {
         #[arg(add = setup_completions())]
         setup: String,
     },
-    /// Have a running setup take up its profile as it is kept now.
-    Update {
-        /// The setup's name.
-        #[arg(add = setup_completions())]
-        setup: String,
-        /// Only say what the update would cost; change nothing.
-        #[arg(long)]
-        dry_run: bool,
-    },
     /// Have a node of a setup select another input or output. Nodes that
     /// follow one named switch select together, whichever is named.
     Select {

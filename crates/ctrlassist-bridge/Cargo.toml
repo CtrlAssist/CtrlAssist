@@ -1,0 +1,27 @@
+[package]
+name = "ctrlassist-bridge"
+description = "CtrlAssist's bridge: how a client that can't open a zenoh session, a page in a browser, reaches the daemon through one that can"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The bridge's own end, which serves a page on a client's sessions. The
+# page's end needs none of it.
+service = ["tokio/macros", "tokio/rt"]
+
+[dependencies]
+ctrlassist = { workspace = true, features = ["client"] }
+ctrlassist-protocol = { workspace = true }
+futures-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Not the workspace's, whose features a browser can't build.
+tokio = { version = "1", default-features = false, features = ["sync"] }
+
+[lints]
+workspace = true

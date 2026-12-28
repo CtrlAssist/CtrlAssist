@@ -4,7 +4,7 @@
 
 - **Status:** the approach, planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. Nothing is built but the spikes, which are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
 - **Branch:** `feat/web-interface`, the plan and the build on one line, on top of [the removal](kept-profile-runs.md)'s `refactor/remove-update` (#169), which the maintainer put first on 2026-12-27.
-- **Next action:** the bridge moved to [a crate of its own behind a seam in the SDK](#the-bridge-out-of-the-sdk), as the maintainer chose on 2026-12-28: first the protocol's rpc table and its call error had without zenoh, then the seam, then the crate with a client tested through both ends, then the browser's side, until the SDK's clients build for a browser.
+- **Next action:** the maintainer's read of the stack; then the token for the port, planned with them, and the web service that gives the bridge one; then the window's driver. Built: the SDK's clients build for a browser, carried by [the bridge](#the-bridge-out-of-the-sdk), which is a crate of its own at a seam in the SDK, and a client is tested through both of its ends against a daemon on the desktop. Not yet run in a browser: the browser's tasks and clock under the clients, and nothing turns a WebSocket into the bridge's frames yet.
 
 ## Goal
 

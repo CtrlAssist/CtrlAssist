@@ -171,7 +171,7 @@ anyhow = { workspace = true }
 # maps to Arg::add, which is gated behind it.
 clap = { workspace = true, features = ["unstable-ext"] }
 clap_complete = { workspace = true }
-ctrlassist = { workspace = true }
+ctrlassist = { workspace = true, features = ["zenoh"] }
 ctrlassist-daemon = { workspace = true }
 ctrlassist-diagnostic = { workspace = true }
 ctrlassist-protocol = { workspace = true, features = ["transport"] }

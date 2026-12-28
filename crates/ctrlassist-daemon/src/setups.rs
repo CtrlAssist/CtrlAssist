@@ -1198,9 +1198,14 @@ fn give_raw(pad: &mut Pad, token: Token, (hiding, errand): Asking<'_>) {
     {
         warn!(%error, "a pad's raw node can't be written to or read; it gets rumble and nothing else, and its motion and touchpad rest");
     }
-    // A DualSense on Bluetooth has no sound card: what it is to feel is
-    // written there too. None for any other, nor for one that was on
-    // Bluetooth before and isn't now.
+    note_feed(pad, hiding);
+}
+
+/// Notes how the daemon feeds `pad` its sound, once it has its raw node:
+/// a DualSense on Bluetooth has no sound card, so what it is to feel is
+/// written there too. None for any other, nor for one that was on
+/// Bluetooth before and isn't now.
+fn note_feed(pad: &mut Pad, hiding: &Hiding) {
     let id = pad.identifiers().id().to_string();
     let feed = pad
         .take_sound()
@@ -1544,9 +1549,14 @@ fn take(
     if of_a_stream
         && pad.could_take_output()
         && let Some(raw) = stream_raw(node, &wanted.handed)
-        && let Err(error) = pad.set_raw(raw)
     {
-        warn!(node = %node.display(), %error, "a stream's pad's raw node can't be read; its motion and touchpad stay at rest");
+        match pad.set_raw(raw) {
+            // Fed its sound there as a hidden pad on Bluetooth is.
+            Ok(()) => note_feed(&mut pad, hiding),
+            Err(error) => {
+                warn!(node = %node.display(), %error, "a stream's pad's raw node can't be read; its motion and touchpad stay at rest");
+            }
+        }
     }
     Ok((pad, None))
 }
@@ -2165,11 +2175,18 @@ impl Reactor {
     pub(crate) fn want_audio(&mut self) {
         let mut wanted = self.setups.audio(&self.book);
         let feeds = self.hiding.feeds.lock();
+        // A feed is kept past the pad it was taken from: one is fed now
+        // where a running setup has the pad, hidden, or a stream's, which
+        // is never hidden and whose raw node its host handed over.
         wanted.feeds = feeds
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
-            .filter(|(pad, _)| wanted.pads.contains_key(*pad))
-            .filter(|(pad, _)| self.book.hidden(pad))
+            .filter(|(pad, _)| {
+                wanted
+                    .pads
+                    .get(*pad)
+                    .is_some_and(|node| self.book.hidden(pad) || Stream::of_pad(node).is_some())
+            })
             .map(|(pad, feed)| (pad.clone(), feed.clone()))
             .collect();
         if wanted != self.sounds {

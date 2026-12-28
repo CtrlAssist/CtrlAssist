@@ -25,7 +25,7 @@ use ctrlassist_protocol::endpoint::{profile, setup};
 use ctrlassist_protocol::error::{ErrorCode, WireError};
 use ctrlassist_protocol::payload::{self, Phase};
 use ctrlassist_protocol::profile::{
-    HideMode, Identity, PadRef, Plan, PlannedSink, Profile, ProfileError,
+    HapticsSource, HideMode, Identity, PadRef, Plan, PlannedSink, Profile, ProfileError,
 };
 use ctrlassist_protocol::serve::Responder;
 use ctrlassist_protocol::{keys, rpc};
@@ -35,11 +35,11 @@ use zenoh::query::Query;
 use crate::audio;
 use crate::blacklist::Blacklist;
 use crate::book::Book;
-use crate::device_identity;
 use crate::hiding::{Errand, Hidden, Hiding, Reading, Token, Unhidden};
 use crate::hotplug::Holds;
 use crate::mirror::{Mirrored, Of};
 use crate::reactor::Reactor;
+use crate::{device_haptics_source, device_identity};
 
 /// One of a setup's pads.
 #[derive(Debug)]
@@ -99,6 +99,10 @@ struct Entry {
     reason: Option<String>,
     slots: Vec<Slot>,
     sinks: Vec<payload::SetupSink>,
+    /// Where each virtual pad has the actuators of the Bluetooth DualSenses
+    /// behind it take their haptics from, by sink number: what it was made
+    /// with.
+    haptics: Vec<HapticsSource>,
     /// Every node, by node number: its name, and what it would select
     /// between if it selects.
     nodes: Vec<(String, Vec<String>)>,
@@ -530,15 +534,21 @@ fn audio_nodes(plan: &Plan) -> Vec<AudioNode> {
 }
 
 impl Entry {
-    /// Whether `plan` is of the virtual pads this setup has: as many,
-    /// of the same identities, on the same bus, in the same order. Then the setup can take
-    /// it as it runs, whatever else differs, its pads included: a
-    /// virtual pad is made anew only to be another thing to a game.
+    /// Whether `plan` is of the virtual pads this setup has: as many, of
+    /// the same identities, on the same bus and taking the haptics of the
+    /// pads behind from the same place, in the same order. Then the setup
+    /// can take it as it runs, whatever else differs, its pads included:
+    /// a virtual pad is made anew only to be another thing to a game, or
+    /// to the pads behind it.
     fn has_the_virtual_pads_of(&self, plan: &Plan) -> bool {
         self.sinks.len() == plan.sinks.len()
             && self.sinks.iter().zip(&plan.sinks).all(|(has, sink)| {
                 has.identity == sink.identity.as_str() && has.bluetooth == sink.bluetooth
             })
+            && self
+                .haptics
+                .iter()
+                .eq(plan.sinks.iter().map(|sink| &sink.haptics_source))
     }
 
     /// Running with every pad there, held without one.
@@ -1531,7 +1541,7 @@ fn make_sink(
 ) -> std::io::Result<VirtualPad> {
     let (home, data) = dualsense;
     let name = &sink.name;
-    match sink.identity {
+    let made = match sink.identity {
         Identity::DualSense => {
             VirtualPad::dualsense(data, address_of(home, setup, name), sink.bluetooth)
         }
@@ -1545,7 +1555,8 @@ fn make_sink(
         identity @ (Identity::Generic | Identity::Xbox) => {
             VirtualPad::create(device_identity(identity))
         }
-    }
+    };
+    made.map(|pad| pad.with_haptics_source(device_haptics_source(sink.haptics_source)))
 }
 
 /// What the start `id` of the setup `setup` goes by in Steam's
@@ -2152,6 +2163,7 @@ impl Reactor {
             phase: Phase::Starting,
             reason: None,
             slots,
+            haptics: plan.sinks.iter().map(|sink| sink.haptics_source).collect(),
             sinks: plan
                 .sinks
                 .iter()
@@ -4437,6 +4449,7 @@ mod tests {
             phase,
             reason: None,
             slots,
+            haptics: plan.sinks.iter().map(|sink| sink.haptics_source).collect(),
             sinks: vec![payload::SetupSink {
                 battery: None,
                 name: "virtual".to_string(),
@@ -5447,6 +5460,26 @@ mod tests {
         rig.reactor.profiles.put("couch", &grabbed).unwrap();
         let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
         assert!(cost.disruptive, "its pads would be taken another way");
+    }
+
+    /// Where the pads behind a virtual pad take their haptics from is what
+    /// the virtual pad was made with, so a profile that changes it costs a
+    /// start afresh, and one that says it again costs nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn another_haptics_source_is_another_start() {
+        let mut rig = rig().await;
+        follow(&mut rig.reactor, 7, Phase::Held);
+        let said_again = format!("{PROFILE}haptics-source = \"auto\"\n");
+        rig.reactor.profiles.put("couch", &said_again).unwrap();
+        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
+        assert!(!cost.disruptive, "the same place, said outright");
+        let sound = format!("{PROFILE}haptics-source = \"sound\"\n");
+        rig.reactor.profiles.put("couch", &sound).unwrap();
+        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
+        assert!(
+            cost.disruptive,
+            "its pads would take their haptics from elsewhere"
+        );
     }
 
     /// A virtual DualSense on Bluetooth is another thing to a game than one

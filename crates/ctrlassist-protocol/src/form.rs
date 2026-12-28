@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::profile::{
-    Audio, HideMode, Identity, NO_BUTTON, Preset, Rumble, SCHEMA, gyro_button_names,
+    Audio, HapticsSource, HideMode, Identity, NO_BUTTON, Preset, Rumble, SCHEMA, gyro_button_names,
 };
 
 /// One choice of a field that offers choices.
@@ -117,7 +117,7 @@ fn group_of(field: &Field) -> &'static str {
     match (&field.kind, field.key.as_str()) {
         (Kind::Pad, _) => INPUTS,
         (_, "identity" | "bluetooth" | "outputs") => OUTPUTS,
-        (_, "speaker" | "microphone") => AUDIO,
+        (_, "speaker" | "microphone" | "haptics-source") => AUDIO,
         (_, "managed") => "",
         _ => ARRANGEMENT,
     }
@@ -473,6 +473,31 @@ fn all_fields() -> Vec<Field> {
             "Whose microphone the game hears through the virtual pad. A headset plugged into the pad takes its microphone's place. A DualSense is heard on USB, and not on Bluetooth.",
             "The game hears nobody.",
         ),
+        Field {
+            key: "haptics-source".to_string(),
+            label: "Haptics source".to_string(),
+            help: "Where the haptics of the DualSenses on Bluetooth behind the virtual pad come from: the game's own, which GE-Proton gives a virtual DualSense on Bluetooth, or the virtual pad's sound."
+                .to_string(),
+            kind: Kind::Choice {
+                choices: vec![
+                    choice(
+                        HapticsSource::Auto.as_str(),
+                        "Auto",
+                        "The game's own haptics while it sends them; its sound otherwise.",
+                    ),
+                    choice(HapticsSource::Game.as_str(), "Game only", "The game's own haptics alone."),
+                    choice(
+                        HapticsSource::Sound.as_str(),
+                        "Sound only",
+                        "The virtual pad's sound alone, as its rear pair plays it.",
+                    ),
+                    choice(HapticsSource::Both.as_str(), "Both", "The two together."),
+                ],
+            },
+            presets: names(&FED_BACK),
+            default: HapticsSource::default().as_str().to_string(),
+            group: String::new(),
+        },
         Field {
             key: "managed".to_string(),
             label: "Managed".to_string(),

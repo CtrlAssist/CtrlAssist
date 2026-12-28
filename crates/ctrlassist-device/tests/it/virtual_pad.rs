@@ -885,10 +885,25 @@ fn a_virtual_dualsense_on_bluetooth_is_rumbled_and_given_a_game_s_haptics_as_one
     let checksum = ctrlassist_test::playstation_crc32(0xa2, &audio);
     audio.extend_from_slice(&checksum.to_le_bytes());
     game.write_all(&audio).unwrap();
-    let felt = Request::Felt(samples.map(|sample| sample as i8));
-    serve_until(&mut sink, &mut requests, |requests| {
-        requests.contains(&felt)
-    });
+    let mut felt = None;
+    for _ in 0..400 {
+        let mut fds = [PollFd::new(&sink, PollFlags::IN)];
+        let wait = rustix::event::Timespec {
+            tv_sec: 0,
+            tv_nsec: 10_000_000,
+        };
+        let _ = poll(&mut fds, Some(&wait));
+        sink.serve(|request| {
+            requests.push(request);
+            Ok(())
+        })
+        .unwrap();
+        felt = sink.take_felt();
+        if felt.is_some() {
+            break;
+        }
+    }
+    assert_eq!(felt, Some(samples.map(|sample| sample as i8)));
 }
 
 /// A DualSense given its raw node is sent whole output reports: what is

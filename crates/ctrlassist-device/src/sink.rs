@@ -159,10 +159,6 @@ pub enum Request {
         /// Whether the pad answered.
         answered: bool,
     },
-    /// What a game had a virtual DualSense on Bluetooth play on its
-    /// actuators, as GE-Proton writes it: 32 frames at 3 kHz, the left
-    /// sample and then the right in each, eight bits a sample.
-    Felt([i8; 64]),
 }
 
 /// The face buttons of a virtual pad made through uinput, each a key
@@ -438,6 +434,9 @@ enum Kind {
 #[must_use = "dropping a virtual pad removes it, which the game sees as a disconnect"]
 pub struct VirtualPad {
     kind: Kind,
+    /// Where the actuators of the Bluetooth DualSenses behind it take their
+    /// haptics from, as its profile says.
+    haptics_source: crate::HapticsSource,
 }
 
 impl std::fmt::Debug for VirtualPad {
@@ -473,6 +472,7 @@ impl VirtualPad {
         }
         Ok(Self {
             kind: Kind::Uinput(Box::new(Uinput::create(identity)?)),
+            haptics_source: crate::HapticsSource::default(),
         })
     }
 
@@ -491,6 +491,7 @@ impl VirtualPad {
     pub fn dualsense(data: &DualSenseData, address: [u8; 6], bluetooth: bool) -> io::Result<Self> {
         Ok(Self {
             kind: Kind::DualSense(Box::new(Emulator::create(data, address, bluetooth)?)),
+            haptics_source: crate::HapticsSource::default(),
         })
     }
 
@@ -515,6 +516,7 @@ impl VirtualPad {
     pub fn steam_controller(serial: &str, firmware: u32) -> io::Result<Self> {
         Ok(Self {
             kind: Kind::Steam(Box::new(SteamEmulator::create(serial, firmware)?)),
+            haptics_source: crate::HapticsSource::default(),
         })
     }
 
@@ -629,6 +631,32 @@ impl VirtualPad {
                 Ok(())
             }
             Kind::Steam(pad) => pad.set_battery(battery),
+        }
+    }
+
+    /// The same virtual pad, with the Bluetooth DualSenses behind it taking
+    /// their actuators' haptics from where `source` says.
+    pub fn with_haptics_source(mut self, source: crate::HapticsSource) -> Self {
+        self.haptics_source = source;
+        self
+    }
+
+    /// Where the actuators of the Bluetooth DualSenses behind it take their
+    /// haptics from.
+    #[must_use]
+    pub fn haptics_source(&self) -> crate::HapticsSource {
+        self.haptics_source
+    }
+
+    /// The oldest block a game wrote a virtual DualSense on Bluetooth for
+    /// its actuators that nothing has taken yet, as GE-Proton writes it:
+    /// 32 frames at 3 kHz, the left sample and then the right in each. One
+    /// for each call, until none is left. No other kind of virtual pad has
+    /// any.
+    pub fn take_felt(&mut self) -> Option<[i8; 64]> {
+        match &mut self.kind {
+            Kind::Uinput(_) | Kind::Steam(_) => None,
+            Kind::DualSense(pad) => pad.take_felt(),
         }
     }
 

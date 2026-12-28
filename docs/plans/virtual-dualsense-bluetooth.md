@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** planned with the maintainer on 2026-12-27, by question and answer; the decisions below are theirs. Steps one to five are done: GE-Proton's sources and Valve's read (below); the Bluetooth descriptor, the emulator's Bluetooth form and its reading of a game's haptics, in the device crate; and the profile's choice, `bluetooth`, in the schema, every client's form and the daemon. The haptics read are passed on to nothing yet.
+- **Status:** planned with the maintainer on 2026-12-27, by question and answer; the decisions below are theirs. Steps one to six are done: GE-Proton's sources and Valve's read (below); the Bluetooth descriptor, the emulator's Bluetooth form and its reading of a game's haptics, in the device crate; the profile's choices, `bluetooth` and `haptics-source`, in the schema, every client's form and the daemon; and the game's haptics sent on to the Bluetooth pads behind, merged in each pad's writer with the sink's sound by the choice.
 - **Branch:** the plan on `docs/virtual-dualsense-bluetooth-plan`, from `main` as of [#157](https://github.com/CtrlAssist/CtrlAssist/pull/157)'s merge; the code on `feat/virtual-dualsense-bluetooth`, on the plan's branch.
-- **Next action:** the sixth step, the game's haptics sent on to the Bluetooth pads behind.
+- **Next action:** the seventh step, a check through a Moonshine stream in the harness.
 
 ## Goal
 
@@ -66,4 +66,6 @@ So a virtual DualSense on bus 5 with its own address is paired as a real one wou
 - **`DualSenseData` is as it was, and the Bluetooth descriptor is always the shipped one,** where step 2 had the data take a pad on either bus. The copied data is kept on disk as a pad's on USB, and the firmware report it carries is the same on Bluetooth but for the checksum the emulator adds.
 - **The virtual pad keeps its name on Bluetooth,** the one a DualSense has on USB, where a real one on Bluetooth is `DualSense Wireless Controller`. GE-Proton goes by the bus, the numbers and the address, not the name.
 - **Steps two to five are one commit,** the change to how a virtual DualSense is made reaching from the device crate through the profile to the daemon at once.
+- **A game's haptics are kept by the virtual pad and taken by the input thread,** as a virtual Steam Controller's haptic reports are, where step 5 had them handed out as a request: the input thread passes them on with where the profile has them come from, at its own turn.
+- **Another haptics source is another start,** the virtual pad remade, as another bus is: the choice is given to the virtual pad as it is made, and the graph a running setup takes has nowhere to carry it.
 - **Step 3's test that makes a pad was run on the maintainer's machine, with their leave,** on 2026-12-27, Linux 7.3.9: the kernel's driver bound the Bluetooth form, its `uevent` said bus 5 and its address, a rumble came through `0x31` and a game's haptics through `0x32`.

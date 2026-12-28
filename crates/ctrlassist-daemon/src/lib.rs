@@ -189,6 +189,20 @@ pub(crate) fn device_identity(identity: Identity) -> ctrlassist_device::Identity
     }
 }
 
+/// Where a profile has the actuators' haptics come from, as the device crate
+/// takes it.
+pub(crate) fn device_haptics_source(
+    source: ctrlassist_protocol::profile::HapticsSource,
+) -> ctrlassist_device::HapticsSource {
+    use ctrlassist_protocol::profile::HapticsSource;
+    match source {
+        HapticsSource::Auto => ctrlassist_device::HapticsSource::Auto,
+        HapticsSource::Game => ctrlassist_device::HapticsSource::Game,
+        HapticsSource::Sound => ctrlassist_device::HapticsSource::Sound,
+        HapticsSource::Both => ctrlassist_device::HapticsSource::Both,
+    }
+}
+
 /// The most taps a daemon may have left unread. The queue the input
 /// thread's reports arrive in has no bound, so that a report that hands
 /// something back is never dropped; a tap hands nothing back, and one a

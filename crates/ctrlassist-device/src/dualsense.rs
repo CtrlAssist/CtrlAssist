@@ -24,6 +24,7 @@
     clippy::cast_possible_truncation
 )]
 
+use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -955,6 +956,10 @@ const FEATURE_SEED: u8 = 0xa3;
 /// block in them that carries what the actuators play.
 const AUDIO_REPORTS: std::ops::RangeInclusive<u8> = 0x32..=0x39;
 const FELT_BLOCK: u8 = 0x92;
+/// How many blocks a game wrote for the actuators a virtual pad keeps for
+/// the input thread to take: some 85 ms. The input thread takes them at
+/// each turn, so more is one that was held up, and the oldest are let go.
+const FELT_KEPT: usize = 8;
 
 /// A USB input report as a DualSense sends it over Bluetooth: another
 /// report number, a byte the readers pass over, the same body, and a
@@ -1573,6 +1578,9 @@ pub(crate) struct Emulator {
     /// What the games have set through every output report, for the
     /// pads behind it.
     settings: Settings,
+    /// What the games had a pad on Bluetooth play on its actuators that
+    /// nothing has taken yet, the oldest first: 32 frames at 3 kHz each.
+    felt: VecDeque<[i8; 64]>,
     /// Kept between calls so that serving allocates nothing.
     event: Box<[u8; UHID_EVENT]>,
 }
@@ -1636,6 +1644,7 @@ impl Emulator {
             sent: false,
             fresh: false,
             settings: Settings::NONE,
+            felt: VecDeque::new(),
             event: Box::new([0; UHID_EVENT]),
         };
         if bluetooth {
@@ -1769,13 +1778,10 @@ impl Emulator {
     }
 
     /// Changes the event just read, if it is a Bluetooth output report,
-    /// into the USB one it stands for, and passes on what an audio report
-    /// has the actuators play to `handle`, as the pads behind are to play
-    /// it. The event is left as it is on USB, and is any other.
-    fn translate_bluetooth(
-        &mut self,
-        handle: &mut impl FnMut(Request) -> Result<(), FeedbackError>,
-    ) {
+    /// into the USB one it stands for, and keeps what an audio report has
+    /// the actuators play, for the pads behind to play it. The event is
+    /// left as it is on USB, and is any other.
+    fn translate_bluetooth(&mut self) {
         if !self.bluetooth || u32_at(self.event.as_slice(), 0) != UHID_OUTPUT {
             return;
         }
@@ -1785,8 +1791,11 @@ impl Emulator {
             return;
         };
         if let Some(felt) = felt_of(report) {
-            // Nothing waits on this; a refusal has nowhere to go.
-            let _ = handle(Request::Felt(felt));
+            // What nothing took in time is past.
+            if self.felt.len() >= FELT_KEPT {
+                self.felt.pop_front();
+            }
+            self.felt.push_back(felt);
         }
         let Some(usb) = output_from_bluetooth(report) else {
             return;
@@ -1817,6 +1826,12 @@ impl Emulator {
         self.output = output;
         self.settings.take(&output);
         (self.sent, self.fresh) = (true, true);
+    }
+
+    /// The oldest block a game wrote a pad on Bluetooth for its actuators
+    /// that nothing has taken yet: one for each call, until none is left.
+    pub(crate) fn take_felt(&mut self) -> Option<[i8; 64]> {
+        self.felt.pop_front()
     }
 
     /// The last output report a game sent, if one came since this was
@@ -1898,7 +1913,7 @@ impl Emulator {
                 Err(error) => return Err(error),
             }
             let last = last(self.event.as_slice());
-            self.translate_bluetooth(&mut handle);
+            self.translate_bluetooth();
             self.keep_output();
             match asked(self.event.as_slice()) {
                 // The driver let the pad go. That is the pad's end only

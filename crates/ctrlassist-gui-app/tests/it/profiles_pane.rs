@@ -169,6 +169,7 @@ fn a_disguise_s_form_offers_on_and_off() {
         keys(solo),
         [
             "bluetooth",
+            "haptics-source",
             "hide",
             "identity",
             "microphone",
@@ -199,7 +200,7 @@ fn a_disguise_s_form_offers_on_and_off() {
     assert_eq!(field(solo, "speaker").value_label, "On");
     assert_eq!(field(solo, "mode").value_label, "Disguise");
     assert_eq!(solo.shape, "relay");
-    assert_eq!(solo.audio_fields.row_count(), 2);
+    assert_eq!(solo.audio_fields.row_count(), 3);
     // A preset of two pads is still offered every choice.
     assert_eq!(field(row(&rows, "couch"), "rumble").options.row_count(), 4);
 }
@@ -253,7 +254,10 @@ fn a_profile_s_audio_is_a_card_and_what_is_wrong_with_it_a_note() {
             .map(|field| format!("{}: {}", field.label, field.value_label))
             .collect()
     };
-    assert_eq!(audio("couch"), ["Speaker: Off", "Microphone: Off"]);
+    assert_eq!(
+        audio("couch"),
+        ["Speaker: Off", "Microphone: Off", "Haptics source: Auto"]
+    );
     assert!(audio("solo").is_empty() && audio("attic").is_empty());
 
     let note = |known: &Known| {
@@ -343,6 +347,7 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
             "assist",
             "assist-gyro",
             "bluetooth",
+            "haptics-source",
             "hide",
             "identity",
             "microphone",

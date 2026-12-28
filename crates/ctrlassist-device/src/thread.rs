@@ -873,8 +873,6 @@ impl Setup {
                 }
                 // Only to be seen by whoever is tapping.
                 Request::Feature { .. } => Ok(()),
-                // Nothing here plays it.
-                Request::Felt(_) => Ok(()),
                 // A level is one endless effect of the pad's own, replaced
                 // as the level changes and stopped at none.
                 Request::Level(level) => {
@@ -1005,6 +1003,26 @@ impl Setup {
                 for source in targets.iter() {
                     if let Some(Some(pad)) = pads.get_mut(source.0) {
                         pad.haptic(haptic);
+                    }
+                }
+            }
+        }
+        // What a game wrote a virtual DualSense on Bluetooth for its
+        // actuators goes, block by block, to the pads its feedback goes to,
+        // with where its profile has their actuators' haptics come from: a
+        // DualSense on Bluetooth among them plays it, and no other pad does.
+        for (index, sink) in sinks.iter_mut().enumerate() {
+            let targets = graph.feedback_targets(SinkId(index));
+            let haptics_source = sink.haptics_source();
+            for source in targets.iter() {
+                if let Some(Some(pad)) = pads.get_mut(source.0) {
+                    pad.set_haptics_source(haptics_source);
+                }
+            }
+            while let Some(felt) = sink.take_felt() {
+                for source in targets.iter() {
+                    if let Some(Some(pad)) = pads.get_mut(source.0) {
+                        pad.felt(&felt);
                     }
                 }
             }

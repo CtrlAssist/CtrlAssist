@@ -26,6 +26,7 @@
 //! rumble is next due, or something changes; the input thread knows
 //! nothing of either.
 
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{AsFd, OwnedFd};
@@ -42,7 +43,7 @@ use evdev::{FFEffect, FFEffectData, FFEffectKind, FFReplay, FFTrigger};
 use crate::dualsense::{Composer, GAME_SIZE, Kind, Once};
 use crate::mailbox::Mailbox;
 use crate::queue::{self, Receiver, Sender};
-use crate::sound::{Block, Sound, Way};
+use crate::sound::{Block, Felt, HapticsSource, Sound, Way};
 use crate::steam::Haptic;
 use crate::{hidraw, steam};
 
@@ -296,6 +297,19 @@ struct RawNode<W> {
     /// nothing feeds.
     blocks: Option<Receiver<Block>>,
     sound: Sound,
+    /// What a game wrote a virtual DualSense on Bluetooth in front of the
+    /// pad for its actuators, from the input thread, and where it comes
+    /// from as against the sound, which the profile says: none for a pad
+    /// nothing feeds.
+    game: Option<(Receiver<Felt>, Arc<AtomicU8>)>,
+    /// The game's blocks that came while the sound's were coming, each to go
+    /// into the next of the sound's, the oldest first.
+    waiting: VecDeque<Felt>,
+    /// Whether a block of the sound's was written since the last of the
+    /// game's came: the sound's are coming, and the game's wait for them.
+    carried: bool,
+    /// How many more of the sound's blocks count the game as writing.
+    game_writing: u8,
     /// The way out of the pad it was last set to: none before any sound.
     way: Option<Way>,
     /// The level its motors were last sent.
@@ -311,6 +325,12 @@ struct RawNode<W> {
 /// further behind its game than this.
 const SOUND_WAITING: usize = 4;
 
+/// How many of the sound's blocks after one of the game's the game counts
+/// as writing, for the sound to be kept off the actuators where the profile
+/// has the game's first: the two come at much the same pace, so two leaves
+/// room for one that comes a little late.
+const GAME_WRITING: u8 = 2;
+
 impl<W: Write + Send + 'static> RawNode<W> {
     fn new(out: W, kind: Kind, device: Option<PathBuf>) -> Self {
         Self {
@@ -320,6 +340,10 @@ impl<W: Write + Send + 'static> RawNode<W> {
             device,
             blocks: None,
             sound: Sound::default(),
+            game: None,
+            waiting: VecDeque::new(),
+            carried: false,
+            game_writing: 0,
             way: None,
             level: Level::default(),
             gone: false,
@@ -330,6 +354,24 @@ impl<W: Write + Send + 'static> RawNode<W> {
     fn with_sound(mut self, blocks: Receiver<Block>) -> Self {
         self.blocks = Some(blocks);
         self
+    }
+
+    /// The same node, sent what a game writes for its actuators by `game`,
+    /// the profile's choice of where they come from by `source`.
+    fn with_game(mut self, game: Receiver<Felt>, source: Arc<AtomicU8>) -> Self {
+        self.game = Some((game, source));
+        self
+    }
+
+    /// Writes one block, unless it has nothing to feel or hear, and notes
+    /// a pad that has gone.
+    fn write_block(&mut self, block: &Block) {
+        if self.gone || (block.heard.is_none() && block.felt.iter().all(|sample| *sample == 0)) {
+            return;
+        }
+        self.gone = self.play(block).is_err_and(|error| {
+            error.raw_os_error() == Some(rustix::io::Errno::NODEV.raw_os_error())
+        });
     }
 
     /// Writes one block of sound, the pad set to the way it is to be heard
@@ -359,15 +401,51 @@ impl<W: Write + Send + 'static> Target for RawNode<W> {
     /// Sound is written as it comes, in reports of its own beside the
     /// ones the mailbox has written. One the pad refuses is past by the
     /// time another could be, so it isn't tried again.
+    ///
+    /// It comes from two places, each at its own pace: what a game writes
+    /// the virtual pad in front for the actuators, and the sound of the
+    /// virtual pad's sink. One report is written for each block of
+    /// whichever comes, never one of each, which would be twice what the
+    /// pad takes. A block of the game's that comes with none of the
+    /// sound's written since the last of the game's is written as it is;
+    /// one that comes while the sound's are coming waits for the next of
+    /// them and goes into it, as the profile's choice of where the
+    /// actuators' haptics come from says. A few at most wait, the oldest
+    /// let go. Nothing waits on a clock.
     fn drain(&mut self) -> bool {
         let mut took = false;
-        while let Some(block) = self.blocks.as_ref().and_then(Receiver::try_recv) {
+        let source = self
+            .game
+            .as_ref()
+            .map_or(HapticsSource::Sound, |(_, source)| {
+                HapticsSource::of_number(source.load(Ordering::Relaxed))
+            });
+        while let Some(felt) = self.game.as_ref().and_then(|(game, _)| game.try_recv()) {
             took = true;
-            if self.gone {
+            if source == HapticsSource::Sound {
                 continue;
             }
-            self.gone = self.play(&block).is_err_and(|error| {
-                error.raw_os_error() == Some(rustix::io::Errno::NODEV.raw_os_error())
+            self.game_writing = GAME_WRITING;
+            if std::mem::take(&mut self.carried) {
+                if self.waiting.len() >= SOUND_WAITING {
+                    self.waiting.pop_front();
+                }
+                self.waiting.push_back(felt);
+            } else {
+                // The sound's have stopped: what waited for them is past.
+                self.waiting.clear();
+                self.write_block(&Block { felt, heard: None });
+            }
+        }
+        while let Some(block) = self.blocks.as_ref().and_then(Receiver::try_recv) {
+            took = true;
+            let game = self.waiting.pop_front();
+            let felt = source.felt(&block.felt, game.as_ref(), self.game_writing > 0);
+            self.game_writing = self.game_writing.saturating_sub(1);
+            self.carried = true;
+            self.write_block(&Block {
+                felt,
+                heard: block.heard,
             });
         }
         took
@@ -720,6 +798,10 @@ pub(crate) struct Output {
     /// Where a Bluetooth DualSense's sound goes to its writer, until
     /// whoever has that takes it.
     sound: Option<SoundFeed>,
+    /// Where what a game writes a virtual DualSense in front of a Bluetooth
+    /// DualSense for its actuators goes to the pad's writer, and the
+    /// profile's choice of where the actuators' haptics come from.
+    game: Option<(Sender<Felt>, Arc<AtomicU8>)>,
 }
 
 /// Where the sound for a DualSense on Bluetooth goes, which has no sound
@@ -807,12 +889,17 @@ impl Output {
             return Ok(output);
         };
         let (unbound, blocks) = queue::queue(SOUND_WAITING);
-        let target = target.with_sound(blocks);
+        let (unbound_game, game) = queue::queue(SOUND_WAITING);
+        let source = Arc::new(AtomicU8::new(HapticsSource::default().number()));
+        let target = target
+            .with_sound(blocks)
+            .with_game(game, Arc::clone(&source));
         let (mut output, _) = Self::start(target, To::Reports(kind), "pad-output")?;
         output.sound = Some(SoundFeed {
             blocks: unbound.to(output.writer.clone()),
             headphones,
         });
+        output.game = Some((unbound_game.to(output.writer.clone()), source));
         Ok(output)
     }
 
@@ -833,6 +920,25 @@ impl Output {
     pub(crate) fn haptic(&self, haptic: Haptic) {
         if let Some(haptics) = &self.haptics {
             let _ = haptics.send(haptic);
+        }
+    }
+
+    /// Sends a DualSense on Bluetooth what a game wrote the virtual pad in
+    /// front of it for the actuators, 32 frames at 3 kHz, without waiting
+    /// for the pad. A pad of another kind ignores it, and so does one whose
+    /// writer has more waiting than it has room for.
+    pub(crate) fn felt(&self, felt: &Felt) {
+        if let Some((game, _)) = &self.game {
+            let _ = game.send(*felt);
+        }
+    }
+
+    /// Has a DualSense on Bluetooth take its actuators' haptics from where
+    /// `source` says, from its next block on. A pad of another kind ignores
+    /// it.
+    pub(crate) fn set_haptics_source(&self, source: HapticsSource) {
+        if let Some((_, place)) = &self.game {
+            place.store(source.number(), Ordering::Relaxed);
         }
     }
 
@@ -927,6 +1033,7 @@ impl Output {
             changed: false,
             haptics: None,
             sound: None,
+            game: None,
         };
         Ok((output, writer))
     }
@@ -1310,6 +1417,91 @@ mod tests {
             headphones: Arc::default(),
         });
         (output, writer, reports, open)
+    }
+
+    /// A Bluetooth DualSense's writer takes what a game writes for the
+    /// actuators beside the sound's, one report for each block of
+    /// whichever comes: the game's as it is while none of the sound's
+    /// come, and into the next of the sound's, by the profile's choice,
+    /// while they do. The sound's own come back once the game has stopped
+    /// for two of them.
+    #[test]
+    fn the_game_s_haptics_and_the_sound_s_make_one_report_for_each_block() {
+        let (written, reports) = mpsc::channel();
+        let recorder = Recorder {
+            written,
+            gate: None,
+            refuse: None,
+        };
+        let (unbound_sound, blocks) = queue::queue(SOUND_WAITING);
+        let (unbound_game, game) = queue::queue(SOUND_WAITING);
+        let source = Arc::new(AtomicU8::new(HapticsSource::Auto.number()));
+        let mut node = RawNode::new(recorder, USB, None)
+            .with_sound(blocks)
+            .with_game(game, Arc::clone(&source));
+        let sound = unbound_sound.to(std::thread::current());
+        let game = unbound_game.to(std::thread::current());
+        let block = |sample: i8| Block {
+            felt: [sample; 64],
+            heard: None,
+        };
+        // The first of each report's actuators' samples.
+        let written = || {
+            reports
+                .try_iter()
+                .map(|report| report[10] as i8)
+                .collect::<Vec<_>>()
+        };
+
+        // The game alone: each written as it comes.
+        game.send([1; 64]).unwrap();
+        game.send([2; 64]).unwrap();
+        node.drain();
+        assert_eq!(written(), [1, 2]);
+
+        // The sound's coming too, while the game writes: the sound's own
+        // kept off the actuators, and each of the game's going into the
+        // next of the sound's.
+        sound.send(block(10)).unwrap();
+        node.drain();
+        assert_eq!(written(), [] as [i8; 0], "nothing of the game's waited");
+        game.send([3; 64]).unwrap();
+        sound.send(block(11)).unwrap();
+        node.drain();
+        assert_eq!(written(), [3]);
+        // The game stops: two of the sound's later, its own come back.
+        sound.send(block(12)).unwrap();
+        sound.send(block(13)).unwrap();
+        node.drain();
+        assert_eq!(written(), [13]);
+
+        // Both summed, as far as eight bits go.
+        source.store(HapticsSource::Both.number(), Ordering::Relaxed);
+        game.send([4; 64]).unwrap();
+        sound.send(block(20)).unwrap();
+        node.drain();
+        game.send([100; 64]).unwrap();
+        sound.send(block(100)).unwrap();
+        node.drain();
+        assert_eq!(written(), [24, 127]);
+
+        // The sound's alone: the game's let go.
+        source.store(HapticsSource::Sound.number(), Ordering::Relaxed);
+        game.send([5; 64]).unwrap();
+        sound.send(block(30)).unwrap();
+        node.drain();
+        assert_eq!(written(), [30]);
+
+        // The game's alone: the sound's actuators silent, and nothing
+        // written for a block of the sound's with nothing else in it.
+        source.store(HapticsSource::Game.number(), Ordering::Relaxed);
+        sound.send(block(40)).unwrap();
+        node.drain();
+        assert_eq!(written(), [] as [i8; 0]);
+        game.send([6; 64]).unwrap();
+        sound.send(block(41)).unwrap();
+        node.drain();
+        assert_eq!(written(), [6]);
     }
 
     /// What a pad is to feel goes in reports of its own, numbered apart

@@ -3,6 +3,7 @@
 //! and the watcher that tells a client's loop of each change.
 
 use std::collections::VecDeque;
+#[cfg(feature = "zenoh")]
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -184,6 +185,7 @@ impl DaemonClient {
     ///
     /// Panics if not called on a tokio runtime, which the client's
     /// tasks run on.
+    #[cfg(feature = "zenoh")]
     pub fn connect(socket: &Path) -> Result<Self> {
         Ok(Self::from_connection(Connection::connect(socket)?))
     }
@@ -208,8 +210,28 @@ impl DaemonClient {
     /// anything else on it has subscribed to those tokens: zenoh
     /// delivers the tokens a session already knows in no defined order
     /// relative to the answer to the client's own query.
+    #[cfg(feature = "zenoh")]
     pub async fn with_session(session: zenoh::Session) -> Self {
         Self::from_connection(Connection::with_session(session).await)
+    }
+
+    /// Creates a client that has a session whenever `states` says there
+    /// is one, carried by whatever says them. Must be called on a tokio
+    /// runtime. See [`seam`](crate::seam), which is not part of what
+    /// this crate promises.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_states(states: tokio::sync::watch::Receiver<crate::seam::State>) -> Self {
+        Self::from_connection(Connection::with_states(states))
+    }
+
+    /// Returns this client's sessions as they come and go, for what
+    /// carries another client on them. See [`seam`](crate::seam), which
+    /// is not part of what this crate promises.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn states(&self) -> crate::seam::States {
+        crate::seam::States(self.connection.subscribe())
     }
 
     fn from_connection(connection: Connection) -> Self {
@@ -254,10 +276,11 @@ impl DaemonClient {
     /// [`DaemonClient`] and [`TrayClient`] report what those tokens
     /// say.
     #[must_use]
+    #[cfg(feature = "zenoh")]
     pub fn session(&self) -> Option<zenoh::Session> {
         self.connection
             .session()
-            .map(|session| session.zenoh().clone())
+            .and_then(|session| session.zenoh().cloned())
     }
 
     /// Announces a client of `kind` on each session this client's
@@ -944,6 +967,7 @@ impl TrayClient {
     /// # Panics
     ///
     /// Panics if not called on a tokio runtime.
+    #[cfg(feature = "zenoh")]
     pub fn connect(socket: &Path) -> Result<Self> {
         Ok(Self::from_connection(Connection::connect(socket)?))
     }

@@ -103,22 +103,40 @@ impl Caller {
         request: &R::Request,
     ) -> Result<R::Response, RpcError> {
         let key = R::key(target);
-        let body = encode(request);
-        let timeout = if R::UNTIMED {
-            UNTIMED_LIMIT
-        } else {
-            RPC_TIMEOUT
-        };
-        let querier = self.querier(&key, timeout).await?;
-        self.wait_matching(&querier).await?;
-        let bytes = match query_once(&querier, &body).await {
-            Err(RpcError::NoReply { .. }) if R::REISSUE => {
-                self.wait_matching(&querier).await?;
-                query_once(&querier, &body).await?
-            }
-            outcome => outcome?,
-        };
+        let bytes = self
+            .call_raw(&key, &encode(request), R::UNTIMED, R::REISSUE)
+            .await?;
         decode(&key, &bytes)
+    }
+
+    /// Calls the rpc at `key` with the encoded request `body`, and
+    /// returns the reply as it came, still encoded: for a caller that
+    /// passes a call on for another and doesn't know its types.
+    /// `untimed` and `reissue` are the rpc's own
+    /// [`UNTIMED`](Unary::UNTIMED) and [`REISSUE`](Unary::REISSUE).
+    ///
+    /// # Errors
+    ///
+    /// As [`call`](Self::call), but never with
+    /// [`RpcError::Undecodable`], the reply being decoded by whoever
+    /// the call is passed on for.
+    pub async fn call_raw(
+        &self,
+        key: &str,
+        body: &[u8],
+        untimed: bool,
+        reissue: bool,
+    ) -> Result<Vec<u8>, RpcError> {
+        let timeout = if untimed { UNTIMED_LIMIT } else { RPC_TIMEOUT };
+        let querier = self.querier(key, timeout).await?;
+        self.wait_matching(&querier).await?;
+        match query_once(&querier, body).await {
+            Err(RpcError::NoReply { .. }) if reissue => {
+                self.wait_matching(&querier).await?;
+                query_once(&querier, body).await
+            }
+            outcome => outcome,
+        }
     }
 
     /// Returns the cached querier for `key`, declaring it if there is

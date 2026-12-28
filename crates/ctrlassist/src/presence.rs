@@ -19,11 +19,16 @@ use ctrlassist_protocol::payload::{Client, ClientKind};
 use ctrlassist_protocol::{VERSION, keys};
 use tokio::sync::broadcast;
 use tracing::warn;
+#[cfg(feature = "zenoh")]
 use zenoh::Session;
 
-use crate::connection::{self, Connection, LivelinessTokens, PerSessionHandle, SessionId, Token};
+#[cfg(feature = "zenoh")]
+use crate::Result;
+use crate::StateEvent;
+#[cfg(feature = "zenoh")]
+use crate::connection::Token;
+use crate::connection::{self, Connection, LivelinessTokens, PerSessionHandle, SessionId};
 use crate::task::Task;
-use crate::{Result, StateEvent};
 
 /// A client's announcement that it is connected. The client is listed
 /// for as long as this is kept.
@@ -35,6 +40,7 @@ pub struct Announcement {
 
 #[derive(Debug)]
 enum Declaration {
+    #[cfg(feature = "zenoh")]
     /// Declared on one session, which this token belongs to.
     Once { _token: Token },
     /// Declared on each session of a connection.
@@ -52,10 +58,17 @@ impl Announcement {
     /// # Errors
     ///
     /// Fails only with [`Error::Transport`](crate::Error::Transport).
+    #[cfg(feature = "zenoh")]
     pub async fn declare(session: &Session, kind: ClientKind) -> Result<Self> {
         Ok(Self {
             _declaration: Declaration::Once {
-                _token: connection::declare_token(session, token_key(kind, session.zid())).await?,
+                _token: Token::holding(
+                    connection::on_zenoh::declare_token(
+                        session,
+                        token_key(kind, session.zid().to_string()),
+                    )
+                    .await?,
+                ),
             },
         })
     }
@@ -86,7 +99,7 @@ impl Announcement {
 /// The key of the token a client of `kind` on the session `session`
 /// announces itself by.
 fn token_key(kind: ClientKind, session: SessionId) -> String {
-    keys::client_alive(kind.as_str(), &session.to_string(), VERSION)
+    keys::client_alive(kind.as_str(), &session, VERSION)
         .expect("a kind's word, a session's id and this version are each a key's segment")
 }
 

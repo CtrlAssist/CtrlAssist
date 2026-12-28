@@ -26,7 +26,7 @@
 use std::future::Future;
 use std::sync::Mutex;
 
-use crate::connection::SessionId as ZenohId;
+use crate::connection::SessionId;
 use ctrlassist_protocol::{VERSION, rpc};
 use tokio::sync::broadcast;
 
@@ -56,7 +56,7 @@ struct HandshakeState {
     /// it isn't present. An answer is kept only while this is set, and
     /// holds only for this session: a client's connection has another
     /// session for the next daemon.
-    session: Option<ZenohId>,
+    session: Option<SessionId>,
     outcome: Option<CheckOutcome>,
 }
 
@@ -99,20 +99,20 @@ impl Handshake {
     pub(crate) async fn ensure_checked<F, Fut>(
         &self,
         events: &broadcast::Sender<StateEvent>,
-        session: ZenohId,
+        session: SessionId,
         info: F,
     ) -> Result<()>
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<rpc::ServiceInfo>>,
     {
-        if let Some(outcome) = self.outcome_for(session) {
+        if let Some(outcome) = self.outcome_for(&session) {
             return self.result_of(&outcome);
         }
         let _checking = self.checking.lock().await;
         let (lifetime, alive) = {
             let state = self.lock();
-            let alive = state.session == Some(session);
+            let alive = state.session.as_ref() == Some(&session);
             if alive && let Some(outcome) = state.outcome.clone() {
                 return self.result_of(&outcome);
             }
@@ -145,7 +145,7 @@ impl Handshake {
     pub(crate) fn begin_lifetime(
         &self,
         events: &broadcast::Sender<StateEvent>,
-        session: ZenohId,
+        session: SessionId,
     ) -> u64 {
         let mut state = self.lock();
         state.lifetime += 1;
@@ -222,9 +222,9 @@ impl Handshake {
     }
 
     /// Returns the settled answer, if it is for `session`.
-    fn outcome_for(&self, session: ZenohId) -> Option<CheckOutcome> {
+    fn outcome_for(&self, session: &SessionId) -> Option<CheckOutcome> {
         let state = self.lock();
-        (state.session == Some(session))
+        (state.session.as_ref() == Some(session))
             .then(|| state.outcome.clone())
             .flatten()
     }
@@ -277,7 +277,7 @@ mod tests {
     use super::*;
 
     /// Returns a session id, a different one for each `which`.
-    fn session(which: u8) -> ZenohId {
+    fn session(which: u8) -> SessionId {
         format!("{which:x}").parse().unwrap()
     }
 

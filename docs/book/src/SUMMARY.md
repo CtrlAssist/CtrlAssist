@@ -34,4 +34,4 @@
 # Experimental
 
 - [Flatpak](./experimental/flatpak.md)
-- [Web Interface](./experimental/web-interface.md)
+- [WebUI](./experimental/webui.md)

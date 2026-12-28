@@ -2,8 +2,9 @@
 
 ## State
 
-- **Status:** the approach, planned with the maintainer on 2026-12-25 by question and answer. Nothing is built. The decisions below are theirs; what is still open is listed, and the steps are an order of work, not yet commit-sized.
-- **Next action:** [the interface model](interface-model.md) the window, the terminal interface and this one share, which comes first. Then the open questions here, the rendering one by a spike.
+- **Status:** the approach, planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. Nothing is built but the spikes, which are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
+- **Branch:** `feat/web-interface`, the plan and the build on one line, on top of [the removal](kept-profile-runs.md)'s `refactor/remove-update` (#169), which the maintainer put first on 2026-12-27.
+- **Next action:** the protocol crate's plain parts built without zenoh, and the proof the maintainer asked for first: whether the interface model's one asking, which keeps its requests as tokio's tasks, runs in a browser at all.
 
 ## Goal
 
@@ -21,50 +22,100 @@ The maintainer has seen all three of these in Steam's overlay browser, and said 
 
 One run of the finished interface from the overlay, on a real session with a setup running, is owed before this plan retires.
 
+Seen by the maintainer on 2026-12-27, and by nobody else: the spike's page of the window's Slint, compiled to WebAssembly, loads in the overlay's browser and can be steered there.
+
 ## Decisions
 
-- **A service of its own,** as the tray is: a process that is a client on the daemon's socket and serves HTTP. The daemon gains no HTTP code, and nothing in the web service can take the virtual pads down with it. It declares a client token of a kind of its own, `web`, beside `tray`, `gui` and `tui`.
-- **The interface's logic runs in the service, not in the page.** The service links the SDK and runs natively, as the terminal interface does; the page says what was picked and is sent what changed. So the protocol crate is not split to build for wasm, and no second protocol stands beside the rpc table to be kept in step with it. Every pick is a round trip, which costs nothing on loopback.
-- **Loopback only.** Reaching it from another machine is an [idea](../ideas/web-interface-on-the-network.md), and the first design isn't shaped around it.
-- **A loopback port is guarded, where the socket needs no guard.** The runtime directory keeps other users off the daemon's socket; a port on loopback is open to every user of the machine and to a script on any page a browser has open. The service checks who asks. How is open, below.
-- **Its live channel is a WebSocket.** WebTransport was looked at and set aside: on loopback nothing is lost for its datagrams to save, and it would bring a QUIC and TLS stack, a UDP listener and a certificate of the service's own to make and renew. Because the logic is in the service, the channel is behind one seam and can change if the network idea comes.
-- **The three interfaces do the same things by sharing a model, which is built first, in a plan of its own.** The window and the terminal interface each have their own status with its words and tones, a pad's label, which request waits for which, a profile's rows and the flow of a pick. The one-binding plan left a shared status out; a third interface is what brings it in. This interface begins as a third renderer of that model.
+By the maintainer, on the days given.
+
+- **A service of its own,** as the tray is: a process that is a client on the daemon's socket and serves HTTP. The daemon gains no HTTP code, and nothing in the web service can take the virtual pads down with it. It declares a client token of a kind of its own, `web`, beside `tray`, `gui` and `tui`. (2026-12-25)
+- **The page is the settings window's Slint, compiled for the browser** and painted on a canvas. It was the best looking of everything the spikes built, and it is the window's own look for as long as the window's changes. Chosen over the recommendation of a page of HTML in the window's colors; what that gives up is under [What this costs](#what-this-costs). (2026-12-27)
+- **One driver, for the window and for the page.** What turns the daemon's state into the window's rows, the profile's form, which pane is shown and the steering by keys and by a pad is the same code in both. It reaches what is outside it through one seam, which the desktop fills with what the window uses today and the browser with what a browser has. Nothing is written twice, and the page has every pane. (2026-12-27)
+- **The web service relays.** It is a client of the daemon and passes to the page what the SDK gathers, the snapshot and each watched pad's state, as JSON over a WebSocket, and the interface model's requests back. Nothing changes in the daemon, and zenoh stays out of the page. (2026-12-27)
+- **So the protocol crate's plain parts and the interface model build without zenoh,** which the first approach here had avoided: the payloads, a profile's form, which pads a start binds, and the model's own functions are plain Rust over plain data, and the page needs them as the window does. (2026-12-27)
+- **Loopback only.** Reaching it from another machine is an [idea](../ideas/web-interface-on-the-network.md), and the first design isn't shaped around it. (2026-12-25)
+- **A loopback port is guarded, where the socket needs no guard.** The runtime directory keeps other users off the daemon's socket; a port on loopback is open to every user of the machine and to a script on any page a browser has open. For a first version: the fixed port 7878, so that it can be bookmarked in the overlay, and any request whose Host or Origin isn't that address refused. No token yet, so another user of the machine could reach it; that is open below. (2026-12-26)
+- **Started by hand for a first version,** as `ctrlassist service web`. (2026-12-26)
+- **The Nix package and the dev shell build the page first.** The deb, rpm, Arch and Flatpak packages ship without the web interface until each is taught the second compiler target, one at a time. (2026-12-27)
+- **A virtual pad's row moves into the interface model** from the window's own code, so that every interface says it one way. (2026-12-27)
+
+## The seam
+
+What the driver asks of the outside, as it was counted on 2026-12-27; the first steps settle its exact shape.
+
+| What the driver needs | On the desktop | In the browser |
+|---|---|---|
+| The daemon's state, and a pad's as it changes | the SDK's client, over zenoh | the service's WebSocket, the same values as JSON |
+| What is picked asked of the daemon, each in its turn | the interface model's `perform`, on the client | the same request, sent to the service, which performs it |
+| The clipboard | `wl-clipboard-rs`, and the portal | the browser's |
+| An icon by its names | the desktop's themes, through `ctrlassist-icons` | a request to the service, which looks in the same themes |
+| A link opened, a folder shown | `webbrowser`, the file manager's bus name | a new tab; no folder to show |
+| Starting at login, the tray's and the hiding service's health | D-Bus | the service, which is on the session bus, or left out |
+| Its sentences | gettext | open, below |
+| Fonts and the accent color | fontique, the desktop's settings | the browser's |
+
+The window's driver is 7,482 lines, and 17 of its files touch something in the middle column somewhere; about 60 of its lines name the daemon's client. Nearly all the rest is the plain work the page shares.
+
+## What this costs
+
+Set down so that it is chosen knowingly; each was seen in the spike or is Slint's own word.
+
+- **The page is one canvas.** Nothing in it is an element a screen reader or a browser's own find and zoom can see. [Slint's documentation](https://docs.slint.dev/latest/docs/slint/guide/platforms/web/) says its web target is for demonstration. The steering is the window's own, by keys, which is why the driver's navigation has to come along whole.
+- **6.6 MB to load,** 2.2 MB compressed, against 36 kB for the page of HTML. On loopback that is a moment; it is the parse that is felt.
+- **A second compiler target in every package that ships it,** with `wasm-bindgen`'s tool matched to the lock file's version, and `wasm-opt`.
+- **No translation as Slint is built for the browser:** its gettext doesn't build there. Only English ships today.
+- **A refactor of the window and the SDK before any page shows,** guarded by the window's tests.
 
 ## Looked at and set aside
 
-- **The page as an application in wasm** (Leptos or Dioxus in the browser). It reacts without a round trip and would suit a slow network. It needs the protocol crate's modules that don't use zenoh split out to build for wasm, a JSON form of each rpc and each published key, a second keeping of state in the page, and a wasm toolchain in every package's build, with `wasm-bindgen`'s tool matched to the lock file's version.
-- **The window's Slint compiled to wasm.** The `.slint` files would carry over. [Slint's own documentation](https://docs.slint.dev/latest/docs/slint/guide/platforms/web/) says the web is for demonstration and not for general web applications: it draws to a canvas, with no accessibility. The code that drives the window links zenoh, D-Bus, gettext and the clipboard, none of which build for wasm, so it would need what the wasm application needs as well.
-- **The terminal interface in a browser** (Ratzilla runs ratatui there). The same need for a transport, and a terminal's look.
-- **The browser speaking zenoh,** by zenoh's remote-API plugin and its TypeScript client: no service of ours, but the page is TypeScript, the SDK's logic is written again, and every key is open on a port.
+- **A page of HTML made by the service,** maud with Datastar, each pad's card drawn by the service as SVG, in the window's columns and colors. The recommendation of every spike: no script of the project's own, one toolchain, elements a pad and a screen reader find, translations. Set aside by the maintainer for the window's own look. It is what to return to if the canvas proves wrong in use.
+- **A second driver for the browser,** grown from the spike's: a first page sooner, and every feature written twice from then on.
+- **The page as an application in the browser,** in Leptos: pleasant to write, and the screen's shapes written out a second time.
+- **The page's own script written in Rust** under a page of HTML: more than the script it replaces, and the toolchain for it.
+- **The browser speaking zenoh,** by zenoh's remote-API plugin and its TypeScript client: no relay, but a plugin in the daemon, every key open on a port, and TypeScript in the page. Not tried.
+- **WebTransport for the channel:** on loopback nothing is lost for its datagrams to save, and it brings a QUIC and TLS stack and a certificate to make and renew.
+- **The terminal interface in a browser** (Ratzilla runs ratatui there): the same need for a relay, and a terminal's look.
 
 ## Open
 
-- **What renders the page in the service:** Leptos rendering on the server, Dioxus's liveview, or plain templates with a small script that applies what is sent. A spike builds one screen (the profiles with their statuses, start and stop) the likeliest ways and compares what each costs to build, to package under Nix and in the deb, rpm and Arch packages, and to steer with a pad.
-- **How the service knows who asks:** a token, and checks of a request's Origin and Host. Where the browser gets the token, when the address has to be one a person can type or bookmark in the overlay, is the question.
-- **Its port:** a fixed one can be bookmarked and can be taken by another program; one the system picks can't be bookmarked.
-- **How it is started and stopped:** a unit of its own, a session bus name, or a command; and whether it runs only while asked for.
-- **A pad's live view:** drawn in the page from the mirror's stream, which needs a script of its own whatever renders the rest.
-- **Its text:** the window and the tray are gettext; the terminal interface isn't translated. The shared model's plan has to say where a status's word lives.
+- **Whether tokio's parts the interface model uses build and run in a browser.** Its one asking keeps its requests in a `JoinSet`; a browser has one thread and no runtime of tokio's. Expected to build and then fail the first time anything is asked; the maintainer asked for that shown before anything is changed, on 2026-12-27. If it fails, the asking holds its requests as plain futures it polls itself, with the same behavior and the same tests.
+- **How the service knows who asks:** a token, beside the checks of Origin and Host. Where the browser gets it, when the address has to be one a person can type or bookmark in the overlay.
+- **Its port,** if 7878 is taken.
+- **How it is started and stopped** after the first version: a unit of its own, a session bus name, or only the command.
+- **Its sentences in another language.** Slint can carry translations inside the module in place of gettext; whether the window's templates can feed that is not looked at.
+- **What the page leaves out or changes of the window:** starting at login, the tray's settings, showing a profile's folder, the diagnostic bundle's copy. One by one as the seam is drawn.
+- **The canvas smaller than the window's least size,** as in a small overlay: the page scrolls, where a narrower layout would be the window's to gain.
 - **In a Flatpak,** and whether the Flatpak carries it at all.
-- **Its names:** the crate, the binary and the command.
+- **Its names:** the crate of the page, the crate of the service, the binary and the command.
 
 ## Steps
 
-1. [The shared interface model](interface-model.md), with the window, the terminal interface and the tray on it.
-2. The rendering spike, and its finding written here.
-3. The open questions answered with the maintainer, and this plan's steps made commit-sized.
-4. The service: its connection, its guard, the page.
-5. The profiles and pads as the terminal interface has them; then what the window has more.
-6. Packaging, the guide, the architecture; the run from Steam's overlay; the plan retired.
+An order of work, each a pull request or a few commits; made commit-sized as each is reached.
 
-## Answered since
+1. [The shared interface model](interface-model.md) as far as its requests and its notices, and a kept profile run by the daemon. Done: #158 to #161, merged on 2026-12-27.
+2. The protocol crate's plain parts behind a feature that leaves zenoh out, and the SDK's interface model with them, each built for `wasm32-unknown-unknown` in a gate so that it stays so. What the model's one asking needs of tokio is settled here.
+3. A virtual pad's row in the interface model, and the window on it.
+4. The seam drawn in the window's driver, a file at a time with the window's tests passing at each: the daemon first, then the clipboard, the icons, links, D-Bus, fonts. No behavior changes, and nothing is built for the browser yet.
+5. The driver's shared part as a crate that builds for the browser, and the window as that crate with the desktop's side of the seam.
+6. The web service: its connection to the daemon, its guard, the relay, the page's files; and the browser's side of the seam. The dev shell and the Nix package build the page. `ctrlassist service web`.
+7. The run from Steam's overlay on a real session with a setup running; what the page leaves out, settled; the guide, the architecture.
+8. The other packages, one at a time; the plan retired.
 
-By the maintainer, 2026-12-26.
+[The removal](kept-profile-runs.md) of `stale` and the update rpc comes first, under this branch, as the maintainer chose on 2026-12-27: it takes an rpc and a field out of what the page would otherwise have to carry. The rest of the interface model, the window's rename as one request and the tray onto the one asking, comes after or beside these steps.
 
-- **The rendering spike builds both** plain server-rendered HTML and Leptos rendering on the server, the same one screen each, under `spikes/web-interface/` on the stack, for the maintainer to review. Its programs are removed by a later commit, as a spike's are.
-- **For a first version to try:** started by hand, as `ctrlassist service web`; loopback only, on the fixed port 7878, so that it can be bookmarked in Steam's overlay; any request whose Host or Origin isn't that address refused. No token yet, so another user of the machine could reach it: open, and not for a release.
-- **The shared interface model is finished first.**
+## What the spikes found
+
+Three rounds, on 2026-12-26 and 2026-12-27, each program run in Chrome against the installed daemon; their programs and their full findings are on [the spike's pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162), in its copy of this plan. In short:
+
+- **Plain strings against Leptos rendering in the service:** Leptos there is a template language and 106 crates more.
+- **maud against askama for the HTML:** even; maud chosen, its gettext calls being plain Rust.
+- **Our own script with Idiomorph, htmx 4, Datastar to keep a page of HTML up to date:** all three work. Datastar alone needs no script of ours, and alone brought a pad's card back by itself after the service restarted.
+- **A pad's card drawn by the service as SVG** keeps up with 60 states a second, at 3% of one core.
+- **The page's script in Rust, a Leptos application, and the window's Slint, all in WebAssembly:** all three load and work. The window's `.slint` files compiled for the browser unchanged.
+- **The `.slint` files are the look and not the behavior:** which pane is shown, the history, the selection and the steering are in the window's driver and did not come along, which is what One driver above answers.
+- **The service can find the desktop's icons and send them,** for a canvas or a page alike.
+- **A stylesheet of 100 lines gives a page of HTML the window's look.**
 
 ## Deviations
 
-None yet.
+- **The approach changed after the spikes,** on 2026-12-27: from the interface's logic in the service with a rendered page, to the window's driver in the browser with a relay. The Decisions above are the new ones; the old are in this file's history.

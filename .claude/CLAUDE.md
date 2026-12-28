@@ -14,6 +14,8 @@ justfile, prek.toml           # every project command, and the commit hooks that
 flake.nix, rust-toolchain.toml # the dev shell every tool comes from, and the toolchain
 crates/
   ctrlassist/                 # the client SDK
+  ctrlassist-bridge/          # how a client that can't open a zenoh session, a page in a
+                              # browser, reaches the daemon through one that can
   ctrlassist-core/            # the routing model; no dependencies
   ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`,
                               # `diagnostics`, `pads`, `identities`, `identify`, `forget`, `profile`,

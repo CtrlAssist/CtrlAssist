@@ -28,7 +28,8 @@ publish = false
 # Every dependency is declared once here and inherited by the crates.
 [workspace.dependencies]
 # Internal crates. Unpublished ones are path-only.
-ctrlassist = { path = "crates/ctrlassist" }
+ctrlassist = { path = "crates/ctrlassist", default-features = false }
+ctrlassist-bridge = { path = "crates/ctrlassist-bridge" }
 ctrlassist-cli = { path = "crates/ctrlassist-cli" }
 ctrlassist-gui = { path = "crates/ctrlassist-gui" }
 ctrlassist-icons = { path = "crates/ctrlassist-icons" }

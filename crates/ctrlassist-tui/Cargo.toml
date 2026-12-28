@@ -12,7 +12,7 @@ publish.workspace = true
 [dependencies]
 anyhow = { workspace = true }
 crossterm = { workspace = true }
-ctrlassist = { workspace = true, features = ["interface"] }
+ctrlassist = { workspace = true, features = ["interface", "zenoh"] }
 ctrlassist-protocol = { workspace = true, features = ["transport"] }
 ctrlassist-runtime = { workspace = true, features = ["bus"] }
 futures-util = { workspace = true }

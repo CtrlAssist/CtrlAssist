@@ -45,6 +45,19 @@ What a DualSense game plays to be felt travels as sound, on two more channels of
 
 For haptics, the [hiding service](./profiles.md#visibility) matters. A DualSense plays either rumble or haptics, never both at once, and one that is only grabbed stays on rumble after the first time a game rumbles it: its haptics are then gone, usually until it is plugged in again.
 
+## Haptics source
+
+With [On Bluetooth](./profiles.md#identity), a game under GE-Proton writes its own haptics to the virtual DualSense, beside the sound it plays the virtual controller's sound device, whose rear pair the actuators play too. **Haptics source** says which the DualSenses behind it on Bluetooth feel:
+
+| Choice | Feels |
+|---|---|
+| **Auto**, the default | The game's own haptics while it sends them, and the sound otherwise. |
+| **Game only** | The game's own haptics alone. |
+| **Sound only** | The sound alone, as its rear pair plays it. |
+| **Both** | The two together. |
+
+A controller behind it on a USB cable has its sound by the system's links and is left as it is. Changing it restarts the setup.
+
 ## Over Bluetooth
 
 Linux gives a DualSense on Bluetooth no sound card, so CtrlAssist sends it its sound itself: the speaker or headphones, and haptics. Three things differ from USB.

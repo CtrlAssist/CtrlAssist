@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** planned with the maintainer on 2026-12-27, by question and answer; the decisions below are theirs. Steps one to six are done: GE-Proton's sources and Valve's read (below); the Bluetooth descriptor, the emulator's Bluetooth form and its reading of a game's haptics, in the device crate; the profile's choices, `bluetooth` and `haptics-source`, in the schema, every client's form and the daemon; and the game's haptics sent on to the Bluetooth pads behind, merged in each pad's writer with the sink's sound by the choice.
+- **Status:** planned with the maintainer on 2026-12-27, by question and answer; the decisions below are theirs. Steps one to six are done: GE-Proton's sources and Valve's read (below); the Bluetooth descriptor, the emulator's Bluetooth form and its reading of a game's haptics, in the device crate; the profile's choices, `bluetooth` and `haptics-source`, in the schema, every client's form and the daemon; and the game's haptics sent on to the Bluetooth pads behind, merged in each pad's writer with the sink's sound by the choice. The eighth step's docs are in the guide (Identity, Haptics source, the configuration reference) and the architecture's PlayStation identity. The seventh step and the ninth through a stream are on the Moonshine plan's branch, [#120](https://github.com/CtrlAssist/CtrlAssist/pull/120), with their notes.
 - **Branch:** the plan on `docs/virtual-dualsense-bluetooth-plan`, from `main` as of [#157](https://github.com/CtrlAssist/CtrlAssist/pull/157)'s merge; the code on `feat/virtual-dualsense-bluetooth`, on the plan's branch.
-- **Next action:** the seventh step, a check through a Moonshine stream in the harness.
+- **Next action:** the ninth step at the desk, with no stream.
 
 ## Goal
 

@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** planned with the maintainer on 2026-12-27, by question and answer; the decisions below are theirs. Nothing built.
+- **Status:** planned with the maintainer on 2026-12-27, by question and answer; the decisions below are theirs. The first step, reading GE-Proton's sources and Valve's, is done (below); nothing built.
 - **Branch:** `docs/virtual-dualsense-bluetooth-plan`, from `main` as of [#157](https://github.com/CtrlAssist/CtrlAssist/pull/157)'s merge.
-- **Next action:** the first step, reading GE-Proton's sources.
+- **Next action:** the Bluetooth descriptor, the second step.
 
 ## Goal
 
@@ -23,22 +23,31 @@ This plan gives a setup's virtual DualSense that Bluetooth form, on request, and
 
 - **The Bluetooth form is a profile's choice,** beside `identity = "dualsense"`, and USB stays the default. Steam, SDL and the kernel's driver see no new kind of pad unless a profile asks, and the two forms can be compared on hardware.
 - **The game's haptics go to the Bluetooth pads behind first:** a real DualSense on Bluetooth and a Moonshine stream's pad. The game's `0x92` packet is what their `0x32` report carries already, at the same rate and depth, so it passes with no resampling. A pad on USB would need the daemon to play samples into its card, which it never does now; that is [an idea](../ideas/virtual-dualsense-haptics-to-usb-pads.md).
-- **GE-Proton is the target, said so in the guide,** with Steam Input off for the game, as GE-Proton needs to pair a pad itself. Valve's Proton pairs a DualSense on USB and not on Bluetooth, as seen on 2026-12-27; whether it has or will take GE-Proton's way is read for in the first step, and a change in Wine stays a route in the concern.
+- **GE-Proton is the target, said so in the guide,** with Steam Input off for the game, as GE-Proton needs to pair a pad itself. Valve's Proton pairs a DualSense on USB and not on Bluetooth, as seen on 2026-12-27; it has none of GE-Proton's way (below), and a change in Wine stays a route in the concern.
 - **Haptics only, first.** The speaker's sound GE-Proton writes in the same reports (`0x93`, Opus) is left; the profile's Speaker choice keeps working through the setup's sink. Carrying it too is [an idea](../ideas/virtual-dualsense-game-speaker.md).
+
+## Found in GE-Proton's sources and Valve's
+
+Read on 2026-12-27 in GE-Proton's repository (`GloriousEggroll/proton-ge-custom`, its `README.md` and `patches/wine-hotfixes/pending`) and Valve's Wine (`ValveSoftware/wine`, branches `bleeding-edge` as of 2026-12-22 and `experimental_10.0`).
+
+- **What a pad needs, to be paired:** `winepulse` looks through `/sys/class/hidraw/*/device/uevent` for `HID_ID` on bus `0005`, Sony's vendor and product `0ce6` (or the Edge's `0df2`), and a `HID_UNIQ` that reads as an address. Nothing of the pad's sysfs parent is asked. Both sides make the container from the vendor, product, `0x4254` and the address (`set_bluetooth_dualsense_container_id` in `winebus`, `bt_dualsense_container_id` in `winepulse`), so two pads with one address would share an endpoint.
+- **What it writes:** `winepulse` opens `/dev/hidrawN` for reading and writing and sends report `0x32` (the actuators alone, 64 bytes at 3 kHz and eight bits) or, while the speaker plays, `0x36` (the same and a 200-byte Opus frame), paced in real time. `winebus` sends the game's USB output report `0x02` as Bluetooth `0x31`, with its sequence, tag and CRC, coalesced to one each 33 ms at most, and never forwards feature report `0x08`, after which a real pad drops its connection. The game's feature reports get the Bluetooth CRC. The pad's input `0x31` is passed to the game as USB `0x01`, and its short report before the change of mode is expanded.
+- **When:** `PROTON_DUALSENSE_BT_AS_USB` and `PROTON_DUALSENSE_BT_HAPTICS` are both on by default, whenever Steam Input is off for the game; either at `0` turns the way off. `PROTON_USE_PIPEWIRE` is not needed: `winepulse`, the default, has the way, and `winepipewire` has it too.
+- **Whose it is:** GE-Proton's own, written by its maintainer and kept as pending patches over Valve's Wine since GE-Proton 11-13. Valve's Wine has none of it on either branch: its `winepulse` names no DualSense, and pairs a pad with its card only by the USB device above both. Proton's issue on a DualSense's features, [#5900](https://github.com/ValveSoftware/Proton/issues/5900), has been open since 2022.
+
+So a virtual DualSense on bus 5 with its own address is paired as a real one would be, and has to read both `0x32` and `0x36` for the actuators, and output `0x31` as GE-Proton writes it.
 
 ## To find out
 
-- **What GE-Proton needs of a Bluetooth DualSense,** read in its sources: the bus, the address (`HID_UNIQ`), anything of the pad's sysfs parent, the descriptor; which reports it writes, `0x31` and `0x32` to `0x39`; whether `PROTON_DUALSENSE_BT_HAPTICS` is on by default; whether `PROTON_USE_PIPEWIRE=1` is needed for the endpoint, as it was set in the test.
-- **Where GE-Proton's way came from,** and whether it was offered to Valve's Wine or to Wine: the patch's author and history, Valve's Wine branches (`experimental_10.0`, `bleeding-edge`) and Proton's issues.
 - **What the kernel's driver asks of a pad on Bluetooth:** its feature reports with their CRC, the input report `0x31` with its CRC, and the change from the pad's simple report to the full one. Mostly answered in [the idea](../ideas/virtual-dualsense-on-bluetooth.md) and by the test crate's fake; Moonshine's virtual DualSense, which is one, is another reading of the same.
 
 ## Steps
 
-1. **Read GE-Proton's sources and Valve's,** for the two questions above. The findings here, in this plan. No code.
+1. **Read GE-Proton's sources and Valve's.** Done on 2026-12-27; the findings are above.
 2. **The Bluetooth descriptor,** `data/dualsense-bluetooth.hex`, copied from a real pad on Bluetooth, and `DualSenseData` taking a pad on either bus. Verified by a unit test that the descriptor declares the reports a DualSense on Bluetooth exchanges, as the USB one's test does.
 3. **The emulator's Bluetooth form:** bus 5, the Bluetooth descriptor, its input report `0x31` and feature reports with their CRC, and output report `0x31` read for rumble, lights and trigger effects as `0x02` is, with or without the kernel's tag byte. Verified by the device crate's tests that make pads, with the kernel's driver binding it and a rumble, a light and a trigger effect read back. They make real uhid pads, so they run in CI or a virtual machine.
 4. **The profile's choice,** in the profile schema and every client that edits a profile, refused with any identity but `dualsense`. Verified by the schema's tests and each client's.
-5. **The game's haptics read:** the emulator reads output reports `0x32` to `0x39` and hands the daemon each `0x92` packet. Verified by a unit test with a report as GE-Proton writes one.
+5. **The game's haptics read:** the emulator reads output reports `0x32` to `0x39`, `0x32` and `0x36` as GE-Proton writes them, and hands the daemon each `0x92` packet. Verified by a unit test with each report as GE-Proton writes it.
 6. **The game's haptics sent on:** to the Bluetooth pads the Rumble choice names, in the reports the daemon writes them, in place of the sink's rear pair while the game sends. Verified by the daemon's audio tests, a fake pad on Bluetooth reading back the game's samples.
 7. **Through a stream:** a check in the Moonshine harness (`packaging/nix/moonshine`) where a setup's Bluetooth virtual DualSense is written a haptics report and Moonshine's session test prints the client's `0x550A` for the pad behind it.
 8. **The guide, the architecture and the concern:** the choice, GE-Proton with Steam Input off, and what a game gives each form.

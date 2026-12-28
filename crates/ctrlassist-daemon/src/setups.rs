@@ -321,7 +321,7 @@ pub(crate) enum Updating {
     /// The daemon itself, for a profile a reload found changed.
     Reload,
     /// The daemon itself, for a setup whose virtual pads were made for
-    /// no stream, or another's, before a pad of a stream's came to it.
+    /// no stream, or another user's, before a pad of a stream's came to it.
     Stream,
     /// A client that kept a profile, which is owed what came of that
     /// for the setup running it.
@@ -593,6 +593,11 @@ pub(crate) struct Setups {
     /// The setups an update stopped to start again, each gone and being
     /// dropped: what the update is [owed](Owed) under, by name.
     restarting: BTreeMap<String, Owing>,
+    /// The pads each setup stopped to start again let go of, by its name,
+    /// until it has started again and taken them, or not: a stream isn't
+    /// told meanwhile that no setup has one, which would have its host put
+    /// the pad in front of the stream's games for that moment.
+    resuming: BTreeMap<String, Vec<String>>,
     /// How many times a setup with audio has started or taken another
     /// profile: each has the audio tried again, where it had failed.
     sounding: u64,
@@ -1261,6 +1266,11 @@ enum RawFrom<'a> {
     /// The daemon, by the node's path: the pad isn't hidden, and the
     /// packaged rule gives the seat its raw node.
     Path,
+    /// The daemon, by the node's path, for a pad of a game-streaming
+    /// host's stream: the host's rule gives the node to the user, unless
+    /// it keeps it to the host's own group. What the host hands over of
+    /// it isn't kept: open, it would take the pad's event nodes away.
+    Stream,
     /// The hiding service, which has hidden the pad under this name: the
     /// node is the service's group's alone.
     Service(Asking<'a>, Token),
@@ -1277,7 +1287,7 @@ enum Unopened {
 impl RawFrom<'_> {
     fn open(self, node: &Path) -> Result<OwnedFd, Unopened> {
         match self {
-            Self::Path => OpenOptions::new()
+            Self::Path | Self::Stream => OpenOptions::new()
                 .read(true)
                 .write(true)
                 .open(node)
@@ -1363,7 +1373,12 @@ fn hold_raw(
                 )));
             }
             warn!(pad = id, node = %raw.node.display(), %error, "a Steam Controller's raw node can't be opened");
-            let why = if error.kind() == std::io::ErrorKind::PermissionDenied {
+            let refused = error.kind() == std::io::ErrorKind::PermissionDenied;
+            let why = if refused && matches!(from, RawFrom::Stream) {
+                format!(
+                    "{id} is a Steam Controller of a Moonshine stream, which keeps its raw interface closed to you, and CtrlAssist reads a Steam Controller through nothing else"
+                )
+            } else if refused {
                 format!(
                     "{id} is a Steam Controller whose raw interface isn't yours to open. CtrlAssist's udev rule gives it to the person at the machine, and comes with its packages and its NixOS module: with the rule installed, and you at the machine, unplug the controller and plug it in again"
                 )
@@ -1462,7 +1477,7 @@ fn take(
     let steam = opened.identifiers().is_steam_controller();
     // A stream's own pad is kept from its games by the stream's host, and
     // is no pad the service knows: it is asked of the desk's pads alone.
-    let of_a_stream = ctrlassist_device::moonshine::is_of_a_stream(opened.identifiers());
+    let of_a_stream = Stream::of_pad(node).is_some();
     // Holding the pad open is what shows the service it is ours to hide.
     let mut refused = false;
     if hide == HideMode::Full && !of_a_stream {
@@ -1510,7 +1525,12 @@ fn take(
         if ctrlassist_device::event_node_gone(opened.as_fd()) {
             return Err(went());
         }
-        return hold_raw(opened, &wanted.id, hide, holds, RawFrom::Path).map(|pad| (pad, None));
+        let from = if of_a_stream {
+            RawFrom::Stream
+        } else {
+            RawFrom::Path
+        };
+        return hold_raw(opened, &wanted.id, hide, holds, from).map(|pad| (pad, None));
     }
     let mut pad = opened;
     if hide != HideMode::None
@@ -1526,7 +1546,7 @@ fn take(
     // hiding service's to give: it is handed over with the pad's other
     // nodes, or the user's to open. With it, the pad's motion, touchpad and
     // what a game sends it are read and written as a hidden pad's are.
-    if Stream::of_pad(node).is_some()
+    if of_a_stream
         && pad.could_take_output()
         && let Some(raw) = stream_raw(node, &wanted.handed)
         && let Err(error) = pad.set_raw(raw)
@@ -1693,24 +1713,50 @@ fn listing_key(setup: &str, id: SetupId) -> String {
 /// setup is of that model too, as `presents` says: Steam goes by the
 /// numbers. That is for a pad that was to be hidden and couldn't be: a
 /// profile that asks for less than hiding is left with what it asks.
-/// Nothing for a pad of a game-streaming host's stream, which the host
-/// keeps from the stream's games, and which is no pad of the desktop's
-/// Steam: the list is one file for every Steam the user runs, and its
-/// model there would hide the stream's other pads of that model from the
-/// stream's own Steam.
+/// Nothing for a pad of a game-streaming host's stream, told by the tag
+/// on the pad's `node`, which the host keeps from the stream's games, and
+/// which is no pad of the desktop's Steam: the list is one file for every
+/// Steam the user runs, and its model there would hide the stream's other
+/// pads of that model from the stream's own Steam.
 fn listing(
     pad: &Pad,
+    node: Option<&Path>,
     token: Option<Token>,
     hide: HideMode,
     presents: &[(u16, u16)],
 ) -> Option<String> {
     let ids = pad.identifiers();
-    if ctrlassist_device::moonshine::is_of_a_stream(ids) {
-        return None;
-    }
     let model = (ids.vendor, ids.product);
     let grabbed = hide == HideMode::Full && token.is_none();
-    (grabbed && !presents.contains(&model)).then(|| crate::blacklist::entry(model.0, model.1))
+    let of_a_stream = || node.and_then(Stream::of_pad).is_some();
+    (grabbed && !presents.contains(&model) && !of_a_stream())
+        .then(|| crate::blacklist::entry(model.0, model.1))
+}
+
+/// The user the daemon runs as, by number: whose stream's pads a profile
+/// can name by their address before they have ever connected.
+fn own_user() -> Option<u32> {
+    let process = std::fs::metadata("/proc/self").ok()?;
+    Some(std::os::unix::fs::MetadataExt::uid(&process))
+}
+
+/// Whether virtual pads made for the Moonshine stream `made`, or for none,
+/// serve pads of the stream `pads` are of, or of none. Of a stream only its
+/// user counts: Moonshine's rule closes a virtual pad made for one to all
+/// but that user, whichever session its tag names, and Moonshine takes it
+/// into whichever of the user's streams it is named to.
+fn serves(made: Option<&Stream>, pads: Option<&Stream>) -> bool {
+    made.map(Stream::user) == pads.map(Stream::user)
+}
+
+/// The Moonshine stream that a setup with `pads` would make its virtual
+/// pads for, as far as each can be told now: a connected pad by its tag,
+/// and one that isn't by its address, a client's pad of the daemon's user.
+fn stream_of<'a>(book: &Book, pads: impl IntoIterator<Item = &'a str>) -> Option<Stream> {
+    pads.into_iter().find_map(|pad| match book.node(pad) {
+        Some(node) => Stream::of_pad(node),
+        None => Stream::of_named(pad, own_user()?),
+    })
 }
 
 /// The blocking part of a start.
@@ -1788,7 +1834,7 @@ fn make(
         .flatten()
         .find_map(|wanted| Stream::of_pad(&wanted.node))
         .or_else(|| {
-            let user = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata("/proc/self").ok()?);
+            let user = own_user()?;
             named.iter().find_map(|id| Stream::of_named(id, user))
         });
     let mut sinks = Vec::new();
@@ -1823,7 +1869,11 @@ fn make(
     let listed: Vec<Option<String>> = pads
         .iter()
         .zip(&taken)
-        .map(|(pad, (_, token))| listing(pad.as_ref()?, *token, hide, &presents))
+        .zip(nodes)
+        .map(|((pad, (_, token)), node)| {
+            let node = node.as_ref().map(|wanted| wanted.node.as_path());
+            listing(pad.as_ref()?, node, *token, hide, &presents)
+        })
         .collect();
     // Written here, not once the reactor has the setup, so that whoever
     // asked for the start is answered with Steam's files as they will be.
@@ -2162,11 +2212,14 @@ impl Reactor {
 
     /// Gives up a setup's pads, and says so. Those it hid are to be shown
     /// again, [set about](Self::shows) before this, so that none is
-    /// published as hidden no longer before it is.
-    async fn release(&mut self, name: &str) {
-        for pad in self.book.release(name) {
-            self.publish_pad_logged(&pad).await;
+    /// published as hidden no longer before it is. Returns the pads it
+    /// gave up.
+    async fn release(&mut self, name: &str) -> Vec<String> {
+        let released = self.book.release(name);
+        for pad in &released {
+            self.publish_pad_logged(pad).await;
         }
+        released
     }
 
     /// Gives up one of a setup's pads, as [`release`](Self::release)
@@ -2679,15 +2732,23 @@ impl Reactor {
         };
         // Its pads are taken one way for as long as it runs: another
         // way is another start.
-        let live = matches!(entry.phase, Phase::Running | Phase::Held)
+        let takes = matches!(entry.phase, Phase::Running | Phase::Held)
             && entry.has_the_virtual_pads_of(&plan)
             && entry.hide == plan.hide;
         // The pads it would have, which a restart finds for itself.
-        let bound = live.then(|| rebind(&self.book, &name, &entry.slots, &plan));
+        let bound = takes.then(|| rebind(&self.book, &name, &entry.slots, &plan));
         let bound = match bound.transpose() {
             Ok(bound) => bound,
             Err(refusal) => return self.refuse_update(&name, responder, &refusal).await,
         };
+        // Nor do its virtual pads serve pads of another user's stream, of
+        // a stream where they were made for none, or of none where they
+        // were made for one: a start makes them for what its pads are of.
+        let bound = bound.filter(|(slots, _)| {
+            let pads = slots.iter().filter_map(|slot| slot.pad.as_deref());
+            serves(entry.stream.as_ref(), stream_of(&self.book, pads).as_ref())
+        });
+        let live = bound.is_some();
         if !request.apply {
             // Nothing changes: the start is the one it has.
             let cost = if live {
@@ -2983,9 +3044,10 @@ impl Reactor {
                     let (pad, token) = pad.unzip();
                     slot.present = pad.is_some();
                     slot.token = token.flatten();
+                    let node = slot.pad.as_deref().and_then(|id| self.book.node(id));
                     slot.listed = pad
                         .as_ref()
-                        .and_then(|pad| listing(pad, slot.token, hide, presents));
+                        .and_then(|pad| listing(pad, node, slot.token, hide, presents));
                     Place::Take(pad.map(Box::new))
                 }
             });
@@ -3584,10 +3646,19 @@ impl Reactor {
         }
     }
 
+    /// Names each pad the streams asked about as the book does: a host
+    /// says a pad's address in the capitals it likes, and the kernel, which
+    /// the book has the pad from, in its own.
+    fn rename_asked(&mut self) {
+        let book = &self.book;
+        self.streams.rename(|pad| book.known_as(pad));
+    }
+
     /// Looks, off the reactor, at each pad a stream asked about that the
     /// book doesn't know: by the nodes handed over for it, among the pads
     /// connected now.
     pub(crate) fn look_at_strangers(&mut self) {
+        self.rename_asked();
         let book = &self.book;
         let test_pads = self.test_pads;
         for (stream, index, nodes) in self.streams.strangers(|pad| book.node(pad).is_some()) {
@@ -3607,19 +3678,26 @@ impl Reactor {
     /// the book hasn't heard of from udev yet is answered once it has, by
     /// when a profile that starts by itself has taken it.
     pub(crate) fn tell_streams(&mut self) {
+        self.rename_asked();
         let (book, entries) = (&self.book, &self.setups.entries);
+        let resuming = &self.setups.resuming;
         self.streams.answer(
             // Nothing is said of a pad the daemon can't read yet, its nodes
             // still being handed over: a profile that starts by itself may
-            // take it the moment it can.
+            // take it the moment it can. Nor of one a setup let go of to
+            // start again, until it has.
             |pad| {
-                (!book.closed(pad))
+                let restarting = resuming.values().flatten().any(|id| id == pad);
+                (!restarting && !book.closed(pad))
                     .then(|| book.node(pad).map(|_| book.user(pad).is_some()))
                     .flatten()
             },
+            // A setup being stopped names nothing: its virtual pads are
+            // about to go.
             |pads| {
                 entries
                     .values()
+                    .filter(|entry| entry.stopping.is_none())
                     .filter(|entry| {
                         entry
                             .slots
@@ -3715,10 +3793,13 @@ impl Reactor {
     }
 
     /// Whether the pad a setup's source is waiting for is connected and
-    /// of a Moonshine stream that the setup's virtual pads weren't made
-    /// for, with its profile kept and right to start it again by: as when
-    /// the profile names the pad by its model alone, and the setup
-    /// started before the pad had ever connected.
+    /// of a Moonshine stream that the setup's virtual pads don't
+    /// [serve](serves), made for none or for another user's, with its
+    /// profile kept and right to start it again by: as when the profile
+    /// names the pad by its model alone, and the setup started before the
+    /// pad had ever connected. Made for another of the user's streams,
+    /// they serve this one: a setup left running from one session to the
+    /// next goes on.
     fn made_apart_from(&self, name: &str, source: usize) -> bool {
         let Some(entry) = self.setups.entries.get(name) else {
             return false;
@@ -3733,7 +3814,7 @@ impl Reactor {
             .and_then(|pad| self.book.node(pad))
             .and_then(Stream::of_pad);
         stream.is_some()
-            && entry.stream != stream
+            && !serves(entry.stream.as_ref(), stream.as_ref())
             && self
                 .profiles
                 .profile(name)
@@ -3741,9 +3822,10 @@ impl Reactor {
     }
 
     /// Opens the pad a held setup's source is waiting for, if it is
-    /// connected, to hand it back to the input thread. A pad of a stream the setup's virtual pads weren't made for isn't
-    /// handed back: the setup is stopped and started again, which makes
-    /// them for that stream, closed to the desktop as its pads are.
+    /// connected, to hand it back to the input thread. A pad of a stream
+    /// the setup's virtual pads don't serve isn't handed back: the setup
+    /// is stopped and started again, which makes them for that stream,
+    /// closed to the desktop as its pads are.
     fn bring_back(&mut self, name: &str, source: usize) {
         let apart = self.made_apart_from(name, source);
         let Some(entry) = self.setups.entries.get_mut(name) else {
@@ -3758,7 +3840,7 @@ impl Reactor {
         if apart && send(&self.input, Command::Stop(entry.id)).is_ok() {
             info!(
                 setup = name,
-                "a setup's pad is a stream's, and its virtual pads were made for none: it starts again"
+                "a setup's pad is a stream's, and its virtual pads were made for none or for another user's: it starts again"
             );
             self.hiding.end(&entry.errand);
             entry.stopping = Some(Waiting::Update(Updating::Stream));
@@ -3844,6 +3926,7 @@ impl Reactor {
         // that took a change since has its pads numbered anew. Only to
         // the setup that sent for it, and only while that runs: one that
         // failed meanwhile has had its pads shown again.
+        let node = self.book.node(&id);
         let place = self.setups.entries.get_mut(&name).and_then(|entry| {
             let runs = matches!(entry.phase, Phase::Running | Phase::Held);
             if entry.id != setup || !runs {
@@ -3857,7 +3940,7 @@ impl Reactor {
             // What Steam is to be told of it, as it was taken now.
             let listed = pad
                 .as_deref()
-                .and_then(|pad| listing(pad, token, entry.hide, &entry.presents));
+                .and_then(|pad| listing(pad, node, token, entry.hide, &entry.presents));
             Some((taking, source, listed, entry.slots.get_mut(source)?))
         });
         let Some((taking, source, listed, slot)) = place else {
@@ -4188,11 +4271,7 @@ impl Reactor {
                 stream,
                 index,
                 verdict,
-            } => {
-                if let Some(verdict) = verdict {
-                    self.streams.looked(stream, index, verdict);
-                }
-            }
+            } => self.streams.looked(stream, index, verdict),
             Done::Started {
                 name,
                 outcome,
@@ -4281,7 +4360,9 @@ impl Reactor {
                         Owed::Wait(waiting) => Some(waiting),
                         _ => None,
                     });
-                self.retired(name, setup, waiting).await;
+                self.retired(name.clone(), setup, waiting).await;
+                // Started again by now, its pads taken, or not.
+                self.setups.resuming.remove(&name);
             }
             Done::Dropped(shows) => self.ask_shows(shows),
             // Nothing waits on it.
@@ -4383,7 +4464,13 @@ impl Reactor {
                     taking.responder.err(&refusal).await;
                 }
                 let shows = self.shows(hidden);
-                self.release(&name).await;
+                let released = self.release(&name).await;
+                let restarts = entry
+                    .as_ref()
+                    .is_some_and(|entry| matches!(entry.stopping, Some(Waiting::Update(_))));
+                if restarts {
+                    self.setups.resuming.insert(name.clone(), released);
+                }
                 // The stop is answered once the virtual pads are gone,
                 // whatever the hiding service has yet to say.
                 self.retire(
@@ -4446,7 +4533,10 @@ impl Reactor {
                     taking.responder.err(&refusal).await;
                 }
                 let shows = self.shows(hidden);
-                self.release(&name).await;
+                let released = self.release(&name).await;
+                if matches!(stopping, Some(Waiting::Update(_))) {
+                    self.setups.resuming.insert(name.clone(), released);
+                }
                 warn!(setup = name, "a setup failed");
                 if stopping.is_some() {
                     // It was asked to stop, and it has.
@@ -5759,6 +5849,36 @@ mod tests {
         assert!(cost.disruptive, "its virtual pad would be on Bluetooth");
     }
 
+    /// A setup's virtual pads are made for the Moonshine stream its pads
+    /// are of, so a profile that brings it a pad of a stream they weren't
+    /// made for, or leaves it none of the stream's they were, costs a start
+    /// afresh. One of the stream's they were made for, by its user, costs
+    /// nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pad_of_a_stream_the_virtual_pads_were_not_made_for_is_another_start() {
+        // A client's pad of this user's streams, named before it has ever
+        // connected.
+        let user = own_user().unwrap();
+        let client = format!("00:11:{:02x}:{:02x}:00:00", (user >> 8) & 0xff, user & 0xff);
+        let streamed = PROFILE.replace("0a:1b:2c:3d:4e:14", &client);
+        let mut rig = rig().await;
+        follow(&mut rig.reactor, 7, Phase::Held);
+        rig.reactor.profiles.put("couch", &streamed).unwrap();
+        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
+        assert!(cost.disruptive, "its virtual pad is the desktop's");
+
+        // Made for another of the user's sessions.
+        follow_as(&mut rig.reactor, 8, Phase::Held, &streamed);
+        let session = format!("moonshine/{user}/a1b2c3d4/0");
+        let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
+        entry.stream = Stream::of_phys(&session).map(|(stream, _)| stream);
+        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
+        assert!(!cost.disruptive, "its virtual pad is the stream's user's");
+        rig.reactor.profiles.put("couch", PROFILE).unwrap();
+        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
+        assert!(cost.disruptive, "its virtual pad would be the desktop's");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_profile_of_the_same_virtual_pads_is_taken_as_the_setup_runs() {
         let mut rig = rig().await;
@@ -6670,6 +6790,135 @@ mod tests {
             .await;
         rig.reactor.tell_streams();
         assert_eq!(told(), [ToHost::Keep { index: 3 }]);
+    }
+
+    /// A pad a stream asks about by an address the kernel writes in other
+    /// capitals, as it does a Switch Pro Controller's, is answered for all
+    /// the same, by the name the book has it by.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stream_s_pad_the_kernel_names_in_other_capitals_is_answered_for() {
+        use ctrlassist_protocol::stream::{FromHost, ToHost};
+
+        use crate::streams::Said;
+
+        let mut rig = rig().await;
+        let handed = rig.reactor.book.handed();
+        let (say, mut sent) = tokio::sync::mpsc::unbounded_channel();
+        let tag = "moonshine/1000/a1b2c3d4/".to_string();
+        rig.reactor
+            .streams
+            .said(Said::Connected(1, tag, say), &handed);
+        let mut pad = connecting(OTHER, "/nowhere/event-capitals");
+        pad.identifiers.address = Some("0A:1B:2C:3D:4E:21".to_string());
+        rig.reactor.book.arrived(&pad);
+        let asks = FromHost::Pad {
+            index: 0,
+            address: "0a:1b:2c:3d:4e:21".to_string(),
+        };
+        let waited = rig
+            .reactor
+            .streams
+            .said(Said::Message(1, asks, None), &handed);
+        assert_eq!(
+            rig.reactor.book.known_as(&waited.unwrap()),
+            "address:0A:1B:2C:3D:4E:21"
+        );
+        rig.reactor.tell_streams();
+        let told: Vec<ToHost> = std::iter::from_fn(|| sent.try_recv().ok()).collect();
+        assert_eq!(told, [ToHost::Keep { index: 0 }]);
+    }
+
+    /// A setup stopped to start again keeps its stream's pads until it
+    /// has: the stream is told neither that no setup has them nor of the
+    /// virtual pads about to go. A restart given up for a stop lets them go.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_restart_keeps_a_stream_s_pads_until_it_has_started_again() {
+        use ctrlassist_protocol::stream::{FromHost, ToHost};
+
+        use crate::streams::Said;
+
+        let mut rig = rig().await;
+        let handed = rig.reactor.book.handed();
+        let (say, mut sent) = tokio::sync::mpsc::unbounded_channel();
+        let mut told =
+            move || -> Vec<ToHost> { std::iter::from_fn(|| sent.try_recv().ok()).collect() };
+        let tag = "moonshine/1000/a1b2c3d4/".to_string();
+        rig.reactor
+            .streams
+            .said(Said::Connected(1, tag, say), &handed);
+        rig.reactor
+            .book
+            .arrived(&connecting(PRIMARY, "/nowhere/event1"));
+        let asks = FromHost::Pad {
+            index: 0,
+            address: PRIMARY.strip_prefix("address:").unwrap().to_string(),
+        };
+        rig.reactor
+            .streams
+            .said(Said::Message(1, asks, None), &handed);
+        follow(&mut rig.reactor, 7, Phase::Running);
+        rig.reactor.tell_streams();
+        let named = ToHost::Output {
+            path: PathBuf::from("/dev/input/event99"),
+        };
+        assert_eq!(told(), [named, ToHost::Claim { index: 0 }]);
+
+        // Another identity is another start. A stream that asks about the
+        // pad meanwhile is told the setup has it, and not named the virtual
+        // pad about to go.
+        let xbox = format!("{PROFILE}identity = \"xbox\"\n");
+        rig.reactor.profiles.put("couch", &xbox).unwrap();
+        let updating = ask_update(&mut rig, true).await;
+        let (say, mut sent) = tokio::sync::mpsc::unbounded_channel();
+        let tag = "moonshine/1000/e5f6a7b8/".to_string();
+        rig.reactor
+            .streams
+            .said(Said::Connected(2, tag, say), &handed);
+        let asks = FromHost::Pad {
+            index: 0,
+            address: PRIMARY.strip_prefix("address:").unwrap().to_string(),
+        };
+        rig.reactor
+            .streams
+            .said(Said::Message(2, asks, None), &handed);
+        rig.reactor.tell_streams();
+        let other: Vec<ToHost> = std::iter::from_fn(|| sent.try_recv().ok()).collect();
+        assert_eq!(other, [ToHost::Claim { index: 0 }]);
+        rig.reactor
+            .reported(Report::Stopped(SetupId(7), handed_back()))
+            .await;
+        rig.reactor.tell_streams();
+        assert_eq!(rig.reactor.book.user(PRIMARY), None);
+        assert_eq!(told(), [], "the pad is the setup's until it starts again");
+        assert!(sent.try_recv().is_err());
+
+        let stopping = ask(&mut rig, true).await;
+        finish(&mut rig.reactor).await;
+        stopping.await.unwrap().unwrap();
+        assert!(updating.await.unwrap().is_err());
+        rig.reactor.tell_streams();
+        assert_eq!(told(), [ToHost::Keep { index: 0 }]);
+        assert!(rig.reactor.setups.resuming.is_empty());
+    }
+
+    /// A setup's virtual pads serve a stream's pads by the stream's user:
+    /// made for another of the user's sessions, or for one named before
+    /// its pad had connected, they are that user's as much, and the setup
+    /// goes on. Made for no stream, or for another user's, they serve no
+    /// pad of a stream's; made for a stream, no pad of none.
+    #[test]
+    fn virtual_pads_serve_a_stream_s_pads_by_its_user() {
+        let of = |phys: &str| Stream::of_phys(phys).map(|(stream, _)| stream);
+        let session = of("moonshine/1000/a1b2c3d4/0");
+        let next = of("moonshine/1000/e5f6a7b8/0");
+        let named = Stream::of_named("address:00:11:03:e8:00:00", 1000);
+        let another = of("moonshine/1001/e5f6a7b8/0");
+        assert!(serves(session.as_ref(), next.as_ref()));
+        assert!(serves(named.as_ref(), next.as_ref()));
+        assert!(serves(None, None));
+        assert!(!serves(None, next.as_ref()));
+        assert!(!serves(another.as_ref(), next.as_ref()));
+        assert!(!serves(session.as_ref(), None));
     }
 
     /// A pad asked for while it is being opened may have come back

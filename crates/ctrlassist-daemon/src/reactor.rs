@@ -711,7 +711,16 @@ impl Reactor {
 
     /// Takes in what the hotplug watch saw.
     pub(crate) async fn saw(&mut self, seen: Seen) {
+        let arrived = matches!(
+            seen,
+            Seen::Arrived(_) | Seen::RawNodeChanged(_) | Seen::Overran { .. }
+        );
         self.take_in(seen).await;
+        // A pad a stream asked about that a look couldn't tell, udev not
+        // having finished with it then, may be told now.
+        if arrived {
+            self.look_at_strangers();
+        }
         // A pad's node may have come or gone with nothing of its setup
         // changed, as one told of only once the setup runs.
         self.want_audio();
@@ -1211,8 +1220,9 @@ impl Reactor {
                 Some(seen) = seen.recv() => self.saw(seen).await,
                 Some(said) = streams.recv() => {
                     // A pad a stream has just asked about or handed over is one a
-                    // setup may be waiting to open.
+                    // setup may be waiting to open, by the name the book has it by.
                     if let Some(pad) = self.streams.said(said, &self.book.handed()) {
+                        let pad = self.book.known_as(&pad);
                         self.pad_arrived(&pad, true).await;
                     }
                     // One the book doesn't know is looked at, by what was handed.

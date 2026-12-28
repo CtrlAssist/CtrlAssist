@@ -18,7 +18,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd as _, OwnedFd};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -26,7 +26,7 @@ use ctrlassist_protocol::stream::{FromHost, ToHost};
 use futures_util::StreamExt as _;
 use serde::Serialize;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use zlink::{Reply, introspect};
 
 use crate::book::Handed;
@@ -312,7 +312,8 @@ struct Asked {
     id: String,
     /// What the stream was last told: whether a setup has it.
     told: Option<bool>,
-    /// Whether what it is has been looked for, the book not knowing it.
+    /// Whether a look at what it is, the book not knowing it, is under way
+    /// or has told it.
     looked: bool,
     /// Whether it is no pad the book will ever have: the stream's.
     aside: bool,
@@ -353,9 +354,11 @@ pub(crate) struct Streams {
 
 impl Streams {
     /// Takes what a stream said: a node it hands over open is kept in
-    /// `handed` until its pad has gone or the stream has. Says back a pad
-    /// a node of which the stream has just handed over, or asked about:
-    /// one a setup may be waiting to open.
+    /// `handed` until its pad has gone or the stream has, but for a Steam
+    /// Controller's raw node, whose driver takes the pad's event nodes away
+    /// for as long as anything has it open. Says back the pad the stream
+    /// has just asked about, or handed over a node of that is kept, by the
+    /// name it is asked about by here: one a setup may be waiting to open.
     pub(crate) fn said(&mut self, said: Said, handed: &Handed) -> Option<String> {
         match said {
             Said::Connected(id, tag, say) => {
@@ -406,6 +409,17 @@ impl Streams {
                             );
                             return None;
                         };
+                        // Kept, it would leave the pad no event node for
+                        // the whole stream, whatever a setup wanted of it.
+                        if ctrlassist_device::is_steam_client_node(descriptor.as_fd()) {
+                            debug!(
+                                stream = tag,
+                                index,
+                                node = %path.display(),
+                                "a stream handed over a Steam Controller's raw node, which isn't kept: open, it takes the pad's event nodes away"
+                            );
+                            return None;
+                        }
                         handed.hand(id, path.clone(), descriptor);
                         stream.nodes.entry(index).or_default().push(path);
                         return stream.pads.get(&index).map(|asked| asked.id.clone());
@@ -425,11 +439,24 @@ impl Streams {
         None
     }
 
+    /// Names each pad asked about as `known_as` has it: the name the book
+    /// has the pad by, where the address the stream said is that name in
+    /// other capitals.
+    pub(crate) fn rename(&mut self, known_as: impl Fn(&str) -> String) {
+        for asked in self
+            .streams
+            .values_mut()
+            .flat_map(|stream| stream.pads.values_mut())
+        {
+            asked.id = known_as(&asked.id);
+        }
+    }
+
     /// The pads asked about that the book doesn't know, as `knows` says,
     /// and that have nodes handed over to tell what they are by: each
-    /// once, to be looked at off the reactor. A stream's pad is handed
-    /// over only once udev has finished with it, so one the book will
-    /// hear of can be found by then.
+    /// once until its look comes back, to be looked at off the reactor.
+    /// One the look couldn't tell, udev not having finished with it yet, is
+    /// looked at again the next time this is asked.
     pub(crate) fn strangers(&mut self, knows: impl Fn(&str) -> bool) -> Vec<Stranger> {
         let mut strangers = Vec::new();
         for (&id, stream) in &mut self.streams {
@@ -449,9 +476,10 @@ impl Streams {
 
     /// Takes what a look at the `index`th pad of the stream `id` found: the
     /// name the book has it by, which the address it was asked about by
-    /// may not be, or that it is none the book will have. Nothing, for a
-    /// pad or a stream gone meanwhile.
-    pub(crate) fn looked(&mut self, id: u64, index: u8, verdict: Verdict) {
+    /// may not be, or that it is none the book will have; or nothing, where
+    /// it couldn't be told, and the pad is to be looked at again. Nothing,
+    /// for a pad or a stream gone meanwhile.
+    pub(crate) fn looked(&mut self, id: u64, index: u8, verdict: Option<Verdict>) {
         let Some(asked) = self
             .streams
             .get_mut(&id)
@@ -460,8 +488,9 @@ impl Streams {
             return;
         };
         match verdict {
-            Verdict::Known(pad) => asked.id = pad,
-            Verdict::Aside => {
+            None => asked.looked = false,
+            Some(Verdict::Known(pad)) => asked.id = pad,
+            Some(Verdict::Aside) => {
                 info!(
                     stream = id,
                     index,
@@ -679,7 +708,8 @@ mod tests {
         assert_eq!(streams.strangers(|_| false), []);
 
         // Found under another name, it is answered for by that one.
-        streams.looked(1, 0, Verdict::Known("serial:054c:0ce6:x".to_string()));
+        let serial = "serial:054c:0ce6:x".to_string();
+        streams.looked(1, 0, Some(Verdict::Known(serial)));
         streams.answer(|pad| (pad == PAD).then_some(true), |_| Vec::new());
         assert_eq!(sent(&mut to_host), []);
         streams.answer(
@@ -690,14 +720,78 @@ mod tests {
 
         // Found to be none the book will have, it is the stream's,
         // whatever the book says of that name.
-        streams.looked(1, 0, Verdict::Aside);
+        streams.looked(1, 0, Some(Verdict::Aside));
         streams.answer(|_| None, |_| Vec::new());
         streams.answer(|_| Some(true), |_| Vec::new());
         assert_eq!(sent(&mut to_host), [ToHost::Keep { index: 0 }]);
 
         // What was found of a pad or a stream gone meanwhile is dropped.
-        streams.looked(1, 7, Verdict::Aside);
-        streams.looked(9, 0, Verdict::Aside);
+        streams.looked(1, 7, Some(Verdict::Aside));
+        streams.looked(9, 0, Some(Verdict::Aside));
+        streams.looked(9, 0, None);
+    }
+
+    /// A pad a look couldn't tell, udev not having finished with it, is
+    /// looked at again the next time strangers are asked for, and not while
+    /// a look is out: a pad's raw node can be handed over before its driver
+    /// has made its event node.
+    #[test]
+    fn a_pad_a_look_could_not_tell_is_looked_at_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let handed = Handed::default();
+        let mut streams = Streams::default();
+        let _to_host = connected(&mut streams, 1);
+        streams.said(asks(0), &handed);
+        let raw = dir.path().join("hidraw3");
+        streams.said(hands(0, &raw), &handed);
+        assert_eq!(streams.strangers(|_| false), [(1, 0, vec![raw.clone()])]);
+        assert_eq!(streams.strangers(|_| false), [], "while the look is out");
+
+        streams.looked(1, 0, None);
+        let event = dir.path().join("event5");
+        streams.said(hands(0, &event), &handed);
+        assert_eq!(streams.strangers(|_| false), [(1, 0, vec![raw, event])]);
+        assert_eq!(streams.strangers(|_| false), []);
+        // Told this time, it is looked at no more.
+        let serial = "serial:054c:0ce6:x".to_string();
+        streams.looked(1, 0, Some(Verdict::Known(serial)));
+        assert_eq!(streams.strangers(|_| false), []);
+    }
+
+    /// A pad asked about by an address in other capitals than the book has
+    /// it in, as the kernel writes a Switch Pro Controller's, is answered
+    /// for by the book's name once renamed to it; one the book has no other
+    /// name for keeps its own.
+    #[test]
+    fn a_pad_asked_about_is_answered_for_by_the_name_the_book_has_it_by() {
+        let handed = Handed::default();
+        let mut streams = Streams::default();
+        let mut to_host = connected(&mut streams, 1);
+        streams.said(asks(0), &handed);
+        let other = FromHost::Pad {
+            index: 1,
+            address: "0a:1b:2c:3d:4e:5f".to_string(),
+        };
+        streams.said(said(other), &handed);
+        let known = "address:00:11:03:E8:00:00";
+        streams.answer(|pad| (pad == known).then_some(true), |_| Vec::new());
+        assert_eq!(sent(&mut to_host), []);
+
+        let book = crate::book::Book::new(vec![crate::book::Known {
+            id: known.to_string(),
+            name: "Pro Controller".to_string(),
+            vendor: 0x057e,
+            product: 0x2009,
+            rumble: None,
+        }]);
+        streams.rename(|pad| book.known_as(pad));
+        streams.answer(|pad| (pad == known).then_some(true), |_| Vec::new());
+        assert_eq!(sent(&mut to_host), [ToHost::Claim { index: 0 }]);
+        streams.answer(
+            |pad| (pad == "address:0a:1b:2c:3d:4e:5f").then_some(false),
+            |_| Vec::new(),
+        );
+        assert_eq!(sent(&mut to_host), [ToHost::Keep { index: 1 }]);
     }
 
     /// The tag of the stream the tests begin over the socket.

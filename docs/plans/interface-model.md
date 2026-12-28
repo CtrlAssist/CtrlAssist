@@ -8,7 +8,7 @@
 
 ## Goal
 
-What an interface shows of the daemon's state, and what it asks of the daemon, written once: for the settings window, the terminal interface and the tray, and for [the web interface](web-interface.md), which begins as a fourth renderer of it. An interface is left with drawing and input.
+What an interface shows of the daemon's state, and what it asks of the daemon, written once: for the settings window, the terminal interface and the tray, and for [the web interface](../architecture.md#the-web-interface), which begins as a fourth renderer of it. An interface is left with drawing and input.
 
 Each has its own today, and they are kept alike by hand: the terminal interface's tones were set to the window's by reading the window's code. A fourth copy is what this plan is ahead of.
 
@@ -66,7 +66,7 @@ On a screen: the window's and the tray's pictures (`just docs-screenshots`, `jus
 
 ## Not in it
 
-- **The web interface,** which has [its own plan](web-interface.md).
+- **The web interface,** which is built: [the architecture](../architecture.md#the-web-interface) has it.
 - **Bringing the terminal interface up to the window** in what it does. A shared model makes that cheaper and is not that.
 - **The window's Settings and About pages,** the tray's notifications, the diagnostic bundle.
 - **Translating the terminal interface,** beyond its text now being messages.

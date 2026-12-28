@@ -24,6 +24,11 @@ pub enum Amiss<'a> {
         /// The part the pad plays, as the profile writes it.
         part: &'a str,
     },
+    /// It runs another text than the daemon keeps for its profile.
+    Behind {
+        /// Why, in the daemon's own words.
+        why: &'a str,
+    },
 }
 
 impl Amiss<'_> {
@@ -40,21 +45,30 @@ impl Amiss<'_> {
             Self::NoCard { part } => {
                 gettext("{0} has no sound card").replace("{0}", &part_name(part))
             }
+            // Why is the daemon's own text.
+            Self::Behind { why } => gettext("Runs an older version: {0}").replace("{0}", why),
         }
     }
 }
 
-/// What is amiss with `setup`, in the order it is said: the pads a game
-/// may see twice, then what keeps its audio from being heard, which is
+/// What is amiss with `setup`, in the order it is said: that it runs
+/// another text than is kept, and why; the pads a game may see twice, then what keeps its audio from being heard, which is
 /// that the daemon has none, or which of its pads have no sound card.
 /// `audio` is how the daemon's audio is. Empty for a setup with nothing
 /// amiss.
 #[must_use]
 pub fn amiss<'a>(setup: &'a Setup, pads: &'a [Pad], audio: Option<&'a Audio>) -> Vec<Amiss<'a>> {
     let mut found: Vec<Amiss<'a>> = setup
-        .sources_seen_twice(pads)
-        .map(|source| Amiss::SeenTwice { part: &source.name })
+        .behind
+        .as_deref()
+        .map(|why| Amiss::Behind { why })
+        .into_iter()
         .collect();
+    found.extend(
+        setup
+            .sources_seen_twice(pads)
+            .map(|source| Amiss::SeenTwice { part: &source.name }),
+    );
     if let Some(Audio::Off { reason }) = audio
         && setup.has_audio()
     {
@@ -106,6 +120,7 @@ mod tests {
             }],
             nodes: Vec::new(),
             stale: false,
+            behind: None,
         };
         let pads = [Pad {
             battery: None,
@@ -147,5 +162,16 @@ mod tests {
         );
         // With the daemon's audio on, only the card is said of it.
         assert_eq!(amiss(&setup, &pads, Some(&Audio::On)).len(), 2);
+        // One running another text than is kept says so first.
+        let behind = Setup {
+            behind: Some("the pad assist names is in use".to_string()),
+            ..setup
+        };
+        let found = amiss(&behind, &pads, Some(&Audio::On));
+        assert_eq!(
+            found[0].line(),
+            "Runs an older version: the pad assist names is in use"
+        );
+        assert_eq!(found.len(), 3);
     }
 }

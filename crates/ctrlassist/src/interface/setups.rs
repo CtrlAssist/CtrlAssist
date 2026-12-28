@@ -127,6 +127,7 @@ mod tests {
             sinks: vec![sink("xbox", Some("/dev/input/event27"))],
             nodes: Vec::new(),
             stale: false,
+            behind: None,
         };
         assert_eq!(setup_line(&setup), "Held: a pad it needs is missing");
         setup.reason = Some("its raw interface can't be opened".to_string());

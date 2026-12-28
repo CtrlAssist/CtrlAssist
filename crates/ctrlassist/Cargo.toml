@@ -46,7 +46,16 @@ zenoh-ext = { workspace = true, optional = true }
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 gettext-rs = { workspace = true, optional = true }
 
+# What a browser has in place of a runtime of tokio's: its scheduler
+# for a task, and its timers and clock.
+[target.'cfg(target_family = "wasm")'.dependencies]
+gloo-timers = { version = "0.3", features = ["futures"] }
+send_wrapper = { version = "0.6", features = ["futures"] }
+wasm-bindgen-futures = "0.4"
+web-time = "1"
+
 [dev-dependencies]
+ctrlassist-bridge = { workspace = true, features = ["service"] }
 ctrlassist-core = { workspace = true }
 ctrlassist-test = { workspace = true }
 ctrlassist-daemon = { workspace = true }

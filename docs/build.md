@@ -14,7 +14,7 @@ Every project command is a `just` recipe, and each prek hook runs the recipe of 
 | `just fmt` | rustfmt, and tombi for TOML (formatting only: it doesn't sort, since the manifests group dependencies under comments) |
 | `just build` | The workspace builds: test profile, all targets, all features |
 | `just clippy` | Clippy, warnings denied |
-| `just wasm` | What the web interface's page shares with the settings window builds for a browser (`wasm32-unknown-unknown`), without what each crate has for the desktop, warnings denied: the protocol crate without its `transport` feature, and the SDK without its `client`, with the interface model |
+| `just wasm` | What the web interface's page shares with the settings window builds for a browser (`wasm32-unknown-unknown`), without what each crate has for the desktop, warnings denied: the protocol crate without `transport`, the SDK's clients and interface model without `zenoh`, and the bridge's page end |
 | `just doc` | API docs, warnings denied: a broken intra-doc link fails |
 | `just test` | nextest, then doc tests |
 | `just actionlint` | The workflows: syntax, expressions, and shellcheck over their `run:` lines |

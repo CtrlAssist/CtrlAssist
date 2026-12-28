@@ -4,7 +4,7 @@
 
 - **Status:** the approach, planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. Nothing is built but the spikes, which are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
 - **Branch:** `feat/web-interface`, the plan and the build on one line, on top of [the removal](kept-profile-runs.md)'s `refactor/remove-update` (#169), which the maintainer put first on 2026-12-27.
-- **Next action:** the protocol crate's plain parts built without zenoh, and the proof the maintainer asked for first: whether the interface model's one asking, which keeps its requests as tokio's tasks, runs in a browser at all.
+- **Next action:** the interface model's one asking made to hold its requests as plain futures, now that it is shown not to run in a browser as it is; then the protocol crate's plain parts built without zenoh.
 
 ## Goal
 
@@ -78,7 +78,7 @@ Set down so that it is chosen knowingly; each was seen in the spike or is Slint'
 
 ## Open
 
-- **Whether tokio's parts the interface model uses build and run in a browser.** Its one asking keeps its requests in a `JoinSet`; a browser has one thread and no runtime of tokio's. Expected to build and then fail the first time anything is asked; the maintainer asked for that shown before anything is changed, on 2026-12-27. If it fails, the asking holds its requests as plain futures it polls itself, with the same behavior and the same tests.
+- **The interface model's one asking doesn't run in a browser as it is,** shown on 2026-12-27 as the maintainer asked before anything was changed: the SDK's own `asking.rs` and `lanes.rs`, compiled for the browser unchanged in the spike (`wasm/asking`), build, and the first thing asked panics with "there is no reactor running, must be called from the context of a Tokio 1.x runtime"; inside a runtime made and entered it is asked and never answered, nothing in a browser driving the runtime. So the asking holds its requests as plain futures it polls itself, with the same behavior and the same tests, which runs under tokio and under a browser's loop alike. Settled, and kept here until it is built.
 - **How the service knows who asks:** a token, beside the checks of Origin and Host. Where the browser gets it, when the address has to be one a person can type or bookmark in the overlay.
 - **Its port,** if 7878 is taken.
 - **How it is started and stopped** after the first version: a unit of its own, a session bus name, or only the command.

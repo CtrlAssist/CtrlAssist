@@ -6,16 +6,28 @@
 //! and a `major.minor` version check between client and daemon.
 
 pub mod binding;
+#[cfg(feature = "transport")]
 pub mod bootstrap;
+pub mod call;
+#[cfg(feature = "transport")]
 pub mod caller;
 pub mod endpoint;
 pub mod error;
 pub mod form;
+#[cfg_attr(
+    not(feature = "transport"),
+    allow(
+        dead_code,
+        reason = "an rpc's key is built and parsed only by what serves and calls it"
+    )
+)]
 pub mod keys;
 pub mod payload;
 pub mod profile;
 pub mod rpc;
+#[cfg(feature = "transport")]
 pub mod serve;
+#[cfg(feature = "transport")]
 pub mod socket_watch;
 pub mod stream;
 

@@ -42,6 +42,32 @@ build:
 clippy:
     {{ deny_warnings }} cargo clippy {{ check_flags }}
 
+# What the web interface's page shares with the settings window has to
+# build for a browser, which has no sockets, no threads and no zenoh.
+# Each crate named here is checked without what it has for the desktop.
+#
+# Check what a browser runs builds for one, with warnings denied
+[group('check')]
+wasm:
+    {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown --no-default-features -p ctrlassist-protocol
+    {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown --no-default-features --features client,interface -p ctrlassist
+    {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown -p ctrlassist-bridge -p ctrlassist-gui-app -p ctrlassist-web-page
+
+# The page is a WebAssembly module, the glue `wasm-bindgen` writes for a
+# browser to load it by, and the page that loads them; `ctrlassist
+# service web --page target/web-page` serves what this leaves. The
+# module is built for size, by a profile of its own, and `wasm-opt` goes
+# over it last: the workspace's Cargo.toml has what each saves.
+#
+# Build the web interface's page for a browser, into target/web-page
+[group('dev')]
+web-page:
+    cargo build --profile web-page --target wasm32-unknown-unknown -p ctrlassist-web-page
+    wasm-bindgen --target web --remove-name-section --remove-producers-section --out-dir target/web-page target/wasm32-unknown-unknown/web-page/ctrlassist_web_page.wasm
+    wasm-opt -Oz --output target/web-page/ctrlassist_web_page_bg.wasm target/web-page/ctrlassist_web_page_bg.wasm
+    cp crates/ctrlassist-web-page/index.html target/web-page/
+    cp packaging/licensing/THIRD-PARTY-LICENSES.html target/web-page/
+
 # `--no-deps`: only the workspace's own docs are checked. `--profile test`
 # reuses the dependency metadata `just clippy` built.
 #
@@ -100,7 +126,7 @@ zizmor:
 
 # Run every local gate
 [group('check')]
-check: deny shear typos actionlint zizmor metainfo desktop-entry licenses-html i18n-check fmt build clippy doc test
+check: deny shear typos actionlint zizmor metainfo desktop-entry licenses-html i18n-check fmt build clippy wasm doc test
 
 # --- CI ------------------------------------------------------------------
 #
@@ -116,8 +142,11 @@ cov_baseline_lines := "91"
 # nodes, and are exercised by the virtual machine checks, its client and
 # wire format being counted; and the two files of the tray that need a desktop's
 # session bus, which hold only what puts the rest on a desktop; and the
-# screenshot tool, which is run and looked at, not tested.
-cov_exclude := "--ignore-filename-regex 'ctrlassist-test/|ctrlassist-hider/src/(main|activation|seat|pad|hide)\\.rs|ctrlassist-tray/src/(desktop|service)\\.rs|ctrlassist-gui-app/src/bin/screenshots\\.rs'"
+# settings window's file of the same kind, its desktop's side, which
+# needs a compositor and a session bus where the rest of the window is
+# tested with neither; and the screenshot tool, which is run and looked
+# at, not tested.
+cov_exclude := "--ignore-filename-regex 'ctrlassist-test/|ctrlassist-hider/src/(main|activation|seat|pad|hide)\\.rs|ctrlassist-tray/src/(desktop|service)\\.rs|ctrlassist-gui-app/src/platform/desktop\\.rs|ctrlassist-gui-app/src/bin/screenshots\\.rs'"
 
 # Advisories and yanked crates, which change without the lockfile changing.
 #
@@ -755,17 +784,17 @@ completions:
 
 # Build the .deb
 [group('package')]
-package-deb: licenses-html completions package-build
+package-deb: licenses-html completions web-page package-build
     cargo nfpm package -p ctrlassist-cli --no-build --profile dist --target {{ _package_triple }} -f deb
 
 # Build the .rpm
 [group('package')]
-package-rpm: licenses-html completions package-build
+package-rpm: licenses-html completions web-page package-build
     cargo nfpm package -p ctrlassist-cli --no-build --profile dist --target {{ _package_triple }} -f rpm
 
 # Build the Arch package
 [group('package')]
-package-archlinux: licenses-html completions package-build
+package-archlinux: licenses-html completions web-page package-build
     cargo nfpm package -p ctrlassist-cli --no-build --profile dist --target {{ _package_triple }} -f archlinux
 
 # Build the .deb, the .rpm and the Arch package
@@ -777,8 +806,10 @@ package-all: package-deb package-rpm package-archlinux
 # no daemon, and completes its own words; the hiding service runs and
 # refuses what isn't a pad; the window's binary runs as far as saying its
 # release, which needs fontconfig, which it links, and not the libraries
-# it loads at run time to draw with; and everything the package ships is
-# in place.
+# it loads at run time to draw with; the web service finds the page the
+# package installed and serves until it is told to stop, where one with
+# no page would end at once and say so; and everything the package ships
+# is in place.
 _package_checks := '''
     set -eu
     ctrlassist --version
@@ -786,7 +817,13 @@ _package_checks := '''
     COMPLETE=fish ctrlassist -- ctrlassist pro | grep -q profile
     ctrlassist-hider check /dev/null | grep -q refused
     ctrlassist-gui --version
+    timeout --preserve-status --signal TERM 2 ctrlassist --socket /tmp/none.sock service web --port 0
     for file in \
+        /usr/share/ctrlassist/web/index.html \
+        /usr/share/ctrlassist/web/ctrlassist_web_page.js \
+        /usr/share/ctrlassist/web/ctrlassist_web_page_bg.wasm \
+        /usr/share/ctrlassist/web/THIRD-PARTY-LICENSES.html \
+        /usr/lib/systemd/user/ctrlassist-web.service \
         /usr/share/applications/io.github.ctrlassist.CtrlAssist.desktop \
         /usr/share/metainfo/io.github.ctrlassist.CtrlAssist.metainfo.xml \
         /usr/share/dbus-1/services/io.github.ctrlassist.CtrlAssist.service \
@@ -823,21 +860,24 @@ package-test: package-all
     #!/usr/bin/env bash
     set -euo pipefail
     dist=target/{{ _package_triple }}/dist
+    # Only the packages just built: an earlier release's left in the
+    # directory would be installed beside them, and the two conflict.
+    version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "ctrlassist-cli") | .version')
     try() {
         local image=$1 install=$2
         echo "--- $image"
         docker run --rm -v "$PWD/$dist:/dist:ro" "$image" sh -c "$install && $checks"
     }
     checks={{ quote(_package_checks) }}
-    try debian:13 'apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_*.deb >/dev/null'
+    try debian:13 'apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_'"$version"'-*.deb >/dev/null'
     # Ubuntu's image tells dpkg to leave out /usr/share/doc; a real
     # install doesn't, so that is lifted before installing.
-    try ubuntu:24.04 'rm -f /etc/dpkg/dpkg.cfg.d/excludes && apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_*.deb >/dev/null'
-    try fedora:latest 'dnf install -y -q /dist/ctrlassist-*.rpm >/dev/null'
+    try ubuntu:24.04 'rm -f /etc/dpkg/dpkg.cfg.d/excludes && apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_'"$version"'-*.deb >/dev/null'
+    try fedora:latest 'dnf install -y -q /dist/ctrlassist-'"$version"'-*.rpm >/dev/null'
     # Arch's image does the same through pacman's NoExtract, and comes
     # with no package database, which the window's libraries are
     # resolved from.
-    try archlinux:latest "sed -i '/^NoExtract/d' /etc/pacman.conf && pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm /dist/ctrlassist-*.pkg.tar.zst >/dev/null"
+    try archlinux:latest "sed -i '/^NoExtract/d' /etc/pacman.conf && pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm /dist/ctrlassist-$version-*.pkg.tar.zst >/dev/null"
 
 # The Flatpak: the window, the daemon, the tray and the command as one
 # app, from packaging/flatpak/. Everything it makes is under

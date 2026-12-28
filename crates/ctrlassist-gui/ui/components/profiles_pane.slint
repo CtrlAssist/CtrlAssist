@@ -12,6 +12,7 @@ import { Theme } from "../theme.slint";
 import { Design } from "../design.slint";
 import { ListRow, Group, Chip, ThemedButton, IconBtn, BackBtn, ContextualHelpButton, ConfirmDialog, NameInputDialog, InlineError, ThemedSwitch, ThemedSpinBox, Focusable, ProfileTile, FormRow, ListCaption, ToneText, ToneDot, SlideText, Share } from "../widgets.slint";
 import { Icons } from "../globals/icons.slint";
+import { Folders } from "../globals/folders.slint";
 import { Setups, SetupRow } from "../globals/setups.slint";
 import { ThemedSelect } from "../globals/select.slint";
 import { Help, HelpScrollView, HelpTrigger } from "../globals/help.slint";
@@ -722,7 +723,7 @@ component ProfileDetailHeader inherits Rectangle {
                                 clicked => { root.request-duplicate(); }
                             }
                         }
-                        VerticalLayout {
+                        if Folders.shown: VerticalLayout {
                             alignment: center;
                             IconBtn {
                                 nav-row: root.nav-row;
@@ -811,7 +812,6 @@ component ProfileDetail inherits Rectangle {
     property <int> header-row;
     property <int> action-row;
     property <int> discard-row;
-    property <int> update-row;
     // Each card's title is a row of its own, for its "i": Menu on a
     // row of the card asks for that row's, so one card's "i" mustn't
     // answer for another's.
@@ -823,7 +823,6 @@ component ProfileDetail inherits Rectangle {
         root.header-row = Nav.next-row-id();
         root.action-row = Nav.next-row-id();
         root.discard-row = Nav.next-row-id();
-        root.update-row = Nav.next-row-id();
         root.inputs-row = Nav.next-row-id();
         root.outputs-row = Nav.next-row-id();
         root.preset-row = Nav.next-row-id();
@@ -983,33 +982,6 @@ component ProfileDetail inherits Rectangle {
                                 font-size: Design.font-helper;
                                 wrap: word-wrap;
                                 accessible-id: root.id-prefix + "profiles-unfinished-why";
-                            }
-                        }
-                    }
-
-                    if root.live && root.setup.stale: HorizontalLayout {
-                        spacing: Design.gap-row;
-                        // With its profile gone there is nothing to
-                        // update to.
-                        if root.setup.profile-kept: ThemedButton {
-                            nav-row: root.update-row;
-                            text: @tr("Update…");
-                            primary: true;
-                            enabled: root.daemon-available;
-                            accessible-id: root.id-prefix + "profiles-update";
-                            clicked => { Setups.ask-update(root.profile.name); }
-                        }
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            Text {
-                                text: root.setup.profile-kept
-                                    ? @tr("The profile has changed since it started. Update says what taking it up costs.")
-                                    : @tr("Its profile is no longer kept. It runs as it was until it is stopped.");
-                                color: Theme.warn-text;
-                                font-size: Design.font-helper;
-                                wrap: word-wrap;
-                                accessible-id: root.id-prefix + "profiles-stale";
                             }
                         }
                     }
@@ -1289,21 +1261,12 @@ export component ProfilesPane {
     // under another that opened meanwhile): it isn't turned to the
     // profile focus is on, nor does another open under it.
     property <bool> asking: root.pending-delete != "" || root.pending-discard != ""
-        || root.pending-leave != "" || root.naming != "" || Setups.pending-update != "";
+        || root.pending-leave != "" || root.naming != "";
     property <int> remove-mirror: Nav.remove-tick;
     changed remove-mirror => {
         if (root.has-selection && !root.asking) {
             root.ask-delete(Profiles.rows[Profiles.selected-index]);
         }
-    }
-
-    // An update's ask outlives the pane it was made in: its answer can
-    // come after the pane was left, and the mouse's Back button leaves
-    // the pane with the dialog up. A dialog open as it is made takes no
-    // focus and isn't modal to the keys, and the cost it would say is
-    // from then, so the ask is dropped, to be made again.
-    init => {
-        Setups.pending-update = "";
     }
 
     // The name dialog: "new", "duplicate" or "rename", and what of.
@@ -1483,26 +1446,6 @@ export component ProfilesPane {
         }
     }
 
-
-    // What an update costs is asked of the daemon as the button is
-    // pressed, and said here before it is done. The ask is the
-    // window's, not this pane's (`init` drops one left from a pane
-    // before this one).
-    ConfirmDialog {
-        open: Setups.pending-update != "";
-        title: @tr("Update profile");
-        message: Setups.pending-update-cost == "restart"
-            ? @tr("Taking up the change to '{}' restarts it: a game sees its virtual pad disconnect and another connect.", Setups.pending-update)
-            : @tr("Taking up the change to '{}' is applied as it runs: a game notices nothing.", Setups.pending-update);
-        confirm-label: Setups.pending-update-cost == "restart" ? @tr("Restart") : @tr("Update");
-        confirmed => {
-            Setups.update(Setups.pending-update);
-            Setups.pending-update = "";
-        }
-        cancelled => {
-            Setups.pending-update = "";
-        }
-    }
 
     ConfirmDialog {
         open: root.pending-delete != "";

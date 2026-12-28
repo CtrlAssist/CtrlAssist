@@ -497,6 +497,21 @@ impl FakeHider {
         }
         bind(&listener, &SocketAddrUnix::new(path)?)?;
         listen(&listener, 16)?;
+        // Touched once it listens, as the real service touches its
+        // socket and systemd a socket unit's: a daemon that heard the
+        // file made and found it refusing, between the bind and the
+        // listen, hears that it takes connections now. Without it such
+        // a daemon never looks again, and a test waiting for it to find
+        // the stand-in fails once in many runs.
+        let now = rustix::fs::Timespec {
+            tv_sec: 0,
+            tv_nsec: rustix::fs::UTIME_NOW,
+        };
+        let times = rustix::fs::Timestamps {
+            last_access: now,
+            last_modification: now,
+        };
+        rustix::fs::utimensat(rustix::fs::CWD, path, &times, rustix::fs::AtFlags::empty())?;
         let asked = Arc::new(Mutex::new(Vec::new()));
         let clients = Arc::new(Mutex::new(Vec::new()));
         let stopping = Arc::new(AtomicBool::new(false));

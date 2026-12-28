@@ -9,7 +9,6 @@
 * [`ctrlassist forget`↴](#ctrlassist-forget)
 * [`ctrlassist start`↴](#ctrlassist-start)
 * [`ctrlassist stop`↴](#ctrlassist-stop)
-* [`ctrlassist update`↴](#ctrlassist-update)
 * [`ctrlassist select`↴](#ctrlassist-select)
 * [`ctrlassist reload`↴](#ctrlassist-reload)
 * [`ctrlassist setups`↴](#ctrlassist-setups)
@@ -23,6 +22,7 @@
 * [`ctrlassist service`↴](#ctrlassist-service)
 * [`ctrlassist service daemon`↴](#ctrlassist-service-daemon)
 * [`ctrlassist service tray`↴](#ctrlassist-service-tray)
+* [`ctrlassist service web`↴](#ctrlassist-service-web)
 
 ## `ctrlassist`
 
@@ -40,7 +40,6 @@ Controller assist: let several game controllers act as one, or one as several
 * `forget` — Stop remembering a pad that isn't connected
 * `start` — Run a kept profile: its pads become its virtual pads
 * `stop` — Stop a setup: its virtual pads go
-* `update` — Have a running setup take up its profile as it is kept now
 * `select` — Have a node of a setup select another input or output. Nodes that follow one named switch select together, whichever is named
 * `reload` — Have the daemon read its files again, for edits made by hand, and bring the running setups up to them
 * `setups` — List the setups that exist, with their pads and virtual pads, and which pads each virtual pad's audio reaches now
@@ -159,22 +158,6 @@ Stop a setup: its virtual pads go
 ###### **Arguments:**
 
 * `<SETUP>` — The setup's name: the profile it runs
-
-
-
-## `ctrlassist update`
-
-Have a running setup take up its profile as it is kept now
-
-**Usage:** `ctrlassist update [OPTIONS] <SETUP>`
-
-###### **Arguments:**
-
-* `<SETUP>` — The setup's name
-
-###### **Options:**
-
-* `--dry-run` — Only say what the update would cost; change nothing
 
 
 
@@ -314,6 +297,7 @@ Become one of CtrlAssist's long-running processes
 
 * `daemon` — The daemon: owns the pads and virtual pads, and serves the clients
 * `tray` — The system tray: what is running, start and stop, each profile's settings, and notifications
+* `web` — The web service: the settings window as a page, for a browser on this machine, such as the one in Steam's overlay
 
 
 
@@ -343,3 +327,19 @@ The system tray: what is running, start and stop, each profile's settings, and n
 * `--socket <SOCKET>` — The daemon's socket, in place of the one in the user's runtime directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no other default
 * `--config <CONFIG>` — The tray's own file, which keeps its notification switches, in place of `tray.toml` beside the daemon's files
 * `--no-autostart` — Don't ask the session bus to start the daemon when none is running; wait for one to come. For running a daemon by hand beside an installed one, which the bus would start in its place
+
+
+
+## `ctrlassist service web`
+
+The web service: the settings window as a page, for a browser on this machine, such as the one in Steam's overlay
+
+**Usage:** `ctrlassist service web [OPTIONS]`
+
+###### **Options:**
+
+* `--socket <SOCKET>` — The daemon's socket, in place of the one in the user's runtime directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no other default
+* `--page <PAGE>` — The directory the page's files are in, in place of the installed one: what building the page for a browser leaves
+* `--port <PORT>` — The loopback port to serve on, in place of the usual one, as when another program has it. 0 has the system choose one, which the log then names
+
+  Default value: `7878`

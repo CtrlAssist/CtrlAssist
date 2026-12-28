@@ -16,10 +16,11 @@ accepted = [
     "Unlicense",
 ]
 
-# The two architectures the packages are built for, Linux only, so crates
-# for other platforms are left out and the one bundle both ship lists what
-# either ships.
-targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+# The two architectures the packages are built for, Linux only, and a
+# browser, which the web interface's page is built for: crates for other
+# platforms are left out, and the one bundle lists what anything shipped
+# holds.
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "wasm32-unknown-unknown"]
 
 # cargo-about's built-in clarifications for crates whose license files it
 # can't read unaided; rustix is in the tree.

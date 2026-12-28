@@ -31,6 +31,7 @@ pub const GETTEXT_DOMAIN: &str = env!("CARGO_PKG_NAME");
 /// time, this crate's source tree; nothing installs the catalogs yet. The
 /// Rust-side `gettext()` calls also need [`GETTEXT_DOMAIN`] made the
 /// process's default domain.
+#[cfg(not(target_family = "wasm"))]
 pub fn init_translations() {
     slint::init_translations!(concat!(env!("CARGO_MANIFEST_DIR"), "/lang"));
 }

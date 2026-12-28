@@ -34,8 +34,6 @@ pub enum Focus {
 pub enum Row {
     /// Start it, or stop its setup.
     Run,
-    /// Take up the profile as it is kept now.
-    Update,
     /// A node of its setup that selects, by its place among them.
     Node(usize),
     /// A field of its preset, by key.
@@ -204,9 +202,6 @@ impl Default for App {
 pub fn profile_rows(view: &View, profile: &Profile) -> Vec<Row> {
     let mut rows = vec![Row::Run];
     if let Some(setup) = view.setup(&profile.name) {
-        if setup.stale {
-            rows.push(Row::Update);
-        }
         rows.extend((0..setup.nodes.len()).map(Row::Node));
     }
     if let Some(values) = view.form_of(profile) {
@@ -334,33 +329,6 @@ impl App {
             .as_ref()
             .and_then(|on| rows.iter().position(|row| row == on))
             .unwrap_or_else(|| self.row.min(rows.len().saturating_sub(1)))
-    }
-
-    /// Asks whether to take up a setup's changed profile, once the
-    /// daemon has said what that costs. Not over something else that is
-    /// open by then, nor once the cursor has left that profile: the
-    /// answer to a question asked a while ago doesn't take a key meant
-    /// for something else.
-    pub fn costed(&mut self, view: &View, setup: &str, disruptive: bool) {
-        let profiles = view.listed_profiles();
-        let on_it = self.page == Page::Profiles
-            && profiles
-                .get(self.profile_at(&profiles))
-                .is_some_and(|profile| profile.name == setup);
-        if self.modal.is_some() || !on_it {
-            return;
-        }
-        let question = if disruptive {
-            format!(
-                "Update {setup}? Its virtual pads are made anew: a game sees its controller disconnect and another connect."
-            )
-        } else {
-            format!("Update {setup}? It is taken up as it runs; a game notices nothing.")
-        };
-        self.modal = Some(Modal::Confirm {
-            question,
-            request: Request::Update(setup.to_string()),
-        });
     }
 
     /// Takes a key, with what the client mirrors now, and answers with
@@ -541,7 +509,6 @@ impl App {
                 }
                 _ => Some(Request::Start(name.clone())),
             },
-            Row::Update => Some(Request::Cost(name.clone())),
             Row::Node(at) => {
                 let setup = view.setup(name)?;
                 let node = setup.nodes.get(*at)?;
@@ -1032,37 +999,6 @@ mod tests {
         assert_eq!(app.modal, None);
     }
 
-    #[test]
-    fn a_changed_profile_is_taken_up_after_its_cost_is_said() {
-        let mut view = view(Some(Phase::Running));
-        view.snapshot.setups[0].stale = true;
-        let mut app = App {
-            profile: Some("couch".to_string()),
-            ..App::default()
-        };
-        assert_eq!(
-            typed(&mut app, &view, &[Right, Down, Enter]),
-            [Request::Cost("couch".to_string())]
-        );
-        // The daemon's answer opens the question, in the words of what
-        // it costs.
-        app.costed(&view, "couch", true);
-        let Some(Modal::Confirm { question, .. }) = &app.modal else {
-            panic!("no question opened");
-        };
-        assert!(question.contains("made anew"), "{question}");
-        assert_eq!(typed(&mut app, &view, &[Esc]), []);
-        app.costed(&view, "couch", false);
-        let Some(Modal::Confirm { question, .. }) = &app.modal else {
-            panic!("no question opened");
-        };
-        assert!(question.contains("notices nothing"), "{question}");
-        assert_eq!(
-            typed(&mut app, &view, &[Enter]),
-            [Request::Update("couch".to_string())]
-        );
-    }
-
     /// The row of the field `key` in the detail of `profile`.
     fn row_of(view: &View, profile: &str, key: &str) -> usize {
         profile_rows(view, view.profile(profile).unwrap())
@@ -1370,36 +1306,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cost_that_arrives_late_takes_no_key_meant_for_something_else() {
-        let mut view = view(Some(Phase::Running));
-        view.snapshot.setups[0].stale = true;
-        // A name is being typed by the time the answer comes.
-        let mut app = App {
-            profile: Some("couch".to_string()),
-            ..App::default()
-        };
-        typed(&mut app, &view, &chars("nde"));
-        let typing = app.modal.clone();
-        app.costed(&view, "couch", true);
-        assert_eq!(app.modal, typing);
-        // Or the cursor has gone to another profile, or the other page.
-        let mut app = App {
-            profile: Some("graph".to_string()),
-            ..App::default()
-        };
-        app.costed(&view, "couch", true);
-        assert_eq!(app.modal, None);
-        let mut app = App {
-            profile: Some("couch".to_string()),
-            page: Page::Pads,
-            ..App::default()
-        };
-        app.costed(&view, "couch", true);
-        assert_eq!(app.modal, None);
-    }
-
-    #[test]
-    fn the_cursor_stays_on_its_row_when_rows_appear_above_it() {
+    fn the_cursor_stays_on_its_row_when_rows_above_it_go() {
         let mut view = view(Some(Phase::Running));
         let mut app = App {
             profile: Some("couch".to_string()),
@@ -1411,9 +1318,6 @@ mod tests {
         keys.extend(std::iter::repeat_n(Down, identity));
         typed(&mut app, &view, &keys);
         assert_eq!(app.on, Some(Row::Field("identity".to_string())));
-        // The pick made the setup stale: Update… is a row above now.
-        view.snapshot.setups[0].stale = true;
-        assert_eq!(row_of(&view, "couch", "identity"), identity + 1);
         typed(&mut app, &view, &[Enter]);
         let Some(Modal::Pick { title, .. }) = &app.modal else {
             panic!("no pick opened: {:?}", app.modal);
@@ -1431,7 +1335,7 @@ mod tests {
         );
         // A row that is gone leaves the cursor where it stood.
         typed(&mut app, &view, &[Esc]);
-        app.on = Some(Row::Update);
+        app.on = Some(Row::Node(9));
         app.row = 0;
         assert_eq!(
             typed(&mut app, &view, &[Enter]),

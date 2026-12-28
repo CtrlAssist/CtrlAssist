@@ -12,6 +12,8 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`clients-shown-in-the-uis.md`](clients-shown-in-the-uis.md) — a row for each connected client on the window's About page and in the terminal interface.
 - [`serve-without-zenoh-types.md`](serve-without-zenoh-types.md) — a client serving on each of its sessions through the SDK, without holding zenoh's session.
 - [`unanswered-state-for-a-stalled-daemon.md`](unanswered-state-for-a-stalled-daemon.md) — a state for a daemon that doesn't answer, in place of the two seconds a call waits to find out.
+- [`zenoh-in-the-browser.md`](zenoh-in-the-browser.md) — the web interface's page as a zenoh client itself, and the bridge deleted: what was found of zenoh for a browser, and what would bring it in.
+- [`web-interface-token.md`](web-interface-token.md) — a secret a browser has to hold for the web interface to answer it, so that another user of the machine is kept out.
 - [`web-interface-on-the-network.md`](web-interface-on-the-network.md) — the web interface listening on the network, for a phone or a laptop in the room.
 - [`cli-watch.md`](cli-watch.md) — a verb that stays running and prints each change.
 - [`graph-editor.md`](graph-editor.md) — editing a graph visually.
@@ -49,6 +51,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`survive-daemon-restart.md`](survive-daemon-restart.md) — keeping virtual pads across a daemon restart.
 - [`inputplumber.md`](inputplumber.md) — cooperating with InputPlumber.
 - [`tisvlay-sdk-names.md`](tisvlay-sdk-names.md) — the SDK's and the protocol crate's names, renamed here to the conventions, carried to TisVlay's copies of the same modules.
+- [`web-page-own-derivation.md`](web-page-own-derivation.md) — the web interface's page built by a Nix derivation of its own, where the package builds it inside its own build.
 - [`flatpak.md`](flatpak.md) — what the experimental Flatpak leaves out, and why it is on the releases only.
 - [`flatpak-run-in-ci.md`](flatpak-run-in-ci.md) — the Flatpak's bundle installed and run in CI, where it is only built, and the wait that needs finding first.
 - [`flatpak-start-at-login.md`](flatpak-start-at-login.md) — the Flatpak's daemon restarted when it fails, and started in a session with no desktop: user units the guide gives.

@@ -10,9 +10,13 @@
 //! an environment variable rather than a flag, since a window started
 //! by its desktop entry is given no arguments.
 
+#[cfg(not(target_family = "wasm"))]
 use std::cell::Cell;
+#[cfg(not(target_family = "wasm"))]
 use std::io;
+#[cfg(not(target_family = "wasm"))]
 use std::path::{Path, PathBuf};
+#[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -136,23 +140,54 @@ struct GuiConfig {
 
 const SCHEMA_VERSION: u32 = 1;
 
+/// The preferences `text` holds, which is `gui.toml`'s, wherever it is
+/// kept.
+///
+/// # Errors
+///
+/// Fails if it isn't the file's form, with what was wrong with it.
+pub(crate) fn parse(text: &str) -> Result<Prefs, String> {
+    let config: GuiConfig = toml::from_str(text).map_err(|error| error.to_string())?;
+    Ok(Prefs {
+        couch: config.couch,
+        start_at_login: config.start_at_login,
+    })
+}
+
+/// The preferences as `gui.toml`'s text.
+///
+/// # Errors
+///
+/// Fails if they can't be written as the file's form.
+pub(crate) fn text_of(prefs: Prefs) -> Result<String, String> {
+    let config = GuiConfig {
+        version: SCHEMA_VERSION,
+        couch: prefs.couch,
+        start_at_login: prefs.start_at_login,
+    };
+    toml::to_string(&config).map_err(|error| error.to_string())
+}
+
 /// Where `gui.toml` lives: the user's config directory, beside the
 /// daemon's files.
 ///
 /// # Errors
 ///
 /// Fails if the user has no configuration directory.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn default_config_path() -> Result<PathBuf, ctrlassist_runtime::dirs::NoUserDirectory> {
     Ok(ctrlassist_runtime::dirs::default_config_dir()?.join("gui.toml"))
 }
 
 /// The file as it parses.
-fn read(path: &Path) -> io::Result<GuiConfig> {
-    toml::from_str(&std::fs::read_to_string(path)?).map_err(io::Error::other)
+#[cfg(not(target_family = "wasm"))]
+fn read(path: &Path) -> io::Result<Prefs> {
+    parse(&std::fs::read_to_string(path)?).map_err(io::Error::other)
 }
 
 /// Moves a file that can't be read out of the next save's way, to the
 /// same name with `.edited` after it, and says where it went.
+#[cfg(not(target_family = "wasm"))]
 fn set_aside(path: &Path) -> io::Result<PathBuf> {
     let mut aside = path.as_os_str().to_owned();
     aside.push(".edited");
@@ -164,15 +199,13 @@ fn set_aside(path: &Path) -> io::Result<PathBuf> {
 /// The preference on disk, or the default when the file is missing. An
 /// unreadable file is reported and read as the default, since the GUI
 /// must still open, and set aside: the next save would overwrite it.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn load(path: &Path) -> Prefs {
     if matches!(path.try_exists(), Ok(false)) {
         return Prefs::default();
     }
     match read(path) {
-        Ok(config) => Prefs {
-            couch: config.couch,
-            start_at_login: config.start_at_login,
-        },
+        Ok(prefs) => prefs,
         Err(e) => {
             match set_aside(path) {
                 Ok(aside) => warn!(
@@ -194,13 +227,9 @@ pub(crate) fn load(path: &Path) -> Prefs {
 }
 
 /// Write the preference durably.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn save(path: &Path, prefs: Prefs) -> io::Result<()> {
-    let config = GuiConfig {
-        version: SCHEMA_VERSION,
-        couch: prefs.couch,
-        start_at_login: prefs.start_at_login,
-    };
-    let text = toml::to_string(&config).map_err(io::Error::other)?;
+    let text = text_of(prefs).map_err(io::Error::other)?;
     ctrlassist_runtime::fs::write_durable(path, &text)
 }
 
@@ -211,6 +240,7 @@ pub(crate) fn save(path: &Path, prefs: Prefs) -> io::Result<()> {
 /// the last one it attempted, written or not, so [`flush`](Self::flush)
 /// waits for exactly the changes made and never for a write that
 /// failed.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) struct PrefsWriter {
     changes: tokio::sync::watch::Sender<(u64, Prefs)>,
     /// The sequence number of the last change sent.
@@ -219,6 +249,7 @@ pub(crate) struct PrefsWriter {
     settled: tokio::sync::watch::Receiver<u64>,
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl PrefsWriter {
     /// Start the writer for `path` on the current runtime. `initial` is
     /// what the file holds now; nothing is written until a change.
@@ -294,6 +325,7 @@ pub(crate) struct SessionSignals {
 }
 
 impl SessionSignals {
+    #[cfg(not(target_family = "wasm"))]
     pub(crate) fn from_env() -> Self {
         Self {
             plasma_platform: std::env::var("PLASMA_PLATFORM").ok(),
@@ -337,7 +369,7 @@ pub(crate) fn active(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use super::*;
 

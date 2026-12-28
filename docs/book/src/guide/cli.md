@@ -37,7 +37,7 @@ The GUI's everyday use, in a terminal: for a machine reached over SSH, a session
 
 Two pages, switched with **Tab**:
 
-- **Profiles** lists every profile, the running ones first, each with the tray's mark: ▶ running, ⏸ waiting for a controller that left, ■ failed, ⟳ starting, ○ controllers still to choose, ! something wrong in its file. The profile under the cursor shows on the right: **Start** or **Stop**, **Update…** when the profile has changed since it started, who **has control** where there are turns, what it runs with, and its settings. Each setting is picked from a list and kept at once, as in the GUI, and a controller picked identifies itself; what a setting means is on [Profiles](./profiles.md). A profile written by hand in the [full form](./configuration.md#the-full-form) shows its file in place of settings.
+- **Profiles** lists every profile, the running ones first, each with the tray's mark: ▶ running, ⏸ waiting for a controller that left, ■ failed, ⟳ starting, ○ controllers still to choose, ! something wrong in its file. The profile under the cursor shows on the right: **Start** or **Stop**, who **has control** where there are turns, what it runs with, and its settings. Each setting is picked from a list and kept at once, as in the GUI, and a controller picked identifies itself; what a setting means is on [Profiles](./profiles.md). A profile written by hand in the [full form](./configuration.md#the-full-form) shows its file in place of settings.
 - **Pads** lists every controller: ● connected, ○ remembered, ▶ in a running profile, and ◆ for each virtual controller. The one under the cursor shows what tells it from others, the profiles that name it, and **Identify**, which buzzes, blinks and beeps it. A connected controller you may not open, as one that belongs to another user of the computer, says "no access": no profile of yours can use it.
 
 | Key | What it does |
@@ -63,7 +63,7 @@ A remote that sends arrows, OK and Back drives it. What the daemon refuses is sa
 | A running profile's details | `ctrlassist setups` |
 | **Has control** | `ctrlassist select <setup> <node> [choice]` |
 | A profile's settings | Write the profile, then `ctrlassist profile put` |
-| A pick while the profile runs | `ctrlassist profile put`, then `ctrlassist update <name>` |
+| A pick while the profile runs | `ctrlassist profile put`, which says what it did to the running profile |
 | **Pads** | `ctrlassist pads` |
 | **Identify**, **Forget** | `ctrlassist identify <pad>`, `ctrlassist forget <pad>` |
 

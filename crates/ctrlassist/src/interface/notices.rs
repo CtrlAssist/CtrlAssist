@@ -54,8 +54,6 @@ impl Request {
             }
             Self::Start(_) => gettext("The profile couldn't be started"),
             Self::Stop(_) => gettext("The setup couldn't be stopped"),
-            Self::Update(_) => gettext("The setup couldn't be updated"),
-            Self::Cost(_) => gettext("What an update would cost couldn't be asked"),
             Self::Select { .. } => gettext("Control couldn't be handed over"),
             Self::Copy { .. } => gettext("The profile couldn't be duplicated"),
             Self::Rename { .. } => gettext("The profile couldn't be renamed"),
@@ -125,16 +123,6 @@ pub fn notice(request: &Request, outcome: &Outcome) -> Option<Notice> {
             gettext("'{0}' restarted to take the change").replace("{0}", name),
             None,
         ),
-        (Request::Update(name), Outcome::Updated { disruptive: true }) => said(
-            NoticeKind::Done,
-            gettext("'{0}' restarted with its profile").replace("{0}", name),
-            None,
-        ),
-        (Request::Update(name), Outcome::Updated { disruptive: false }) => said(
-            NoticeKind::Done,
-            gettext("'{0}' took its profile up as it runs").replace("{0}", name),
-            None,
-        ),
         (_, Outcome::Reloaded(read)) => said(NoticeKind::Done, reload_line(read), None),
         _ => None,
     }
@@ -185,8 +173,6 @@ mod tests {
             put(),
             Request::Start(name()),
             Request::Stop(name()),
-            Request::Update(name()),
-            Request::Cost(name()),
             select,
             rename(false),
             rename(true),
@@ -230,20 +216,9 @@ mod tests {
             (restarted.kind, restarted.line().as_str()),
             (NoticeKind::Done, "'couch' restarted to take the change")
         );
-        let updated = |disruptive| {
-            notice(&Request::Update(name()), &Outcome::Updated { disruptive })
-                .unwrap()
-                .title
-        };
-        assert_eq!(updated(true), "'couch' restarted with its profile");
-        assert_eq!(updated(false), "'couch' took its profile up as it runs");
         // Done, and to be seen: nothing is said.
         assert_eq!(notice(&put(), &Outcome::Done), None);
         assert_eq!(notice(&Request::Start(name()), &Outcome::Done), None);
-        assert_eq!(
-            notice(&Request::Cost(name()), &Outcome::Cost { disruptive: true }),
-            None
-        );
     }
 
     #[test]

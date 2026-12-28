@@ -121,7 +121,6 @@ fn snapshot() -> Snapshot {
                     choices: vec!["primary".to_string(), "assist".to_string()],
                     selected: 0,
                 }],
-                stale: true,
                 behind: None,
             }],
             profiles: vec![

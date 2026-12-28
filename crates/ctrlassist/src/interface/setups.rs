@@ -97,6 +97,57 @@ pub fn virtual_pad_value(sink: &SetupSink, identities: &[Identity]) -> String {
     }
 }
 
+/// A virtual pad of a running setup, as every interface lists it among
+/// the pads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VirtualPad<'a> {
+    /// The name it is asked for by: `virtual:<setup>/<sink>`, as the
+    /// daemon's `identify` takes it. No real pad's id starts so.
+    pub id: String,
+    /// The setup that makes it.
+    pub setup: &'a Setup,
+    /// What it is in the setup: its name in the profile, the identity
+    /// it presents, its node once it is made, its battery.
+    pub sink: &'a SetupSink,
+    /// What the daemon says of the identity it presents, where it has.
+    pub identity: Option<&'a Identity>,
+    /// The name a game sees it under, which its row goes by as a real
+    /// pad's does; which profile's it is, is said beside that.
+    pub name: String,
+}
+
+impl VirtualPad<'_> {
+    /// Its event node by its name alone, `event27`, once it is made:
+    /// what tells it from another of its kind.
+    #[must_use]
+    pub fn node_name(&self) -> Option<&str> {
+        let node = self.sink.node.as_deref()?;
+        Some(node.rsplit('/').next().unwrap_or(node))
+    }
+}
+
+/// The virtual pads in the order they are listed: by the profile that
+/// makes each, and then as the profile has them. One is listed for as
+/// long as its profile runs, made or not, so these come and go with the
+/// profiles.
+#[must_use]
+pub fn listed_virtual_pads<'a>(
+    setups: &'a [Setup],
+    identities: &'a [Identity],
+) -> Vec<VirtualPad<'a>> {
+    super::lists::listed_setups(setups)
+        .into_iter()
+        .flat_map(|setup| setup.sinks.iter().map(move |sink| (setup, sink)))
+        .map(|(setup, sink)| VirtualPad {
+            id: ctrlassist_protocol::rpc::virtual_pad(&setup.name, &sink.name),
+            setup,
+            sink,
+            identity: identities.iter().find(|known| known.id == sink.identity),
+            name: virtual_pad_name(identities, &sink.identity),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,7 +178,6 @@ mod tests {
             sources: Vec::new(),
             sinks: vec![sink("xbox", Some("/dev/input/event27"))],
             nodes: Vec::new(),
-            stale: false,
             behind: None,
         };
         assert_eq!(setup_line(&setup), "Held: a pad it needs is missing");
@@ -162,6 +212,67 @@ mod tests {
             setup_line(&setup),
             "Games see the Xbox pad at event27 and the DualSense pad"
         );
+    }
+
+    /// Every virtual pad of every setup is listed, made or not, by its
+    /// profile and then as the profile has it, under the name a game
+    /// sees and asked for by the name the daemon takes.
+    #[test]
+    fn virtual_pads_are_listed_by_profile_under_the_name_a_game_sees() {
+        let setup = |name: &str, sinks: Vec<SetupSink>| Setup {
+            name: name.to_string(),
+            start: 1,
+            phase: Phase::Running,
+            reason: None,
+            sources: Vec::new(),
+            sinks,
+            nodes: Vec::new(),
+            behind: None,
+        };
+        let setups = [
+            setup("den", vec![sink("xbox", Some("/dev/input/event27"))]),
+            setup(
+                "attic",
+                vec![
+                    SetupSink {
+                        name: "second".to_string(),
+                        ..sink("dualsense", None)
+                    },
+                    sink("xbox", Some("/dev/input/event9")),
+                ],
+            ),
+        ];
+        let identities = [Identity {
+            id: "xbox".to_string(),
+            name: "Microsoft Xbox Series S|X Controller".to_string(),
+            vendor: 0x045e,
+            product: 0x0b12,
+            available: true,
+        }];
+        let listed = listed_virtual_pads(&setups, &identities);
+        let ids: Vec<&str> = listed.iter().map(|pad| pad.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "virtual:attic/second",
+                "virtual:attic/virtual",
+                "virtual:den/virtual"
+            ]
+        );
+        // One the daemon hasn't said the name of goes by its identity's
+        // own, and has no node to be told by until it is made.
+        let unmade = &listed[0];
+        assert_eq!(
+            (unmade.name.as_str(), unmade.node_name()),
+            ("DualSense", None)
+        );
+        assert_eq!(unmade.identity, None);
+        // A long name is cut as a pad's is.
+        let made = &listed[2];
+        assert_eq!(made.name, "Microsoft Xbox Series S|X Contr…");
+        assert_eq!(made.node_name(), Some("event27"));
+        assert_eq!(made.setup.name, "den");
+        assert_eq!(made.identity.map(|known| known.product), Some(0x0b12));
     }
 
     #[test]

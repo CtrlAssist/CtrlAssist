@@ -28,16 +28,19 @@ publish = false
 # Every dependency is declared once here and inherited by the crates.
 [workspace.dependencies]
 # Internal crates. Unpublished ones are path-only.
-ctrlassist = { path = "crates/ctrlassist" }
+ctrlassist = { path = "crates/ctrlassist", default-features = false }
+ctrlassist-bridge = { path = "crates/ctrlassist-bridge" }
+ctrlassist-web = { path = "crates/ctrlassist-web" }
 ctrlassist-cli = { path = "crates/ctrlassist-cli" }
 ctrlassist-gui = { path = "crates/ctrlassist-gui" }
+ctrlassist-gui-app = { path = "crates/ctrlassist-gui-app" }
 ctrlassist-icons = { path = "crates/ctrlassist-icons" }
 ctrlassist-core = { path = "crates/ctrlassist-core" }
 ctrlassist-daemon = { path = "crates/ctrlassist-daemon" }
 ctrlassist-diagnostic = { path = "crates/ctrlassist-diagnostic" }
 ctrlassist-device = { path = "crates/ctrlassist-device" }
 ctrlassist-hider = { path = "crates/ctrlassist-hider" }
-ctrlassist-protocol = { path = "crates/ctrlassist-protocol" }
+ctrlassist-protocol = { path = "crates/ctrlassist-protocol", default-features = false }
 ctrlassist-runtime = { path = "crates/ctrlassist-runtime" }
 ctrlassist-test = { path = "crates/ctrlassist-test" }
 ctrlassist-tray = { path = "crates/ctrlassist-tray" }
@@ -77,17 +80,28 @@ usvg = { version = "0.49", default-features = false, features = ["svgz", "writer
 notify-rust = { version = ">=4.18, <4.19", default-features = false, features = ["z-with-tokio"] }
 
 # The settings window's toolkit, shared by ctrlassist-gui (the compiled
-# UI) and ctrlassist-gui-app (the code driving it). Wayland only, which
-# keeps the X11 crates out of the build. `unstable-winit-030` has no
+# UI) and ctrlassist-gui-app (the code driving it). What is named here
+# is what a browser can build too; each of the two adds the rest for
+# where it is built. On the desktop that is `backend-winit-wayland`,
+# Wayland only, which keeps the X11 crates out of the build, `gettext`
+# and `unstable-winit-030`; in a browser, `backend-winit`. With them the
+# desktop's are TisVlay's features. `unstable-winit-030` has no
 # stability promise, so slint is pinned exactly: bump it together with
-# slint-build and i-slint-backend-testing. TisVlay's pin and features.
-slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit-wayland", "compat-1-2", "renderer-femtovg", "gettext", "unstable-winit-030"] }
+# slint-build and i-slint-backend-testing.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg"] }
 
 # For the screenshot tool alone, which draws the window off screen:
 # Slint's own crate, through which the tool says which color scheme the
 # desktop has, a platform made outside Slint having no public way to.
 # No stability promise at all, so it moves with slint's pin.
 i-slint-core = "=1.19.1"
+# For the web interface's page alone: Slint's winit backend by its own
+# crate, which is the one place to say that the browser's loop is
+# joined and not taken over. Slint's public way to start the loop in a
+# browser ends by throwing, which a browser's console shows as an error
+# at every load. No stability promise either, so it moves with slint's
+# pin; `default-features = false` leaves it the renderer slint names.
+i-slint-backend-winit = { version = "=1.19.1", default-features = false, features = ["renderer-femtovg"] }
 png = "0.18"
 
 # For the test crate's SDL probe alone, which a virtual machine check
@@ -119,9 +133,13 @@ webbrowser = "1"
 # The desktop's accent color, through the settings portal, and the Flatpak's start at
 # login, through the background one. On zbus 5, as the rest.
 ashpd = { version = "0.13", default-features = false, features = ["tokio", "settings", "background"] }
+# The web service's HTTP and its WebSocket; and, in its tests alone, a
+# WebSocket's other end.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
 futures-util = "0.3"
 # Varlink, for what a game-streaming host and the daemon say of a stream's pads.
 zlink = { version = "0.10", default-features = false, features = ["tokio", "service", "tracing"] }
+tokio-tungstenite = "0.29"
 # The Wayland clipboard, for the window's Copy buttons.
 wl-clipboard-rs = "0.9"
 zbus = { version = "5", default-features = false, features = ["tokio"] }
@@ -233,6 +251,22 @@ inherits = "release"
 lto = "thin"
 codegen-units = 1
 opt-level = "s"
+
+# What the web interface's page is built with, for a browser: for size,
+# since all of it is parsed before anything shows. Measured on
+# 2026-12-28 with the whole window in it: 11.9 MB as `release` builds
+# it, 8.0 MB here, and 6.5 MB once `wasm-opt -Oz` has been over what
+# `wasm-bindgen` leaves (`just web-page`); compressed it is 3.4 MB
+# before and 2.5 MB after. `opt-level = "s"` was 0.9 MB larger than
+# "z". `strip` keeps what isn't debug info: `wasm-bindgen` reads the
+# module's own sections to know what the browser must support, warns
+# without them, and takes the names out itself.
+[profile.web-page]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+opt-level = "z"
+strip = "debuginfo"
 
 # evdev from the project's fork, at one commit of its `ctrlassist` branch:
 # upstream's main with the fixes that are on their way to it. See

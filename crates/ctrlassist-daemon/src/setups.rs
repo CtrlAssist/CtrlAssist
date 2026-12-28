@@ -313,11 +313,10 @@ fn named_by(slots: &[Slot]) -> Vec<String> {
         .collect()
 }
 
-/// Who asked for an update, and is told how it went.
+/// For whom a setup takes up its profile as it is kept now, and who is
+/// told how it went.
 #[derive(Debug)]
 pub(crate) enum Updating {
-    /// A client, which is owed a reply.
-    Client(Responder<setup::Update>),
     /// The daemon itself, for a profile a reload found changed.
     Reload,
     /// The daemon itself, for a setup whose virtual pads were made for
@@ -335,7 +334,6 @@ pub(crate) enum Updating {
 impl Updating {
     async fn ok(self, updated: &rpc::UpdateReport) {
         match self {
-            Self::Client(responder) => responder.ok(updated).await,
             Self::Put(responder) => {
                 let report = rpc::PutReport {
                     taken: Some(*updated),
@@ -369,7 +367,6 @@ impl Updating {
 
     async fn err(self, refusal: &WireError) {
         match self {
-            Self::Client(responder) => responder.err(refusal).await,
             // The profile is kept all the same: the put isn't refused,
             // and says why its setup runs what it had.
             Self::Put(responder) => {
@@ -403,12 +400,11 @@ impl Updating {
         }
     }
 
-    /// The setup `setup` was stopped as the update restarted it: a
-    /// client's update is refused, and a reload's has nothing gone wrong
-    /// to warn of, the stop being what the user asked.
+    /// The setup `setup` was stopped as the change restarted it: a put
+    /// says so, and a reload's has nothing gone wrong to warn of, the
+    /// stop being what the user asked.
     async fn stopped(self, setup: &str) {
         match self {
-            Self::Client(responder) => responder.err(&stopped_as_it_started()).await,
             Self::Put(responder) => responder.ok(&untaken(stopped_as_it_started())).await,
             Self::Reload | Self::Owed => {
                 info!(
@@ -735,7 +731,6 @@ impl Setups {
                 })
                 .collect(),
             sinks: entry.sinks.clone(),
-            stale: entry.stale,
             behind: entry.stale.then(|| {
                 entry
                     .untaken
@@ -2698,12 +2693,11 @@ impl Reactor {
         }
     }
 
-    /// Has a setup take up its profile as it is kept now, or only says
-    /// what that would cost. A profile of the same pads and virtual pads
-    /// is taken as the setup runs: the input thread is handed its graph.
-    /// Any other means stopping the setup and starting it again.
-    async fn update(&mut self, request: rpc::UpdateRequest, responder: Updating) {
-        let name = request.name;
+    /// Has the setup `name` take up its profile as it is kept now. A
+    /// profile of the same pads and virtual pads is taken as the setup
+    /// runs: the input thread is handed its graph. Any other means
+    /// stopping the setup and starting it again.
+    async fn update(&mut self, name: String, responder: Updating) {
         if !self.setups.entries.contains_key(&name) {
             return responder.err(&unknown(&name)).await;
         }
@@ -2748,16 +2742,6 @@ impl Reactor {
             let pads = slots.iter().filter_map(|slot| slot.pad.as_deref());
             serves(entry.stream.as_ref(), stream_of(&self.book, pads).as_ref())
         });
-        let live = bound.is_some();
-        if !request.apply {
-            // Nothing changes: the start is the one it has.
-            let cost = if live {
-                taken(entry.id)
-            } else {
-                restarted(entry.id)
-            };
-            return responder.ok(&cost).await;
-        }
         let free = entry.stopping.is_none() && entry.taking.is_none();
         match (entry.phase, bound) {
             // Nothing runs: it is cleared away and started afresh, once
@@ -2886,16 +2870,9 @@ impl Reactor {
                     (None, Some(_)) => "is taking an earlier change",
                     (None, None) => "is starting",
                 };
-                // A client's own asking is refused, to ask again. The
-                // daemon's is owed: taken once the setup has done what
-                // it is on its way to, and said of the setup meanwhile.
-                if matches!(responder, Updating::Client(_)) {
-                    let refusal = WireError::refusal(
-                        ErrorCode::SetupBusy,
-                        format!("the setup {name} {doing}; ask again once it has"),
-                    );
-                    return responder.err(&refusal).await;
-                }
+                // Nothing is refused for when it was asked: the change is
+                // owed, taken once the setup has done what it is on its
+                // way to, and said of the setup meanwhile.
                 let why = format!("it {doing}, and takes the change once it has");
                 self.behind(&name, Some(why)).await;
                 responder.owed().await;
@@ -2903,12 +2880,10 @@ impl Reactor {
         }
     }
 
-    /// Refuses an update of the setup `name`. Where the daemon asked it
-    /// of itself, the setup says why it runs another text than is kept.
+    /// Refuses the setup `name` its profile as it is kept now: the
+    /// setup says why it runs another text than is kept.
     async fn refuse_update(&mut self, name: &str, responder: Updating, refusal: &WireError) {
-        if !matches!(responder, Updating::Client(_)) {
-            self.behind(name, Some(refusal.message.clone())).await;
-        }
+        self.behind(name, Some(refusal.message.clone())).await;
         responder.err(refusal).await;
     }
 
@@ -2926,8 +2901,9 @@ impl Reactor {
 
     /// Has the setup `name` take up the profile as it is kept now, if it
     /// runs another text and the kept one is whole: for when it has done
-    /// what it was on its way to, and when a pad has come that it may
-    /// have been refused for the want of.
+    /// what it was on its way to, and when a pad has come, or another
+    /// setup has let one go, that it may have been refused for the want
+    /// of.
     pub(crate) async fn retake(&mut self, name: &str) {
         let stale = self
             .setups
@@ -2939,15 +2915,11 @@ impl Reactor {
             .profile(name)
             .is_some_and(|profile| profile.unset.is_empty());
         if stale && whole {
-            let request = rpc::UpdateRequest {
-                name: name.to_string(),
-                apply: true,
-            };
-            self.update(request, Updating::Owed).await;
+            self.update(name.to_string(), Updating::Owed).await;
         }
     }
 
-    /// The same of every setup, as a pad comes.
+    /// The same of every setup, as a pad comes or a setup is gone.
     pub(crate) async fn retake_all(&mut self) {
         let names: Vec<String> = self.setups.entries.keys().cloned().collect();
         for name in names {
@@ -2966,11 +2938,7 @@ impl Reactor {
                 continue;
             }
             updating.push(name.clone());
-            let request = rpc::UpdateRequest {
-                name: name.clone(),
-                apply: true,
-            };
-            self.update(request, Updating::Reload).await;
+            self.update(name.clone(), Updating::Reload).await;
         }
         updating
     }
@@ -2988,11 +2956,8 @@ impl Reactor {
         if !(whole && self.setups.entries.contains_key(name)) {
             return responder.ok(&rpc::PutReport::default()).await;
         }
-        let request = rpc::UpdateRequest {
-            name: name.to_string(),
-            apply: true,
-        };
-        self.update(request, Updating::Put(responder)).await;
+        self.update(name.to_string(), Updating::Put(responder))
+            .await;
     }
 
     /// Hands the input thread the graph of a change the setup's start
@@ -3513,9 +3478,6 @@ impl Reactor {
             }
             Some(((), setup::Incoming::Stop(request, responder))) => {
                 self.stop(request.name, responder).await;
-            }
-            Some(((), setup::Incoming::Update(request, responder))) => {
-                self.update(request, Updating::Client(responder)).await;
             }
             Some(((), setup::Incoming::Select(request, responder))) => {
                 responder
@@ -4436,6 +4398,9 @@ impl Reactor {
             }
             None => {}
         }
+        // A setup refused a kept change for a pad this one had may take
+        // it, the pad being let go.
+        self.retake_all().await;
     }
 
     /// The input thread has said something.
@@ -4731,6 +4696,8 @@ mod tests {
         _dir: TempDir,
         reactor: Reactor,
         requests: Queryable<FifoChannelHandler<Query>>,
+        /// Where a put is asked, for [`ask_update`].
+        puts: Queryable<FifoChannelHandler<Query>>,
         client: Session,
         // Held so the input thread's reports have somewhere to go.
         _reports: std::sync::mpsc::Receiver<Report>,
@@ -4747,6 +4714,10 @@ mod tests {
             .unwrap();
         let requests = session
             .declare_queryable(setup::Incoming::wild())
+            .await
+            .unwrap();
+        let puts = session
+            .declare_queryable(profile::Incoming::wild())
             .await
             .unwrap();
         let (input, reports) = InputThread::spawn().unwrap();
@@ -4773,6 +4744,7 @@ mod tests {
             _dir: dir,
             reactor,
             requests,
+            puts,
             client,
             _reports: reports,
         }
@@ -4921,15 +4893,12 @@ mod tests {
         // A second request has to wait for the first.
         let second = ask(&mut rig, true).await;
         assert_eq!(refusal(second.await.unwrap()).code, ErrorCode::SetupBusy);
-        // An update is refused for the same reason, and says it.
-        let update = ask_update(&mut rig, true).await.await.unwrap();
-        assert!(
-            matches!(
-                &update,
-                Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
-                    && refusal.message == "the setup couch is stopping; ask again once it has"
-            ),
-            "{update:?}"
+        // A change kept meanwhile is owed, and the setup says why.
+        let update = ask_update(&mut rig).await.await.unwrap();
+        assert_eq!(update, Err(None));
+        assert_eq!(
+            behind(&rig).as_deref(),
+            Some("it is stopping, and takes the change once it has")
         );
         // A pad that turns up meanwhile isn't brought into it.
         rig.reactor.bring_back("couch", 0);
@@ -5558,66 +5527,77 @@ mod tests {
         );
     }
 
-    /// Asks for an update of `couch` as a client would.
-    async fn ask_update(rig: &mut Rig, apply: bool) -> Asked<rpc::UpdateReport> {
+    /// What a put says came of it for the setup running its profile:
+    /// what taking the change cost, why it wasn't taken, or nothing for
+    /// a change that is owed.
+    type Updated = tokio::task::JoinHandle<Result<rpc::UpdateReport, Option<WireError>>>;
+
+    /// Has `couch`'s setup take up its profile as it is kept now, as a
+    /// client's put of it does once the profile is kept.
+    async fn ask_update(rig: &mut Rig) -> Updated {
         let caller = Caller::new(rig.client.clone());
         let asked = tokio::spawn(async move {
-            let request = rpc::UpdateRequest {
+            let request = rpc::PutProfileRequest {
                 name: "couch".to_string(),
-                apply,
+                toml: String::new(),
             };
-            caller.call::<setup::Update>(&(), &request).await
+            let kept = caller.call::<profile::Put>(&(), &request).await.unwrap();
+            match (kept.taken, kept.untaken) {
+                (Some(taken), _) => Ok(taken),
+                (None, untaken) => {
+                    assert_eq!(kept.owed, untaken.is_none(), "{untaken:?}");
+                    Err(untaken)
+                }
+            }
         });
-        let query = rig.requests.recv_async().await.unwrap();
-        rig.reactor.setup_rpc(query).await;
+        let query = rig.puts.recv_async().await.unwrap();
+        let Some(((), profile::Incoming::Put(_, responder))) =
+            profile::Incoming::receive(query).await
+        else {
+            unreachable!("a put was asked")
+        };
+        rig.reactor.update_put("couch", responder).await;
         asked
+    }
+
+    /// What `couch`'s setup has noted of a change it didn't take, which
+    /// it says for as long as it runs another text than is kept.
+    fn behind(rig: &Rig) -> Option<String> {
+        rig.reactor.setups.entries["couch"].untaken.clone()
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn an_update_waits_its_turn_and_a_buzz_needs_the_pad_there() {
         let mut rig = rig().await;
         follow(&mut rig.reactor, 7, Phase::Starting);
-        // What an update costs can be asked at any time; doing it can't.
-        // Asked, it says the start the setup is.
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(cost.disruptive);
-        assert_eq!(cost.start, 7);
-        let busy = ask_update(&mut rig, true).await.await.unwrap();
-        assert!(matches!(
-            busy,
-            Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
-                && refusal.message == "the setup couch is starting; ask again once it has"
-        ));
+        // A change kept as it starts is owed, and the setup says so.
+        let busy = ask_update(&mut rig).await.await.unwrap();
+        assert_eq!(busy, Err(None));
+        assert_eq!(
+            behind(&rig).as_deref(),
+            Some("it is starting, and takes the change once it has")
+        );
 
-        // Running, an update to another identity waits for the input
+        // Running, a change to another identity waits for the input
         // thread to hand the setup back, and a second one for the first.
         rig.reactor.setups.entries.get_mut("couch").unwrap().phase = Phase::Running;
         rig.reactor
             .profiles
             .put("couch", &format!("{PROFILE}identity = \"xbox\"\n"))
             .unwrap();
-        assert!(
-            ask_update(&mut rig, false)
-                .await
-                .await
-                .unwrap()
-                .unwrap()
-                .disruptive
-        );
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         assert!(matches!(
             rig.reactor.setups.entries["couch"].stopping,
             Some(Waiting::Update(_))
         ));
-        // The second is told what the setup is doing, which isn't
-        // stopping.
-        let second = ask_update(&mut rig, true).await.await.unwrap();
-        assert!(matches!(
-            second,
-            Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
-                && refusal.message
-                    == "the setup couch is restarting for an earlier change; ask again once it has"
-        ));
+        // The second is owed, and the setup says what it is doing,
+        // which isn't stopping.
+        let second = ask_update(&mut rig).await.await.unwrap();
+        assert_eq!(second, Err(None));
+        assert_eq!(
+            behind(&rig).as_deref(),
+            Some("it is restarting for an earlier change, and takes the change once it has")
+        );
         drop(updating);
 
         // A buzz reaches a pad its setup holds, and no other.
@@ -5654,8 +5634,8 @@ mod tests {
     /// update was asked.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_setup_stopped_as_it_restarts_stays_stopped() {
-        let stopped = |outcome: Result<rpc::UpdateReport, RpcError>| {
-            let Err(RpcError::Service(refusal)) = outcome else {
+        let stopped = |outcome: Result<rpc::UpdateReport, Option<WireError>>| {
+            let Err(Some(refusal)) = outcome else {
                 unreachable!("expected a refusal, got {outcome:?}")
             };
             assert_eq!(refusal.code, ErrorCode::SetupFailed);
@@ -5669,7 +5649,7 @@ mod tests {
 
         // While the input thread still has it.
         follow(&mut rig.reactor, 7, Phase::Running);
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         assert!(matches!(
             rig.reactor.setups.entries["couch"].stopping,
             Some(Waiting::Update(_))
@@ -5694,7 +5674,7 @@ mod tests {
 
         // Once it is handed back, as what it made is dropped.
         follow(&mut rig.reactor, 8, Phase::Running);
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         rig.reactor
             .reported(Report::Stopped(SetupId(8), handed_back()))
             .await;
@@ -5718,7 +5698,7 @@ mod tests {
             .get_mut("couch")
             .unwrap()
             .retiring = true;
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         let stopping = ask(&mut rig, true).await;
         stopped(updating.await.unwrap());
         rig.reactor
@@ -5766,7 +5746,7 @@ mod tests {
         }
         let mut rig = rig().await;
         follow(&mut rig.reactor, 7, Phase::Failed);
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         // Its pads aren't connected, so it starts held, on a setup of its
         // own making this time.
         finish(&mut rig.reactor).await;
@@ -5805,32 +5785,65 @@ mod tests {
         assert_eq!(rig.reactor.setups.entries["couch"].hide, HideMode::Full);
         let said_again = format!("{PROFILE}hide = \"full\"\n");
         rig.reactor.profiles.put("couch", &said_again).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(!cost.disruptive, "the same way, said outright");
+        let updating = ask_update(&mut rig).await;
+        assert!(
+            rig.reactor.setups.entries["couch"].taking.is_some(),
+            "the same way, said outright, is taken as it runs"
+        );
+        rig.reactor
+            .reported(Report::GraphTaken {
+                setup: SetupId(7),
+                old: graph_of(PROFILE),
+            })
+            .await;
+        finish(&mut rig.reactor).await;
+        assert!(!updating.await.unwrap().unwrap().disruptive);
         let grabbed = format!("{PROFILE}hide = \"grab\"\n");
         rig.reactor.profiles.put("couch", &grabbed).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(cost.disruptive, "its pads would be taken another way");
+        let updating = ask_update(&mut rig).await;
+        assert!(
+            matches!(
+                rig.reactor.setups.entries["couch"].stopping,
+                Some(Waiting::Update(_))
+            ),
+            "its pads would be taken another way"
+        );
+        drop(updating);
     }
 
     /// Where the pads behind a virtual pad take their haptics from is what
     /// the virtual pad was made with, so a profile that changes it costs a
-    /// start afresh, and one that says it again costs nothing.
+    /// start afresh, and one that says it again is taken as it runs.
     #[tokio::test(flavor = "multi_thread")]
     async fn another_haptics_source_is_another_start() {
         let mut rig = rig().await;
         follow(&mut rig.reactor, 7, Phase::Held);
         let said_again = format!("{PROFILE}haptics-source = \"auto\"\n");
         rig.reactor.profiles.put("couch", &said_again).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(!cost.disruptive, "the same place, said outright");
+        let updating = ask_update(&mut rig).await;
+        assert!(
+            rig.reactor.setups.entries["couch"].taking.is_some(),
+            "the same place, said outright, is taken as it runs"
+        );
+        rig.reactor
+            .reported(Report::GraphTaken {
+                setup: SetupId(7),
+                old: graph_of(PROFILE),
+            })
+            .await;
+        finish(&mut rig.reactor).await;
+        assert!(!updating.await.unwrap().unwrap().disruptive);
         let sound = format!("{PROFILE}haptics-source = \"sound\"\n");
         rig.reactor.profiles.put("couch", &sound).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
+        let updating = ask_update(&mut rig).await;
         assert!(
-            cost.disruptive,
+            matches!(
+                rig.reactor.setups.entries["couch"].stopping,
+                Some(Waiting::Update(_))
+            ),
             "its pads would take their haptics from elsewhere"
         );
+        drop(updating);
     }
 
     /// A virtual DualSense on Bluetooth is another thing to a game than one
@@ -5841,12 +5854,30 @@ mod tests {
         let dualsense = format!("{PROFILE}identity = \"dualsense\"\n");
         follow_as(&mut rig.reactor, 7, Phase::Held, &dualsense);
         rig.reactor.profiles.put("couch", &dualsense).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(!cost.disruptive, "the same virtual pad");
+        let updating = ask_update(&mut rig).await;
+        assert!(
+            rig.reactor.setups.entries["couch"].taking.is_some(),
+            "the same virtual pad is taken as it runs"
+        );
+        rig.reactor
+            .reported(Report::GraphTaken {
+                setup: SetupId(7),
+                old: graph_of(&dualsense),
+            })
+            .await;
+        finish(&mut rig.reactor).await;
+        assert!(!updating.await.unwrap().unwrap().disruptive);
         let moved = format!("{dualsense}bluetooth = true\n");
         rig.reactor.profiles.put("couch", &moved).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(cost.disruptive, "its virtual pad would be on Bluetooth");
+        let updating = ask_update(&mut rig).await;
+        assert!(
+            matches!(
+                rig.reactor.setups.entries["couch"].stopping,
+                Some(Waiting::Update(_))
+            ),
+            "its virtual pad would be on Bluetooth"
+        );
+        drop(updating);
     }
 
     /// A setup's virtual pads are made for the Moonshine stream its pads
@@ -5886,11 +5917,9 @@ mod tests {
         // Another mode, and another pad as the primary.
         let other = TOGGLE.replace("0a:1b:2c:3d:4e:14", "0a:1b:2c:3d:4e:15");
         rig.reactor.profiles.put("couch", &other).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(!cost.disruptive, "its virtual pad is the same");
         assert!(rig.reactor.setups.entries["couch"].taking.is_none());
 
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         let entry = &rig.reactor.setups.entries["couch"];
         let taking = entry.taking.as_ref().unwrap();
         assert!(taking.sent && entry.stopping.is_none());
@@ -5903,11 +5932,8 @@ mod tests {
             before.sources[1].pad.as_deref(),
             Some("address:0a:1b:2c:3d:4e:14")
         );
-        let second = ask_update(&mut rig, true).await.await.unwrap();
-        assert!(matches!(
-            second,
-            Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
-        ));
+        let second = ask_update(&mut rig).await.await.unwrap();
+        assert_eq!(second, Err(None), "owed, and taken after this one");
         let request = rpc::SelectRequest {
             name: "couch".to_string(),
             node: "mux".to_string(),
@@ -6001,7 +6027,7 @@ mod tests {
     async fn a_profile_put_again_while_a_change_is_taken_is_not_the_one_the_setup_runs() {
         /// The input thread has `couch`'s new graph, and the update is
         /// answered.
-        async fn graph_taken(rig: &mut Rig, updating: Asked<rpc::UpdateReport>) {
+        async fn graph_taken(rig: &mut Rig, updating: Updated) {
             rig.reactor
                 .reported(Report::GraphTaken {
                     setup: SetupId(7),
@@ -6011,7 +6037,7 @@ mod tests {
             finish(&mut rig.reactor).await;
             updating.await.unwrap().unwrap();
         }
-        let stale = |rig: &Rig| rig.reactor.setups.setup("couch").unwrap().stale;
+        let stale = |rig: &Rig| rig.reactor.setups.entries["couch"].stale;
         let mut rig = rig().await;
         follow(&mut rig.reactor, 7, Phase::Held);
         rig.reactor.profiles.put("couch", TOGGLE).unwrap();
@@ -6019,7 +6045,7 @@ mod tests {
         assert!(stale(&rig));
 
         // Put again once the change is asked.
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         let later = format!("{TOGGLE}managed = true\n");
         rig.reactor.profiles.put("couch", &later).unwrap();
         rig.reactor.profile_changed("couch").await;
@@ -6028,14 +6054,12 @@ mod tests {
         assert!(stale(&rig), "the kept profile is another than it took");
 
         // The one put meanwhile is owed, and the daemon set about it as
-        // the first was taken, with nobody asking: a client that asks
-        // now finds the setup taking it. With nothing put meanwhile, it
-        // then runs what is kept, and says nothing of being behind.
-        let busy = ask_update(&mut rig, true).await.await.unwrap();
-        assert!(matches!(
-            busy,
-            Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
-        ));
+        // the first was taken, with nobody asking: a put now finds the
+        // setup taking it, and is owed no more than that. With nothing
+        // put meanwhile, it then runs what is kept, and says nothing of
+        // being behind.
+        let busy = ask_update(&mut rig).await.await.unwrap();
+        assert_eq!(busy, Err(None));
         rig.reactor
             .reported(Report::GraphTaken {
                 setup: SetupId(7),
@@ -6050,7 +6074,7 @@ mod tests {
         // Deleted once the change is asked.
         rig.reactor.profiles.put("couch", TOGGLE).unwrap();
         rig.reactor.profile_changed("couch").await;
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         rig.reactor.profiles.delete("couch").unwrap();
         rig.reactor.profile_changed("couch").await;
         graph_taken(&mut rig, updating).await;
@@ -6068,11 +6092,6 @@ mod tests {
     async fn a_put_for_a_busy_setup_is_kept_and_answered_as_owed() {
         let mut rig = rig().await;
         follow(&mut rig.reactor, 7, Phase::Starting);
-        let puts = rig
-            .client
-            .declare_queryable(profile::Incoming::wild())
-            .await
-            .unwrap();
         let caller = Caller::new(rig.client.clone());
         let asked = tokio::spawn(async move {
             let request = rpc::PutProfileRequest {
@@ -6081,7 +6100,7 @@ mod tests {
             };
             caller.call::<profile::Put>(&(), &request).await
         });
-        let query = puts.recv_async().await.unwrap();
+        let query = rig.puts.recv_async().await.unwrap();
         rig.reactor.profile_rpc(query).await;
         let kept = asked.await.unwrap().unwrap();
         assert_eq!(
@@ -6095,6 +6114,29 @@ mod tests {
         assert_eq!(rig.reactor.profiles.profile("couch").unwrap().toml, TOGGLE);
         assert_eq!(
             rig.reactor.setups.setup("couch").unwrap().behind.as_deref(),
+            Some("it is starting, and takes the change once it has")
+        );
+    }
+
+    /// A setup that is gone has let its pads go, so every other is asked
+    /// to take up what it owes, as when a pad comes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_setup_gone_has_the_others_asked_for_what_they_owe() {
+        let behind = |rig: &Rig| rig.reactor.setups.setup("couch").unwrap().behind;
+        let mut rig = rig().await;
+        follow(&mut rig.reactor, 7, Phase::Starting);
+        rig.reactor.profiles.put("couch", TOGGLE).unwrap();
+        rig.reactor.profile_changed("couch").await;
+        assert_eq!(
+            behind(&rig).as_deref(),
+            Some("it hasn't taken the change yet")
+        );
+        // Another setup, stopped, has been handed back.
+        rig.reactor
+            .retired("solo".to_string(), SetupId(9), None)
+            .await;
+        assert_eq!(
+            behind(&rig).as_deref(),
             Some("it is starting, and takes the change once it has")
         );
     }
@@ -6168,10 +6210,10 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn an_update_under_way_is_answered_whatever_becomes_of_the_setup() {
-        let refused = |outcome: Result<rpc::UpdateReport, RpcError>, code| {
+        let refused = |outcome: Result<rpc::UpdateReport, Option<WireError>>, code| {
             assert!(matches!(
                 outcome,
-                Err(RpcError::Service(refusal)) if refusal.code == code
+                Err(Some(refusal)) if refusal.code == code
             ));
         };
         let mut rig = rig().await;
@@ -6179,7 +6221,7 @@ mod tests {
 
         // Refused by the input thread, which runs no such setup.
         follow(&mut rig.reactor, 7, Phase::Running);
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         rig.reactor
             .reported(Report::GraphRefused {
                 setup: SetupId(7),
@@ -6189,7 +6231,7 @@ mod tests {
         refused(updating.await.unwrap(), ErrorCode::Internal);
 
         // Failed as it took it.
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         rig.reactor
             .reported(Report::Failed(SetupId(7), handed_back()))
             .await;
@@ -6199,7 +6241,7 @@ mod tests {
 
         // Stopped with the report of the graph lost.
         follow(&mut rig.reactor, 8, Phase::Running);
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         rig.reactor
             .reported(Report::Stopped(SetupId(8), handed_back()))
             .await;
@@ -6209,7 +6251,7 @@ mod tests {
         // Asked to stop while the pads a change brings were being opened:
         // the graph isn't sent, and the pads are let go.
         follow(&mut rig.reactor, 9, Phase::Running);
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
         entry.taking.as_mut().unwrap().sent = false;
         let stopping = ask(&mut rig, true).await;
@@ -7983,7 +8025,7 @@ mod tests {
         let mut rig = rig().await;
         rig.reactor.profiles.put("couch", TOGGLE).unwrap();
         follow(&mut rig.reactor, 10, Phase::Running);
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
         entry.taking.as_mut().unwrap().sent = false;
         let graph = Graph::build(Profile::check(TOGGLE).unwrap().graph).unwrap();
@@ -8070,19 +8112,15 @@ mod tests {
             if refused_first {
                 refuse_the_primary(&mut rig, "no rule").await;
             }
-            let updating = ask_update(&mut rig, true).await;
+            let updating = ask_update(&mut rig).await;
             assert!(rig.reactor.setups.entries["couch"].taking.is_some());
-            // Another update asked meanwhile is told what the setup is
-            // doing, which isn't stopping.
-            let second = ask_update(&mut rig, true).await.await.unwrap();
-            assert!(
-                matches!(
-                    &second,
-                    Err(RpcError::Service(refusal)) if refusal.code == ErrorCode::SetupBusy
-                        && refusal.message
-                            == "the setup couch is taking an earlier change; ask again once it has"
-                ),
-                "{second:?}"
+            // Another change kept meanwhile is owed, and the setup says
+            // what it is doing, which isn't stopping.
+            let second = ask_update(&mut rig).await.await.unwrap();
+            assert_eq!(second, Err(None));
+            assert_eq!(
+                behind(&rig).as_deref(),
+                Some("it is taking an earlier change, and takes the change once it has")
             );
             if refused_first {
                 rig.reactor.pad_arrived(PRIMARY, true).await;
@@ -8112,7 +8150,7 @@ mod tests {
         let mut rig = rig().await;
         rig.reactor.profiles.put("couch", TOGGLE).unwrap();
         follow(&mut rig.reactor, 7, Phase::Running);
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         rig.reactor
             .setups
             .entries
@@ -8134,7 +8172,7 @@ mod tests {
             })
             .await;
         let refusal = match updating.await.unwrap() {
-            Err(RpcError::Service(refusal)) => refusal,
+            Err(Some(refusal)) => refusal,
             other => panic!("{other:?}"),
         };
         assert_eq!(refusal.code, ErrorCode::SetupFailed);
@@ -8264,8 +8302,8 @@ mod tests {
             "mode = \"priority\"\nprimary = \"{steam}\"\nassist = \"model:054c:09cc\"\nhide = \"none\"\n"
         );
         rig.reactor.profiles.put("couch", &toml).unwrap();
-        let refused = match ask_update(&mut rig, true).await.await.unwrap() {
-            Err(RpcError::Service(refusal)) => refusal,
+        let refused = match ask_update(&mut rig).await.await.unwrap() {
+            Err(Some(refusal)) => refusal,
             other => panic!("{other:?}"),
         };
         assert_eq!(refused.code, ErrorCode::SetupFailed);

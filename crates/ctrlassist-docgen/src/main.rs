@@ -78,7 +78,7 @@ mod tests {
             "ctrlassist profile put",
             "ctrlassist start",
             "ctrlassist select",
-            "ctrlassist update",
+            "ctrlassist reload",
             "ctrlassist service tray",
         ] {
             assert!(

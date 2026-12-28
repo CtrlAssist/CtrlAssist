@@ -3,10 +3,20 @@
 //! before, and for nothing else, so that an answer that takes long holds
 //! up nothing but what has to come after it. A stop waits for nothing: a
 //! start may not answer until it is stopped.
+//!
+//! Who asks says how each request's work is run ([`Spawn`]): as a task
+//! of tokio's ([`TokioTasks`]) where there is a runtime of tokio's,
+//! which is what [`Asking::new`] has, and some other way where there is
+//! none, as in a browser. The turns are the same either way.
 
 use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 
-use tokio::task::{Id, JoinSet};
+use futures_util::StreamExt;
+use futures_util::stream::FuturesUnordered;
+use tokio::task::JoinHandle;
 
 use super::requests::{Lane, Request};
 use crate::lanes::Lanes;
@@ -54,6 +64,76 @@ impl InTurn for Request {
     }
 }
 
+/// How an asking has a request's work run, beside whatever else is
+/// under way.
+pub trait Spawn<A, F: Future<Output = A>> {
+    /// The work under way. It answers with what the work came to, or
+    /// with nothing if the work ended early, as by a panic. Dropping it
+    /// gives the work up.
+    type Running: Future<Output = Option<A>> + Unpin;
+
+    /// Starts `work`, which goes on whether or not the asking is
+    /// waited on.
+    fn spawn(&self, work: F) -> Self::Running;
+}
+
+/// Runs each request's work as a task of tokio's: beside the task that
+/// asks, on whichever of the runtime's threads is free, and with a
+/// panic in one kept to that one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TokioTasks;
+
+/// One request's work, run as a task of tokio's.
+#[derive(Debug)]
+#[must_use = "dropping it gives up the work it runs"]
+pub struct TokioTask<A>(JoinHandle<A>);
+
+impl<A> Future for TokioTask<A> {
+    type Output = Option<A>;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        // A task that panicked, or was given up, came to nothing.
+        Pin::new(&mut self.0).poll(context).map(Result::ok)
+    }
+}
+
+impl<A> Drop for TokioTask<A> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+impl<A, F> Spawn<A, F> for TokioTasks
+where
+    A: Send + 'static,
+    F: Future<Output = A> + Send + 'static,
+{
+    type Running = TokioTask<A>;
+
+    fn spawn(&self, work: F) -> TokioTask<A> {
+        TokioTask(tokio::spawn(work))
+    }
+}
+
+/// One request's work under way, with the number the asking knows it
+/// by.
+#[derive(Debug)]
+struct Numbered<R> {
+    number: u64,
+    running: R,
+}
+
+impl<A, R: Future<Output = Option<A>> + Unpin> Future for Numbered<R> {
+    type Output = (u64, Option<A>);
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        let number = self.number;
+        Pin::new(&mut self.running)
+            .poll(context)
+            .map(|came| (number, came))
+    }
+}
+
 /// Where one request under way is, and what it is.
 #[derive(Debug)]
 struct UnderWay<T: InTurn> {
@@ -82,11 +162,16 @@ pub struct Answered<A, T = Request> {
 /// The requests under way and those waiting behind them. Dropping it
 /// gives up what is under way.
 #[derive(Debug)]
-pub struct Asking<A, T: InTurn = Request> {
+pub struct Asking<A, T: InTurn = Request, S = TokioTasks, R = TokioTask<A>> {
     lanes: Lanes<T::Lane, T>,
-    running: JoinSet<A>,
-    /// What each task under way is.
-    on: BTreeMap<Id, UnderWay<T>>,
+    /// How each request's work is run.
+    spawn: S,
+    running: FuturesUnordered<Numbered<R>>,
+    /// What each piece of work under way is, by its number.
+    on: BTreeMap<u64, UnderWay<T>>,
+    /// The number the next piece of work is known by.
+    next: u64,
+    answer: std::marker::PhantomData<fn() -> A>,
 }
 
 impl<A: Send + 'static, T: InTurn> Default for Asking<A, T> {
@@ -96,13 +181,29 @@ impl<A: Send + 'static, T: InTurn> Default for Asking<A, T> {
 }
 
 impl<A: Send + 'static, T: InTurn> Asking<A, T> {
-    /// An asking with nothing under way.
+    /// An asking with nothing under way, whose work is run as tasks of
+    /// tokio's.
     #[must_use]
     pub fn new() -> Self {
+        Self::with_spawn(TokioTasks)
+    }
+}
+
+impl<A, T: InTurn, S, R> Asking<A, T, S, R>
+where
+    R: Future<Output = Option<A>> + Unpin,
+{
+    /// An asking with nothing under way, whose work is run as `spawn`
+    /// runs it.
+    #[must_use]
+    pub fn with_spawn(spawn: S) -> Self {
         Self {
             lanes: Lanes::default(),
-            running: JoinSet::new(),
+            spawn,
+            running: FuturesUnordered::new(),
             on: BTreeMap::new(),
+            next: 0,
+            answer: std::marker::PhantomData,
         }
     }
 
@@ -116,11 +217,14 @@ impl<A: Send + 'static, T: InTurn> Asking<A, T> {
     /// Starts `request`, which is on `lane` if on any, by `perform`.
     fn start<F>(&mut self, lane: Option<T::Lane>, request: T, perform: impl FnOnce(T) -> F)
     where
-        F: Future<Output = A> + Send + 'static,
+        F: Future<Output = A>,
+        S: Spawn<A, F, Running = R>,
     {
-        let id = self.running.spawn(perform(request.clone())).id();
-        let under_way = UnderWay { lane, request };
-        self.on.insert(id, under_way);
+        let number = self.next;
+        self.next += 1;
+        let running = self.spawn.spawn(perform(request.clone()));
+        self.running.push(Numbered { number, running });
+        self.on.insert(number, UnderWay { lane, request });
     }
 
     /// Takes `request` up, done by `perform`: at once if it has no lane,
@@ -131,7 +235,8 @@ impl<A: Send + 'static, T: InTurn> Asking<A, T> {
     /// returned, for the caller to settle as asked by nobody.
     pub fn ask<F>(&mut self, request: T, perform: impl FnOnce(T) -> F) -> Vec<T>
     where
-        F: Future<Output = A> + Send + 'static,
+        F: Future<Output = A>,
+        S: Spawn<A, F, Running = R>,
     {
         let Some(lane) = request.lane() else {
             self.start(None, request, perform);
@@ -153,15 +258,13 @@ impl<A: Send + 'static, T: InTurn> Asking<A, T> {
     /// behind it. None when nothing is under way.
     pub async fn answered<F>(&mut self, perform: impl Fn(T) -> F) -> Option<Answered<A, T>>
     where
-        F: Future<Output = A> + Send + 'static,
+        F: Future<Output = A>,
+        S: Spawn<A, F, Running = R>,
     {
         loop {
-            let (id, came) = match self.running.join_next_with_id().await? {
-                Ok((id, came)) => (id, Some(came)),
-                // One that ended early still gives its lane up.
-                Err(error) => (error.id(), None),
-            };
-            let Some(was) = self.on.remove(&id) else {
+            // One that ended early still gives its lane up.
+            let (number, came) = self.running.next().await?;
+            let Some(was) = self.on.remove(&number) else {
                 continue;
             };
             let (mut stopped, mut passed) = (false, Vec::new());
@@ -207,13 +310,78 @@ mod tests {
         }
     }
 
+    /// Runs each request's work where the asking is waited on, and
+    /// nowhere else: what a place with no runtime of tokio's can do.
+    struct Inline;
+
+    impl<A, F: Future<Output = A> + 'static> Spawn<A, F> for Inline {
+        type Running = Pin<Box<dyn Future<Output = Option<A>>>>;
+
+        fn spawn(&self, work: F) -> Self::Running {
+            Box::pin(async move { Some(work.await) })
+        }
+    }
+
+    /// The turns need no runtime of tokio's: with its work run some
+    /// other way, an asking takes its requests in the same order, and
+    /// its work needn't be fit to send between threads.
+    #[test]
+    fn an_asking_whose_work_is_run_another_way_takes_the_same_turns() {
+        use futures_util::FutureExt;
+
+        let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let perform = |request: Request| {
+            let asked = std::rc::Rc::clone(&asked);
+            async move {
+                asked.borrow_mut().push(request.clone());
+                request
+            }
+        };
+        let mut asking = Asking::with_spawn(Inline);
+        let (first, second) = (put("den"), select("den"));
+        assert!(asking.ask(first.clone(), perform).is_empty());
+        assert!(asking.ask(second.clone(), perform).is_empty());
+        assert!(!asking.is_idle());
+        // Nothing is waited for but the work itself, which is ready.
+        let answered = asking.answered(perform).now_or_never().flatten().unwrap();
+        assert_eq!(answered.came, Some(first.clone()));
+        assert_eq!(
+            asked.borrow().as_slice(),
+            std::slice::from_ref(&first),
+            "the second waits"
+        );
+        let answered = asking.answered(perform).now_or_never().flatten().unwrap();
+        assert_eq!(answered.came, Some(second.clone()));
+        assert_eq!(*asked.borrow(), [first, second]);
+        assert!(asking.is_idle());
+        assert_eq!(asking.answered(perform).now_or_never(), Some(None));
+    }
+
+    /// Work that panics takes nothing else with it: its request is
+    /// answered with nothing, and what waited behind it has its turn.
+    #[tokio::test]
+    async fn work_that_panics_is_answered_with_nothing_and_gives_its_lane_up() {
+        let perform = |request: Request| async move {
+            assert!(request != put("den"), "the work of den's change panics");
+            request
+        };
+        let mut asking = Asking::new();
+        assert!(asking.ask(put("den"), perform).is_empty());
+        assert!(asking.ask(select("den"), perform).is_empty());
+        let first = asking.answered(perform).await.unwrap();
+        assert_eq!((first.request, first.came), (put("den"), None));
+        let second = asking.answered(perform).await.unwrap();
+        assert_eq!(second.came, Some(select("den")));
+        assert!(asking.is_idle());
+    }
+
     /// A daemon that notes each request as it is asked and answers with
     /// the request itself: at once, but for den's start, which waits to
     /// be let go.
     fn daemon(
         asked: &Arc<Mutex<Vec<Request>>>,
         gate: &Arc<Notify>,
-    ) -> impl Fn(Request) -> std::pin::Pin<Box<dyn Future<Output = Request> + Send>> {
+    ) -> impl Fn(Request) -> Pin<Box<dyn Future<Output = Request> + Send>> {
         let (asked, gate) = (Arc::clone(asked), Arc::clone(gate));
         move |request| {
             asked.lock().unwrap().push(request.clone());
@@ -240,13 +408,7 @@ mod tests {
         let stop = Request::Stop("den".to_string());
         let other = Request::Start("loft".to_string());
         let mut asking = Asking::new();
-        for request in [
-            start.clone(),
-            put("den"),
-            select("den"),
-            Request::Update("den".to_string()),
-            other.clone(),
-        ] {
+        for request in [start.clone(), put("den"), select("den"), other.clone()] {
             assert!(asking.ask(request, &perform).is_empty());
         }
         // The other profile's start doesn't wait for den's.
@@ -259,7 +421,7 @@ mod tests {
 
         // What waited for the setup is handed back, to be settled.
         let ended = asking.ask(stop.clone(), &perform);
-        assert_eq!(ended, [select("den"), Request::Update("den".to_string())]);
+        assert_eq!(ended, [select("den")]);
         assert_eq!(
             *asked.lock().unwrap(),
             [start.clone(), other.clone(), stop.clone()]
@@ -306,7 +468,6 @@ mod tests {
         let mut asking = Asking::new();
         let requests = [
             Request::Start("den".to_string()),
-            Request::Cost("den".to_string()),
             Request::Identify("address:0a:1b:2c:3d:4e:14".to_string()),
             Request::Reload,
         ];

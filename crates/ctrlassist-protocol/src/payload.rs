@@ -111,6 +111,8 @@ pub enum ClientKind {
     Gui,
     /// The terminal interface.
     Tui,
+    /// The web service, whether or not a browser has its page open.
+    Web,
 }
 
 impl ClientKind {
@@ -121,6 +123,7 @@ impl ClientKind {
             Self::Tray => "tray",
             Self::Gui => "gui",
             Self::Tui => "tui",
+            Self::Web => "web",
         }
     }
 }
@@ -454,12 +457,6 @@ pub struct Setup {
     /// [`microphones`](SetupSink::microphones) of its virtual pad.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nodes: Vec<SetupNode>,
-    /// Whether the profile the daemon keeps now differs from the one
-    /// this setup runs, or is gone. An `update` would then change
-    /// something, or be refused because the profile is gone or can't
-    /// run.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub stale: bool,
     /// Why the setup runs another text than the daemon keeps, for as
     /// long as it does: the profile is gone or kept short of its pads,
     /// the setup is on its way to something else and takes the change

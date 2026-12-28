@@ -47,15 +47,13 @@ use std::time::Duration;
 use ctrlassist_protocol::endpoint::{daemon, tray};
 use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tracing::{debug, warn};
-use zenoh::Session;
-use zenoh::key_expr::KeyExpr;
-use zenoh::sample::Sample;
-use zenoh_ext::{AdvancedSubscriber, AdvancedSubscriberBuilderExt, HistoryConfig, RecoveryConfig};
 
-use crate::connection::{self, Connection, ConnectionState, DaemonSession};
+use crate::client::EVENT_CAPACITY;
+use crate::connection::{self, Connection, ConnectionState, DaemonSession, Sample, Subscription};
 use crate::handshake::Handshake;
 use crate::task::Task;
-use crate::{EVENT_CAPACITY, Result, Service, ServiceInfo, StateEvent};
+use crate::time;
+use crate::{Result, Service, ServiceInfo, StateEvent};
 
 /// The wait before a failed subscription is first retried. It doubles
 /// with each retry, up to [`SUBSCRIBE_RETRY_MAX`].
@@ -397,22 +395,20 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// arrives. It then checks the service's version and waits for the
     /// history to arrive.
     fn begin_lifetime(&self, session: &Arc<DaemonSession>) -> Lifetime {
-        let deadline = tokio::time::Instant::now() + HYDRATE_DEADLINE;
+        let deadline = time::Instant::now() + HYDRATE_DEADLINE;
         let pumps = PumpTasks::default();
         let setup = Task::spawn({
             let this = self.clone();
             let session = Arc::clone(session);
             let pumps = pumps.clone();
             async move {
-                this.subscribe(&session.zenoh, &pumps).await;
+                this.subscribe(&session, &pumps).await;
                 // Subscribe before the lifetime is announced, so the
                 // event for its settled version check can't be missed.
                 let events = this.events.subscribe();
                 this.lock().alive = true;
                 this.known.send_replace(true);
-                let lifetime = this
-                    .handshake
-                    .begin_lifetime(&this.events, session.zenoh.zid());
+                let lifetime = this.handshake.begin_lifetime(&this.events, session.id());
                 let checked = this.events.subscribe();
                 tokio::join!(
                     this.check_version(lifetime, &session),
@@ -437,7 +433,7 @@ impl<M: Mirror> LifetimeMirror<M> {
         loop {
             let checked = self
                 .handshake
-                .ensure_checked(&self.events, session.zenoh.zid(), || {
+                .ensure_checked(&self.events, session.id(), || {
                     fetch_service_info(session, M::SERVICE)
                 })
                 .await;
@@ -450,7 +446,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             if let Err(e) = checked {
                 debug!(service = %M::SERVICE, error = &e as &(dyn std::error::Error + 'static), ?backoff, "version check failed; retrying");
             }
-            tokio::time::sleep(backoff).await;
+            time::sleep(backoff).await;
             backoff = (backoff * 2).min(CHECK_RETRY_MAX);
         }
     }
@@ -494,7 +490,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             if answered {
                 return;
             }
-            tokio::time::sleep(backoff).await;
+            time::sleep(backoff).await;
             backoff = (backoff * 2).min(CHECK_RETRY_MAX);
         }
     }
@@ -512,7 +508,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     async fn wait_hydrated(
         &self,
         mut events: broadcast::Receiver<StateEvent>,
-        deadline: tokio::time::Instant,
+        deadline: time::Instant,
     ) {
         let info = loop {
             if let Some(info) = self.handshake.info() {
@@ -521,21 +517,19 @@ impl<M: Mirror> LifetimeMirror<M> {
             tokio::select! {
                 // Any event, a lag included, is a cue to look again.
                 _ = events.recv() => {}
-                () = tokio::time::sleep_until(deadline) => break None,
+                () = time::sleep_until(deadline) => break None,
             }
         };
         let asked = info.is_some() && self.handshake.known_mismatch().is_none();
         let expected: Vec<String> = match info {
             Some(info) if self.handshake.known_mismatch().is_none() => {
-                let subscribed: Vec<KeyExpr<'static>> = M::keys()
-                    .into_iter()
-                    .filter_map(|key| KeyExpr::try_from(key).ok())
-                    .collect();
+                let subscribed = M::keys();
                 info.keys
                     .into_iter()
                     .filter(|key| {
-                        KeyExpr::try_from(key.as_str())
-                            .is_ok_and(|key| subscribed.iter().any(|expr| expr.intersects(&key)))
+                        subscribed
+                            .iter()
+                            .any(|expression| connection::takes_in(expression, key))
                     })
                     .collect()
             }
@@ -553,7 +547,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             }
             tokio::select! {
                 () = arrived => {}
-                () = tokio::time::sleep_until(deadline) => break,
+                () = time::sleep_until(deadline) => break,
             }
         }
         self.lock().hydrated = true;
@@ -572,21 +566,18 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// forever, and the client would never find the daemon alive. The
     /// queue is bounded in practice by what the daemon publishes, which
     /// is its state.
-    async fn subscribe(&self, session: &Session, pumps: &PumpTasks) {
+    async fn subscribe(&self, session: &DaemonSession, pumps: &PumpTasks) {
         let mut backoff = SUBSCRIBE_RETRY_FIRST;
         loop {
             let mut failed = None;
             for key in M::keys() {
                 let (samples, arriving) = mpsc::unbounded_channel();
                 let declared = session
-                    .declare_subscriber(key)
-                    .callback(move |sample| {
+                    .subscribe_from_start(key, move |sample| {
                         // The send fails once the pump has stopped,
                         // when nothing reads the samples any more.
                         let _ = samples.send(sample);
                     })
-                    .history(HistoryConfig::default().detect_late_publishers())
-                    .recovery(RecoveryConfig::default().heartbeat())
                     .await;
                 match declared {
                     Ok(subscriber) => {
@@ -604,7 +595,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             warn!(service = %M::SERVICE, %error, ?backoff, "couldn't subscribe to the service's keys; retrying");
             // Dropping each pump drops its subscription.
             drop(pumps.take());
-            tokio::time::sleep(backoff).await;
+            time::sleep(backoff).await;
             backoff = (backoff * 2).min(SUBSCRIBE_RETRY_MAX);
         }
     }
@@ -612,16 +603,12 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// Applies the samples a subscription delivers, for as long as the
     /// subscription lives. This task holds the subscription, which is
     /// dropped when the task ends.
-    async fn pump(
-        self,
-        subscriber: AdvancedSubscriber<()>,
-        mut arriving: mpsc::UnboundedReceiver<Sample>,
-    ) {
+    async fn pump(self, subscriber: Subscription, mut arriving: mpsc::UnboundedReceiver<Sample>) {
         let _subscriber = subscriber;
         while let Some(sample) = arriving.recv().await {
             let event = {
                 let mut state = self.lock();
-                state.seen.insert(sample.key_expr().to_string());
+                state.seen.insert(sample.key.clone());
                 state.mirror.apply(&sample)
             };
             self.arrived.notify_one();

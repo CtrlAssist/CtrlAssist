@@ -13,8 +13,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use ctrlassist::{Battery, BatteryState};
-use ctrlassist_icons::Variant;
-use gettextrs::gettext;
+
+use crate::platform::{self, IconFile, IconForm, gettext};
 
 /// The battery in words: its level, and what it is doing where it is on
 /// a charger.
@@ -100,46 +100,53 @@ fn recolored(svg: &str, body: &str) -> Option<String> {
 /// whether it is plain.
 pub(crate) type Icons = ([slint::Image; 2], bool);
 
+thread_local! {
+    /// Each icon asked for, by the names it was looked for under: as
+    /// it was found, or empty until it is.
+    static LOADED: RefCell<HashMap<Vec<String>, Icons>> = RefCell::default();
+}
+
 /// The icon that stands beside how a pad is, for the window's dark
 /// theme and for its light one, and whether it is plain, its theme
 /// naming no roles to color: its battery's, or a pad's for one with
-/// none. Empty where the theme has neither. Each is loaded once.
+/// none. Empty where the theme has neither, and until it is found.
+/// Each is looked for once.
 pub(crate) fn icons(battery: Option<Battery>) -> Icons {
-    thread_local! {
-        static LOADED: RefCell<HashMap<Vec<String>, Icons>> = RefCell::default();
-    }
     let names = battery.map_or_else(|| PAD.iter().map(ToString::to_string).collect(), names);
-    LOADED.with_borrow_mut(|loaded| {
-        loaded
-            .entry(names)
-            .or_insert_with_key(|names| {
-                let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                let [dark, light] = TEXT.map(|text| load(&names, body(battery, text)));
-                let plain = dark.1;
-                ([dark.0, light.0], plain)
-            })
-            .clone()
-    })
+    if let Some(loaded) = LOADED.with_borrow(|loaded| loaded.get(&names).cloned()) {
+        return loaded;
+    }
+    let empty = ([slint::Image::default(), slint::Image::default()], true);
+    LOADED.with_borrow_mut(|loaded| loaded.insert(names.clone(), empty));
+    // Whether this is still waiting for it: a desktop finds it before
+    // the search returns, and nothing then needs telling.
+    let waiting = std::rc::Rc::new(std::cell::Cell::new(true));
+    let (kept, late) = (names.clone(), std::rc::Rc::clone(&waiting));
+    let looked_for: Vec<&str> = names.iter().map(String::as_str).collect();
+    platform::with_icon(&looked_for, IconForm::Symbolic, move |found| {
+        let Some(found) = found else { return };
+        let [dark, light] = TEXT.map(|text| colored(&found, body(battery, text)));
+        let plain = dark.1;
+        LOADED.with_borrow_mut(|loaded| loaded.insert(kept, ([dark.0, light.0], plain)));
+        // It came after the rows that wanted it were made, as in a
+        // browser, which fetches it.
+        if !late.get() {
+            platform::icon_came_late();
+        }
+    });
+    waiting.set(false);
+    LOADED.with_borrow(|loaded| loaded.get(&names).cloned().unwrap_or_default())
 }
 
-/// The first of `names` the theme has, with its roles colored, and
-/// whether it had none.
-fn load(names: &[&str], body: &str) -> (slint::Image, bool) {
-    let Some(path) = ctrlassist_icons::resolve(names, Variant::Symbolic) else {
-        return (slint::Image::default(), true);
-    };
-    let recolored = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|svg| recolored(&svg, body));
+/// The icon `found` with its roles colored, and whether it had none.
+fn colored(found: &IconFile, body: &str) -> (slint::Image, bool) {
+    let recolored = found.svg.as_deref().and_then(|svg| recolored(svg, body));
     match recolored {
         Some(svg) => (
             slint::Image::load_from_svg_data(svg.as_bytes()).unwrap_or_default(),
             false,
         ),
-        None => (
-            slint::Image::load_from_path(&path).unwrap_or_default(),
-            true,
-        ),
+        None => (found.image.clone(), true),
     }
 }
 
@@ -149,6 +156,31 @@ mod tests {
 
     fn battery(percent: u8, state: BatteryState) -> Battery {
         Battery { percent, state }
+    }
+
+    #[test]
+    fn a_found_icon_s_roles_are_colored_and_one_with_none_is_left_plain() {
+        let svg = |class: &str| {
+            format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\">\
+                 <path class=\"{class}\" fill=\"currentColor\" d=\"M0 0h16v16H0z\"/></svg>"
+            )
+        };
+        let found = |text: String| IconFile {
+            image: slint::Image::load_from_svg_data(text.as_bytes()).unwrap(),
+            svg: Some(text),
+        };
+        let (colored_icon, plain) = colored(&found(svg("ColorScheme-Text")), WARNING);
+        assert!(!plain);
+        assert_eq!(colored_icon.size().width, 16);
+        // No roles to color, or not an SVG at all: as it was found.
+        let (_, plain) = colored(&found(svg("other")), WARNING);
+        assert!(plain);
+        let pixels = IconFile {
+            image: slint::Image::default(),
+            svg: None,
+        };
+        assert!(colored(&pixels, WARNING).1);
     }
 
     #[test]

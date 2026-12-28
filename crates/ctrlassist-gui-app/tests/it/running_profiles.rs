@@ -41,36 +41,25 @@ fn setup(name: &str, phase: Phase) -> Setup {
             choices: vec!["primary".to_string(), "assist".to_string()],
             selected: 0,
         }],
-        stale: false,
         behind: None,
     }
 }
 
 #[test]
-fn rows_say_whether_each_setup_s_profile_is_kept_and_its_selections() {
-    let stale = Setup {
-        stale: true,
-        behind: None,
-        ..setup("couch", Phase::Running)
-    };
-    let orphan = Setup {
-        stale: true,
-        behind: None,
-        ..setup("attic", Phase::Held)
-    };
-    let all = [stale, orphan, setup("den", Phase::Failed)];
-    let rows = setups::rows(&all, &["couch".to_string(), "den".to_string()]);
+fn rows_say_what_each_setup_is_in_and_its_selections() {
+    let all = [
+        setup("couch", Phase::Running),
+        setup("attic", Phase::Held),
+        setup("den", Phase::Failed),
+    ];
+    let rows = setups::rows(&all);
     let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
     assert_eq!(names, ["attic", "couch", "den"]);
 
     let couch = &rows[1];
-    assert!(couch.stale && couch.profile_kept);
     let node = couch.nodes.row_data(0).unwrap();
     assert_eq!(node.selected, 0);
     assert_eq!(node.choices.row_count(), 2);
-
-    let attic = &rows[0];
-    assert!(attic.stale && !attic.profile_kept, "its profile is gone");
 
     // Each says what its setup is in, for the sidebar's rows.
     let phases: Vec<&str> = rows.iter().map(|row| row.phase.as_str()).collect();

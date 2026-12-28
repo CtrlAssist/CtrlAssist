@@ -1,6 +1,6 @@
 # The web interface on the network
 
-[The web interface](../plans/web-interface.md) listens on loopback alone, for a browser on the same machine.
+[The web interface](../architecture.md#the-web-interface) listens on loopback alone, for a browser on the same machine.
 
 The idea is a setting that has it listen on the network too, so the person helping could drive it from a phone or a laptop in the same room, with no terminal and nothing installed.
 

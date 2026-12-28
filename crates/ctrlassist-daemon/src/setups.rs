@@ -687,10 +687,16 @@ impl Setups {
             }
             let wanted = match (entry.stream.is_some(), sound) {
                 (false, _) | (true, Some(None)) => &mut placed.own,
+                // Its actuators also play what the session's applications
+                // play to its own sink, whatever the haptics source says of
+                // it.
                 (true, Some(Some(server))) => placed
                     .streams
                     .entry(server.to_path_buf())
-                    .or_insert_with(fresh),
+                    .or_insert_with(|| audio::Wanted {
+                        fed_from: Some(ctrlassist_device::moonshine::SESSION_SINK.to_string()),
+                        ..fresh()
+                    }),
                 (true, None) => continue,
             };
             // A pad of the profile's by its name, as the one it is.
@@ -5297,6 +5303,7 @@ mod tests {
             pads: BTreeMap::from([(ASSIST.to_string(), PathBuf::from("/dev/input/no-event8"))]),
             feeds: BTreeMap::new(),
             attempt: 0,
+            fed_from: None,
         };
         assert_eq!(wanted(&rig), held);
         assert_eq!(held.voices[0].title, "CtrlAssist couch");
@@ -5380,6 +5387,12 @@ mod tests {
         let streamed = placed(&rig, Some(Some(&server)));
         assert!(!voiced(&streamed.own), "nothing at the desk");
         assert!(voiced(&streamed.streams[&server]));
+        assert_eq!(
+            streamed.streams[&server].fed_from.as_deref(),
+            Some("moonshine"),
+            "fed the session's sound"
+        );
+        assert_eq!(streamed.own.fed_from, None);
 
         // The reactor, as a session begins and ends.
         let (seen, _heard) = tokio::sync::mpsc::unbounded_channel();

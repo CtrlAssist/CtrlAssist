@@ -2697,8 +2697,9 @@ impl Reactor {
 
     /// Has the setup `name` take up the profile as it is kept now, if it
     /// runs another text and the kept one is whole: for when it has done
-    /// what it was on its way to, and when a pad has come that it may
-    /// have been refused for the want of.
+    /// what it was on its way to, and when a pad has come, or another
+    /// setup has let one go, that it may have been refused for the want
+    /// of.
     pub(crate) async fn retake(&mut self, name: &str) {
         let stale = self
             .setups
@@ -2718,7 +2719,7 @@ impl Reactor {
         }
     }
 
-    /// The same of every setup, as a pad comes.
+    /// The same of every setup, as a pad comes or a setup is gone.
     pub(crate) async fn retake_all(&mut self) {
         let names: Vec<String> = self.setups.entries.keys().cloned().collect();
         for name in names {
@@ -4080,6 +4081,9 @@ impl Reactor {
             }
             None => {}
         }
+        // A setup refused a kept change for a pad this one had may take
+        // it, the pad being let go.
+        self.retake_all().await;
     }
 
     /// The input thread has said something.
@@ -5661,6 +5665,29 @@ mod tests {
         assert_eq!(rig.reactor.profiles.profile("couch").unwrap().toml, TOGGLE);
         assert_eq!(
             rig.reactor.setups.setup("couch").unwrap().behind.as_deref(),
+            Some("it is starting, and takes the change once it has")
+        );
+    }
+
+    /// A setup that is gone has let its pads go, so every other is asked
+    /// to take up what it owes, as when a pad comes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_setup_gone_has_the_others_asked_for_what_they_owe() {
+        let behind = |rig: &Rig| rig.reactor.setups.setup("couch").unwrap().behind;
+        let mut rig = rig().await;
+        follow(&mut rig.reactor, 7, Phase::Starting);
+        rig.reactor.profiles.put("couch", TOGGLE).unwrap();
+        rig.reactor.profile_changed("couch").await;
+        assert_eq!(
+            behind(&rig).as_deref(),
+            Some("it hasn't taken the change yet")
+        );
+        // Another setup, stopped, has been handed back.
+        rig.reactor
+            .retired("solo".to_string(), SetupId(9), None)
+            .await;
+        assert_eq!(
+            behind(&rig).as_deref(),
             Some("it is starting, and takes the change once it has")
         );
     }

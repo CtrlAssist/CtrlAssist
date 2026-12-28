@@ -298,6 +298,37 @@ mod tests {
         assert_eq!(stopped("start desk"), Some(false));
     }
 
+    /// A click whose work ends early, as by a panic, is settled as
+    /// nothing and gives its lane up: what was asked after it on the
+    /// same lane is still done.
+    #[tokio::test]
+    async fn a_click_whose_work_ends_early_holds_nothing_up() {
+        let (clicks, clicked) = mpsc::unbounded_channel();
+        let job = |action: Action| async move {
+            assert!(
+                action != start("couch"),
+                "the first start's work ends early"
+            );
+            action.named()
+        };
+        let now = |_action: Action| ControlFlow::Break(());
+        let (settle, mut settled) = mpsc::unbounded_channel();
+        let dispatcher = tokio::spawn(dispatch(clicked, now, job, move |what| {
+            let _ = settle.send(what);
+        }));
+        clicks.send(start("couch")).unwrap();
+        clicks.send(put("couch")).unwrap();
+        assert_eq!(
+            settled.recv().await,
+            Some(Settled::Done {
+                came: "keep couch as picked".to_string(),
+                stopped: false
+            })
+        );
+        clicks.send(Action::Quit).unwrap();
+        dispatcher.await.unwrap();
+    }
+
     /// Quit is taken up while a start is still unanswered, which is
     /// dropped with the rest.
     #[tokio::test]

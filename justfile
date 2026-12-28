@@ -51,7 +51,18 @@ clippy:
 wasm:
     {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown --no-default-features -p ctrlassist-protocol
     {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown --no-default-features --features client,interface -p ctrlassist
-    {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown -p ctrlassist-bridge
+    {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown -p ctrlassist-bridge -p ctrlassist-web-page
+
+# The page is a WebAssembly module, the glue `wasm-bindgen` writes for a
+# browser to load it by, and the page that loads them; `ctrlassist
+# service web --page target/web-page` serves what this leaves.
+#
+# Build the web interface's page for a browser, into target/web-page
+[group('dev')]
+web-page:
+    cargo build --release --target wasm32-unknown-unknown -p ctrlassist-web-page
+    wasm-bindgen --target web --out-dir target/web-page target/wasm32-unknown-unknown/release/ctrlassist_web_page.wasm
+    cp crates/ctrlassist-web-page/index.html target/web-page/
 
 # `--no-deps`: only the workspace's own docs are checked. `--profile test`
 # reuses the dependency metadata `just clippy` built.

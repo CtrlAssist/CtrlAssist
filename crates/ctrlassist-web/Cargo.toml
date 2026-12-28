@@ -1,0 +1,30 @@
+[package]
+name = "ctrlassist-web"
+description = "CtrlAssist's web service: the settings window's page for a browser on the same machine, and the bridge its page reaches the daemon by"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+clap = { workspace = true }
+ctrlassist = { workspace = true, features = ["zenoh"] }
+ctrlassist-bridge = { workspace = true, features = ["service"] }
+ctrlassist-protocol = { workspace = true, features = ["transport"] }
+ctrlassist-runtime = { workspace = true, features = ["dirs", "logging"] }
+futures-util = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio-tungstenite = { workspace = true }
+
+[lints]
+workspace = true

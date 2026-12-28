@@ -3,8 +3,8 @@
 ## State
 
 - **Status:** the approach, planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. Nothing is built but the spikes, which are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
-- **Branch:** `feat/web-interface`, the plan and the build on one line, on top of [the removal](kept-profile-runs.md)'s `refactor/remove-update` (#169), which the maintainer put first on 2026-12-27.
-- **Next action:** the maintainer's read of the stack; then the token for the port, planned with them, and the web service that gives the bridge one; then the window's driver. Built: the SDK's clients build for a browser, carried by [the bridge](#the-bridge-out-of-the-sdk), which is a crate of its own at a seam in the SDK, and a client is tested through both of its ends against a daemon on the desktop. Not yet run in a browser: the browser's tasks and clock under the clients, and nothing turns a WebSocket into the bridge's frames yet.
+- **Branch:** a GitHub Stack, one pull request for each piece of work, from `main`: the removal (#169), this plan (#182), the model's changes (#183), what builds for a browser and the SDK's seam (#184), the bridge (#185), the web service.
+- **Next action:** the window's driver built for a browser, a `platform` module at a time, so that the settings window takes the place of the text the page shows now. Built, and seen in Chrome on 2026-12-28: `ctrlassist service web` serves a page in which the SDK's own client, carried by the bridge over a WebSocket, shows the daemon's live state, loses it when the service stops and has it again when the service returns, with nothing reloaded. Before any package ships it: the token for the port.
 
 ## Goal
 
@@ -38,6 +38,7 @@ By the maintainer, on the days given.
 - **Started by hand for a first version,** as `ctrlassist service web`. (2026-12-26)
 - **The Nix package and the dev shell build the page first.** The deb, rpm, Arch and Flatpak packages ship without the web interface until each is taught the second compiler target, one at a time. (2026-12-27)
 - **A virtual pad's row moves into the interface model** from the window's own code, so that every interface says it one way. (2026-12-27)
+- **The port can be named, and the service stops when told to.** `--port` serves on another port than 7878 when another program has it, which closes what was open here; nothing looks for a free one, since an address that moves can't be bookmarked. An interrupt or systemd's request to stop ends the service with status 0, as it does the daemon: it holds nothing a page can't ask for again, so stopping is dropping what it serves. (2026-12-28)
 
 ## The seam
 
@@ -79,7 +80,6 @@ Set down so that it is chosen knowingly; each was seen in the spike or is Slint'
 ## Open
 
 - **How the service knows who asks:** a token, beside the checks of Origin and Host. Where the browser gets it, when the address has to be one a person can type or bookmark in the overlay.
-- **Its port,** if 7878 is taken.
 - **How it is started and stopped** after the first version: a unit of its own, a session bus name, or only the command.
 - **Its sentences in another language.** Slint can carry translations inside the module in place of gettext; whether the window's templates can feed that is not looked at.
 - **What the page leaves out or changes of the window:** starting at login, the tray's settings, showing a profile's folder, the diagnostic bundle's copy. One by one as the seam is drawn.
@@ -164,7 +164,7 @@ Then the window's driver, as the steps above have it.
 Decided with the maintainer on 2026-12-28, who asked what keeps the bridge from being cruft once zenoh runs in a browser. It revises [The bridge](#the-bridge) above in where things live, not in what crosses.
 
 - **The SDK has a seam and no bridge.** One trait says what a session can do, the six things its upper layers ask; zenoh's is its one implementation in the SDK. A client can be made on whatever gives it sessions of that trait.
-- **The bridge is a crate of its own, `ctrlassist-bridge`:** the frames, the service's end, and a session over a pair of channels of frames that implements the SDK's trait. The web service and the page depend on it, and nothing else does. The frames and `serve` that were put in the SDK (#177) move there.
+- **The bridge is a crate of its own, `ctrlassist-bridge`:** the frames, the service's end, and a session over a pair of channels of frames that implements the SDK's trait. The web service and the page depend on it, and nothing else does. The frames and `serve`, first written inside the SDK, are there.
 - **Tested on the desktop,** a client through both ends against a daemon, the bridged session being plain Rust over channels. Only what turns a browser's WebSocket into those channels is the browser's alone.
 - **The seam is public and hidden:** out of the docs, and said to be for this project's crates and to change without notice.
 - **So that it can go.** If zenoh's own client comes to build for a browser, the web service opens a zenoh listener and the crate is deleted, with nothing to take out of the SDK. If it comes as another implementation, as zenoh-nostd is, that plugs in at the same seam.

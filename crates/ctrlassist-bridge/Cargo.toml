@@ -23,6 +23,13 @@ serde_json = { workspace = true }
 # Not the workspace's, whose features a browser can't build.
 tokio = { version = "1", default-features = false, features = ["sync"] }
 
+# The page's way to the bridge, which only a browser has.
+[target.'cfg(target_family = "wasm")'.dependencies]
+gloo-timers = { version = "0.3", features = ["futures"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["MessageEvent", "WebSocket"] }
+
 [dev-dependencies]
 tokio = { workspace = true }
 

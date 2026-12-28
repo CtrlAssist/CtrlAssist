@@ -357,6 +357,64 @@ fn the_daemon_as_a_service_verb_runs_until_told_to_stop_and_stops_cleanly() {
 }
 
 #[test]
+fn the_web_service_as_a_service_verb_serves_its_page_until_told_to_stop() {
+    use std::io::{Read as _, Write as _};
+
+    let (dir, socket) = socket();
+    let page = dir.path().join("page");
+    std::fs::create_dir(&page).unwrap();
+    std::fs::write(page.join("index.html"), "<p>the page</p>").unwrap();
+    // A port nothing has, found by having the system choose one and
+    // letting it go: no daemon is on the socket, which the service
+    // doesn't need to serve its files.
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let service = Command::new(env!("CARGO_BIN_EXE_ctrlassist"))
+        .arg("--socket")
+        .arg(&socket)
+        .args(["service", "web", "--port", &port.to_string(), "--page"])
+        .arg(&page)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // It is up once the port takes a connection.
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port));
+    for _ in 0..200 {
+        if stream.is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        stream = std::net::TcpStream::connect(("127.0.0.1", port));
+    }
+    let mut stream = stream.expect("the web service never came up");
+    write!(
+        stream,
+        "GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(answer.ends_with("<p>the page</p>"), "{answer}");
+
+    // Asked to stop as systemd asks, it exits with status 0.
+    let pid = service.id().to_string();
+    assert!(
+        Command::new("kill")
+            .args(["-TERM", &pid])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let output = service.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+}
+
+#[test]
 fn the_command_explains_itself() {
     let help = Command::new(env!("CARGO_BIN_EXE_ctrlassist"))
         .arg("--help")

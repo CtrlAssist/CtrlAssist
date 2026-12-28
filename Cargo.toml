@@ -30,6 +30,7 @@ publish = false
 # Internal crates. Unpublished ones are path-only.
 ctrlassist = { path = "crates/ctrlassist", default-features = false }
 ctrlassist-bridge = { path = "crates/ctrlassist-bridge" }
+ctrlassist-web = { path = "crates/ctrlassist-web" }
 ctrlassist-cli = { path = "crates/ctrlassist-cli" }
 ctrlassist-gui = { path = "crates/ctrlassist-gui" }
 ctrlassist-icons = { path = "crates/ctrlassist-icons" }
@@ -120,7 +121,11 @@ webbrowser = "1"
 # The desktop's accent color, through the settings portal, and the Flatpak's start at
 # login, through the background one. On zbus 5, as the rest.
 ashpd = { version = "0.13", default-features = false, features = ["tokio", "settings", "background"] }
+# The web service's HTTP and its WebSocket; and, in its tests alone, a
+# WebSocket's other end.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
 futures-util = "0.3"
+tokio-tungstenite = "0.29"
 # The Wayland clipboard, for the window's Copy buttons.
 wl-clipboard-rs = "0.9"
 zbus = { version = "5", default-features = false, features = ["tokio"] }

@@ -738,8 +738,8 @@ pub enum Op {
     /// Start the profile.
     Start(String),
     /// Keep `toml`, the profile `from` as the window shows it, as the
-    /// new profile `to`; with `rename`, delete `from` once that is kept,
-    /// on `from`'s own lane after what waits there.
+    /// new profile `to`; with `rename`, as the one request that also
+    /// stops keeping `from`, which waits its turn on both names' lanes.
     Copy {
         /// The profile copied.
         from: String,
@@ -768,6 +768,15 @@ impl InTurn for Op {
         Some(Self::lane(self).to_string())
     }
 
+    fn second_lane(&self) -> Option<String> {
+        match self {
+            Self::Copy {
+                to, rename: true, ..
+            } => Some(to.clone()),
+            _ => None,
+        }
+    }
+
     fn is_stop(&self) -> bool {
         self.stops()
     }
@@ -782,9 +791,7 @@ impl InTurn for Op {
 }
 
 impl Op {
-    /// What it asks of the daemon, as every interface asks it. A rename
-    /// is asked here as its two steps, the copy and then the delete, so
-    /// its request is the one its refusal is said by.
+    /// What it asks of the daemon, as every interface asks it.
     #[must_use]
     pub fn request(&self) -> Request {
         match self {
@@ -819,21 +826,37 @@ impl Op {
         }
     }
 
-    /// The profile whose lane it waits on.
+    /// The profile whose lane it waits on: for a rename the name the
+    /// profile has, which waits on that of the name it gets as well.
     #[must_use]
     pub fn lane(&self) -> &str {
         match self {
             Self::Put(change) => &change.name,
+            Self::Copy {
+                from, rename: true, ..
+            } => from,
             Self::Copy { to, .. } => to,
             Self::Start(name) | Self::Delete(name) | Self::Setup { name, .. } => name,
         }
     }
 
-    /// Whether the profile's row says the request is on its way. One
-    /// asked of the setup isn't said there: the row goes on saying how
-    /// the profile is, its setup's phase among it.
-    fn said_on_its_row(&self) -> bool {
-        !matches!(self, Self::Setup { .. })
+    /// The profiles whose rows say the request is on its way: the one
+    /// it is asked of, and for a rename both names, the new one having
+    /// a row at once where something is held of it. One asked of the
+    /// setup isn't said on a row: the row goes on saying how the profile
+    /// is, its setup's phase among it.
+    fn said_on_rows(&self) -> Vec<&str> {
+        match self {
+            Self::Setup { .. } => Vec::new(),
+            Self::Copy {
+                from,
+                to,
+                rename: true,
+                ..
+            } => vec![to, from],
+            Self::Copy { to, .. } => vec![to],
+            Self::Put(_) | Self::Start(_) | Self::Delete(_) => vec![self.lane()],
+        }
     }
 
     /// Whether it is a stop, which is sent past what is under way on its
@@ -866,6 +889,9 @@ enum Failed {
     Put(ctrlassist::Error),
     /// A change was kept, and the setup running it didn't take it up.
     Update(ctrlassist::Error),
+    /// A rename's new name is kept, and the old one couldn't be
+    /// deleted.
+    Half(ctrlassist::Error),
 }
 
 thread_local! {
@@ -885,8 +911,8 @@ thread_local! {
     static RENAMED: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
-/// What a request came to, and a request to send after it.
-type Done = (Result<(), Failed>, Option<Op>);
+/// What a request came to.
+type Done = Result<(), Failed>;
 
 /// Where the window's requests about profiles go: one lane for each
 /// profile, so that what is asked of one is done in the order asked, and
@@ -922,8 +948,7 @@ impl Writer {
     }
 
     /// A writer that does each request by `perform`, on the current
-    /// runtime, and has the window take what came of it. `perform`
-    /// answers what came of it, and a request it sends after it.
+    /// runtime, and has the window take what came of it.
     fn spawn<P, F>(app: slint::Weak<AppWindow>, perform: P) -> Self
     where
         P: Fn(Op) -> F + MaybeSend + MaybeSync + 'static,
@@ -932,7 +957,7 @@ impl Writer {
         let (ops, asked) = mpsc::unbounded_channel();
         let (settle, settled) = watch::channel(0);
         let sent: Arc<AtomicU64> = Arc::default();
-        platform::spawn(write(asked, app, perform, Arc::clone(&sent), settle));
+        platform::spawn(write(asked, app, perform, settle));
         Self { ops, sent, settled }
     }
 
@@ -978,8 +1003,11 @@ fn stopped(op: &Op, outcome: Result<(), Failed>) -> Result<(), Failed> {
 /// A request that waited is not to be done, a stop having been sent past
 /// it: it is no longer on its way, and nothing is said of it.
 fn dropped(app: &AppWindow, op: &Op) {
-    if op.said_on_its_row() {
-        pending(op.lane(), false);
+    let rows = op.said_on_rows();
+    for name in &rows {
+        pending(name, false);
+    }
+    if !rows.is_empty() {
         render(app);
     }
 }
@@ -992,7 +1020,6 @@ async fn write<P, F>(
     mut asked: mpsc::UnboundedReceiver<Op>,
     app: slint::Weak<AppWindow>,
     perform: P,
-    sent: Arc<AtomicU64>,
     settle: watch::Sender<u64>,
 ) where
     P: Fn(Op) -> F + MaybeSync,
@@ -1023,24 +1050,13 @@ async fn write<P, F>(
             },
             Some(answered) = asking.answered(&perform), if !asking.is_idle() => {
                 let Answered { request: op, came, stopped: past, passed } = answered;
-                let then = match came {
-                    Some((outcome, then)) => {
+                match came {
+                    Some(outcome) => {
                         // A stop sent past it is what it came to.
                         let outcome = if past { stopped(&op, outcome) } else { outcome };
                         on_ui(&app, move |app| finished(&app, &op, outcome));
-                        then
                     }
-                    None => {
-                        warn!("a request about a profile ended early");
-                        None
-                    }
-                };
-                // Sent before this one is settled, so that a flush
-                // never sees all settled with it still to come.
-                if let Some(then) = then {
-                    sent.fetch_add(1, Ordering::SeqCst);
-                    let ended = asking.ask(then, &perform);
-                    drop_ended(ended, &mut settled);
+                    None => warn!("a request about a profile ended early"),
                 }
                 // A change carried whole by the one after it.
                 for op in passed {
@@ -1055,23 +1071,10 @@ async fn write<P, F>(
     }
 }
 
-/// Does one request of the daemon, as every interface asks it: what
-/// came of it, and a request to send after it.
-async fn perform(
-    daemon: DaemonClient,
-    app: slint::Weak<AppWindow>,
-    op: Op,
-) -> (Result<(), Failed>, Option<Op>) {
-    let request = match &op {
-        // The new one first, so a failure leaves the old: the delete
-        // follows as a request of its own, on the old name's lane.
-        Op::Copy { from, to, toml, .. } => Request::Copy {
-            from: from.clone(),
-            to: to.clone(),
-            toml: toml.clone(),
-        },
-        op => op.request(),
-    };
+/// Does one request of the daemon, as every interface asks it, and
+/// says what came of it.
+async fn perform(daemon: DaemonClient, app: slint::Weak<AppWindow>, op: Op) -> Done {
+    let request = op.request();
     // The daemon has a setup running the profile take a change up
     // before it answers, which the row says meanwhile.
     if let Op::Put(change) = &op
@@ -1082,17 +1085,10 @@ async fn perform(
         on_ui(&app, move |app| applying(&app, &name));
     }
     match interface::perform(&daemon, &request).await {
-        Outcome::Refused(error) | Outcome::HalfRenamed(error) => (Err(Failed::Put(error)), None),
-        Outcome::Untaken(error) => (Err(Failed::Update(error)), None),
-        _ => {
-            let then = match op {
-                Op::Copy {
-                    from, rename: true, ..
-                } => Some(Op::Delete(from)),
-                _ => None,
-            };
-            (Ok(()), then)
-        }
+        Outcome::Refused(error) => Err(Failed::Put(error)),
+        Outcome::HalfRenamed(error) => Err(Failed::Half(error)),
+        Outcome::Untaken(error) => Err(Failed::Update(error)),
+        _ => Ok(()),
     }
 }
 
@@ -1115,18 +1111,9 @@ fn pending(name: &str, more: bool) {
 }
 
 /// Sends `op`, with the profiles it is about shown as having it on its
-/// way. A rename's delete, sent after it, is counted now.
+/// way.
 fn request(app: &AppWindow, writer: &Writer, op: Op) {
-    let mut about = Vec::new();
-    if op.said_on_its_row() {
-        about.push(op.lane().to_string());
-    }
-    if let Op::Copy {
-        from, rename: true, ..
-    } = &op
-    {
-        about.push(from.clone());
-    }
+    let about: Vec<String> = op.said_on_rows().into_iter().map(str::to_string).collect();
     for name in &about {
         pending(name, true);
     }
@@ -1146,13 +1133,13 @@ fn request(app: &AppWindow, writer: &Writer, op: Op) {
 /// a setup has the setups' one banner, which each such outcome sets or
 /// clears.
 fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
-    if op.said_on_its_row() {
-        pending(op.lane(), false);
+    for name in op.said_on_rows() {
+        pending(name, false);
     }
     let outcome = match op {
         Op::Setup { .. } => {
             let outcome = outcome.map_err(|failed| {
-                let (Failed::Put(error) | Failed::Update(error)) = failed;
+                let (Failed::Put(error) | Failed::Update(error) | Failed::Half(error)) = failed;
                 (op.request().refusal(), error)
             });
             app.global::<Errors>()
@@ -1172,6 +1159,29 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
         Op::Copy {
             from, to, rename, ..
         } => {
+            // Kept under the new name, the old one gone or not: nothing
+            // more is to be kept from the old one for going.
+            if *rename && !matches!(outcome, Err(Failed::Put(_) | Failed::Update(_))) {
+                GOING.with_borrow_mut(|going| going.remove(from));
+            }
+            let outcome = match outcome {
+                Err(Failed::Half(error)) => {
+                    // In the interface model's sentence for it, as a
+                    // warning: the profile is kept, under both names.
+                    let half = Outcome::HalfRenamed(error);
+                    let (title, why) = match interface::notice(&op.request(), &half) {
+                        Some(notice) => (notice.title, notice.reason.unwrap_or_default()),
+                        None => (String::new(), String::new()),
+                    };
+                    app.global::<Errors>().set_profiles(ErrorState {
+                        tone: SharedString::from("warn"),
+                        ..refused(&format!("copy:{to}"), &title, &why)
+                    });
+                    render(app);
+                    return;
+                }
+                outcome => outcome,
+            };
             if outcome.is_err() {
                 // Nothing was made: what the window held for the new one
                 // is the old one's again, and the old one stays.
@@ -1183,7 +1193,6 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
                 });
                 if *rename {
                     GOING.with_borrow_mut(|going| going.remove(from));
-                    pending(from, false);
                     // A selection that went ahead to the new name goes
                     // back with what was held, and one still on the old
                     // name waits for the new no longer. A selection
@@ -1209,7 +1218,7 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
                 errors.set_profiles(ErrorState::default());
             }
         }
-        Err(Failed::Put(error) | Failed::Update(error)) => {
+        Err(Failed::Put(error) | Failed::Update(error) | Failed::Half(error)) => {
             errors.set_profiles(refused(&kind, &title, &error));
         }
     }
@@ -1254,7 +1263,9 @@ fn done(app: &AppWindow, name: &str, number: u64, outcome: Result<(), Failed>) {
         }
         // In the interface model's sentences for a change refused and
         // for one kept that its setup didn't take.
-        Err(Failed::Put(error)) => {
+        // Only a rename is half done, and a change is none: read as a
+        // change the daemon didn't keep.
+        Err(Failed::Put(error) | Failed::Half(error)) => {
             HELD.with_borrow_mut(|held| held.remove(name));
             render(app);
             let put = change_of(name);
@@ -1800,13 +1811,13 @@ mod tests {
                 Op::Put(change.clone()),
             )
         };
-        let mut kept = put().await.0;
+        let mut kept = put().await;
         for _ in 0..200 {
             if kept.is_ok() {
                 break;
             }
             tokio::task::yield_now().await;
-            kept = put().await.0;
+            kept = put().await;
         }
         kept.expect("the change is kept");
     }
@@ -1884,13 +1895,17 @@ mod tests {
             );
         });
         assert_eq!(word(&app, "attic"), "Saving…");
-        // Kept: the old one has its delete still to come.
-        finished(&app, &ops[1], Ok(()));
-        assert_eq!(word(&app, "loft"), "Saving…");
-        assert_ne!(word(&app, "attic"), "Saving…");
+        // The rename waits on the old name's lane for the change asked
+        // before it, and is of both names until it is answered.
+        assert_eq!(ops[1].lane(), "loft");
+        assert_eq!(InTurn::second_lane(&ops[1]), Some("attic".to_string()));
         finished(&app, &ops[0], Ok(()));
-        finished(&app, &Op::Delete("loft".into()), Ok(()));
+        assert_eq!(word(&app, "loft"), "Saving…");
+        assert_eq!(word(&app, "attic"), "Saving…");
+        // Kept and the old one gone, in the one request.
+        finished(&app, &ops[1], Ok(()));
         assert_ne!(word(&app, "loft"), "Saving…");
+        assert_ne!(word(&app, "attic"), "Saving…");
         assert!(GOING.with_borrow(BTreeSet::is_empty));
 
         // A rename the daemon refuses leaves the old one, holding what
@@ -1905,6 +1920,31 @@ mod tests {
         });
         assert!(GOING.with_borrow(BTreeSet::is_empty));
         finished(&app, &ops[0], Ok(()));
+        assert_ne!(word(&app, "den"), "Saving…");
+
+        // A rename half done: kept under the new name, which holds what
+        // was held, and the old one still there, said as a warning in
+        // the interface model's sentence. Nothing is going any more.
+        profiles.invoke_set_field("den".into(), "rumble".into(), "primary".into());
+        profiles.invoke_rename("den".into(), "nook".into());
+        let ops = sent(&mut asked);
+        finished(&app, &ops[0], Ok(()));
+        finished(&app, &ops[1], Err(Failed::Half(refused_error())));
+        let banner = app.global::<Errors>().get_profiles();
+        assert_eq!(
+            (
+                banner.kind.as_str(),
+                banner.tone.as_str(),
+                banner.title.as_str()
+            ),
+            (
+                "copy:nook",
+                "warn",
+                "'nook' is kept, but 'den' couldn't be deleted"
+            )
+        );
+        assert!(GOING.with_borrow(BTreeSet::is_empty));
+        HELD.with_borrow(|held| assert!(held.contains_key("nook")));
         assert_ne!(word(&app, "den"), "Saving…");
         forget_held();
     }
@@ -1946,7 +1986,6 @@ mod tests {
         assert_eq!(on(), "study");
         let ops = sent(&mut asked);
         finished(&app, &ops[0], Ok(()));
-        finished(&app, &Op::Delete("den".into()), Ok(()));
         assert_eq!(on(), "study");
 
         // Something held of it: the new name has a row at once. Refused,
@@ -2221,7 +2260,7 @@ mod tests {
                         gate.notified().await;
                     }
                     let _ = did.send(op);
-                    (Ok(()), None)
+                    Ok(())
                 }
             }
         });
@@ -2288,11 +2327,10 @@ mod tests {
         forget_held();
     }
 
-    /// The writer's flush waits for every request sent, a rename's
-    /// delete sent after it among them, and says when they aren't all
-    /// done.
+    /// The writer's flush waits for every request sent, and says when
+    /// they aren't all done. A rename is one of them, done once.
     #[tokio::test]
-    async fn the_flush_waits_for_every_request_and_what_one_sends_after_it() {
+    async fn the_flush_waits_for_every_request_sent() {
         let gate = Arc::new(tokio::sync::Notify::new());
         let done: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
         let writer = Writer::spawn(slint::Weak::default(), {
@@ -2304,13 +2342,7 @@ mod tests {
                         gate.notified().await;
                     }
                     done.lock().unwrap().push(format!("{op:?}"));
-                    let then = match op {
-                        Op::Copy {
-                            from, rename: true, ..
-                        } => Some(Op::Delete(from)),
-                        _ => None,
-                    };
-                    (Ok(()), then)
+                    Ok(())
                 }
             }
         });
@@ -2322,12 +2354,17 @@ mod tests {
             rename: true,
         }));
         assert!(writer.send(Op::Start("den".into())));
+        // What is asked of the new name waits for the rename, which
+        // holds its lane as it holds the old name's.
+        assert!(writer.send(Op::Start("attic".into())));
         assert!(!writer.flush(Duration::from_millis(50)).await);
+        assert_eq!(*done.lock().unwrap(), ["Start(\"den\")"]);
         gate.notify_one();
         assert!(writer.flush(Duration::from_secs(5)).await);
         let done = done.lock().unwrap();
         assert_eq!(done.len(), 3, "{done:?}");
-        assert_eq!(done[2], "Delete(\"loft\")");
+        assert!(done[1].starts_with("Copy"), "{done:?}");
+        assert_eq!(done[2], "Start(\"attic\")");
     }
 
     #[test]

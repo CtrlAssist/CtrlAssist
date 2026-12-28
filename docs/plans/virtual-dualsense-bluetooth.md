@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** planned with the maintainer on 2026-12-27, by question and answer; the decisions below are theirs. Steps one to seven are done, and the ninth through a stream: GE-Proton's sources and Valve's read (below); the Bluetooth descriptor, the emulator's Bluetooth form and its reading of a game's haptics, in the device crate; the profile's choices, `bluetooth` and `haptics-source`, in the schema, every client's form and the daemon; and the game's haptics sent on to the Bluetooth pads behind, merged in each pad's writer with the sink's sound by the choice. The Moonshine harness's `server` check has the game's haptics through a stream.
+- **Status:** planned with the maintainer on 2026-12-27, by question and answer; the decisions below are theirs. Steps one to seven are done, and the ninth, through a stream and at the desk: GE-Proton's sources and Valve's read (below); the Bluetooth descriptor, the emulator's Bluetooth form and its reading of a game's haptics, in the device crate; the profile's choices, `bluetooth` and `haptics-source`, in the schema, every client's form and the daemon; and the game's haptics sent on to the Bluetooth pads behind, merged in each pad's writer with the sink's sound by the choice. The Moonshine harness's `server` check has the game's haptics through a stream.
 - **Branch:** the plan on `docs/virtual-dualsense-bluetooth-plan`, from `main` as of [#157](https://github.com/CtrlAssist/CtrlAssist/pull/157)'s merge; the code on `feat/virtual-dualsense-bluetooth`, on the plan's branch.
-- **Next action:** the eighth step's docs, and the ninth at the desk, with no stream.
+- **Next action:** the eighth step's docs, on the code branch, brought here with its next merge; then the review.
 
 ## Goal
 
@@ -68,6 +68,7 @@ On 2026-12-27, the maintainer's machine on this branch as of `764280a5`, Moonshi
 - **What GE-Proton made of the virtual pad,** by its log (`PROTON_LOG=+winebus,+hid,+mmdevapi`): "exposing Bluetooth DualSense 054c:0ce6 as a USB DualSense" for its raw node, a container from its address, `{0ce6054c-4254-02ca-55ca-e06d…}`, and an endpoint with it; 926 of the game's output reports translated to Bluetooth `0x31` in a minute; feature report `0x08` held back. The daemon's writer for each pad behind wrote some 93 haptics reports a second, by its thread's counts.
 - **Two DualSenses on the tablet: neither felt anything, trigger effects included,** on either form. Moonshine logged no request for PCM in a session begun with two, though every hop to Moonshine's pads was seen to carry the game's reports. A second joining a session begun with one turned the first's haptics back into rumble, and gave the second nothing. The cause was Moonlight V+'s: its system Bluetooth output finds which paired device a DualSense is by an address Android shows only to an app with the legacy `BLUETOOTH` permission, which it can't hold, and without one took "the one DualSense"; with two, none. The org's fork matches each `InputDevice` to its paired device by its descriptor, the SHA-1 of its numbers and address ([CtrlAssist/moonlight-vplus#2](https://github.com/CtrlAssist/moonlight-vplus/pull/2)).
 - **Two DualSenses on the tablet with that fork's build: trigger effects and the game's haptics felt on both.** Moonshine logged the request for PCM in a session begun with two, and both pads with their whole capabilities (`0x80bf`); the client logged authored PCM going to both.
+- **At the desk, with no stream,** on 2026-12-28: a DualSense on Bluetooth to the computer, hidden by the hiding service, behind a disguise on Bluetooth, Cyberpunk 2077 under GE-Proton11-17 with Steam Input off: trigger effects and the game's haptics felt. GE-Proton exposed the virtual pad as a USB DualSense, made its container from the virtual pad's address, and translated 1268 of the game's output reports to `0x31`.
 
 ## Deviations
 

@@ -50,6 +50,7 @@ clippy:
 [group('check')]
 wasm:
     {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown --no-default-features -p ctrlassist-protocol
+    {{ deny_warnings }} cargo clippy --lib --target wasm32-unknown-unknown --no-default-features --features interface -p ctrlassist
 
 # `--no-deps`: only the workspace's own docs are checked. `--profile test`
 # reuses the dependency metadata `just clippy` built.

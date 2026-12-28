@@ -174,7 +174,7 @@ clap_complete = { workspace = true }
 ctrlassist = { workspace = true }
 ctrlassist-daemon = { workspace = true }
 ctrlassist-diagnostic = { workspace = true }
-ctrlassist-protocol = { workspace = true }
+ctrlassist-protocol = { workspace = true, features = ["transport"] }
 ctrlassist-runtime = { workspace = true, features = ["bus", "dirs"] }
 ctrlassist-tray = { workspace = true }
 ctrlassist-tui = { workspace = true }

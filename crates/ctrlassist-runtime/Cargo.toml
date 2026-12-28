@@ -16,7 +16,7 @@ publish.workspace = true
 anyhow = { workspace = true, optional = true }
 # `bus`: the session bus name a service takes and a client asks for,
 # beside the socket the protocol crate names. `host`: the report's types
-ctrlassist-protocol = { workspace = true, optional = true }
+ctrlassist-protocol = { workspace = true, features = ["transport"], optional = true }
 # `host`: the connected pads and what each one's node hangs from, read
 # from udev, and who may open a node
 ctrlassist-device = { workspace = true, optional = true }

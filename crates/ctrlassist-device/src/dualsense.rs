@@ -1579,7 +1579,9 @@ pub(crate) struct Emulator {
     /// pads behind it.
     settings: Settings,
     /// What the games had a pad on Bluetooth play on its actuators that
-    /// nothing has taken yet, the oldest first: 32 frames at 3 kHz each.
+    /// nothing has taken yet, the oldest first: 32 frames at 3 kHz each,
+    /// [`FELT_KEPT`] at most, in room made with the pad so that serving
+    /// allocates nothing.
     felt: VecDeque<[i8; 64]>,
     /// Kept between calls so that serving allocates nothing.
     event: Box<[u8; UHID_EVENT]>,
@@ -1644,7 +1646,7 @@ impl Emulator {
             sent: false,
             fresh: false,
             settings: Settings::NONE,
-            felt: VecDeque::new(),
+            felt: VecDeque::with_capacity(FELT_KEPT),
             event: Box::new([0; UHID_EVENT]),
         };
         if bluetooth {
@@ -1741,6 +1743,11 @@ impl Emulator {
         &self.event_node
     }
 
+    /// Whether it is on Bluetooth, and not on a USB cable.
+    pub(crate) fn is_bluetooth(&self) -> bool {
+        self.bluetooth
+    }
+
     /// Makes the pad hold `state`: one input report, or none if nothing
     /// a report says differs and its motion is no fresh reading.
     pub(crate) fn write(&mut self, state: &PadState) -> io::Result<()> {
@@ -1767,14 +1774,23 @@ impl Emulator {
     }
 
     fn send_input<const SIZE: usize>(&mut self, report: &[u8; SIZE]) -> io::Result<()> {
-        // UHID_INPUT2: type u32, size u16, then the report, which is one
-        // of the pad's, 64 or 78 bytes.
-        let size = u16::try_from(SIZE).unwrap_or(u16::MAX);
-        let mut event = Vec::with_capacity(SIZE.saturating_add(6));
-        event.extend_from_slice(&UHID_INPUT2.to_ne_bytes());
-        event.extend_from_slice(&size.to_ne_bytes());
-        event.extend_from_slice(report);
-        self.uhid.write_all(&event)
+        const {
+            assert!(
+                SIZE <= BLUETOOTH_INPUT_SIZE,
+                "an input report is one of the pad's, 64 or 78 bytes"
+            );
+        }
+        // UHID_INPUT2: type u32, size u16, then the report, built where
+        // the longer of the two fits, so that sending allocates nothing.
+        let mut event = [0u8; 6 + BLUETOOTH_INPUT_SIZE];
+        event[..4].copy_from_slice(&UHID_INPUT2.to_ne_bytes());
+        event[4..6].copy_from_slice(&u16::try_from(SIZE).unwrap_or(u16::MAX).to_ne_bytes());
+        // The report always fits, by the assert above.
+        let end = SIZE.saturating_add(6);
+        if let Some(place) = event.get_mut(6..end) {
+            place.copy_from_slice(report);
+        }
+        self.uhid.write_all(event.get(..end).unwrap_or(&event))
     }
 
     /// Changes the event just read, if it is a Bluetooth output report,

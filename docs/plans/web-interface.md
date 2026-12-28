@@ -4,7 +4,7 @@
 
 - **Status:** the approach, planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. Nothing is built but the spikes, which are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
 - **Branch:** `feat/web-interface`, the plan and the build on one line, on top of [the removal](kept-profile-runs.md)'s `refactor/remove-update` (#169), which the maintainer put first on 2026-12-27.
-- **Next action:** the maintainer's read of [whether the page can speak zenoh](#whether-the-page-can-speak-zenoh), and what to look into or take upstream before the seam for reaching the daemon is designed. Settled meanwhile, on 2026-12-27: the driver stays one crate with a module for each platform, and the page has its preferences, the tray's settings and health, the diagnostic bundle and starting at login.
+- **Next action:** [the bridge](#the-bridge) built, its first step first: the SDK's upper layers taken off zenoh's own types, on the desktop, with nothing changed in what they do.
 
 ## Goal
 
@@ -120,6 +120,38 @@ Asked by the maintainer on 2026-12-27, before the seam for reaching the daemon w
 **Read from it:** the page can't be the SDK's client over zenoh today. Three things could make it so, none of them ours alone: the upstream series reviewed and finished; liveliness and interests in zenoh-nostd, with the advanced subscriber's asking done over plain queries, which it is underneath; or the SDK asking less of zenoh, at a cost in how it knows the daemon is gone. A relay of ours that forwards keys does today what a zenoh peer would, and what sits above it in the SDK is the same either way, so it could give way to zenoh in the page later without the driver knowing.
 
 **For the maintainer,** who said that a partial answer would mean more research, or talking of contributing upstream: which of these to look into, and whether the page waits for it.
+
+## The bridge
+
+How the page reaches the daemon, as the maintainer chose on 2026-12-28 after [the page was found unable to speak zenoh](#whether-the-page-can-speak-zenoh): the SDK's own clients, built for the browser with the same methods, over a relay of ours that forwards keys. It replaces the Decision above that the web service passes the SDK's snapshot and the model's requests: the service passes keys, and knows nothing of what they mean. Nothing is taken upstream for now, and zenoh in the page could take the bridge's place later with nothing above it changed.
+
+**Where the SDK is cut.** Its clients, mirrors, handshake and watcher reach zenoh through one thing, the session its connection keeps (`connection.rs`), and ask six things of it: a call by key; a subscription to a family of keys, with what was published before; which services' liveliness tokens are there; a token of the client's own; the session's id, which tells one lifetime of the daemon from the next; and whether the link is lost. Above that, only the mirrors name a zenoh type, a sample. So the cut is under the session: on the desktop it is zenoh as now, in a browser a WebSocket to the bridge, and the session offers the same six either way.
+
+**What crosses it.** Text frames of JSON, the payloads being JSON on zenoh already and passed as they are:
+
+| From the page | The bridge answers |
+|---|---|
+| a call: a number, a key, a body, whether it may wait without limit | the reply under that number: the service's answer, its refusal, or that nobody answered, as a call on zenoh ends |
+| a subscription: a number and a key expression | each sample under that number, a put with its body or a delete, starting with what was published before, in order |
+| an end to a subscription | nothing |
+| a token to declare for the page | nothing; the token goes when the socket closes |
+| | the services' tokens, whole at each change |
+| | the session's id, and whether its link to the daemon is lost, at each change |
+
+Only keys under `ctrlassist/` are taken. The frames' types are a plain module of the SDK, so both ends are one definition.
+
+**Both ends live in the SDK.** The page's end is the connection built for a browser. The service's end is a function of the SDK's that takes a socket's two halves and serves one page on the SDK's own connection, so that it finds the daemon, waits for it and loses it exactly as a client does; the web service hands it each WebSocket and is otherwise the guard and the page's files. One test then runs a client through both ends against a daemon, with no browser.
+
+**What else a browser lacks under the clients,** each behind a function of the SDK's with a side for each target: starting a task (tokio's on the desktop, the browser's scheduler there), and a clock, a wait and a time limit (tokio's, and the browser's timers, tokio's being unable to run there and `std`'s clock panicking). About 60 places.
+
+**In order,** each a pull request:
+
+1. The SDK's upper layers off zenoh's types: a sample of the SDK's own, and nothing but the connection touching the zenoh session. Desktop only; nothing changes in what it does.
+2. The frames, and the service's end, with a test that speaks the frames to it by hand.
+3. Tasks and time behind their functions.
+4. The page's end: the connection for a browser, and the SDK with its `client` feature built for `wasm32-unknown-unknown` in the gate; the test of a client through both ends.
+
+Then the window's driver, as the steps above have it.
 
 ## What the spikes found
 

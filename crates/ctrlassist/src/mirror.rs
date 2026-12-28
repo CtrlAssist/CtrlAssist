@@ -4,14 +4,12 @@
 
 use std::collections::BTreeMap;
 
+use crate::connection::{DaemonSession, Sample};
+use crate::lifetime::Mirror;
+use crate::{PresetForm, Result, Service, Snapshot, StateEvent};
 use ctrlassist_protocol::endpoint::profile;
 use ctrlassist_protocol::rpc::NotificationSettings;
 use ctrlassist_protocol::{form, keys, payload};
-use zenoh::sample::{Sample, SampleKind};
-
-use crate::connection::DaemonSession;
-use crate::lifetime::Mirror;
-use crate::{PresetForm, Result, Service, Snapshot, StateEvent};
 
 impl DaemonMirror {
     /// Returns the snapshot of this mirror, with whether it is
@@ -58,15 +56,15 @@ fn assign<T: serde::de::DeserializeOwned>(
     id: &str,
     sample: &Sample,
 ) -> bool {
-    match sample.kind() {
-        SampleKind::Put => match serde_json::from_slice(&sample.payload().to_bytes()) {
+    match &sample.body {
+        Some(body) => match serde_json::from_slice(body) {
             Ok(row) => {
                 rows.insert(id.to_string(), row);
                 true
             }
             Err(_) => false,
         },
-        SampleKind::Delete => rows.remove(id).is_some(),
+        None => rows.remove(id).is_some(),
     }
 }
 
@@ -137,7 +135,7 @@ impl Mirror for DaemonMirror {
     }
 
     fn apply(&mut self, sample: &Sample) -> Option<StateEvent> {
-        let key = sample.key_expr().as_str();
+        let key = sample.key.as_str();
         if let Some(id) = keys::parse_pad(key) {
             // The event names the pad by its id, as a person would, and
             // not by its key segment. For a delete, the id can come
@@ -164,9 +162,9 @@ impl Mirror for DaemonMirror {
         if key != keys::daemon() {
             return None;
         }
-        self.daemon = match sample.kind() {
-            SampleKind::Put => Some(serde_json::from_slice(&sample.payload().to_bytes()).ok()?),
-            SampleKind::Delete => None,
+        self.daemon = match &sample.body {
+            Some(body) => Some(serde_json::from_slice(body).ok()?),
+            None => None,
         };
         Some(StateEvent::DaemonStateChanged)
     }
@@ -196,9 +194,9 @@ impl Mirror for TrayMirror {
     }
 
     fn apply(&mut self, sample: &Sample) -> Option<StateEvent> {
-        self.settings = match sample.kind() {
-            SampleKind::Put => Some(serde_json::from_slice(&sample.payload().to_bytes()).ok()?),
-            SampleKind::Delete => None,
+        self.settings = match &sample.body {
+            Some(body) => Some(serde_json::from_slice(body).ok()?),
+            None => None,
         };
         Some(StateEvent::TrayNotificationSettingsChanged)
     }
@@ -220,27 +218,22 @@ impl Mirror for TrayMirror {
 
 #[cfg(test)]
 mod tests {
-    use zenoh::key_expr::KeyExpr;
-    use zenoh::sample::SampleBuilder;
-
     use super::*;
 
-    fn key() -> KeyExpr<'static> {
-        KeyExpr::try_from(keys::daemon()).expect("the daemon's key is a valid key expression")
-    }
-
     fn put(body: &str) -> Sample {
-        SampleBuilder::put(key(), body.as_bytes().to_vec()).into()
+        Sample {
+            key: keys::daemon(),
+            body: Some(body.as_bytes().to_vec()),
+        }
     }
 
     fn put_on(key: String, body: &impl serde::Serialize) -> Sample {
-        let key = KeyExpr::try_from(key).expect("a state key is a valid key expression");
-        SampleBuilder::put(key, serde_json::to_vec(body).expect("a payload serializes")).into()
+        let body = Some(serde_json::to_vec(body).expect("a payload serializes"));
+        Sample { key, body }
     }
 
     fn delete_on(key: String) -> Sample {
-        let key = KeyExpr::try_from(key).expect("a state key is a valid key expression");
-        SampleBuilder::delete(key).into()
+        Sample { key, body: None }
     }
 
     fn pad(id: &str, connected: bool) -> payload::Pad {
@@ -385,7 +378,7 @@ mod tests {
         assert!(mirror.apply(&put("[]")).is_none());
         assert!(mirror.daemon.is_some());
 
-        let delete: Sample = SampleBuilder::delete(key()).into();
+        let delete = delete_on(keys::daemon());
         assert!(mirror.apply(&delete).is_some());
         assert!(mirror.daemon.is_none());
     }

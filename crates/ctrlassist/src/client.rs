@@ -256,7 +256,7 @@ impl DaemonClient {
     pub fn session(&self) -> Option<zenoh::Session> {
         self.connection
             .session()
-            .map(|session| session.zenoh.clone())
+            .map(|session| session.zenoh().clone())
     }
 
     /// Announces a client of `kind` on each session this client's
@@ -1119,7 +1119,7 @@ async fn require_checked_session(
 ) -> Result<Arc<DaemonSession>> {
     let session = require_session(connection, service).await?;
     handshake
-        .ensure_checked(events, session.zenoh.zid(), || {
+        .ensure_checked(events, session.id(), || {
             lifetime::fetch_service_info(&session, service)
         })
         .await?;

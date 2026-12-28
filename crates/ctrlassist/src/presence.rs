@@ -20,11 +20,10 @@ use ctrlassist_protocol::{VERSION, keys};
 use tokio::sync::broadcast;
 use tracing::warn;
 use zenoh::Session;
-use zenoh::liveliness::LivelinessToken;
 
-use crate::connection::{self, Connection, LivelinessTokens, PerSessionHandle};
+use crate::connection::{self, Connection, LivelinessTokens, PerSessionHandle, SessionId, Token};
 use crate::task::Task;
-use crate::{Error, Result, StateEvent};
+use crate::{Result, StateEvent};
 
 /// A client's announcement that it is connected. The client is listed
 /// for as long as this is kept.
@@ -37,7 +36,7 @@ pub struct Announcement {
 #[derive(Debug)]
 enum Declaration {
     /// Declared on one session, which this token belongs to.
-    Once { _token: LivelinessToken },
+    Once { _token: Token },
     /// Declared on each session of a connection.
     PerSession { _declaring: PerSessionHandle },
 }
@@ -52,11 +51,11 @@ impl Announcement {
     ///
     /// # Errors
     ///
-    /// Fails only with [`Error::Transport`].
+    /// Fails only with [`Error::Transport`](crate::Error::Transport).
     pub async fn declare(session: &Session, kind: ClientKind) -> Result<Self> {
         Ok(Self {
             _declaration: Declaration::Once {
-                _token: declare_token(session, kind).await?,
+                _token: connection::declare_token(session, token_key(kind, session.zid())).await?,
             },
         })
     }
@@ -65,7 +64,8 @@ impl Announcement {
     /// for as long as the returned value is kept.
     pub(crate) fn declare_per_session(connection: &Connection, kind: ClientKind) -> Self {
         let declaring = connection.declare_per_session(move |session| async move {
-            declare_token(&session.zenoh, kind)
+            session
+                .declare_token(token_key(kind, session.id()))
                 .await
                 .map_err(|error| {
                     warn!(
@@ -83,14 +83,11 @@ impl Announcement {
     }
 }
 
-async fn declare_token(session: &Session, kind: ClientKind) -> Result<LivelinessToken> {
-    let key = keys::client_alive(kind.as_str(), &session.zid().to_string(), VERSION)
-        .expect("a kind's word, a session's id and this version are each a key's segment");
-    session
-        .liveliness()
-        .declare_token(key)
-        .await
-        .map_err(|e| Error::transport("couldn't declare this client's liveliness token", e))
+/// The key of the token a client of `kind` on the session `session`
+/// announces itself by.
+fn token_key(kind: ClientKind, session: SessionId) -> String {
+    keys::client_alive(kind.as_str(), &session.to_string(), VERSION)
+        .expect("a kind's word, a session's id and this version are each a key's segment")
 }
 
 /// The announced clients, read from the connection's liveliness tokens.

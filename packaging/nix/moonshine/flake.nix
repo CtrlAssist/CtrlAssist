@@ -27,9 +27,10 @@
       inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
     };
 
-    # And on that, a remapper on the host asked about a client's pads and handed them.
-    moonshine-remapper = {
-      url = "github:CtrlAssist/moonshine/remapper-2";
+    # The tail of the fork's stack, on `isolation`: a remapper on the host asked about a client's
+    # pads and handed them, and a client's pads' haptics sent as the Sunshine fork's PCM when it asks.
+    moonshine-stack = {
+      url = "github:CtrlAssist/moonshine/vplus-haptics";
       inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
     };
   };
@@ -42,7 +43,7 @@
       ctrlassist-base,
       moonshine-main,
       moonshine-isolation,
-      moonshine-remapper,
+      moonshine-stack,
     }:
     let
       system = "x86_64-linux";
@@ -102,21 +103,21 @@
         # By a hand-off: the pads closed to their own user and handed to the daemon.
         handoff = harness {
           name = "handoff";
-          moonshine = moonshine-remapper.packages.${system}.moonshine;
+          moonshine = moonshine-stack.packages.${system}.moonshine;
           script = ./handoff.py;
           groups = true;
         };
         # What the server itself does with a stream's pads, short of a GPU and a client.
         server = harness {
           name = "server";
-          moonshine = moonshine-remapper.packages.${system}.moonshine;
+          moonshine = moonshine-stack.packages.${system}.moonshine;
           script = ./server.py;
           groups = true;
         };
         # The same where no user has a group of their own: the pads are their user's.
         handoff-plain = harness {
           name = "handoff-plain";
-          moonshine = moonshine-remapper.packages.${system}.moonshine;
+          moonshine = moonshine-stack.packages.${system}.moonshine;
           script = ./handoff.py;
         };
       };

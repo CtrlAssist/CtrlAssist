@@ -69,6 +69,38 @@ with subtest("a controller the client says has arrived is a pad of the session's
     assert all(state == "open" for _node, state in seen[PAD]), seen
     pressing("alice", 0, 1, lambda: "pid=0ce6" in sdl("alice") and " down" in sdl("alice"))
 
+with subtest("a client that asks for its pads' haptics as PCM gets a game's haptic reports as the Sunshine fork's message, with their start and end"):
+    # A Bluetooth DualSense's audio report as a game writes it: 0x32, a sequence byte, a packet of
+    # the actuators' samples (32 pairs, 8-bit, at 3 kHz), then room and the CRC, 142 bytes.
+    def haptic_report(level):
+        report = bytes([0x32, 0x10, 0x92, 64]) + bytes([level, -level & 0xFF] * 32)
+        return report.ljust(142, b"\0")
+
+    def write(node, report):
+        machine.succeed("printf '" + "".join(f"\\x{byte:02x}" for byte in report) + f"' > {node}")
+
+    # The 0x550A messages: version 1, the flags (start 1, end 2), the header's 28 bytes, pad 0
+    # and 48 frames.
+    def pcm(flags):
+        return re.findall(rf"^feedback: Extension \{{ kind: 21770, body: \[1, {flags}, 28, 0, 0, 0, 48, 0, .*$", stream_journal("alice"), re.M)
+
+    raw = next(node for node, _state in stream_pads("alice")[PAD] if "hidraw" in node)
+    tell("alice", "pcm 1")
+    retry(lambda _last: re.search(r"^pcm: true$", stream_journal("alice"), re.M), 60)
+    # The pad has no 0x8000, so it is only by the request that its haptics are sent.
+    write(raw, haptic_report(64))
+    retry(lambda _last: pcm(1), 60)
+    for _ in range(3):
+        write(raw, haptic_report(0))
+    retry(lambda _last: pcm(2), 60)
+    first = pcm(1)[0]
+    say("the first and last haptics messages the client would get", first[:240] + "\n" + pcm(2)[0][:240])
+    # Sequence 0, a time, 48 kHz, two channels of 16 bits, then the first frame: the way from
+    # silence to the game's first sample, 1024 and -1024.
+    assert re.search(r"body: \[1, 1, 28, 0, 0, 0, 48, 0, 0, 0, 0, 0, (\d+, ){8}128, 187, 0, 0, 2, 16, 0, 0, 0, 4, 0, 252,", first), first
+    assert "kind: 22017" not in stream_journal("alice")
+    tell("alice", "pcm 0")
+
 with subtest("a setup on the client's two controllers takes them out and puts its virtual pad in, for each identity"):
     tell("alice", f"arrive 1 {PLAYSTATION} {ABLE}")
     retry(lambda _last: len(own_pads("alice")) == 2, 60)

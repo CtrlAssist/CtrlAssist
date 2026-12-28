@@ -334,23 +334,44 @@ pub(crate) struct AudioThread {
 }
 
 impl AudioThread {
-    /// Starts it, for the server that listens at `server`. What it says
-    /// goes to `seen`, each time it changes.
+    /// Starts it, for the user's own server, which listens at `server`.
+    /// What it says goes to `seen`, each time it changes.
     pub(crate) fn start(server: PathBuf, seen: UnboundedSender<Seen>) -> io::Result<Self> {
         let sound_server = sound_server_for_user(&server);
+        Self::on(Self::machine(server, sound_server), seen, None)
+    }
+
+    /// Starts it, for the server of a stream's session, which listens at
+    /// `server`: what it says goes to `seen` with that socket. A tone is
+    /// played where the user's own server plays it, a pad told apart being
+    /// at the desk.
+    pub(crate) fn for_stream(server: PathBuf, seen: UnboundedSender<Seen>) -> io::Result<Self> {
+        let own = server_for_user().unwrap_or_default();
+        let sound_server = sound_server_for_user(&own);
         Self::on(
-            Machine {
-                server,
-                sound_server,
-                sysfs: PathBuf::from("/sys"),
-                #[cfg(test)]
-                rigged: tests::Rigged::default(),
-            },
+            Self::machine(server.clone(), sound_server),
             seen,
+            Some(server),
         )
     }
 
-    fn on(machine: Machine, seen: UnboundedSender<Seen>) -> io::Result<Self> {
+    fn machine(server: PathBuf, sound_server: PathBuf) -> Machine {
+        Machine {
+            server,
+            sound_server,
+            sysfs: PathBuf::from("/sys"),
+            #[cfg(test)]
+            rigged: tests::Rigged::default(),
+        }
+    }
+
+    /// Starts it on `machine`; what it says is said with `stream`, the
+    /// socket of the stream's session's server it serves, if it does.
+    fn on(
+        machine: Machine,
+        seen: UnboundedSender<Seen>,
+        stream: Option<PathBuf>,
+    ) -> io::Result<Self> {
         let inbox = Arc::new(Inbox::new()?);
         let asked = Arc::clone(&inbox);
         let (sound_server, sysfs) = (machine.sound_server.clone(), machine.sysfs.clone());
@@ -361,7 +382,7 @@ impl AudioThread {
                 let mut say = |said: Said| {
                     if said != last {
                         last = said.clone();
-                        let _ = seen.send(Seen::Audio(said));
+                        let _ = seen.send(Seen::Audio(stream.clone(), said));
                     }
                 };
                 if let Err(error) = keep(&machine, &asked, &mut say) {

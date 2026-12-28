@@ -374,6 +374,7 @@ impl Daemon {
             holds,
         );
         reactor.test_pads = paths.test_pads;
+        reactor.audio_seen = Some(audio_changes.clone());
         // It connects to nothing until a setup wants audio.
         let audio = paths.audio.clone().and_then(|server| {
             AudioThread::start(server, audio_changes)

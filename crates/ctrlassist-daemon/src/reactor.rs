@@ -20,7 +20,7 @@ use ctrlassist_protocol::profile::Identity;
 use ctrlassist_protocol::serve::{self, Responder};
 use ctrlassist_protocol::{VERSION, keys, payload, rpc};
 use serde::Serialize;
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 use tokio::task::JoinSet;
 use tracing::{error, info, warn};
@@ -133,6 +133,13 @@ pub(crate) struct Reactor {
     /// and what it was last asked for.
     pub(crate) audio: Option<AudioThread>,
     pub(crate) sounds: Wanted,
+    /// What keeps it in each stream's session's PipeWire, by its socket,
+    /// and what each was last asked for: one for each that a setup wants.
+    pub(crate) stream_sounds: BTreeMap<PathBuf, (AudioThread, Wanted)>,
+    /// Where a thread says how the audio is.
+    pub(crate) audio_seen: Option<UnboundedSender<Seen>>,
+    /// What each thread last said, the user's by none.
+    pub(crate) heard_audio: BTreeMap<Option<PathBuf>, crate::audio::Said>,
 }
 
 impl std::fmt::Debug for Reactor {
@@ -394,6 +401,9 @@ impl Reactor {
             streams: crate::streams::Streams::default(),
             audio: None,
             sounds: Wanted::default(),
+            stream_sounds: BTreeMap::new(),
+            audio_seen: None,
+            heard_audio: BTreeMap::new(),
         }
     }
 
@@ -729,7 +739,7 @@ impl Reactor {
     async fn take_in(&mut self, seen: Seen) {
         match seen {
             Seen::Arrived(found) => self.took_in(found).await,
-            Seen::Audio(said) => self.audio_said(said).await,
+            Seen::Audio(from, said) => self.audio_said(from, said).await,
             // A pad whose node went for a re-bind the hiding service
             // asked is away, and nothing is said of it unless its anchor
             // goes.
@@ -1229,6 +1239,8 @@ impl Reactor {
                     self.look_at_strangers();
                     // A pad closed to this user is open to it once handed.
                     self.look_at_closed(false).await;
+                    // A stream begun or gone moves where its setups' audio is.
+                    self.want_audio();
                 }
                 // A finished buzz has nothing to say, unless it panicked.
                 Some(joined) = self.buzzes.join_next() => {

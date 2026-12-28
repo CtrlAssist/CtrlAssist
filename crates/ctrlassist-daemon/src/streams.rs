@@ -19,7 +19,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::fd::{AsFd as _, OwnedFd};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use ctrlassist_protocol::stream::{FromHost, ToHost};
@@ -342,6 +342,8 @@ struct Stream {
     say: UnboundedSender<ToHost>,
     /// The tag its devices carry.
     tag: String,
+    /// The socket of its session's PipeWire, if the host named one.
+    sound: Option<PathBuf>,
     /// The virtual pads it has been told are for it, by their nodes.
     named: BTreeSet<PathBuf>,
     /// The pads it has asked about, by their index in the stream.
@@ -357,6 +359,15 @@ pub(crate) struct Streams {
 }
 
 impl Streams {
+    /// The socket of the PipeWire the session streamed now plays to, as
+    /// its host named it: none where the host named none, and nothing
+    /// while no stream is connected. A user's Moonshine streams one
+    /// session at a time; of two, the later is taken.
+    pub(crate) fn sound(&self) -> Option<Option<&Path>> {
+        let (_, stream) = self.streams.last_key_value()?;
+        Some(stream.sound.as_deref())
+    }
+
     /// Takes what a stream said: a node it hands over open is kept in
     /// `handed` until its pad has gone or the stream has, but for a Steam
     /// Controller's raw node, whose driver takes the pad's event nodes away
@@ -373,6 +384,7 @@ impl Streams {
                     Stream {
                         say,
                         tag,
+                        sound,
                         pads: BTreeMap::new(),
                         named: BTreeSet::new(),
                         nodes: BTreeMap::new(),
@@ -586,7 +598,7 @@ mod tests {
 
     /// A node of the stream numbered 1's pad `index` handed over: a file
     /// of the test's own stands for the node.
-    fn hands(index: u8, node: &std::path::Path) -> Said {
+    fn hands(index: u8, node: &Path) -> Said {
         std::fs::write(node, b"").unwrap();
         let open = OwnedFd::from(std::fs::File::open(node).unwrap());
         let message = FromHost::Node {
@@ -816,7 +828,7 @@ mod tests {
     }
 
     /// A connection to the socket, as a host makes one.
-    fn connect(path: &std::path::Path) -> std::os::unix::net::UnixStream {
+    fn connect(path: &Path) -> std::os::unix::net::UnixStream {
         let end = std::os::unix::net::UnixStream::connect(path).unwrap();
         end.set_read_timeout(Some(std::time::Duration::from_secs(10)))
             .unwrap();
@@ -1017,7 +1029,7 @@ mod tests {
             let Some(Said::Connected(_, _, sound, _)) = heard.recv().await else {
                 panic!("no stream heard");
             };
-            assert_eq!(sound.as_deref(), kept.map(std::path::Path::new), "{named}");
+            assert_eq!(sound.as_deref(), kept.map(Path::new), "{named}");
             open.push(calls);
         }
     }

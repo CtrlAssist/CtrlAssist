@@ -580,6 +580,16 @@ impl Entry {
     }
 }
 
+/// What the setups want of audio, by the PipeWire it is wanted in.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct Placed {
+    /// In the user's own.
+    pub(crate) own: audio::Wanted,
+    /// In a stream's session's, by its socket: only those with a virtual
+    /// pad with audio.
+    pub(crate) streams: BTreeMap<PathBuf, audio::Wanted>,
+}
+
 /// The setups that exist, by name.
 #[derive(Debug, Default)]
 pub(crate) struct Setups {
@@ -655,19 +665,34 @@ impl Setups {
         named && pad.is_some_and(|pad| self.cards.get(pad) == Some(&false))
     }
 
-    /// What the setups want of the audio thread: each virtual pad with
+    /// What the setups want of the audio threads: each virtual pad with
     /// audio of a setup that has its virtual pads, joined as the input
     /// thread last said, and the pads their audio nodes name that are
-    /// there.
-    fn audio(&self, book: &Book) -> audio::Wanted {
-        let mut wanted = audio::Wanted {
+    /// there; in the user's own PipeWire, or for a setup made for a
+    /// stream, in the PipeWire of the session streamed now, `sound`. A
+    /// stream's setup has none while no session is streamed, and the
+    /// user's where the session's host named no PipeWire of its own.
+    fn audio(&self, book: &Book, sound: Option<Option<&Path>>) -> Placed {
+        let fresh = || audio::Wanted {
             attempt: self.sounding,
             ..audio::Wanted::default()
+        };
+        let mut placed = Placed {
+            own: fresh(),
+            streams: BTreeMap::new(),
         };
         for (name, entry) in &self.entries {
             if !matches!(entry.phase, Phase::Running | Phase::Held) {
                 continue;
             }
+            let wanted = match (entry.stream.is_some(), sound) {
+                (false, _) | (true, Some(None)) => &mut placed.own,
+                (true, Some(Some(server))) => placed
+                    .streams
+                    .entry(server.to_path_buf())
+                    .or_insert_with(fresh),
+                (true, None) => continue,
+            };
             // A pad of the profile's by its name, as the one it is.
             let pads = |names: &[String]| -> Vec<String> {
                 entry
@@ -704,7 +729,7 @@ impl Setups {
                 }
             }
         }
-        wanted
+        placed
     }
 
     pub(crate) fn setup(&self, name: &str) -> Option<payload::Setup> {
@@ -1180,6 +1205,38 @@ type Asking<'a> = (&'a Hiding, &'a Arc<Errand>);
 
 /// Why a setup's pads weren't taken: it was stopped first.
 const STOPPED: &str = "it was stopped as it started";
+
+/// What the audio threads together said, from what each last said: on
+/// where any is, else off where any is, the user's own reason first, and
+/// else idle; and of each pad looked at, whether any found it a sound
+/// card.
+fn heard(
+    said: &BTreeMap<Option<PathBuf>, audio::Said>,
+) -> (payload::Audio, BTreeMap<String, bool>) {
+    let (mut on, mut off) = (false, None);
+    let mut cards = BTreeMap::new();
+    // The user's own comes first, by none.
+    for said in said.values() {
+        match said {
+            audio::Said::Idle => {}
+            audio::Said::On { cards: found } => {
+                on = true;
+                for (pad, has) in found {
+                    *cards.entry(pad.clone()).or_insert(false) |= *has;
+                }
+            }
+            audio::Said::Off(reason) => {
+                off.get_or_insert_with(|| reason.clone());
+            }
+        }
+    }
+    let state = match (on, off) {
+        (true, _) => payload::Audio::On,
+        (false, Some(reason)) => payload::Audio::Off { reason },
+        (false, None) => payload::Audio::Idle,
+    };
+    (state, cards)
+}
 
 /// Gives a hidden DualSense on USB, or a hidden DualShock 4, its raw
 /// node, which only the hiding service can open: what a game sends a
@@ -2170,41 +2227,86 @@ impl Reactor {
         }
     }
 
-    /// Asks the audio thread for what the setups want now, where that is
-    /// another thing than it was last asked.
+    /// Asks each audio thread for what the setups want of it now, where
+    /// that is another thing than it was last asked: the user's own, and
+    /// one for each stream's session's PipeWire a setup wants, started as
+    /// it is first wanted and ended once it no longer is.
     pub(crate) fn want_audio(&mut self) {
-        let mut wanted = self.setups.audio(&self.book);
-        let feeds = self.hiding.feeds.lock();
-        // A feed is kept past the pad it was taken from: one is fed now
-        // where a running setup has the pad, hidden, or a stream's, which
-        // is never hidden and whose raw node its host handed over.
-        wanted.feeds = feeds
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-            .filter(|(pad, _)| {
-                wanted
-                    .pads
-                    .get(*pad)
-                    .is_some_and(|node| self.book.hidden(pad) || Stream::of_pad(node).is_some())
-            })
-            .map(|(pad, feed)| (pad.clone(), feed.clone()))
-            .collect();
-        if wanted != self.sounds {
+        let Placed {
+            mut own,
+            mut streams,
+        } = self.setups.audio(&self.book, self.streams.sound());
+        {
+            let feeds = self.hiding.feeds.lock();
+            let feeds = feeds.unwrap_or_else(std::sync::PoisonError::into_inner);
+            // A feed is kept past the pad it was taken from: one is fed now
+            // where a running setup has the pad, hidden, or a stream's,
+            // which is never hidden and whose raw node its host handed over.
+            let fed = |wanted: &mut audio::Wanted| {
+                wanted.feeds = (feeds.iter())
+                    .filter(|(pad, _)| {
+                        wanted.pads.get(*pad).is_some_and(|node| {
+                            self.book.hidden(pad) || Stream::of_pad(node).is_some()
+                        })
+                    })
+                    .map(|(pad, feed)| (pad.clone(), feed.clone()))
+                    .collect();
+            };
+            fed(&mut own);
+            streams.values_mut().for_each(fed);
+        }
+        if own != self.sounds {
             if let Some(audio) = &self.audio {
-                audio.want(wanted.clone());
+                audio.want(own.clone());
             }
-            self.sounds = wanted;
+            self.sounds = own;
+        }
+        let ended: Vec<PathBuf> = (self.stream_sounds.keys())
+            .filter(|server| !streams.contains_key(*server))
+            .cloned()
+            .collect();
+        for server in ended {
+            if let Some((thread, _)) = self.stream_sounds.remove(&server) {
+                // Ending it waits for its thread, which lets PipeWire go.
+                tokio::task::spawn_blocking(move || drop(thread));
+            }
+            self.heard_audio.remove(&Some(server));
+        }
+        for (server, wanted) in streams {
+            if let Some((thread, last)) = self.stream_sounds.get_mut(&server) {
+                if *last != wanted {
+                    thread.want(wanted.clone());
+                    *last = wanted;
+                }
+                continue;
+            }
+            let Some(seen) = self.audio_seen.clone() else {
+                continue;
+            };
+            match audio::AudioThread::for_stream(server.clone(), seen) {
+                Ok(thread) => {
+                    thread.want(wanted.clone());
+                    self.stream_sounds.insert(server, (thread, wanted));
+                }
+                Err(error) => {
+                    warn!(server = %server.display(), %error, "no audio thread could be started for a stream's session");
+                }
+            }
         }
     }
 
-    /// The audio thread said how the audio is: the daemon's state says it
-    /// on, and each setup which of its pads have no sound card.
-    pub(crate) async fn audio_said(&mut self, said: audio::Said) {
-        let (state, cards) = match said {
-            audio::Said::Idle => (payload::Audio::Idle, BTreeMap::new()),
-            audio::Said::On { cards } => (payload::Audio::On, cards),
-            audio::Said::Off(reason) => (payload::Audio::Off { reason }, BTreeMap::new()),
-        };
+    /// An audio thread said how the audio is, the user's own by `from`
+    /// none and a stream's session's by its socket: the daemon's state says
+    /// it on where any is, and each setup which of its pads have no sound
+    /// card in any. What a thread since ended said is past.
+    pub(crate) async fn audio_said(&mut self, from: Option<PathBuf>, said: audio::Said) {
+        if let Some(server) = &from
+            && !self.stream_sounds.contains_key(server)
+        {
+            return;
+        }
+        self.heard_audio.insert(from, said);
+        let (state, cards) = heard(&self.heard_audio);
         self.publish_audio(state).await;
         if self.setups.cards == cards {
             return;
@@ -5160,7 +5262,7 @@ mod tests {
             let node = format!("/dev/input/{node}");
             rig.reactor.saw(Seen::Arrived(connecting(id, &node))).await;
         }
-        let wanted = |rig: &Rig| rig.reactor.setups.audio(&rig.reactor.book);
+        let wanted = |rig: &Rig| rig.reactor.setups.audio(&rig.reactor.book, None).own;
         assert_eq!(wanted(&rig), audio::Wanted::default());
 
         // One without audio, and one that hasn't its virtual pads yet.
@@ -5231,6 +5333,114 @@ mod tests {
         assert_eq!(wanted(&rig), audio::Wanted::default());
     }
 
+    /// A setup made for a stream has its audio in the PipeWire of the
+    /// session streamed now, as its host named it; in the user's own where
+    /// the host named none; and nowhere while no session is streamed. The
+    /// reactor has a thread of its own for each stream's PipeWire wanted,
+    /// and ends it once none is.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stream_s_setup_has_its_audio_in_its_session_s_pipewire() {
+        use crate::streams::Said;
+
+        let mut rig = rig().await;
+        for (id, node) in [(PRIMARY, "no-event7"), (ASSIST, "no-event8")] {
+            let node = format!("/dev/input/{node}");
+            rig.reactor.saw(Seen::Arrived(connecting(id, &node))).await;
+        }
+        follow_as(&mut rig.reactor, 7, Phase::Held, VOICED);
+        let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
+        entry.slots[1].present = true;
+        rig.reactor
+            .reported(Report::Joined {
+                setup: SetupId(7),
+                sink: SinkId(0),
+                route: AudioRoute {
+                    haptics: SourceId(1).into(),
+                    ..AudioRoute::default()
+                },
+            })
+            .await;
+        let voiced = |wanted: &audio::Wanted| wanted.voices.len() == 1;
+        let placed = |rig: &Rig, sound| rig.reactor.setups.audio(&rig.reactor.book, sound);
+        assert!(voiced(&placed(&rig, None).own), "a setup of the desk's");
+
+        let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
+        entry.stream = Stream::of_phys("moonshine/1000/a1b2c3d4/0").map(|(stream, _)| stream);
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path().join("pipewire-0");
+        let none = placed(&rig, None);
+        assert!(
+            !voiced(&none.own) && none.streams.is_empty(),
+            "between sessions"
+        );
+        assert!(
+            voiced(&placed(&rig, Some(None)).own),
+            "a host that named none"
+        );
+        let streamed = placed(&rig, Some(Some(&server)));
+        assert!(!voiced(&streamed.own), "nothing at the desk");
+        assert!(voiced(&streamed.streams[&server]));
+
+        // The reactor, as a session begins and ends.
+        let (seen, _heard) = tokio::sync::mpsc::unbounded_channel();
+        rig.reactor.audio_seen = Some(seen);
+        let (say, _sent) = tokio::sync::mpsc::unbounded_channel();
+        let tag = "moonshine/1000/a1b2c3d4/".to_string();
+        let handed = Handed::default();
+        (rig.reactor.streams).said(Said::Connected(1, tag, Some(server.clone()), say), &handed);
+        rig.reactor.want_audio();
+        assert!(voiced(&rig.reactor.stream_sounds[&server].1));
+        assert!(rig.reactor.sounds.voices.is_empty());
+        rig.reactor.streams.said(Said::Closed(1), &handed);
+        rig.reactor.want_audio();
+        assert!(rig.reactor.stream_sounds.is_empty(), "its thread ended");
+        // What it said once it had ended is past.
+        rig.reactor
+            .saw(Seen::Audio(Some(server), audio::Said::Idle))
+            .await;
+        assert!(rig.reactor.heard_audio.is_empty());
+    }
+
+    /// What the audio threads say together: on where any is, else off
+    /// where any is, the user's own reason first, and else idle; a pad
+    /// has a card where any found it one.
+    #[test]
+    fn the_audio_threads_are_heard_together() {
+        let on = |cards: &[(&str, bool)]| audio::Said::On {
+            cards: cards
+                .iter()
+                .map(|(pad, has)| (pad.to_string(), *has))
+                .collect(),
+        };
+        let off = |why: &str| audio::Said::Off(why.to_string());
+        let stream = Some(PathBuf::from("/run/user/1000/moonshine/pipewire-0"));
+        let of = |said: &[(Option<PathBuf>, audio::Said)]| heard(&said.iter().cloned().collect());
+
+        assert_eq!(of(&[]), (payload::Audio::Idle, BTreeMap::new()));
+        let (state, cards) = of(&[
+            (None, on(&[(PRIMARY, false)])),
+            (stream.clone(), on(&[(PRIMARY, true)])),
+        ]);
+        assert_eq!(state, payload::Audio::On);
+        assert_eq!(cards, BTreeMap::from([(PRIMARY.to_string(), true)]));
+        let (state, _) = of(&[(None, off("own")), (stream.clone(), on(&[]))]);
+        assert_eq!(state, payload::Audio::On);
+        let (state, _) = of(&[(None, off("own")), (stream.clone(), off("stream's"))]);
+        assert_eq!(
+            state,
+            payload::Audio::Off {
+                reason: "own".to_string()
+            }
+        );
+        let (state, _) = of(&[(None, audio::Said::Idle), (stream, off("stream's"))]);
+        assert_eq!(
+            state,
+            payload::Audio::Off {
+                reason: "stream's".to_string()
+            }
+        );
+    }
+
     /// What the audio thread says is published: on the daemon's state
     /// whether there is any, and on a setup which of the pads its profile
     /// gives audio have no sound card, which isn't said while it isn't
@@ -5267,19 +5477,27 @@ mod tests {
                 .collect(),
         };
         // Said of another setup's pad alone: this one isn't looked at yet.
-        rig.reactor.saw(Seen::Audio(on(&[(ASSIST, true)]))).await;
+        rig.reactor
+            .saw(Seen::Audio(None, on(&[(ASSIST, true)])))
+            .await;
         assert_eq!(lacking(&rig), [false, false]);
-        rig.reactor.saw(Seen::Audio(on(&[(PRIMARY, false)]))).await;
+        rig.reactor
+            .saw(Seen::Audio(None, on(&[(PRIMARY, false)])))
+            .await;
         assert_eq!(lacking(&rig), [true, false]);
         assert_eq!(state(&rig), payload::Audio::On);
         // Its card is found.
-        rig.reactor.saw(Seen::Audio(on(&[(PRIMARY, true)]))).await;
+        rig.reactor
+            .saw(Seen::Audio(None, on(&[(PRIMARY, true)])))
+            .await;
         assert_eq!(lacking(&rig), [false, false]);
 
-        rig.reactor.saw(Seen::Audio(on(&[(PRIMARY, false)]))).await;
+        rig.reactor
+            .saw(Seen::Audio(None, on(&[(PRIMARY, false)])))
+            .await;
         let why = "PipeWire went away".to_string();
         rig.reactor
-            .saw(Seen::Audio(audio::Said::Off(why.clone())))
+            .saw(Seen::Audio(None, audio::Said::Off(why.clone())))
             .await;
         assert_eq!(lacking(&rig), [false, false], "known no more");
         assert_eq!(state(&rig), payload::Audio::Off { reason: why });

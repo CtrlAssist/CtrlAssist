@@ -126,7 +126,7 @@ impl Rig {
             sysfs: root.join("sys"),
             rigged: rigged.clone(),
         };
-        let thread = AudioThread::on(machine, says).unwrap();
+        let thread = AudioThread::on(machine, says, None).unwrap();
         Self {
             dir,
             server: None,
@@ -279,7 +279,7 @@ impl Rig {
         let started = Instant::now();
         loop {
             match self.said.try_recv() {
-                Ok(Seen::Audio(said)) => return said,
+                Ok(Seen::Audio(_, said)) => return said,
                 Ok(other) => panic!("the audio thread said {other:?}"),
                 Err(_) => {
                     assert!(

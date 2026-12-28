@@ -9,7 +9,6 @@
 
 pub mod app;
 pub mod draw;
-mod lanes;
 pub mod view;
 
 use std::io::IsTerminal;
@@ -18,6 +17,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use crossterm::event::{Event, EventStream, KeyEventKind};
+use ctrlassist::interface::{self, Answered, Asking, Outcome};
 use ctrlassist::picks::PendingPicks;
 use ctrlassist::{DaemonClient, PresetForm, StateWatcher, StateWatcherConfig};
 use ctrlassist_runtime::bus;
@@ -27,11 +27,7 @@ use ratatui::backend::Backend;
 use tokio::signal::unix::{SignalKind, signal};
 
 use app::{App, Request};
-use lanes::{Answered, Asking};
 use view::View;
-
-/// How long Identify buzzes a pad: the command's own default.
-const BUZZ: Duration = Duration::from_millis(600);
 
 /// How something asked of the daemon came out.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,97 +48,65 @@ enum Answer {
     },
 }
 
-/// Asks the daemon for what a key asked for.
+/// Asks the daemon for what a key asked for, as every interface asks.
 async fn perform(daemon: DaemonClient, request: Request) -> Answer {
-    let refused =
-        |what: String, error: &ctrlassist::Error| Answer::Refused(format!("{what}: {error}"));
-    match request {
-        Request::Identify(pad) => match daemon.identify_pad(&pad, BUZZ).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't identify {pad}"), &error),
-        },
-        Request::Forget(pad) => match daemon.forget_pad(&pad).await {
-            Ok(()) => Answer::Done(Some(format!("forgot {pad}"))),
-            Err(error) => refused(format!("couldn't forget {pad}"), &error),
-        },
-        Request::Start(name) => match daemon.start_setup(&name).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't start {name}"), &error),
-        },
-        Request::Stop(name) => match daemon.stop_setup(&name).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't stop {name}"), &error),
-        },
-        Request::Select {
-            setup,
-            node,
-            choice,
-        } => match daemon.select_choice(&setup, &node, Some(&choice)).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't hand {node} to {choice}"), &error),
-        },
-        Request::Cost(setup) => match daemon.update_setup(&setup, false).await {
-            Ok(cost) => Answer::Cost {
-                setup,
-                disruptive: cost.disruptive,
-            },
-            Err(error) => refused(format!("couldn't ask what updating {setup} costs"), &error),
-        },
-        Request::Update(setup) => match daemon.update_setup(&setup, true).await {
-            Ok(done) if done.disruptive => {
-                Answer::Done(Some(format!("{setup} restarted with its profile")))
-            }
-            Ok(_) => Answer::Done(Some(format!("{setup} took its profile up as it runs"))),
-            Err(error) => refused(format!("couldn't update {setup}"), &error),
-        },
-        Request::Reload => match daemon.reload().await {
-            Ok(read) => Answer::Done(Some(
-                if read.changed.is_empty() && read.removed.is_empty() {
-                    "read again: nothing had changed".to_string()
-                } else {
-                    format!(
-                        "read again: {} changed, {} gone, {} with something wrong",
-                        read.changed.len(),
-                        read.removed.len(),
-                        read.wrong.len()
-                    )
-                },
-            )),
-            Err(error) => refused("couldn't reload".to_string(), &error),
-        },
-        Request::Put {
-            name,
-            toml,
-            identify,
-        } => match daemon.put_profile(&name, &toml).await {
-            Ok(()) => {
-                // The pad picked shows itself, so the pick can be
-                // checked against the pad in hand. A pad that won't is
-                // no failure of the pick.
-                if let Some(pad) = identify {
-                    drop(daemon.identify_pad(&pad, BUZZ).await);
-                }
-                Answer::Done(None)
-            }
-            Err(error) => refused(format!("couldn't keep {name}"), &error),
-        },
-        Request::Delete(name) => match daemon.delete_profile(&name).await {
-            Ok(()) => Answer::Done(Some(format!("deleted {name}"))),
-            Err(error) => refused(format!("couldn't delete {name}"), &error),
-        },
-        Request::Rename { from, to, toml } => {
-            if let Err(error) = daemon.put_profile(&to, &toml).await {
-                return refused(format!("couldn't keep {to}"), &error);
-            }
-            match daemon.delete_profile(&from).await {
-                Ok(()) => Answer::Done(Some(format!("{from} is now {to}"))),
-                Err(error) => Answer::Both(format!(
-                    "{to} is kept, but {from} couldn't be deleted: {error}"
-                )),
-            }
+    let outcome = interface::perform(&daemon, &request).await;
+    said(&request, outcome)
+}
+
+/// What the status line says of what came of `request`.
+fn said(request: &Request, outcome: Outcome) -> Answer {
+    let what = match request {
+        Request::Identify(pad) => format!("couldn't identify {pad}"),
+        Request::Forget(pad) => format!("couldn't forget {pad}"),
+        Request::Start(name) => format!("couldn't start {name}"),
+        Request::Stop(name) => format!("couldn't stop {name}"),
+        Request::Select { node, choice, .. } => format!("couldn't hand {node} to {choice}"),
+        Request::Cost(setup) => format!("couldn't ask what updating {setup} costs"),
+        Request::Update(setup) => format!("couldn't update {setup}"),
+        Request::Reload => "couldn't reload".to_string(),
+        Request::Put { name, .. } => format!("couldn't keep {name}"),
+        Request::Copy { to, .. } | Request::Rename { to, .. } => format!("couldn't keep {to}"),
+        Request::Delete(name) => format!("couldn't delete {name}"),
+    };
+    match (request, outcome) {
+        (_, Outcome::Refused(error)) => Answer::Refused(format!("{what}: {error}")),
+        (Request::Rename { from, to, .. }, Outcome::HalfRenamed(error)) => Answer::Both(format!(
+            "{to} is kept, but {from} couldn't be deleted: {error}"
+        )),
+        // Kept, so the pick stands; what its setup made of it is said.
+        (Request::Put { name, .. }, Outcome::Untaken(error)) => Answer::Both(format!(
+            "{name} is kept, but its setup didn't take the change: {error}"
+        )),
+        (Request::Put { name, .. }, Outcome::Restarted { .. }) => {
+            Answer::Done(Some(format!("{name} restarted to take the change")))
         }
-        // The loop leaves before it asks for this.
-        Request::Quit => Answer::Done(None),
+        (Request::Cost(setup), Outcome::Cost { disruptive }) => Answer::Cost {
+            setup: setup.clone(),
+            disruptive,
+        },
+        (Request::Update(setup), Outcome::Updated { disruptive: true }) => {
+            Answer::Done(Some(format!("{setup} restarted with its profile")))
+        }
+        (Request::Update(setup), Outcome::Updated { disruptive: false }) => {
+            Answer::Done(Some(format!("{setup} took its profile up as it runs")))
+        }
+        (_, Outcome::Reloaded(read)) => Answer::Done(Some(
+            if read.changed.is_empty() && read.removed.is_empty() {
+                "read again: nothing had changed".to_string()
+            } else {
+                format!(
+                    "read again: {} changed, {} gone, {} with something wrong",
+                    read.changed.len(),
+                    read.removed.len(),
+                    read.wrong.len()
+                )
+            },
+        )),
+        (Request::Forget(pad), _) => Answer::Done(Some(format!("forgot {pad}"))),
+        (Request::Delete(name), _) => Answer::Done(Some(format!("deleted {name}"))),
+        (Request::Rename { from, to, .. }, _) => Answer::Done(Some(format!("{from} is now {to}"))),
+        _ => Answer::Done(None),
     }
 }
 
@@ -259,14 +223,14 @@ where
         tokio::select! {
             key = keys.next() => match key {
                 Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
-                    match app.on_key(&view, key) {
-                        Some(Request::Quit) => return Ok(()),
-                        Some(request) => {
-                            ask(&mut asking, &mut picks, &view, request, |request| {
-                                perform(daemon.clone(), request)
-                            });
-                        }
-                        None => {}
+                    let request = app.on_key(&view, key);
+                    if app.leaving {
+                        return Ok(());
+                    }
+                    if let Some(request) = request {
+                        ask(&mut asking, &mut picks, &view, request, |request| {
+                            perform(daemon.clone(), request)
+                        });
                     }
                 }
                 // Anything else, a resize among it, is drawn again for.
@@ -340,6 +304,133 @@ mod tests {
 
     use super::*;
     use crate::app::{Focus, Row};
+
+    /// What the status line says of each thing that can come of a
+    /// request: the request named, the daemon's reason after it, and a
+    /// rename half done and a change kept and not taken told from a
+    /// refusal.
+    #[test]
+    fn what_came_of_a_request_is_said_on_the_status_line() {
+        let refused = || ctrlassist::Error::Rpc {
+            code: ctrlassist::ErrorCode::BadRequest,
+            message: "no".to_string(),
+        };
+        let name = || "couch".to_string();
+        let pad = || "address:aa".to_string();
+        let put = Request::Put {
+            name: name(),
+            toml: String::new(),
+            identify: None,
+        };
+        let rename = Request::Rename {
+            from: "den".to_string(),
+            to: name(),
+            toml: String::new(),
+        };
+        let copy = Request::Copy {
+            from: "den".to_string(),
+            to: name(),
+            toml: String::new(),
+        };
+        let select = Request::Select {
+            setup: name(),
+            node: "mux".to_string(),
+            choice: "assist".to_string(),
+        };
+        // Refused, each by what was asked.
+        for (request, what) in [
+            (Request::Identify(pad()), "couldn't identify address:aa"),
+            (Request::Forget(pad()), "couldn't forget address:aa"),
+            (Request::Start(name()), "couldn't start couch"),
+            (Request::Stop(name()), "couldn't stop couch"),
+            (select, "couldn't hand mux to assist"),
+            (
+                Request::Cost(name()),
+                "couldn't ask what updating couch costs",
+            ),
+            (Request::Update(name()), "couldn't update couch"),
+            (Request::Reload, "couldn't reload"),
+            (put.clone(), "couldn't keep couch"),
+            (copy.clone(), "couldn't keep couch"),
+            (rename.clone(), "couldn't keep couch"),
+            (Request::Delete(name()), "couldn't delete couch"),
+        ] {
+            let Answer::Refused(why) = said(&request, Outcome::Refused(refused())) else {
+                unreachable!("a refusal is said as one");
+            };
+            assert!(why.starts_with(&format!("{what}: no")), "{why}");
+        }
+        // Done, with a line where the page won't show it.
+        let done = |request: &Request, outcome| match said(request, outcome) {
+            Answer::Done(line) => line,
+            other => unreachable!("done is said as done: {other:?}"),
+        };
+        assert_eq!(done(&Request::Start(name()), Outcome::Done), None);
+        assert_eq!(done(&put, Outcome::Done), None);
+        assert_eq!(done(&copy, Outcome::Done), None);
+        assert_eq!(
+            done(&Request::Forget(pad()), Outcome::Done).as_deref(),
+            Some("forgot address:aa")
+        );
+        assert_eq!(
+            done(&Request::Delete(name()), Outcome::Done).as_deref(),
+            Some("deleted couch")
+        );
+        assert_eq!(
+            done(&rename, Outcome::Done).as_deref(),
+            Some("den is now couch")
+        );
+        assert_eq!(
+            done(&put, Outcome::Restarted { start: 2 }).as_deref(),
+            Some("couch restarted to take the change")
+        );
+        let updated = |disruptive| done(&Request::Update(name()), Outcome::Updated { disruptive });
+        assert_eq!(
+            updated(true).as_deref(),
+            Some("couch restarted with its profile")
+        );
+        assert_eq!(
+            updated(false).as_deref(),
+            Some("couch took its profile up as it runs")
+        );
+        let reloaded = |changed: &[&str]| {
+            let read = ctrlassist::ReloadReport {
+                changed: changed.iter().map(|name| (*name).to_string()).collect(),
+                removed: Vec::new(),
+                wrong: Vec::new(),
+                updating: Vec::new(),
+            };
+            done(&Request::Reload, Outcome::Reloaded(read))
+        };
+        assert_eq!(
+            reloaded(&[]).as_deref(),
+            Some("read again: nothing had changed")
+        );
+        assert_eq!(
+            reloaded(&["couch"]).as_deref(),
+            Some("read again: 1 changed, 0 gone, 0 with something wrong")
+        );
+        // Kept, and something of it not done: said, and not a refusal.
+        assert_eq!(
+            said(&rename, Outcome::HalfRenamed(refused())),
+            Answer::Both(
+                "couch is kept, but den couldn't be deleted: no (bad-request)".to_string()
+            )
+        );
+        assert_eq!(
+            said(&put, Outcome::Untaken(refused())),
+            Answer::Both(
+                "couch is kept, but its setup didn't take the change: no (bad-request)".to_string()
+            )
+        );
+        assert_eq!(
+            said(&Request::Cost(name()), Outcome::Cost { disruptive: true }),
+            Answer::Cost {
+                setup: name(),
+                disruptive: true,
+            }
+        );
+    }
 
     /// Started on a socket that isn't the user's own, with no daemon
     /// there, the interface asks no bus for one: the bus starts a daemon

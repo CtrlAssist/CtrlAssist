@@ -1,82 +1,57 @@
-//! The lanes the keys' requests are asked on: what is asked of one
-//! profile, or of the setup running it, waits for what was asked of it
+//! The one asking of the daemon, in turn: what is asked of one profile,
+//! of the setup running it, or of one pad waits for what was asked of it
 //! before, and for nothing else, so that an answer that takes long holds
 //! up nothing but what has to come after it. A stop waits for nothing: a
 //! start may not answer until it is stopped.
 
 use std::collections::BTreeMap;
 
-use ctrlassist::lanes::Lanes;
 use tokio::task::{Id, JoinSet};
 
-use crate::app::Request;
-
-impl Request {
-    /// The profile whose lane it waits its turn on, or none for one
-    /// asked at once: of a pad, a reload, and what an update would cost,
-    /// a question that changes nothing. A rename waits on the lane of
-    /// the name the profile has.
-    fn lane(&self) -> Option<&str> {
-        match self {
-            Self::Start(name)
-            | Self::Stop(name)
-            | Self::Update(name)
-            | Self::Delete(name)
-            | Self::Put { name, .. } => Some(name),
-            Self::Select { setup, .. } => Some(setup),
-            Self::Rename { from, .. } => Some(from),
-            Self::Identify(_) | Self::Forget(_) | Self::Cost(_) | Self::Reload | Self::Quit => None,
-        }
-    }
-
-    /// Whether it is a stop, which is sent past what is under way on its
-    /// lane.
-    fn stops(&self) -> bool {
-        matches!(self, Self::Stop(_))
-    }
-
-    /// Whether a stop sent past it while it waits leaves it nothing to
-    /// do: a start, or an update or a hand-over of the setup that is
-    /// being stopped. What is asked of the profile itself still waits: a
-    /// change is kept and a delete made, whatever runs.
-    fn ends_with_its_setup(&self) -> bool {
-        matches!(self, Self::Start(_) | Self::Update(_) | Self::Select { .. })
-    }
-}
+use super::requests::{Lane, Request};
+use crate::lanes::Lanes;
 
 /// Where one request under way is, and what it is.
 #[derive(Debug)]
 struct UnderWay {
     /// Its lane, if it has one.
-    lane: Option<String>,
+    lane: Option<Lane>,
     /// The request.
     request: Request,
 }
 
 /// What came of a request.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Answered<A> {
+pub struct Answered<A> {
     /// What was asked.
-    pub(crate) request: Request,
+    pub request: Request,
     /// What the daemon answered.
-    pub(crate) came: A,
+    pub came: A,
     /// Whether it is a start that a stop was sent past while it was
     /// under way: its refusal is then what the stop asked for.
-    pub(crate) stopped: bool,
+    pub stopped: bool,
 }
 
 /// The requests under way and those waiting behind them. Dropping it
 /// gives up what is under way.
 #[derive(Debug)]
-pub(crate) struct Asking<A> {
-    lanes: Lanes<String, Request>,
+pub struct Asking<A> {
+    lanes: Lanes<Lane, Request>,
     running: JoinSet<A>,
     /// What each task under way is.
     on: BTreeMap<Id, UnderWay>,
 }
 
+impl<A: Send + 'static> Default for Asking<A> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<A: Send + 'static> Asking<A> {
-    pub(crate) fn new() -> Self {
+    /// An asking with nothing under way.
+    #[must_use]
+    pub fn new() -> Self {
         Self {
             lanes: Lanes::default(),
             running: JoinSet::new(),
@@ -85,12 +60,8 @@ impl<A: Send + 'static> Asking<A> {
     }
 
     /// Starts `request`, which is on `lane` if on any, by `perform`.
-    fn start<F>(
-        &mut self,
-        lane: Option<String>,
-        request: Request,
-        perform: impl FnOnce(Request) -> F,
-    ) where
+    fn start<F>(&mut self, lane: Option<Lane>, request: Request, perform: impl FnOnce(Request) -> F)
+    where
         F: Future<Output = A> + Send + 'static,
     {
         let id = self.running.spawn(perform(request.clone())).id();
@@ -103,17 +74,17 @@ impl<A: Send + 'static> Asking<A> {
     /// what is under way on the others. A stop is the exception: it is
     /// done at once, beside what is under way on its lane, and what
     /// waited there for the setup it stops is never done.
-    pub(crate) fn ask<F>(&mut self, request: Request, perform: impl FnOnce(Request) -> F)
+    pub fn ask<F>(&mut self, request: Request, perform: impl FnOnce(Request) -> F)
     where
         F: Future<Output = A> + Send + 'static,
     {
-        let Some(lane) = request.lane().map(str::to_string) else {
+        let Some(lane) = request.lane() else {
             self.start(None, request, perform);
             return;
         };
         // What a stop ends was for the setup being stopped, and is asked
         // by nobody.
-        let (_ended, request) = if request.stops() {
+        let (_ended, request) = if request.is_stop() {
             self.lanes
                 .preempt(lane.clone(), request, Request::ends_with_its_setup)
         } else {
@@ -126,10 +97,7 @@ impl<A: Send + 'static> Asking<A> {
 
     /// Waits for the next answer, and starts by `perform` what waited
     /// behind it. None when nothing is under way.
-    pub(crate) async fn answered<F>(
-        &mut self,
-        perform: impl Fn(Request) -> F,
-    ) -> Option<Answered<A>>
+    pub async fn answered<F>(&mut self, perform: impl Fn(Request) -> F) -> Option<Answered<A>>
     where
         F: Future<Output = A> + Send + 'static,
     {
@@ -255,9 +223,18 @@ mod tests {
         );
     }
 
-    /// What has no lane is asked at once, whatever waits.
+    /// With nothing asked there is nothing to wait for.
     #[tokio::test]
-    async fn a_pad_a_reload_and_an_updates_cost_wait_for_nothing() {
+    async fn an_asking_with_nothing_under_way_answers_nothing() {
+        let mut asking: Asking<Request> = Asking::default();
+        let perform = |request: Request| async move { request };
+        assert_eq!(asking.answered(perform).await, None);
+    }
+
+    /// What is asked on another lane, or on none, is asked at once,
+    /// whatever waits on a profile's.
+    #[tokio::test]
+    async fn another_lane_s_request_and_one_with_no_lane_wait_for_nothing() {
         let asked = Arc::new(Mutex::new(Vec::new()));
         let gate = Arc::new(Notify::new());
         let perform = daemon(&asked, &gate);

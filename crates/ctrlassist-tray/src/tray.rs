@@ -3,6 +3,7 @@
 
 use ctrlassist::Phase;
 use ctrlassist::form;
+use ctrlassist::interface::Request;
 use ctrlassist::picks::PendingPicks;
 use ctrlassist_icons::Variant;
 use ksni::menu::{MenuItem, RadioGroup, RadioItem, StandardItem, SubMenu};
@@ -64,6 +65,37 @@ pub enum Action {
 }
 
 impl Action {
+    /// What the action asks of the daemon, as every interface asks it;
+    /// nothing for one that is the tray's own to do.
+    #[must_use]
+    pub fn request(&self) -> Option<Request> {
+        Some(match self {
+            Self::Start(name) => Request::Start(name.clone()),
+            Self::Stop(name) => Request::Stop(name.clone()),
+            Self::Select {
+                setup,
+                node,
+                choice,
+            } => Request::Select {
+                setup: setup.clone(),
+                node: node.clone(),
+                choice: choice.clone(),
+            },
+            Self::Identify(pad) => Request::Identify(pad.clone()),
+            Self::Forget(pad) => Request::Forget(pad.clone()),
+            Self::Put {
+                name,
+                toml,
+                identify,
+            } => Request::Put {
+                name: name.clone(),
+                toml: toml.clone(),
+                identify: identify.clone(),
+            },
+            Self::Settings | Self::Aim(_) | Self::Quit => return None,
+        })
+    }
+
     /// The action in a few words, for the log.
     #[must_use]
     pub fn named(&self) -> String {

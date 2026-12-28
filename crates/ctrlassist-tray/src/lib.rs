@@ -17,12 +17,11 @@ pub mod tray;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
-use ctrlassist::interface::{self, Health, Presence};
+use ctrlassist::interface::{self, Health, Outcome, Presence, Request};
 use ctrlassist::{DaemonClient, StateEvent, StateWatcher, StateWatcherConfig};
 use tokio::sync::{Notify, mpsc};
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 
 pub use desktop::{TrayOptions, run};
 
@@ -31,9 +30,6 @@ use lanes::Settled;
 use notify::Notifier;
 use state::{Toast, View};
 use tray::{Action, PadTray};
-
-/// How long `Identify` in the menu buzzes a pad.
-const BUZZ: Duration = Duration::from_millis(600);
 
 /// Where the tray's state lives: in the desktop's tray, or for tests in
 /// none.
@@ -337,12 +333,12 @@ async fn perform(
             return None;
         }
         Action::Start(name) => {
-            let outcome = daemon.start_setup(&name).await;
+            let outcome = asked(daemon, Request::Start(name.clone())).await;
             answered_mark(handle, daemon, notifier, &name, state::Mark::Start).await;
             (outcome, true)
         }
         Action::Stop(name) => {
-            let outcome = daemon.stop_setup(&name).await;
+            let outcome = asked(daemon, Request::Stop(name.clone())).await;
             answered_mark(handle, daemon, notifier, &name, state::Mark::Stop).await;
             (outcome, true)
         }
@@ -351,11 +347,19 @@ async fn perform(
             node,
             choice,
         } => (
-            daemon.select_choice(&setup, &node, Some(&choice)).await,
+            asked(
+                daemon,
+                Request::Select {
+                    setup,
+                    node,
+                    choice,
+                },
+            )
+            .await,
             true,
         ),
-        Action::Identify(pad) => (daemon.identify_pad(&pad, BUZZ).await, false),
-        Action::Forget(pad) => (daemon.forget_pad(&pad).await, false),
+        Action::Identify(pad) => (asked(daemon, Request::Identify(pad)).await, false),
+        Action::Forget(pad) => (asked(daemon, Request::Forget(pad)).await, false),
         Action::Put {
             name,
             toml,
@@ -364,12 +368,22 @@ async fn perform(
             // The daemon the change is asked of: one that comes after
             // has nothing of it to answer.
             let asked_in = handle.update(|tray| tray.view.lifetime).await;
-            let outcome = put_and_apply(daemon, &name, &toml).await;
+            // Kept, and taken up at once by a setup that runs it, as
+            // every interface's change is; the pad picked shows itself.
+            let outcome = interface::perform(
+                daemon,
+                &Request::Put {
+                    name: name.clone(),
+                    toml,
+                    identify,
+                },
+            )
+            .await;
             let restarted = match outcome {
-                Ok(Applied::Restarted(start)) => Some(start),
+                Outcome::Restarted { start } => Some(start),
                 _ => None,
             };
-            let refused = matches!(outcome, Err(Unapplied::Refused(_)));
+            let refused = outcome.is_refused();
             // The answer is taken with the view caught up with the
             // daemon as it gave it: a restart is said once, and what
             // was seen meanwhile that wasn't the restart is said too.
@@ -398,25 +412,15 @@ async fn perform(
                 notifier.notify(toast);
             }
             match outcome {
-                Ok(_) => {
-                    // The pad picked shows itself, so the pick can be
-                    // checked against the pad in hand. A pad that won't
-                    // is no failure of the pick.
-                    if let Some(pad) = identify
-                        && let Err(error) = daemon.identify_pad(&pad, BUZZ).await
-                    {
-                        debug!(%error, pad, "the pad picked wasn't identified");
-                    }
-                    return None;
-                }
-                Err(Unapplied::Refused(error)) => (Err(error), false),
-                Err(Unapplied::Untaken(error)) => {
+                Outcome::Refused(error) => (Err(error), false),
+                Outcome::Untaken(error) => {
                     warn!(%error, setup = name, "a change was kept but not taken");
                     return Some(Failure {
                         toast: state::untaken(&name, &error, running),
                         of_the_setup: true,
                     });
                 }
+                _ => return None,
             }
         }
         // Taken up at once, never on a lane.
@@ -426,47 +430,14 @@ async fn perform(
     Some(refused(what?, &error, of_the_setup))
 }
 
-/// What came of a pick that was kept.
-#[derive(Debug)]
-enum Applied {
-    /// Kept: a setup that runs it took it as it ran, or none runs it.
-    Kept,
-    /// Kept, and the setup that runs it restarted with it, as the start
-    /// numbered so (0 from a daemon too old to say).
-    Restarted(u32),
-}
-
-/// Why a pick didn't come to all it asked.
-#[derive(Debug)]
-enum Unapplied {
-    /// It wasn't kept: nothing changed.
-    Refused(ctrlassist::Error),
-    /// It was kept, but the setup that runs it didn't take it.
-    Untaken(ctrlassist::Error),
-}
-
-/// Keeps `toml` as the profile `name`, and has a setup that runs it
-/// take the change: as it runs where it can, and by a restart where it
-/// can't. One that doesn't run is only kept.
-async fn put_and_apply(
-    daemon: &DaemonClient,
-    name: &str,
-    toml: &str,
-) -> Result<Applied, Unapplied> {
-    daemon
-        .put_profile(name, toml)
-        .await
-        .map_err(Unapplied::Refused)?;
-    let taken = async {
-        if daemon.setup(name)?.is_some() {
-            return daemon.update_setup(name, true).await.map(Some);
+/// Asks `daemon` for `request` as every interface asks, for one whose
+/// answer is only whether it was done.
+async fn asked(daemon: &DaemonClient, request: Request) -> Result<(), ctrlassist::Error> {
+    match interface::perform(daemon, &request).await {
+        Outcome::Refused(error) | Outcome::Untaken(error) | Outcome::HalfRenamed(error) => {
+            Err(error)
         }
-        Ok(None)
-    };
-    match taken.await {
-        Ok(Some(updated)) if updated.disruptive => Ok(Applied::Restarted(updated.start)),
-        Ok(_) => Ok(Applied::Kept),
-        Err(error) => Err(Unapplied::Untaken(error)),
+        _ => Ok(()),
     }
 }
 
@@ -501,6 +472,7 @@ mod tests {
     //! caught instead of shown.
 
     use std::path::Path;
+    use std::time::Duration;
 
     use ctrlassist_daemon::{Daemon, Paths};
     use ctrlassist_test::{FakePad, RumblePad, can_make_pads};

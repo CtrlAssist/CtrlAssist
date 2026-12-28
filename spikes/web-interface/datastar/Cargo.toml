@@ -9,6 +9,7 @@ axum = { workspace = true }
 datastar = { workspace = true }
 futures-util = { workspace = true }
 maud = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 web-spike-common = { workspace = true }

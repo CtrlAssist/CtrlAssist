@@ -2,7 +2,7 @@
 
 The same screen drawn several ways, to compare what each costs. Throwaway: a workspace of its own outside the project's, removed once the web service is built. [The plan](../../docs/plans/web-interface.md) has what was found.
 
-Run one from this directory, inside the project's dev shell, with a daemon running; then open <http://127.0.0.1:7878/>. They listen on the same port, so one at a time. Each is a client of the daemon on the user's own socket, as the tray is: **Start, Stop, Rename and a pad picked for a part act on the real profiles.** A daemon older than this branch answers a kept profile in a form these can't read.
+Run one from this directory, inside the project's dev shell, with a daemon running; then open <http://127.0.0.1:7878/>. They listen on the same port, so one at a time. The newest are under [The four that came after](#the-four-that-came-after). Each is a client of the daemon on the user's own socket, as the tray is: **Start, Stop, Rename and a pad picked for a part act on the real profiles.** A daemon older than this branch answers a kept profile in a form these can't read.
 
 ## The four to compare
 
@@ -24,6 +24,21 @@ What all four share is in [`common`](common/src/lib.rs), which makes no HTML:
 - **The style, and [the pad card's drawing](assets/pad.js),** which no library draws: with our own script and with htmx it is a WebSocket for each card, and with Datastar a stream that patches a signal the card's attribute reads.
 
 The libraries are carried in [`vendor/`](vendor/), each with its license: Idiomorph 0.7.4, htmx 4.0.2 with its `hx-ws` extension, Datastar 1.0.5.
+
+**To watch a card with no setup running,** set `WEB_SPIKE_STAND_IN` to anything (in fish, `env WEB_SPIKE_STAND_IN=1 cargo run -p …`): the Pads page gains a pad that isn't one, whose sticks, triggers and buttons the program moves sixty times a second.
+
+## The four that came after
+
+Each a way to have what runs in the page written in Rust, or not written at all. The last three are built for the browser as WebAssembly, in [a workspace of their own](wasm/Cargo.toml): **run `just wasm` in this directory first,** which builds them into `wasm/pkg/` with the toolchain [`shell.nix`](shell.nix) pins (the project's compiler with the browser's target, `wasm-bindgen`'s tool and `wasm-opt`). The first build takes a few minutes, most of it Slint.
+
+| | What it is | Run, then open |
+|---|---|---|
+| The card drawn in Rust | [`datastar`](datastar/src/main.rs)'s third page: the service draws each card as SVG and patches it in, so the page has no script of ours at all | `cargo run -p web-spike-datastar`, <http://127.0.0.1:7878/drawn> |
+| Our script in Rust | [`wasm/page`](wasm/page/src/lib.rs): `own.js` and the card's drawing again, in Rust, under `own-maud`'s same pages | `cargo run -p web-spike-own-maud -- wasm`, <http://127.0.0.1:7878/> |
+| The window's Slint | [`wasm/pane`](wasm/pane/src/lib.rs): the settings window's own `.slint` files compiled for the browser, painted on a canvas, with stand-ins for the daemon; it asks the service for nothing | `cargo run -p web-spike-browser`, <http://127.0.0.1:7878/slint> |
+| A Leptos application | [`wasm/app`](wasm/app/src/lib.rs): both pages made in the browser from JSON that [`browser`](browser/src/main.rs) sends, which sends no HTML | `cargo run -p web-spike-browser`, <http://127.0.0.1:7878/> |
+
+[`wasm/card`](wasm/card/src/lib.rs) is the card's drawing in Rust, which the second and the fourth share. The script none of the three can be without is [six lines that start a module](assets/load.js), and the glue `wasm-bindgen` writes beside each.
 
 ## The first two
 

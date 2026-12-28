@@ -25,3 +25,10 @@ button:disabled { opacity: .4; }
 .said { border-left: 4px solid #facc15; padding-left: .8rem; }
 #gone { border-left: 4px solid #f87171; padding-left: .8rem; }
 canvas.pad { background: #0004; border-radius: .5rem; max-width: 100%; }
+svg.pad { background: #0004; border-radius: .5rem; max-width: 100%; }
+svg.pad .rim { fill: none; stroke: #888; stroke-width: 2; }
+svg.pad .on { fill: #a78bfa; }
+svg.pad .held { fill: #4ade80; }
+svg.pad .pressed { fill: none; stroke: #4ade80; stroke-width: 2; }
+body.canvas { margin: 0; max-width: none; padding: 0; }
+body.canvas canvas { display: block; width: 100vw; height: 100vh; }

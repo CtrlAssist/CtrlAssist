@@ -4,7 +4,7 @@
 # finds (docs/plans/web-interface.md).
 [workspace]
 resolver = "3"
-members = ["plain", "leptos", "common", "own-maud", "own-askama", "htmx", "datastar"]
+members = ["plain", "leptos", "common", "own-maud", "own-askama", "htmx", "datastar", "browser"]
 
 [workspace.package]
 edition = "2024"
@@ -19,5 +19,5 @@ futures-util = { version = "0.3", default-features = false, features = ["sink"] 
 maud = "0.28"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync"] }
+tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "sync", "time"] }
 web-spike-common = { path = "common" }

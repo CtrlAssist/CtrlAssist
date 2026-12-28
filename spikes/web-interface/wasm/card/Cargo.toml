@@ -1,0 +1,11 @@
+[package]
+name = "web-spike-card"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+wasm-bindgen = { workspace = true }
+js-sys = { workspace = true }
+web-sys = { version = "0.3", features = ["CanvasRenderingContext2d", "HtmlCanvasElement", "Location", "Window"] }

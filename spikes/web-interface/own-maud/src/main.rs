@@ -4,6 +4,11 @@
 //! each change; the script has Idiomorph change only what differs, and
 //! sends what is picked back over the same socket. A pad's card is a
 //! WebSocket of its own.
+//!
+//! Run with `wasm` after it (`cargo run -p web-spike-own-maud -- wasm`),
+//! the page is the same and its script is the one written in Rust and
+//! built for the browser (`wasm/page`), with no script of ours but the
+//! lines that start it.
 
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -29,11 +34,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/live/{page}", get(live))
         .route("/pad/{slug}", get(pad))
         .route("/assets/{name}", get(web_spike_common::asset))
+        .route("/wasm/{package}/{file}", get(web_spike_common::built))
         .layer(middleware::from_fn(web_spike_common::only_this_origin))
         .with_state(Hub::connect()?);
     let listener = tokio::net::TcpListener::bind(ADDRESS).await?;
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// Whether the page's script is the one written in Rust.
+fn is_script_in_rust() -> bool {
+    std::env::args().any(|argument| argument == "wasm")
 }
 
 /// A whole page, as a browser first asks for it.
@@ -50,7 +61,9 @@ fn whole(hub: &Hub, page: Page) -> Html<String> {
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { "CtrlAssist" }
                 link rel="stylesheet" href="/assets/style.css";
-                h1 { "CtrlAssist " small { "maud, our own script" } }
+                h1 { "CtrlAssist " small {
+                    @if is_script_in_rust() { "maud, our own script in Rust" } @else { "maud, our own script" }
+                } }
                 nav {
                     a href="/" aria-current=[(page == Page::Profiles).then_some("page")] { "Profiles" }
                     a href="/pads" aria-current=[(page == Page::Pads).then_some("page")] { "Pads" }
@@ -58,8 +71,12 @@ fn whole(hub: &Hub, page: Page) -> Html<String> {
                 p #gone hidden { "The connection to CtrlAssist was lost. Trying again…" }
                 main #page data-page=(name) { (body(&hub.screen(), page)) }
                 script src="/assets/idiomorph.min.js" {}
-                script src="/assets/pad.js" {}
-                script src="/assets/own.js" {}
+                @if is_script_in_rust() {
+                    script type="module" src="/assets/load.js?web_spike_page" {}
+                } @else {
+                    script src="/assets/pad.js" {}
+                    script src="/assets/own.js" {}
+                }
             }
         }
         .into_string(),

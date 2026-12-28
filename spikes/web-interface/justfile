@@ -1,0 +1,9 @@
+# Builds what runs in the browser into wasm/pkg, where the programs
+# that serve it look. The toolchain is shell.nix's.
+wasm:
+    nix-shell --run 'cd wasm && cargo build --release --target wasm32-unknown-unknown \
+      && for built in target/wasm32-unknown-unknown/release/*.wasm; do \
+           name="$(basename "$built" .wasm)"; \
+           wasm-bindgen --target web --out-dir "pkg/$name" "$built" \
+             && wasm-opt -Os "pkg/$name/${name}_bg.wasm" -o "pkg/$name/${name}_bg.wasm"; \
+         done'

@@ -1,0 +1,17 @@
+[package]
+name = "web-spike-pane"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# The window's own pin, with what a browser can't have left out: the
+# Wayland backend and gettext.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "compat-1-2", "renderer-femtovg"] }
+wasm-bindgen = { workspace = true }
+
+[build-dependencies]
+slint-build = "=1.19.1"

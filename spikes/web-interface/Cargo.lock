@@ -3896,12 +3896,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "web-spike-browser"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "maud",
+ "serde_json",
+ "tokio",
+ "web-spike-common",
+]
+
+[[package]]
 name = "web-spike-common"
 version = "0.0.0"
 dependencies = [
  "axum",
  "ctrlassist",
  "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -3913,6 +3926,7 @@ dependencies = [
  "datastar",
  "futures-util",
  "maud",
+ "serde",
  "serde_json",
  "tokio",
  "web-spike-common",

@@ -5,7 +5,9 @@
 //!
 //! Nothing here makes HTML.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::extract::{Path, Request as HttpRequest};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -13,7 +15,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use ctrlassist::form::{self, Kind};
 use ctrlassist::interface::{self, Asking, Outcome, Request, Status, Tone};
-use ctrlassist::{DaemonClient, PadMirror, Snapshot, StateWatcher, StateWatcherConfig, binding};
+use ctrlassist::{DaemonClient, PadSnapshot, Snapshot, StateWatcher, StateWatcherConfig, binding};
 use tokio::sync::{mpsc, watch};
 
 /// Loopback, on a port that can be bookmarked.
@@ -52,6 +54,7 @@ pub async fn asset(Path(name): Path<String>) -> Response {
         "style.css" => ("text/css", include_str!("../../assets/style.css")),
         "pad.js" => ("text/javascript", include_str!("../../assets/pad.js")),
         "own.js" => ("text/javascript", include_str!("../../assets/own.js")),
+        "load.js" => ("text/javascript", include_str!("../../assets/load.js")),
         "beside-htmx.js" => (
             "text/javascript",
             include_str!("../../assets/beside-htmx.js"),
@@ -68,6 +71,35 @@ pub async fn asset(Path(name): Path<String>) -> Response {
     ([(header::CONTENT_TYPE, kind)], body).into_response()
 }
 
+/// A file `just wasm` built for the browser, read from `wasm/pkg` as
+/// it is asked for, so that building it again needs no restart here.
+pub async fn built(Path((package, file)): Path<(String, String)>) -> Response {
+    let kind = match file.rsplit_once('.') {
+        Some((_, "js")) => "text/javascript",
+        Some((_, "wasm")) => "application/wasm",
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let is_plain = |name: &str| {
+        name.bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+            && !name.starts_with('.')
+    };
+    if !is_plain(&package) || !is_plain(&file) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../wasm/pkg"))
+        .join(package)
+        .join(file);
+    match tokio::fs::read(path).await {
+        Ok(body) => ([(header::CONTENT_TYPE, kind)], body).into_response(),
+        Err(_) => (
+            StatusCode::NOT_FOUND,
+            "Not built: run `just wasm` in spikes/web-interface.",
+        )
+            .into_response(),
+    }
+}
+
 /// One of the two pages.
 #[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -77,6 +109,7 @@ pub enum Page {
 }
 
 /// What a page shows, as the interface model says it.
+#[derive(serde::Serialize)]
 pub struct Screen {
     /// The daemon's health.
     pub health: String,
@@ -86,6 +119,7 @@ pub struct Screen {
     pub pads: Vec<PadRow>,
 }
 
+#[derive(serde::Serialize)]
 pub struct ProfileRow {
     pub name: String,
     /// The name made fit for an element's id.
@@ -103,18 +137,21 @@ pub struct ProfileRow {
     pub parts: Vec<PartField>,
 }
 
+#[derive(serde::Serialize)]
 pub struct PartField {
     pub key: String,
     pub label: String,
     pub choices: Vec<PadChoice>,
 }
 
+#[derive(serde::Serialize)]
 pub struct PadChoice {
     pub value: String,
     pub label: String,
     pub chosen: bool,
 }
 
+#[derive(serde::Serialize)]
 pub struct PadRow {
     pub id: String,
     pub slug: String,
@@ -146,6 +183,33 @@ pub struct Hub {
     change: Arc<watch::Sender<u64>>,
     asked: mpsc::UnboundedSender<Request>,
     said: Arc<Mutex<Option<String>>>,
+    feeds: Arc<Mutex<HashMap<String, watch::Sender<Option<PadSnapshot>>>>>,
+}
+
+/// A pad that isn't one, shown when `WEB_SPIKE_STAND_IN` is set: its
+/// state is made up here and moves by itself, so that a card can be
+/// watched with no setup running and no pad in hand.
+const STAND_IN: &str = "stand-in";
+
+fn has_stand_in() -> bool {
+    std::env::var_os("WEB_SPIKE_STAND_IN").is_some()
+}
+
+/// A pad's state as it changes: the newest held, and a wait for the
+/// next.
+pub struct PadFeed(watch::Receiver<Option<PadSnapshot>>);
+
+impl PadFeed {
+    /// The newest state, if any has come.
+    pub fn latest(&self) -> Option<PadSnapshot> {
+        self.0.borrow().clone()
+    }
+
+    /// Waits for a state newer than the last waited for.
+    pub async fn wait_changed(&mut self) {
+        // The hub keeps every sender for as long as the program runs.
+        let _ = self.0.changed().await;
+    }
 }
 
 impl Hub {
@@ -162,6 +226,7 @@ impl Hub {
             change,
             asked,
             said,
+            feeds: Arc::default(),
         })
     }
 
@@ -170,13 +235,34 @@ impl Hub {
         self.change.subscribe()
     }
 
-    /// A pad's state, for as long as it is kept.
-    pub fn mirror(&self, pad: &str) -> PadMirror {
-        self.daemon.mirror_pad(pad)
+    /// A pad's state. One mirror is kept for each pad asked for, so
+    /// that a page made at any moment has the pad's newest state.
+    pub fn mirror(&self, pad: &str) -> PadFeed {
+        let mut feeds = self.feeds.lock().expect("nothing panics holding it");
+        let feed = feeds.entry(pad.to_string()).or_insert_with(|| {
+            let feed = watch::Sender::new(None);
+            if pad == STAND_IN {
+                tokio::spawn(stand_in(feed.clone()));
+            } else {
+                let mut mirror = self.daemon.mirror_pad(pad);
+                let feed = feed.clone();
+                tokio::spawn(async move {
+                    loop {
+                        mirror.wait_changed().await;
+                        feed.send_replace(mirror.latest());
+                    }
+                });
+            }
+            feed
+        });
+        PadFeed(feed.subscribe())
     }
 
     /// The pad a slug stands for.
     pub fn pad_of(&self, slug: &str) -> Option<String> {
+        if has_stand_in() && slug == self::slug(STAND_IN) {
+            return Some(STAND_IN.to_string());
+        }
         let snapshot = self.daemon.snapshot();
         snapshot
             .pads
@@ -223,14 +309,24 @@ impl Hub {
                 .into_iter()
                 .map(|name| profile_row(&snapshot, name))
                 .collect(),
-            pads: interface::listed_pads(&snapshot.pads)
-                .into_iter()
-                .map(|pad| PadRow {
-                    id: pad.id.clone(),
-                    slug: slug(&pad.id),
-                    label: interface::pad_value(pad),
-                    setup: pad.setup.clone(),
+            pads: has_stand_in()
+                .then(|| PadRow {
+                    id: STAND_IN.to_string(),
+                    slug: slug(STAND_IN),
+                    label: "A stand-in, moved by this program".to_string(),
+                    setup: Some("no setup".to_string()),
                 })
+                .into_iter()
+                .chain(
+                    interface::listed_pads(&snapshot.pads)
+                        .into_iter()
+                        .map(|pad| PadRow {
+                            id: pad.id.clone(),
+                            slug: slug(&pad.id),
+                            label: interface::pad_value(pad),
+                            setup: pad.setup.clone(),
+                        }),
+                )
                 .collect(),
         }
     }
@@ -429,5 +525,41 @@ async fn follow(
                 }
             }
         }
+    }
+}
+
+/// Moves the stand-in: its sticks round their rings, its triggers in
+/// and out, and one button after another, sixty times a second as a
+/// pad would.
+async fn stand_in(feed: watch::Sender<Option<PadSnapshot>>) {
+    const BUTTONS: [&str; 15] = [
+        "south",
+        "east",
+        "north",
+        "west",
+        "left-bumper",
+        "right-bumper",
+        "select",
+        "start",
+        "mode",
+        "left-thumb",
+        "right-thumb",
+        "dpad-up",
+        "dpad-right",
+        "dpad-down",
+        "dpad-left",
+    ];
+    let mut every = tokio::time::interval(Duration::from_millis(16));
+    for step in 0_u32.. {
+        every.tick().await;
+        let turn = step as f32 / 40.;
+        let state = serde_json::json!({
+            "left": [turn.cos(), turn.sin()],
+            "right": [-turn.cos(), turn.sin()],
+            "triggers": [turn.sin().abs(), turn.cos().abs()],
+            "buttons": [BUTTONS[(step / 30) as usize % BUTTONS.len()]],
+            "touched": [],
+        });
+        feed.send_replace(serde_json::from_value(state).ok());
     }
 }

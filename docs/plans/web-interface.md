@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** the approach, planned with the maintainer on 2026-12-25 by question and answer. Nothing is built but the rendering spike, whose two programs are throwaway. The decisions below are theirs; what is still open is listed, and the steps are an order of work, not yet commit-sized.
-- **Next action:** the maintainer's look at [the second spike](#the-second-spike)'s four programs, in a browser and in Steam's overlay, and their choice of what keeps the page. Then the open questions, and this plan's steps made commit-sized. The shared interface model is being built under it, on the same stack.
+- **Next action:** the maintainer's look at [the third spike](#the-third-spike)'s four additions beside [the second](#the-second-spike)'s, in a browser and in Steam's overlay, and their choice of what keeps the page; maud makes its HTML. Then the open questions, and this plan's steps made commit-sized.
 
 ## Goal
 
@@ -64,6 +64,11 @@ By the maintainer, 2026-12-26.
 - **The rendering spike builds both** plain server-rendered HTML and Leptos rendering on the server, the same one screen each, under `spikes/web-interface/` on the stack, for the maintainer to review. Its programs are removed by a later commit, as a spike's are.
 - **For a first version to try:** started by hand, as `ctrlassist service web`; loopback only, on the fixed port 7878, so that it can be bookmarked in Steam's overlay; any request whose Host or Origin isn't that address refused. No token yet, so another user of the machine could reach it: open, and not for a release.
 - **The shared interface model is finished first.**
+
+By the maintainer, 2026-12-27.
+
+- **maud makes the HTML.**
+- **What keeps the page is not chosen yet.** The maintainer would sooner not have JavaScript of the project's own to maintain, and asked what leaning into WebAssembly would be, the window's Slint in the browser among it; [the third spike](#the-third-spike) builds each.
 
 ## The rendering spike
 
@@ -179,6 +184,45 @@ Lines are as `wc` counts them, the libraries as they are carried, not compressed
 - **The card is ours whichever is chosen.** With our script and with htmx it is the same socket and the same lines, which neither library touches; Datastar carries the state as a signal, which is tidier and unseen with a real pad.
 
 **For the maintainer to decide,** and to try in the overlay first: which of the three keeps the page. Recommended as before, and now seen to work: maud with our own script and Idiomorph, for the least carried and nothing in the page a reviewer can't read whole; Datastar is the one to prefer if the page's script is to be nobody's to maintain here.
+
+## The third spike
+
+Built on 2026-12-27, after the maintainer said they would sooner have no JavaScript of the project's own and asked whether WebAssembly had been tried: it hadn't, this plan having set it aside on paper. [Four additions](../../spikes/web-interface/README.md#the-four-that-came-after), each a way to have what runs in the page written in Rust or not written at all. The logic stays in the service in the first two and in the third's stand-in; only the fourth moves any of it.
+
+A pad that isn't one was added for all of them, behind `WEB_SPIKE_STAND_IN`: the program makes up its state sixty times a second, so a card can be watched with no setup running.
+
+**Seen, in Chrome, against the installed 0.5.0 daemon and the stand-in:**
+
+- **A card drawn by the service keeps up.** The Datastar program's third page has its card as SVG made by maud and patched in at each state. About 55 patches a second reached the page of the stand-in's 60, the element was the same one throughout, and the service took 3% of one core, built for debugging. That page has no script of ours at all.
+- **The page's script written in Rust does what the script did.** `wasm/page` is `own.js` and the card's drawing again, in Rust with `web-sys`, calling Idiomorph for the morph: a rename to a taken name was refused and said with the field's text, caret and focus kept, and the stand-in's card moved.
+- **The window's own `.slint` files compile for the browser as they are,** at the first try, with two of Slint's features left out (the Wayland backend and gettext). The page is the real window: its panes, its lists with stand-in rows, a pad picked with a click, the focus moved with the arrow keys.
+- **The Leptos application does all the second spike's pages did,** made in the browser from JSON: the refused rename said, the focused field kept and the one typed in and left kept too, since nothing is morphed; the card moved.
+- **After the service restarts, a card stays still with our own script, in either language, and with the Leptos application:** the page's channel is opened again and the card's own socket isn't, the card being the same element as before. This was there in the second spike and not seen. With Datastar each card's stream is tried again as the page's is, and the card moved again by itself.
+
+**Not seen:** anything in Steam's overlay, which is what these are for the maintainer to try: whether it loads WebAssembly at all, and how a page that is one canvas is steered there. Nor a real pad's state, nor a rename or a pick kept by the daemon, as before.
+
+| | Datastar, the card drawn in Rust | Our script in Rust | The window's Slint | A Leptos application |
+|---|---|---|---|---|
+| Where the page is made | the service | the service | the browser, on a canvas | the browser |
+| Script of ours | none | 6 lines, to start it | the same 6 | the same 6 |
+| Carried | Datastar, 36 kB | Idiomorph, 10 kB; the module, 84 kB; its glue, 23 kB | the module, 6.5 MB; its glue, 96 kB | the module, 265 kB; its glue, 36 kB |
+| Compressed, the module | | 37 kB | 2.2 MB | 101 kB |
+| Rust of ours for the page | 75 lines, the card | 210, and the card's 113 | 82, of stand-ins | 321, and the card's 113 |
+| Crates built for the browser | none | 27 | 241 | 174 |
+| A second toolchain in each package | no | yes | yes | yes |
+| What the service sends | HTML | HTML | nothing yet | JSON, in shapes written twice |
+
+The glue is the JavaScript `wasm-bindgen` writes for each module; nobody edits it, and no module runs without it. The modules are as `wasm-opt -Os` leaves them.
+
+**Read from it:**
+
+- **No script of ours is reachable without WebAssembly.** Datastar's attributes with the card drawn in the service is all Rust on our side, in the one toolchain, and it is the one whose cards came back by themselves.
+- **Rust in place of our script costs more than the script did.** 323 lines for 97, a module of 84 kB and 23 kB of written glue for 4 kB, and a compiler target, `wasm-bindgen`'s tool matched to the lock file's version and `wasm-opt` in the build of the Nix package, the deb, the rpm, the Arch package and the Flatpak. It still calls Idiomorph, which is JavaScript, and it reads as the script did: the browser's own calls, each fallible, with a closure handed over for every event.
+- **Slint in the browser is the window's look for nothing, and only its look.** The files carry over untouched, which no other way here can say. But the page is one canvas: nothing in it is an element the browser, a screen reader or the overlay's own steering can find; no icon is drawn, the window's code finding them in the desktop's themes; no translation, without gettext; and the canvas takes the window's size, not the page's, so a short view cuts it off without a scroll. Slint's own pages say the web is for demonstration. What drives the window is the 82 lines of stand-ins here: the real code links zenoh, D-Bus and the clipboard, so it would need the service's JSON as the Leptos application does, and a second driver kept beside the window's.
+- **The Leptos application is pleasant to write and is the shape this plan set aside, for the reasons seen.** Its components read well, and a field keeps its text with no morph and no care. But the screen's shapes are written out a second time in it, since the service's crate links the daemon's client and can't be built for a browser; the page is empty until 300 kB loads and runs; which page is shown isn't in the address without a router more; and each thing the service's page got from the interface model's own functions would be a field of JSON to add in two places.
+- **A card that goes on by itself after a restart is worth more than it looked.** It is three more closures in a script of ours, and nothing with Datastar.
+
+**For the maintainer to decide,** after trying them in the overlay: what keeps the page. Recommended now: maud with Datastar, the card drawn by the service. It is the only one of the eight with nothing of ours in the page and nothing more in a package's build, and its one rule, that no value of ours goes into an expression, is one a test can hold. Our own script with Idiomorph stays the least carried, for 100 lines of JavaScript. WebAssembly is worth its toolchain only if the page is to be an application, which would be a different plan from this one.
 
 ## Deviations
 

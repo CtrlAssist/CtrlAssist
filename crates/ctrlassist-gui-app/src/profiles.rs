@@ -14,8 +14,8 @@
 //! yet, until the kept profile says the same, the daemon refuses it, or
 //! Discard.
 
-use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(target_family = "wasm"))]
@@ -514,19 +514,10 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
 
 /// The profile the selection is on once `rows` are shown, having been
 /// on `was`: the same, or the name a rename gave it, once that name has
-/// a row. A rename is remembered only while the selection waits on the
-/// name it had and that name has a row: one the selection has left isn't
-/// followed, and none is left over to move a later selection.
+/// a row. The interface model has the rule.
 fn selection_after(was: &str, rows: &[ProfileRow]) -> String {
     let has = |name: &str| rows.iter().any(|row| row.name == name);
-    RENAMED.with_borrow_mut(|renamed| match renamed.take() {
-        Some((from, to)) if from == was && has(&to) => to,
-        Some((from, to)) if from == was && has(&from) => {
-            *renamed = Some((from, to));
-            was.to_string()
-        }
-        _ => was.to_string(),
-    })
+    PENDING.with_borrow_mut(|pending| pending.selection_after(was, has))
 }
 
 /// Makes the rows from what is known and what is held, and puts them
@@ -692,9 +683,6 @@ fn refused(kind: &str, what: &str, error: &dyn std::fmt::Display) -> ErrorState 
 pub struct Change {
     /// The profile.
     pub name: String,
-    /// The number the window gave it, counting up; the latest asked of
-    /// a profile is the one whose outcome is shown.
-    pub number: u64,
     /// The profile's whole text.
     pub toml: String,
     /// A profile still short of pads is kept as not set up, and a setup
@@ -840,25 +828,6 @@ impl Op {
         }
     }
 
-    /// The profiles whose rows say the request is on its way: the one
-    /// it is asked of, and for a rename both names, the new one having
-    /// a row at once where something is held of it. One asked of the
-    /// setup isn't said on a row: the row goes on saying how the profile
-    /// is, its setup's phase among it.
-    fn said_on_rows(&self) -> Vec<&str> {
-        match self {
-            Self::Setup { .. } => Vec::new(),
-            Self::Copy {
-                from,
-                to,
-                rename: true,
-                ..
-            } => vec![to, from],
-            Self::Copy { to, .. } => vec![to],
-            Self::Put(_) | Self::Start(_) | Self::Delete(_) => vec![self.lane()],
-        }
-    }
-
     /// Whether it is a stop, which is sent past what is under way on its
     /// lane.
     fn stops(&self) -> bool {
@@ -895,20 +864,11 @@ enum Failed {
 }
 
 thread_local! {
-    /// The number of the last change asked of each profile whose
-    /// outcome is still to come.
-    static ASKED: RefCell<BTreeMap<String, u64>> = const { RefCell::new(BTreeMap::new()) };
-    /// How many changes have been asked.
-    static COUNTED: Cell<u64> = const { Cell::new(0) };
-    /// What is on its way for each profile, by name.
+    /// What is on its way for each profile, by name: out of it a row
+    /// says Saving or Applying, a profile asked to go is asked nothing
+    /// more, only the last change asked of a profile is said, and the
+    /// selection follows a rename. A value of the interface model's.
     static PENDING: RefCell<UnderWay> = RefCell::new(UnderWay::default());
-    /// The profiles asked to go, by a delete or a rename, that haven't
-    /// gone yet: nothing more is asked of them.
-    static GOING: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
-    /// The rename the selection is to follow: the name it is on, and
-    /// the name it moves to once that one has a row. See
-    /// [`selection_after`].
-    static RENAMED: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
 /// What a request came to.
@@ -1003,11 +963,9 @@ fn stopped(op: &Op, outcome: Result<(), Failed>) -> Result<(), Failed> {
 /// A request that waited is not to be done, a stop having been sent past
 /// it: it is no longer on its way, and nothing is said of it.
 fn dropped(app: &AppWindow, op: &Op) {
-    let rows = op.said_on_rows();
-    for name in &rows {
-        pending(name, false);
-    }
-    if !rows.is_empty() {
+    let request = op.request();
+    PENDING.with_borrow_mut(|pending| pending.answer(&request));
+    if !request.said_on_rows().is_empty() {
         render(app);
     }
 }
@@ -1099,29 +1057,16 @@ fn applying(app: &AppWindow, name: &str) {
     render(app);
 }
 
-/// One more request is on its way for `name`, or one fewer.
-fn pending(name: &str, more: bool) {
-    PENDING.with_borrow_mut(|pending| {
-        if more {
-            pending.begin(name);
-        } else {
-            pending.end(name);
-        }
-    });
-}
-
 /// Sends `op`, with the profiles it is about shown as having it on its
 /// way.
 fn request(app: &AppWindow, writer: &Writer, op: Op) {
-    let about: Vec<String> = op.said_on_rows().into_iter().map(str::to_string).collect();
-    for name in &about {
-        pending(name, true);
-    }
+    // Applying is said once the change is begun, by `applying`: it may
+    // wait its turn first.
+    let asked = op.request();
+    PENDING.with_borrow_mut(|pending| pending.ask(&asked, false));
     if !writer.send(op) {
         warn!("not asked: nothing writes the window's requests any more");
-        for name in &about {
-            pending(name, false);
-        }
+        PENDING.with_borrow_mut(|pending| pending.answer(&asked));
     }
     render(app);
 }
@@ -1133,9 +1078,7 @@ fn request(app: &AppWindow, writer: &Writer, op: Op) {
 /// a setup has the setups' one banner, which each such outcome sets or
 /// clears.
 fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
-    for name in op.said_on_rows() {
-        pending(name, false);
-    }
+    PENDING.with_borrow_mut(|pending| pending.answer(&op.request()));
     let outcome = match op {
         Op::Setup { .. } => {
             let outcome = outcome.map_err(|failed| {
@@ -1147,23 +1090,15 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
             return;
         }
         Op::Put(change) => {
-            done(app, &change.name, change.number, outcome);
+            done(app, &change.name, outcome);
             render(app);
             return;
         }
         Op::Start(name) => (format!("start:{name}"), op.request().refusal(), outcome),
-        Op::Delete(name) => {
-            GOING.with_borrow_mut(|going| going.remove(name));
-            (format!("delete:{name}"), op.request().refusal(), outcome)
-        }
+        Op::Delete(name) => (format!("delete:{name}"), op.request().refusal(), outcome),
         Op::Copy {
             from, to, rename, ..
         } => {
-            // Kept under the new name, the old one gone or not: nothing
-            // more is to be kept from the old one for going.
-            if *rename && !matches!(outcome, Err(Failed::Put(_) | Failed::Update(_))) {
-                GOING.with_borrow_mut(|going| going.remove(from));
-            }
             let outcome = match outcome {
                 Err(Failed::Half(error)) => {
                     // In the interface model's sentence for it, as a
@@ -1192,19 +1127,10 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
                     }
                 });
                 if *rename {
-                    GOING.with_borrow_mut(|going| going.remove(from));
                     // A selection that went ahead to the new name goes
-                    // back with what was held, and one still on the old
-                    // name waits for the new no longer. A selection
-                    // waiting on another profile's rename is left to it.
-                    let ahead = selected(app) == to.as_str();
-                    RENAMED.with_borrow_mut(|renamed| {
-                        if ahead {
-                            *renamed = Some((to.clone(), from.clone()));
-                        } else if renamed.as_ref().is_some_and(|(_, new)| new == to) {
-                            *renamed = None;
-                        }
-                    });
+                    // back with what was held.
+                    let on = selected(app).to_string();
+                    PENDING.with_borrow_mut(|pending| pending.rename_refused(&on, from, to));
                 }
             }
             (format!("copy:{to}"), op.request().refusal(), outcome)
@@ -1233,12 +1159,11 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
 /// the daemon again only when something changes, and a put of what is
 /// kept already changes nothing, so what is held would stay, and stand
 /// in the way of every later change to the profile made elsewhere.
-fn done(app: &AppWindow, name: &str, number: u64, outcome: Result<(), Failed>) {
-    let latest = ASKED.with_borrow(|asked| asked.get(name) == Some(&number));
-    if !latest {
+fn done(app: &AppWindow, name: &str, outcome: Result<(), Failed>) {
+    // A later change still on its way carries this one whole.
+    if PENDING.with_borrow(|pending| pending.has_change(name)) {
         return;
     }
-    ASKED.with_borrow_mut(|asked| asked.remove(name));
     if matches!(outcome, Ok(()) | Err(Failed::Update(_))) {
         KNOWN.with_borrow(|known| {
             HELD.with_borrow_mut(|held| {
@@ -1301,7 +1226,7 @@ fn change_of(name: &str) -> Request {
 /// dropped with a banner if the daemon refuses it. Nothing is asked of a
 /// profile that is going.
 fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &str) {
-    if GOING.with_borrow(|going| going.contains(name)) {
+    if PENDING.with_borrow(|pending| pending.is_going(name)) {
         return;
     }
     let Some(mut values) = values_of(name) else {
@@ -1350,16 +1275,12 @@ fn set_field(app: &AppWindow, writer: &Writer, name: &str, key: &str, value: &st
         return;
     };
     change.identify = identify;
-    change.number = COUNTED.get() + 1;
-    COUNTED.set(change.number);
-    ASKED.with_borrow_mut(|asked| asked.insert(name.to_string(), change.number));
     request(app, writer, Op::Put(change));
 }
 
 /// The change to put for `values`, if they are something the daemon
 /// keeps: a profile, or a preset that lacks only its pads, which it
-/// keeps as not set up and no setup can take up. Its number is still
-/// to give.
+/// keeps as not set up and no setup can take up.
 fn change(fields: &[Field], name: &str, values: &Values) -> Option<Change> {
     let toml = form::to_toml(fields, values);
     let unchosen = ctrlassist_protocol::profile::Profile::unchosen_pads(&toml);
@@ -1368,7 +1289,6 @@ fn change(fields: &[Field], name: &str, values: &Values) -> Option<Change> {
     }
     Some(Change {
         name: name.to_string(),
-        number: 0,
         toml,
         update: unchosen.is_empty(),
         identify: None,
@@ -1403,7 +1323,7 @@ fn text_of(name: &str) -> Option<String> {
 /// replaces whatever has the name. One taken after this check is still
 /// replaced, as the daemon has no put that only makes a profile.
 fn copy(app: &AppWindow, writer: &Writer, from: &str, to: &str, rename: bool) {
-    if to.is_empty() || GOING.with_borrow(|going| going.contains(from)) {
+    if to.is_empty() || PENDING.with_borrow(|pending| pending.is_going(from)) {
         return;
     }
     let problem = name_problem(to);
@@ -1430,13 +1350,10 @@ fn copy(app: &AppWindow, writer: &Writer, from: &str, to: &str, rename: bool) {
             held.insert(to.to_string(), values);
         }
     });
-    if rename {
-        GOING.with_borrow_mut(|going| going.insert(from.to_string()));
-        // Only a selection on the profile follows it: one waiting on
-        // another profile's rename is left to that.
-        if selected(app) == from {
-            RENAMED.set(Some((from.to_string(), to.to_string())));
-        }
+    // Only a selection on the profile follows it: one waiting on
+    // another profile's rename is left to that.
+    if rename && selected(app) == from {
+        PENDING.with_borrow_mut(|pending| pending.follow(from, to));
     }
     request(
         app,
@@ -1513,7 +1430,7 @@ pub fn bind_local(app: &AppWindow, nav: &NavHandles) {
                     .iter()
                     .any(|profile| profile.name == name.as_str())
             });
-            if !kept && ASKED.with_borrow(|asked| asked.contains_key(name.as_str())) {
+            if !kept && PENDING.with_borrow(|pending| pending.has_change(name.as_str())) {
                 app.global::<Profiles>().invoke_delete(name);
             }
             render(&app);
@@ -1571,7 +1488,7 @@ pub fn bind_edits(app: &AppWindow, writer: &Writer) {
     let (weak, client) = (app.as_weak(), writer.clone());
     profiles.on_start(move |name| {
         if let Some(app) = weak.upgrade()
-            && !GOING.with_borrow(|going| going.contains(name.as_str()))
+            && !PENDING.with_borrow(|pending| pending.is_going(name.as_str()))
         {
             request(&app, &client, Op::Start(name.to_string()));
         }
@@ -1583,7 +1500,7 @@ pub fn bind_edits(app: &AppWindow, writer: &Writer) {
         HELD.with_borrow_mut(|held| held.remove(name.as_str()));
         // Nothing more is asked of it: a change queued before lands
         // first, on its lane, and none can come after.
-        if !GOING.with_borrow_mut(|going| going.insert(name.to_string())) {
+        if PENDING.with_borrow(|pending| pending.is_going(name.as_str())) {
             return;
         }
         request(&app, &client, Op::Delete(name.to_string()));
@@ -1651,10 +1568,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) -> 
 /// state between windows.
 pub fn forget_held() {
     HELD.with_borrow_mut(BTreeMap::clear);
-    ASKED.with_borrow_mut(BTreeMap::clear);
     PENDING.with_borrow_mut(UnderWay::clear);
-    GOING.with_borrow_mut(BTreeSet::clear);
-    RENAMED.set(None);
     KNOWN.set(Known::default());
 }
 
@@ -1798,7 +1712,6 @@ mod tests {
         let client = DaemonClient::connect(&socket).unwrap();
         let change = Change {
             name: "den".to_string(),
-            number: 1,
             toml: DEN.to_string(),
             update: false,
             identify: Some("address:00:00:00:00:00:00".to_string()),
@@ -1906,7 +1819,9 @@ mod tests {
         finished(&app, &ops[1], Ok(()));
         assert_ne!(word(&app, "loft"), "Saving…");
         assert_ne!(word(&app, "attic"), "Saving…");
-        assert!(GOING.with_borrow(BTreeSet::is_empty));
+        assert!(
+            PENDING.with_borrow(|pending| !pending.is_going("loft") && !pending.is_going("den"))
+        );
 
         // A rename the daemon refuses leaves the old one, holding what
         // it held.
@@ -1918,7 +1833,9 @@ mod tests {
             assert!(held.contains_key("den"));
             assert!(!held.contains_key("study"));
         });
-        assert!(GOING.with_borrow(BTreeSet::is_empty));
+        assert!(
+            PENDING.with_borrow(|pending| !pending.is_going("loft") && !pending.is_going("den"))
+        );
         finished(&app, &ops[0], Ok(()));
         assert_ne!(word(&app, "den"), "Saving…");
 
@@ -1943,7 +1860,9 @@ mod tests {
                 "'nook' is kept, but 'den' couldn't be deleted"
             )
         );
-        assert!(GOING.with_borrow(BTreeSet::is_empty));
+        assert!(
+            PENDING.with_borrow(|pending| !pending.is_going("loft") && !pending.is_going("den"))
+        );
         HELD.with_borrow(|held| assert!(held.contains_key("nook")));
         assert_ne!(word(&app, "den"), "Saving…");
         forget_held();
@@ -1972,7 +1891,7 @@ mod tests {
             show(&app, known);
         };
         let on = || selected(&app).to_string();
-        let following = || RENAMED.with_borrow(Option::is_some);
+        let following = || PENDING.with_borrow(UnderWay::is_following);
 
         // Nothing held of it: the new name has no row until it is kept,
         // and the old one goes after that.
@@ -2066,7 +1985,9 @@ mod tests {
             errors.get_profiles().title,
             "The profile couldn't be renamed"
         );
-        assert!(GOING.with_borrow(BTreeSet::is_empty));
+        assert!(
+            PENDING.with_borrow(|pending| !pending.is_going("loft") && !pending.is_going("den"))
+        );
         HELD.with_borrow(|held| {
             assert!(held.contains_key("den"));
             assert!(!held.contains_key("loft"));
@@ -2291,10 +2212,9 @@ mod tests {
     fn an_outcome_clears_only_the_banner_of_its_own_kind() {
         let (app, _asked) = window();
         let errors = app.global::<Errors>();
-        ASKED.with_borrow_mut(|asked| asked.insert("den".to_string(), 1));
+        PENDING.with_borrow_mut(|pending| pending.ask(&change_of("den"), false));
         let change = Change {
             name: "den".to_string(),
-            number: 1,
             toml: DEN.to_string(),
             update: true,
             identify: None,
@@ -2533,33 +2453,39 @@ mod tests {
         };
         let held = || HELD.with_borrow(|held| held.contains_key("den"));
         HELD.with_borrow_mut(|held| held.insert("den".to_string(), Values::new()));
-        let ask = |number: u64| {
-            ASKED.with_borrow_mut(|asked| asked.insert("den".to_string(), number));
-        };
+        // A change asked, and one answered: `done` is told of the
+        // answer after it is counted.
+        let ask = || PENDING.with_borrow_mut(|pending| pending.ask(&change_of("den"), false));
+        let answer = || PENDING.with_borrow_mut(|pending| pending.answer(&change_of("den")));
 
         // The first of two fails: the second carries it whole and is
         // still to come, so nothing is said or dropped yet.
-        ask(2);
-        done(&app, "den", 1, Err(Failed::Put(refused())));
+        ask();
+        ask();
+        answer();
+        done(&app, "den", Err(Failed::Put(refused())));
         assert!(held());
         assert_eq!(errors.get_profiles(), ErrorState::default());
 
         // Kept, and not taken up by the setup running it: said as
         // that, and held until the daemon says it.
-        done(&app, "den", 2, Err(Failed::Update(refused())));
+        answer();
+        done(&app, "den", Err(Failed::Update(refused())));
         assert!(held());
         let banner = errors.get_profiles();
         assert_eq!(banner.tone, "warn");
         assert!(banner.title.contains("was kept"), "{}", banner.title);
 
         // The next that lands clears what the last raised.
-        ask(3);
-        done(&app, "den", 3, Ok(()));
+        ask();
+        answer();
+        done(&app, "den", Ok(()));
         assert_eq!(errors.get_profiles(), ErrorState::default());
 
         // One the daemon didn't keep is dropped from what is held.
-        ask(4);
-        done(&app, "den", 4, Err(Failed::Put(refused())));
+        ask();
+        answer();
+        done(&app, "den", Err(Failed::Put(refused())));
         assert!(!held());
         assert!(errors.get_profiles().title.contains("couldn't be kept"));
         forget_held();

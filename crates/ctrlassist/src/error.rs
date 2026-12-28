@@ -5,7 +5,7 @@
 use std::fmt;
 
 #[cfg(feature = "client")]
-use ctrlassist_protocol::caller::RpcError;
+use ctrlassist_protocol::call::RpcError;
 use ctrlassist_protocol::error::ErrorCode;
 
 /// A boxed cause, kept for `source()` chains and logs.

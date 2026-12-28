@@ -6,7 +6,6 @@
     reason = "integration tests fail loudly by design; clippy's allow-*-in-tests keys don't reach helper fns under tests/"
 )]
 
-mod bridge;
 mod client;
 mod fake;
 mod pads;

@@ -1,7 +1,6 @@
 #![doc = include_str!("../README.md")]
 #![warn(missing_docs)]
 
-pub mod bridge;
 #[cfg(feature = "client")]
 mod client;
 #[cfg(feature = "client")]
@@ -19,6 +18,9 @@ mod mirror;
 pub mod picks;
 #[cfg(feature = "client")]
 mod presence;
+#[cfg(feature = "client")]
+#[doc(hidden)]
+pub mod seam;
 mod snapshot;
 #[cfg(feature = "client")]
 mod task;
@@ -35,7 +37,7 @@ pub use ctrlassist_protocol::binding;
 /// The daemon's default socket path, in the user's runtime directory,
 /// and the error for a user who has no such directory. A client
 /// connects to this socket when it isn't given another.
-#[cfg(feature = "client")]
+#[cfg(feature = "zenoh")]
 pub use ctrlassist_protocol::bootstrap::{NoRuntimeDirectory, default_socket_path};
 pub use ctrlassist_protocol::error::ErrorCode;
 pub use ctrlassist_protocol::form;

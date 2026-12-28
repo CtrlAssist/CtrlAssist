@@ -16,19 +16,16 @@ readme = "README.md"
 # by default, so that a client that only watches the daemon links no
 # gettext.
 interface = ["dep:gettext-rs", "dep:toml"]
-# The clients, `DaemonClient` and `TrayClient`, and all that reaches a
-# service: on by default. Without it the crate is what a client holds
-# of the daemon as plain values, and with `interface` the model over
-# them, which is what builds for a browser.
-client = [
-    "ctrlassist-protocol/transport",
-    "dep:tracing",
-    "dep:zenoh",
-    "dep:zenoh-ext",
-    "tokio/macros",
-    "tokio/time",
-]
-default = ["client"]
+# The clients, `DaemonClient` and `TrayClient`, their mirrors and the
+# watcher, over whatever carries them to the daemon. Without it the
+# crate is what a client holds of the daemon as plain values, and with
+# `interface` the model over them.
+client = ["dep:tracing", "tokio/macros", "tokio/time"]
+# zenoh as what carries the clients, which is how one is connected to
+# the daemon's socket: on by default. A client that is carried some
+# other way, as a page in a browser is, leaves it out.
+zenoh = ["client", "ctrlassist-protocol/transport", "dep:zenoh", "dep:zenoh-ext"]
+default = ["zenoh"]
 
 [dependencies]
 ctrlassist-protocol = { workspace = true }
@@ -60,7 +57,7 @@ tempfile = { workspace = true }
 [[test]]
 name = "it"
 path = "tests/it/main.rs"
-required-features = ["client"]
+required-features = ["zenoh"]
 
 [lints]
 workspace = true

@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** the approach, planned with the maintainer on 2026-12-25 by question and answer. Nothing is built but the rendering spike, whose two programs are throwaway. The decisions below are theirs; what is still open is listed, and the steps are an order of work, not yet commit-sized.
-- **Next action:** the maintainer's choice between [the two taken further](#the-two-taken-further), the window's Slint in the browser and a page of HTML in the window's look, after trying both in Steam's overlay with a pad. Then the open questions, and this plan's steps made commit-sized.
+- **Next action:** this plan written again for what the maintainer chose on 2026-12-27, the window's Slint in the browser, built now: the decisions below that it overturns are marked, and how the window's driver comes to run in a browser is the first thing to settle with them.
 
 ## Goal
 
@@ -69,6 +69,10 @@ By the maintainer, 2026-12-27.
 
 - **maud makes the HTML.**
 - **What keeps the page is not chosen yet.** The maintainer would sooner not have JavaScript of the project's own to maintain, and asked what leaning into WebAssembly would be, the window's Slint in the browser among it; [the third spike](#the-third-spike) builds each.
+- **The web interface is the window's Slint in the browser,** chosen after [the two taken further](#the-two-taken-further) were seen side by side, over the recommendation there. It overturns two of the Decisions below, that the interface's logic runs in the service and that nothing is built for wasm, and takes up what Looked at and set aside says of Slint: a driver for the window's `.slint` files that runs in a browser, the screen's values sent to it, and a WebAssembly toolchain in each package's build.
+- **It is built now,** ahead of the removal and the rest of the interface model.
+- **A virtual pad's row moves into the interface model,** from the window's own code, so that every interface says it one way.
+- **The spike stays a draft pull request,** a reference until the web service is built.
 
 ## The rendering spike
 

@@ -14,7 +14,7 @@ anyhow = { workspace = true }
 clap = { workspace = true }
 ctrlassist = { workspace = true, features = ["interface"] }
 ctrlassist-icons = { workspace = true }
-ctrlassist-protocol = { workspace = true }
+ctrlassist-protocol = { workspace = true, features = ["transport"] }
 ctrlassist-runtime = { workspace = true, features = ["bus", "dirs", "fs", "logging"] }
 gettext-rs = { workspace = true }
 ksni = { workspace = true }

@@ -4,7 +4,9 @@
 
 use std::time::Duration;
 
-use crate::{DaemonClient, Error, PutReport, ReloadReport};
+#[cfg(feature = "client")]
+use crate::{DaemonClient, PutReport};
+use crate::{Error, ReloadReport};
 
 /// How long Identify buzzes a pad: the command line's default.
 pub const IDENTIFY: Duration = Duration::from_millis(600);
@@ -161,6 +163,7 @@ impl Outcome {
 /// The pad a pick put on a part is identified once its profile is kept,
 /// so that the pick can be checked against the pad in hand; a pad that
 /// won't be is no failure of the pick.
+#[cfg(feature = "client")]
 pub async fn perform(daemon: &DaemonClient, request: &Request) -> Outcome {
     let plain = |done: Result<(), Error>| match done {
         Ok(()) => Outcome::Done,

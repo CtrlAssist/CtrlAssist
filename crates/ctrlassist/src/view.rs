@@ -35,14 +35,14 @@ impl PadMirror {
             let (sender, key) = (sender.clone(), key.clone());
             async move {
                 session
-                    .zenoh
-                    .declare_subscriber(key.clone())
-                    .callback(move |sample| {
-                        match serde_json::from_slice::<PadSnapshot>(&sample.payload().to_bytes()) {
+                    .subscribe(key.clone(), move |sample| {
+                        // A mirror's key is never deleted: its publisher goes.
+                        let body = sample.body.unwrap_or_default();
+                        match serde_json::from_slice::<PadSnapshot>(&body) {
                             Ok(snapshot) => {
                                 sender.send_replace(Some(snapshot));
                             }
-                            Err(error) => warn!(key = %sample.key_expr(), %error, "couldn't decode a pad's snapshot"),
+                            Err(error) => warn!(key = %sample.key, %error, "couldn't decode a pad's snapshot"),
                         }
                     })
                     .await

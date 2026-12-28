@@ -5,4 +5,7 @@
 [toolchain]
 channel = "1.100.1"
 components = ["rust-analyzer", "rust-src"]
+# What a browser runs: the parts the web interface's page shares with
+# the settings window are checked to build for it (`just wasm`).
+targets = ["wasm32-unknown-unknown"]
 profile = "default"

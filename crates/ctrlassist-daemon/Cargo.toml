@@ -15,7 +15,7 @@ clap = { workspace = true }
 ctrlassist-core = { workspace = true }
 ctrlassist-device = { workspace = true }
 ctrlassist-hider = { workspace = true }
-ctrlassist-protocol = { workspace = true }
+ctrlassist-protocol = { workspace = true, features = ["transport"] }
 ctrlassist-runtime = { workspace = true, features = ["bus", "dirs", "fs", "host", "logging"] }
 opus-rs = { workspace = true }
 pipewire-native = { workspace = true }

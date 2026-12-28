@@ -16,18 +16,35 @@ readme = "README.md"
 # by default, so that a client that only watches the daemon links no
 # gettext.
 interface = ["dep:gettext-rs", "dep:toml"]
+# The clients, `DaemonClient` and `TrayClient`, their mirrors and the
+# watcher, over whatever carries them to the daemon. Without it the
+# crate is what a client holds of the daemon as plain values, and with
+# `interface` the model over them.
+client = ["dep:tracing", "tokio/macros", "tokio/time"]
+# zenoh as what carries the clients, which is how one is connected to
+# the daemon's socket: on by default. A client that is carried some
+# other way, as a page in a browser is, leaves it out.
+zenoh = ["client", "ctrlassist-protocol/transport", "dep:zenoh", "dep:zenoh-ext"]
+default = ["zenoh"]
 
 [dependencies]
 ctrlassist-protocol = { workspace = true }
 futures-util = { workspace = true }
-gettext-rs = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true }
+# Not the workspace's, whose features a browser can't build: the model's
+# asking needs a task and a channel of it and no more, and the clients
+# add what they use.
+tokio = { version = "1", default-features = false, features = ["rt", "sync"] }
 toml = { workspace = true, optional = true }
-tracing = { workspace = true }
-zenoh = { workspace = true }
-zenoh-ext = { workspace = true }
+tracing = { workspace = true, optional = true }
+zenoh = { workspace = true, optional = true }
+zenoh-ext = { workspace = true, optional = true }
+
+# A browser has no gettext: there the model's sentences are said as
+# they are written.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+gettext-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
 ctrlassist-core = { workspace = true }
@@ -40,6 +57,7 @@ tempfile = { workspace = true }
 [[test]]
 name = "it"
 path = "tests/it/main.rs"
+required-features = ["zenoh"]
 
 [lints]
 workspace = true

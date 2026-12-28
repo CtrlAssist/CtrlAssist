@@ -63,37 +63,7 @@ msgid "{0}: {1}"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/menu.rs
-#, rust-format
-msgid "{0} isn't hidden: some games see it twice and stutter"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/menu.rs
-#, rust-format
-msgid "No audio: {0}"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/menu.rs
-#, rust-format
-msgid "{0} has no sound card"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/menu.rs
 msgid "Has control"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/menu.rs
-#, rust-format
-msgid "{0}: {1} (disconnected)"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/menu.rs crates/ctrlassist-tray/src/tip.rs
-#, rust-format
-msgid "{0}: waiting for a pad that fits"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/menu.rs
-#, rust-format
-msgid "{0}: {1} (not made)"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/menu.rs
@@ -116,11 +86,6 @@ msgstr ""
 msgid "{0} (Starting)"
 msgstr ""
 
-#: crates/ctrlassist-tray/src/menu.rs
-#, rust-format
-msgid "{0} (disconnected)"
-msgstr ""
-
 #. Translators: a pad's name, then the profile that has the pad while it runs
 #: crates/ctrlassist-tray/src/menu.rs
 #, rust-format
@@ -131,11 +96,6 @@ msgstr ""
 #: crates/ctrlassist-tray/src/menu.rs
 #, rust-format
 msgid "{0} (swap with {1})"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/menu.rs
-#, rust-format
-msgid "{0}: not chosen"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/menu.rs
@@ -515,16 +475,6 @@ msgstr ""
 #: crates/ctrlassist-tray/src/tip.rs
 #, rust-format
 msgid "{0}: Starting · {1}"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/tip.rs
-#, rust-format
-msgid "{0}: disconnected"
-msgstr ""
-
-#: crates/ctrlassist-tray/src/tip.rs
-#, rust-format
-msgid "{0}: not made"
 msgstr ""
 
 #: crates/ctrlassist-tray/src/tip.rs

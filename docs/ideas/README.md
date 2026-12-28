@@ -12,6 +12,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`clients-shown-in-the-uis.md`](clients-shown-in-the-uis.md) — a row for each connected client on the window's About page and in the terminal interface.
 - [`serve-without-zenoh-types.md`](serve-without-zenoh-types.md) — a client serving on each of its sessions through the SDK, without holding zenoh's session.
 - [`unanswered-state-for-a-stalled-daemon.md`](unanswered-state-for-a-stalled-daemon.md) — a state for a daemon that doesn't answer, in place of the two seconds a call waits to find out.
+- [`web-interface-on-the-network.md`](web-interface-on-the-network.md) — the web interface listening on the network, for a phone or a laptop in the room.
 - [`cli-watch.md`](cli-watch.md) — a verb that stays running and prints each change.
 - [`graph-editor.md`](graph-editor.md) — editing a graph visually.
 - [`switch-chords.md`](switch-chords.md) — a button chord as the switch.

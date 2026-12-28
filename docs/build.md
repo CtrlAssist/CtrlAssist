@@ -19,7 +19,7 @@ Every project command is a `just` recipe, and each prek hook runs the recipe of 
 | `just actionlint` | The workflows: syntax, expressions, and shellcheck over their `run:` lines |
 | `just zizmor` | The workflows and Dependabot config for security problems |
 | `just licenses-html` | The third-party license bundle the packages ship can be written: it fails on a crate whose license `packaging/licensing/about.toml` doesn't accept |
-| `just i18n-check` | The translation templates, `crates/ctrlassist-gui/lang/ctrlassist-gui.pot` for the settings window and `crates/ctrlassist-tray/lang/ctrlassist-tray.pot` for the tray, are what `just i18n-extract` writes from the sources now ([i18n.md](i18n.md)) |
+| `just i18n-check` | The translation templates, `crates/ctrlassist-gui/lang/ctrlassist-gui.pot` for the settings window, `crates/ctrlassist-tray/lang/ctrlassist-tray.pot` for the tray and `crates/ctrlassist/lang/ctrlassist-interface.pot` for the SDK's interface model, are what `just i18n-extract` writes from the sources now ([i18n.md](i18n.md)) |
 | `just metainfo` | The metainfo file the packages and the Flatpak ship is valid AppStream, by `appstreamcli` |
 | `just desktop-entry` | The settings window's desktop entry is valid, by `desktop-file-validate`: as the packages ship it, and with the `Icon=` line the Flatpak's copy has |
 | `just check` | All of the above |

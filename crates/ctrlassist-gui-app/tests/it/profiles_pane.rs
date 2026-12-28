@@ -226,7 +226,7 @@ fn a_kept_profile_wrong_for_what_a_form_leaves_out_is_not_said_to_lack_its_pads(
         let wrong = row(&rows, name);
         assert_eq!(
             (wrong.word.as_str(), wrong.note.as_str()),
-            ("Wrong", "The daemon can't run it as it is written."),
+            ("Wrong", "The daemon can't run it as it is written"),
             "{name}"
         );
         assert!(!wrong.can_start, "{name}");
@@ -263,15 +263,12 @@ fn a_profile_s_audio_is_a_card_and_what_is_wrong_with_it_a_note() {
     known.audio.clone_from(&off);
     assert_eq!(note(&known), "", "it has no audio to miss");
     known.setups[0].sinks[0].speakers = vec!["primary".to_string()];
-    assert_eq!(note(&known), "No audio: PipeWire went away.");
+    assert_eq!(note(&known), "No audio: PipeWire went away");
     known.audio = Some(ctrlassist::Audio::On);
     assert_eq!(note(&known), "");
     known.setups[0].sources[1].no_card = true;
     let part = profiles_part(&known.setups[0].sources[1].name);
-    assert_eq!(
-        note(&known),
-        format!("{part} has no sound card, so it carries no audio.")
-    );
+    assert_eq!(note(&known), format!("{part} has no sound card"));
 }
 
 /// A controller that isn't hidden, behind a virtual one of its own kind,
@@ -301,21 +298,18 @@ fn a_running_profile_says_which_controller_a_game_may_see_twice() {
     for pad in &mut known.pads {
         pad.hidden = false;
     }
-    known.hiding = Some(ctrlassist::Hiding::Grab);
     assert!(
-        said(&known).contains("stutter. The hiding service isn't running."),
+        said(&known).ends_with("isn't hidden: some games see it twice and stutter"),
         "{}",
         said(&known)
     );
-    known.hiding = Some(ctrlassist::Hiding::Service);
-    assert!(said(&known).contains("stutter. Set Visibility to Hidden."));
     known.setups[0].sinks[0].identity = "xbox".to_string();
     assert_eq!(said(&known), "");
 }
 
 /// A part's name as the window writes it.
 fn profiles_part(name: &str) -> String {
-    ctrlassist_gui::status::capitalized(name)
+    ctrlassist::interface::part_name(name)
 }
 
 #[test]
@@ -333,7 +327,7 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
         (default.word.as_str(), default.word_tone.as_str()),
         ("Not set up", "neutral")
     );
-    assert_eq!(default.note, "Choose its pads to start it.");
+    assert_eq!(default.note, "Choose its pads to start it");
     assert!(!default.can_start && default.problem.is_empty());
     assert_eq!(default.kind, "preset");
 
@@ -488,7 +482,7 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
     let quick = row(&rows, "quick");
     assert_eq!(quick.setup_index, 0);
     assert_eq!(row(&rows, "couch").setup_index, -1);
-    assert_eq!(quick.note, "Games see the generic pad at event31.");
+    assert_eq!(quick.note, "Games see the generic pad at event31");
     // The pads it names, as its setup has them, for the header's links.
     let uses: Vec<String> = quick
         .uses
@@ -1831,8 +1825,8 @@ fn a_running_profile_that_is_deleted_keeps_a_row_to_stop_it() {
     assert_eq!(
         uses,
         [
-            "Assist Wireless Controller Connected",
-            "Primary DualSense Connected"
+            "Assist Wireless Controller · 5e:da Connected",
+            "Primary DualSense · 4e:14 Connected"
         ]
     );
     let made = gone.outputs.row_data(0).unwrap();

@@ -21,8 +21,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
+use ctrlassist::interface::PadAvailability;
 use ctrlassist::lanes::Lanes;
-use ctrlassist::{Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding};
+use ctrlassist::{
+    Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding, interface,
+};
 use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
@@ -78,19 +81,6 @@ fn unfinished_why(fields: &[Field], values: &Values) -> Option<String> {
         .map(|problem| problem.to_string())
 }
 
-/// A pad as a role's dropdown lists it.
-fn pad_label(pad: &Pad) -> String {
-    let tag = pad.tag();
-    let mut label = pad.name.clone();
-    if !tag.is_empty() {
-        label.push_str(&format!(" · {tag}"));
-    }
-    if !pad.connected {
-        label = gettext("{0} (not connected)").replace("{0}", &label);
-    }
-    label
-}
-
 fn strings(items: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(
         items
@@ -132,33 +122,20 @@ fn field_row(
         Kind::Pad => {
             row.kind = SharedString::from("pad");
             // Connected pads first, as the Pads pane lists them.
-            let mut sorted: Vec<&Pad> = pads.iter().collect();
-            sorted.sort_by(|a, b| {
-                b.connected
-                    .cmp(&a.connected)
-                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-                    .then_with(|| a.id.cmp(&b.id))
-            });
-            row.options = strings(sorted.iter().map(|pad| pad_label(pad)));
+            let sorted = interface::listed_pads(pads);
+            row.options = strings(sorted.iter().map(|pad| interface::pad_value(pad)));
             row.option_values = strings(sorted.iter().map(|pad| pad.id.clone()));
             let chosen = binding::pad_named(value, pads);
-            match chosen {
-                Some(pad) => {
-                    row.value_label = SharedString::from(pad_label(pad));
-                    row.pad = SharedString::from(pad.id.as_str());
-                }
-                // Any pad of a model, or one the daemon doesn't know,
-                // as one forgotten: said as what it is, and still a
-                // dropdown, so that another can be picked in its place.
-                None if !value.is_empty() => {
-                    let label = match PadRef::parse(value) {
-                        Some(PadRef::Model(vendor, product)) => gettext("Any pad of model {0}")
-                            .replace("{0}", &format!("{vendor:04x}:{product:04x}")),
-                        _ => gettext("{0} (not known)").replace("{0}", Pad::tag_of(value)),
-                    };
-                    row.value_label = SharedString::from(label);
-                }
-                None => {}
+            if let Some(pad) = chosen {
+                row.pad = SharedString::from(pad.id.as_str());
+            }
+            // What it stands at, as every interface says it: its pad;
+            // for any pad of a model, the pad that means and that any
+            // would do; and one the daemon doesn't know, as one
+            // forgotten. Still a dropdown, so that another can be picked.
+            if !value.is_empty() {
+                row.value_label =
+                    SharedString::from(interface::field_value(field, value, pads, meant));
             }
             // Nothing picked has nothing to say of. Any pad of a model
             // is spoken for by the pad of that model its setup has or a
@@ -190,14 +167,14 @@ fn field_row(
 /// start would be refused. `pad` is none for one the daemon doesn't
 /// know.
 fn connection(pad: Option<&Pad>, profile: &str) -> (String, &'static str) {
-    match pad {
-        None => (gettext("Not known"), "neutral"),
-        Some(pad) if !pad.connected => (gettext("Disconnected"), "neutral"),
-        Some(pad) => match pad.setup.as_deref() {
-            // The profile that has it, by its name alone.
-            Some(other) if other != profile => (other.to_string(), "warn"),
-            _ => (gettext("Connected"), "success"),
-        },
+    let Some(pad) = pad else {
+        return (gettext("Not known"), "neutral");
+    };
+    match interface::pad_availability(pad, profile) {
+        PadAvailability::Disconnected => (gettext("Disconnected"), "neutral"),
+        // The profile that has it, by its name alone.
+        PadAvailability::InSetup(other) => (other.to_string(), "warn"),
+        PadAvailability::Free | PadAvailability::Closed => (gettext("Connected"), "success"),
     }
 }
 
@@ -212,78 +189,13 @@ fn in_card(fields: &[ProfileFieldRow], belongs: impl Fn(&str) -> bool) -> ModelR
     ))
 }
 
-/// A line of how a running profile is, beside its Stop.
-fn setup_note(setup: &Setup) -> String {
-    match setup.phase {
-        // A pad refused as it came back says why, which is what to do
-        // about it; otherwise one is only missing.
-        ctrlassist::Phase::Held => match &setup.reason {
-            Some(reason) => gettext("Held: {0}. Its virtual pad stays, and the rest plays on.")
-                .replace("{0}", reason),
-            None => gettext(
-                "Held: a pad it needs is missing. Its virtual pad stays, and the rest plays on.",
-            ),
-        },
-        ctrlassist::Phase::Failed => gettext("Failed: {0}. Stop it to clear it.").replace(
-            "{0}",
-            &setup
-                .reason
-                .clone()
-                .unwrap_or_else(|| gettext("it stopped working")),
-        ),
-        ctrlassist::Phase::Running => {
-            let sinks: Vec<String> = setup
-                .sinks
-                .iter()
-                .map(|sink| match &sink.node {
-                    Some(node) => {
-                        let node = node.rsplit('/').next().unwrap_or(node);
-                        gettext("{0} pad at {1}")
-                            .replace("{0}", crate::status::identity(&sink.identity))
-                            .replace("{1}", node)
-                    }
-                    None => {
-                        gettext("{0} pad").replace("{0}", crate::status::identity(&sink.identity))
-                    }
-                })
-                .collect();
-            // "the", which suits every identity's name: "a Xbox pad" doesn't.
-            gettext("Games see the {0}.").replace("{0}", &sinks.join(&gettext(" and the ")))
-        }
-        _ => gettext("Starting."),
-    }
-}
-
-/// What is amiss with a running profile, a line each: controllers a game
-/// may see twice, with what would hide them, and what keeps its audio from
-/// being heard, which is that there is none, or which of its controllers
-/// have no sound card. Empty for a profile with nothing amiss.
+/// What is amiss with a running profile, a line each, as the interface
+/// model says it. Empty for a profile with nothing amiss.
 fn amiss(setup: &Setup, known: &Known) -> String {
-    let mut lines = Vec::new();
-    for source in setup.sources_seen_twice(&known.pads) {
-        let line = if known.hiding == Some(Hiding::Service) {
-            gettext(
-                "{0} isn't hidden, so some games see it twice and stutter. Set Visibility to Hidden.",
-            )
-        } else {
-            gettext(
-                "{0} isn't hidden, so some games see it twice and stutter. The hiding service isn't running.",
-            )
-        };
-        lines.push(line.replace("{0}", &crate::status::capitalized(&source.name)));
-    }
-    if let Some(Audio::Off { reason }) = &known.audio
-        && setup.has_audio()
-    {
-        // Why is the daemon's own text.
-        lines.push(gettext("No audio: {0}.").replace("{0}", reason));
-    }
-    for source in setup.sources.iter().filter(|source| source.no_card) {
-        lines.push(
-            gettext("{0} has no sound card, so it carries no audio.")
-                .replace("{0}", &crate::status::capitalized(&source.name)),
-        );
-    }
+    let lines: Vec<String> = interface::amiss(setup, &known.pads, known.audio.as_ref())
+        .iter()
+        .map(interface::Amiss::line)
+        .collect();
     lines.join("\n")
 }
 
@@ -305,7 +217,7 @@ fn use_row(
     ProfileUseRow {
         word: SharedString::from(word),
         tone: SharedString::from(tone),
-        part: SharedString::from(crate::status::capitalized(&source.name)),
+        part: SharedString::from(interface::part_name(&source.name)),
         pad: SharedString::from(pad.map_or("", |pad| pad.id.as_str())),
         name: SharedString::from(match (pad, &source.pad) {
             (Some(pad), _) => pad.name.clone(),
@@ -328,13 +240,10 @@ fn taken_row(source: &SetupSource, pads: &[Pad], profile: &str) -> ProfileUseRow
     ProfileUseRow {
         word: SharedString::from(word),
         tone: SharedString::from(tone),
-        part: SharedString::from(crate::status::capitalized(&source.name)),
+        part: SharedString::from(interface::part_name(&source.name)),
         pad: SharedString::from(pad.map_or("", |pad| pad.id.as_str())),
-        name: SharedString::from(match (pad, source.pad.as_deref()) {
-            (Some(pad), _) => pad.name.as_str(),
-            (None, Some(id)) => id,
-            (None, None) => "—",
-        }),
+        // What the part has, as every interface says it.
+        name: SharedString::from(interface::part_value(source, pads)),
     }
 }
 
@@ -363,11 +272,9 @@ fn output_row(
             gettext("Disconnected")
         }),
         tone: SharedString::from(if made { "success" } else { "neutral" }),
-        name: SharedString::from(crate::status::capitalized(sink)),
+        name: SharedString::from(interface::part_name(sink)),
         // A row's own word, so with a capital.
-        identity: SharedString::from(crate::status::capitalized(crate::status::identity(
-            identity,
-        ))),
+        identity: SharedString::from(interface::part_name(interface::identity_name(identity))),
         node: SharedString::from(
             node.map(|node| node.rsplit('/').next().unwrap_or(node))
                 .unwrap_or_default(),
@@ -381,30 +288,18 @@ fn output_row(
 /// still be stopped.
 #[must_use]
 pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
-    let mut names: Vec<&str> = known
-        .profiles
-        .iter()
-        .map(|profile| profile.name.as_str())
-        .chain(held.keys().map(String::as_str))
-        .chain(known.setups.iter().map(|setup| setup.name.as_str()))
-        .collect();
-    let runs = |name: &str| known.setups.iter().any(|setup| setup.name == name);
     // Those with a setup first, as the list shows them; among each, the
     // default profile and then the rest by name.
-    names.sort_unstable_by(|a, b| {
-        runs(b)
-            .cmp(&runs(a))
-            .then_with(|| (*a != DEFAULT).cmp(&(*b != DEFAULT)))
-            .then_with(|| a.cmp(b))
-    });
-    names.dedup();
+    let names = interface::listed_profiles(
+        &known.profiles,
+        &known.setups,
+        held.keys().map(String::as_str),
+    );
     // A setup's place among the Setups rows, which go by name.
-    let mut running: Vec<&str> = known
-        .setups
-        .iter()
+    let running: Vec<&str> = interface::listed_setups(&known.setups)
+        .into_iter()
         .map(|setup| setup.name.as_str())
         .collect();
-    running.sort_unstable();
     names
         .into_iter()
         .map(|name| {
@@ -462,7 +357,7 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
             let status = if why.is_some() || (kept.is_none() && !gone) {
                 Status::Unfinished
             } else {
-                crate::status::of(name, plan.as_ref(), unset, &known.setups, &known.pads)
+                interface::status(name, plan.as_ref(), unset, &known.setups, &known.pads)
             };
             // How many pads it takes and makes: as the profile says, or
             // as its setup has them when the profile is gone.
@@ -488,12 +383,8 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                 },
             };
             let note = match (setup, status) {
-                (Some(setup), _) => setup_note(setup),
-                (None, Status::Ready) => gettext("Its pads are connected and free."),
-                (None, Status::Unfinished) => gettext("It isn't a profile yet."),
-                (None, Status::NotSetUp) => gettext("Choose its pads to start it."),
-                (None, Status::Wrong) => gettext("The daemon can't run it as it is written."),
-                (None, _) => gettext("A pad it names is missing, or in a profile that is running."),
+                (Some(setup), _) => interface::setup_line(setup),
+                (None, status) => interface::profile_line(status),
             };
             // The pads it names and its virtual pads, each with where
             // it is while it runs; with no profile left, its setup's.
@@ -558,7 +449,7 @@ pub fn rows(known: &Known, held: &BTreeMap<String, Values>) -> Vec<ProfileRow> {
                 shape: SharedString::from(shape),
                 mode_label: SharedString::from(mode_label),
                 word: SharedString::from(status.word()),
-                word_tone: SharedString::from(status.tone()),
+                word_tone: SharedString::from(crate::status::tone_name(status.tone())),
                 note: SharedString::from(note),
                 amiss: SharedString::from(
                     setup.map(|setup| amiss(setup, known)).unwrap_or_default(),
@@ -653,7 +544,7 @@ fn render(app: &AppWindow) {
                     Status::Saving
                 };
                 row.word = SharedString::from(status.word());
-                row.word_tone = SharedString::from(status.tone());
+                row.word_tone = SharedString::from(crate::status::tone_name(status.tone()));
             }
         }
     });
@@ -1820,31 +1711,6 @@ mod tests {
     use super::*;
 
     const DEN: &str = "mode = \"toggle\"\nprimary = \"address:0a:1b:2c:3d:4e:14\"\nassist = \"address:1a:2b:3c:4d:5e:da\"\n";
-
-    /// A held setup's line says why a pad was refused where the daemon
-    /// said, and that a pad is missing where it didn't.
-    #[test]
-    fn a_held_setup_s_line_says_why_where_the_daemon_said() {
-        let held = Setup {
-            name: "den".to_string(),
-            start: 1,
-            phase: ctrlassist::Phase::Held,
-            reason: None,
-            sources: Vec::new(),
-            sinks: Vec::new(),
-            nodes: Vec::new(),
-            stale: false,
-        };
-        assert!(setup_note(&held).contains("a pad it needs is missing"));
-        let refused = Setup {
-            reason: Some("its raw interface can't be opened".to_string()),
-            ..held
-        };
-        assert_eq!(
-            setup_note(&refused),
-            "Held: its raw interface can't be opened. Its virtual pad stays, and the rest plays on."
-        );
-    }
 
     fn pad(id: &str, name: &str) -> Pad {
         Pad {

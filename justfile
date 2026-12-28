@@ -851,21 +851,24 @@ package-test: package-all
     #!/usr/bin/env bash
     set -euo pipefail
     dist=target/{{ _package_triple }}/dist
+    # Only the packages just built: an earlier release's left in the
+    # directory would be installed beside them, and the two conflict.
+    version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "ctrlassist-cli") | .version')
     try() {
         local image=$1 install=$2
         echo "--- $image"
         docker run --rm -v "$PWD/$dist:/dist:ro" "$image" sh -c "$install && $checks"
     }
     checks={{ quote(_package_checks) }}
-    try debian:13 'apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_*.deb >/dev/null'
+    try debian:13 'apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_'"$version"'-*.deb >/dev/null'
     # Ubuntu's image tells dpkg to leave out /usr/share/doc; a real
     # install doesn't, so that is lifted before installing.
-    try ubuntu:24.04 'rm -f /etc/dpkg/dpkg.cfg.d/excludes && apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_*.deb >/dev/null'
-    try fedora:latest 'dnf install -y -q /dist/ctrlassist-*.rpm >/dev/null'
+    try ubuntu:24.04 'rm -f /etc/dpkg/dpkg.cfg.d/excludes && apt-get update -qq && apt-get install -y -qq /dist/ctrlassist_'"$version"'-*.deb >/dev/null'
+    try fedora:latest 'dnf install -y -q /dist/ctrlassist-'"$version"'-*.rpm >/dev/null'
     # Arch's image does the same through pacman's NoExtract, and comes
     # with no package database, which the window's libraries are
     # resolved from.
-    try archlinux:latest "sed -i '/^NoExtract/d' /etc/pacman.conf && pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm /dist/ctrlassist-*.pkg.tar.zst >/dev/null"
+    try archlinux:latest "sed -i '/^NoExtract/d' /etc/pacman.conf && pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm /dist/ctrlassist-$version-*.pkg.tar.zst >/dev/null"
 
 # The Flatpak: the window, the daemon, the tray and the command as one
 # app, from packaging/flatpak/. Everything it makes is under

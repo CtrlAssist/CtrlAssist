@@ -22,7 +22,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use ctrlassist::interface::Spawn;
-use ctrlassist::{Announcement, ClientKind, DaemonClient, TrayClient};
+use ctrlassist::{DaemonClient, TrayClient};
 use slint::ComponentHandle;
 use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
@@ -306,9 +306,9 @@ pub(crate) fn fit(app: &AppWindow) {
 }
 
 thread_local! {
-    /// What lasts as long as the page: the window, the clients' part in
-    /// it and what is said of the page to the daemon's other clients.
-    static PAGE: RefCell<Option<(AppWindow, crate::Wired, Announcement)>> = RefCell::default();
+    /// What lasts as long as the page: the window, and the clients'
+    /// part in it.
+    static PAGE: RefCell<Option<(AppWindow, crate::Wired)>> = RefCell::default();
 }
 
 /// Runs the settings window as a page, on the canvas the page has for
@@ -329,10 +329,9 @@ pub fn run(daemon: DaemonClient) -> Result<(), slint::PlatformError> {
     slint::platform::set_platform(Box::new(backend))
         .map_err(|error| slint::PlatformError::Other(error.to_string()))?;
     let app = AppWindow::new()?;
+    // Nothing is said of the page to the daemon's other clients: the
+    // web service says it is there, for however many pages it serves.
     let tray = TrayClient::with_daemon(&daemon);
-    // Said to the daemon's other clients for as long as the page is
-    // open.
-    let announcement = daemon.announce(ClientKind::Web);
 
     let kept = load_prefs();
     let signals = SessionSignals::default();
@@ -375,7 +374,7 @@ pub fn run(daemon: DaemonClient) -> Result<(), slint::PlatformError> {
     if couch_active {
         app.invoke_focus_active_sidebar_item();
     }
-    PAGE.set(Some((app.clone_strong(), wired, announcement)));
+    PAGE.set(Some((app.clone_strong(), wired)));
     // This returns at once: the browser's own loop is the window's,
     // and runs it from here on. Not the window's own `run`, which hides
     // the window once the loop returns.

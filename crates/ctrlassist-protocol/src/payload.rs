@@ -111,7 +111,7 @@ pub enum ClientKind {
     Gui,
     /// The terminal interface.
     Tui,
-    /// The web interface's page, open in a browser.
+    /// The web service, whether or not a browser has its page open.
     Web,
 }
 

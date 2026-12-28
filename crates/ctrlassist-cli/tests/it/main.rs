@@ -414,6 +414,53 @@ fn the_web_service_as_a_service_verb_serves_its_page_until_told_to_stop() {
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
 }
 
+/// The web service says it is there for as long as it runs, with no
+/// page open: `status` lists it among the daemon's clients.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_web_service_is_listed_among_the_daemon_s_clients_while_it_runs() {
+    let (dir, socket) = socket();
+    let daemon = start(&socket).await;
+    let page = dir.path().join("page");
+    std::fs::create_dir(&page).unwrap();
+    let mut service = Command::new(env!("CARGO_BIN_EXE_ctrlassist"))
+        .arg("--socket")
+        .arg(&socket)
+        .args(["service", "web", "--port", "0", "--page"])
+        .arg(&page)
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let listed = |wanted: &str| {
+        let wanted = wanted.to_string();
+        let socket = socket.clone();
+        async move {
+            let deadline = Instant::now() + std::time::Duration::from_secs(20);
+            loop {
+                let said = text(&ctrlassist(&socket, &["status"]).stdout);
+                if said.contains(&wanted) {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "{said}");
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        }
+    };
+    listed(&format!("clients: web {VERSION}")).await;
+
+    // Stopped, it is gone from the list.
+    let pid = service.id().to_string();
+    assert!(
+        Command::new("kill")
+            .args(["-TERM", &pid])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(service.wait().unwrap().success());
+    listed("clients: none").await;
+    daemon.stop().await;
+}
+
 #[test]
 fn the_command_explains_itself() {
     let help = Command::new(env!("CARGO_BIN_EXE_ctrlassist"))

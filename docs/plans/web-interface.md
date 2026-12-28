@@ -85,7 +85,6 @@ Set down so that it is chosen knowingly; each was seen in the spike or is Slint'
 - **How it is started and stopped** after the first version: a unit of its own, a session bus name, or only the command.
 - **Its sentences in another language.** Slint can carry translations inside the module in place of gettext; whether the window's templates can feed that is not looked at.
 - **An icon theme with no scalable icons:** the page loads an SVG and nothing else, so a theme of PNG files alone leaves its icons bare, as a theme without the name does.
-- **Whether the service says it runs:** a page announces itself to the daemon's other clients, as `web`, and the service with no page open doesn't; see [Deviations](#deviations).
 - **The canvas smaller than the window's least size,** as in a small overlay: the page scrolls, where a narrower layout would be the window's to gain.
 - **In a Flatpak,** and whether the Flatpak carries it at all.
 - **Its names:** the crate of the page, the crate of the service, the binary and the command.
@@ -187,7 +186,7 @@ Built on 2026-12-28, on what [the bridge](#the-bridge) left: the page has the SD
 - **The browser's loop is joined, not taken over.** Slint's public start in a browser leaves by throwing, which a browser's console shows as an error at every load; its winit backend, named by its own crate for a browser alone, has the other way.
 - **A browser is told to ask again before it uses a kept copy of the page,** the page and the service being one version.
 - **Preferences are kept between visits** in the browser's storage for the page's address, as the text of the window's own file.
-- **Seen:** every pane drawn from the installed daemon's state, with the tray's settings and the three services' health; the diagnostic bundle copied, with the clipboard stood in for so that the maintainer's wasn't written; couch mode turned on, scaled, and kept across a reload; the panes steered by the arrow keys; and, against a daemon started for it on a socket of its own, a profile's switch and a field changed in its file, a reload answered, and the page listed by `ctrlassist status` as `web`.
+- **Seen:** every pane drawn from the installed daemon's state, with the tray's settings and the three services' health; the diagnostic bundle copied, with the clipboard stood in for so that the maintainer's wasn't written; couch mode turned on, scaled, and kept across a reload; the panes steered by the arrow keys; and, against a daemon started for it on a socket of its own, a profile's switch and a field changed in its file, a reload answered, and the page listed by `ctrlassist status` as `web`, which the service is now in its place.
 - **Seen since, by the maintainer in Steam's overlay:** it loads, and a pad steers it. And in Chrome, with a profile of the maintainer's running: a pad's live card, drawn from its state as the bridge carries it.
 - **Not seen:** a profile started or stopped through it, which was left alone on the maintainer's own daemon; a link opened in a new tab; whether the overlay keeps the page's preferences from one run of Steam to the next.
 
@@ -224,9 +223,8 @@ Three rounds, on 2026-12-26 and 2026-12-27, each program run in Chrome against t
 ## Deviations
 
 - **The tray started at login isn't offered in the page,** though it was among what the page was to have. The window offers it only in a Flatpak, where it is the window that asks the desktop's portal; everywhere else a package's units start the tray. No Flatpak carries the web service, so there is nowhere the page could offer it and be tried. When one does, it is the service that would ask the portal.
-- **A page announces itself, as `web`, and the service doesn't,** where the first decision had the service declare the token. The page is the client since the bridge: its announcement is its own, as the window's is. A service with no page open is then not listed; whether it should be is open above.
 - **The seam's desktop file is left out of the coverage figure,** as the tray's two files of the same kind are: it is what puts the window on a desktop, and needs a compositor and a session bus. What it took from the crate's root wasn't reached by a test there either. The wiring both sides share is tested for the first time, with couch mode's scale.
-- **The bundle has a third maker, `web`,** and the daemon's clients a fourth kind, `web`.
+- **The bundle has a third maker, `web`.** The daemon's clients have the fourth kind the first decision gave them, `web`, which the service declares for as long as it runs; a page declares nothing. Built the other way round first, a page declaring it, and put back by the maintainer on 2026-12-28: a service with no page open is then listed, and a bug report says whether one ran.
 - **Steps four and five became one,** by the choice of one crate with a module for each platform over a crate of the shared part.
 
 - **A virtual pad is listed one way, the window's,** by the interface model (`interface::listed_virtual_pads`): every virtual pad of every running profile, made or not, under the name a game sees it by, cut as a pad's is. The terminal interface had its own, which listed only those made and named each `couch / virtual`, the profile and the name there; it now lists what the window lists, and says the profile and the part in the detail. Not asked of the maintainer, who had chosen the window's wording wherever the interfaces differed; theirs to turn back if the terminal's row was the better.

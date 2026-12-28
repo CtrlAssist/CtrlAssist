@@ -3,14 +3,14 @@
 # stream's own list of raw devices. No setup runs here and the daemon is told nothing.
 SESSION = "test"
 STREAM_OPTIONS = "--session test"
-STREAM_GROUPS = "moonshine moonshine-{user}" if GROUPS else "moonshine"
+STREAM_GROUPS = "moonshine moonshine-{uid}" if GROUPS else "moonshine"
 
 
 def alone(user, node):
     """A stream's node is closed on the host: to everyone, its own user too, where that user has a group for their Moonshine, and to everyone but its user where not."""
     other = "bob" if user == "alice" else "alice"
     if GROUPS:
-        assert given_to(node) == f"group:moonshine-{user}", (node, given_to(node))
+        assert given_to(node) == f"group:moonshine-{USERS[user]}", (node, given_to(node))
         assert not can_open(user, node), node
     else:
         assert given_to(node) == f"user:{user}", (node, given_to(node))

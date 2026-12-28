@@ -3,7 +3,7 @@
 # application, the session name it uses, and its own handling of a client's
 # controller messages, which `moonshine-session-test` is told line by line.
 SESSION = "moonshine"
-GROUP = "moonshine moonshine-{user}" if GROUPS else "moonshine"
+GROUP = "moonshine moonshine-{uid}" if GROUPS else "moonshine"
 # Moonlight's numbers: a PlayStation pad that rumbles and has a touchpad, an
 # accelerometer and a gyroscope.
 PLAYSTATION, ABLE = 2, 0x02 | 0x08 | 0x10 | 0x20
@@ -30,7 +30,7 @@ def start_server(user, remapper=None):
     machine.succeed(
         f"su -l {user} -c 'mkfifo {control(user)}'",
         "printf '%s\\n' " + " ".join(shlex.quote(line) for line in config) + f" > /home/{user}/moonshine.toml",
-        f"systemd-run --unit stream-{user} -p User={user} -p 'SupplementaryGroups={GROUP.format(user=user)}' "
+        f"systemd-run --unit stream-{user} -p User={user} -p 'SupplementaryGroups={GROUP.format(uid=uid)}' "
         "-p Delegate=yes -p DelegateSubgroup=main "
         f"-E XDG_RUNTIME_DIR=/run/user/{uid} -E DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus "
         f"-E HOME=/home/{user} -E PATH=/run/current-system/sw/bin -E MOONSHINE_LOG=debug "

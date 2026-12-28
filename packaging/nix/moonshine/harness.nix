@@ -16,7 +16,7 @@
   sdl-probe,
   package,
   module,
-  # Whether each user that streams has a group of their Moonshine's own, `moonshine-<user>`, which
+  # Whether each user that streams has a group of their Moonshine's own, `moonshine-<user ID>`, which
   # the fork's rule then gives a stream's devices to in place of the user.
   groups ? false,
 }:

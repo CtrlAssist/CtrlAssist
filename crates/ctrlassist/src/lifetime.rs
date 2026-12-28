@@ -52,10 +52,11 @@ use zenoh::key_expr::KeyExpr;
 use zenoh::sample::Sample;
 use zenoh_ext::{AdvancedSubscriber, AdvancedSubscriberBuilderExt, HistoryConfig, RecoveryConfig};
 
+use crate::client::EVENT_CAPACITY;
 use crate::connection::{self, Connection, ConnectionState, DaemonSession};
 use crate::handshake::Handshake;
 use crate::task::Task;
-use crate::{EVENT_CAPACITY, Result, Service, ServiceInfo, StateEvent};
+use crate::{Result, Service, ServiceInfo, StateEvent};
 
 /// The wait before a failed subscription is first retried. It doubles
 /// with each retry, up to [`SUBSCRIBE_RETRY_MAX`].

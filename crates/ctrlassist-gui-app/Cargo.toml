@@ -40,7 +40,7 @@ ctrlassist = { workspace = true, features = ["interface"] }
 ctrlassist-diagnostic = { workspace = true }
 ctrlassist-gui = { workspace = true }
 ctrlassist-icons = { workspace = true }
-ctrlassist-protocol = { workspace = true }
+ctrlassist-protocol = { workspace = true, features = ["transport"] }
 ctrlassist-runtime = { workspace = true, features = ["bus", "dirs", "fs", "logging"] }
 fontique = { workspace = true }
 futures-util = { workspace = true }

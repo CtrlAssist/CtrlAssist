@@ -25,6 +25,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Router::new()
         .route("/", get(async || shell("web_spike_app", false)))
         .route("/slint", get(async || shell("web_spike_pane", true)))
+        .route("/asking", get(async || shell("web_spike_asking", false)))
         .route("/live", get(live))
         .route("/pad/{slug}", get(pad))
         .route("/icon/{form}/{names}", get(web_spike_common::icon))

@@ -39,6 +39,8 @@ Each a way to have what runs in the page written in Rust, or not written at all.
 | HTML in the window's look | [`styled`](styled/src/main.rs): maud and Datastar with each card drawn by the service, in the window's three columns, [its theme's colors](assets/window.css) and its icons; no script of ours and nothing built for the browser | `cargo run -p web-spike-styled`, <http://127.0.0.1:7878/> |
 | A Leptos application | [`wasm/app`](wasm/app/src/lib.rs): both pages made in the browser from JSON that [`browser`](browser/src/main.rs) sends, which sends no HTML | `cargo run -p web-spike-browser`, <http://127.0.0.1:7878/> |
 
+**Whether the interface model's one asking runs in a browser** is [`wasm/asking`](wasm/asking/src/lib.rs): the SDK's own `asking.rs` and `lanes.rs` compiled for the browser as they are, asked for one thing. `cargo run -p web-spike-browser`, then <http://127.0.0.1:7878/asking>, which writes what came of it. It builds, and doesn't run: with no runtime of tokio's, the first thing asked panics, "there is no reactor running"; inside a runtime made and entered, it is asked and never answered, nothing in a browser driving the runtime.
+
 [`wasm/card`](wasm/card/src/lib.rs) is the card's drawing in Rust, which the page's script and the Leptos application share. The script none of the three can be without is [six lines that start a module](assets/load.js), and the glue `wasm-bindgen` writes beside each.
 
 ## The first two

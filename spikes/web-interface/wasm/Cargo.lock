@@ -5510,6 +5510,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "web-spike-asking"
+version = "0.0.0"
+dependencies = [
+ "tokio",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-spike-card",
+ "web-sys",
+]
+
+[[package]]
 name = "web-spike-card"
 version = "0.0.0"
 dependencies = [

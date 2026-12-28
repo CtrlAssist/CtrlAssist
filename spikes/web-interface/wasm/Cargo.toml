@@ -3,7 +3,7 @@
 # that target. `just wasm` in the directory above builds it.
 [workspace]
 resolver = "3"
-members = ["app", "card", "page", "pane"]
+members = ["app", "asking", "card", "page", "pane"]
 
 [workspace.package]
 edition = "2024"

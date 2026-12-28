@@ -375,7 +375,6 @@ fn the_command_explains_itself() {
         "stop",
         "setups",
         "select",
-        "update",
         "reload",
         "service",
         "--socket",
@@ -846,8 +845,6 @@ async fn a_profile_is_started_listed_and_stopped() {
     let json = ctrlassist(&socket, &["setups", "--json"]);
     let restarted: Vec<serde_json::Value> = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(restarted[0]["sinks"][0]["identity"], "xbox");
-    let unknown = ctrlassist(&socket, &["update", "nothing"]);
-    assert!(text(&unknown.stderr).contains("unknown-setup"));
 
     let stopped = ctrlassist(&socket, &["stop", "couch"]);
     assert!(stopped.status.success(), "{}", text(&stopped.stderr));

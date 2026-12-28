@@ -17,7 +17,7 @@ A name is 1 to 32 lowercase letters, digits and hyphens. A profile that is wrong
 Error: node.second.inputs[1]: no source or node named `tow` (invalid-profile)
 ```
 
-Putting a profile doesn't change a setup that is already running. `ctrlassist update <name>` makes it take up the profile as kept now; see [below](#changing-a-running-setup).
+Putting a profile changes a setup that is already running it, at once; see [below](#changing-a-running-setup).
 
 ## Presets
 
@@ -175,11 +175,9 @@ A preset and the full form don't mix in one file.
 
 ```sh
 ctrlassist profile put couch.toml
-ctrlassist update couch --dry-run   # what would it cost?
-ctrlassist update couch
 ```
 
-An update that keeps the same virtual controllers, as many and of the same identities, is applied as the setup runs, and a game notices nothing: other controllers, a mode, a threshold, a rule, a deadzone, who feels rumble, the switch button, even how the parts are wired. A controller that is swapped out is given back to the system and the new one hidden; one that only changes parts stays as it is. A toggle goes on with whoever had control, and toggles that follow one switch go on together: with what they had where that is still one choice for all of them, and with their first otherwise. Changing a virtual controller's identity, how many there are, or `hide`, restarts the setup, which a game sees as its controller disconnecting and a new one connecting. `update` says which it is, before and after. If the profile as kept is wrong or gone, the setup carries on as it was.
+A setup running the profile takes the change up as the profile is kept, and `profile put` says what came of it. A change that keeps the same virtual controllers, as many and of the same identities, is applied as the setup runs, and a game notices nothing: other controllers, a mode, a threshold, a rule, a deadzone, who feels rumble, the switch button, even how the parts are wired. A controller that is swapped out is given back to the system and the new one hidden; one that only changes parts stays as it is. A toggle goes on with whoever had control, and toggles that follow one switch go on together: with what they had where that is still one choice for all of them, and with their first otherwise. Changing a virtual controller's identity, how many there are, or `hide`, restarts the setup, which a game sees as its controller disconnecting and a new one connecting. If the setup can't take the change, as when a controller the profile now names is in use by another, the profile is kept all the same, the setup carries on as it was, and `ctrlassist setups` says why until it can.
 
 ### Editing the files by hand
 

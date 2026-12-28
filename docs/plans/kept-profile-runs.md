@@ -2,9 +2,9 @@
 
 ## State
 
-- **Status:** planned with the maintainer on 2026-12-25, by question and answer, while planning [the interface model](interface-model.md)'s requests. Nothing is built.
-- **Branch:** `feat/kept-profile-runs`, next on the linear stack, on top of the interface model's requests (`feat/interface-requests`) as they stand, the tray and the window not yet moved onto the one asking, as the maintainer chose on 2026-12-26; not from `main`: the maintainer's stack is one line. CI runs for it all the same, the workflow having been taught to run for a pull request into any branch.
-- **Next action:** `stale`, the update rpc and its cost removed, with the window's Update dialog, the terminal interface's Update row and `ctrlassist update`, as a pull request of its own at the top of the stack: the daemon's tests drive an update through that rpc and are rewritten first. Built: a put has the setup running its profile take the change up, and answers with what came of it; a busy setup owes the change; and a setup says why it runs another text than is kept.
+- **Status:** planned with the maintainer on 2026-12-25, by question and answer, while planning [the interface model](interface-model.md)'s requests. Built: its first steps merged on 2026-12-27 (#160), and the removal is this branch.
+- **Branch:** `refactor/remove-update`, from `main`, the stack below it having merged on 2026-12-27 (#158 to #161).
+- **Next action:** the maintainer's review of the removal, and a look at the window's Profiles pane and the terminal interface's detail without their Update. Then this plan retired.
 
 ## Goal
 
@@ -58,8 +58,8 @@ On a screen: the window's Update dialog and the terminal interface's Update row 
 - **A put's answer came with the put taking its change up,** in one step where the plan had two: a client that kept a change and then asked for the update would have found the setup busy taking the first. So the interface model's request no longer asks for it, and the window's own keeping of a change doesn't either.
 - **What a put says of a change not taken is the refusal an update would have been given,** its code and its words, so that a client can still go by the code.
 - **A busy setup owes the change,** as decided: the daemon's own asking isn't refused as a client's still is, the put says `owed`, and the setup takes the change once it has started or finished taking an earlier one. It is asked again too at each pad that comes or is opened to the daemon's user, which is when a change refused for the want of a pad can be taken.
-- **Not asked again when a pad is let go by another setup stopping,** which is no pad coming: a change refused because a pad was in use is taken when the profile is next kept or a pad next comes. Open, whether a setup's stopping should ask too.
-- **Why a setup runs another text than is kept is published as `behind`,** beside `stale` until that goes: the profile is gone, or kept short of its pads; what the setup is on its way to; or the refusal's own words. Every interface says it first among what is amiss, "Runs an older version: …", through the interface model.
-- **The update rpc is still called by the window's Update dialog, the terminal interface's Update row and `ctrlassist update`,** for a setup left running another text than is kept, which a busy one still can be; they go with the rpc.
+- **Asked again when another setup is gone too,** as when a pad comes: a change refused because a pad was in use is taken once the setup that had the pad has been handed back and let it go. The maintainer's answer on 2026-12-26; first built as not asked, with the question left open.
+- **Why a setup runs another text than is kept is published as `behind`,** and `stale` went with the removal: the profile is gone, or kept short of its pads; what the setup is on its way to; or the refusal's own words. Every interface says it first among what is amiss, "Runs an older version: …", through the interface model.
+- **The removal took the tests' way of asking with it.** The daemon's tests that asked an update as a client now ask it as a put does, by the daemon's own path for a put, and read what the put is answered with: what a busy setup was refused with is now that the change is owed. The cost a test asked for, to tell a change taken as the setup runs from a restart, is read from what the setup is doing. The SDK's tests that asked what an update would cost only to wait for the daemon's turn ask a stop of a setup that isn't there.
 - **`ctrlassist profile put` says what keeping the profile did to a setup running it,** in the words `ctrlassist update` had: applied without a game noticing, restarted, or kept with its setup running what it had and why. Nothing for a profile nothing runs.
-- **The SDK's tests of an update asked after a put read the put's answer in its place;** those that ask what an update would cost only to wait for the daemon's turn are left until the rpc goes.
+- **`ctrlassist setups` says why a setup runs an older version of its profile,** beside its phase: with `ctrlassist update` gone, a terminal had only `--json` to read it from.

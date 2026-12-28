@@ -240,13 +240,7 @@ mod tests {
         let stop = Request::Stop("den".to_string());
         let other = Request::Start("loft".to_string());
         let mut asking = Asking::new();
-        for request in [
-            start.clone(),
-            put("den"),
-            select("den"),
-            Request::Update("den".to_string()),
-            other.clone(),
-        ] {
+        for request in [start.clone(), put("den"), select("den"), other.clone()] {
             assert!(asking.ask(request, &perform).is_empty());
         }
         // The other profile's start doesn't wait for den's.
@@ -259,7 +253,7 @@ mod tests {
 
         // What waited for the setup is handed back, to be settled.
         let ended = asking.ask(stop.clone(), &perform);
-        assert_eq!(ended, [select("den"), Request::Update("den".to_string())]);
+        assert_eq!(ended, [select("den")]);
         assert_eq!(
             *asked.lock().unwrap(),
             [start.clone(), other.clone(), stop.clone()]
@@ -306,7 +300,6 @@ mod tests {
         let mut asking = Asking::new();
         let requests = [
             Request::Start("den".to_string()),
-            Request::Cost("den".to_string()),
             Request::Identify("address:0a:1b:2c:3d:4e:14".to_string()),
             Request::Reload,
         ];

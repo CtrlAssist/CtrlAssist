@@ -43,7 +43,7 @@ Profiles are listed with the running ones first. The **+** at the top makes a ne
 - **PRESET** is how the controllers are combined: the mode, who feels rumble, whose motion a game gets, and how the real controllers are kept from games. For a profile written by hand it reads **PROFILE**.
 - **AUDIO**, in a mode of two controllers or in Disguise, is whose speaker plays a game's sound and whose microphone it hears: see [Audio](./audio.md).
 
-What you pick is kept at once, and a profile that is running takes it up at once too, by a restart where it must ([Profiles](./profiles.md#changing-a-running-profile)). A profile changed some other way while it runs, as by a command, goes on as it was, and its page says the profile has changed since it started: **Update…** then says what taking the change up costs, and takes it up when you agree. [Profiles](./profiles.md) says what each choice means.
+What you pick is kept at once, and a profile that is running takes it up at once too, by a restart where it must ([Profiles](./profiles.md#changing-a-running-profile)). A profile changed some other way while it runs, as by a command, is taken up the same way. [Profiles](./profiles.md) says what each choice means.
 
 ![A running profile in Toggle mode](../docs/screenshots/profiles_pane_running.png)
 

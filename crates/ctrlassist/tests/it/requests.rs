@@ -77,8 +77,6 @@ async fn each_request_is_asked_of_the_daemon_and_says_what_came_of_it() {
     for request in [
         Request::Start(nothing.clone()),
         Request::Stop(nothing.clone()),
-        Request::Update(nothing.clone()),
-        Request::Cost(nothing.clone()),
         Request::Select {
             setup: nothing.clone(),
             node: "mux".to_string(),

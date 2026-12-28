@@ -37,17 +37,19 @@ Seen in a stream from Moonshine 0.24 (the fork's `remapper-2`, rebased onto 0.24
 
 ## What could carry haptics to a virtual pad
 
-None decided.
+For a stream with no setup, GE-Proton and the bridge below together carry them; for a setup's virtual DualSense, none decided.
 
 - **GE-Proton's Bluetooth path, which pairs without a USB device.** Seen on 2026-12-27 with GE-Proton11-17, `PROTON_USE_PIPEWIRE=1` and Steam Input off, Cyberpunk 2077 and a DualSense on Bluetooth, no setup running, logged with `PROTON_LOG=+winebus,+hid,+mmdevapi,+pipewire`:
   - The pad was presented to the game as one on USB (`Using DualSense USB report descriptor`), and the game's output reports were turned into Bluetooth report `0x31`.
   - Its container ID was made from its vendor, product, `0x4254` ("BT") and its Bluetooth address, `{0ce6054c-4254-7ca8-5d0f-8ca5…}`, and a four-channel haptics endpoint was made with the same container. The game opened two streams into it.
   - Haptic reports were written to the pad's raw node in one interval of the thirteen logged, 19 of them, the rest silence; the maintainer felt haptics briefly, beside the game's rumble.
-  - The pad itself is a uhid device, as BlueZ makes it (`/sys/devices/virtual/misc/uhid/0005:054C:0CE6…`). So a virtual DualSense on Bluetooth with an address of its own would be expected to get such an endpoint too, read and not tried: Moonshine's own pad is one (address `00:11:03:e8:00:00`), and its 0.24 already gathers haptic reports written to it into the samples above, so a bridge to `0x550A` is what remains for a stream with no setup. A setup's virtual DualSense is on USB, and would need a Bluetooth form to get the endpoint, then to pass the reports to its pads.
+  - The pad itself is a uhid device, as BlueZ makes it (`/sys/devices/virtual/misc/uhid/0005:054C:0CE6…`). So a virtual DualSense on Bluetooth with an address of its own would be expected to get such an endpoint too, read and not tried: Moonshine's own pad is one (address `00:11:03:e8:00:00`), and its 0.24 already gathers haptic reports written to it into the samples above, so a bridge to `0x550A` was what remained for a stream with no setup; it now carries them, below. A setup's virtual DualSense is on USB, and would need a Bluetooth form to get the endpoint, then to pass the reports to its pads.
 - **A virtual DualSense with a USB device above it,** made over USB/IP through the kernel's `vhci_hcd`, with the pad's HID and audio interfaces: `snd-usb-audio` makes its card under the same `usb_device`, and Wine pairs them as a real pad. Faithful, and large.
 - **A change in Wine** pairing a uhid pad with an audio device by something both carry. Proton's to take.
-- **A bridge in the Moonshine fork,** for the stream's end: read `x-ml-general.featureFlags`, and for a client offering `0x04`, send the haptics as `0x550A` with the 28-byte header. About 150 lines with tests, checkable in a virtual machine by `moonshine-session-test`.
+- **A bridge in the Moonshine fork,** for the stream's end, built on the fork's `vplus-haptics` branch: Moonshine reads `x-ml-general.featureFlags`, and a client offering `0x04` gets the haptics as `0x550A` with the 28-byte header. Seen on 2026-12-27, Cyberpunk 2077 under GE-Proton11-17 (`PROTON_USE_PIPEWIRE=1`, Steam Input off), streamed to Moonlight V+ with "DualSense system Bluetooth output" and "Allow experimental haptic protocols" on:
+  - **One DualSense on the tablet, no setup running:** Moonshine logged that the client takes PCM, and trigger effects and the game's authored haptics were felt.
+  - **Two DualSenses behind a setup's virtual DualSense:** the setup held both of Moonshine's pads, the game held the setup's, on USB with no USB device above it, and no haptics endpoint was made; trigger effects and rumble only.
 
 **Risk.** Moderate for the maintainer's own use: a game's haptics are lost behind any virtual DualSense, at the desk too, though trigger effects and rumble pass. The game's mix on the actuators, by the default output, is no substitute for them.
 
-**Closes when** a game's authored haptics are felt on a pad behind a setup's virtual DualSense, on the desktop and through a stream.
+**Closes when** a game's authored haptics are felt on a pad behind a setup's virtual DualSense, on the desktop and through a stream. A stream with no setup already gets them.

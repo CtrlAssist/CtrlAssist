@@ -391,6 +391,10 @@ impl Announcements {
 
     /// Fails with [`NotAnnounced::UdevNotRunning`] if udev's daemon has
     /// stopped since the listener began: nothing more will be announced.
+    ///
+    /// Asked before each poll, not after it: the watch is readable once
+    /// for the control socket going, and an earlier wait may have read
+    /// that, so a wait that only asked once woken would sleep on.
     fn still_running(&self) -> io::Result<()> {
         match &self.stopping {
             Some(stopping) => stopping.check(),
@@ -427,8 +431,8 @@ impl Announcements {
     /// # Errors
     ///
     /// Fails, with a [`NotAnnounced`] as the error's source, if the pad
-    /// goes before udev has finished with it, udev's daemon stops while
-    /// it is waited on, or announcements are lost
+    /// goes before udev has finished with it, udev's daemon has stopped
+    /// since the listener began, or announcements are lost
     /// before the pad's is heard; and if the listener can't be waited
     /// on.
     pub fn wait_for(&mut self, syspath: &Path) -> io::Result<PathBuf> {
@@ -452,13 +456,13 @@ impl Announcements {
                 Said::Nothing if lost => return Err(NotAnnounced::Lost.into()),
                 Said::Nothing => {}
             }
+            self.still_running()?;
             let stopping = self.stopping_fd();
             let mut fds = [
                 PollFd::new(&self.socket, PollFlags::IN),
                 PollFd::new(&stopping, PollFlags::IN),
             ];
             poll(&mut fds, None)?;
-            self.still_running()?;
         }
     }
 
@@ -489,7 +493,7 @@ impl Announcements {
     /// under a device, a raw node under it isn't one udev has finished
     /// with, or the listener can't be waited on; and, with
     /// [`NotAnnounced::UdevNotRunning`] as the error's source, if udev's
-    /// daemon stops while it is waited on.
+    /// daemon has stopped since the listener began.
     pub fn wait_for_hid(
         &mut self,
         phys: &str,
@@ -525,6 +529,7 @@ impl Announcements {
             if self.lost {
                 return Err(NotAnnounced::Lost.into());
             }
+            self.still_running()?;
             let stopping = self.stopping_fd();
             let mut fds = [
                 PollFd::new(&self.socket, PollFlags::IN),
@@ -534,9 +539,7 @@ impl Announcements {
             poll(&mut fds, None)?;
             // A maker's descriptor here is uhid's, which is never said to
             // have hung up or failed: readable is an event to be read.
-            let asked = !fds[1].revents().is_empty();
-            self.still_running()?;
-            if asked {
+            if !fds[1].revents().is_empty() {
                 return Ok(None);
             }
         }
@@ -705,7 +708,9 @@ mod tests {
             None
         );
 
-        // The control socket going ends both kinds of wait.
+        // The control socket going ends both kinds of wait: the second
+        // begun after the first has read what the watch had of it, with
+        // nothing else in the directory, nor any announcement, to wake it.
         std::fs::remove_file(&control).unwrap();
         let (silent, _held) = std::os::unix::net::UnixStream::pair().unwrap();
         let error = listener

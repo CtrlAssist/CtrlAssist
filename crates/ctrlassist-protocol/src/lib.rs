@@ -8,9 +8,9 @@
 pub mod binding;
 #[cfg(feature = "transport")]
 pub mod bootstrap;
+pub mod call;
 #[cfg(feature = "transport")]
 pub mod caller;
-#[cfg(feature = "transport")]
 pub mod endpoint;
 pub mod error;
 pub mod form;

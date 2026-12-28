@@ -13,6 +13,7 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+#[cfg(feature = "transport")]
 use crate::error::WireError;
 use crate::{keys, rpc};
 
@@ -63,11 +64,13 @@ pub trait Unary: Rpc {
 
 /// The result of a family's key parser: the verb, and the target for a
 /// family whose keys carry one.
+#[cfg(feature = "transport")]
 pub(crate) trait ParsedKey<'a> {
     type Target;
     fn split(self) -> (Self::Target, &'a str);
 }
 
+#[cfg(feature = "transport")]
 impl<'a> ParsedKey<'a> for &'a str {
     type Target = ();
     fn split(self) -> ((), &'a str) {
@@ -76,6 +79,7 @@ impl<'a> ParsedKey<'a> for &'a str {
 }
 
 /// Decodes an rpc body. An absent payload is read as JSON `null`.
+#[cfg(feature = "transport")]
 fn decode_body<T: DeserializeOwned>(payload: &[u8]) -> Result<T, WireError> {
     let payload = if payload.is_empty() {
         b"null".as_slice()
@@ -135,6 +139,7 @@ macro_rules! family {
         )*
 
         $(#[$family_meta])*
+        #[cfg(feature = "transport")]
         #[derive(Debug)]
         pub(crate) enum Call {
             $(
@@ -143,6 +148,7 @@ macro_rules! family {
             )*
         }
 
+        #[cfg(feature = "transport")]
         impl Call {
             /// Decodes a query's verb and body into the rpc the verb
             /// names.
@@ -156,6 +162,7 @@ macro_rules! family {
 
         /// A received rpc of this family: its decoded request, and the
         /// responder for the reply it is owed.
+        #[cfg(feature = "transport")]
         #[derive(Debug)]
         pub enum Incoming {
             $(
@@ -166,6 +173,7 @@ macro_rules! family {
             )*
         }
 
+        #[cfg(feature = "transport")]
         impl Incoming {
             /// Returns the wildcard this family's queryable declares.
             pub fn wild() -> String {

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use ctrlassist::DaemonClient;
+use ctrlassist::{ClientKind, DaemonClient};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::info;
 
@@ -49,6 +49,10 @@ pub fn main(args: Args) -> anyhow::Result<()> {
             // RUST_LOG overrides these defaults.
             ctrlassist_runtime::logging::init("ctrlassist-web", &[])?;
             let daemon = DaemonClient::connect(&socket)?;
+            // Said to the daemon's other clients for as long as the
+            // service runs, whether or not a page is open: a page says
+            // nothing of itself.
+            let _announcement = daemon.announce(ClientKind::Web);
             let mut interrupt = signal(SignalKind::interrupt())?;
             let mut terminate = signal(SignalKind::terminate())?;
             let serving = crate::serve(daemon, &args.page, args.port, |address| {

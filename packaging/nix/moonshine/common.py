@@ -186,8 +186,8 @@ def stream_pads(user):
     return found
 
 
-def merged(user, name, identity=None):
-    """Keeps a profile of the user's two stream pads, one assisting the other, and starts it."""
+def merged(user, name, identity=None, more=()):
+    """Keeps a profile of the user's two stream pads, one assisting the other, with the lines `more` too, and starts it."""
     # The user's own: every daemon lists the other user's too, by the user in their address.
     own = "address:00:11:%02x:%02x:" % (USERS[user] >> 8, USERS[user] & 0xFF)
     pads = sorted(pad["id"] for pad in known(user) if pad["id"].startswith(own) and pad["connected"])
@@ -195,6 +195,7 @@ def merged(user, name, identity=None):
     lines = ['mode = "priority"', f'primary = "{pads[0].removeprefix("address:")}"', f'assist = "{pads[1].removeprefix("address:")}"']
     if identity:
         lines.append(f'identity = "{identity}"')
+    lines.extend(more)
     put_profile(user, name, lines)
     cli(user, "start", name)
     phase_is(user, name, "running")

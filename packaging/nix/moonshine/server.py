@@ -138,6 +138,27 @@ with subtest("a setup on the client's two controllers takes them out and puts it
         cli("alice", "stop", "couch")
     say("what the server would send the client", "\n".join(sorted(set(re.findall(r"^feedback: .*$", stream_journal("alice"), re.M)))))
 
+with subtest("a game's haptics written to a setup's virtual DualSense on Bluetooth reach the client through the stream's pads behind it"):
+    tell("alice", "pcm 1")
+    retry(lambda _last: len(re.findall(r"^pcm: true$", stream_journal("alice"), re.M)) >= 2, 60)
+    started = len(pcm(1))
+    made = merged("alice", "felt", "dualsense", ["bluetooth = true"])
+    node = made["sinks"][0]["node"]
+    hid = machine.succeed(f"readlink -f /sys/class/input/{node.split('/')[-1]}/device/device").strip()
+    uevent = machine.succeed(f"cat {hid}/uevent")
+    say("the setup's virtual DualSense on Bluetooth", uevent)
+    assert "HID_ID=0005:0000054C:00000CE6" in uevent, uevent
+    raw = "/dev/" + machine.succeed(f"ls {hid}/hidraw").strip()
+    # A game's haptics as GE-Proton writes them to a DualSense on Bluetooth:
+    # the setup's virtual pad passes them to the stream's pads behind it,
+    # whose host sends them on as the client asked.
+    for _ in range(4):
+        write(raw, haptic_report(64))
+    retry(lambda _last: len(pcm(1)) > started, 60)
+    say("what the client would get for the stream's pads", "\n".join(line[:120] for line in pcm(1)[started:]))
+    cli("alice", "stop", "felt")
+    tell("alice", "pcm 0")
+
 with subtest("a controller the client says has gone leaves the daemon and the stream"):
     retry(lambda _last: PAD in stream_pads("alice"), 60)
     tell("alice", "update 0 1 0")

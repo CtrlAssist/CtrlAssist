@@ -302,12 +302,14 @@ struct RawNode<W> {
     /// from as against the sound, which the profile says: none for a pad
     /// nothing feeds.
     game: Option<(Receiver<Felt>, Arc<AtomicU8>)>,
-    /// The game's blocks that came while the sound's were coming, each to go
-    /// into the next of the sound's, the oldest first.
+    /// The game's blocks that wait for the sound's that come next, each to
+    /// go into one of them, the oldest first.
     waiting: VecDeque<Felt>,
-    /// Whether a block of the sound's was written since the last of the
-    /// game's came: the sound's are coming, and the game's wait for them.
-    carried: bool,
+    /// How many of the game's blocks have come since the last of the
+    /// sound's: while fewer than [`SOUND_WAITING`] have, the sound's are
+    /// coming, and the game's wait for them. It starts at that many, before
+    /// any of the sound's has come.
+    unanswered: usize,
     /// How many more of the sound's blocks count the game as writing.
     game_writing: u8,
     /// The way out of the pad it was last set to: none before any sound.
@@ -342,7 +344,7 @@ impl<W: Write + Send + 'static> RawNode<W> {
             sound: Sound::default(),
             game: None,
             waiting: VecDeque::new(),
-            carried: false,
+            unanswered: SOUND_WAITING,
             game_writing: 0,
             way: None,
             level: Level::default(),
@@ -406,12 +408,17 @@ impl<W: Write + Send + 'static> Target for RawNode<W> {
     /// the virtual pad in front for the actuators, and the sound of the
     /// virtual pad's sink. One report is written for each block of
     /// whichever comes, never one of each, which would be twice what the
-    /// pad takes. A block of the game's that comes with none of the
-    /// sound's written since the last of the game's is written as it is;
-    /// one that comes while the sound's are coming waits for the next of
-    /// them and goes into it, as the profile's choice of where the
-    /// actuators' haptics come from says. A few at most wait, the oldest
-    /// let go. Nothing waits on a clock.
+    /// pad takes. While the sound's are coming, a block of the game's
+    /// waits for the next of them and goes into it, as the profile's
+    /// choice of where the actuators' haptics come from says. The two come
+    /// at much the same pace but not in turn, the sound's often several at
+    /// once as the sound server sends them, so as many as
+    /// [`SOUND_WAITING`] of the game's may come between two of the sound's
+    /// and wait; no more than that wait at once, the oldest let go. One
+    /// more with none of the sound's between is the sound stopped: those
+    /// that waited are written as they are, in order, and so is each of
+    /// the game's that comes until the sound's come again, as before any
+    /// has. Nothing waits on a clock.
     fn drain(&mut self) -> bool {
         let mut took = false;
         let source = self
@@ -426,14 +433,19 @@ impl<W: Write + Send + 'static> Target for RawNode<W> {
                 continue;
             }
             self.game_writing = GAME_WRITING;
-            if std::mem::take(&mut self.carried) {
+            if self.unanswered < SOUND_WAITING {
+                self.unanswered += 1;
                 if self.waiting.len() >= SOUND_WAITING {
                     self.waiting.pop_front();
                 }
                 self.waiting.push_back(felt);
             } else {
-                // The sound's have stopped: what waited for them is past.
-                self.waiting.clear();
+                while let Some(waited) = self.waiting.pop_front() {
+                    self.write_block(&Block {
+                        felt: waited,
+                        heard: None,
+                    });
+                }
                 self.write_block(&Block { felt, heard: None });
             }
         }
@@ -442,7 +454,7 @@ impl<W: Write + Send + 'static> Target for RawNode<W> {
             let game = self.waiting.pop_front();
             let felt = source.felt(&block.felt, game.as_ref(), self.game_writing > 0);
             self.game_writing = self.game_writing.saturating_sub(1);
-            self.carried = true;
+            self.unanswered = 0;
             self.write_block(&Block {
                 felt,
                 heard: block.heard,
@@ -1423,8 +1435,10 @@ mod tests {
     /// actuators beside the sound's, one report for each block of
     /// whichever comes: the game's as it is while none of the sound's
     /// come, and into the next of the sound's, by the profile's choice,
-    /// while they do. The sound's own come back once the game has stopped
-    /// for two of them.
+    /// while they do, though several of either come together. The sound's
+    /// own come back once the game has stopped for two of them; and once
+    /// more of the game's come than wait, with none of the sound's between,
+    /// the game's are written as they are, in order.
     #[test]
     fn the_game_s_haptics_and_the_sound_s_make_one_report_for_each_block() {
         let (written, reports) = mpsc::channel();
@@ -1502,6 +1516,31 @@ mod tests {
         sound.send(block(41)).unwrap();
         node.drain();
         assert_eq!(written(), [6]);
+
+        // Two of the game's, and then two of the sound's at once, as the
+        // sound server sends them: each of the game's goes into one.
+        source.store(HapticsSource::Auto.number(), Ordering::Relaxed);
+        game.send([7; 64]).unwrap();
+        node.drain();
+        game.send([8; 64]).unwrap();
+        node.drain();
+        assert_eq!(written(), [] as [i8; 0], "both wait for the sound's");
+        sound.send(block(42)).unwrap();
+        sound.send(block(43)).unwrap();
+        node.drain();
+        assert_eq!(written(), [7, 8]);
+
+        // More of the game's than wait, with none of the sound's between:
+        // the sound's have stopped, and every one is written, in order,
+        // and each after them as it comes.
+        for sample in 9..=13 {
+            game.send([sample; 64]).unwrap();
+            node.drain();
+        }
+        assert_eq!(written(), [9, 10, 11, 12, 13]);
+        game.send([14; 64]).unwrap();
+        node.drain();
+        assert_eq!(written(), [14]);
     }
 
     /// What a pad is to feel goes in reports of its own, numbered apart

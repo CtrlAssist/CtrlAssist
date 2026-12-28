@@ -642,10 +642,15 @@ impl VirtualPad {
     }
 
     /// Where the actuators of the Bluetooth DualSenses behind it take their
-    /// haptics from.
+    /// haptics from, if it is a virtual DualSense on Bluetooth, the one
+    /// kind a game writes its own haptics to: none for any other, which
+    /// has no say in them.
     #[must_use]
-    pub fn haptics_source(&self) -> crate::HapticsSource {
-        self.haptics_source
+    pub fn haptics_source(&self) -> Option<crate::HapticsSource> {
+        match &self.kind {
+            Kind::DualSense(pad) if pad.is_bluetooth() => Some(self.haptics_source),
+            Kind::Uinput(_) | Kind::DualSense(_) | Kind::Steam(_) => None,
+        }
     }
 
     /// The oldest block a game wrote a virtual DualSense on Bluetooth for

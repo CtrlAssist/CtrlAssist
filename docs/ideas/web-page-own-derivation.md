@@ -1,6 +1,6 @@
 # The web interface's page as a Nix derivation of its own
 
-The Nix package builds [the web interface's](../plans/web-interface.md) page inside its own build: a second run of cargo for a browser's target, after the binaries'.
+The Nix package builds [the web interface's](../architecture.md#the-web-interface) page inside its own build: a second run of cargo for a browser's target, after the binaries'.
 
 The idea is a derivation for the page alone, which the package takes as an input and installs.
 

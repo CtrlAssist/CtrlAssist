@@ -572,6 +572,72 @@ The tray is a client like the CLI: `ctrlassist service tray` holds an SDK client
 - **The window says what the setups are in as the tray does,** in its sidebar, whichever pane is open: a row for each setup, with the glyph and the color the tray's icon has for its phase and the profile's name, the phase in words being the row's tip and its accessible label. A row opens Profiles on its profile and does nothing else; a setup is stopped from its profile's page.
 - **Without a StatusNotifier host,** as on GNOME with no extension for it, the tray keeps running for its notifications and its icon appears if a host does.
 
+## The web interface
+
+The settings window's daily use in a browser on the same machine, so that somebody playing in Steam's Big Picture reaches it from the overlay's browser without leaving the game. The window can't be reached from there, and the terminal interface needs a terminal. It is a client as the others are: it shows what the daemon publishes and asks it for what the person picks, and holds nothing of its own.
+
+It is two things. The **web service**, `ctrlassist service web`, is a process of its own, as the tray is: a client on the daemon's socket that serves HTTP on a loopback port, so the daemon gains no HTTP code and nothing in the web service can take the virtual pads down with it. The **page** is the settings window's own Slint, compiled for a browser and painted on a canvas, with the window's own driver under it. The maintainer has run it from Steam's overlay, where it loads and a pad steers it.
+
+### One driver, for the window and for the page
+
+What turns the daemon's state into the window's rows, the profile's form, which pane is shown and the steering by keys and by a pad is the same code in both: the `.slint` files are the look and not the behavior, which a first page that had only them showed. The driver, `ctrlassist-gui-app`, reaches what is outside it through one module, `platform`, with a file for the desktop and a file for a browser and the same names in both. What wires the panes to the clients and to the person's preferences is one function both call.
+
+| What the driver needs | On the desktop | In the browser |
+|---|---|---|
+| The daemon's and the tray's state, a pad's as it changes, and what is picked asked of them | the SDK's clients, over zenoh | the same clients, over the bridge |
+| A task run and a wait waited | tokio's | the browser's own scheduler and timers |
+| The clipboard | `wl-clipboard-rs` | the browser's |
+| An icon by its names | the desktop's themes, through `ctrlassist-icons` | a request to the service, which looks in the same themes |
+| A link opened, the license bundle shown | `webbrowser`, an installed or an embedded copy | a new tab; the bundle is one of the page's files |
+| A file shown in its folder | the file manager's bus name | left out: what would ask for it isn't shown |
+| The person's preferences | `gui.toml` in the user's configuration directory | the same text, in the browser's storage for the page's address |
+| The diagnostic bundle, the command's version | made here; `ctrlassist --version` | requests to the service, which makes the bundle on its host |
+| The tray started at login | the Background portal, in a Flatpak | not offered, no Flatpak carrying the web service |
+| Its sentences | gettext | as they are written |
+| Fonts and the accent color | fontique, the desktop's settings | the theme's own |
+| Its window: a name on the session bus, the launch's token, a mouse's side buttons, keys the backend drops | D-Bus and winit | none of it: the browser's tab |
+
+- **An icon comes when it comes.** The window loads its icons as it opens, the themes being files; the page asks for each and sets it when it arrives, and a pad's row made before its battery's icon came is made again. The page loads an SVG and nothing else.
+- **The canvas is sized by the page's style, and couch mode's scale by the window's own hook.** Slint's backend takes its scale to be the browser's and resizes the canvas to keep the two agreeing, so a scale of the window's own made the canvas shrink. The page's style holds the canvas to the page, over what the backend writes on it, and the hook that keeps couch mode's scale on top of a compositor's on the desktop does the same on top of the browser's: the two share it. A page smaller than the window's least size scrolls.
+- **The browser's loop is joined, not taken over.** Slint's public start in a browser leaves by throwing, which a browser's console shows as an error at every load; its winit backend, named by its own crate for a browser alone, has the other way.
+- **The desktop's file is left out of the coverage figure,** as the tray's two files of the same kind are: it is what puts the window on a desktop, and needs a compositor and a session bus.
+
+### The bridge, and the SDK's seam
+
+The page is the SDK's own client. zenoh's Rust client doesn't build for a browser ([what was found](ideas/zenoh-in-the-browser.md)), so the page's client is carried to the daemon by a relay of the project's own, the bridge, which forwards keys and knows nothing of what they mean.
+
+- **The SDK has a seam and no bridge.** Its clients, mirrors, handshake and watcher ask six things of a session: a call by key; a subscription to a family of keys, with what was published before; which services' liveliness tokens are there; a token of the client's own; the session's id, which tells one lifetime of the daemon from the next; and whether the link is lost. One trait says those six, and zenoh's is its one implementation in the SDK. The trait is public and hidden: out of the docs, for this project's crates, and free to change.
+- **The bridge is a crate of its own, `ctrlassist-bridge`:** the frames, the service's end, and a session over a pair of channels of frames that implements the SDK's trait. The web service and the page depend on it, and nothing else does. So that it can go: if zenoh's own client comes to build for a browser, the web service opens a zenoh listener and the crate is deleted, with nothing to take out of the SDK.
+- **What crosses it** is text frames of JSON on one WebSocket, the payloads being JSON on zenoh already and passed as they are: a call and its answer, refusal or silence; a subscription and each of its samples, starting with what was published before; a token declared; the services' tokens, whole at each change; the session's id and whether its link is lost. Only keys under `ctrlassist/` are taken. Each thing the page asks names the session it is asked on, and one asked on a session that has gone is not done: the page declares again on each session, as a client's own mirrors do.
+- **The service's end serves a page on the SDK's own connection,** so it finds the daemon, waits for it and loses it exactly as a client does. A client run through both ends against a daemon is a test on the desktop, the bridged session being plain Rust over channels; only what turns a browser's WebSocket into those channels is the browser's alone.
+- **The page tries its socket again after a second,** fixed, in the browser's side alone: there is no event for a web service that has come back. It is the one wait of its kind.
+- **For that, the plain parts build without zenoh.** The protocol crate's zenoh side is behind a feature, `transport`, and the SDK's behind `zenoh`, with its clients behind `client`; without them the crates are the payloads, the rpcs' shapes, the keys, a profile's form and the interface model, and build for a browser. `just wasm` checks that they do. The interface model's one asking is told how its work is run, tokio's tasks being one way and the browser's another.
+
+### The service
+
+- **Loopback only, and guarded.** The runtime directory keeps other users off the daemon's socket; a port on loopback is open to every user of the machine and to a script on any page a browser has open. A request is taken only if it names the service's own address as its host and, where it says where it comes from, comes from a page of that address. That keeps another site's script out, and not another user of the machine: [a token](ideas/web-interface-token.md) is an idea, as is [listening on the network](ideas/web-interface-on-the-network.md).
+- **The port is 7878,** fixed so that the address can be kept as a bookmark in the overlay; `--port` names another when a program has it. Nothing looks for a free one.
+- **Beside the page's files and the bridge it answers three things** a page can't know in a browser: `/icon/<form>/<names>`, the first of the names the desktop's icon themes have; `/diagnostics`, the bundle, made on the service's host with its own client and marked as made by `web`; `/version`, its own, which is the command's.
+- **It says it is there, and a page says nothing:** the service declares the client kind `web` for as long as it runs, so `ctrlassist status` and a bundle say whether one runs with or without a page open.
+- **It serves an installed page, and has none of its own.** It looks at `/usr/share/ctrlassist/web`, then under the prefix its binary runs from, as the window looks for the license bundle; `--page` names another, and with none it says where it looked. The page isn't compiled into the binary, which would add its size for everyone and put a browser's build ahead of every build of the command. A browser is told to ask again before it uses a kept copy, the page and the service being one version.
+- **A unit ships and nothing enables it,** the port being open to other users of the machine; the NixOS module has an option, off unless set. It stops when told to, with status 0, as the daemon does: it holds nothing a page can't ask for again.
+
+### What it costs
+
+- **The page is one canvas.** Nothing in it is an element a screen reader or a browser's own find and zoom can see, and [Slint's documentation](https://docs.slint.dev/latest/docs/slint/guide/platforms/web/) says its web target is for demonstration. The steering is the window's own, by keys.
+- **6.5 MB to load,** 2.5 MB compressed, built for size by a profile of its own and gone over by `wasm-opt`; as `release` builds it, it was 11.9 MB. `wasm-opt` saves a fifth of what is parsed and nothing of what is sent, which on loopback is the right trade. By where its code comes from, the window's own Slint as generated Rust is the largest part, then Slint's core, then reading, shaping and drawing fonts, then data with a font among it; the driver, the SDK and the protocol together are under 0.4 MB. So the size is the window's.
+- **A second compiler target in every package that ships it,** with `wasm-bindgen`'s tool at exactly the lock file's version of its crate, and binaryen. The Nix package's build fails before anything is compiled if the two versions differ.
+- **No translation in the browser:** Slint's gettext doesn't build there.
+
+### What was set aside
+
+- **A page of HTML made by the service,** maud with Datastar, each pad's card drawn by the service as SVG, in the window's columns and colors: no script of the project's own, one toolchain, elements a pad and a screen reader find, translations, 36 kB. In the spikes a card drawn that way kept up with 60 states a second at 3% of one core, a stylesheet of 100 lines gave the page the window's look, and Datastar alone, of three ways tried to keep such a page up to date, needed no script of the project's own. It was the recommendation of every spike, and the maintainer chose the window's own look over it. It is what to return to if the canvas proves wrong in use; the programs are on [the spike's pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
+- **A second driver for the browser:** a first page sooner, and every feature written twice from then on.
+- **The page as an application in the browser,** in Leptos, or its own script written in Rust under a page of HTML: the screen's shapes written out a second time, or more than the script it replaces.
+- **The service passing the SDK's snapshot and the model's requests,** the first design: a second protocol of the project's own, where the bridge passes keys.
+- **WebTransport for the channel:** on loopback nothing is lost for its datagrams to save, and it brings a QUIC and TLS stack and a certificate to make and renew.
+- **The terminal interface in a browser** (Ratzilla runs ratatui there): the same need for a relay, and a terminal's look.
+
 ## Control plane
 
 **zenoh, and not the session's D-Bus,** which the tray and the window already speak to the desktop over and which would have given activation and name ownership for nothing: TisVlay served D-Bus first and left it for type safety and an easier API, and its protocol, SDK and way of watching state carry over as they are. The input path never touches the control plane, so what it costs is beside the point there.

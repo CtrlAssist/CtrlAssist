@@ -1,6 +1,6 @@
 # A token for the web interface's port
 
-[The web interface](../plans/web-interface.md) is served on a loopback port, which every user of the machine can reach, where the daemon's socket is in the user's runtime directory and is theirs alone.
+[The web interface](../architecture.md#the-web-interface) is served on a loopback port, which every user of the machine can reach, where the daemon's socket is in the user's runtime directory and is theirs alone.
 
 The idea is that the web service takes a request only from a browser that holds a secret of the user's, so that another user of the same machine can't see or steer the first one's pads.
 
@@ -18,4 +18,4 @@ Either of the first two wants the bridge's WebSocket to carry the same proof as 
 
 **Would bring it in.** A package that starts the web service by itself, since then it runs for people who never chose to; a report from a machine that several people are logged in to at once; or [the web interface on the network](web-interface-on-the-network.md), which needs to know a browser it has never seen and would settle this with it.
 
-**What to learn first.** Whether Steam's overlay browser keeps a cookie from one session to the next, and whether anything can hand it an address: the run from the overlay, which the plan has next, answers both.
+**What to learn first.** Whether Steam's overlay browser keeps a cookie from one session to the next, and whether anything can hand it an address: a session in the overlay answers both, and the first is [still unseen](../concerns/web-interface-untried.md).

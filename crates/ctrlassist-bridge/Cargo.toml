@@ -23,5 +23,8 @@ serde_json = { workspace = true }
 # Not the workspace's, whose features a browser can't build.
 tokio = { version = "1", default-features = false, features = ["sync"] }
 
+[dev-dependencies]
+tokio = { workspace = true }
+
 [lints]
 workspace = true

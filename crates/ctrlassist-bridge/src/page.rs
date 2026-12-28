@@ -79,6 +79,7 @@ fn end(session: Option<Arc<Shared>>) {
     if let Some(session) = session {
         session.tokens.send_replace(Tokens::closed());
         let mut waiting = session.lock();
+        waiting.ended = true;
         waiting.calls.clear();
         waiting.declaring.clear();
         waiting.samples.clear();
@@ -88,6 +89,9 @@ fn end(session: Option<Arc<Shared>>) {
 /// What a session waits on the bridge for.
 #[derive(Default)]
 struct Waiting {
+    /// Whether the bridge no longer has the session: nothing more is
+    /// asked on it, there being nobody to answer.
+    ended: bool,
     /// Each call under way, by its number.
     calls: HashMap<u64, oneshot::Sender<Outcome>>,
     /// Each subscription or token being declared, by its number.
@@ -188,8 +192,14 @@ impl Shared {
     /// answers with what undeclares it.
     async fn declare(self: &Arc<Self>, id: u64, frame: FromPage) -> Result<Held, BoxError> {
         let (declared, answer) = oneshot::channel();
-        self.lock().declaring.insert(id, declared);
-        let gone = || BoxError::from("the bridge is gone");
+        let gone = || BoxError::from("the bridge no longer has the session");
+        {
+            let mut waiting = self.lock();
+            if waiting.ended {
+                return Err(gone());
+            }
+            waiting.declaring.insert(id, declared);
+        }
         self.ask.send(frame).map_err(|_| gone())?;
         answer.await.map_err(|_| gone())??;
         let held: Held = Box::new(Declared {
@@ -281,7 +291,14 @@ impl Session for Bridged {
                 serde_json::from_slice(&body).map_err(|_| failed("the request isn't JSON"))?;
             let id = self.0.number();
             let (replied, reply) = oneshot::channel();
-            self.0.lock().calls.insert(id, replied);
+            {
+                let mut waiting = self.0.lock();
+                // On a session the bridge no longer has, nobody answers.
+                if waiting.ended {
+                    return Err(RpcError::NoReply { key });
+                }
+                waiting.calls.insert(id, replied);
+            }
             let asked = self.0.ask.send(FromPage::Call {
                 id,
                 session: self.0.id.clone(),
@@ -308,5 +325,272 @@ impl Session for Bridged {
                 Outcome::Failed(why) => Err(failed(&why)),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ctrlassist_protocol::error::{ErrorCode, WireError};
+    use futures_util::stream;
+    use serde_json::json;
+
+    use super::*;
+
+    /// A carrier fed frames by hand: what the page asks, what it is
+    /// told, and the client's sessions.
+    struct Fed {
+        asked: mpsc::UnboundedReceiver<FromPage>,
+        tell: Option<mpsc::UnboundedSender<FromBridge>>,
+        states: watch::Receiver<State>,
+    }
+
+    impl Fed {
+        fn new() -> Self {
+            let (ask, asked) = mpsc::unbounded_channel();
+            let (tell, mut told) = mpsc::unbounded_channel();
+            let (carrier, states) = Carrier::new();
+            tokio::spawn(async move {
+                let frames = stream::poll_fn(move |context| told.poll_recv(context));
+                carrier.run(ask, frames).await;
+            });
+            Self {
+                asked,
+                tell: Some(tell),
+                states,
+            }
+        }
+
+        fn tell(&self, frame: FromBridge) {
+            self.tell.as_ref().unwrap().send(frame).unwrap();
+        }
+
+        /// The session the bridge says it has, once the client has it.
+        async fn session(&mut self, id: &str) -> Arc<dyn Session> {
+            self.tell(FromBridge::Connected {
+                session: id.to_string(),
+            });
+            let state = self
+                .states
+                .wait_for(|state| matches!(state, State::Connected(session) if session.id() == id))
+                .await
+                .unwrap();
+            let State::Connected(session) = &*state else {
+                unreachable!("waited for it")
+            };
+            Arc::clone(session)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_session_is_told_its_tokens_and_its_link_and_no_other_s() {
+        let mut fed = Fed::new();
+        let session = fed.session("one").await;
+        let (mut tokens, mut link) = (session.tokens(), session.link_lost());
+        assert!(!tokens.borrow().is_complete());
+        // Another session's are not this one's.
+        fed.tell(FromBridge::Tokens {
+            session: "another".to_string(),
+            keys: Some(vec!["ctrlassist/alive/daemon".to_string()]),
+        });
+        fed.tell(FromBridge::Link {
+            session: "another".to_string(),
+            lost: true,
+        });
+        fed.tell(FromBridge::Tokens {
+            session: "one".to_string(),
+            keys: Some(vec!["ctrlassist/alive/daemon".to_string()]),
+        });
+        tokens.wait_for(Tokens::is_complete).await.unwrap();
+        assert_eq!(tokens.borrow().keys().count(), 1);
+        assert!(!*link.borrow());
+        fed.tell(FromBridge::Tokens {
+            session: "one".to_string(),
+            keys: None,
+        });
+        tokens
+            .wait_for(|tokens| !tokens.is_complete())
+            .await
+            .unwrap();
+        fed.tell(FromBridge::Link {
+            session: "one".to_string(),
+            lost: true,
+        });
+        link.wait_for(|lost| *lost).await.unwrap();
+
+        // The next session, or none, ends this one: its tokens are none.
+        fed.tell(FromBridge::NoDaemon);
+        fed.states
+            .wait_for(|state| matches!(state, State::NoDaemon))
+            .await
+            .unwrap();
+        fed.tell(FromBridge::Connecting);
+        fed.states
+            .wait_for(|state| matches!(state, State::Connecting))
+            .await
+            .unwrap();
+        assert_eq!(tokens.borrow().keys().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_call_ends_as_the_bridge_says_it_did() {
+        let mut fed = Fed::new();
+        let session = fed.session("one").await;
+        let key = || "ctrlassist/rpc/daemon/info".to_string();
+        let refusal = WireError::bad_request("no");
+        for (outcome, wanted) in [
+            (Outcome::Answered(json!({"a": 1})), "answered"),
+            (Outcome::Refused(refusal.clone()), "refused"),
+            (Outcome::Unavailable, "unavailable"),
+            (Outcome::Timeout, "timeout"),
+            (Outcome::NoReply, "no reply"),
+            (Outcome::Failed("why".to_string()), "failed"),
+        ] {
+            let calling = {
+                let session = Arc::clone(&session);
+                tokio::spawn(
+                    async move { session.call(key(), b"null".to_vec(), true, false).await },
+                )
+            };
+            let Some(FromPage::Call {
+                id,
+                session: on,
+                untimed: true,
+                reissue: false,
+                ..
+            }) = fed.asked.recv().await
+            else {
+                panic!("the call wasn't asked");
+            };
+            assert_eq!(on, "one");
+            // A reply to a call nobody made is dropped.
+            fed.tell(FromBridge::Replied {
+                id: id + 1000,
+                outcome: Outcome::Timeout,
+            });
+            fed.tell(FromBridge::Replied { id, outcome });
+            let ended = calling.await.unwrap();
+            let said = match &ended {
+                Ok(reply) => {
+                    assert_eq!(reply, br#"{"a":1}"#);
+                    "answered"
+                }
+                Err(RpcError::Service(error)) => {
+                    assert_eq!(error.code, ErrorCode::BadRequest);
+                    "refused"
+                }
+                Err(RpcError::Unavailable { .. }) => "unavailable",
+                Err(RpcError::Timeout { .. }) => "timeout",
+                Err(RpcError::NoReply { .. }) => "no reply",
+                Err(RpcError::Transport { .. }) => "failed",
+                Err(other) => panic!("{other:?}"),
+            };
+            assert_eq!(said, wanted);
+        }
+
+        // A request that isn't JSON is never asked.
+        let unasked = session.call(key(), b"not json".to_vec(), false, false);
+        assert!(matches!(unasked.await, Err(RpcError::Transport { .. })));
+
+        // A call under way as the bridge goes was dropped by it.
+        let calling = {
+            let session = Arc::clone(&session);
+            tokio::spawn(async move { session.call(key(), b"null".to_vec(), false, false).await })
+        };
+        assert!(matches!(
+            fed.asked.recv().await,
+            Some(FromPage::Call { .. })
+        ));
+        fed.tell.take();
+        assert!(matches!(
+            calling.await.unwrap(),
+            Err(RpcError::NoReply { .. })
+        ));
+        fed.states
+            .wait_for(|state| matches!(state, State::Connecting))
+            .await
+            .unwrap();
+        // And one asked after it has gone.
+        let after = session.call(key(), b"null".to_vec(), false, false).await;
+        assert!(matches!(after, Err(RpcError::NoReply { .. })));
+        assert!(session.declare_token(key()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn what_is_declared_is_held_until_dropped_and_a_sample_may_come_first() {
+        let mut fed = Fed::new();
+        let session = fed.session("one").await;
+        let (samples, mut taken) = mpsc::unbounded_channel();
+        let subscribing = {
+            let session = Arc::clone(&session);
+            tokio::spawn(async move {
+                let on_sample: OnSample = Box::new(move |sample| {
+                    let _ = samples.send(sample);
+                });
+                session
+                    .subscribe("ctrlassist/daemon".to_string(), true, on_sample)
+                    .await
+            })
+        };
+        let Some(FromPage::Subscribe {
+            id,
+            from_start: true,
+            ..
+        }) = fed.asked.recv().await
+        else {
+            panic!("the subscription wasn't asked");
+        };
+        // Its history comes before it is said to be declared.
+        fed.tell(FromBridge::Sample {
+            id,
+            key: "ctrlassist/daemon".to_string(),
+            body: Some(json!(1)),
+        });
+        assert_eq!(taken.recv().await.unwrap().body.as_deref(), Some(&b"1"[..]));
+        fed.tell(FromBridge::Declared { id });
+        let held = subscribing.await.unwrap().unwrap();
+        fed.tell(FromBridge::Sample {
+            id,
+            key: "ctrlassist/daemon".to_string(),
+            body: None,
+        });
+        assert_eq!(taken.recv().await.unwrap().body, None);
+        drop(held);
+        assert_eq!(fed.asked.recv().await, Some(FromPage::Drop { id }));
+
+        // One the bridge doesn't declare says why, and takes no sample.
+        let refused = {
+            let session = Arc::clone(&session);
+            tokio::spawn(async move {
+                session
+                    .subscribe("elsewhere".to_string(), false, Box::new(|_| {}))
+                    .await
+            })
+        };
+        let Some(FromPage::Subscribe { id, .. }) = fed.asked.recv().await else {
+            panic!("the subscription wasn't asked");
+        };
+        fed.tell(FromBridge::Undeclared {
+            id,
+            why: "not a key the bridge passes on".to_string(),
+        });
+        let why = refused.await.unwrap().unwrap_err();
+        assert_eq!(why.to_string(), "not a key the bridge passes on");
+
+        // A token is declared and held the same way.
+        let declaring = {
+            let session = Arc::clone(&session);
+            tokio::spawn(async move {
+                session
+                    .declare_token("ctrlassist/alive/x".to_string())
+                    .await
+            })
+        };
+        let Some(FromPage::Token { id, .. }) = fed.asked.recv().await else {
+            panic!("the token wasn't asked");
+        };
+        fed.tell(FromBridge::Declared { id });
+        drop(declaring.await.unwrap().unwrap());
+        assert_eq!(fed.asked.recv().await, Some(FromPage::Drop { id }));
+        assert!(format!("{session:?}").contains("one"));
     }
 }

@@ -257,3 +257,103 @@ fn outcome_of(outcome: Result<Vec<u8>, RpcError>) -> Outcome {
         Err(error) => Outcome::Failed(error.to_string()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use ctrlassist_protocol::error::WireError;
+    use futures_util::stream;
+    use serde_json::Value;
+
+    use super::*;
+
+    #[test]
+    fn a_call_s_end_is_told_as_it_ended() {
+        let key = || "ctrlassist/rpc/daemon/info".to_string();
+        assert_eq!(
+            outcome_of(Ok(b"{\"a\":1}".to_vec())),
+            Outcome::Answered(serde_json::json!({"a": 1}))
+        );
+        assert!(matches!(
+            outcome_of(Ok(b"not json".to_vec())),
+            Outcome::Failed(_)
+        ));
+        let refusal = WireError::bad_request("no");
+        assert_eq!(
+            outcome_of(Err(RpcError::Service(refusal.clone()))),
+            Outcome::Refused(refusal)
+        );
+        assert_eq!(
+            outcome_of(Err(RpcError::Unavailable { key: key() })),
+            Outcome::Unavailable
+        );
+        assert_eq!(
+            outcome_of(Err(RpcError::Timeout { key: key() })),
+            Outcome::Timeout
+        );
+        assert_eq!(
+            outcome_of(Err(RpcError::NoReply { key: key() })),
+            Outcome::NoReply
+        );
+        let failed = RpcError::Transport {
+            key: key(),
+            source: "closed".into(),
+        };
+        assert!(matches!(outcome_of(Err(failed)), Outcome::Failed(_)));
+    }
+
+    /// With no session, the page is told so, and what it asks is not
+    /// done and says why; a client that goes ends the serving.
+    #[tokio::test]
+    async fn a_page_served_with_no_session_is_refused_what_it_asks() {
+        let (states, said_states) = watch::channel(State::NoDaemon);
+        let client = DaemonClient::with_states(said_states);
+        let (ask, mut asked) = mpsc::unbounded_channel();
+        let (say, mut said) = mpsc::unbounded_channel();
+        let serving = tokio::spawn(async move {
+            let frames = stream::poll_fn(move |context| asked.poll_recv(context));
+            serve(&client, frames, say).await;
+        });
+        // Whichever the client had as this began, it comes to none.
+        loop {
+            match said.recv().await.unwrap() {
+                FromBridge::NoDaemon => break,
+                FromBridge::Connecting => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        let session = || "none".to_string();
+        ask.send(FromPage::Call {
+            id: 1,
+            session: session(),
+            key: "ctrlassist/rpc/daemon/info".to_string(),
+            body: Value::Null,
+            untimed: false,
+            reissue: false,
+        })
+        .unwrap();
+        assert!(matches!(
+            said.recv().await,
+            Some(FromBridge::Replied {
+                id: 1,
+                outcome: Outcome::Failed(_)
+            })
+        ));
+        ask.send(FromPage::Token {
+            id: 2,
+            session: session(),
+            key: "ctrlassist/alive/x".to_string(),
+        })
+        .unwrap();
+        assert!(matches!(
+            said.recv().await,
+            Some(FromBridge::Undeclared { id: 2, .. })
+        ));
+        ask.send(FromPage::Drop { id: 2 }).unwrap();
+        // The state said again is told again.
+        states.send_replace(State::Connecting);
+        assert_eq!(said.recv().await, Some(FromBridge::Connecting));
+        // The page gone, it is served no longer.
+        drop(ask);
+        serving.await.unwrap();
+    }
+}

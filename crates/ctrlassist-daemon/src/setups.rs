@@ -3821,15 +3821,22 @@ impl Reactor {
             slot.again = true;
             return;
         }
-        // A pad another setup has taken meanwhile is that setup's.
+        // A pad another setup has taken meanwhile is that setup's. One
+        // closed to this user, as a stream's pad is until its host hands
+        // it over, wouldn't open: it is brought back once it is open.
         let wanted = slot.pad.as_deref().and_then(|pad| {
             if self.book.user(pad).is_some_and(|user| user != name) {
                 return None;
             }
+            let node = self.book.node(pad)?;
+            let handed = self.book.handed();
+            if closed_to_us(node, &handed) {
+                return None;
+            }
             Some(Wanted {
                 id: pad.to_string(),
-                node: self.book.node(pad)?.to_path_buf(),
-                handed: self.book.handed(),
+                node: node.to_path_buf(),
+                handed,
             })
         });
         let Some(wanted) = wanted else {
@@ -6598,6 +6605,41 @@ mod tests {
             assert_eq!(waiting(&rig).as_deref(), Some(ASSIST), "open, seat {seat}");
             finish(&mut rig.reactor).await;
         }
+    }
+
+    /// A pad a held setup names that comes back closed to this user, as a
+    /// stream's pad does until its host hands it over, isn't opened then,
+    /// which would fail: it is brought back once it is open.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_named_pad_closed_to_this_user_is_brought_back_once_it_is_open() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("event9");
+        std::fs::write(&node, b"").unwrap();
+        let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
+        mode(0).unwrap();
+        if !closed_to_us(&node, &Handed::default()) {
+            return;
+        }
+        let mut rig = rig().await;
+        rig.reactor
+            .book
+            .arrived(&connecting(PRIMARY, node.to_str().unwrap()));
+        follow(&mut rig.reactor, 7, Phase::Held);
+        let returning =
+            |rig: &Rig, source: usize| rig.reactor.setups.entries["couch"].slots[source].returning;
+        let source = (rig.reactor.setups.entries["couch"].slots.iter())
+            .position(|slot| slot.pad.as_deref() == Some(PRIMARY))
+            .unwrap();
+
+        rig.reactor.bring_back("couch", source);
+        assert!(!returning(&rig, source), "closed, it isn't opened");
+
+        mode(0o600).unwrap();
+        rig.reactor.bring_back("couch", source);
+        assert!(returning(&rig, source), "open, it is");
+        finish(&mut rig.reactor).await;
     }
 
     /// Each pad a part names exactly is that part's: a part named by

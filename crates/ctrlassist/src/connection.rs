@@ -69,6 +69,7 @@ use zenoh_ext::{AdvancedSubscriber, AdvancedSubscriberBuilderExt, HistoryConfig,
 use self::open::{ZenohOpener, open_next_session};
 use self::socket::{SocketWatcher, WatchSocket};
 use crate::task::Task;
+use crate::time;
 use crate::{BoxError, Error, Result, Service};
 
 /// Returns whether the liveliness token `key` belongs to `service`: the
@@ -511,7 +512,7 @@ impl Connection {
     /// is slow to admit the zenoh session.
     pub(crate) async fn wait_session(&self) -> Option<Arc<DaemonSession>> {
         let mut states = self.subscribe();
-        let found = tokio::time::timeout(
+        let found = time::timeout(
             MATCHING_DEADLINE,
             states.wait_for(|state| !matches!(state, ConnectionState::Connecting)),
         )

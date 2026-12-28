@@ -18,6 +18,7 @@ use crate::handshake::Handshake;
 use crate::lifetime::{self, LifetimeMirror};
 use crate::mirror::{DaemonMirror, TrayMirror};
 use crate::presence::Clients;
+use crate::time;
 use crate::{
     Announcement, Client, ClientKind, DaemonState, Error, HostReport, IdentifyBy, Identity,
     NotificationSettings, NotificationSettingsPatch, Pad, PadMirror, PresetForm, Problem, Profile,
@@ -1173,7 +1174,7 @@ pub struct StateWatcher {
 #[derive(Debug)]
 struct FallbackPoll {
     every: Duration,
-    next: tokio::time::Instant,
+    next: time::Instant,
 }
 
 /// What woke [`StateWatcher::next`].
@@ -1219,7 +1220,7 @@ impl StateWatcher {
             replay: replay.into(),
             daemon: Some(daemon),
             tray,
-            poll: tokio::time::Instant::now()
+            poll: time::Instant::now()
                 .checked_add(every)
                 .filter(|_| !every.is_zero())
                 .map(|next| FallbackPoll { every, next }),
@@ -1297,7 +1298,7 @@ impl StateWatcher {
         if self
             .poll
             .as_ref()
-            .is_some_and(|poll| poll.next <= tokio::time::Instant::now())
+            .is_some_and(|poll| poll.next <= time::Instant::now())
         {
             self.reschedule();
             return Some(StateEvent::FallbackPoll);
@@ -1311,7 +1312,7 @@ impl StateWatcher {
     /// far ahead, the poll is turned off.
     fn reschedule(&mut self) {
         if let Some(poll) = &mut self.poll {
-            match tokio::time::Instant::now().checked_add(poll.every) {
+            match time::Instant::now().checked_add(poll.every) {
                 Some(next) => poll.next = next,
                 None => self.poll = None,
             }
@@ -1334,7 +1335,7 @@ async fn recv(
 /// off.
 async fn wait_due(poll: Option<&FallbackPoll>) {
     match poll {
-        Some(poll) => tokio::time::sleep_until(poll.next).await,
+        Some(poll) => time::sleep_until(poll.next).await,
         None => std::future::pending().await,
     }
 }

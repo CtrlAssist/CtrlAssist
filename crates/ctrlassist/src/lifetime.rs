@@ -52,6 +52,7 @@ use crate::client::EVENT_CAPACITY;
 use crate::connection::{self, Connection, ConnectionState, DaemonSession, Sample, Subscription};
 use crate::handshake::Handshake;
 use crate::task::Task;
+use crate::time;
 use crate::{Result, Service, ServiceInfo, StateEvent};
 
 /// The wait before a failed subscription is first retried. It doubles
@@ -394,7 +395,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     /// arrives. It then checks the service's version and waits for the
     /// history to arrive.
     fn begin_lifetime(&self, session: &Arc<DaemonSession>) -> Lifetime {
-        let deadline = tokio::time::Instant::now() + HYDRATE_DEADLINE;
+        let deadline = time::Instant::now() + HYDRATE_DEADLINE;
         let pumps = PumpTasks::default();
         let setup = Task::spawn({
             let this = self.clone();
@@ -445,7 +446,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             if let Err(e) = checked {
                 debug!(service = %M::SERVICE, error = &e as &(dyn std::error::Error + 'static), ?backoff, "version check failed; retrying");
             }
-            tokio::time::sleep(backoff).await;
+            time::sleep(backoff).await;
             backoff = (backoff * 2).min(CHECK_RETRY_MAX);
         }
     }
@@ -489,7 +490,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             if answered {
                 return;
             }
-            tokio::time::sleep(backoff).await;
+            time::sleep(backoff).await;
             backoff = (backoff * 2).min(CHECK_RETRY_MAX);
         }
     }
@@ -507,7 +508,7 @@ impl<M: Mirror> LifetimeMirror<M> {
     async fn wait_hydrated(
         &self,
         mut events: broadcast::Receiver<StateEvent>,
-        deadline: tokio::time::Instant,
+        deadline: time::Instant,
     ) {
         let info = loop {
             if let Some(info) = self.handshake.info() {
@@ -516,7 +517,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             tokio::select! {
                 // Any event, a lag included, is a cue to look again.
                 _ = events.recv() => {}
-                () = tokio::time::sleep_until(deadline) => break None,
+                () = time::sleep_until(deadline) => break None,
             }
         };
         let asked = info.is_some() && self.handshake.known_mismatch().is_none();
@@ -546,7 +547,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             }
             tokio::select! {
                 () = arrived => {}
-                () = tokio::time::sleep_until(deadline) => break,
+                () = time::sleep_until(deadline) => break,
             }
         }
         self.lock().hydrated = true;
@@ -594,7 +595,7 @@ impl<M: Mirror> LifetimeMirror<M> {
             warn!(service = %M::SERVICE, %error, ?backoff, "couldn't subscribe to the service's keys; retrying");
             // Dropping each pump drops its subscription.
             drop(pumps.take());
-            tokio::time::sleep(backoff).await;
+            time::sleep(backoff).await;
             backoff = (backoff * 2).min(SUBSCRIBE_RETRY_MAX);
         }
     }

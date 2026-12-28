@@ -23,6 +23,8 @@ mod snapshot;
 #[cfg(feature = "client")]
 mod task;
 #[cfg(feature = "client")]
+mod time;
+#[cfg(feature = "client")]
 mod view;
 
 #[cfg(feature = "client")]

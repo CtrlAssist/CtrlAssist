@@ -5883,8 +5883,8 @@ mod tests {
     /// A setup's virtual pads are made for the Moonshine stream its pads
     /// are of, so a profile that brings it a pad of a stream they weren't
     /// made for, or leaves it none of the stream's they were, costs a start
-    /// afresh. One of the stream's they were made for, by its user, costs
-    /// nothing.
+    /// afresh. One of the stream's they were made for, by its user, is
+    /// taken as the setup runs.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_pad_of_a_stream_the_virtual_pads_were_not_made_for_is_another_start() {
         // A client's pad of this user's streams, named before it has ever
@@ -5895,19 +5895,44 @@ mod tests {
         let mut rig = rig().await;
         follow(&mut rig.reactor, 7, Phase::Held);
         rig.reactor.profiles.put("couch", &streamed).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(cost.disruptive, "its virtual pad is the desktop's");
+        let updating = ask_update(&mut rig).await;
+        assert!(
+            matches!(
+                rig.reactor.setups.entries["couch"].stopping,
+                Some(Waiting::Update(_))
+            ),
+            "its virtual pad is the desktop's"
+        );
+        drop(updating);
 
         // Made for another of the user's sessions.
         follow_as(&mut rig.reactor, 8, Phase::Held, &streamed);
         let session = format!("moonshine/{user}/a1b2c3d4/0");
         let entry = rig.reactor.setups.entries.get_mut("couch").unwrap();
         entry.stream = Stream::of_phys(&session).map(|(stream, _)| stream);
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(!cost.disruptive, "its virtual pad is the stream's user's");
+        let updating = ask_update(&mut rig).await;
+        assert!(
+            rig.reactor.setups.entries["couch"].taking.is_some(),
+            "its virtual pad is the stream's user's"
+        );
+        rig.reactor
+            .reported(Report::GraphTaken {
+                setup: SetupId(8),
+                old: graph_of(&streamed),
+            })
+            .await;
+        finish(&mut rig.reactor).await;
+        assert!(!updating.await.unwrap().unwrap().disruptive);
         rig.reactor.profiles.put("couch", PROFILE).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(cost.disruptive, "its virtual pad would be the desktop's");
+        let updating = ask_update(&mut rig).await;
+        assert!(
+            matches!(
+                rig.reactor.setups.entries["couch"].stopping,
+                Some(Waiting::Update(_))
+            ),
+            "its virtual pad would be the desktop's"
+        );
+        drop(updating);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -6910,7 +6935,7 @@ mod tests {
         // pad about to go.
         let xbox = format!("{PROFILE}identity = \"xbox\"\n");
         rig.reactor.profiles.put("couch", &xbox).unwrap();
-        let updating = ask_update(&mut rig, true).await;
+        let updating = ask_update(&mut rig).await;
         let (say, mut sent) = tokio::sync::mpsc::unbounded_channel();
         let tag = "moonshine/1000/e5f6a7b8/".to_string();
         rig.reactor

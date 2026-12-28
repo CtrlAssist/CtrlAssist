@@ -71,7 +71,7 @@ Then restart the game.
 - **"on", and still silent:** the game is playing somewhere else. Choose the device called **CtrlAssist** and the profile's name, in the game or in your desktop's sound settings, and check its volume there.
 - **Only one side is heard:** the controller's speaker plays the right side alone. Headphones have both. Over Bluetooth it plays both together.
 - **No haptics, or not for long:** they follow **Rumble**, and need the controller [hidden](../guide/audio.md#haptics-follow-rumble).
-- **Haptics that follow the music and voices, not what happens in the game:** CtrlAssist's device is your default output, and a game under Proton sends a virtual DualSense no haptics of its own; the controllers vibrate to its whole sound, [audio-to-haptics](../guide/audio.md#haptics-follow-rumble).
+- **Haptics that follow the music and voices, not what happens in the game:** CtrlAssist's device is your default output, and a game under Proton sends a virtual DualSense on USB no haptics of its own; the controllers vibrate to its whole sound, [audio-to-haptics](../guide/audio.md#haptics-follow-rumble). Under GE-Proton, make it [On Bluetooth](../guide/profiles.md#identity), and the DualSenses behind it on Bluetooth feel the game's own ([Haptics source](../guide/audio.md#haptics-source)).
 
 ## The game sees two controllers with a Steam Controller
 

@@ -140,6 +140,10 @@
           package = self.packages.${system}.default;
           module = self.nixosModules.default;
         };
+        checks.web = pkgs.callPackage ./packaging/nix/test-web.nix {
+          package = self.packages.${system}.default;
+          module = self.nixosModules.default;
+        };
 
         # The tray's pictures for the user guide, from a Plasma session in
         # a virtual machine. Not a check: it is built when the pictures

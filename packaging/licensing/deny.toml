@@ -7,12 +7,14 @@
 # checked on their own schedule, so a newly disclosed one against an
 # unchanged dependency doesn't gate unrelated changes.
 
-# Only the platforms shipped for. Without this, cargo-deny considers every
-# target triple and reports duplicates among crates never compiled here.
+# Only the platforms shipped for, a browser among them for the web
+# interface's page. Without this, cargo-deny considers every target
+# triple and reports duplicates among crates never compiled here.
 [graph]
 targets = [
     { triple = "x86_64-unknown-linux-gnu" },
     { triple = "aarch64-unknown-linux-gnu" },
+    { triple = "wasm32-unknown-unknown" },
 ]
 
 [licenses]

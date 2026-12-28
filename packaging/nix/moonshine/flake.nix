@@ -28,9 +28,10 @@
     };
 
     # The tail of the fork's stack, on `isolation`: a remapper on the host asked about a client's
-    # pads and handed them, and a client's pads' haptics sent as the Sunshine fork's PCM when it asks.
+    # pads and handed them, a client's pads' haptics sent as the Sunshine fork's PCM when it asks,
+    # and the remapper told the session's PipeWire.
     moonshine-stack = {
-      url = "github:CtrlAssist/moonshine/vplus-haptics";
+      url = "github:CtrlAssist/moonshine/stream-sound";
       inputs.nixpkgs.follows = "ctrlassist/nixpkgs";
     };
   };

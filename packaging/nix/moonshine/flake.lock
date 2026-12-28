@@ -178,16 +178,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1798483653,
-        "narHash": "sha256-1KjInQLr2VW71EhZOX1uNIgZXJwXGgKSbr+jk9zX4hk=",
+        "lastModified": 1798497806,
+        "narHash": "sha256-CUJhSjFcwdnsp0LCCSUcqu8TVFDpajywGyOA61ztvcQ=",
         "owner": "CtrlAssist",
         "repo": "moonshine",
-        "rev": "b6e96653b5bdd9544aeef099808031b3c2dea154",
+        "rev": "525d94f91de6df58c8fed1ad1433b00418d87ed3",
         "type": "github"
       },
       "original": {
         "owner": "CtrlAssist",
-        "ref": "vplus-haptics",
+        "ref": "stream-sound",
         "repo": "moonshine",
         "type": "github"
       }

@@ -4,7 +4,7 @@
 
 - **Status:** the approach, planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. Nothing is built but the spikes, which are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
 - **Branch:** `feat/web-interface`, the plan and the build on one line, on top of [the removal](kept-profile-runs.md)'s `refactor/remove-update` (#169), which the maintainer put first on 2026-12-27.
-- **Next action:** [the bridge](#the-bridge) built, its first step first: the SDK's upper layers taken off zenoh's own types, on the desktop, with nothing changed in what they do.
+- **Next action:** [the bridge](#the-bridge)'s last step, the page's end, which reading for it found to be three: the protocol's rpc table and its call error taken off zenoh; a session of the bridge's kind beside zenoh's in the SDK's connection; and the browser's own socket, tasks and clock under it. Whether that session is a second kind at run time or the other target's at compile time is put to the maintainer first. Built: the session's surface, the frames and the service's end, and the clients' clock named in one place.
 
 ## Goal
 
@@ -138,7 +138,7 @@ How the page reaches the daemon, as the maintainer chose on 2026-12-28 after [th
 | | the services' tokens, whole at each change |
 | | the session's id, and whether its link to the daemon is lost, at each change |
 
-Only keys under `ctrlassist/` are taken. The frames' types are a plain module of the SDK, so both ends are one definition.
+Only keys under `ctrlassist/` are taken. The frames' types are a plain module of the SDK, so both ends are one definition. As built, each thing the page asks names the session it is asked on, and one asked on a session that has gone is not done: the page declares again on each session, as a client's own mirrors do, in place of the bridge doing it for the page.
 
 **Both ends live in the SDK.** The page's end is the connection built for a browser. The service's end is a function of the SDK's that takes a socket's two halves and serves one page on the SDK's own connection, so that it finds the daemon, waits for it and loses it exactly as a client does; the web service hands it each WebSocket and is otherwise the guard and the page's files. One test then runs a client through both ends against a daemon, with no browser.
 
@@ -152,6 +152,12 @@ Only keys under `ctrlassist/` are taken. The frames' types are a plain module of
 4. The page's end: the connection for a browser, and the SDK with its `client` feature built for `wasm32-unknown-unknown` in the gate; the test of a client through both ends.
 
 Then the window's driver, as the steps above have it.
+
+**Found on reaching the fourth,** on 2026-12-28, which is more than one step:
+
+- **The protocol's rpc table is tied to zenoh where the page needs it.** The markers a client calls by (`setup::Start` and the rest, with each rpc's key, its types and whether it may wait) are made by the same macro as the daemon's side of them, which takes zenoh's query; and a call's error carries zenoh's own error. The markers and the error have to be had without the `transport` feature, the daemon's side staying behind it.
+- **The page's end is better a second kind of session at run time than the browser's at compile time.** Written against a pair of channels of frames, it builds on the desktop too, and the test the design promises, a client through both ends against a daemon with no browser, can be written; only what turns a browser's WebSocket into those channels is the browser's alone. The cost is that the SDK's session becomes one of two kinds where it was one, and a client gains a way to be made on a bridge.
+- **The third step came to one file,** the clock: a task was in one place already, and the browser's sides of both are written with the page's end, where they first compile.
 
 ## What the spikes found
 

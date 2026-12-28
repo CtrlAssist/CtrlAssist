@@ -37,7 +37,7 @@ Seen in a stream from Moonshine 0.24 (the fork's `remapper-2`, rebased onto 0.24
 
 ## What could carry haptics to a virtual pad
 
-For a stream with no setup, GE-Proton and the bridge below together carry them; for a setup's virtual DualSense, none decided.
+For a stream with no setup, GE-Proton and the bridge below together carry them; for a setup's virtual DualSense, the same with a Bluetooth form of the setup's, planned and built in [#165](https://github.com/CtrlAssist/CtrlAssist/pull/165) and [#167](https://github.com/CtrlAssist/CtrlAssist/pull/167), and felt through a stream (below).
 
 - **GE-Proton's Bluetooth path, which pairs without a USB device.** Seen on 2026-12-27 with GE-Proton11-17, `PROTON_USE_PIPEWIRE=1` and Steam Input off, Cyberpunk 2077 and a DualSense on Bluetooth, no setup running, logged with `PROTON_LOG=+winebus,+hid,+mmdevapi,+pipewire`:
   - The pad was presented to the game as one on USB (`Using DualSense USB report descriptor`), and the game's output reports were turned into Bluetooth report `0x31`.
@@ -49,7 +49,10 @@ For a stream with no setup, GE-Proton and the bridge below together carry them; 
 - **A bridge in the Moonshine fork,** for the stream's end, built on the fork's `vplus-haptics` branch: Moonshine reads `x-ml-general.featureFlags`, and a client offering `0x04` gets the haptics as `0x550A` with the 28-byte header. Seen on 2026-12-27, Cyberpunk 2077 under GE-Proton11-17 (`PROTON_USE_PIPEWIRE=1`, Steam Input off), streamed to Moonlight V+ with "DualSense system Bluetooth output" and "Allow experimental haptic protocols" on:
   - **One DualSense on the tablet, no setup running:** Moonshine logged that the client takes PCM, and trigger effects and the game's authored haptics were felt.
   - **Two DualSenses behind a setup's virtual DualSense:** the setup held both of Moonshine's pads, the game held the setup's, on USB with no USB device above it, and no haptics endpoint was made; trigger effects and rumble only.
+- **A setup's virtual DualSense on Bluetooth,** on a profile's request, which GE-Proton pairs as it pairs a real one, and whose haptics the daemon passes to the Bluetooth pads behind: seen on 2026-12-27 through a stream to Moonlight V+, Cyberpunk 2077 under GE-Proton11-17 with Steam Input off:
+  - **One DualSense on the tablet, behind a disguise on Bluetooth:** trigger effects and the game's haptics felt. GE-Proton exposed the virtual pad as a USB DualSense with a container from its address, and the daemon's writer for the pad behind wrote some 93 haptics reports a second. Turned on with the game running, the haptics came without a restart.
+  - **Two DualSenses on the tablet:** nothing felt, trigger effects included, on either form, though every hop to Moonshine's pads carried the game's reports. Moonlight V+ asked for no PCM in a session begun with two, and a second joining a session begun with one turned the first's haptics back into rumble. Moonlight V+ plays haptics and trigger effects for one DualSense alone.
 
 **Risk.** Moderate for the maintainer's own use: a game's haptics are lost behind any virtual DualSense, at the desk too, though trigger effects and rumble pass. The game's mix on the actuators, by the default output, is no substitute for them.
 
-**Closes when** a game's authored haptics are felt on a pad behind a setup's virtual DualSense, on the desktop and through a stream. A stream with no setup already gets them.
+**Closes when** a game's authored haptics are felt on a pad behind a setup's virtual DualSense, on the desktop and through a stream. A stream with no setup gets them, and one with a setup's virtual DualSense on Bluetooth; the desk is still to be tried, and Moonlight V+ with two DualSenses gets neither.

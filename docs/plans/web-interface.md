@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** built as far as the settings window running in a browser. The approach was planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. The spikes are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
-- **Branch:** a GitHub Stack, one pull request for each piece of work, from `main`: the removal (#169), this plan (#182), the model's changes (#183), what builds for a browser and the SDK's seam (#184), the bridge (#185), the web service (#187), the window as its page.
+- **Branch:** a GitHub Stack, one pull request for each piece of work, from `main`: the removal (#169), this plan (#182), the model's changes (#183), what builds for a browser and the SDK's seam (#184), the bridge (#185), the web service (#187), the window as its page (#189). The advisory that turned every check red on 2026-12-28 is fixed apart from the stack, from `main` (#188).
 - **Next action:** the token for the port, before any package ships the web service; then the run from Steam's overlay with a pad, and the packages. Built, and seen in Chrome on 2026-12-28: `ctrlassist service web` serves [the settings window as a page](#the-window-in-a-browser), every pane of it, steered by keys, fed by the SDK's own client through the bridge. It showed the daemon's pads, profiles and health and the tray's settings, copied the diagnostic bundle, kept its couch mode between visits, and changed a profile of a daemon started for the purpose.
 
 ## Goal

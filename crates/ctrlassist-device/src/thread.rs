@@ -375,6 +375,18 @@ fn offer_frame(
     offer_sinks(views, sinks, graph);
 }
 
+/// Adds the pads of `reached` to `claimed`, and returns those that weren't
+/// in it yet: called for virtual pads in turn, it gives each pad to the
+/// first that reaches it.
+fn claim(claimed: &mut SourceSet, reached: SourceSet) -> SourceSet {
+    let mut own = SourceSet::EMPTY;
+    for source in reached.iter().filter(|source| !claimed.contains(*source)) {
+        own |= SourceSet::from(source);
+    }
+    *claimed |= reached;
+    own
+}
+
 /// Names a setup to the input thread.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct SetupId(pub u32);
@@ -1011,9 +1023,15 @@ impl Setup {
         // actuators goes, block by block, to the pads its feedback goes to,
         // with where its profile has their actuators' haptics come from: a
         // DualSense on Bluetooth among them plays it, and no other pad does.
+        // A pad plays one game's haptics at its own pace, so one that
+        // several such virtual pads reach is the first one's: only that one
+        // says where the pad's haptics come from and sends it any.
+        let mut claimed = SourceSet::EMPTY;
         for (index, sink) in sinks.iter_mut().enumerate() {
-            let targets = graph.feedback_targets(SinkId(index));
-            let haptics_source = sink.haptics_source();
+            let Some(haptics_source) = sink.haptics_source() else {
+                continue;
+            };
+            let targets = claim(&mut claimed, graph.feedback_targets(SinkId(index)));
             for source in targets.iter() {
                 if let Some(Some(pad)) = pads.get_mut(source.0) {
                     pad.set_haptics_source(haptics_source);
@@ -2214,6 +2232,22 @@ mod tests {
             assert_eq!(Kind::of(own), None);
             assert!(!is_raw(own));
         }
+    }
+
+    /// Virtual pads claiming pads in turn, as those that carry a game's
+    /// haptics do: each pad is the first's that reaches it, and a later
+    /// one has only those no virtual pad before it reached.
+    #[test]
+    fn a_pad_is_claimed_by_the_first_virtual_pad_that_reaches_it() {
+        let set = |sources: &[usize]| {
+            SourceSet::of(&sources.iter().map(|at| SourceId(*at)).collect::<Vec<_>>())
+        };
+        let mut claimed = SourceSet::EMPTY;
+        assert_eq!(claim(&mut claimed, set(&[0, 1])), set(&[0, 1]));
+        assert_eq!(claim(&mut claimed, set(&[1, 2])), set(&[2]));
+        assert_eq!(claim(&mut claimed, set(&[0, 2])), SourceSet::EMPTY);
+        assert_eq!(claim(&mut claimed, SourceSet::EMPTY), SourceSet::EMPTY);
+        assert_eq!(claimed, set(&[0, 1, 2]));
     }
 
     /// Two pads into a toggle and no virtual pad: a setup that needs no

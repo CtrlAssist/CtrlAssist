@@ -1273,6 +1273,74 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
     unreachable!("no report set both: {:?}", real.outputs());
 }
 
+/// What a game writes a virtual DualSense on Bluetooth for its actuators,
+/// as GE-Proton does, reaches a DualSense on Bluetooth behind it, through
+/// the input thread and the pad's writer, as a report of the pad's own.
+#[test]
+fn a_game_s_haptics_on_a_bluetooth_virtual_dualsense_reach_a_bluetooth_pad_behind_it() {
+    const TEST: &str =
+        "a_game_s_haptics_on_a_bluetooth_virtual_dualsense_reach_a_bluetooth_pad_behind_it";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let real = ctrlassist_test::FakeBluetoothDualSense::new(0x3a).unwrap();
+    let data = ctrlassist_test::synthetic_dualsense(true);
+    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b3a), true)
+        .unwrap()
+        .with_haptics_source(ctrlassist_device::HapticsSource::Game);
+    let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
+    let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
+    if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
+        || !ctrlassist_test::can_open_raw(TEST, &sink_raw, true)
+    {
+        return;
+    }
+    let mut pad = writable(real.event_node());
+    let raw: OwnedFd = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&real_raw)
+        .unwrap()
+        .into();
+    pad.set_raw(raw).unwrap();
+    let graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
+        switches: Vec::new(),
+        sources: vec![source()],
+        nodes: vec![],
+        sinks: vec![Input::Source(PRIMARY)],
+    })
+    .unwrap();
+    let setup = Setup::new(graph, vec![Some(pad)], vec![sink]);
+    let (thread, _reports) = InputThread::spawn().unwrap();
+    thread.send(Command::Start(ID, Box::new(setup))).unwrap();
+
+    use std::io::Write as _;
+    let mut game = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&sink_raw)
+        .unwrap();
+    let mut audio = vec![0x32, 0x00, 0x92, 64];
+    audio.extend_from_slice(&[0x21u8; 64]);
+    audio.resize(142 - 4, 0);
+    let checksum = ctrlassist_test::playstation_crc32(0xa2, &audio);
+    audio.extend_from_slice(&checksum.to_le_bytes());
+    // The game writes on as it would, at the pace of its sound, until the
+    // pad has been sent one.
+    let felt = |sent: &Vec<u8>| sent.first() == Some(&0x32) && sent.get(10) == Some(&0x21);
+    for _ in 0..400 {
+        if real.outputs().iter().any(felt) {
+            return;
+        }
+        game.write_all(&audio).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    unreachable!(
+        "the pad was sent none of the game's haptics: {:?}",
+        real.outputs()
+    );
+}
+
 /// A pad told apart by its lights alone blinks them over the color a game
 /// gave it, on and off for as long as was asked, with its motors left
 /// alone; and then it shows the game's color again.

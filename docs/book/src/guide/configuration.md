@@ -28,6 +28,8 @@ mode = "priority"
 primary = "0a:1b:2c:3d:4e:14"
 assist = "model:054c:09cc"
 identity = "xbox"       # optional
+bluetooth = false       # optional
+haptics-source = "auto" # optional
 rumble = "primary"      # optional
 speaker = "all"         # optional
 microphone = "primary"  # optional
@@ -58,6 +60,10 @@ A `disguise` has one controller, so each of the three is `all` or `none` there.
 `hide` is how the real controllers are kept from games while the arrangement runs, in any profile, a preset or not: `full` (the default), `grab` or `none`, which the GUI calls Hidden, Grabbed and Visible. See [Visibility](./profiles.md#visibility).
 
 `identity` is what the virtual controller presents itself as: `generic` (the default), `xbox`, `dualsense` or `steam-controller`; `ctrlassist identities` lists them and whether each can be made on this machine. See [Identity](./profiles.md#identity).
+
+`bluetooth = true` has a virtual DualSense say it is on Bluetooth, for a game under GE-Proton to give it its own haptics; another identity passes over it. See [Identity](./profiles.md#identity).
+
+`haptics-source` is where the haptics of the DualSenses on Bluetooth behind it come from, for the four presets that feel a game's rumble: `auto` (the default), `game`, `sound` or `both`. See [Haptics source](./audio.md#haptics-source).
 
 `managed = true` has the daemon start the profile whenever its controllers are connected. See [Managed](./profiles.md#managed).
 
@@ -131,7 +137,7 @@ identity = "xbox"
 
 - A **source** is a controller. `deadzone` treats a stick or a trigger resting inside it as untouched: a number from 0 to less than 1, the whole of its travel, and 0.1 if it isn't written. A preset of one controller (`unicast`, `multicast`, `disguise`) gives its source 0: with nobody to take over from, a deadzone would only keep small movements from the game.
 - A **node** combines. A `mux` takes several `inputs` to one output, by `priority`, `average` or `toggle`. A `demux` takes one `input` to several `outputs`, `unicast` or `multicast`; its outputs are called `name.0`, `name.1` and so on.
-- A **sink** is a virtual controller, following a source or a node.
+- A **sink** is a virtual controller, following a source or a node. It takes `identity`, `bluetooth` and `haptics-source` as a preset does.
 - `engage` and `release` are how far a stick or trigger must move for a mux to count an input as touching it, and how far back before it lets go.
 - `feedback` says who feels rumble: `"active"` (whoever is playing), `"none"`, or a list of a mux's inputs.
 - `switch` is the button that hands over a toggle or a unicast: a [button's name](#button-names), on any of its inputs; a table that says whose button it is, `{ button = "select", input = "one" }`, for a mux; or `false` for none.
@@ -179,7 +185,7 @@ ctrlassist update couch --dry-run   # what would it cost?
 ctrlassist update couch
 ```
 
-An update that keeps the same virtual controllers, as many and of the same identities, is applied as the setup runs, and a game notices nothing: other controllers, a mode, a threshold, a rule, a deadzone, who feels rumble, the switch button, even how the parts are wired. A controller that is swapped out is given back to the system and the new one hidden; one that only changes parts stays as it is. A toggle goes on with whoever had control, and toggles that follow one switch go on together: with what they had where that is still one choice for all of them, and with their first otherwise. Changing a virtual controller's identity, how many there are, or `hide`, restarts the setup, which a game sees as its controller disconnecting and a new one connecting. `update` says which it is, before and after. If the profile as kept is wrong or gone, the setup carries on as it was.
+An update that keeps the same virtual controllers, as many and of the same identities, is applied as the setup runs, and a game notices nothing: other controllers, a mode, a threshold, a rule, a deadzone, who feels rumble, the switch button, even how the parts are wired. A controller that is swapped out is given back to the system and the new one hidden; one that only changes parts stays as it is. A toggle goes on with whoever had control, and toggles that follow one switch go on together: with what they had where that is still one choice for all of them, and with their first otherwise. Changing a virtual controller's identity, `bluetooth` or `haptics-source`, how many there are, or `hide`, restarts the setup, which a game sees as its controller disconnecting and a new one connecting. `update` says which it is, before and after. If the profile as kept is wrong or gone, the setup carries on as it was.
 
 ### Editing the files by hand
 

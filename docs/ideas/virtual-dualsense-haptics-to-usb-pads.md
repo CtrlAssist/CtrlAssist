@@ -1,6 +1,6 @@
 # A game's haptics to a USB pad behind a Bluetooth virtual DualSense
 
-A setup's virtual DualSense in its Bluetooth form is written a game's authored haptics by GE-Proton, as Bluetooth reports, and the daemon passes them on to the Bluetooth pads behind it ([the plan](../plans/virtual-dualsense-bluetooth.md)).
+A setup's virtual DualSense in its Bluetooth form is written a game's authored haptics by GE-Proton, as Bluetooth reports, and the daemon passes them on to the Bluetooth pads behind it ([the PlayStation identity](../architecture.md#the-playstation-identity)).
 
 **The idea.** The same haptics to a DualSense on USB behind it: the 3 kHz samples brought up to 48 kHz and played into the rear pair of the pad's own card.
 

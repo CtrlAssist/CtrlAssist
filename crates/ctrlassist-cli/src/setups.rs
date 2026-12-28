@@ -1,5 +1,5 @@
-//! `start`, `stop`, `update`, `select`, `reload` and `setups`: running a
-//! kept profile, changing what runs, and what is running.
+//! `start`, `stop`, `select`, `reload` and `setups`: running a kept
+//! profile, changing what runs, and what is running.
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -18,19 +18,6 @@ pub(crate) async fn start(socket: &Path, profile: &str) -> Result<()> {
 pub(crate) async fn stop(socket: &Path, setup: &str) -> Result<()> {
     let (client, _watcher) = connect(socket).await?;
     client.stop_setup(setup).await?;
-    Ok(())
-}
-
-pub(crate) async fn update(socket: &Path, setup: &str, dry_run: bool) -> Result<()> {
-    let (client, _watcher) = connect(socket).await?;
-    let updated = client.update_setup(setup, !dry_run).await?;
-    let said = match (dry_run, updated.disruptive) {
-        (true, true) => "would restart: games would see the virtual pads disconnect and connect",
-        (true, false) => "would apply without a game noticing",
-        (false, true) => "restarted: games saw the virtual pads disconnect and connect",
-        (false, false) => "applied without a game noticing",
-    };
-    writeln!(io::stdout(), "{setup}: {said}")?;
     Ok(())
 }
 
@@ -125,6 +112,21 @@ fn audio_parts(setup: &Setup, sink: &SetupSink, audio: Option<&Audio>) -> Vec<(S
     .collect()
 }
 
+/// What a setup is in, why if it says, and why it runs another text
+/// of its profile than is kept, for as long as it does. The reasons
+/// quote a profile's text and a pad's name, which a terminal would
+/// obey.
+fn phase_of(setup: &Setup) -> String {
+    let mut phase = setup.phase.as_str().to_string();
+    if let Some(reason) = &setup.reason {
+        phase = format!("{phase}: {}", printable(reason));
+    }
+    if let Some(behind) = &setup.behind {
+        phase = format!("{phase}; runs an older version: {}", printable(behind));
+    }
+    phase
+}
+
 pub(crate) async fn setups(socket: &Path, json: bool) -> Result<()> {
     let client = hydrated(socket).await?;
     let setups = client.list_setups()?;
@@ -140,11 +142,12 @@ pub(crate) async fn setups(socket: &Path, json: bool) -> Result<()> {
     // One row per pad and per virtual pad, under the setup they are in.
     let mut rows: Vec<[String; 4]> = Vec::new();
     for setup in &setups {
-        let phase = match &setup.reason {
-            Some(reason) => format!("{}: {}", setup.phase.as_str(), printable(reason)),
-            None => setup.phase.as_str().to_string(),
-        };
-        rows.push([setup.name.clone(), phase, String::new(), String::new()]);
+        rows.push([
+            setup.name.clone(),
+            phase_of(setup),
+            String::new(),
+            String::new(),
+        ]);
         for source in &setup.sources {
             let pad = match (&source.pad, source.present) {
                 (Some(pad), true) => printable(pad),
@@ -252,9 +255,18 @@ mod tests {
             sources: vec![source("primary", false), source("assist", true)],
             sinks: vec![sink.clone()],
             nodes: Vec::new(),
-            stale: false,
             behind: None,
         };
+        assert_eq!(phase_of(&setup), "running");
+        let owing = Setup {
+            reason: Some("a pad left".to_string()),
+            behind: Some("the pad is in use".to_string()),
+            ..setup.clone()
+        };
+        assert_eq!(
+            phase_of(&owing),
+            "running: a pad left; runs an older version: the pad is in use"
+        );
         let parts = |audio: Audio| audio_parts(&setup, &sink, Some(&audio));
         let part = |part: &str, pads: &str| (part.to_string(), pads.to_string());
         assert_eq!(

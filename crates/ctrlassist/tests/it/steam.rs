@@ -355,7 +355,7 @@ async fn a_managed_profile_stopped_by_hand_stays_stopped_as_the_node_returns() {
     // The reactor answers this, and by now it has processed the node's
     // return. If that had started the profile, the setup would already
     // exist.
-    let stopped = client.update_setup("couch", false).await.unwrap_err();
+    let stopped = client.stop_setup("couch").await.unwrap_err();
     assert_eq!(stopped.rpc_code(), Some(ErrorCode::UnknownSetup));
     assert!(client.setup("couch").unwrap().is_none());
     daemon.stop().await;

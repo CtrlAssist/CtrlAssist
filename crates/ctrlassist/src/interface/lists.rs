@@ -137,7 +137,6 @@ mod tests {
             sources: Vec::new(),
             sinks: Vec::new(),
             nodes: Vec::new(),
-            stale: false,
             behind: None,
         }
     }

@@ -490,7 +490,7 @@ async fn a_setup_that_cannot_start_says_why_and_leaves_nothing() {
     assert!(refused.to_string().starts_with("mode: "), "{refused}");
     // The daemon answers requests in order, so by the time it answers
     // this one, everything the start did is finished.
-    let after = client.update_setup("half", false).await.unwrap_err();
+    let after = client.stop_setup("half").await.unwrap_err();
     assert_eq!(after.rpc_code(), Some(ErrorCode::UnknownSetup));
     assert!(client.list_setups().unwrap().is_empty());
     daemon.stop().await;
@@ -1051,7 +1051,7 @@ async fn a_profile_that_asks_to_starts_by_itself_once_its_pads_are_there() {
     // next request it starts whatever a put or a new pad allows it to.
     // Its answer here therefore says whether it started anything.
     let absent = async |client: &DaemonClient| {
-        let asked = client.update_setup("couch", false).await.unwrap_err();
+        let asked = client.stop_setup("couch").await.unwrap_err();
         assert_eq!(asked.rpc_code(), Some(ErrorCode::UnknownSetup));
         eventually(
             "a setup the daemon doesn't have stayed listed",
@@ -1135,9 +1135,8 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     let daemon = start_daemon(&socket).await;
     let client = hydrated(&socket).await;
     let blended = priority(0x8401, 0x8402);
-    client.put_profile("couch", &blended).await.unwrap();
-    let unknown = client.update_setup("couch", true).await.unwrap_err();
-    assert_eq!(unknown.rpc_code(), Some(ErrorCode::UnknownSetup));
+    let kept = client.put_profile("couch", &blended).await.unwrap();
+    assert_eq!(kept, ctrlassist::PutReport::default(), "nothing runs it");
     client.start_setup("couch").await.unwrap();
     let before = in_phase(&client, "couch", Phase::Running).await;
     let mut game_before = game(&before).await;
@@ -1146,7 +1145,7 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     primary.south(true).unwrap();
     south_is(&mut game_before, true).await;
 
-    assert!(!before.stale);
+    assert_eq!(before.behind, None);
     // Putting a profile has the setup that runs it take the change up
     // before the put is answered. The same pads into the same virtual
     // pad needs no restart: the game keeps the same virtual pad, which
@@ -1173,7 +1172,7 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
     .await;
     let taken = client.setup("couch").unwrap().unwrap();
     assert_eq!(taken.sinks[0].node, before.sinks[0].node);
-    assert!(!taken.stale, "it runs the kept profile again");
+    assert_eq!(taken.behind, None, "it runs the kept profile again");
     assert!(phys_connected(&phys));
     south_is(&mut game_before, true).await;
     // The new graph is the one in use: once the assist is selected, the
@@ -1242,16 +1241,17 @@ async fn an_update_is_taken_as_the_setup_runs_or_restarts_it_and_says_which() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
-    // If the profile is now invalid, or gone, the running setup is left
-    // as it was.
+    // If the profile is gone, the running setup is left as it was, and
+    // says that it runs a text no longer kept once the daemon has
+    // published that.
     let node = after.sinks[0].node.clone();
     client.delete_profile("couch").await.unwrap();
-    let gone = client.update_setup("couch", true).await.unwrap_err();
-    assert_eq!(gone.rpc_code(), Some(ErrorCode::UnknownProfile));
-    // Its profile is gone, so the setup is stale once the daemon has
-    // published that.
-    let stale = setup_once(&client, "couch", |setup| setup.stale).await;
-    assert_eq!(stale.sinks[0].node, node);
+    let orphan = setup_once(&client, "couch", |setup| setup.behind.is_some()).await;
+    assert_eq!(
+        orphan.behind.as_deref(),
+        Some("its profile is no longer kept")
+    );
+    assert_eq!(orphan.sinks[0].node, node);
     daemon.stop().await;
 }
 
@@ -1382,11 +1382,10 @@ async fn another_pad_is_taken_as_the_setup_runs_and_the_one_given_up_is_shown_ag
     // words the put was told.
     // Until the change was given up it said only that it hadn't taken
     // it yet, which the client may have heard first.
-    let behind = setup_once(&client, "couch", |setup| {
+    setup_once(&client, "couch", |setup| {
         setup.behind.as_deref() == Some(in_use.message.as_str())
     })
     .await;
-    assert!(behind.stale);
     assert_eq!(
         client.setup("couch").unwrap().unwrap().sources,
         swapped.sources
@@ -2006,10 +2005,10 @@ async fn a_reload_brings_a_running_setup_up_to_its_profile() {
     std::fs::write(&file, "mode = \"priority\"\npad = \"model:1209:8d01\"\n").unwrap();
     let reloaded = client.reload().await.unwrap();
     assert_eq!(reloaded.wrong.len(), 1);
-    // The last thing the reload does to the setup is to publish it as
-    // stale, because the kept text differs from the one it runs. What
-    // the setup runs is published with that.
-    let still = setup_once(&client, "couch", |setup| setup.stale).await;
+    // The last thing the reload does to the setup is to publish why it
+    // runs another text than is kept. What the setup runs is published
+    // with that.
+    let still = setup_once(&client, "couch", |setup| setup.behind.is_some()).await;
     assert_eq!(still.phase, Phase::Running);
     assert_eq!(still.sinks[0].identity, "xbox");
     daemon.stop().await;

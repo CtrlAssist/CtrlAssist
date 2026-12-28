@@ -9,7 +9,6 @@
 * [`ctrlassist forget`↴](#ctrlassist-forget)
 * [`ctrlassist start`↴](#ctrlassist-start)
 * [`ctrlassist stop`↴](#ctrlassist-stop)
-* [`ctrlassist update`↴](#ctrlassist-update)
 * [`ctrlassist select`↴](#ctrlassist-select)
 * [`ctrlassist reload`↴](#ctrlassist-reload)
 * [`ctrlassist setups`↴](#ctrlassist-setups)
@@ -40,7 +39,6 @@ Controller assist: let several game controllers act as one, or one as several
 * `forget` — Stop remembering a pad that isn't connected
 * `start` — Run a kept profile: its pads become its virtual pads
 * `stop` — Stop a setup: its virtual pads go
-* `update` — Have a running setup take up its profile as it is kept now
 * `select` — Have a node of a setup select another input or output. Nodes that follow one named switch select together, whichever is named
 * `reload` — Have the daemon read its files again, for edits made by hand, and bring the running setups up to them
 * `setups` — List the setups that exist, with their pads and virtual pads, and which pads each virtual pad's audio reaches now
@@ -159,22 +157,6 @@ Stop a setup: its virtual pads go
 ###### **Arguments:**
 
 * `<SETUP>` — The setup's name: the profile it runs
-
-
-
-## `ctrlassist update`
-
-Have a running setup take up its profile as it is kept now
-
-**Usage:** `ctrlassist update [OPTIONS] <SETUP>`
-
-###### **Arguments:**
-
-* `<SETUP>` — The setup's name
-
-###### **Options:**
-
-* `--dry-run` — Only say what the update would cost; change nothing
 
 
 

@@ -452,14 +452,11 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
             shown.text(Line::raw(format!("  {line}")));
         }
     }
-    while let Some(row) = rows.next_if(|row| matches!(row, Row::Run | Row::Update)) {
-        match row {
-            // How it is, in the line every interface says.
-            Row::Run => match setup {
-                Some(setup) => shown.row("Stop…", interface::setup_line(setup)),
-                None => shown.row("Start", interface::profile_line(status)),
-            },
-            _ => shown.row("Update…", "the profile has changed since this started"),
+    if rows.next_if_eq(&Row::Run).is_some() {
+        // How it is, in the line every interface says.
+        match setup {
+            Some(setup) => shown.row("Stop…", interface::setup_line(setup)),
+            None => shown.row("Start", interface::profile_line(status)),
         }
     }
 

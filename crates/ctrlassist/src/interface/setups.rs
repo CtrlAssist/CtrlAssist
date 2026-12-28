@@ -126,7 +126,6 @@ mod tests {
             sources: Vec::new(),
             sinks: vec![sink("xbox", Some("/dev/input/event27"))],
             nodes: Vec::new(),
-            stale: false,
             behind: None,
         };
         assert_eq!(setup_line(&setup), "Held: a pad it needs is missing");

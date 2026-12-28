@@ -285,10 +285,6 @@ msgstr ""
 msgid "The tray didn't show one: {0}"
 msgstr ""
 
-#: crates/ctrlassist-gui-app/src/setups.rs
-msgid "The setup can't be updated"
-msgstr ""
-
 #: crates/ctrlassist-gui-app/src/state.rs
 msgid "The daemon is on another version"
 msgstr ""
@@ -901,23 +897,6 @@ msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfileDetail"
-msgid "Update…"
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
-msgctxt "ProfileDetail"
-msgid ""
-"The profile has changed since it started. Update says what taking it up "
-"costs."
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
-msgctxt "ProfileDetail"
-msgid "Its profile is no longer kept. It runs as it was until it is stopped."
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
-msgctxt "ProfileDetail"
 msgid "Has control"
 msgstr ""
 
@@ -1039,34 +1018,6 @@ msgstr ""
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfilesPane"
 msgid "Pick a profile to change it or start it."
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
-msgctxt "ProfilesPane"
-msgid "Update profile"
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
-msgctxt "ProfilesPane"
-msgid ""
-"Taking up the change to '{}' restarts it: a game sees its virtual pad "
-"disconnect and another connect."
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
-msgctxt "ProfilesPane"
-msgid ""
-"Taking up the change to '{}' is applied as it runs: a game notices nothing."
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
-msgctxt "ProfilesPane"
-msgid "Restart"
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/profiles_pane.slint
-msgctxt "ProfilesPane"
-msgid "Update"
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint

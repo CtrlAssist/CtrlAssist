@@ -5,6 +5,8 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ctrlassist::form::{self, Kind};
+pub use ctrlassist::interface::Request;
+use ctrlassist::interface::{self, PadAvailability, UnderWay};
 use ctrlassist::{Profile, Setup, binding};
 
 use crate::view::{PadRow, Status, View, pad_label};
@@ -25,59 +27,6 @@ pub enum Focus {
     List,
     /// The rows of what the list's cursor is on.
     Detail,
-}
-
-/// What to ask of the daemon, or of the loop.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Request {
-    /// Buzz a pad.
-    Identify(String),
-    /// Stop remembering a pad.
-    Forget(String),
-    /// Run a profile.
-    Start(String),
-    /// Stop a setup.
-    Stop(String),
-    /// Have a node of a setup select a choice.
-    Select {
-        /// The setup.
-        setup: String,
-        /// The node.
-        node: String,
-        /// The choice, by name.
-        choice: String,
-    },
-    /// Ask what taking a setup's changed profile up would cost.
-    Cost(String),
-    /// Have a setup take its profile up as it is kept now.
-    Update(String),
-    /// Have the daemon read its files again.
-    Reload,
-    /// Keep a profile.
-    Put {
-        /// Its name.
-        name: String,
-        /// Its text.
-        toml: String,
-        /// The pad a pick put on one of its parts, to identify once the
-        /// profile is kept: one connected, with something to be told
-        /// by. A pad that changed places with it is left alone.
-        identify: Option<String>,
-    },
-    /// Stop keeping a profile.
-    Delete(String),
-    /// Keep a profile under another name, and stop keeping it under
-    /// the one it had.
-    Rename {
-        /// The name it has.
-        from: String,
-        /// The name it gets.
-        to: String,
-        /// Its text.
-        toml: String,
-    },
-    /// Leave the interface.
-    Quit,
 }
 
 /// One row of a profile's detail that Enter acts on.
@@ -225,6 +174,11 @@ pub struct App {
     pub modal: Option<Modal>,
     /// What was last said, until the next key.
     pub message: Option<Message>,
+    /// Whether the person asked to leave: the loop ends on it.
+    pub leaving: bool,
+    /// What was asked of each profile and isn't answered yet: its row
+    /// says so in place of how it is.
+    pub under_way: UnderWay,
 }
 
 impl Default for App {
@@ -239,6 +193,8 @@ impl Default for App {
             expecting: false,
             modal: None,
             message: None,
+            leaving: false,
+            under_way: UnderWay::default(),
         }
     }
 }
@@ -413,13 +369,14 @@ impl App {
         self.message = None;
         self.settle(view);
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            return Some(Request::Quit);
+            self.leaving = true;
+            return None;
         }
         if let Some(modal) = self.modal.take() {
             return self.on_modal_key(view, modal, key.code);
         }
         match key.code {
-            KeyCode::Char('q') => return Some(Request::Quit),
+            KeyCode::Char('q') => self.leaving = true,
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             // Without the daemon's state there is nothing to move over
             // or ask for.
@@ -557,7 +514,7 @@ impl App {
         let name = &profile.name;
         match row {
             Row::Run => match view.status(profile) {
-                status if status.exists() => {
+                status if status.has_setup() => {
                     self.modal = Some(Modal::Confirm {
                         question: format!(
                             "Stop {name}? Its virtual pads go, and its controllers are shown to games again."
@@ -603,7 +560,7 @@ impl App {
             // A setup goes by its profile's name: one whose profile is
             // renamed or deleted would go on running with nothing here
             // to stop it by.
-            Row::Rename | Row::Delete if view.status(profile).exists() => {
+            Row::Rename | Row::Delete if view.status(profile).has_setup() => {
                 self.refuse(format!(
                     "{name} is running: stop it before renaming or deleting it"
                 ));
@@ -686,11 +643,11 @@ impl App {
                 .map(|pad| Choice {
                     value: pad.id.clone(),
                     label: pad_label(pad),
-                    note: match (&pad.setup, pad.connected) {
-                        (Some(setup), _) if *setup != profile.name => format!("in {setup}"),
-                        (_, false) => "disconnected".to_string(),
-                        (None, true) if pad.closed => "no access".to_string(),
-                        _ => String::new(),
+                    note: match interface::pad_availability(pad, &profile.name) {
+                        PadAvailability::InSetup(setup) => format!("in {setup}"),
+                        PadAvailability::Disconnected => "disconnected".to_string(),
+                        PadAvailability::Closed => "no access".to_string(),
+                        PadAvailability::Free => String::new(),
                     },
                 })
                 .collect(),
@@ -852,18 +809,12 @@ pub fn node_choices(view: &View, setup: &Setup, at: usize) -> Vec<Choice> {
     let Some(node) = setup.nodes.get(at) else {
         return Vec::new();
     };
-    node.choices
-        .iter()
+    interface::control_choices(setup, node)
+        .into_iter()
         .map(|choice| Choice {
-            value: choice.clone(),
-            label: choice.clone(),
-            note: setup
-                .sources
-                .iter()
-                .find(|source| source.name == *choice)
-                .and_then(|source| source.pad.as_deref())
-                .map(|pad| view.pad_name(pad))
-                .unwrap_or_default(),
+            value: choice.name.to_string(),
+            label: choice.name.to_string(),
+            note: choice.pad.map(|pad| view.pad_name(pad)).unwrap_or_default(),
         })
         .collect()
 }
@@ -909,12 +860,12 @@ mod tests {
     fn q_and_ctrl_c_leave_and_r_reloads() {
         let view = view(None);
         let mut app = App::default();
-        assert_eq!(
-            typed(&mut app, &view, &chars("rq")),
-            [Request::Reload, Request::Quit]
-        );
+        assert_eq!(typed(&mut app, &view, &chars("rq")), [Request::Reload]);
+        assert!(app.leaving);
+        let mut app = App::default();
         let interrupt = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        assert_eq!(app.on_key(&view, interrupt), Some(Request::Quit));
+        assert_eq!(app.on_key(&view, interrupt), None);
+        assert!(app.leaving);
     }
 
     #[test]
@@ -1066,8 +1017,8 @@ mod tests {
         assert_eq!(
             listed,
             [
-                ("primary", "DualSense Wireless Controller ·4e:14"),
-                ("assist", "Xbox Wireless Controller ·:3039"),
+                ("primary", "DualSense Wireless Controller · 4e:14"),
+                ("assist", "Xbox Wireless Controller · :3039"),
             ]
         );
         assert_eq!(
@@ -1490,16 +1441,19 @@ mod tests {
 
     #[test]
     fn the_list_s_cursor_stays_on_its_profile_when_another_sorts_above_it() {
-        // Nothing runs: `couch` is first, and under the cursor.
+        // Nothing runs: the default profile is first, and `couch`, after
+        // it, is put under the cursor.
         let mut view = view(None);
         let mut app = App::default();
         app.settle(&view);
+        assert_eq!(app.profile.as_deref(), Some("default"));
+        typed(&mut app, &view, &[Down]);
         assert_eq!(app.profile.as_deref(), Some("couch"));
-        // `default` starts by itself and sorts first.
+        // `graph` starts by itself and sorts first.
         let mut started = crate::view::tests::couch(Phase::Running);
-        started.name = "default".to_string();
+        started.name = "graph".to_string();
         view.snapshot.setups.push(started);
-        assert_eq!(view.listed_profiles()[0].name, "default");
+        assert_eq!(view.listed_profiles()[0].name, "graph");
         assert_eq!(
             typed(&mut app, &view, &chars("s")),
             [Request::Start("couch".to_string())]
@@ -1510,7 +1464,7 @@ mod tests {
             .profiles
             .retain(|profile| profile.name != "couch");
         app.settle(&view);
-        assert_eq!(app.profile.as_deref(), Some("default"));
+        assert_eq!(app.profile.as_deref(), Some("graph"));
         // A name just asked for is waited for, not given up for the first.
         let mut keys = chars("nden");
         keys.push(Enter);
@@ -1623,7 +1577,8 @@ mod tests {
         keys.extend([Tab, Down, Right, Enter]);
         assert_eq!(typed(&mut app, &gone, &keys), []);
         assert_eq!(app, before);
-        assert_eq!(typed(&mut app, &gone, &chars("??q")), [Request::Quit]);
+        assert_eq!(typed(&mut app, &gone, &chars("??q")), []);
+        assert!(app.leaving);
     }
 
     #[test]

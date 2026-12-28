@@ -233,29 +233,6 @@ msgstr ""
 msgid "No"
 msgstr ""
 
-#: crates/ctrlassist-gui-app/src/pads.rs
-msgid "The pad couldn't be identified"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/pads.rs
-msgid "The pad couldn't be forgotten"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "{0} (not connected)"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "Any pad of model {0}"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "{0} (not known)"
-msgstr ""
-
 #: crates/ctrlassist-gui-app/src/profiles.rs
 msgid "Not known"
 msgstr ""
@@ -266,93 +243,6 @@ msgstr ""
 
 #: crates/ctrlassist-gui-app/src/profiles.rs
 msgid "Connected"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "Held: {0}. Its virtual pad stays, and the rest plays on."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid ""
-"Held: a pad it needs is missing. Its virtual pad stays, and the rest plays "
-"on."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "Failed: {0}. Stop it to clear it."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "it stopped working"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "{0} pad at {1}"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "{0} pad"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "Games see the {0}."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid " and the "
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "Starting."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid ""
-"{0} isn't hidden, so some games see it twice and stutter. Set Visibility to "
-"Hidden."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid ""
-"{0} isn't hidden, so some games see it twice and stutter. The hiding service "
-"isn't running."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "No audio: {0}."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "{0} has no sound card, so it carries no audio."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "Its pads are connected and free."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "It isn't a profile yet."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "Choose its pads to start it."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "The daemon can't run it as it is written."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "A pad it names is missing, or in a profile that is running."
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/profiles.rs
@@ -368,43 +258,11 @@ msgid "A profile has that name already"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "The setup couldn't be stopped"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "The setup couldn't be updated"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "Control couldn't be handed over"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "The profile couldn't be started"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "'{0}' couldn't be deleted"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
 msgid "The profile couldn't be renamed"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/profiles.rs
 msgid "The profile couldn't be duplicated"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "The change to '{0}' couldn't be kept"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid ""
-"The change to '{0}' was kept, but the running profile couldn't take it up"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/settings.rs
@@ -443,30 +301,6 @@ msgid ""
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/state.rs
-msgid "Nothing changed on disk"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-#, rust-format
-msgid "{0} read again"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-#, rust-format
-msgid "{0} gone"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-#, rust-format
-msgid "{0} running updated"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-#, rust-format
-msgid "Profiles: {0}"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
 msgid "Some profiles can't be run as they are"
 msgstr ""
 
@@ -481,50 +315,6 @@ msgstr ""
 
 #: crates/ctrlassist-gui-app/src/state.rs
 msgid "The daemon couldn't reload"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Starting"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Running"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Held"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Failed"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Not set up"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Wrong"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Ready"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Waiting"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Unfinished"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Saving…"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/status.rs
-msgid "Applying…"
 msgstr ""
 
 #: crates/ctrlassist-gui/ui/components/about_pane.slint

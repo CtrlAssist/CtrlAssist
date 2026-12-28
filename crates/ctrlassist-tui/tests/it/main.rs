@@ -300,7 +300,6 @@ async fn a_profile_is_made_changed_and_deleted_from_the_keys() {
     tui.press(KeyCode::Enter);
     tui.shows("Delete the profile den?").await;
     tui.press(KeyCode::Char('y'));
-    tui.shows("deleted den").await;
     eventually("the profile was never deleted", || {
         client.profile("den").unwrap().is_none()
     })

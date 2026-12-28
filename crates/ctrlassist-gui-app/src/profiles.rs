@@ -21,16 +21,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ctrlassist::form::{self, Field, Kind, Values};
-use ctrlassist::interface::PadAvailability;
-use ctrlassist::lanes::Lanes;
+use ctrlassist::interface::{
+    Answered, Asking, InTurn, Outcome, PadAvailability, Request, UnderWay,
+};
 use ctrlassist::{
     Audio, DaemonClient, Hiding, Pad, Profile, Setup, SetupSource, binding, interface,
 };
 use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, watch};
-use tokio::task::JoinSet;
-use tracing::{debug, warn};
+use tracing::warn;
 
 use crate::nav::NavHandles;
 use crate::status::Status;
@@ -537,12 +537,7 @@ fn render(app: &AppWindow) {
     // is, until that has landed.
     PENDING.with_borrow(|pending| {
         for row in &mut rows {
-            if let Some(progress) = pending.get(row.name.as_str()) {
-                let status = if progress.applying {
-                    Status::Applying
-                } else {
-                    Status::Saving
-                };
+            if let Some(status) = pending.status(row.name.as_str()) {
                 row.word = SharedString::from(status.word());
                 row.word_tone = SharedString::from(crate::status::tone_name(status.tone()));
             }
@@ -727,17 +722,6 @@ pub enum Ask {
     },
 }
 
-impl Ask {
-    /// What the pane says couldn't be done, when the daemon refuses it.
-    fn refused(&self) -> String {
-        match self {
-            Self::Stop => gettext("The setup couldn't be stopped"),
-            Self::Update => gettext("The setup couldn't be updated"),
-            Self::Select { .. } => gettext("Control couldn't be handed over"),
-        }
-    }
-}
-
 /// What the window asks of the daemon about a profile, or of the setup
 /// running it. Each is taken up on the lane of the profile it is asked
 /// of, after what was asked of that profile before, and beside what is
@@ -778,7 +762,65 @@ pub enum Op {
     },
 }
 
+impl InTurn for Op {
+    type Lane = String;
+
+    fn lane(&self) -> Option<String> {
+        Some(Self::lane(self).to_string())
+    }
+
+    fn is_stop(&self) -> bool {
+        self.stops()
+    }
+
+    fn ends_with_its_setup(&self) -> bool {
+        Self::ends_with_its_setup(self)
+    }
+
+    fn is_carried_by(&self, next: &Self) -> bool {
+        self.carried_by(next)
+    }
+}
+
 impl Op {
+    /// What it asks of the daemon, as every interface asks it. A rename
+    /// is asked here as its two steps, the copy and then the delete, so
+    /// its request is the one its refusal is said by.
+    #[must_use]
+    pub fn request(&self) -> Request {
+        match self {
+            Self::Put(change) => Request::Put {
+                name: change.name.clone(),
+                toml: change.toml.clone(),
+                identify: change.identify.clone(),
+            },
+            Self::Start(name) => Request::Start(name.clone()),
+            Self::Copy {
+                from,
+                to,
+                toml,
+                rename,
+            } => {
+                let (from, to, toml) = (from.clone(), to.clone(), toml.clone());
+                if *rename {
+                    Request::Rename { from, to, toml }
+                } else {
+                    Request::Copy { from, to, toml }
+                }
+            }
+            Self::Delete(name) => Request::Delete(name.clone()),
+            Self::Setup { name, ask } => match ask {
+                Ask::Stop => Request::Stop(name.clone()),
+                Ask::Update => Request::Update(name.clone()),
+                Ask::Select { node, choice } => Request::Select {
+                    setup: name.clone(),
+                    node: node.clone(),
+                    choice: choice.clone(),
+                },
+            },
+        }
+    }
+
     /// The profile whose lane it waits on.
     #[must_use]
     pub fn lane(&self) -> &str {
@@ -799,7 +841,7 @@ impl Op {
     /// Whether it is a stop, which is sent past what is under way on its
     /// lane.
     fn stops(&self) -> bool {
-        matches!(self, Self::Setup { ask: Ask::Stop, .. })
+        self.request().is_stop()
     }
 
     /// Whether a stop sent past it while it waits leaves it nothing to
@@ -807,14 +849,14 @@ impl Op {
     /// being stopped. What is asked of the profile itself still waits: a
     /// change is kept and a delete made, whatever runs.
     fn ends_with_its_setup(&self) -> bool {
-        matches!(self, Self::Start(_) | Self::Setup { .. })
+        self.request().ends_with_its_setup()
     }
 
     /// Whether the change `self` is carried whole by `next`, asked of the
     /// same profile after it: both are changes, each the profile's whole
     /// text, so only the later need be put.
     fn carried_by(&self, next: &Self) -> bool {
-        matches!((self, next), (Self::Put(_), Self::Put(_)))
+        self.request().is_carried_by(&next.request())
     }
 }
 
@@ -828,16 +870,6 @@ enum Failed {
     Update(ctrlassist::Error),
 }
 
-/// What is on its way for one profile.
-#[derive(Clone, Copy, Debug, Default)]
-struct Progress {
-    /// Requests asked of it and not settled.
-    ops: usize,
-    /// Whether the one under way is a change kept, that the setup
-    /// running it is taking up.
-    applying: bool,
-}
-
 thread_local! {
     /// The number of the last change asked of each profile whose
     /// outcome is still to come.
@@ -845,7 +877,7 @@ thread_local! {
     /// How many changes have been asked.
     static COUNTED: Cell<u64> = const { Cell::new(0) };
     /// What is on its way for each profile, by name.
-    static PENDING: RefCell<BTreeMap<String, Progress>> = const { RefCell::new(BTreeMap::new()) };
+    static PENDING: RefCell<UnderWay> = RefCell::new(UnderWay::default());
     /// The profiles asked to go, by a delete or a rename, that haven't
     /// gone yet: nothing more is asked of them.
     static GOING: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
@@ -926,19 +958,6 @@ impl Writer {
     }
 }
 
-/// Takes `op` onto its profile's lane: what is to be settled without
-/// being done, and `op` itself if it starts now. A stop starts now
-/// whatever is under way there, and ends what waited for the setup it
-/// stops; anything else waits its turn.
-fn enter(lanes: &mut Lanes<String, Op>, op: Op) -> (Vec<Op>, Option<Op>) {
-    let lane = op.lane().to_string();
-    if op.stops() {
-        lanes.preempt(lane, op, Op::ends_with_its_setup)
-    } else {
-        (Vec::new(), lanes.enqueue(lane, op))
-    }
-}
-
 /// What came of a request that a stop was sent past while it was under
 /// way, as far as it is said: a start the stop ended, and a change kept
 /// that the stopped setup didn't take up, came to what was asked for
@@ -959,9 +978,10 @@ fn dropped(app: &AppWindow, op: &Op) {
     }
 }
 
-/// Does the requests as they come, each on its profile's lane: in turn
-/// there, and beside the others, but for a stop, which is done at once.
-/// Ends once nothing sends requests any more and every one sent is done.
+/// Does the requests as they come, by the interface model's one asking:
+/// each on its profile's lane, in turn there and beside the others, but
+/// for a stop, which is done at once. Ends once nothing sends requests
+/// any more and every one sent is done.
 async fn write<P, F>(
     mut asked: mpsc::UnboundedReceiver<Op>,
     app: slint::Weak<AppWindow>,
@@ -972,76 +992,55 @@ async fn write<P, F>(
     P: Fn(Op) -> F + Sync,
     F: Future<Output = (Result<(), Failed>, Option<Op>)> + Send + 'static,
 {
-    type Ended = (Op, Result<(), Failed>, Option<Op>);
-    let mut lanes: Lanes<String, Op> = Lanes::default();
-    let mut running: JoinSet<Ended> = JoinSet::new();
-    let mut on: BTreeMap<tokio::task::Id, String> = BTreeMap::new();
+    let mut asking: Asking<(Result<(), Failed>, Option<Op>), Op> = Asking::new();
     let mut settled = 0;
     let mut open = true;
-    let start = |op: Op, running: &mut JoinSet<Ended>, on: &mut BTreeMap<_, _>| {
-        let lane = op.lane().to_string();
-        let doing = perform(op.clone());
-        let id = running
-            .spawn(async move {
-                let (outcome, then) = doing.await;
-                (op, outcome, then)
-            })
-            .id();
-        on.insert(id, lane);
+    // What a stop ended is settled without being done.
+    let drop_ended = |ended: Vec<Op>, settled: &mut u64| {
+        for op in ended {
+            on_ui(&app, move |app| dropped(&app, &op));
+            *settled += 1;
+        }
     };
     loop {
         tokio::select! {
             op = asked.recv(), if open => match op {
                 Some(op) => {
-                    let (ends, op) = enter(&mut lanes, op);
-                    if let Some(op) = op {
-                        start(op, &mut running, &mut on);
-                    }
-                    for op in ends {
-                        on_ui(&app, move |app| dropped(&app, &op));
-                        settled += 1;
+                    let ended = asking.ask(op, &perform);
+                    if !ended.is_empty() {
+                        drop_ended(ended, &mut settled);
                         let _ = settle.send(settled);
                     }
                 }
                 None => open = false,
             },
-            Some(ended) = running.join_next_with_id() => {
-                let (id, then) = match ended {
-                    Ok((id, (op, outcome, then))) => {
+            Some(answered) = asking.answered(&perform), if !asking.is_idle() => {
+                let Answered { request: op, came, stopped: past, passed } = answered;
+                let then = match came {
+                    Some((outcome, then)) => {
                         // A stop sent past it is what it came to.
-                        let outcome = if !op.stops() && lanes.is_preempted(&op.lane().to_string()) {
-                            stopped(&op, outcome)
-                        } else {
-                            outcome
-                        };
+                        let outcome = if past { stopped(&op, outcome) } else { outcome };
                         on_ui(&app, move |app| finished(&app, &op, outcome));
-                        (id, then)
+                        then
                     }
-                    Err(error) => {
-                        warn!(%error, "a request about a profile ended early");
-                        (error.id(), None)
+                    None => {
+                        warn!("a request about a profile ended early");
+                        None
                     }
                 };
                 // Sent before this one is settled, so that a flush
                 // never sees all settled with it still to come.
                 if let Some(then) = then {
                     sent.fetch_add(1, Ordering::SeqCst);
-                    if let Some(then) = lanes.enqueue(then.lane().to_string(), then) {
-                        start(then, &mut running, &mut on);
-                    }
+                    let ended = asking.ask(then, &perform);
+                    drop_ended(ended, &mut settled);
                 }
-                let mut settled_now = 1;
-                if let Some(lane) = on.remove(&id) {
-                    let (passed, next) = lanes.finish(&lane, Op::carried_by);
-                    for op in passed {
-                        on_ui(&app, move |app| finished(&app, &op, Ok(())));
-                        settled_now += 1;
-                    }
-                    if let Some(next) = next {
-                        start(next, &mut running, &mut on);
-                    }
+                // A change carried whole by the one after it.
+                for op in passed {
+                    on_ui(&app, move |app| finished(&app, &op, Ok(())));
+                    settled += 1;
                 }
-                settled += settled_now;
+                settled += 1;
                 let _ = settle.send(settled);
             }
             else => return,
@@ -1049,84 +1048,51 @@ async fn write<P, F>(
     }
 }
 
-/// Does one request of the daemon: what came of it, and a request to
-/// send after it.
+/// Does one request of the daemon, as every interface asks it: what
+/// came of it, and a request to send after it.
 async fn perform(
     daemon: DaemonClient,
     app: slint::Weak<AppWindow>,
     op: Op,
 ) -> (Result<(), Failed>, Option<Op>) {
-    match op {
-        Op::Put(change) => (apply(&daemon, &app, &change).await, None),
-        Op::Start(name) => (daemon.start_setup(&name).await.map_err(Failed::Put), None),
-        Op::Delete(name) => (
-            daemon.delete_profile(&name).await.map_err(Failed::Put),
-            None,
-        ),
-        Op::Setup { name, ask } => {
-            let asked = match ask {
-                Ask::Stop => daemon.stop_setup(&name).await,
-                Ask::Update => daemon.update_setup(&name, true).await.map(|_| ()),
-                Ask::Select { node, choice } => {
-                    daemon.select_choice(&name, &node, Some(&choice)).await
-                }
-            };
-            (asked.map_err(Failed::Put), None)
-        }
-        // The new one first, so a failure leaves the old.
-        Op::Copy {
-            from,
-            to,
-            toml,
-            rename,
-        } => match daemon.put_profile(&to, &toml).await {
-            Ok(_) => (Ok(()), rename.then_some(Op::Delete(from))),
-            Err(error) => (Err(Failed::Put(error)), None),
+    let request = match &op {
+        // The new one first, so a failure leaves the old: the delete
+        // follows as a request of its own, on the old name's lane.
+        Op::Copy { from, to, toml, .. } => Request::Copy {
+            from: from.clone(),
+            to: to.clone(),
+            toml: toml.clone(),
         },
-    }
-}
-
-/// Puts a change, and has a setup running it take it up.
-async fn apply(
-    daemon: &DaemonClient,
-    app: &slint::Weak<AppWindow>,
-    change: &Change,
-) -> Result<(), Failed> {
-    // The daemon has a setup running it take the change up before it
-    // answers, which the row says meanwhile.
-    if change.update && matches!(daemon.setup(&change.name), Ok(Some(_))) {
-        let name = change.name.clone();
-        on_ui(app, move |app| applying(&app, &name));
-    }
-    let kept = daemon
-        .put_profile(&change.name, &change.toml)
-        .await
-        .map_err(Failed::Put)?;
-    if let Some(why) = kept.untaken {
-        // Kept, and not taken up: said as the daemon said it.
-        return Err(Failed::Update(ctrlassist::Error::Rpc {
-            code: why.code,
-            message: why.message,
-        }));
-    }
-    // The pad picked shows itself, so the pick can be checked against
-    // the pad in hand. A pad that won't is no failure of the pick.
-    if let Some(pad) = &change.identify
-        && let Err(error) = daemon.identify_pad(pad, crate::pads::IDENTIFY).await
+        op => op.request(),
+    };
+    // The daemon has a setup running the profile take a change up
+    // before it answers, which the row says meanwhile.
+    if let Op::Put(change) = &op
+        && change.update
+        && matches!(daemon.setup(&change.name), Ok(Some(_)))
     {
-        debug!(%error, pad, "the pad picked wasn't identified");
+        let name = change.name.clone();
+        on_ui(&app, move |app| applying(&app, &name));
     }
-    Ok(())
+    match interface::perform(&daemon, &request).await {
+        Outcome::Refused(error) | Outcome::HalfRenamed(error) => (Err(Failed::Put(error)), None),
+        Outcome::Untaken(error) => (Err(Failed::Update(error)), None),
+        _ => {
+            let then = match op {
+                Op::Copy {
+                    from, rename: true, ..
+                } => Some(Op::Delete(from)),
+                _ => None,
+            };
+            (Ok(()), then)
+        }
+    }
 }
 
 /// The change to `name` under way was kept, and the setup running it is
 /// taking it up.
 fn applying(app: &AppWindow, name: &str) {
-    PENDING.with_borrow_mut(|pending| {
-        if let Some(progress) = pending.get_mut(name) {
-            progress.applying = true;
-        }
-    });
+    PENDING.with_borrow_mut(|pending| pending.apply(name));
     render(app);
 }
 
@@ -1134,15 +1100,9 @@ fn applying(app: &AppWindow, name: &str) {
 fn pending(name: &str, more: bool) {
     PENDING.with_borrow_mut(|pending| {
         if more {
-            pending.entry(name.to_string()).or_default().ops += 1;
-            return;
-        }
-        if let Some(progress) = pending.get_mut(name) {
-            progress.ops = progress.ops.saturating_sub(1);
-            progress.applying = false;
-            if progress.ops == 0 {
-                pending.remove(name);
-            }
+            pending.begin(name);
+        } else {
+            pending.end(name);
         }
     });
 }
@@ -1183,10 +1143,10 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
         pending(op.lane(), false);
     }
     let outcome = match op {
-        Op::Setup { ask, .. } => {
+        Op::Setup { .. } => {
             let outcome = outcome.map_err(|failed| {
                 let (Failed::Put(error) | Failed::Update(error)) = failed;
-                (ask.refused(), error)
+                (op.request().refusal(), error)
             });
             app.global::<Errors>()
                 .set_setups(crate::setups::banner(outcome));
@@ -1197,18 +1157,10 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
             render(app);
             return;
         }
-        Op::Start(name) => (
-            format!("start:{name}"),
-            gettext("The profile couldn't be started"),
-            outcome,
-        ),
+        Op::Start(name) => (format!("start:{name}"), op.request().refusal(), outcome),
         Op::Delete(name) => {
             GOING.with_borrow_mut(|going| going.remove(name));
-            (
-                format!("delete:{name}"),
-                gettext("'{0}' couldn't be deleted").replace("{0}", name),
-                outcome,
-            )
+            (format!("delete:{name}"), op.request().refusal(), outcome)
         }
         Op::Copy {
             from, to, rename, ..
@@ -1239,15 +1191,7 @@ fn finished(app: &AppWindow, op: &Op, outcome: Result<(), Failed>) {
                     });
                 }
             }
-            (
-                format!("copy:{to}"),
-                if *rename {
-                    gettext("The profile couldn't be renamed")
-                } else {
-                    gettext("The profile couldn't be duplicated")
-                },
-                outcome,
-            )
+            (format!("copy:{to}"), op.request().refusal(), outcome)
         }
     };
     let (kind, title, outcome) = outcome;
@@ -1301,28 +1245,36 @@ fn done(app: &AppWindow, name: &str, number: u64, outcome: Result<(), Failed>) {
             }
             return;
         }
+        // In the interface model's sentences for a change refused and
+        // for one kept that its setup didn't take.
         Err(Failed::Put(error)) => {
             HELD.with_borrow_mut(|held| held.remove(name));
             render(app);
-            refused(
-                &kind,
-                &gettext("The change to '{0}' couldn't be kept").replace("{0}", name),
-                &error,
-            )
+            let put = change_of(name);
+            refused(&kind, &put.refusal(), &error)
         }
-        Err(Failed::Update(error)) => ErrorState {
-            tone: SharedString::from("warn"),
-            ..refused(
-                &kind,
-                &gettext(
-                    "The change to '{0}' was kept, but the running profile couldn't take it up",
-                )
-                .replace("{0}", name),
-                &error,
-            )
-        },
+        Err(Failed::Update(error)) => {
+            let untaken = Outcome::Untaken(error);
+            let (title, why) = match interface::notice(&change_of(name), &untaken) {
+                Some(notice) => (notice.title, notice.reason.unwrap_or_default()),
+                None => (String::new(), String::new()),
+            };
+            ErrorState {
+                tone: SharedString::from("warn"),
+                ..refused(&kind, &title, &why)
+            }
+        }
     };
     errors.set_profiles(banner);
+}
+
+/// A change to the profile `name`, for what is said of one.
+fn change_of(name: &str) -> Request {
+    Request::Put {
+        name: name.to_string(),
+        toml: String::new(),
+        identify: None,
+    }
 }
 
 /// A field was set. The window holds the change and shows it; if it
@@ -1699,7 +1651,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) -> 
 pub fn forget_held() {
     HELD.with_borrow_mut(BTreeMap::clear);
     ASKED.with_borrow_mut(BTreeMap::clear);
-    PENDING.with_borrow_mut(BTreeMap::clear);
+    PENDING.with_borrow_mut(UnderWay::clear);
     GOING.with_borrow_mut(BTreeSet::clear);
     RENAMED.set(None);
     KNOWN.set(Known::default());
@@ -1708,6 +1660,20 @@ pub fn forget_held() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use ctrlassist::lanes::Lanes;
+
+    /// Takes `op` onto its profile's lane, as the one asking does: what
+    /// is to be settled without being done, and `op` itself if it starts
+    /// now.
+    fn enter(lanes: &mut Lanes<String, Op>, op: Op) -> (Vec<Op>, Option<Op>) {
+        let lane = op.lane().to_string();
+        if op.stops() {
+            lanes.preempt(lane, op, Op::ends_with_its_setup)
+        } else {
+            (Vec::new(), lanes.enqueue(lane, op))
+        }
+    }
 
     const DEN: &str = "mode = \"toggle\"\nprimary = \"address:0a:1b:2c:3d:4e:14\"\nassist = \"address:1a:2b:3c:4d:5e:da\"\n";
 
@@ -1837,13 +1803,20 @@ mod tests {
             identify: Some("address:00:00:00:00:00:00".to_string()),
         };
         // The client's connection has a session only some time after this.
-        let mut kept = apply(&client, &slint::Weak::default(), &change).await;
+        let put = || {
+            perform(
+                client.clone(),
+                slint::Weak::default(),
+                Op::Put(change.clone()),
+            )
+        };
+        let mut kept = put().await.0;
         for _ in 0..200 {
             if kept.is_ok() {
                 break;
             }
             tokio::task::yield_now().await;
-            kept = apply(&client, &slint::Weak::default(), &change).await;
+            kept = put().await.0;
         }
         kept.expect("the change is kept");
     }

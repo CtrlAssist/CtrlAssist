@@ -4,7 +4,7 @@
 
 - **Status:** planned with the maintainer on 2026-12-25, by question and answer, while planning [the interface model](interface-model.md)'s requests. Nothing is built.
 - **Branch:** `feat/kept-profile-runs`, next on the linear stack, on top of the interface model's requests (`feat/interface-requests`) as they stand, the tray and the window not yet moved onto the one asking, as the maintainer chose on 2026-12-26; not from `main`: the maintainer's stack is one line. CI runs for it all the same, the workflow having been taught to run for a pull request into any branch.
-- **Next action:** `stale`, the update rpc and its cost removed, with the window's Update dialog, the terminal interface's Update row and `ctrlassist update`. Built: a put has the setup running its profile take the change up, and answers with what came of it; a busy setup owes the change; and a setup says why it runs another text than is kept.
+- **Next action:** `stale`, the update rpc and its cost removed, with the window's Update dialog, the terminal interface's Update row and `ctrlassist update`, as a pull request of its own at the top of the stack: the daemon's tests drive an update through that rpc and are rewritten first. Built: a put has the setup running its profile take the change up, and answers with what came of it; a busy setup owes the change; and a setup says why it runs another text than is kept.
 
 ## Goal
 

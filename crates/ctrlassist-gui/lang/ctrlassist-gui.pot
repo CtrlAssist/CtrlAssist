@@ -233,14 +233,6 @@ msgstr ""
 msgid "No"
 msgstr ""
 
-#: crates/ctrlassist-gui-app/src/pads.rs
-msgid "The pad couldn't be identified"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/pads.rs
-msgid "The pad couldn't be forgotten"
-msgstr ""
-
 #: crates/ctrlassist-gui-app/src/profiles.rs
 msgid "Not known"
 msgstr ""
@@ -266,43 +258,11 @@ msgid "A profile has that name already"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "The setup couldn't be stopped"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "The setup couldn't be updated"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "Control couldn't be handed over"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-msgid "The profile couldn't be started"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "'{0}' couldn't be deleted"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
 msgid "The profile couldn't be renamed"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/profiles.rs
 msgid "The profile couldn't be duplicated"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid "The change to '{0}' couldn't be kept"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/profiles.rs
-#, rust-format
-msgid ""
-"The change to '{0}' was kept, but the running profile couldn't take it up"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/settings.rs
@@ -338,30 +298,6 @@ msgstr ""
 msgid ""
 "This window is {0} and the daemon is {1}, so nothing here can reach it. "
 "Restart the daemon, or this window, after an upgrade."
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-msgid "Nothing changed on disk"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-#, rust-format
-msgid "{0} read again"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-#, rust-format
-msgid "{0} gone"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-#, rust-format
-msgid "{0} running updated"
-msgstr ""
-
-#: crates/ctrlassist-gui-app/src/state.rs
-#, rust-format
-msgid "Profiles: {0}"
 msgstr ""
 
 #: crates/ctrlassist-gui-app/src/state.rs

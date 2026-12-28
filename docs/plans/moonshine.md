@@ -96,6 +96,8 @@ Each is the draft's, for the maintainer to keep or strike. Those the answers abo
 13. **The group is made by a unit ordered before the user's Moonshine, and numbered by systemd** (settled): a unit of one command with `DynamicUser=yes` and the group's name as its user, which systemd gives a number from the range it keeps for that and serves by its own lookup while the unit stands. No line of a file, no number of ours to choose, nothing of whoever made the user, gone at a restart. The maintainer chose a record under `/run/userdb` and then asked whether anyone picks numbers so; this is the same record with systemd doing the picking, as it does for every service with a dynamic user. The NixOS module and Moonshine's packaging carry the unit; a system without systemd's lookup goes without the group.
 14. **Moonshine takes nothing into a sandbox for its tag alone** (settled): the client's pads by its own word, a setup's virtual pad by the daemon's, and what an application made through its uinput proxy by the proxy's. That stock Moonshine takes a pad by a tag any user can write goes into what is offered to Moonshine as a reason for the change, not as a report of its own.
 
+15. **A game's sound is felt in a stream through the setup's own sound device, made in the session's PipeWire** (settled, 2026-12-28). For a setup of a stream, the daemon makes the virtual pad's sink and source in the stream's PipeWire and links the stream sink's monitor into the sink's rear pair, and the profile's Rumble and haptics source say who feels it, as at the desk. Moonshine's own cards for its client pads are left unfed. See [A game's sound felt in a stream](#a-games-sound-felt-in-a-stream). Not built.
+
 ## The spikes
 
 Both run in one harness: a NixOS virtual machine with two users who each have a Moonshine instance from the fork, on ports of their own, and a CtrlAssist daemon started by lingering; one of them also has a graphical session. Client pads are made with the fork's `pad-test` and applications run with its `moonshine-sandbox-test`, so no Moonlight client is needed. Before either spike, the harness is run against the fork's unchanged `main` and must show what was found: the daemon refused the pads, and no virtual pad in the sandbox.
@@ -264,9 +266,14 @@ All owed, on the maintainer's desktop with Moonlight clients, on the fork.
 | The daemon stopped mid-stream | The client pads are in the stream again |
 | A profile of desk pads beside it | Unchanged: hidden by the service, the virtual pad on the seat |
 
-## Open: a game's sound felt in a stream
+**Played since,** with Moonlight V+ on an Android tablet, two DualSenses on it over Bluetooth, one setup merging them behind a virtual DualSense on Bluetooth:
 
-A stream's pads feel only the haptics a game writes itself, as GE-Proton does to a virtual DualSense on Bluetooth. A game that writes none, felt at the desk through its sound when CtrlAssist's device is the default output (audio-to-haptics), is felt through nothing in a stream. Which way to close it is the maintainer's to choose.
+- **2026-12-28, before the review's fixes:** Cyberpunk 2077 under GE-Proton, trigger effects and the game's own haptics on both pads, with the fork's Moonlight V+ telling the two apart.
+- **2026-12-28, after them:** Halo: The Master Chief Collection, through Steam Input, with mccontrol writing Halo: Reach's trigger effects to the virtual pad: felt on R2 of both pads. Its sound isn't felt, as above.
+
+## A game's sound felt in a stream
+
+A stream's pads feel only the haptics a game writes itself, as GE-Proton does to a virtual DualSense on Bluetooth. A game that writes none, felt at the desk through its sound when CtrlAssist's device is the default output (audio-to-haptics), is felt through nothing in a stream. The maintainer chose the first of the two ways below on 2026-12-28 (decision 15); it isn't built.
 
 **What was seen,** on 2026-12-28, with Halo: The Master Chief Collection, which plays through Steam Input's pad and writes no haptics:
 

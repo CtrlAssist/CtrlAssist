@@ -104,23 +104,6 @@ thread_local! {
     /// Each icon asked for, by the names it was looked for under: as
     /// it was found, or empty until it is.
     static LOADED: RefCell<HashMap<Vec<String>, Icons>> = RefCell::default();
-    /// What is told that an icon was found after the rows that wanted
-    /// it were made.
-    static ON_FOUND: RefCell<Option<Box<dyn Fn()>>> = RefCell::default();
-}
-
-/// Has `told` called each time an icon is found after it was asked
-/// for, as in a browser, where it is fetched: for the rows that were
-/// made without it to be made again.
-#[cfg_attr(
-    not(target_family = "wasm"),
-    expect(
-        dead_code,
-        reason = "a desktop's icons are found as they are asked for"
-    )
-)]
-pub(crate) fn on_found(told: impl Fn() + 'static) {
-    ON_FOUND.set(Some(Box::new(told)));
 }
 
 /// The icon that stands beside how a pad is, for the window's dark
@@ -145,12 +128,10 @@ pub(crate) fn icons(battery: Option<Battery>) -> Icons {
         let [dark, light] = TEXT.map(|text| colored(&found, body(battery, text)));
         let plain = dark.1;
         LOADED.with_borrow_mut(|loaded| loaded.insert(kept, ([dark.0, light.0], plain)));
+        // It came after the rows that wanted it were made, as in a
+        // browser, which fetches it.
         if !late.get() {
-            ON_FOUND.with_borrow(|told| {
-                if let Some(told) = told {
-                    told();
-                }
-            });
+            platform::icon_came_late();
         }
     });
     waiting.set(false);

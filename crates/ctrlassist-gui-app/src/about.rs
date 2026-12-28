@@ -322,6 +322,17 @@ pub fn copy_failed(label: &str, why: &str) -> String {
     }
 }
 
+/// The toast for a Copy, by what came of it: what was copied, or that
+/// it wasn't and why.
+#[must_use]
+pub fn copy_said(label: &str, copied: &Result<(), String>) -> String {
+    match copied {
+        Err(why) => copy_failed(label, why),
+        Ok(()) if label.is_empty() => gettext("Copied to clipboard."),
+        Ok(()) => gettext("Copied {0}.").replace("{0}", label),
+    }
+}
+
 /// Binds the clipboard every Copy button goes through: the text onto
 /// the clipboard, then a toast naming what was copied, or saying it
 /// wasn't.
@@ -330,17 +341,10 @@ fn wire_clipboard(app: &AppWindow) {
     app.global::<Clipboard>().on_copy(move |value, label| {
         let weak = weak.clone();
         platform::copy(value.as_str(), move |copied| {
-            if let Err(error) = copied {
+            if let Err(error) = &copied {
                 warn!(error, "the clipboard couldn't be written");
-                show_toast(weak, &copy_failed(&label, &error));
-                return;
             }
-            let message = if label.is_empty() {
-                gettext("Copied to clipboard.")
-            } else {
-                gettext("Copied {0}.").replace("{0}", &label)
-            };
-            show_toast(weak, &message);
+            show_toast(weak, &copy_said(&label, &copied));
         });
     });
 }

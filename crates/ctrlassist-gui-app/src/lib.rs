@@ -317,6 +317,14 @@ mod tests {
     /// had and its preferences kept in a folder of the test's.
     fn wired(prefs: couch::Prefs, couch_active: bool) -> (tempfile::TempDir, AppWindow, Wired) {
         i_slint_backend_testing::init_no_event_loop();
+        wired_on_its_backend(prefs, couch_active)
+    }
+
+    /// [`wired`], on whichever of the testing backends was chosen.
+    fn wired_on_its_backend(
+        prefs: couch::Prefs,
+        couch_active: bool,
+    ) -> (tempfile::TempDir, AppWindow, Wired) {
         let dir = tempfile::tempdir().expect("a folder for the test");
         let daemon = DaemonClient::connect(&dir.path().join("none.sock"))
             .expect("a socket's path can be named");
@@ -344,6 +352,81 @@ mod tests {
 
     fn near(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-3
+    }
+
+    /// What the panes ask of the daemon and the tray comes back to the
+    /// window from tasks beside it, which only its loop puts on it: the
+    /// other tests run none. With no daemon to be had, each asking is
+    /// refused, and says so.
+    #[test]
+    fn with_its_loop_running_what_is_asked_comes_back_to_the_window() {
+        use std::cell::RefCell;
+        use std::time::Instant;
+
+        i_slint_backend_testing::init_integration_test_with_system_time();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime for the window's tasks");
+        let _on = runtime.enter();
+        let (_dir, app, _wired) = wired_on_its_backend(couch::Prefs::default(), false);
+
+        // Stood in for the clipboard, so that the test writes on none:
+        // what the About pane would copy is kept here.
+        let copied: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
+        let kept = Rc::clone(&copied);
+        app.global::<Clipboard>().on_copy(move |text, label| {
+            kept.borrow_mut()
+                .push((text.to_string(), label.to_string()));
+        });
+
+        app.invoke_copy_diagnostic_clicked();
+        app.global::<Pads>().invoke_identify("usb:1".into());
+        app.global::<Pads>().invoke_forget("usb:2".into());
+        app.global::<Tray>().invoke_send_test_notification();
+        app.global::<Daemon>().invoke_reload_config();
+        app.global::<Tray>()
+            .invoke_set_notification("refused".into(), false);
+        // Not a switch: nothing is asked.
+        app.global::<Tray>()
+            .invoke_set_notification("sideways".into(), false);
+        app.global::<Live>().invoke_watch("usb:1".into());
+
+        // Looked at between the loop's own turns, until each has come
+        // back; a loop that never brings them is ended, and fails below.
+        let (weak, seen) = (app.as_weak(), Rc::clone(&copied));
+        let since = Instant::now();
+        let done = move |app: &AppWindow| {
+            let errors = app.global::<Errors>();
+            !seen.borrow().is_empty()
+                && !errors.get_pads().title.is_empty()
+                && !errors.get_reload().title.is_empty()
+                && !app.global::<Toast>().get_message().is_empty()
+        };
+        let watch = slint::Timer::default();
+        watch.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(10),
+            move || {
+                let app = weak.upgrade().expect("the window outlives its loop");
+                if done(&app) || since.elapsed() > Duration::from_secs(60) {
+                    slint::quit_event_loop().expect("the loop is running");
+                }
+            },
+        );
+        slint::run_event_loop().expect("the testing backend runs a loop");
+
+        let copied = copied.borrow();
+        let (bundle, label) = copied.first().expect("the bundle was made and copied");
+        assert_eq!(label, "diagnostic info");
+        assert!(bundle.contains("\"made_by\""), "{bundle}");
+        let errors = app.global::<Errors>();
+        assert_eq!(errors.get_pads().kind, "pads");
+        assert_eq!(errors.get_reload().kind, "reload");
+        assert!(!app.global::<Toast>().get_message().is_empty());
+        // A pad asked for is followed, and the daemon's state was shown.
+        assert_eq!(app.global::<Live>().get_pad(), "usb:1");
+        assert!(!app.get_daemon_available());
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -187,6 +187,10 @@ pub(crate) fn with_icon(
     then(Some(IconFile { image, svg }));
 }
 
+/// Nothing: an icon is found before [`with_icon`] returns, so none
+/// comes after the rows that wanted it were made.
+pub(crate) const fn icon_came_late() {}
+
 /// The version of the `ctrlassist` on PATH, from `ctrlassist --version`
 /// (`ctrlassist 0.5.0`); `None` when there is none, it fails, or says
 /// something else.

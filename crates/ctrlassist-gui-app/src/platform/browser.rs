@@ -215,6 +215,22 @@ pub(crate) fn with_icon(
     });
 }
 
+thread_local! {
+    /// What is told that an icon came after the rows that wanted it
+    /// were made.
+    static ON_LATE_ICON: RefCell<Option<Box<dyn Fn()>>> = RefCell::default();
+}
+
+/// Tells whoever makes the rows that an icon came after they were
+/// made, for them to be made again with it.
+pub(crate) fn icon_came_late() {
+    ON_LATE_ICON.with_borrow(|told| {
+        if let Some(told) = told {
+            told();
+        }
+    });
+}
+
 /// The version of the `ctrlassist` that serves the page, which is the
 /// command on this machine as far as a page can know.
 pub(crate) async fn cli_version() -> Option<String> {
@@ -336,11 +352,11 @@ pub fn run(daemon: DaemonClient) -> Result<(), slint::PlatformError> {
     // An icon fetched after the rows that wanted it were made: they
     // are made again with it.
     let weak = app.as_weak();
-    crate::battery::on_found(move || {
+    ON_LATE_ICON.set(Some(Box::new(move || {
         if let Some(app) = weak.upgrade() {
             crate::state::show_again(&app);
         }
-    });
+    })));
 
     // Couch mode's scale goes on top of the browser's own, which the
     // window is told as a desktop's compositor tells it: as it is

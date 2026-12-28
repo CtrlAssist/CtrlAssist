@@ -4,7 +4,7 @@
 
 - **Status:** built as far as the settings window running in a browser. The approach was planned with the maintainer by question and answer from 2026-12-25 to 2026-12-27, and changed on the last of those days by what [the spikes](#what-the-spikes-found) showed: the web interface is the settings window's own Slint, running in the browser. The spikes are throwaway and stay on [their draft pull request](https://github.com/CtrlAssist/CtrlAssist/pull/162).
 - **Branch:** a GitHub Stack, one pull request for each piece of work, from `main`: the removal (#169), this plan (#182), the model's changes (#183), what builds for a browser and the SDK's seam (#184), the bridge (#185), the web service (#187), the window as its page (#189). The advisory that turned every check red on 2026-12-28 is fixed apart from the stack, from `main` (#188).
-- **Next action:** the token for the port, before any package ships the web service; then the run from Steam's overlay with a pad, and the packages. Built, and seen in Chrome on 2026-12-28: `ctrlassist service web` serves [the settings window as a page](#the-window-in-a-browser), every pane of it, steered by keys, fed by the SDK's own client through the bridge. It showed the daemon's pads, profiles and health and the tray's settings, copied the diagnostic bundle, kept its couch mode between visits, and changed a profile of a daemon started for the purpose.
+- **Next action:** the run from Steam's overlay with a pad, which is the maintainer's to make; then the packages. The token for the port is [an idea](../ideas/web-interface-token.md) since 2026-12-28, set aside by the maintainer. Built, and seen in Chrome on 2026-12-28: `ctrlassist service web` serves [the settings window as a page](#the-window-in-a-browser), every pane of it, steered by keys, fed by the SDK's own client through the bridge. It showed the daemon's pads, profiles and health and the tray's settings, copied the diagnostic bundle, kept its couch mode between visits, and changed a profile of a daemon started for the purpose.
 
 ## Goal
 
@@ -34,11 +34,12 @@ By the maintainer, on the days given.
 - **The web service relays.** It is a client of the daemon and passes to the page what the SDK gathers, the snapshot and each watched pad's state, as JSON over a WebSocket, and the interface model's requests back. Nothing changes in the daemon, and zenoh stays out of the page. (2026-12-27)
 - **So the protocol crate's plain parts and the interface model build without zenoh,** which the first approach here had avoided: the payloads, a profile's form, which pads a start binds, and the model's own functions are plain Rust over plain data, and the page needs them as the window does. (2026-12-27)
 - **Loopback only.** Reaching it from another machine is an [idea](../ideas/web-interface-on-the-network.md), and the first design isn't shaped around it. (2026-12-25)
-- **A loopback port is guarded, where the socket needs no guard.** The runtime directory keeps other users off the daemon's socket; a port on loopback is open to every user of the machine and to a script on any page a browser has open. For a first version: the fixed port 7878, so that it can be bookmarked in the overlay, and any request whose Host or Origin isn't that address refused. No token yet, so another user of the machine could reach it; that is open below. (2026-12-26)
+- **A loopback port is guarded, where the socket needs no guard.** The runtime directory keeps other users off the daemon's socket; a port on loopback is open to every user of the machine and to a script on any page a browser has open. For a first version: the fixed port 7878, so that it can be bookmarked in the overlay, and any request whose Host or Origin isn't that address refused. No token, so another user of the machine could reach it: see the last of these. (2026-12-26)
 - **Started by hand for a first version,** as `ctrlassist service web`. (2026-12-26)
 - **The Nix package and the dev shell build the page first.** The deb, rpm, Arch and Flatpak packages ship without the web interface until each is taught the second compiler target, one at a time. (2026-12-27)
 - **A virtual pad's row moves into the interface model** from the window's own code, so that every interface says it one way. (2026-12-27)
 - **The port can be named, and the service stops when told to.** `--port` serves on another port than 7878 when another program has it, which closes what was open here; nothing looks for a free one, since an address that moves can't be bookmarked. An interrupt or systemd's request to stop ends the service with status 0, as it does the daemon: it holds nothing a page can't ask for again, so stopping is dropping what it serves. (2026-12-28)
+- **No token for the port, for now.** What keeps another user of the machine off the port is [an idea](../ideas/web-interface-token.md), with the ways looked at and what would bring it in; the checks of Host and Origin stand. (2026-12-28)
 
 ## The seam
 
@@ -81,7 +82,6 @@ Set down so that it is chosen knowingly; each was seen in the spike or is Slint'
 
 ## Open
 
-- **How the service knows who asks:** a token, beside the checks of Origin and Host. Where the browser gets it, when the address has to be one a person can type or bookmark in the overlay.
 - **How it is started and stopped** after the first version: a unit of its own, a session bus name, or only the command.
 - **Its sentences in another language.** Slint can carry translations inside the module in place of gettext; whether the window's templates can feed that is not looked at.
 - **An icon theme with no scalable icons:** the page loads an SVG and nothing else, so a theme of PNG files alone leaves its icons bare, as a theme without the name does.
@@ -99,10 +99,9 @@ An order of work, each a pull request or a few commits; made commit-sized as eac
 2. The protocol crate's plain parts behind a feature that leaves zenoh out, and the SDK's interface model with them, each built for `wasm32-unknown-unknown` in a gate so that it stays so. What the model's one asking needs of tokio is settled here.
 3. A virtual pad's row in the interface model, and the window on it.
 4. The seam drawn in the window's driver, and the driver built for the browser: one crate with a module for each, as the maintainer chose over a crate of the shared part. Done on 2026-12-28, with the window's tests passing at the split and after.
-5. The web service: its connection to the daemon, its guard, the bridge, the page's files, and what a page asks it for; and the browser's side of the seam. `ctrlassist service web`. Done but for the token, and the dev shell alone builds the page: the Nix package doesn't yet.
-6. The token for the port.
-7. The run from Steam's overlay on a real session with a setup running; the guide.
-8. The Nix package, then the other packages, one at a time; the plan retired.
+5. The web service: its connection to the daemon, its guard, the bridge, the page's files, and what a page asks it for; and the browser's side of the seam. `ctrlassist service web`. Done, and the dev shell alone builds the page: the Nix package doesn't yet.
+6. The run from Steam's overlay on a real session with a setup running; the guide.
+7. The Nix package, then the other packages, one at a time; the plan retired.
 
 [The removal](kept-profile-runs.md) of `stale` and the update rpc comes first, under this branch, as the maintainer chose on 2026-12-27: it takes an rpc and a field out of what the page would otherwise have to carry. The rest of the interface model, the window's rename as one request and the tray onto the one asking, comes after or beside these steps.
 

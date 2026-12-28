@@ -5534,9 +5534,15 @@ dependencies = [
 name = "web-spike-pane"
 version = "0.0.0"
 dependencies = [
+ "js-sys",
+ "serde",
+ "serde_json",
  "slint",
  "slint-build",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-spike-card",
+ "web-sys",
 ]
 
 [[package]]

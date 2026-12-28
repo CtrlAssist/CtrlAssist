@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 axum = { workspace = true }
 ctrlassist = { workspace = true }
+ctrlassist-icons = { path = "../../../crates/ctrlassist-icons" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

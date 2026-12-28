@@ -31,4 +31,3 @@ svg.pad .on { fill: #a78bfa; }
 svg.pad .held { fill: #4ade80; }
 svg.pad .pressed { fill: none; stroke: #4ade80; stroke-width: 2; }
 body.canvas { margin: 0; max-width: none; padding: 0; }
-body.canvas canvas { display: block; width: 100vw; height: 100vh; }

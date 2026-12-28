@@ -3,7 +3,7 @@
 ## State
 
 - **Status:** the approach, planned with the maintainer on 2026-12-25 by question and answer. Nothing is built but the rendering spike, whose two programs are throwaway. The decisions below are theirs; what is still open is listed, and the steps are an order of work, not yet commit-sized.
-- **Next action:** the maintainer's look at [the third spike](#the-third-spike)'s four additions beside [the second](#the-second-spike)'s, in a browser and in Steam's overlay, and their choice of what keeps the page; maud makes its HTML. Then the open questions, and this plan's steps made commit-sized.
+- **Next action:** the maintainer's choice between [the two taken further](#the-two-taken-further), the window's Slint in the browser and a page of HTML in the window's look, after trying both in Steam's overlay with a pad. Then the open questions, and this plan's steps made commit-sized.
 
 ## Goal
 
@@ -187,7 +187,7 @@ Lines are as `wc` counts them, the libraries as they are carried, not compressed
 
 ## The third spike
 
-Built on 2026-12-27, after the maintainer said they would sooner have no JavaScript of the project's own and asked whether WebAssembly had been tried: it hadn't, this plan having set it aside on paper. [Four additions](../../spikes/web-interface/README.md#the-four-that-came-after), each a way to have what runs in the page written in Rust or not written at all. The logic stays in the service in the first two and in the third's stand-in; only the fourth moves any of it.
+Built on 2026-12-27, after the maintainer said they would sooner have no JavaScript of the project's own and asked whether WebAssembly had been tried: it hadn't, this plan having set it aside on paper. [Four additions](../../spikes/web-interface/README.md#the-ones-that-came-after), each a way to have what runs in the page written in Rust or not written at all. The logic stays in the service in the first two and in the third's stand-in; only the fourth moves any of it.
 
 A pad that isn't one was added for all of them, behind `WEB_SPIKE_STAND_IN`: the program makes up its state sixty times a second, so a card can be watched with no setup running.
 
@@ -223,6 +223,36 @@ The glue is the JavaScript `wasm-bindgen` writes for each module; nobody edits i
 - **A card that goes on by itself after a restart is worth more than it looked.** It is three more closures in a script of ours, and nothing with Datastar.
 
 **For the maintainer to decide,** after trying them in the overlay: what keeps the page. Recommended now: maud with Datastar, the card drawn by the service. It is the only one of the eight with nothing of ours in the page and nothing more in a package's build, and its one rule, that no value of ours goes into an expression, is one a test can hold. Our own script with Idiomorph stays the least carried, for 100 lines of JavaScript. WebAssembly is worth its toolchain only if the page is to be an application, which would be a different plan from this one.
+
+## The two taken further
+
+The maintainer tried the third spike's Slint page in Steam's overlay on 2026-12-27: it loaded and could be steered, so the overlay's browser runs WebAssembly. They found it the best looking of all, and asked for both it and the page of HTML to be taken further before choosing: the Slint page given the daemon's own data, the page's size and its icons; the HTML given the window's look.
+
+**The window's Slint, driven.** [`wasm/pane`](../../spikes/web-interface/wasm/pane/src/lib.rs) is now a second driver for the window's `.slint` files, fed the JSON the Leptos application reads. Seen in Chrome: the daemon's own pads and profiles in the window's lists; a running profile in the rail and in its pane, with its line and its pad; the window's own live card moving for the stand-in, and drawn at rest for a real pad in a running setup, which is the first real pad's state seen in any of these; every icon, sent by the service from the desktop's theme; the canvas as wide as the page. Start, Stop and a rename are wired and were not pressed, a setup of the maintainer's running at the time.
+
+**The HTML, in the window's look.** [`styled`](../../spikes/web-interface/styled/src/main.rs) is maud and Datastar with each card drawn by the service, in the window's three columns, its theme's colors, dark and light, and the same icons as `<img>`. What is picked is in the address, so each row is a link. Seen in Chrome: both panes, the card moving, a rename refused and said with the field's text, caret and focus kept. No script of ours.
+
+| | The window's Slint, driven | HTML in the window's look |
+|---|---|---|
+| Ours to write | 474 lines of a second driver, for what this small screen has | 430 lines of page, 100 of style |
+| Carried | 6.6 MB, and 99 kB of glue; 2.2 MB compressed | Datastar, 36 kB |
+| Crates more | 242, for the browser | 5 |
+| A second toolchain in each package | yes | no |
+| The look | the window's own, and it stays the window's as that changes | close, and kept close by hand |
+| What a browser finds in the page | one canvas | 9 links, buttons and fields on a profile's page |
+| The window's steering by keys and by a pad | not carried: see below | the browser's own, by Tab and by the overlay |
+| Narrower than the window's least size | cut off, with a scroll bar | the columns as they are; a narrow layout is CSS to write |
+| Translations | none: Slint's gettext doesn't build for a browser | the service's, as the tray's and the model's |
+
+**Read from it:**
+
+- **The `.slint` files are the look and not the behavior.** Which pane is shown, the history behind Back, what is selected when a pane is returned to, and all of the steering by keys and by a pad are in the window's driver: 644 lines in `nav.rs` and `keys.rs` of its 7,482. None of it came along, and a click on the rail did nothing until this driver answered it. A web interface on Slint is that driver written again, against JSON, and both kept.
+- **That second driver is the cost, and the spike's is the easy tenth of it.** It fills the lists, a status, a line and a card. A profile's form, with its fields by kind, its defaults and what is amiss with each, the dialogs, the settings and the About pane are the bulk of the window's driver, and each needs its values as JSON first: the interface model's functions run in the service and return Rust.
+- **The overlay steered it,** by the maintainer's account, which was the open risk of a canvas. How well, against a page of links and fields that the overlay's own steering finds, is theirs to say after trying both.
+- **A page of HTML can be made to look like the window for 100 lines of CSS,** since the window's theme is a table of colors and its layout three columns. It will drift as the window changes unless the colors are made one table that both read, which they could be: `theme.slint`'s values are literals.
+- **The service finding icons in the desktop's themes works for both,** and is a route the web service would have either way.
+
+**For the maintainer to decide,** after both in the overlay with a pad: which the web interface is. Recommended: the HTML in the window's look. It is one driver fewer, one toolchain, elements a pad and a screen reader find, and translations; and what it lacks beside Slint is a look that the stylesheet has now shown it can have. Slint in the browser is the choice if the window's exact look and one set of `.slint` files are worth a second driver and 6.6 MB, and its steering in the overlay proves good enough.
 
 ## Deviations
 

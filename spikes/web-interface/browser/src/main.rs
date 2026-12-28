@@ -6,8 +6,9 @@
 //! them, in the browser, and sends what is picked back as the other
 //! programs' pages do.
 //!
-//! At `/slint`, the settings window's own Slint (`wasm/pane`), which
-//! asks this for nothing once it is loaded.
+//! At `/slint`, the settings window's own Slint (`wasm/pane`), fed the
+//! same JSON, and its icons: a browser has no icon themes to look in,
+//! so this looks in the desktop's as the window does and sends the file.
 
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -26,6 +27,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/slint", get(async || shell("web_spike_pane", true)))
         .route("/live", get(live))
         .route("/pad/{slug}", get(pad))
+        .route("/icon/{form}/{names}", get(web_spike_common::icon))
         .route("/assets/{name}", get(web_spike_common::asset))
         .route("/wasm/{package}/{file}", get(web_spike_common::built))
         .layer(middleware::from_fn(web_spike_common::only_this_origin))

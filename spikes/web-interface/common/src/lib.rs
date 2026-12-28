@@ -52,6 +52,7 @@ fn is_this_origin(headers: &HeaderMap) -> bool {
 pub async fn asset(Path(name): Path<String>) -> Response {
     let (kind, body) = match name.as_str() {
         "style.css" => ("text/css", include_str!("../../assets/style.css")),
+        "window.css" => ("text/css", include_str!("../../assets/window.css")),
         "pad.js" => ("text/javascript", include_str!("../../assets/pad.js")),
         "own.js" => ("text/javascript", include_str!("../../assets/own.js")),
         "load.js" => ("text/javascript", include_str!("../../assets/load.js")),
@@ -97,6 +98,28 @@ pub async fn built(Path((package, file)): Path<(String, String)>) -> Response {
             "Not built: run `just wasm` in spikes/web-interface.",
         )
             .into_response(),
+    }
+}
+
+/// An icon from the desktop's themes, by the first of the names given
+/// that any theme has, as the window finds its own. Only the vector
+/// ones: the page's Slint is built without a decoder for the others, and
+/// a page of HTML shows these as they are.
+pub async fn icon(Path((form, names)): Path<(String, String)>) -> Response {
+    let prefer = match form.as_str() {
+        "symbolic" => ctrlassist_icons::Variant::Symbolic,
+        "color" => ctrlassist_icons::Variant::Color,
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let names: Vec<&str> = names.split(',').collect();
+    let found = ctrlassist_icons::resolve(&names, prefer)
+        .filter(|path| path.extension().is_some_and(|kind| kind == "svg"));
+    let Some(path) = found else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::fs::read(path).await {
+        Ok(file) => ([(header::CONTENT_TYPE, "image/svg+xml")], file).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -156,6 +179,7 @@ pub struct PadRow {
     pub id: String,
     pub slug: String,
     pub label: String,
+    pub connected: bool,
     /// The profile whose setup has it, whose state the card draws.
     pub setup: Option<String>,
 }
@@ -314,6 +338,7 @@ impl Hub {
                     id: STAND_IN.to_string(),
                     slug: slug(STAND_IN),
                     label: "A stand-in, moved by this program".to_string(),
+                    connected: true,
                     setup: Some("no setup".to_string()),
                 })
                 .into_iter()
@@ -324,6 +349,7 @@ impl Hub {
                             id: pad.id.clone(),
                             slug: slug(&pad.id),
                             label: interface::pad_value(pad),
+                            connected: pad.connected,
                             setup: pad.setup.clone(),
                         }),
                 )

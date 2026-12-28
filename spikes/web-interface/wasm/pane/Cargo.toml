@@ -8,10 +8,16 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
+js-sys = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 # The window's own pin, with what a browser can't have left out: the
 # Wayland backend and gettext.
-slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "compat-1-2", "renderer-femtovg"] }
+slint = { version = "=1.19.1", default-features = false, features = ["backend-winit", "compat-1-2", "renderer-femtovg", "std"] }
 wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = "0.4"
+web-spike-card = { workspace = true }
+web-sys = { version = "0.3", features = ["Event", "MessageEvent", "Response", "WebSocket", "Window"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

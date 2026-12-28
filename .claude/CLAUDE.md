@@ -14,10 +14,12 @@ justfile, prek.toml           # every project command, and the commit hooks that
 flake.nix, rust-toolchain.toml # the dev shell every tool comes from, and the toolchain
 crates/
   ctrlassist/                 # the client SDK
+  ctrlassist-bridge/          # how a client that can't open a zenoh session, a page in a
+                              # browser, reaches the daemon through one that can
   ctrlassist-core/            # the routing model; no dependencies
-  ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `status`,
+  ctrlassist-cli/             # the ctrlassist binary: `service daemon`, `service tray`, `service web`, `status`,
                               # `diagnostics`, `pads`, `identities`, `identify`, `forget`, `profile`,
-                              # `start`, `stop`, `update`, `reload`, `select`, `setups`, `tui`;
+                              # `start`, `stop`, `reload`, `select`, `setups`, `tui`;
                               # shell completions
   ctrlassist-daemon/          # the control side, and the setups' audio (audio/)
   ctrlassist-device/          # the kernel side: pads, virtual pads, the input thread,
@@ -27,7 +29,8 @@ crates/
   ctrlassist-gui/             # the settings window's compiled Slint UI (ui/*.slint;
                               # lib name ctrlassist_gui_ui)
   ctrlassist-gui-app/         # the code that drives the window, its tests and the
-                              # ctrlassist-gui binary (lib name ctrlassist_gui)
+                              # ctrlassist-gui binary (lib name ctrlassist_gui); built
+                              # for a browser too, as the web service's page (platform/)
   ctrlassist-hider/           # the hiding service: its library and its binary
   ctrlassist-icons/           # freedesktop icon-theme lookup
   ctrlassist-protocol/        # what the daemon and its clients agree on
@@ -36,6 +39,8 @@ crates/
                               # host report's reader
   ctrlassist-tray/            # the system tray, with a gettext domain of its own
   ctrlassist-tui/             # the terminal interface, `ctrlassist tui`
+  ctrlassist-web/             # the web service: the page's files and the bridge, on a loopback port
+  ctrlassist-web-page/        # the page a browser runs: the settings window on a canvas
   ctrlassist-test/            # fake pads, the ctrlassist-fixture binary the VM checks
                               # drive, ctrlassist-bench and ctrlassist-sdl-probe
 docs/

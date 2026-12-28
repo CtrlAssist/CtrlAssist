@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::app::{App, Focus, Modal, PadAct, Page, Row, pad_rows, profile_rows};
-use crate::view::{PadRow, Status, View, VirtualPad, hiding_word, pad_label};
+use crate::view::{PadRow, Status, View, hiding_word, pad_label};
 
 /// How wide a detail's labels are.
 const LABEL: usize = 12;
@@ -288,9 +288,10 @@ fn draw_pads(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App
                 };
                 ListItem::new(Line::from(vec![mark, name]))
             }
+            // By the name a game sees it under, as a real pad is.
             PadRow::Virtual(pad) => ListItem::new(Line::from(vec![
                 Span::raw("◆ "),
-                Span::raw(format!("{} / {}", pad.setup, pad.sink)),
+                Span::raw(pad.name.clone()),
             ])),
         })
         .collect();
@@ -311,7 +312,7 @@ fn draw_pads(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App
         }
         PadRow::Virtual(pad) => {
             virtual_pad(&mut shown, pad);
-            Line::styled(format!(" {} / {} ", pad.setup, pad.sink), bold())
+            Line::styled(format!(" {} ", pad.name), bold())
         }
     };
     shown.heading("ACTIONS");
@@ -374,16 +375,19 @@ fn known_pad<'a>(shown: &mut Detail<'a>, view: &'a View, pad: &'a Pad) {
     }
 }
 
-fn virtual_pad(shown: &mut Detail<'_>, pad: &VirtualPad) {
+fn virtual_pad(shown: &mut Detail<'_>, pad: &interface::VirtualPad<'_>) {
     shown.text(Line::raw(
         "  ◆ Virtual: games read it in place of the controllers behind it",
     ));
     shown.heading("INFO");
-    shown.fact("Profile", pad.setup.clone());
-    shown.fact("Identity", pad.identity.clone());
-    shown.fact("Node", pad.node.clone());
+    shown.fact("Profile", pad.setup.name.clone());
+    shown.fact("Part", interface::part_name(&pad.sink.name));
+    shown.fact("Identity", pad.sink.identity.clone());
+    // Listed for as long as its profile runs, made or not.
+    let node = pad.sink.node.clone();
+    shown.fact("Node", node.unwrap_or_else(|| "(not made)".to_string()));
     // What it says of its battery to games: the lowest behind it.
-    if let Some(battery) = pad.battery {
+    if let Some(battery) = pad.sink.battery {
         shown.fact("Battery", battery.to_string());
     }
     shown.fact("Pad ID", pad.id.clone());
@@ -452,14 +456,11 @@ fn profile_detail<'a>(shown: &mut Detail<'a>, view: &'a View, profile: &'a Profi
             shown.text(Line::raw(format!("  {line}")));
         }
     }
-    while let Some(row) = rows.next_if(|row| matches!(row, Row::Run | Row::Update)) {
-        match row {
-            // How it is, in the line every interface says.
-            Row::Run => match setup {
-                Some(setup) => shown.row("Stop…", interface::setup_line(setup)),
-                None => shown.row("Start", interface::profile_line(status)),
-            },
-            _ => shown.row("Update…", "the profile has changed since this started"),
+    if rows.next_if_eq(&Row::Run).is_some() {
+        // How it is, in the line every interface says.
+        match setup {
+            Some(setup) => shown.row("Stop…", interface::setup_line(setup)),
+            None => shown.row("Start", interface::profile_line(status)),
         }
     }
 
@@ -913,7 +914,8 @@ pub(crate) mod tests {
         assert_shows(&first, "│› ▶ DualSense Wireless Controller · 4e:14");
         assert_shows(&first, "│  ▶ Xbox Wireless Controller · :3039");
         assert_shows(&first, "│  ○ 8BitDo Pro 2 · 02:03");
-        assert_shows(&first, "│  ◆ couch / virtual");
+        // By the name a game sees it under; whose it is, is in its detail.
+        assert_shows(&first, "│  ◆ Xbox");
         assert_shows(&first, "▶ couch");
         assert_shows(&first, "Visibility   Hidden from games");
         assert_shows(&first, "Model        054c:0ce6");
@@ -944,6 +946,8 @@ pub(crate) mod tests {
         app.pad = Some("virtual:couch/virtual".to_string());
         let made = screen(&view, &app, 100, 30);
         assert_shows(&made, "◆ Virtual");
+        assert_shows(&made, "Profile      couch");
+        assert_shows(&made, "Part         Virtual");
         assert_shows(&made, "Node         /dev/input/event27");
         // Neither says anything of a battery it hasn't.
         assert!(!shows(&first, "Battery") && !shows(&made, "Battery"));

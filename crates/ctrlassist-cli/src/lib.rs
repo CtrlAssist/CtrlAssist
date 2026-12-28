@@ -104,15 +104,6 @@ pub enum Command {
         #[arg(add = setup_completions())]
         setup: String,
     },
-    /// Have a running setup take up its profile as it is kept now.
-    Update {
-        /// The setup's name.
-        #[arg(add = setup_completions())]
-        setup: String,
-        /// Only say what the update would cost; change nothing.
-        #[arg(long)]
-        dry_run: bool,
-    },
     /// Have a node of a setup select another input or output. Nodes that
     /// follow one named switch select together, whichever is named.
     Select {
@@ -201,6 +192,9 @@ pub enum Service {
     /// The system tray: what is running, start and stop, each profile's settings,
     /// and notifications.
     Tray(ctrlassist_tray::service::Args),
+    /// The web service: the settings window as a page, for a browser on this
+    /// machine, such as the one in Steam's overlay.
+    Web(ctrlassist_web::service::Args),
 }
 
 /// Hard ceiling on the daemon round trip a `<TAB>` triggers, so a wedged

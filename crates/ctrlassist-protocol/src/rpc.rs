@@ -160,34 +160,21 @@ pub struct SetupRequest {
     pub name: String,
 }
 
-/// A request for a running setup to adopt its profile as the daemon
-/// keeps it now.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct UpdateRequest {
-    /// The setup's name.
-    pub name: String,
-    /// Whether to make the change. If false, the reply only says what
-    /// the change would cost.
-    pub apply: bool,
-}
-
-/// The reply to `update`: what the change costs, or what it did cost if
-/// it was made.
+/// What it cost a running setup to take up its profile as the daemon
+/// keeps it now, in the reply to the `put` that kept it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UpdateReport {
     /// Whether the setup's virtual pads are made again, which a game
     /// sees as its pad disconnecting and another connecting.
     pub disruptive: bool,
     /// The setup's [`start`](crate::payload::Setup::start) once the
-    /// update is done. After a restart it is a new number. After a
+    /// change is taken. After a restart it is a new number. After a
     /// change taken while running it is the number the setup already
-    /// had, and when only the cost was requested it is the number the
-    /// setup has now.
+    /// had.
     ///
-    /// A client that requested a restart can use it to tell which start
-    /// is that restart's own, whatever the client's state shows of the
-    /// setup. The number is 0 from a daemon too old to report it.
-    #[serde(default)]
+    /// A client whose put had the setup restart can use it to tell
+    /// which start is that restart's own, whatever the client's state
+    /// shows of the setup.
     pub start: u32,
 }
 
@@ -479,15 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn an_update_s_reply_from_a_daemon_that_does_not_number_its_starts_reads_as_start_0() {
-        let older: UpdateReport = serde_json::from_str(r#"{"disruptive":true}"#).unwrap();
-        assert_eq!(
-            older,
-            UpdateReport {
-                disruptive: true,
-                start: 0
-            }
-        );
+    fn what_a_change_cost_names_the_start_that_took_it() {
         let numbered = UpdateReport {
             disruptive: true,
             start: 9,

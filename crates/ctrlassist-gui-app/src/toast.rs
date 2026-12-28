@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use slint::{ComponentHandle, SharedString};
 
-use crate::{AppWindow, Toast, on_ui};
+use crate::{AppWindow, Toast, on_ui, platform};
 
 /// Visible duration of a toast before it auto-clears, in milliseconds.
 /// Tuned long enough to read a short success line and short enough
@@ -31,8 +31,8 @@ pub(crate) fn show_toast(app_weak: slint::Weak<AppWindow>, message: &str) {
         app.global::<Toast>()
             .set_message(SharedString::from(message));
     });
-    tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(TOAST_DURATION_MS)).await;
+    platform::spawn(async move {
+        platform::sleep(std::time::Duration::from_millis(TOAST_DURATION_MS)).await;
         if TOAST_GEN.load(Ordering::SeqCst) == generation {
             on_ui(&app_weak, |app| {
                 app.global::<Toast>().set_message(SharedString::default());

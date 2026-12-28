@@ -122,7 +122,6 @@ fn couch() -> Setup {
             sink("deck", "steam-controller", 29),
         ],
         nodes: Vec::new(),
-        stale: false,
         behind: None,
     }
 }

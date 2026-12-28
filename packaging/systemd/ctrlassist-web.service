@@ -1,0 +1,16 @@
+[Unit]
+Description=CtrlAssist web interface
+Documentation=https://github.com/CtrlAssist/CtrlAssist
+After=ctrlassist-daemon.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ctrlassist service web
+SyslogIdentifier=ctrlassist-web
+Restart=on-failure
+RestartSec=5
+# Not started unless a user enables it: it serves the settings window as
+# a page on a loopback port, which other users of the machine can reach.
+
+[Install]
+WantedBy=default.target

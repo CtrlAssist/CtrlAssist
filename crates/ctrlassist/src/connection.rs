@@ -44,29 +44,28 @@
 //! Everything in the SDK that reads a liveliness token reads it from
 //! here, and nothing else subscribes to one.
 
+#[cfg(feature = "zenoh")]
+pub(crate) mod on_zenoh;
+#[cfg(feature = "zenoh")]
 mod open;
+#[cfg(feature = "zenoh")]
 mod socket;
 
 use std::collections::BTreeSet;
 use std::future::Future;
-use std::path::Path;
 use std::sync::Arc;
 
-use ctrlassist_protocol::caller::{Caller, MATCHING_DEADLINE, RpcError};
+use ctrlassist_protocol::call::{MATCHING_DEADLINE, RpcError};
 use ctrlassist_protocol::endpoint::Unary;
 use ctrlassist_protocol::keys;
 use ctrlassist_protocol::payload::ClientKind;
 use tokio::sync::watch;
-use tracing::{debug, error, warn};
-use zenoh::Session;
-use zenoh::pubsub::Subscriber;
-use zenoh::sample::{Sample, SampleKind};
-use zenoh::session::LinkEventsListener;
 
-use self::open::{ZenohOpener, open_next_session};
-use self::socket::{SocketWatcher, WatchSocket};
+pub(crate) use crate::seam::Sample;
+use crate::seam::{self, Held};
 use crate::task::Task;
-use crate::{Error, Result, Service};
+use crate::time;
+use crate::{BoxError, Error, Result, Service};
 
 /// Returns whether the liveliness token `key` belongs to `service`: the
 /// daemon's own token, or a tray's. A tray's token is parsed as the list
@@ -80,18 +79,34 @@ fn is_token_of(service: Service, key: &str) -> bool {
     }
 }
 
+#[cfg_attr(
+    not(feature = "zenoh"),
+    allow(
+        dead_code,
+        reason = "only zenoh's own subscription builds the set from changes"
+    )
+)]
+/// Whether a liveliness token came or went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TokenKind {
+    /// The token is declared.
+    Put,
+    /// The token is gone.
+    Delete,
+}
+
 /// A change to a liveliness token, as zenoh reports it: `Put` when the
 /// token is declared, `Delete` when it goes.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct TokenChange {
-    kind: SampleKind,
+pub struct TokenChange {
+    kind: TokenKind,
     key: String,
 }
 
 /// The liveliness tokens a session's daemon holds, as maintained by the
-/// session's [`TokenSubscription`]. See the module docs.
+/// session's own subscription to them. See the module docs.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum LivelinessTokens {
+pub enum LivelinessTokens {
     /// The daemon hasn't answered the liveliness query yet. Holds the
     /// changes received meanwhile, in order.
     Pending(Vec<TokenChange>),
@@ -103,9 +118,35 @@ pub(crate) enum LivelinessTokens {
 }
 
 impl LivelinessTokens {
+    /// The tokens of a session whose tokens haven't all arrived.
+    #[must_use]
+    pub fn pending() -> Self {
+        Self::Pending(Vec::new())
+    }
+
+    /// The tokens `keys`, whole.
+    #[must_use]
+    pub fn complete_with(keys: BTreeSet<String>) -> Self {
+        Self::Complete(keys)
+    }
+
+    /// The tokens of a session whose daemon has gone: none.
+    #[must_use]
+    pub fn closed() -> Self {
+        Self::Closed
+    }
+
     /// Returns the keys of the tokens held. Empty unless the set is
     /// `Complete`.
-    pub(crate) fn keys(&self) -> impl Iterator<Item = &String> {
+    /// Returns whether every token there was when the session began
+    /// has arrived, so that the set is whole.
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
+        matches!(self, Self::Complete(_))
+    }
+
+    /// Returns the keys of the tokens there are: none until they are whole.
+    pub fn keys(&self) -> impl Iterator<Item = &String> {
         let complete = match self {
             Self::Complete(keys) => Some(keys),
             Self::Pending(_) | Self::Closed => None,
@@ -126,6 +167,13 @@ impl LivelinessTokens {
             .collect()
     }
 
+    #[cfg_attr(
+        not(feature = "zenoh"),
+        allow(
+            dead_code,
+            reason = "only zenoh's own subscription builds the set from changes"
+        )
+    )]
     /// Applies a change received by the subscriber, and returns whether
     /// the held set changed. The daemon's own token going closes the
     /// set.
@@ -136,14 +184,21 @@ impl LivelinessTokens {
                 false
             }
             Self::Complete(keys) => match change.kind {
-                SampleKind::Put => keys.insert(change.key),
-                SampleKind::Delete if change.key == keys::daemon_alive() => self.close(),
-                SampleKind::Delete => keys.remove(&change.key),
+                TokenKind::Put => keys.insert(change.key),
+                TokenKind::Delete if change.key == keys::daemon_alive() => self.close(),
+                TokenKind::Delete => keys.remove(&change.key),
             },
             Self::Closed => false,
         }
     }
 
+    #[cfg_attr(
+        not(feature = "zenoh"),
+        allow(
+            dead_code,
+            reason = "only zenoh's own subscription builds the set from changes"
+        )
+    )]
     /// Completes the set with the query's answer, then applies the
     /// changes received while it was pending, in order. Returns whether
     /// the held set changed, which it doesn't if the set is already
@@ -162,6 +217,13 @@ impl LivelinessTokens {
         true
     }
 
+    #[cfg_attr(
+        not(feature = "zenoh"),
+        allow(
+            dead_code,
+            reason = "only zenoh's own subscription builds the set from changes"
+        )
+    )]
     /// Closes the set, and returns whether it was open.
     fn close(&mut self) -> bool {
         !matches!(std::mem::replace(self, Self::Closed), Self::Closed)
@@ -177,6 +239,13 @@ pub(crate) async fn wait_changed(tokens: &mut watch::Receiver<LivelinessTokens>)
     }
 }
 
+#[cfg_attr(
+    not(feature = "zenoh"),
+    allow(
+        dead_code,
+        reason = "only zenoh's own subscription builds the set from changes"
+    )
+)]
 /// Waits until `tokens` are closed.
 async fn wait_closed(tokens: &mut watch::Receiver<LivelinessTokens>) {
     // An error means the sender was dropped with the subscription, and
@@ -186,20 +255,140 @@ async fn wait_closed(tokens: &mut watch::Receiver<LivelinessTokens>) {
         .await;
 }
 
-/// A zenoh session on the daemon's socket, with the rpc caller on it and
-/// the liveliness tokens its daemon holds.
+/// One lifetime of the daemon as the clients reach it: whatever carries
+/// them, with the calls made by their types.
 #[derive(Debug)]
 pub(crate) struct DaemonSession {
-    pub(crate) zenoh: Session,
-    caller: Caller,
+    carrier: Arc<dyn seam::Session>,
     tokens: watch::Receiver<LivelinessTokens>,
-    /// Whether the session's zenoh link to its daemon is lost. zenoh
-    /// reports this before it ends the calls pending on the session and
-    /// before it reports the session's tokens gone.
+    /// Whether the session's link to its daemon is lost, which is said
+    /// before the calls pending on the session end and before its tokens
+    /// are said to be gone.
     link_lost: watch::Receiver<bool>,
+    /// The zenoh session itself, where zenoh is what carries it.
+    #[cfg(feature = "zenoh")]
+    zenoh: Option<zenoh::Session>,
+}
+
+/// What tells one session from another, and so one lifetime of the
+/// daemon's from the next.
+pub(crate) type SessionId = String;
+
+/// Returns whether the key expression `expression` takes in the key
+/// `key`: chunk by chunk, a `*` being any one chunk and a `**` any
+/// number of them.
+#[must_use]
+pub fn takes_in(expression: &str, key: &str) -> bool {
+    fn chunks(expression: &[&str], key: &[&str]) -> bool {
+        match (expression.split_first(), key.split_first()) {
+            (None, None) => true,
+            (Some((&"**", rest)), _) => {
+                chunks(rest, key)
+                    || key
+                        .split_first()
+                        .is_some_and(|(_, key)| chunks(expression, key))
+            }
+            (Some((wanted, rest)), Some((chunk, key))) => {
+                (*wanted == "*" || wanted == chunk) && chunks(rest, key)
+            }
+            _ => false,
+        }
+    }
+    let (expression, key): (Vec<&str>, Vec<&str>) =
+        (expression.split('/').collect(), key.split('/').collect());
+    chunks(&expression, &key)
+}
+
+/// A subscription, for as long as it is kept.
+#[derive(Debug)]
+#[must_use = "dropping it ends the subscription"]
+pub(crate) struct Subscription {
+    _held: Held,
+}
+
+/// A liveliness token of this session's own, for as long as it is kept.
+#[derive(Debug)]
+#[must_use = "dropping it withdraws the token"]
+pub(crate) struct Token {
+    _held: Held,
+}
+
+impl Token {
+    /// A token that is `held`.
+    #[cfg(feature = "zenoh")]
+    pub(crate) fn holding(held: Held) -> Self {
+        Self { _held: held }
+    }
 }
 
 impl DaemonSession {
+    /// A session carried by `carrier`.
+    pub(crate) fn carried_by(carrier: Arc<dyn seam::Session>) -> Self {
+        Self {
+            tokens: carrier.tokens(),
+            link_lost: carrier.link_lost(),
+            carrier,
+            #[cfg(feature = "zenoh")]
+            zenoh: None,
+        }
+    }
+
+    /// Returns what tells this session from any other.
+    pub(crate) fn id(&self) -> SessionId {
+        self.carrier.id()
+    }
+
+    /// Returns what carries this session.
+    pub(crate) fn carrier(&self) -> &Arc<dyn seam::Session> {
+        &self.carrier
+    }
+
+    /// Returns the zenoh session itself, where zenoh carries this one,
+    /// for a caller that is given it to declare on.
+    #[cfg(feature = "zenoh")]
+    pub(crate) fn zenoh(&self) -> Option<&zenoh::Session> {
+        self.zenoh.as_ref()
+    }
+
+    /// Subscribes to `key`, beginning with what was published on it
+    /// before, and asking again for what is missed: `on_sample` is given
+    /// each sample in order.
+    pub(crate) async fn subscribe_from_start(
+        &self,
+        key: String,
+        on_sample: impl Fn(Sample) + Send + Sync + 'static,
+    ) -> std::result::Result<Subscription, BoxError> {
+        let held = self
+            .carrier
+            .subscribe(key, true, Box::new(on_sample))
+            .await?;
+        Ok(Subscription { _held: held })
+    }
+
+    /// Subscribes to what is published on `key` from now on.
+    pub(crate) async fn subscribe(
+        &self,
+        key: String,
+        on_sample: impl Fn(Sample) + Send + Sync + 'static,
+    ) -> std::result::Result<Subscription, BoxError> {
+        let held = self
+            .carrier
+            .subscribe(key, false, Box::new(on_sample))
+            .await?;
+        Ok(Subscription { _held: held })
+    }
+
+    /// Declares the liveliness token `key` as this session's own.
+    pub(crate) async fn declare_token(&self, key: String) -> Result<Token> {
+        match self.carrier.declare_token(key).await {
+            Ok(held) => Ok(Token { _held: held }),
+            Err(e) => Err(Error::transport(
+                "couldn't declare this client's liveliness token",
+                e,
+            )),
+        }
+    }
+
     /// Returns a receiver for the tokens the daemon holds.
     pub(crate) fn tokens(&self) -> watch::Receiver<LivelinessTokens> {
         self.tokens.clone()
@@ -221,7 +410,7 @@ impl DaemonSession {
             .await;
     }
 
-    /// Waits until the session's zenoh link to its daemon is lost.
+    /// Waits until the session's link is lost.
     async fn wait_link_lost(&self) {
         if self.link_lost.clone().wait_for(|lost| *lost).await.is_err() {
             // An error means the sender was dropped because the session
@@ -230,34 +419,10 @@ impl DaemonSession {
         }
     }
 
-    /// Calls `service`'s rpc `R` on this session.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`Error::Gone`] if the service went before it answered:
-    ///
-    /// - The session's link was lost, as when the daemon is killed. zenoh
-    ///   reports that before it ends the calls pending on the session,
-    ///   so a call that ends unanswered on a lost link is told apart
-    ///   from one the service dropped, which is [`Error::Timeout`].
-    /// - For an [untimed](Unary::UNTIMED) rpc, the service's liveliness
-    ///   token went from the session, or was absent when the call was
-    ///   made. A service that is already going isn't asked for work it
-    ///   may not finish.
-    ///
-    /// An answer that has arrived by then is returned instead. Otherwise
-    /// fails as [`Error::from_rpc`] maps the protocol's error.
-    ///
-    /// A stopping daemon answers the rpcs it holds and has queued with
-    /// [`Error::Stopping`] before its token goes. An rpc that reaches it
-    /// after that and before the token goes, or one held by a server
-    /// that panics, ends with no answer. A write then fails with
-    /// [`Error::Timeout`]. A read is sent once more, and fails with
-    /// [`Error::Unavailable`] if nothing serves it by then.
-    ///
-    /// An untimed rpc otherwise waits as long as the protocol's caller
-    /// does, six hours, a limit that exists so zenoh's task for the
-    /// query ends. Every other rpc waits the protocol's own timeout.
+    /// Calls the rpc `R` of `service`. A call ends as gone, and not as
+    /// a failure of the rpc, once the session's link is lost, and for an
+    /// untimed rpc once the service's token goes: nothing else ends the
+    /// wait for a service that will never answer.
     pub(crate) async fn call<R: Unary<Target = ()>>(
         &self,
         service: Service,
@@ -273,9 +438,22 @@ impl DaemonSession {
                 () = self.wait_gone(service), if R::UNTIMED => {}
             }
         };
+        let key = R::key(&());
+        let body = serde_json::to_vec(request)
+            .expect("rpc bodies are structs and string-keyed maps, which always encode as JSON");
+        let asked = async {
+            let reply = self
+                .carrier
+                .call(key.clone(), body, R::UNTIMED, R::REISSUE)
+                .await?;
+            serde_json::from_slice(&reply).map_err(|source| RpcError::Undecodable {
+                key: key.clone(),
+                source,
+            })
+        };
         tokio::select! {
             biased;
-            outcome = self.caller.call::<R>(&(), request) => outcome.map_err(|error| {
+            outcome = asked => outcome.map_err(|error| {
                 // A call that ends with no answer on a lost link had no
                 // service left to answer it.
                 let unanswered = matches!(error, RpcError::NoReply { .. } | RpcError::Unavailable { .. });
@@ -324,44 +502,25 @@ pub(crate) struct Connection {
 }
 
 impl Connection {
-    /// Creates the connection to the daemon at `socket`. It has a session
-    /// whenever a daemon is listening there. Must be called on a tokio
-    /// runtime.
-    ///
-    /// # Errors
-    ///
-    /// Fails with [`Error::Transport`] if `socket` can't be a zenoh
-    /// endpoint.
-    pub(crate) fn connect(socket: &Path) -> Result<Self> {
-        let opener = ZenohOpener::new(socket).map_err(|e| {
-            Error::transport("couldn't make a zenoh config for the daemon's socket", e)
-        })?;
-        let state = watch::Sender::new(ConnectionState::Connecting);
-        let task = Task::spawn(run(opener, SocketWatcher::new(socket), state.clone()));
-        Ok(Self {
-            state,
-            _task: Arc::new(task),
-        })
-    }
-
-    /// Creates a connection over a `session` the caller already holds.
-    /// It is `Connected` while that session's tokens are open and
-    /// `NoDaemon` afterward: no other session is opened.
-    pub(crate) async fn with_session(session: Session) -> Self {
-        let subscription = TokenSubscription::declare(&session)
-            .await
-            .inspect_err(|error| warn!(%error, "couldn't subscribe to liveliness tokens on the supplied session; treating it as having no daemon"))
-            .ok();
-        let state = watch::Sender::new(match &subscription {
-            Some(subscription) => ConnectionState::Connected(subscription.daemon_session(session)),
-            None => ConnectionState::NoDaemon,
-        });
-        let ended = state.clone();
-        let task = Task::spawn(async move {
-            if let Some(subscription) = subscription {
-                wait_closed(&mut subscription.tokens.subscribe()).await;
-                ended.send_replace(ConnectionState::NoDaemon);
+    /// A connection that has a session whenever `states` says there is
+    /// one. Must be called on a tokio runtime.
+    pub(crate) fn with_states(mut states: watch::Receiver<seam::State>) -> Self {
+        let read = |state: &seam::State| match state {
+            seam::State::Connecting => ConnectionState::Connecting,
+            seam::State::NoDaemon => ConnectionState::NoDaemon,
+            seam::State::Connected(carrier) => {
+                ConnectionState::Connected(Arc::new(DaemonSession::carried_by(Arc::clone(carrier))))
             }
+        };
+        let state = watch::Sender::new(read(&states.borrow_and_update()));
+        let said = state.clone();
+        let task = Task::spawn(async move {
+            while states.changed().await.is_ok() {
+                let now = read(&states.borrow_and_update());
+                said.send_replace(now);
+            }
+            // Whatever said them is gone, and so is its daemon.
+            said.send_replace(ConnectionState::NoDaemon);
         });
         Self {
             state,
@@ -387,7 +546,7 @@ impl Connection {
     /// is slow to admit the zenoh session.
     pub(crate) async fn wait_session(&self) -> Option<Arc<DaemonSession>> {
         let mut states = self.subscribe();
-        let found = tokio::time::timeout(
+        let found = time::timeout(
             MATCHING_DEADLINE,
             states.wait_for(|state| !matches!(state, ConnectionState::Connecting)),
         )
@@ -448,172 +607,51 @@ pub(crate) struct PerSessionHandle {
     _connection: Connection,
 }
 
-/// Closes a session's tokens when dropped. Held by the subscriber's
-/// callback, which zenoh drops when the subscriber or its session goes.
-struct CloseGuard(watch::Sender<LivelinessTokens>);
-
-impl Drop for CloseGuard {
-    fn drop(&mut self) {
-        self.0.send_if_modified(LivelinessTokens::close);
-    }
-}
-
-/// A session's liveliness subscriber, and the tokens it maintains.
-struct TokenSubscription {
-    tokens: watch::Sender<LivelinessTokens>,
-    link_lost: watch::Sender<bool>,
-    _subscriber: Subscriber<()>,
-    _link_events: LinkEventsListener<()>,
-}
-
-impl TokenSubscription {
-    /// Declares a subscriber for every liveliness token on `session`,
-    /// then queries which tokens the daemon holds. The tokens are
-    /// complete when this returns. See the module docs.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the session is closed.
-    async fn declare(session: &Session) -> zenoh::Result<Self> {
-        let link_lost = watch::Sender::new(false);
-        let link_events = session
-            .info()
-            .link_events_listener()
-            .callback({
-                let link_lost = link_lost.clone();
-                // A client-mode session has only one link, and zenoh
-                // dials it again by itself after a loss.
-                move |event| {
-                    link_lost.send_replace(event.kind() == SampleKind::Delete);
-                }
-            })
-            .await?;
-        let tokens = watch::Sender::new(LivelinessTokens::Pending(Vec::new()));
-        let guard = CloseGuard(tokens.clone());
-        let subscriber = session
-            .liveliness()
-            .declare_subscriber(keys::alive_wild())
-            .history(true)
-            .callback(move |sample: Sample| {
-                let key = sample.key_expr().to_string();
-                let change = TokenChange {
-                    kind: sample.kind(),
-                    key,
-                };
-                guard.0.send_if_modified(|tokens| tokens.apply(change));
-            })
-            .await?;
-        let replies = session.liveliness().get(keys::alive_wild()).await?;
-        let mut answered = BTreeSet::new();
-        while let Ok(reply) = replies.recv_async().await {
-            match reply.result() {
-                Ok(sample) => {
-                    answered.insert(sample.key_expr().to_string());
-                }
-                // The session is kept, because the subscriber delivers
-                // what the answer left out. If the session were
-                // released here, the connection would wait for the
-                // socket's file to be created again, which a daemon
-                // that is still running never does.
-                Err(error) => {
-                    warn!(
-                        ?error,
-                        "the liveliness query ended in an error; using what arrived, and the subscriber will deliver the rest"
-                    );
-                }
-            }
-        }
-        tokens.send_if_modified(|tokens| tokens.complete(answered));
-        Ok(Self {
-            tokens,
-            link_lost,
-            _subscriber: subscriber,
-            _link_events: link_events,
-        })
-    }
-
-    /// Returns a [`DaemonSession`] over `zenoh` that reads these tokens.
-    fn daemon_session(&self, zenoh: Session) -> Arc<DaemonSession> {
-        Arc::new(DaemonSession {
-            caller: Caller::new(zenoh.clone()),
-            zenoh,
-            tokens: self.tokens.subscribe(),
-            link_lost: self.link_lost.subscribe(),
-        })
-    }
-}
-
-/// Waits until the session of `tokens` should be released: its tokens
-/// are closed, or the socket's file was created again while its daemon
-/// held no token, as when the next daemon replaces one that was
-/// stopping.
-async fn wait_released(
-    tokens: &mut watch::Receiver<LivelinessTokens>,
-    socket: &mut impl WatchSocket,
-) {
-    loop {
-        tokio::select! {
-            () = wait_closed(tokens) => return,
-            created = socket.wait_created() => {
-                if !created {
-                    // The file's creation can no longer be observed.
-                    return wait_closed(tokens).await;
-                }
-                if !tokens.borrow().has_token(Service::Daemon) {
-                    return;
-                }
-            }
-        }
-    }
-}
-
-/// Runs a connection: keeps `state` up to date with whether a daemon is
-/// there, opening a session for each one. Returns only if a newly opened
-/// session refuses the token subscription and the socket's file can't
-/// be watched for the next daemon.
-async fn run(
-    opener: ZenohOpener,
-    mut socket: SocketWatcher,
-    state: watch::Sender<ConnectionState>,
-) {
-    loop {
-        let session = open_next_session(&opener, &mut socket, &state).await;
-        let subscription = match TokenSubscription::declare(&session).await {
-            Ok(subscription) => subscription,
-            // Only a closed session refuses a subscription or a query,
-            // and nothing closes a session that was just opened here.
-            Err(error) => {
-                warn!(%error, "couldn't subscribe to liveliness tokens on a new session; waiting for the next daemon");
-                drop(session);
-                state.send_replace(ConnectionState::NoDaemon);
-                if !socket.wait_created().await {
-                    // There is neither an event to wait for nor a
-                    // session that works, and trying again now would
-                    // only fail the same way.
-                    error!(
-                        "the socket can't be watched either; this client's connection to the daemon has ended"
-                    );
-                    return;
-                }
-                continue;
-            }
-        };
-        debug!("connected to the daemon's socket");
-        state.send_replace(ConnectionState::Connected(
-            subscription.daemon_session(session.clone()),
-        ));
-        wait_released(&mut subscription.tokens.subscribe(), &mut socket).await;
-        debug!("released the session on the daemon's socket");
-        // The session is released, not closed. A call that took it a
-        // moment ago is still answered on it, or ends when its daemon
-        // does, and the session closes when its last holder drops it.
-        state.send_replace(ConnectionState::Connecting);
-        drop((subscription, session));
-    }
-}
-
 #[cfg(test)]
+mod key_tests {
+    use super::takes_in;
+
+    /// A key expression takes in a key chunk by chunk, as zenoh's own
+    /// does for the expressions this protocol has: a `*` is any one
+    /// chunk, a `**` any number of them, and anything else is itself.
+    #[test]
+    fn a_key_expression_takes_in_what_zenoh_s_would() {
+        for (expression, key, taken) in [
+            ("ctrlassist/daemon", "ctrlassist/daemon", true),
+            ("ctrlassist/daemon", "ctrlassist/daemons", false),
+            ("ctrlassist/pad/*", "ctrlassist/pad/x1", true),
+            ("ctrlassist/pad/*", "ctrlassist/pad", false),
+            ("ctrlassist/pad/*", "ctrlassist/pad/x1/mirror", false),
+            ("ctrlassist/alive/**", "ctrlassist/alive/daemon", true),
+            (
+                "ctrlassist/alive/**",
+                "ctrlassist/alive/client/tray/ab/0.5.0",
+                true,
+            ),
+            ("ctrlassist/alive/**", "ctrlassist/alive", true),
+            ("ctrlassist/**/mirror", "ctrlassist/pad/x1/mirror", true),
+            ("ctrlassist/**/mirror", "ctrlassist/pad/x1", false),
+            ("**", "anything/at/all", true),
+        ] {
+            assert_eq!(takes_in(expression, key), taken, "{expression} {key}");
+            // And zenoh agrees, where zenoh is here to ask.
+            #[cfg(feature = "zenoh")]
+            {
+                use zenoh::key_expr::KeyExpr;
+                let (expression, key) = (
+                    KeyExpr::try_from(expression).unwrap(),
+                    KeyExpr::try_from(key).unwrap(),
+                );
+                assert_eq!(expression.intersects(&key), taken, "{expression} {key}");
+            }
+        }
+    }
+}
+
+#[cfg(all(test, feature = "zenoh"))]
 mod tests {
+    use super::on_zenoh::*;
+    use super::socket::WatchSocket;
     use std::time::Duration;
 
     use tokio::sync::mpsc;
@@ -643,14 +681,14 @@ mod tests {
 
     fn put(key: &str) -> TokenChange {
         TokenChange {
-            kind: SampleKind::Put,
+            kind: TokenKind::Put,
             key: key.to_string(),
         }
     }
 
     fn delete(key: &str) -> TokenChange {
         TokenChange {
-            kind: SampleKind::Delete,
+            kind: TokenKind::Delete,
             key: key.to_string(),
         }
     }

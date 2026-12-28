@@ -154,6 +154,7 @@ pub(crate) fn stop_step(app: &AppWindow, forward: bool) -> bool {
 /// `XF86Close`, which winit names but Slint doesn't) is Escape, and
 /// Info (KEY_INFO, the `XF86Info` keysym winit leaves unidentified) is
 /// Menu.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn remap_dropped_key(key: &slint::winit_030::winit::keyboard::Key) -> Option<Key> {
     use slint::winit_030::winit::keyboard::{Key as WinitKey, NamedKey, NativeKey};
     const XF86_MENU_KB: u32 = 0x1008_ff65;
@@ -180,7 +181,7 @@ pub fn recover_if_unhandled(app: &AppWindow, seen_before: i32) -> bool {
     true
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use super::*;
     use slint::winit_030::winit::keyboard::{Key as WinitKey, NamedKey};

@@ -35,6 +35,8 @@ pub enum MadeBy {
     Gui,
     /// The `ctrlassist` command.
     Cli,
+    /// The web service, for its page.
+    Web,
 }
 
 impl MadeBy {
@@ -44,6 +46,7 @@ impl MadeBy {
         match self {
             Self::Gui => "gui",
             Self::Cli => "cli",
+            Self::Web => "web",
         }
     }
 }

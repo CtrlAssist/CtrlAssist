@@ -119,7 +119,6 @@ mod tests {
                 haptics: Vec::new(),
             }],
             nodes: Vec::new(),
-            stale: false,
             behind: None,
         };
         let pads = [Pad {

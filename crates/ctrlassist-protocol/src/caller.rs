@@ -24,13 +24,9 @@ use zenoh::Session;
 use zenoh::bytes::Encoding;
 use zenoh::query::Querier;
 
+pub use crate::call::{MATCHING_DEADLINE, RPC_TIMEOUT, RpcError};
 use crate::endpoint::Unary;
 use crate::error::WireError;
-
-/// The time limit on a call's reply once a matched queryable has the
-/// query. It applies to every rpc except an
-/// [`untimed`](crate::endpoint::Unary::UNTIMED) one.
-pub const RPC_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The time limit an untimed rpc's query is declared with: six hours.
 /// zenoh has no query without a limit. The caller normally ends the
@@ -49,82 +45,6 @@ pub const RPC_TIMEOUT: Duration = Duration::from_secs(5);
 /// will never answer, and a client holds at most the tasks for the last
 /// six hours of writes.
 const UNTIMED_LIMIT: Duration = Duration::from_secs(6 * 60 * 60);
-
-/// How long a call waits for a matching queryable to become routable
-/// before it fails with [`RpcError::Unavailable`].
-///
-/// Route propagation on a fresh link completes in tens of milliseconds.
-/// The margin covers a service that is still starting.
-pub const MATCHING_DEADLINE: Duration = Duration::from_secs(2);
-
-/// The reasons an rpc call can end without a typed reply.
-#[derive(Debug)]
-#[non_exhaustive]
-pub enum RpcError {
-    /// The service refused the request.
-    Service(WireError),
-    /// No service matched the key within [`MATCHING_DEADLINE`].
-    Unavailable {
-        /// The rpc key that no queryable matched.
-        key: String,
-    },
-    /// A service had the query but didn't reply within [`RPC_TIMEOUT`],
-    /// or within six hours for an untimed rpc.
-    Timeout {
-        /// The rpc key the query was sent on.
-        key: String,
-    },
-    /// The query closed without a reply after a service had matched,
-    /// because the service dropped it mid-call. For a write, the
-    /// outcome is unknown.
-    NoReply {
-        /// The rpc key the query was sent on.
-        key: String,
-    },
-    /// The local zenoh session failed the call.
-    Transport {
-        /// The rpc key the call addressed.
-        key: String,
-        /// The zenoh failure, from declaring the querier, tracking its
-        /// matching status, or sending the query.
-        source: zenoh::Error,
-    },
-    /// The reply isn't the rpc's response type, or the error payload
-    /// isn't a [`WireError`].
-    Undecodable {
-        /// The rpc key the reply came from.
-        key: String,
-        /// The JSON decoding failure.
-        source: serde_json::Error,
-    },
-}
-
-impl std::fmt::Display for RpcError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Service(error) => write!(f, "{} ({})", error.message, error.code),
-            Self::Unavailable { key } => {
-                write!(f, "no rpc service for {key} within {MATCHING_DEADLINE:?}")
-            }
-            Self::Timeout { key } => write!(f, "rpc {key} wasn't answered in time"),
-            Self::NoReply { key } => write!(f, "the service dropped rpc {key} without a reply"),
-            Self::Transport { key, .. } => write!(f, "the zenoh session failed rpc {key}"),
-            Self::Undecodable { key, .. } => {
-                write!(f, "the reply to rpc {key} couldn't be decoded")
-            }
-        }
-    }
-}
-
-impl std::error::Error for RpcError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Transport { source, .. } => Some(source.as_ref()),
-            Self::Undecodable { source, .. } => Some(source),
-            _ => None,
-        }
-    }
-}
 
 /// Makes rpc calls over one zenoh session, sending each only once a
 /// service matches its key.
@@ -183,22 +103,40 @@ impl Caller {
         request: &R::Request,
     ) -> Result<R::Response, RpcError> {
         let key = R::key(target);
-        let body = encode(request);
-        let timeout = if R::UNTIMED {
-            UNTIMED_LIMIT
-        } else {
-            RPC_TIMEOUT
-        };
-        let querier = self.querier(&key, timeout).await?;
-        self.wait_matching(&querier).await?;
-        let bytes = match query_once(&querier, &body).await {
-            Err(RpcError::NoReply { .. }) if R::REISSUE => {
-                self.wait_matching(&querier).await?;
-                query_once(&querier, &body).await?
-            }
-            outcome => outcome?,
-        };
+        let bytes = self
+            .call_raw(&key, &encode(request), R::UNTIMED, R::REISSUE)
+            .await?;
         decode(&key, &bytes)
+    }
+
+    /// Calls the rpc at `key` with the encoded request `body`, and
+    /// returns the reply as it came, still encoded: for a caller that
+    /// passes a call on for another and doesn't know its types.
+    /// `untimed` and `reissue` are the rpc's own
+    /// [`UNTIMED`](Unary::UNTIMED) and [`REISSUE`](Unary::REISSUE).
+    ///
+    /// # Errors
+    ///
+    /// As [`call`](Self::call), but never with
+    /// [`RpcError::Undecodable`], the reply being decoded by whoever
+    /// the call is passed on for.
+    pub async fn call_raw(
+        &self,
+        key: &str,
+        body: &[u8],
+        untimed: bool,
+        reissue: bool,
+    ) -> Result<Vec<u8>, RpcError> {
+        let timeout = if untimed { UNTIMED_LIMIT } else { RPC_TIMEOUT };
+        let querier = self.querier(key, timeout).await?;
+        self.wait_matching(&querier).await?;
+        match query_once(&querier, body).await {
+            Err(RpcError::NoReply { .. }) if reissue => {
+                self.wait_matching(&querier).await?;
+                query_once(&querier, body).await
+            }
+            outcome => outcome,
+        }
     }
 
     /// Returns the cached querier for `key`, declaring it if there is

@@ -4,7 +4,9 @@
 
 use std::time::Duration;
 
-use crate::{DaemonClient, Error, PutReport, ReloadReport};
+#[cfg(feature = "client")]
+use crate::{DaemonClient, PutReport};
+use crate::{Error, ReloadReport};
 
 /// How long Identify buzzes a pad: the command line's default.
 pub const IDENTIFY: Duration = Duration::from_millis(600);
@@ -29,10 +31,6 @@ pub enum Request {
     Start(String),
     /// Stop the setup running a profile.
     Stop(String),
-    /// Have a setup take its profile up as it is kept now.
-    Update(String),
-    /// Ask what taking a setup's changed profile up would cost.
-    Cost(String),
     /// Have a node of a setup select a choice.
     Select {
         /// The setup.
@@ -83,23 +81,20 @@ pub enum Lane {
 }
 
 impl Request {
-    /// The lane it waits its turn on, or none for one asked at once: a
-    /// reload, and what an update would cost, a question that changes
-    /// nothing. A copy waits on the lane of the profile it makes, and a
+    /// The lane it waits its turn on, or none for one asked at once, a
+    /// reload. A copy waits on the lane of the profile it makes, and a
     /// rename on that of the name the profile has.
     #[must_use]
     pub fn lane(&self) -> Option<Lane> {
         match self {
-            Self::Put { name, .. }
-            | Self::Start(name)
-            | Self::Stop(name)
-            | Self::Update(name)
-            | Self::Delete(name) => Some(Lane::Profile(name.clone())),
+            Self::Put { name, .. } | Self::Start(name) | Self::Stop(name) | Self::Delete(name) => {
+                Some(Lane::Profile(name.clone()))
+            }
             Self::Select { setup, .. } => Some(Lane::Profile(setup.clone())),
             Self::Copy { to, .. } => Some(Lane::Profile(to.clone())),
             Self::Rename { from, .. } => Some(Lane::Profile(from.clone())),
             Self::Identify(pad) | Self::Forget(pad) => Some(Lane::Pad(pad.clone())),
-            Self::Cost(_) | Self::Reload => None,
+            Self::Reload => None,
         }
     }
 
@@ -111,12 +106,12 @@ impl Request {
     }
 
     /// Whether a stop sent past it while it waits leaves it nothing to
-    /// do: a start, or an update or a hand-over of the setup that is
-    /// being stopped. What is asked of the profile itself still waits: a
+    /// do: a start, or a hand-over of the setup that is being
+    /// stopped. What is asked of the profile itself still waits: a
     /// change is kept and a delete made, whatever runs.
     #[must_use]
     pub fn ends_with_its_setup(&self) -> bool {
-        matches!(self, Self::Start(_) | Self::Update(_) | Self::Select { .. })
+        matches!(self, Self::Start(_) | Self::Select { .. })
     }
 
     /// Whether `next`, asked on the same lane after this one and before
@@ -144,20 +139,8 @@ pub enum Outcome {
         start: u32,
     },
     /// A change was kept, and the setup running the profile didn't take
-    /// it up, and why: what an update asked for by itself would have
-    /// been refused with.
+    /// it up, and why.
     Untaken(Error),
-    /// A setup took its profile up.
-    Updated {
-        /// Whether its virtual pads were made anew, which a game sees as
-        /// its pad going and another coming.
-        disruptive: bool,
-    },
-    /// What taking a setup's changed profile up would cost.
-    Cost {
-        /// Whether its virtual pads would be made anew.
-        disruptive: bool,
-    },
     /// The daemon read its files again, and what it found.
     Reloaded(ReloadReport),
     /// A rename whose new name is kept and whose old one couldn't be
@@ -180,6 +163,7 @@ impl Outcome {
 /// The pad a pick put on a part is identified once its profile is kept,
 /// so that the pick can be checked against the pad in hand; a pad that
 /// won't be is no failure of the pick.
+#[cfg(feature = "client")]
 pub async fn perform(daemon: &DaemonClient, request: &Request) -> Outcome {
     let plain = |done: Result<(), Error>| match done {
         Ok(()) => Outcome::Done,
@@ -215,18 +199,6 @@ pub async fn perform(daemon: &DaemonClient, request: &Request) -> Outcome {
         }
         Request::Start(name) => plain(daemon.start_setup(name).await),
         Request::Stop(name) => plain(daemon.stop_setup(name).await),
-        Request::Update(setup) => match daemon.update_setup(setup, true).await {
-            Ok(done) => Outcome::Updated {
-                disruptive: done.disruptive,
-            },
-            Err(error) => Outcome::Refused(error),
-        },
-        Request::Cost(setup) => match daemon.update_setup(setup, false).await {
-            Ok(cost) => Outcome::Cost {
-                disruptive: cost.disruptive,
-            },
-            Err(error) => Outcome::Refused(error),
-        },
         Request::Select {
             setup,
             node,
@@ -295,7 +267,6 @@ mod tests {
             Some(Lane::Pad("address:aa".to_string()))
         );
         assert_eq!(Request::Reload.lane(), None);
-        assert_eq!(Request::Cost("couch".to_string()).lane(), None);
     }
 
     #[test]
@@ -303,7 +274,6 @@ mod tests {
         assert!(Request::Stop("couch".to_string()).is_stop());
         assert!(!Request::Start("couch".to_string()).is_stop());
         assert!(Request::Start("couch".to_string()).ends_with_its_setup());
-        assert!(Request::Update("couch".to_string()).ends_with_its_setup());
         assert!(!put("couch").ends_with_its_setup());
         assert!(!Request::Delete("couch".to_string()).ends_with_its_setup());
         assert!(put("couch").is_carried_by(&put("couch")));

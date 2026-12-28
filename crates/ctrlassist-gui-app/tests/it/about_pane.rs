@@ -301,6 +301,14 @@ fn a_failed_copy_says_what_wasn_t_copied_and_why() {
         "Couldn't copy Pad ID: no data-control protocol"
     );
     assert_eq!(copy_failed("", "no seat"), "Couldn't copy: no seat");
+
+    use ctrlassist_gui::about::copy_said;
+    assert_eq!(copy_said("Pad ID", &Ok(())), "Copied Pad ID.");
+    assert_eq!(copy_said("", &Ok(())), "Copied to clipboard.");
+    assert_eq!(
+        copy_said("Pad ID", &Err("no seat".to_string())),
+        copy_failed("Pad ID", "no seat")
+    );
 }
 
 /// Each change the window shows makes About's rows again in the model

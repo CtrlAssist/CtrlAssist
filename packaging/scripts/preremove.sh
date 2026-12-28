@@ -19,6 +19,10 @@ upgrade | failed-upgrade | deconfigure)
 0 | '' | *[!0-9]*)
     systemctl --global disable ctrlassist-daemon.service 2>/dev/null || true
     systemctl --global disable ctrlassist-tray.service 2>/dev/null || true
+    # The web interface's, which only someone who turned it on for every
+    # user has enabled this way; one who enabled their own keeps a link
+    # to a unit that is gone, which systemd passes over.
+    systemctl --global disable ctrlassist-web.service 2>/dev/null || true
     # Stopping the service restores whatever it had hidden: it asks udev
     # to re-bind each pad's driver, which the hiding rule does. That rule
     # is deleted with the package's files once this script ends, so udev

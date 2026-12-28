@@ -561,7 +561,7 @@ impl Reactor {
         }
     }
 
-    async fn profile_rpc(&mut self, query: Query) {
+    pub(crate) async fn profile_rpc(&mut self, query: Query) {
         match profile::Incoming::receive(query).await {
             Some(((), profile::Incoming::Validate(request, responder))) => {
                 let validation = rpc::Validation {
@@ -586,7 +586,10 @@ impl Reactor {
                         if let Err(error) = self.publish_profile(&request.name).await {
                             warn!(profile = request.name, %error, "publishing a profile failed");
                         }
-                        responder.ok(&rpc::Ack {}).await;
+                        // A setup that runs it takes the change up, as
+                        // one does a profile a reload found changed,
+                        // and the put is answered with what came of it.
+                        self.update_put(&request.name, responder).await;
                         self.profile_changed(&request.name).await;
                         self.start_if_it_can(&request.name).await;
                     }
@@ -818,6 +821,9 @@ impl Reactor {
             if !restored {
                 // A profile that was waiting for this pad may start now.
                 self.start_what_can(Some(id)).await;
+                // And a setup refused a kept change for the want of it
+                // may take the change.
+                self.retake_all().await;
             }
         }
     }

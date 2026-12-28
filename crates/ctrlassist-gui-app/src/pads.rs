@@ -1,11 +1,10 @@
 //! The Pads pane: its rows from the daemon's mirror, and its two
 //! actions.
 
-use std::time::Duration;
-
-use ctrlassist::{DaemonClient, Pad, Profile, Setup};
+use ctrlassist::interface::{Outcome, Request};
+use ctrlassist::{DaemonClient, Pad, Profile, Setup, interface};
 use ctrlassist_protocol::payload;
-use ctrlassist_protocol::profile::{HideMode, Plan};
+use ctrlassist_protocol::profile::HideMode;
 use gettextrs::gettext;
 use slint::{ComponentHandle, Model as _, ModelRc, SharedString, VecModel};
 use tracing::warn;
@@ -14,13 +13,6 @@ use crate::nav::NavHandles;
 use crate::{
     AppWindow, ErrorState, Errors, PadDrawing, PadProfileRow, PadRow, Pads, on_ui, status,
 };
-
-/// How long Identify buzzes a pad: the command line's default.
-pub(crate) const IDENTIFY: Duration = Duration::from_millis(600);
-
-/// The bus numbers the kernel gives the two a pad is usually on.
-const BUS_USB: u16 = 3;
-const BUS_BLUETOOTH: u16 = 5;
 
 /// A pad's id made fit for an `accessible-id`: its letters and digits,
 /// and a hyphen for anything else.
@@ -90,15 +82,13 @@ pub fn virtual_id(profile: &str, sink: &str) -> String {
 /// by its name there. A virtual pad is there only while its profile
 /// runs, so these come and go with the profiles.
 fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<PadRow> {
-    let mut running: Vec<&Setup> = setups.iter().collect();
-    running.sort_by(|a, b| a.name.cmp(&b.name));
-    running
+    interface::listed_setups(setups)
         .into_iter()
         .flat_map(|setup| setup.sinks.iter().map(move |sink| (setup, sink)))
         .map(|(setup, sink)| {
             let id = virtual_id(&setup.name, &sink.name);
             let known = identities.iter().find(|known| known.id == sink.identity);
-            let identity = status::capitalized(status::identity(&sink.identity));
+            let identity = interface::part_name(interface::identity_name(&sink.identity));
             let node = sink
                 .node
                 .as_deref()
@@ -106,7 +96,7 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
             // It goes by the name a game sees it under, as a real pad
             // does; which profile's it is, is said under that.
             let name = known.map_or_else(|| identity.clone(), |known| known.name.clone());
-            let status = status::of(&setup.name, None, false, std::slice::from_ref(setup), &[]);
+            let status = status::Status::from_phase(setup.phase);
             PadRow {
                 is_virtual: true,
                 key: SharedString::from(key_of(&id)),
@@ -143,12 +133,12 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
                 connection: SharedString::from(gettext("Virtual")),
                 connected: node.is_some(),
                 setup: SharedString::from(setup.name.as_str()),
-                role: SharedString::from(status::capitalized(&sink.name)),
+                role: SharedString::from(interface::part_name(&sink.name)),
                 profiles: ModelRc::new(VecModel::from(vec![PadProfileRow {
                     name: SharedString::from(setup.name.as_str()),
-                    part: SharedString::from(status::capitalized(&sink.name)),
+                    part: SharedString::from(interface::part_name(&sink.name)),
                     word: SharedString::from(status.word()),
-                    tone: SharedString::from(status.tone()),
+                    tone: SharedString::from(status::tone_name(status.tone())),
                 }])),
                 ..PadRow::default()
             }
@@ -158,24 +148,7 @@ fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<Pa
 
 /// The real pads' rows: connected ones first, then the remembered ones.
 fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow> {
-    // Each profile worked out once, one with its pads still to choose
-    // among them; one the daemon finds wrong names no pad that can be
-    // told.
-    let plans: Vec<(&str, Plan, bool)> = profiles
-        .iter()
-        .filter_map(|profile| {
-            let (plan, unset) = status::plan_of(profile)?;
-            Some((profile.name.as_str(), plan, unset))
-        })
-        .collect();
-    let mut sorted: Vec<&Pad> = pads.iter().collect();
-    sorted.sort_by(|a, b| {
-        b.connected
-            .cmp(&a.connected)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.id.cmp(&b.id))
-    });
-    sorted
+    interface::listed_pads(pads)
         .into_iter()
         .map(|pad| {
             // Its role is the name its setup's profile gives the source
@@ -192,20 +165,13 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                 })
                 .map(|source| source.name.clone())
                 .unwrap_or_default();
-            let named: Vec<PadProfileRow> = plans
-                .iter()
-                .filter_map(|(name, plan, unset)| {
-                    let source = plan
-                        .sources
-                        .iter()
-                        .find(|source| source.pad.matches(&pad.id, pad.vendor, pad.product))?;
-                    let status = status::of(name, Some(plan), *unset, setups, pads);
-                    Some(PadProfileRow {
-                        name: SharedString::from(*name),
-                        part: SharedString::from(status::capitalized(&source.name)),
-                        word: SharedString::from(status.word()),
-                        tone: SharedString::from(status.tone()),
-                    })
+            let named: Vec<PadProfileRow> = interface::profiles_naming(pad, profiles, setups, pads)
+                .into_iter()
+                .map(|named| PadProfileRow {
+                    name: SharedString::from(named.profile.name.as_str()),
+                    part: SharedString::from(interface::part_name(&named.part)),
+                    word: SharedString::from(named.status.word()),
+                    tone: SharedString::from(status::tone_name(named.status.tone())),
                 })
                 .collect();
             let (word, tone) = match (&pad.setup, pad.connected) {
@@ -218,10 +184,11 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
             };
             // What its setup's profile asks, and what came of it.
             let asked = pad.setup.as_deref().and_then(|setup| {
-                plans
+                profiles
                     .iter()
-                    .find(|(name, ..)| *name == setup)
-                    .map(|(_, plan, _)| plan.hide)
+                    .find(|profile| profile.name == setup)
+                    .and_then(interface::plan)
+                    .map(|(plan, _)| plan.hide)
             });
             let visibility = match (pad.setup.is_some(), pad.hidden, asked) {
                 (false, ..) | (true, false, Some(HideMode::None)) => gettext("Visible"),
@@ -250,11 +217,7 @@ fn real_rows(pads: &[Pad], setups: &[Setup], profiles: &[Profile]) -> Vec<PadRow
                 ),
                 tag: SharedString::from(pad.tag()),
                 model: SharedString::from(format!("{:04x}:{:04x}", pad.vendor, pad.product)),
-                connection: SharedString::from(match pad.bus {
-                    Some(BUS_USB) => "USB",
-                    Some(BUS_BLUETOOTH) => "Bluetooth",
-                    _ => "",
-                }),
+                connection: SharedString::from(interface::transport_name(pad)),
                 connected: pad.connected,
                 rumble: SharedString::from(match pad.rumble {
                     Some(true) => gettext("Yes"),
@@ -365,6 +328,19 @@ pub fn bind_links(app: &AppWindow, nav: &NavHandles) {
     });
 }
 
+/// Asks the daemon for `request` of a pad, as every interface asks it:
+/// the pane's banner for a refusal, in the interface model's sentence,
+/// or the empty one that clears it.
+async fn asked(client: &DaemonClient, request: Request) -> ErrorState {
+    match interface::perform(client, &request).await {
+        Outcome::Refused(error) => {
+            warn!(%error, ?request, "a request about a pad was refused");
+            refused(&request.refusal(), &error)
+        }
+        _ => ErrorState::default(),
+    }
+}
+
 /// Binds Identify and Forget. What either changes comes back through
 /// the mirror, as any change does.
 pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) {
@@ -374,13 +350,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) {
     pads.on_identify(move |id| {
         let (weak, client, id) = (weak.clone(), client.clone(), id.to_string());
         tokio::spawn(async move {
-            let banner = match client.identify_pad(&id, IDENTIFY).await {
-                Ok(()) => ErrorState::default(),
-                Err(error) => {
-                    warn!(%error, pad = id, "the pad couldn't be identified");
-                    refused(&gettext("The pad couldn't be identified"), &error)
-                }
-            };
+            let banner = asked(&client, Request::Identify(id)).await;
             on_ui(&weak, move |app| app.global::<Errors>().set_pads(banner));
         });
     });
@@ -388,13 +358,7 @@ pub(crate) fn wire(app: &AppWindow, daemon: &DaemonClient, nav: &NavHandles) {
     pads.on_forget(move |id| {
         let (weak, client, id) = (weak.clone(), client.clone(), id.to_string());
         tokio::spawn(async move {
-            let banner = match client.forget_pad(&id).await {
-                Ok(()) => ErrorState::default(),
-                Err(error) => {
-                    warn!(%error, pad = id, "the pad couldn't be forgotten");
-                    refused(&gettext("The pad couldn't be forgotten"), &error)
-                }
-            };
+            let banner = asked(&client, Request::Forget(id)).await;
             on_ui(&weak, move |app| app.global::<Errors>().set_pads(banner));
         });
     });

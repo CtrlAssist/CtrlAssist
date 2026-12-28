@@ -337,12 +337,14 @@ licenses-html:
 
 # --- Translations -------------------------------------------------------
 #
-# Two crates are translatable, each with a gettext domain and a template
-# of its own: `ctrlassist-gui`, the settings window, whose template
-# Slint's `@tr("…")` in the `.slint` files and `gettext("…")` in the code
-# that drives them share, and `ctrlassist-tray`, whose recipes follow
-# the window's. Only English ships: what a first translation needs is
-# in docs/i18n.md.
+# Three things are translatable, each with a gettext domain and a
+# template of its own: `ctrlassist-gui`, the settings window, whose
+# template Slint's `@tr("…")` in the `.slint` files and `gettext("…")` in
+# the code that drives them share; `ctrlassist-tray`, whose recipes
+# follow the window's; and `ctrlassist-interface`, the SDK's interface
+# model, whose words every interface shows, and whose recipes follow the
+# tray's. Only English ships: what a first translation needs is in
+# docs/i18n.md.
 
 gui_lang_dir := "crates/ctrlassist-gui/lang"
 gui_pot := gui_lang_dir + "/ctrlassist-gui.pot"
@@ -374,25 +376,28 @@ _i18n-pot pot:
         {{ pot }}
     msgcat --add-location=file --output-file={{ pot }} {{ pot }}
 
-# Rewrite the settings window's and the tray's translation templates from their sources
+# Rewrite the settings window's, the tray's and the interface model's translation templates from their sources
 [group('check')]
-i18n-extract: (_i18n-pot gui_pot) (_i18n-tray-pot tray_pot)
-    @echo "Wrote {{ gui_pot }} and {{ tray_pot }}: review and commit."
+i18n-extract: (_i18n-pot gui_pot) (_i18n-tray-pot tray_pot) (_i18n-interface-pot interface_pot)
+    @echo "Wrote {{ gui_pot }}, {{ tray_pot }} and {{ interface_pot }}: review and commit."
 
 _i18n_check_pot := "target/i18n-check/ctrlassist-gui.pot"
 _i18n_check_tray_pot := "target/i18n-check/ctrlassist-tray.pot"
+_i18n_check_interface_pot := "target/i18n-check/ctrlassist-interface.pot"
 
-# It extracts both beside the build output and compares each with the
+# It extracts each beside the build output and compares it with the
 # tracked file, so it changes nothing in the tree: a stale template
 # fails and stays as it was, for `just i18n-extract` to rewrite.
 #
 # Fail if a translation template is stale
 [group('check')]
-i18n-check: (_i18n-pot _i18n_check_pot) (_i18n-tray-pot _i18n_check_tray_pot)
+i18n-check: (_i18n-pot _i18n_check_pot) (_i18n-tray-pot _i18n_check_tray_pot) (_i18n-interface-pot _i18n_check_interface_pot)
     diff --unified {{ gui_pot }} {{ _i18n_check_pot }} \
         || { echo "{{ gui_pot }} is stale: run \`just i18n-extract\` and commit it" >&2; exit 1; }
     diff --unified {{ tray_pot }} {{ _i18n_check_tray_pot }} \
         || { echo "{{ tray_pot }} is stale: run \`just i18n-extract\` and commit it" >&2; exit 1; }
+    diff --unified {{ interface_pot }} {{ _i18n_check_interface_pot }} \
+        || { echo "{{ interface_pot }} is stale: run \`just i18n-extract\` and commit it" >&2; exit 1; }
 
 # The catalog is every string of the template with its vowels accented
 # and brackets around it, for a locale named `xx` that is nobody's, kept
@@ -409,6 +414,10 @@ i18n-pseudo out="target/i18n-pseudo":
         | LC_ALL=C.UTF-8 msgfilter --keep-header sed \
             -e 'y/aeiouAEIOU/áéíóúÁÉÍÓÚ/' -e '1s/^/[/' -e '$s/$/]/' \
         | msgfmt --output-file={{ gui_lang_dir }}/xx/LC_MESSAGES/{{ gui_domain }}.mo -
+    msgen {{ interface_pot }} \
+        | LC_ALL=C.UTF-8 msgfilter --keep-header sed \
+            -e 'y/aeiouAEIOU/áéíóúÁÉÍÓÚ/' -e '1s/^/[/' -e '$s/$/]/' \
+        | msgfmt --output-file={{ gui_lang_dir }}/xx/LC_MESSAGES/{{ interface_domain }}.mo -
     LANGUAGE=xx cargo run --package ctrlassist-gui-app \
         --features screenshots --bin ctrlassist-screenshots -- {{ out }}
     @echo "Drew {{ out }}/ in the made-up language: look at each picture."
@@ -438,6 +447,29 @@ _i18n-tray-pot pot:
         {{ pot }}
     msgcat --add-location=file --no-wrap --output-file={{ pot }} {{ pot }}
 
+interface_lang_dir := "crates/ctrlassist/lang"
+interface_domain := "ctrlassist-interface"
+interface_pot := interface_lang_dir / interface_domain + ".pot"
+
+# As the tray's is made, from the module's own files: its `gettext` is
+# its one lookup too.
+#
+# The interface model's template, written to `pot`
+[private]
+_i18n-interface-pot pot:
+    @mkdir -p "$(dirname {{ pot }})"
+    xgettext --language=Rust --keyword --keyword=gettext \
+        --add-comments=Translators: --no-wrap \
+        --from-code=UTF-8 --force-po --package-name={{ interface_domain }} \
+        --copyright-holder='CtrlAssist contributors' \
+        --output={{ pot }} \
+        $(find crates/ctrlassist/src/interface.rs crates/ctrlassist/src/interface -name '*.rs' | LC_ALL=C sort)
+    sed --in-place \
+        -e '/^"POT-Creation-Date: /d' \
+        -e 's/charset=CHARSET/charset=UTF-8/' \
+        {{ pot }}
+    msgcat --add-location=file --no-wrap --output-file={{ pot }} {{ pot }}
+
 # Where the compiled catalogs go: `share/locale` beside the build's
 # profile directories, which is where a binary under `target/` looks for
 # them (its prefix's `share/locale`), and where the packages take each
@@ -448,18 +480,19 @@ locale_dir := "target/share/locale"
 # the directory too; a catalog that doesn't pass `msgfmt --check` fails
 # it. With no language in the tree it makes the directory alone.
 #
-# Compile the tray's .po files into the catalogs a dev tray and the packages read
+# Compile the tray's and the interface model's .po files into the catalogs a dev tray and the packages read
 [group('check')]
 i18n-compile:
     #!/usr/bin/env bash
     set -euo pipefail
     rm -rf "{{ locale_dir }}"
     mkdir -p "{{ locale_dir }}"
-    for po in {{ tray_lang_dir }}/*/LC_MESSAGES/{{ tray_domain }}.po; do
+    for po in {{ tray_lang_dir }}/*/LC_MESSAGES/{{ tray_domain }}.po \
+        {{ interface_lang_dir }}/*/LC_MESSAGES/{{ interface_domain }}.po; do
         [ -f "$po" ] || continue
         messages="{{ locale_dir }}/$(basename "$(dirname "$(dirname "$po")")")/LC_MESSAGES"
         mkdir -p "$messages"
-        msgfmt --check -o "$messages/{{ tray_domain }}.mo" "$po"
+        msgfmt --check -o "$messages/$(basename "$po" .po).mo" "$po"
     done
 
 # nfpm takes a catalog by its own line in the command's Cargo.toml, so a
@@ -489,6 +522,10 @@ i18n-pseudo-tray out="target/i18n-pseudo":
         | LC_ALL=C.UTF-8 msgfilter --keep-header sed \
             -e 'y/aeiouAEIOU/áéíóúÁÉÍÓÚ/' -e '1s/^/[/' -e '$s/$/]/' \
         | msgfmt --output-file={{ out }}/locale/xx/LC_MESSAGES/{{ tray_domain }}.mo -
+    msgen {{ interface_pot }} \
+        | LC_ALL=C.UTF-8 msgfilter --keep-header sed \
+            -e 'y/aeiouAEIOU/áéíóúÁÉÍÓÚ/' -e '1s/^/[/' -e '$s/$/]/' \
+        | msgfmt --output-file={{ out }}/locale/xx/LC_MESSAGES/{{ interface_domain }}.mo -
     CTRLASSIST_TRAY_I18N_PSEUDO="$(realpath {{ out }})" LANGUAGE=xx cargo test --package ctrlassist-tray --lib \
         -- --ignored --exact i18n::tests::the_tray_in_a_made_up_language
     @echo "Wrote {{ out }}/tray.txt in the made-up language: read it."

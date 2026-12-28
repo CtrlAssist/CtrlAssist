@@ -9,7 +9,6 @@
 
 pub mod app;
 pub mod draw;
-mod lanes;
 pub mod view;
 
 use std::io::IsTerminal;
@@ -18,6 +17,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use crossterm::event::{Event, EventStream, KeyEventKind};
+use ctrlassist::interface::{self, Answered, Asking, NoticeKind, Outcome};
 use ctrlassist::picks::PendingPicks;
 use ctrlassist::{DaemonClient, PresetForm, StateWatcher, StateWatcherConfig};
 use ctrlassist_runtime::bus;
@@ -27,11 +27,7 @@ use ratatui::backend::Backend;
 use tokio::signal::unix::{SignalKind, signal};
 
 use app::{App, Request};
-use lanes::{Answered, Asking};
 use view::View;
-
-/// How long Identify buzzes a pad: the command's own default.
-const BUZZ: Duration = Duration::from_millis(600);
 
 /// How something asked of the daemon came out.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,97 +48,28 @@ enum Answer {
     },
 }
 
-/// Asks the daemon for what a key asked for.
+/// Asks the daemon for what a key asked for, as every interface asks.
 async fn perform(daemon: DaemonClient, request: Request) -> Answer {
-    let refused =
-        |what: String, error: &ctrlassist::Error| Answer::Refused(format!("{what}: {error}"));
-    match request {
-        Request::Identify(pad) => match daemon.identify_pad(&pad, BUZZ).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't identify {pad}"), &error),
+    let outcome = interface::perform(&daemon, &request).await;
+    said(&request, outcome)
+}
+
+/// What the status line says of what came of `request`: the interface
+/// model's sentence, with the daemon's reason after it.
+fn said(request: &Request, outcome: Outcome) -> Answer {
+    if let (Request::Cost(setup), Outcome::Cost { disruptive }) = (request, &outcome) {
+        return Answer::Cost {
+            setup: setup.clone(),
+            disruptive: *disruptive,
+        };
+    }
+    match interface::notice(request, &outcome) {
+        Some(notice) => match notice.kind {
+            NoticeKind::Refused => Answer::Refused(notice.line()),
+            NoticeKind::Partial => Answer::Both(notice.line()),
+            NoticeKind::Done => Answer::Done(Some(notice.line())),
         },
-        Request::Forget(pad) => match daemon.forget_pad(&pad).await {
-            Ok(()) => Answer::Done(Some(format!("forgot {pad}"))),
-            Err(error) => refused(format!("couldn't forget {pad}"), &error),
-        },
-        Request::Start(name) => match daemon.start_setup(&name).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't start {name}"), &error),
-        },
-        Request::Stop(name) => match daemon.stop_setup(&name).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't stop {name}"), &error),
-        },
-        Request::Select {
-            setup,
-            node,
-            choice,
-        } => match daemon.select_choice(&setup, &node, Some(&choice)).await {
-            Ok(()) => Answer::Done(None),
-            Err(error) => refused(format!("couldn't hand {node} to {choice}"), &error),
-        },
-        Request::Cost(setup) => match daemon.update_setup(&setup, false).await {
-            Ok(cost) => Answer::Cost {
-                setup,
-                disruptive: cost.disruptive,
-            },
-            Err(error) => refused(format!("couldn't ask what updating {setup} costs"), &error),
-        },
-        Request::Update(setup) => match daemon.update_setup(&setup, true).await {
-            Ok(done) if done.disruptive => {
-                Answer::Done(Some(format!("{setup} restarted with its profile")))
-            }
-            Ok(_) => Answer::Done(Some(format!("{setup} took its profile up as it runs"))),
-            Err(error) => refused(format!("couldn't update {setup}"), &error),
-        },
-        Request::Reload => match daemon.reload().await {
-            Ok(read) => Answer::Done(Some(
-                if read.changed.is_empty() && read.removed.is_empty() {
-                    "read again: nothing had changed".to_string()
-                } else {
-                    format!(
-                        "read again: {} changed, {} gone, {} with something wrong",
-                        read.changed.len(),
-                        read.removed.len(),
-                        read.wrong.len()
-                    )
-                },
-            )),
-            Err(error) => refused("couldn't reload".to_string(), &error),
-        },
-        Request::Put {
-            name,
-            toml,
-            identify,
-        } => match daemon.put_profile(&name, &toml).await {
-            Ok(()) => {
-                // The pad picked shows itself, so the pick can be
-                // checked against the pad in hand. A pad that won't is
-                // no failure of the pick.
-                if let Some(pad) = identify {
-                    drop(daemon.identify_pad(&pad, BUZZ).await);
-                }
-                Answer::Done(None)
-            }
-            Err(error) => refused(format!("couldn't keep {name}"), &error),
-        },
-        Request::Delete(name) => match daemon.delete_profile(&name).await {
-            Ok(()) => Answer::Done(Some(format!("deleted {name}"))),
-            Err(error) => refused(format!("couldn't delete {name}"), &error),
-        },
-        Request::Rename { from, to, toml } => {
-            if let Err(error) = daemon.put_profile(&to, &toml).await {
-                return refused(format!("couldn't keep {to}"), &error);
-            }
-            match daemon.delete_profile(&from).await {
-                Ok(()) => Answer::Done(Some(format!("{from} is now {to}"))),
-                Err(error) => Answer::Both(format!(
-                    "{to} is kept, but {from} couldn't be deleted: {error}"
-                )),
-            }
-        }
-        // The loop leaves before it asks for this.
-        Request::Quit => Answer::Done(None),
+        None => Answer::Done(None),
     }
 }
 
@@ -162,7 +89,8 @@ fn ask<F>(
     view: &View,
     request: Request,
     perform: impl FnOnce(Request) -> F,
-) where
+) -> Vec<Request>
+where
     F: Future<Output = Answer> + Send + 'static,
 {
     if let Request::Put { name, toml, .. } = &request {
@@ -171,7 +99,7 @@ fn ask<F>(
         let was = view.profile(name).map_or("", |kept| kept.toml.as_str());
         picks.record(name, was, toml);
     }
-    asking.ask(request, perform);
+    asking.ask(request, perform)
 }
 
 /// Takes the daemon's answer to something asked.
@@ -180,7 +108,21 @@ fn answer(picks: &mut PendingPicks, app: &mut App, view: &View, answered: Answer
         request,
         came,
         stopped,
+        passed,
     } = answered;
+    // A change that waited behind it and is carried whole by the one
+    // after is settled without being asked.
+    for passed in &passed {
+        app.under_way.answer(passed);
+        if let Request::Put { name, .. } = passed {
+            picks.mark_answered(name);
+        }
+    }
+    app.under_way.answer(&request);
+    // One whose asking ended early has nothing to say.
+    let Some(came) = came else {
+        return;
+    };
     if let Request::Put { name, .. } = &request {
         picks.mark_answered(name);
         // The change was shown as made. Refused, the profile is shown
@@ -193,7 +135,7 @@ fn answer(picks: &mut PendingPicks, app: &mut App, view: &View, answered: Answer
         Answer::Done(Some(said)) => app.say(said),
         // A start that a stop was sent past is refused, as the stop
         // asked.
-        Answer::Refused(_) if stopped => {}
+        Answer::Refused(_) if stopped && matches!(request, Request::Start(_)) => {}
         Answer::Refused(why) => {
             // The cursor went ahead to a new name that isn't coming.
             if let Request::Rename { from, to, .. } = &request {
@@ -259,14 +201,24 @@ where
         tokio::select! {
             key = keys.next() => match key {
                 Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
-                    match app.on_key(&view, key) {
-                        Some(Request::Quit) => return Ok(()),
-                        Some(request) => {
-                            ask(&mut asking, &mut picks, &view, request, |request| {
-                                perform(daemon.clone(), request)
-                            });
+                    let request = app.on_key(&view, key);
+                    if app.leaving {
+                        return Ok(());
+                    }
+                    if let Some(request) = request {
+                        // Said on its profile's row until it is answered:
+                        // as applying, where a setup runs the profile.
+                        let runs = request
+                            .said_on_row()
+                            .is_some_and(|name| view.setup(name).is_some());
+                        app.under_way.ask(&request, runs);
+                        let ended = ask(&mut asking, &mut picks, &view, request, |request| {
+                            perform(daemon.clone(), request)
+                        });
+                        // What a stop ended is on its way no longer.
+                        for ended in &ended {
+                            app.under_way.answer(ended);
                         }
-                        None => {}
                     }
                 }
                 // Anything else, a resize among it, is drawn again for.
@@ -340,6 +292,48 @@ mod tests {
 
     use super::*;
     use crate::app::{Focus, Row};
+
+    /// What the status line says of what came of a request is the
+    /// interface model's sentence, as a refusal, as something kept and
+    /// not finished, or as done; and what an update would cost is its
+    /// own answer.
+    #[test]
+    fn what_came_of_a_request_is_said_on_the_status_line() {
+        let refused = || ctrlassist::Error::Rpc {
+            code: ctrlassist::ErrorCode::BadRequest,
+            message: "no".to_string(),
+        };
+        let name = || "couch".to_string();
+        let put = Request::Put {
+            name: name(),
+            toml: String::new(),
+            identify: None,
+        };
+        assert_eq!(
+            said(&Request::Start(name()), Outcome::Refused(refused())),
+            Answer::Refused("The profile couldn't be started: no (bad-request)".to_string())
+        );
+        assert_eq!(
+            said(&put, Outcome::Untaken(refused())),
+            Answer::Both(
+                "The change to 'couch' was kept, but the running profile couldn't take it up: \
+                 no (bad-request)"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            said(&put, Outcome::Restarted { start: 2 }),
+            Answer::Done(Some("'couch' restarted to take the change".to_string()))
+        );
+        assert_eq!(said(&put, Outcome::Done), Answer::Done(None));
+        assert_eq!(
+            said(&Request::Cost(name()), Outcome::Cost { disruptive: true }),
+            Answer::Cost {
+                setup: name(),
+                disruptive: true,
+            }
+        );
+    }
 
     /// Started on a socket that isn't the user's own, with no daemon
     /// there, the interface asks no bus for one: the bus starts a daemon
@@ -556,8 +550,14 @@ mod tests {
         rig.fake.start.notify_one();
         assert_eq!(rig.answered().await, Request::Start("couch".to_string()));
         assert_eq!(rig.app.message, None);
-        rig.answered().await;
-        rig.answered().await;
+        // The first change is carried whole by the second, which waited
+        // behind it: only the second is asked, and both are settled.
+        let managed = rig.answered().await;
+        assert!(
+            matches!(&managed, Request::Put { toml, .. } if toml.contains(MANAGED)),
+            "{managed:?}"
+        );
+        assert!(rig.asking.is_idle());
         assert_eq!(rig.fake.couch(), shown);
         assert_eq!(rig.shown(), shown);
         assert!(rig.picks.is_empty() && rig.picks.all_answered());

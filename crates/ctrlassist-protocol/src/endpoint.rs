@@ -293,7 +293,7 @@ pub mod profile {
             /// Keeps a profile durably, once it has been checked: one that
             /// could run, or a preset whose pads are still to choose. One
             /// over 64 KiB is refused.
-            Put = "put" (rpc::PutProfileRequest) -> rpc::Ack, untimed;
+            Put = "put" (rpc::PutProfileRequest) -> rpc::PutReport, untimed;
             /// Deletes a kept profile.
             Delete = "delete" (rpc::ProfileRequest) -> rpc::Ack, untimed;
         }

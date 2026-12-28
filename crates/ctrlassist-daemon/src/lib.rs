@@ -551,6 +551,18 @@ mod tests {
 
     use super::*;
 
+    /// Each place a profile can have the actuators' haptics come from is
+    /// the same place to the device crate.
+    #[test]
+    fn a_profile_s_haptics_source_is_the_device_crate_s_own() {
+        use ctrlassist_device::HapticsSource as Device;
+        use ctrlassist_protocol::profile::HapticsSource as Profile;
+        assert_eq!(
+            Profile::ALL.map(device_haptics_source),
+            [Device::Auto, Device::Game, Device::Sound, Device::Both]
+        );
+    }
+
     #[test]
     fn steam_is_looked_for_in_the_session_s_directories_and_in_its_flatpak_s() {
         let home = Path::new("/home/sam");

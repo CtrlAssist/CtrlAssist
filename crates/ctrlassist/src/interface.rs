@@ -25,7 +25,7 @@ mod status;
 mod under_way;
 
 pub use amiss::{Amiss, amiss};
-pub use asking::{Answered, Asking, InTurn};
+pub use asking::{Answered, Asking, InTurn, Spawn, TokioTask, TokioTasks};
 pub use choices::{
     ControlChoice, PadAvailability, control_choices, pad_availability, swapped_part,
 };
@@ -36,6 +36,8 @@ pub use labels::{identity_name, pad_label, part_name, transport_name, virtual_pa
 pub use lists::{PadUse, listed_pads, listed_profiles, listed_setups, profiles_naming};
 pub use notices::{Notice, NoticeKind, notice, reload_line};
 pub use requests::{IDENTIFY, Lane, Outcome, Request, perform};
-pub use setups::{part_value, profile_line, setup_line, virtual_pad_value};
+pub use setups::{
+    VirtualPad, listed_virtual_pads, part_value, profile_line, setup_line, virtual_pad_value,
+};
 pub use status::{Status, Tone, plan, profile_status, status};
 pub use under_way::UnderWay;

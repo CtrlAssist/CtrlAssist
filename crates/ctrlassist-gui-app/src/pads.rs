@@ -82,20 +82,13 @@ pub fn virtual_id(profile: &str, sink: &str) -> String {
 /// by its name there. A virtual pad is there only while its profile
 /// runs, so these come and go with the profiles.
 fn virtual_rows(setups: &[Setup], identities: &[ctrlassist::Identity]) -> Vec<PadRow> {
-    interface::listed_setups(setups)
+    interface::listed_virtual_pads(setups, identities)
         .into_iter()
-        .flat_map(|setup| setup.sinks.iter().map(move |sink| (setup, sink)))
-        .map(|(setup, sink)| {
-            let id = virtual_id(&setup.name, &sink.name);
-            let known = identities.iter().find(|known| known.id == sink.identity);
+        .map(|pad| {
+            let (setup, sink, known) = (pad.setup, pad.sink, pad.identity);
             let identity = interface::part_name(interface::identity_name(&sink.identity));
-            let node = sink
-                .node
-                .as_deref()
-                .map(|node| node.rsplit('/').next().unwrap_or(node).to_string());
-            // It goes by the name a game sees it under, as a real pad
-            // does; which profile's it is, is said under that.
-            let name = known.map_or_else(|| identity.clone(), |known| known.name.clone());
+            let node = pad.node_name().map(str::to_string);
+            let (id, name) = (pad.id, pad.name);
             let status = status::Status::from_phase(setup.phase);
             PadRow {
                 is_virtual: true,

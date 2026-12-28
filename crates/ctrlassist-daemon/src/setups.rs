@@ -5463,22 +5463,37 @@ mod tests {
 
     /// Where the pads behind a virtual pad take their haptics from is what
     /// the virtual pad was made with, so a profile that changes it costs a
-    /// start afresh, and one that says it again costs nothing.
+    /// start afresh, and one that says it again is taken as it runs.
     #[tokio::test(flavor = "multi_thread")]
     async fn another_haptics_source_is_another_start() {
         let mut rig = rig().await;
         follow(&mut rig.reactor, 7, Phase::Held);
         let said_again = format!("{PROFILE}haptics-source = \"auto\"\n");
         rig.reactor.profiles.put("couch", &said_again).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(!cost.disruptive, "the same place, said outright");
+        let updating = ask_update(&mut rig).await;
+        assert!(
+            rig.reactor.setups.entries["couch"].taking.is_some(),
+            "the same place, said outright, is taken as it runs"
+        );
+        rig.reactor
+            .reported(Report::GraphTaken {
+                setup: SetupId(7),
+                old: graph_of(PROFILE),
+            })
+            .await;
+        finish(&mut rig.reactor).await;
+        assert!(!updating.await.unwrap().unwrap().disruptive);
         let sound = format!("{PROFILE}haptics-source = \"sound\"\n");
         rig.reactor.profiles.put("couch", &sound).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
+        let updating = ask_update(&mut rig).await;
         assert!(
-            cost.disruptive,
+            matches!(
+                rig.reactor.setups.entries["couch"].stopping,
+                Some(Waiting::Update(_))
+            ),
             "its pads would take their haptics from elsewhere"
         );
+        drop(updating);
     }
 
     /// A virtual DualSense on Bluetooth is another thing to a game than one
@@ -5489,12 +5504,30 @@ mod tests {
         let dualsense = format!("{PROFILE}identity = \"dualsense\"\n");
         follow_as(&mut rig.reactor, 7, Phase::Held, &dualsense);
         rig.reactor.profiles.put("couch", &dualsense).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(!cost.disruptive, "the same virtual pad");
+        let updating = ask_update(&mut rig).await;
+        assert!(
+            rig.reactor.setups.entries["couch"].taking.is_some(),
+            "the same virtual pad is taken as it runs"
+        );
+        rig.reactor
+            .reported(Report::GraphTaken {
+                setup: SetupId(7),
+                old: graph_of(&dualsense),
+            })
+            .await;
+        finish(&mut rig.reactor).await;
+        assert!(!updating.await.unwrap().unwrap().disruptive);
         let moved = format!("{dualsense}bluetooth = true\n");
         rig.reactor.profiles.put("couch", &moved).unwrap();
-        let cost = ask_update(&mut rig, false).await.await.unwrap().unwrap();
-        assert!(cost.disruptive, "its virtual pad would be on Bluetooth");
+        let updating = ask_update(&mut rig).await;
+        assert!(
+            matches!(
+                rig.reactor.setups.entries["couch"].stopping,
+                Some(Waiting::Update(_))
+            ),
+            "its virtual pad would be on Bluetooth"
+        );
+        drop(updating);
     }
 
     #[tokio::test(flavor = "multi_thread")]

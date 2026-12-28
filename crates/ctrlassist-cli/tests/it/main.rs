@@ -422,6 +422,7 @@ async fn the_web_service_is_listed_among_the_daemon_s_clients_while_it_runs() {
     let daemon = start(&socket).await;
     let page = dir.path().join("page");
     std::fs::create_dir(&page).unwrap();
+    std::fs::write(page.join("index.html"), "<p>the page</p>").unwrap();
     let mut service = Command::new(env!("CARGO_BIN_EXE_ctrlassist"))
         .arg("--socket")
         .arg(&socket)
@@ -459,6 +460,29 @@ async fn the_web_service_is_listed_among_the_daemon_s_clients_while_it_runs() {
     assert!(service.wait().unwrap().success());
     listed("clients: none").await;
     daemon.stop().await;
+}
+
+/// With no page installed and none named, the service says where it
+/// looked and serves nothing.
+#[test]
+fn the_web_service_says_when_there_is_no_page_to_serve() {
+    let (dir, socket) = socket();
+    let empty = dir.path().join("empty");
+    std::fs::create_dir(&empty).unwrap();
+    let refused = ctrlassist_ending(
+        &socket,
+        &[
+            "service",
+            "web",
+            "--port",
+            "0",
+            "--page",
+            empty.to_str().unwrap(),
+        ],
+    );
+    assert!(!refused.status.success());
+    let said = text(&refused.stderr);
+    assert!(said.contains("holds no page"), "{said}");
 }
 
 #[test]

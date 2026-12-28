@@ -1,7 +1,7 @@
 # CtrlAssist as a package: the `ctrlassist` command, which is also the
-# daemon and the tray, the hiding service, the settings window with its
-# desktop entry, their systemd units, the udev rule, and shell
-# completions.
+# daemon, the tray and the web service, the hiding service, the settings
+# window with its desktop entry, the same window as the web service's
+# page, their systemd units, the udev rule, and shell completions.
 {
   lib,
   callPackage,
@@ -12,6 +12,9 @@
   runCommand,
   installShellFiles,
   gettext,
+  wasm-bindgen-cli,
+  binaryen,
+  lld,
   copyDesktopItems,
   makeDesktopItem,
   cargo-about,
@@ -28,7 +31,19 @@ let
   # What the window loads at run time, which patchelf can't see; the dev
   # shell has the same set.
   rpathLibs = callPackage ./slint-runtime.nix { };
+  # The page's glue is written by a tool that refuses a module made with
+  # any other version of the wasm-bindgen crate than its own. The crate's
+  # is in Cargo.lock and the tool's is nixpkgs', so a bump of either
+  # alone is said here, before anything is built.
+  lockedWasmBindgen =
+    (lib.findFirst (crate: crate.name == "wasm-bindgen") null
+      (lib.importTOML ../../Cargo.lock).package
+    ).version;
 in
+assert lib.assertMsg (wasm-bindgen-cli.version == lockedWasmBindgen) ''
+  Cargo.lock has wasm-bindgen ${lockedWasmBindgen} and nixpkgs' wasm-bindgen-cli is ${wasm-bindgen-cli.version}.
+  The two must be the same version: `cargo update -p wasm-bindgen --precise ${wasm-bindgen-cli.version}`, or move nixpkgs.
+'';
 rustPlatform.buildRustPackage {
   pname = "ctrlassist";
   # The workspace version, so a release bump needs no edit here.
@@ -78,6 +93,12 @@ rustPlatform.buildRustPackage {
     installShellFiles
     # msgfmt, which compiles the tray's translations in postInstall.
     gettext
+    # The web interface's page, in postBuild: the glue a browser loads
+    # its module by, and `wasm-opt` over the module; and the linker
+    # nixpkgs' compiler names for a browser's target and doesn't carry.
+    wasm-bindgen-cli
+    binaryen
+    lld
   ];
   # libudev, and libsystemd for the hiding service's session check; and
   # the window's run-time libraries, some of which it also links.
@@ -134,6 +155,17 @@ rustPlatform.buildRustPackage {
       -o packaging/licensing/THIRD-PARTY-LICENSES.html
   '';
 
+  # The web interface's page, which is the settings window built again
+  # for a browser: another target and another profile than the binaries',
+  # so another run of cargo, and then what `just web-page` runs after it.
+  # nixpkgs' compiler carries the browser target's standard library.
+  postBuild = ''
+    cargo build --offline --profile web-page --target wasm32-unknown-unknown -p ctrlassist-web-page
+    wasm-bindgen --target web --remove-name-section --remove-producers-section \
+      --out-dir web-page target/wasm32-unknown-unknown/web-page/ctrlassist_web_page.wasm
+    wasm-opt -Oz --output web-page/ctrlassist_web_page_bg.wasm web-page/ctrlassist_web_page_bg.wasm
+  '';
+
   # The units name /usr/bin, right for a deb or an rpm; here they are
   # pointed at this package. `--replace-fail` fails the build if a unit's
   # ExecStart drifts from that, instead of installing one that can't start.
@@ -141,14 +173,25 @@ rustPlatform.buildRustPackage {
     for unit in ctrlassist-hider.socket ctrlassist-hider.service; do
       install -Dm0644 packaging/systemd/$unit -t $out/lib/systemd/system/
     done
-    for unit in ctrlassist-daemon.service ctrlassist-tray.service; do
+    for unit in ctrlassist-daemon.service ctrlassist-tray.service ctrlassist-web.service; do
       install -Dm0644 packaging/systemd/$unit -t $out/lib/systemd/user/
     done
     substituteInPlace \
       $out/lib/systemd/system/ctrlassist-hider.service \
       $out/lib/systemd/user/ctrlassist-daemon.service \
       $out/lib/systemd/user/ctrlassist-tray.service \
+      $out/lib/systemd/user/ctrlassist-web.service \
       --replace-fail /usr/bin/ $out/bin/
+
+    # The web interface's page, where the web service looks for it:
+    # share/ctrlassist/web under its own prefix. The license bundle its
+    # About pane opens is the one installed below, by a link.
+    install -Dm0644 \
+      crates/ctrlassist-web-page/index.html \
+      web-page/ctrlassist_web_page.js \
+      web-page/ctrlassist_web_page_bg.wasm \
+      -t $out/share/ctrlassist/web/
+    ln -s ../../doc/ctrlassist/THIRD-PARTY-LICENSES.html $out/share/ctrlassist/web/
 
     # How the session bus starts the window: a second launch, and the
     # tray, raise the one that is open.

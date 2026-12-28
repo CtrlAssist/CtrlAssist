@@ -65,6 +65,18 @@ in
       '';
     };
 
+    web = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Whether to start the web interface for each user: the settings
+        window as a page at http://127.0.0.1:7878/, for a browser on the
+        same machine, as Steam's overlay has. Off unless set: other
+        users of the machine can reach the port. With it off,
+        `ctrlassist service web` starts it by hand.
+      '';
+    };
+
     logLevel = lib.mkOption {
       type = lib.types.nullOr (
         lib.types.enum [
@@ -215,6 +227,12 @@ in
     # the settings window has the session bus start it.
     systemd.user.services.ctrlassist-tray = {
       wantedBy = lib.mkIf cfg.tray [ "graphical-session.target" ];
+      environment = logging;
+    };
+
+    # The web interface, for whoever turned it on.
+    systemd.user.services.ctrlassist-web = {
+      wantedBy = lib.mkIf cfg.web [ "default.target" ];
       environment = logging;
     };
 

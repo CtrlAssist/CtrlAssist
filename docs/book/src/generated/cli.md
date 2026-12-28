@@ -334,12 +334,12 @@ The system tray: what is running, start and stop, each profile's settings, and n
 
 The web service: the settings window as a page, for a browser on this machine, such as the one in Steam's overlay
 
-**Usage:** `ctrlassist service web [OPTIONS] --page <PAGE>`
+**Usage:** `ctrlassist service web [OPTIONS]`
 
 ###### **Options:**
 
 * `--socket <SOCKET>` — The daemon's socket, in place of the one in the user's runtime directory. Required where `XDG_RUNTIME_DIR` isn't set: there is no other default
-* `--page <PAGE>` — The directory the page's files are in: what building the page for a browser leaves
+* `--page <PAGE>` — The directory the page's files are in, in place of the installed one: what building the page for a browser leaves
 * `--port <PORT>` — The loopback port to serve on, in place of the usual one, as when another program has it. 0 has the system choose one, which the log then names
 
   Default value: `7878`

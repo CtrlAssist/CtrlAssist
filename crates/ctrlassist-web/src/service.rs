@@ -72,7 +72,7 @@ fn find_page(given: Option<PathBuf>, places: &[PathBuf]) -> anyhow::Result<PathB
                 .map(|place| place.display().to_string())
                 .collect();
             anyhow::anyhow!(
-                "the web interface's page isn't installed (looked in {}); name a directory that holds one with --page",
+                "the WebUI's page isn't installed (looked in {}); name a directory that holds one with --page",
                 looked.join(" and ")
             )
         })

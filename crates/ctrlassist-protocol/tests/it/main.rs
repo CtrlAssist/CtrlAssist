@@ -8,8 +8,9 @@ mod recipes;
 mod wire;
 
 use ctrlassist_core::{
-    DemuxConfig, DemuxMode, Graph, GraphSpec, Input, Kind, Layout, Mode, MuxConfig, MuxFeedback,
-    NamedSwitch, NodeId, NodeSpec, PadState, Rule, SinkId, SourceId, SourceSpec, Switch, gamepad,
+    DemuxConfig, DemuxMode, Graph, GraphSpec, Gyro, Input, Kind, Layout, Mode, MuxConfig,
+    MuxFeedback, NamedSwitch, NodeId, NodeSpec, PadState, Rule, SinkId, SourceId, SourceSpec,
+    Switch, gamepad,
 };
 use ctrlassist_protocol::profile::{
     HapticsSource, HideMode, Identity, PadRef, Plan, Profile, ProfileError, button_names,
@@ -748,9 +749,18 @@ fn a_preset_names_the_assists_button_that_takes_the_motion() {
     for mode in ["priority", "average"] {
         assert_eq!(
             mux_of(&preset(mode, "assist-gyro = \"left-bumper\"\n")).gyro,
-            Some(Switch {
-                input: Some(1),
-                button: gamepad::LEFT_BUMPER,
+            Some(Gyro {
+                input: 1,
+                button: Some(gamepad::LEFT_BUMPER),
+            }),
+            "{mode}"
+        );
+        // With no button: the assist's at every step.
+        assert_eq!(
+            mux_of(&preset(mode, "assist-gyro = \"always\"\n")).gyro,
+            Some(Gyro {
+                input: 1,
+                button: None,
             }),
             "{mode}"
         );
@@ -762,7 +772,7 @@ fn a_preset_names_the_assists_button_that_takes_the_motion() {
         mux_of(&preset("priority", "assist-gyro = \"touchpad\"\n"))
             .gyro
             .map(|gyro| gyro.button),
-        Some(gamepad::TOUCHPAD)
+        Some(Some(gamepad::TOUCHPAD))
     );
     // The back buttons have names too, in SDL's order. The capacitive
     // touches aren't among the buttons' names.
@@ -776,7 +786,7 @@ fn a_preset_names_the_assists_button_that_takes_the_motion() {
             mux_of(&preset("average", &format!("assist-gyro = \"{name}\"\n")))
                 .gyro
                 .map(|gyro| gyro.button),
-            Some(paddle),
+            Some(Some(paddle)),
             "{name}"
         );
     }
@@ -798,6 +808,11 @@ fn a_preset_names_the_assists_button_that_takes_the_motion() {
     );
     said(
         &preset("toggle", "assist-gyro = \"south\"\n"),
+        "assist-gyro",
+        "follow the pad that has control",
+    );
+    said(
+        &preset("toggle", "assist-gyro = \"always\"\n"),
         "assist-gyro",
         "follow the pad that has control",
     );
@@ -830,10 +845,18 @@ fn the_full_form_names_a_muxs_button_that_hands_motion_over() {
             "gyro = { button = \"south\", input = \"a\" }\n"
         ))
         .gyro,
-        Some(Switch {
-            input: Some(0),
-            button: gamepad::SOUTH,
+        Some(Gyro {
+            input: 0,
+            button: Some(gamepad::SOUTH),
         })
+    );
+    assert_eq!(
+        mux_of(&full("average", "gyro = { input = \"b\" }\n")).gyro,
+        Some(Gyro {
+            input: 1,
+            button: None,
+        }),
+        "always that input's"
     );
     assert_eq!(
         mux_of(&full(
@@ -841,9 +864,9 @@ fn the_full_form_names_a_muxs_button_that_hands_motion_over() {
             "gyro = { button = \"paddle-2\", input = \"b\" }\n"
         ))
         .gyro,
-        Some(Switch {
-            input: Some(1),
-            button: gamepad::PADDLE_2,
+        Some(Gyro {
+            input: 1,
+            button: Some(gamepad::PADDLE_2),
         }),
         "a back button"
     );
@@ -864,6 +887,11 @@ fn the_full_form_names_a_muxs_button_that_hands_motion_over() {
     );
     said(
         &full("toggle", "gyro = { button = \"south\", input = \"b\" }\n"),
+        "node.m.gyro",
+        "follow the input selected",
+    );
+    said(
+        &full("toggle", "gyro = { input = \"b\" }\n"),
         "node.m.gyro",
         "follow the input selected",
     );
@@ -1571,13 +1599,14 @@ mod form {
                 )
             })
             .collect();
-        // The back buttons come after `none` and the sixteen other
-        // buttons, and the touches come last.
-        assert_eq!(read.len(), 25, "{read:?}");
-        assert_eq!(read[0].0, "none");
-        assert_eq!(read[16].0, "touchpad");
+        // The back buttons come after `none`, `always` and the sixteen
+        // other buttons, and the touches come last.
+        assert_eq!(read.len(), 26, "{read:?}");
+        assert_eq!(read[0], ("none", "Primary only", "", ""));
+        assert_eq!(read[1], ("always", "Assist only", "", ""));
+        assert_eq!(read[17].0, "touchpad");
         assert_eq!(
-            read[17..21],
+            read[18..22],
             [
                 ("paddle-1", "Assist · Paddle 1", "Assist holds", "Paddle 1"),
                 ("paddle-2", "Assist · Paddle 2", "Assist holds", "Paddle 2"),
@@ -1585,7 +1614,7 @@ mod form {
                 ("paddle-4", "Assist · Paddle 4", "Assist holds", "Paddle 4"),
             ]
         );
-        let touches: Vec<&str> = read[21..].iter().map(|choice| choice.0).collect();
+        let touches: Vec<&str> = read[22..].iter().map(|choice| choice.0).collect();
         assert_eq!(
             touches,
             [
@@ -1595,8 +1624,8 @@ mod form {
                 "right-grip-touch"
             ]
         );
-        assert_eq!(read[21].3, "Left stick touch");
-        assert!(choices[21].description.contains("with the motion"));
+        assert_eq!(read[22].3, "Left stick touch");
+        assert!(choices[22].description.contains("with the motion"));
     }
 
     /// Checks that a touch can hand the motion over but can't be a
@@ -1610,7 +1639,7 @@ mod form {
             panic!("{planned:?}");
         };
         assert_eq!(
-            config.gyro.map(|gyro| gyro.button),
+            config.gyro.and_then(|gyro| gyro.button),
             Some(ctrlassist_core::gamepad::RIGHT_STICK_TOUCH)
         );
         let switch = "[source.a]\npad = \"model:0001:0002\"\n[source.b]\npad = \"model:0003:0004\"\n[node.m]\nmux = \"toggle\"\ninputs = [\"a\", \"b\"]\nswitch = \"right-stick-touch\"\n[sink.out]\ninput = \"m\"\n";

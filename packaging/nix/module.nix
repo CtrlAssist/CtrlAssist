@@ -65,15 +65,26 @@ in
       '';
     };
 
-    web = lib.mkOption {
+    webui = lib.mkOption {
       type = lib.types.bool;
       default = false;
       description = ''
-        Whether to start the web interface for each user: the settings
-        window as a page at http://127.0.0.1:7878/, for a browser on the
-        same machine, as Steam's overlay has. Off unless set: other
+        Whether to start the WebUI for each user: the settings window as
+        a page at http://127.0.0.1:7878/, or at `port`, for a browser on
+        the same machine, as Steam's overlay has. Off unless set: other
         users of the machine can reach the port. With it off,
         `ctrlassist service web` starts it by hand.
+      '';
+    };
+
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 7878;
+      description = ''
+        The loopback port each user's web service listens on, which is
+        what serves the WebUI. One number for every user: two users
+        logged in at once with the WebUI on would ask for the same port,
+        and the second one's service fails to start.
       '';
     };
 
@@ -230,10 +241,16 @@ in
       environment = logging;
     };
 
-    # The web interface, for whoever turned it on.
+    # The web service, which serves the WebUI, for whoever turned it on.
     systemd.user.services.ctrlassist-web = {
-      wantedBy = lib.mkIf cfg.web [ "default.target" ];
+      wantedBy = lib.mkIf cfg.webui [ "default.target" ];
       environment = logging;
+      # The packaged unit's command is cleared first: a unit has one.
+      # The port is the web service's, whatever it comes to serve.
+      serviceConfig.ExecStart = lib.mkIf (cfg.port != 7878) [
+        ""
+        "${cfg.package}/bin/ctrlassist service web --port ${toString cfg.port}"
+      ];
     };
 
     # A user service has the limits its service manager has and can't

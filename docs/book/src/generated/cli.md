@@ -297,7 +297,7 @@ Become one of CtrlAssist's long-running processes
 
 * `daemon` — The daemon: owns the pads and virtual pads, and serves the clients
 * `tray` — The system tray: what is running, start and stop, each profile's settings, and notifications
-* `web` — The web service: the settings window as a page, for a browser on this machine, such as the one in Steam's overlay
+* `web` — The web service, which serves the WebUI: the settings window as a page, for a browser on this machine, such as the one in Steam's overlay
 
 
 
@@ -332,7 +332,7 @@ The system tray: what is running, start and stop, each profile's settings, and n
 
 ## `ctrlassist service web`
 
-The web service: the settings window as a page, for a browser on this machine, such as the one in Steam's overlay
+The web service, which serves the WebUI: the settings window as a page, for a browser on this machine, such as the one in Steam's overlay
 
 **Usage:** `ctrlassist service web [OPTIONS]`
 

@@ -14,7 +14,7 @@ On the GUI's Profiles page and in the tray's menu, the two controllers of a mux 
 
 A mode of one controller passes its sticks and triggers on as they are. A mode of two treats a stick or trigger resting within a tenth of its travel as untouched, so that a worn stick doesn't take over from the other player.
 
-The button that gives a game the assist's motion sensors is chosen under [Gyro](#gyro). A custom profile, one written by hand to describe an arrangement the fields can't, is in the [full form](./configuration.md#the-full-form). [Recipes](./recipes.md) has arrangements ready to use: a controller in each hand, two players who swap, one helper for two players.
+Whether a game gets the assist's motion sensors, always or while the assist holds a button, is chosen under [Gyro](#gyro). A custom profile, one written by hand to describe an arrangement the fields can't, is in the [full form](./configuration.md#the-full-form). [Recipes](./recipes.md) has arrangements ready to use: a controller in each hand, two players who swap, one helper for two players.
 
 ## Inputs
 
@@ -60,6 +60,7 @@ Whose speaker plays a game's sound, and whose microphone it hears: **Speaker** a
 Whose motion sensors a game gets, in Priority and Average. A game reads one controller's gyroscope and accelerometer, never a blend, so that the two agree.
 
 - **Primary only**, the default: always the primary's.
+- **Assist only**: always the assist's, with nothing to hold. For a helper who does the aiming for a player who can't tilt their controller.
 - **Assist**, with a button: the assist's while the assist holds that button of their own controller, and the primary's again when they let go. The game doesn't see that button of the assist's; the primary's same button is untouched. A [Steam Controller](./steam-controller.md)'s back buttons can be that button, as **Paddle 1** to **Paddle 4**, and so can a thumb resting on one of its sticks or a hand on one of its grips, which the game does see, with the motion.
 
 In Toggle the sensors follow whoever has control, and there is no such choice. Only a virtual controller with the DualSense or the Steam Controller identity carries motion.
@@ -90,7 +91,7 @@ CtrlAssist always keeps one profile, `default`: it is there from the first start
 
 What you pick in the GUI or the tray is kept at once, and a running profile takes the change up at once.
 
-- **As it runs,** where the virtual controllers stay as many and of the same identities: other controllers, another mode, who feels rumble, the audio, the Gyro button. A game notices nothing. A controller that is swapped out is given back to the system and the new one hidden, and a Toggle goes on with whoever had control.
+- **As it runs,** where the virtual controllers stay as many and of the same identities: other controllers, another mode, who feels rumble, the audio, the Gyro choice. A game notices nothing. A controller that is swapped out is given back to the system and the new one hidden, and a Toggle goes on with whoever had control.
 - **By a restart,** where a virtual controller has to be made anew: another identity, another number of outputs, or another Visibility. A game sees its controller disconnect and another connect.
 
 The tray tells you afterwards when it was a restart. A profile changed some other way while it runs, as by a command, is taken up the same way; where a running profile can't take a change, it goes on as it was and its page says why. [Configuration Files](./configuration.md#changing-a-running-setup) has the same from a terminal.

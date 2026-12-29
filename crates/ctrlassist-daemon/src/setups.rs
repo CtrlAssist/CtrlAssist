@@ -167,6 +167,9 @@ struct Taking {
     nodes: Vec<(String, Vec<String>)>,
     /// Its audio nodes as they will be.
     audio: Vec<AudioNode>,
+    /// Where the pads behind each virtual pad take their haptics from, as
+    /// they will.
+    haptics: Vec<HapticsSource>,
     /// Whether the input thread has been sent the graph. Before that,
     /// the pads it brings are being taken.
     sent: bool,
@@ -554,20 +557,15 @@ fn audio_nodes(plan: &Plan) -> Vec<AudioNode> {
 
 impl Entry {
     /// Whether `plan` is of the virtual pads this setup has: as many, of
-    /// the same identities, on the same bus and taking the haptics of the
-    /// pads behind from the same place, in the same order. Then the setup
-    /// can take it as it runs, whatever else differs, its pads included:
-    /// a virtual pad is made anew only to be another thing to a game, or
-    /// to the pads behind it.
+    /// the same identities, on the same bus, in the same order. Then the
+    /// setup can take it as it runs, whatever else differs, its pads and
+    /// where the pads behind take their haptics from included: a virtual
+    /// pad is made anew only to be another thing to a game.
     fn has_the_virtual_pads_of(&self, plan: &Plan) -> bool {
         self.sinks.len() == plan.sinks.len()
             && self.sinks.iter().zip(&plan.sinks).all(|(has, sink)| {
                 has.identity == sink.identity.as_str() && has.bluetooth == sink.bluetooth
             })
-            && self
-                .haptics
-                .iter()
-                .eq(plan.sinks.iter().map(|sink| &sink.haptics_source))
     }
 
     /// Running with every pad there, held without one.
@@ -2882,6 +2880,7 @@ impl Reactor {
                 let nodes = choosers(&plan);
                 let audio = audio_nodes(&plan);
                 let sinks = plan.sinks.iter().map(|sink| sink.name.clone()).collect();
+                let haptics = plan.sinks.iter().map(|sink| sink.haptics_source).collect();
                 let graph = match Graph::build(plan.graph) {
                     Ok(graph) => graph,
                     Err(error) => {
@@ -2918,6 +2917,7 @@ impl Reactor {
                     sinks,
                     nodes,
                     audio,
+                    haptics,
                     sent: false,
                 });
                 for pad in &brings {
@@ -3142,7 +3142,12 @@ impl Reactor {
                 }
             });
         }
-        let graph = Box::new(NewGraph::new(graph, carry(nodes, &taking.nodes), places));
+        let graph = NewGraph::new(graph, carry(nodes, &taking.nodes), places);
+        let haptics = taking
+            .haptics
+            .iter()
+            .map(|source| device_haptics_source(*source));
+        let graph = Box::new(graph.with_haptics(haptics.collect()));
         match send(&self.input, Command::NewGraph { setup, graph }) {
             Ok(()) => {
                 taking.sent = true;
@@ -3300,6 +3305,7 @@ impl Reactor {
             sinks,
             nodes,
             audio,
+            haptics,
             ..
         } = taking;
         let mut hidden = Vec::new();
@@ -3361,6 +3367,7 @@ impl Reactor {
         entry.selected = vec![None; nodes.len()];
         entry.nodes = nodes;
         entry.audio = audio;
+        entry.haptics = haptics;
         entry.settle();
         if !entry.audio.is_empty() {
             self.setups.sounding += 1;
@@ -6066,19 +6073,19 @@ mod tests {
         drop(updating);
     }
 
-    /// Where the pads behind a virtual pad take their haptics from is what
-    /// the virtual pad was made with, so a profile that changes it costs a
-    /// start afresh, and one that says it again is taken as it runs.
+    /// Where the pads behind a virtual pad take their haptics from is
+    /// nothing a game sees of it, so a profile that changes it is taken as
+    /// the setup runs, and the setup has it from then on.
     #[tokio::test(flavor = "multi_thread")]
-    async fn another_haptics_source_is_another_start() {
+    async fn another_haptics_source_is_taken_as_the_setup_runs() {
         let mut rig = rig().await;
         follow(&mut rig.reactor, 7, Phase::Held);
-        let said_again = format!("{PROFILE}haptics-source = \"auto\"\n");
-        rig.reactor.profiles.put("couch", &said_again).unwrap();
+        let sound = format!("{PROFILE}haptics-source = \"sound\"\n");
+        rig.reactor.profiles.put("couch", &sound).unwrap();
         let updating = ask_update(&mut rig).await;
         assert!(
             rig.reactor.setups.entries["couch"].taking.is_some(),
-            "the same place, said outright, is taken as it runs"
+            "taken as it runs"
         );
         rig.reactor
             .reported(Report::GraphTaken {
@@ -6088,17 +6095,10 @@ mod tests {
             .await;
         finish(&mut rig.reactor).await;
         assert!(!updating.await.unwrap().unwrap().disruptive);
-        let sound = format!("{PROFILE}haptics-source = \"sound\"\n");
-        rig.reactor.profiles.put("couch", &sound).unwrap();
-        let updating = ask_update(&mut rig).await;
-        assert!(
-            matches!(
-                rig.reactor.setups.entries["couch"].stopping,
-                Some(Waiting::Update(_))
-            ),
-            "its pads would take their haptics from elsewhere"
+        assert_eq!(
+            rig.reactor.setups.entries["couch"].haptics,
+            [HapticsSource::Sound]
         );
-        drop(updating);
     }
 
     /// A virtual DualSense on Bluetooth is another thing to a game than one

@@ -174,6 +174,9 @@ pub struct NewGraph {
     wanted: Vec<Level>,
     buzz: Vec<Option<Told>>,
     reported: Vec<Option<Level>>,
+    /// Where the pads behind each virtual pad take their actuators'
+    /// haptics from, by sink number, where that is to change.
+    haptics: Option<Vec<crate::HapticsSource>>,
 }
 
 impl NewGraph {
@@ -211,7 +214,18 @@ impl NewGraph {
             wanted: vec![Level::default(); sources],
             buzz: vec![None; sources],
             reported: vec![None; sources],
+            haptics: None,
         }
+    }
+
+    /// The same, with the pads behind each virtual pad taking their
+    /// actuators' haptics from where `sources` says, by sink number, once
+    /// the graph is taken: as many as the setup has virtual pads, or
+    /// the graph isn't taken.
+    #[must_use]
+    pub fn with_haptics(mut self, sources: Vec<crate::HapticsSource>) -> Self {
+        self.haptics = Some(sources);
+        self
     }
 
     /// The pads it holds: those it brings, by its source number, until
@@ -729,7 +743,8 @@ impl Setup {
         .all(|length| *length == sources)
             && new.graph.sinks() == self.sinks.len()
             && new.selected.len() == new.graph.nodes()
-            && new.keep.iter().flatten().all(|old| old.0 < self.pads.len());
+            && new.keep.iter().flatten().all(|old| old.0 < self.pads.len())
+            && (new.haptics.as_ref()).is_none_or(|sources| sources.len() == self.sinks.len());
         if !fits {
             return false;
         }
@@ -803,6 +818,15 @@ impl Setup {
         }
 
         std::mem::swap(&mut self.graph, &mut new.graph);
+        // Where the pads behind each virtual pad take their haptics from,
+        // which the frame says to each of them as it is offered.
+        for (sink, source) in self
+            .sinks
+            .iter_mut()
+            .zip(new.haptics.take().into_iter().flatten())
+        {
+            sink.set_haptics_source(source);
+        }
         for (index, pad) in self.pads.iter().enumerate() {
             match pad {
                 Some(pad) => self

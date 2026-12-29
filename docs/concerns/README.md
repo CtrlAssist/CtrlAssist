@@ -17,6 +17,7 @@ Things the design depends on that have not been observed, or risks accepted for 
 - [`client-listed-after-it-went.md`](client-listed-after-it-went.md) — a client could stay in another's list after it has gone, by a race read in zenoh's source and never seen.
 - [`comments-unchecked-against-the-daemon.md`](comments-unchecked-against-the-daemon.md) — the SDK's and the protocol crate's docs say what the daemon does, by hand; review found older ones wrong, and some files weren't read in full.
 - [`realtime-refused.md`](realtime-refused.md) — without real-time scheduling the latency tail is not dependable under load.
+- [`tests-failing-under-load.md`](tests-failing-under-load.md) — three tests failed once each in runs of all the tests on the maintainer's desktop on 2026-12-28, a Steam Controller swapped out and in, the WebUI's bridge and the session bus's name, and passed every time after; none is quarantined yet.
 - [`slide-text-right-to-left.md`](slide-text-right-to-left.md) — a name too long for its place slides the wrong way in a right-to-left script.
 - [`identity-unverified-input.md`](identity-unverified-input.md) — virtual pad identities were detected, not played.
 - [`lz4-flex-advisory.md`](lz4-flex-advisory.md) — zenoh pins an lz4_flex with a decompression advisory, unreachable while compression is off.

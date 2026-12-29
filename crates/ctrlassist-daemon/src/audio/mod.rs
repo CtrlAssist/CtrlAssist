@@ -342,12 +342,12 @@ impl AudioThread {
     }
 
     /// Starts it, for the server of a stream's session, which listens at
-    /// `server`: what it says goes to `seen` with that socket. A tone is
-    /// played where the user's own server plays it, a pad told apart being
-    /// at the desk.
+    /// `server`: what it says goes to `seen` with that socket. What a sink
+    /// of it plays is carried from the session's own PulseAudio server,
+    /// beside it, as Moonshine runs both in the session's folder.
     pub(crate) fn for_stream(server: PathBuf, seen: UnboundedSender<Seen>) -> io::Result<Self> {
-        let own = server_for_user().unwrap_or_default();
-        let sound_server = sound_server_for_user(&own);
+        let beside = server.parent().map(Path::to_path_buf).unwrap_or_default();
+        let sound_server = beside.join("pulse/native");
         Self::on(
             Self::machine(server.clone(), sound_server),
             seen,

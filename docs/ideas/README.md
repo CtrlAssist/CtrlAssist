@@ -39,6 +39,7 @@ Deferred work and designs set aside, one file each. An entry says what the idea 
 - [`relative-controls.md`](relative-controls.md) — a mouse and a keyboard, the controls of movement that aren't carried.
 - [`gyro-bias-at-rest.md`](gyro-bias-at-rest.md) — measuring each pad's gyroscope bias while it lies still, in place of the bias the pad stores.
 - [`show-who-has-the-motion.md`](show-who-has-the-motion.md) — the tray and the window saying whose motion sensors the game has, as they say who has control.
+- [`pads-that-come-once.md`](pads-that-come-once.md) — a game-streaming host's virtual pads are each remembered as new, a session at a time, and fill the list: one pad across sessions, not remembered at all, or a stable name upstream.
 - [`touchpad-movement-blended.md`](touchpad-movement-blended.md) — in average, one finger that moves by the mean of both pads' fingers' movement.
 - [`larger-pad-state.md`](larger-pad-state.md) — more than 64 buttons or 16 axes.
 - [`steam-controller-extras-to-games.md`](steam-controller-extras-to-games.md) — a Steam Controller's left trackpad and back buttons reaching a game that doesn't read one, through another identity.

@@ -709,23 +709,6 @@ msgctxt "PadsPane"
 msgid "Pick a pad to see what it is and what has it."
 msgstr ""
 
-#: crates/ctrlassist-gui/ui/components/pads_pane.slint
-msgctxt "PadsPane"
-msgid "Forget pad"
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/pads_pane.slint
-msgctxt "PadsPane"
-msgid ""
-"Stop remembering '{}'? A profile that names it will wait for a pad that "
-"never comes, until the pad is plugged in again."
-msgstr ""
-
-#: crates/ctrlassist-gui/ui/components/pads_pane.slint
-msgctxt "PadsPane"
-msgid "Forget"
-msgstr ""
-
 #: crates/ctrlassist-gui/ui/components/profiles_pane.slint
 msgctxt "ProfileListRow"
 msgid "{}, default profile"

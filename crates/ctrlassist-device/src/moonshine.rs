@@ -192,6 +192,7 @@ mod tests {
             address: None,
             serial: None,
             port: Some(port.to_string()),
+            made_through_uinput: false,
         };
         assert!(with_port(&made).is_own_output());
         assert!(with_port(&format!("{}7/0", crate::sink::own_marker(None))).is_own_output());

@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 
 use ctrlassist_core::{
     AudioEnd, AudioMode, AudioSpec, AudioSwitch, Control, DemuxConfig, DemuxFeedback, DemuxMode,
-    Graph, GraphSpec, Input, Kind, Layout, MAX_AUDIO, MAX_INPUTS, MAX_NODES, MAX_OUTPUTS,
+    Graph, GraphSpec, Gyro, Input, Kind, Layout, MAX_AUDIO, MAX_INPUTS, MAX_NODES, MAX_OUTPUTS,
     MAX_SINKS, MAX_SOURCES, Mode, MuxConfig, MuxFeedback, NamedSwitch, NodeId, NodeSpec, Rule,
     SinkId, SourceId, SourceSpec, Switch, gamepad,
 };
@@ -77,11 +77,12 @@ pub struct Profile {
     /// If absent, it is [`Rumble::All`].
     #[serde(default)]
     pub rumble: Option<Rumble>,
-    /// The button or the capacitive touch on the assist that hands the
-    /// assist's motion sensors to the virtual pad while it is held, for
-    /// the priority and average presets. It is one of the names that
-    /// [`gyro_button_names`] returns, or [`none`](NO_BUTTON), which is
-    /// also what leaving it out means.
+    /// When the virtual pad carries the assist's motion sensors in place
+    /// of the primary's, for the priority and average presets: while the
+    /// assist holds a button or a capacitive touch, one of the names
+    /// that [`gyro_button_names`] returns; [`always`](ALWAYS); or
+    /// [`none`](NO_BUTTON), never, which is also what leaving it out
+    /// means.
     #[serde(default)]
     pub assist_gyro: Option<String>,
     /// Which pads' speakers play the sound of the virtual pad of a mux
@@ -458,23 +459,27 @@ pub struct Node {
     /// rule, or a multicast.
     #[serde(default)]
     pub switch: Option<SwitchSpec>,
-    /// The button that hands a mux's motion over. While the named input
-    /// holds the button, the motion sensors are that input's. If
-    /// absent, no button does. It is refused on a mux that selects an
-    /// input, as a toggle does, because the motion follows the
-    /// selection there.
+    /// The input that a mux's motion is handed to. The motion sensors
+    /// are the named input's while it holds the button, or always if no
+    /// button is named. If absent, the motion is the first input's. It
+    /// is refused on a mux that selects an input, as a toggle does,
+    /// because the motion follows the selection there.
     #[serde(default)]
     pub gyro: Option<GyroSpec>,
 }
 
-/// The button that hands a mux's motion to one of its inputs.
+/// The input that a mux's motion is handed to, and the button that
+/// hands it over.
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct GyroSpec {
-    /// The name of the button or of the capacitive touch: one of those
-    /// that [`gyro_button_names`] returns.
-    pub button: String,
-    /// The input whose button it is, and whose motion it hands over.
+    /// The name of the button or of the capacitive touch that hands the
+    /// motion over while it is held: one of those that
+    /// [`gyro_button_names`] returns. If absent, the motion is the
+    /// input's always.
+    #[serde(default)]
+    pub button: Option<String>,
+    /// The input whose motion it is, and whose button.
     pub input: String,
 }
 
@@ -868,6 +873,10 @@ const TOUCHES: [(&str, Control); 4] = [
 /// The value of `assist-gyro` that means no button, which is also what
 /// leaving the key out means.
 pub const NO_BUTTON: &str = "none";
+
+/// The value of `assist-gyro` that gives a game the assist's motion at
+/// every step, with no button held.
+pub const ALWAYS: &str = "always";
 
 /// Returns the buttons' names, as profiles write them.
 pub fn button_names() -> impl Iterator<Item = &'static str> {
@@ -1491,14 +1500,20 @@ impl Profile {
             let own: Vec<(Input, Control)> = match spec {
                 NodeSpec::Mux { inputs, config } => config
                     .switch
-                    .iter()
-                    .chain(&config.gyro)
+                    .into_iter()
+                    // A gyro with no button takes nothing from its input.
+                    .chain(config.gyro.and_then(|gyro| {
+                        Some(Switch {
+                            input: Some(gyro.input),
+                            button: gyro.button?,
+                        })
+                    }))
                     .flat_map(|own| {
                         inputs
                             .iter()
                             .enumerate()
-                            .filter(|(index, _)| own.input.is_none_or(|input| input == *index))
-                            .map(|(_, input)| (*input, own.button))
+                            .filter(move |(index, _)| own.input.is_none_or(|input| input == *index))
+                            .map(move |(_, input)| (*input, own.button))
                     })
                     .collect(),
                 NodeSpec::Demux { input, config } => config
@@ -1660,9 +1675,14 @@ impl Profile {
                         // that the profile wrote. The check on the node
                         // made from it would name a place that isn't in
                         // the file.
-                        gyro_button("assist-gyro", &name)?;
+                        let button = if name == ALWAYS {
+                            None
+                        } else {
+                            gyro_button("assist-gyro", &name)?;
+                            Some(name)
+                        };
                         Some(GyroSpec {
-                            button: name,
+                            button,
                             input: "assist".to_string(),
                         })
                     }
@@ -2021,12 +2041,16 @@ fn mux(
         if selects {
             return error(
                 format!("{at}.gyro"),
-                "this mux selects an input, and the motion sensors follow the input selected, so there is nothing for a button to hand over: leave `gyro` out",
+                "this mux selects an input, and the motion sensors follow the input selected, so there is nothing to hand over: leave `gyro` out",
             );
         }
-        let handed = Switch {
-            input: Some(position("gyro.input", &gyro.input)?),
-            button: gyro_button(&format!("{at}.gyro.button"), &gyro.button)?,
+        let handed = Gyro {
+            input: position("gyro.input", &gyro.input)?,
+            button: gyro
+                .button
+                .as_deref()
+                .map(|name| gyro_button(&format!("{at}.gyro.button"), name))
+                .transpose()?,
         };
         config.gyro = Some(handed);
     }

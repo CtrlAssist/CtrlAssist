@@ -321,7 +321,7 @@ fn draw_pads(frame: &mut Frame, list: Rect, detail: Rect, view: &View, app: &App
             PadAct::Identify => {
                 shown.row("Identify", "buzz, blink and beep it, to tell which it is");
             }
-            PadAct::Forget => shown.row("Forget…", "drop it from this list"),
+            PadAct::Forget => shown.row("Forget", "drop it from this list"),
         }
     }
     shown.draw(frame, detail, title, focused);
@@ -926,12 +926,12 @@ pub(crate) mod tests {
             &first,
             "Identify     buzz, blink and beep it, to tell which it is",
         );
-        assert!(!shows(&first, "Forget…"));
+        assert!(!shows(&first, "Forget "));
 
         app.pad = Some(EIGHTBITDO.to_string());
         let away = screen(&view, &app, 100, 30);
         assert_shows(&away, "○ Disconnected, remembered");
-        assert_shows(&away, "Forget…      drop it from this list");
+        assert_shows(&away, "Forget       drop it from this list");
 
         // Connected again, and another user's to open.
         let mut theirs = view.clone();

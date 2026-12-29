@@ -195,7 +195,8 @@ where
                         // Said on its profile's row until it is answered:
                         // as applying, where a setup runs the profile.
                         let runs = request
-                            .said_on_row()
+                            .said_on_rows()
+                            .first()
                             .is_some_and(|name| view.setup(name).is_some());
                         app.under_way.ask(&request, runs);
                         let ended = ask(&mut asking, &mut picks, &view, request, |request| {

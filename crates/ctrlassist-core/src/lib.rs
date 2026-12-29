@@ -34,4 +34,4 @@ pub use graph::{
     NamedSwitch, NodeSpec, SourceSpec,
 };
 pub use ids::{AudioId, NodeId, SinkId, SourceId, SourceSet};
-pub use mux::{Mode, MuxConfig, MuxFeedback, Rule, Switch};
+pub use mux::{Gyro, Mode, MuxConfig, MuxFeedback, Rule, Switch};

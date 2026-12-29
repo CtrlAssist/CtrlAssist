@@ -147,9 +147,17 @@ impl Identifiers {
         let marked = |text: &Option<String>, marker: &str| {
             text.as_deref().is_some_and(|text| text.starts_with(marker))
         };
-        // A uinput pad by its `phys`. The kernel's PlayStation driver
-        // gives its pads none, so a uhid pad by its address.
-        marked(&self.port, crate::OWN_MARKER) || marked(&self.address, crate::OWN_ADDRESS)
+        // A uinput pad by its `phys`, where one made for a Moonshine
+        // stream has the stream's tag before the marker. The kernel's
+        // PlayStation driver gives its pads none, so a uhid pad by its
+        // address.
+        let after_a_tag = self.port.as_deref().is_some_and(|port| {
+            crate::moonshine::Stream::of_phys(port)
+                .is_some_and(|(_, rest)| rest.starts_with(crate::OWN_MARKER))
+        });
+        marked(&self.port, crate::OWN_MARKER)
+            || after_a_tag
+            || marked(&self.address, crate::OWN_ADDRESS)
     }
 
     /// Whether this is a fake pad made by the tests.
@@ -761,6 +769,24 @@ impl Pad {
         }
     }
 
+    /// Sends a DualSense on Bluetooth what a game wrote the virtual pad in
+    /// front of it for its actuators: 32 frames at 3 kHz, the left sample
+    /// and then the right in each. A pad of another kind ignores it.
+    pub fn felt(&self, felt: &[i8; 64]) {
+        if let Ok(output) = &self.output {
+            output.felt(felt);
+        }
+    }
+
+    /// Has a DualSense on Bluetooth take its actuators' haptics from where
+    /// `source` says: the game's, the sound's, or both. A pad of another
+    /// kind ignores it.
+    pub fn set_haptics_source(&self, source: crate::HapticsSource) {
+        if let Ok(output) = &self.output {
+            output.set_haptics_source(source);
+        }
+    }
+
     /// Keeps back what the pad is told, until
     /// [`release_output`](Self::release_output): a level and a report
     /// told together are then written once.
@@ -845,13 +871,27 @@ impl Drop for Pad {
         // while that thread's update or erase holds it, which for a pad
         // another program makes lasts until that program answers. Whoever
         // drops the pad waits for none of that.
-        if let (Ok(output), Some(device)) = (&mut self.output, self.device.take()) {
-            if output.is_raw() {
-                self.device = Some(device);
-            } else {
-                output.leave_after(Box::new(device));
+        match (&mut self.output, self.device.take()) {
+            (Ok(output), Some(device)) if !output.is_raw() => {
+                output.leave_after(Box::new(Released(device)));
             }
+            (_, device) => drop(device.map(Released)),
         }
+    }
+}
+
+/// A pad's event node as it is let go: any grab of it taken back before
+/// it is closed. Closing takes a grab back by itself only where nothing
+/// else holds the same open node, and a node a game-streaming host handed
+/// over is one the daemon holds a second descriptor on for as long as the
+/// stream lasts: left grabbed, the pad given back to the stream's games
+/// would say nothing to those that read its event node.
+struct Released(Device);
+
+impl Drop for Released {
+    fn drop(&mut self) {
+        // One that was never grabbed has nothing to take back, and says so.
+        let _ = self.0.ungrab();
     }
 }
 

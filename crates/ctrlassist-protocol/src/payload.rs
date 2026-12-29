@@ -579,6 +579,10 @@ pub struct SetupSink {
     pub name: String,
     /// The name of the identity the virtual pad presents.
     pub identity: String,
+    /// Whether the virtual pad, a DualSense, says it is on Bluetooth and
+    /// not on a USB cable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bluetooth: bool,
     /// The node a game opens to read the virtual pad: its event node,
     /// or for a virtual Steam Controller its raw node. Absent until the
     /// virtual pad has been made, and once the setup has failed.

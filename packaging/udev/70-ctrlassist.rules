@@ -30,3 +30,5 @@ SUBSYSTEM=="hidraw", DRIVERS=="hid-steam", ATTRS{modalias}=="hid:b0005g0103v0000
 # has from its parent, and that from its own.
 SUBSYSTEM=="input", ACTION!="remove", ENV{DEVPATH}=="/devices/virtual/misc/uhid/*", IMPORT{parent}="HID_PHYS"
 SUBSYSTEM=="input", ACTION!="remove", KERNEL=="event*", ENV{HID_PHYS}=="ctrlassist/virtual/*", ENV{ID_INPUT_TOUCHPAD}=="1", ENV{ID_INPUT_TOUCHPAD_INTEGRATION}="external", ENV{ID_INTEGRATION}="external"
+# One made for a game-streaming host's stream has the stream's tag first.
+SUBSYSTEM=="input", ACTION!="remove", KERNEL=="event*", ENV{HID_PHYS}=="moonshine/*/ctrlassist/virtual/*", ENV{ID_INPUT_TOUCHPAD}=="1", ENV{ID_INPUT_TOUCHPAD_INTEGRATION}="external", ENV{ID_INTEGRATION}="external"

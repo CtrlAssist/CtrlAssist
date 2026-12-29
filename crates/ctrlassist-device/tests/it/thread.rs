@@ -1023,9 +1023,36 @@ fn a_buzz_outranks_a_game_s_rumble_and_then_gives_the_pad_back_to_it() {
             })
             .unwrap();
     }
+    // The virtual pad buzzed, with nothing of it opened: the pads its
+    // rumble goes to play the buzz, and then what the game wants again.
+    let through = ctrlassist_core::Level {
+        strong: 0x9000,
+        weak: 0x9000,
+    };
+    thread
+        .send(Command::BuzzSink {
+            setup: ID,
+            sink: SinkId(0),
+            level: Some(through),
+            light: false,
+            millis: 100,
+        })
+        .unwrap();
+    wait_for(5);
+    assert_eq!(levels()[3..], [(0x9000, 0x9000), (0x6000, 0x3000)]);
+    // One the setup doesn't have is nothing.
+    thread
+        .send(Command::BuzzSink {
+            setup: ID,
+            sink: SinkId(4),
+            level: Some(through),
+            light: false,
+            millis: 50,
+        })
+        .unwrap();
     game.thread().unpark();
     game.join().unwrap();
-    assert_eq!(levels().len(), 3);
+    assert_eq!(levels().len(), 5);
 }
 
 /// A pad another program makes through uinput, as Steam Input or a
@@ -1120,7 +1147,8 @@ fn a_virtual_dualsense_in_a_setup_reports_all_the_time() {
     }
     let primary = FakePad::new("Thread Beat Primary", 0x1209, 0x5eed).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
-    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b01)).unwrap();
+    let sink =
+        VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b01), false).unwrap();
     let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
     if !ctrlassist_test::can_open_raw(TEST, &raw, false) {
         return;
@@ -1182,7 +1210,8 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
     }
     let real = ctrlassist_test::FakeDualSense::new(0x32).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
-    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b02)).unwrap();
+    let sink =
+        VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b02), false).unwrap();
     let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
     if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
@@ -1244,6 +1273,106 @@ fn a_pad_behind_a_virtual_dualsense_is_sent_everything_the_games_set() {
     unreachable!("no report set both: {:?}", real.outputs());
 }
 
+/// What a game writes a virtual DualSense on Bluetooth for its actuators,
+/// as GE-Proton does, reaches a DualSense on Bluetooth behind it, through
+/// the input thread and the pad's writer, as a report of the pad's own.
+#[test]
+fn a_game_s_haptics_on_a_bluetooth_virtual_dualsense_reach_a_bluetooth_pad_behind_it() {
+    const TEST: &str =
+        "a_game_s_haptics_on_a_bluetooth_virtual_dualsense_reach_a_bluetooth_pad_behind_it";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let real = ctrlassist_test::FakeBluetoothDualSense::new(0x3a).unwrap();
+    let data = ctrlassist_test::synthetic_dualsense(true);
+    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b3a), true)
+        .unwrap()
+        .with_haptics_source(ctrlassist_device::HapticsSource::Game);
+    let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
+    let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
+    if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
+        || !ctrlassist_test::can_open_raw(TEST, &sink_raw, true)
+    {
+        return;
+    }
+    let mut pad = writable(real.event_node());
+    let raw: OwnedFd = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&real_raw)
+        .unwrap()
+        .into();
+    pad.set_raw(raw).unwrap();
+    let graph = Graph::build(GraphSpec {
+        audio: Vec::new(),
+        switches: Vec::new(),
+        sources: vec![source()],
+        nodes: vec![],
+        sinks: vec![Input::Source(PRIMARY)],
+    })
+    .unwrap();
+    let setup = Setup::new(graph, vec![Some(pad)], vec![sink]);
+    let (thread, _reports) = InputThread::spawn().unwrap();
+    thread.send(Command::Start(ID, Box::new(setup))).unwrap();
+
+    use std::io::Write as _;
+    let mut game = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&sink_raw)
+        .unwrap();
+    let mut audio = vec![0x32, 0x00, 0x92, 64];
+    audio.extend_from_slice(&[0x21u8; 64]);
+    audio.resize(142 - 4, 0);
+    let checksum = ctrlassist_test::playstation_crc32(0xa2, &audio);
+    audio.extend_from_slice(&checksum.to_le_bytes());
+    // The game writes on as it would, at the pace of its sound, until the
+    // pad has been sent one.
+    let felt = |sent: &Vec<u8>| sent.first() == Some(&0x32) && sent.get(10) == Some(&0x21);
+    let reached = (0..400).any(|_| {
+        if real.outputs().iter().any(felt) {
+            return true;
+        }
+        game.write_all(&audio).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        false
+    });
+    assert!(
+        reached,
+        "the pad was sent none of the game's haptics: {:?}",
+        real.outputs()
+    );
+
+    // The profile has the pad's haptics come from the sound alone, taken as
+    // the setup runs: the game's are felt no more, and no sound is played.
+    let same = Graph::build(GraphSpec {
+        audio: Vec::new(),
+        switches: Vec::new(),
+        sources: vec![source()],
+        nodes: vec![],
+        sinks: vec![Input::Source(PRIMARY)],
+    })
+    .unwrap();
+    let new = NewGraph::new(same, vec![], vec![Place::Keep(PRIMARY)])
+        .with_haptics(vec![ctrlassist_device::HapticsSource::Sound]);
+    thread
+        .send(Command::NewGraph {
+            setup: ID,
+            graph: Box::new(new),
+        })
+        .unwrap();
+    for _ in 0..20 {
+        game.write_all(&audio).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let before = real.outputs().iter().filter(|sent| felt(sent)).count();
+    for _ in 0..50 {
+        game.write_all(&audio).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let after = real.outputs().iter().filter(|sent| felt(sent)).count();
+    assert_eq!(after, before, "the game's haptics are felt at Sound only");
+}
+
 /// A pad told apart by its lights alone blinks them over the color a game
 /// gave it, on and off for as long as was asked, with its motors left
 /// alone; and then it shows the game's color again.
@@ -1255,7 +1384,8 @@ fn a_pad_told_apart_blinks_its_lights_and_gets_the_game_s_back() {
     }
     let real = ctrlassist_test::FakeDualSense::new(0x39).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
-    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b09)).unwrap();
+    let sink =
+        VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b09), false).unwrap();
     let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
     if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
@@ -1371,7 +1501,8 @@ fn a_pad_behind_a_virtual_dualsense_keeps_the_audio_route_its_own_driver_sets() 
     }
     let real = ctrlassist_test::FakeDualSense::new(0x38).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
-    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b38)).unwrap();
+    let sink =
+        VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b38), false).unwrap();
     let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
     if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)
@@ -1466,7 +1597,8 @@ fn a_pad_the_feedback_leaves_is_let_go_by_the_triggers() {
     let real = ctrlassist_test::FakeDualSense::new(0x34).unwrap();
     let assist = FakePad::new("Thread Trigger Assist", 0x1209, 0x5eed).unwrap();
     let data = ctrlassist_test::synthetic_dualsense(true);
-    let sink = VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b03)).unwrap();
+    let sink =
+        VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x7e_5b03), false).unwrap();
     let real_raw = ctrlassist_test::raw_node_of(real.event_node()).unwrap();
     let sink_raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
     if !ctrlassist_test::can_open_raw(TEST, &real_raw, true)

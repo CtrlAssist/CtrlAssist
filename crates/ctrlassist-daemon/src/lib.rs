@@ -18,6 +18,7 @@ mod seat;
 pub mod service;
 mod setups;
 mod store;
+mod streams;
 
 use std::fs::OpenOptions;
 use std::os::unix::fs::DirBuilderExt;
@@ -186,6 +187,20 @@ pub(crate) fn device_identity(identity: Identity) -> ctrlassist_device::Identity
         Identity::Xbox => ctrlassist_device::Identity::Xbox,
         Identity::DualSense => ctrlassist_device::Identity::DualSense,
         Identity::SteamController => ctrlassist_device::Identity::SteamController,
+    }
+}
+
+/// Where a profile has the actuators' haptics come from, as the device crate
+/// takes it.
+pub(crate) fn device_haptics_source(
+    source: ctrlassist_protocol::profile::HapticsSource,
+) -> ctrlassist_device::HapticsSource {
+    use ctrlassist_protocol::profile::HapticsSource;
+    match source {
+        HapticsSource::Auto => ctrlassist_device::HapticsSource::Auto,
+        HapticsSource::Game => ctrlassist_device::HapticsSource::Game,
+        HapticsSource::Sound => ctrlassist_device::HapticsSource::Sound,
+        HapticsSource::Both => ctrlassist_device::HapticsSource::Both,
     }
 }
 
@@ -442,7 +457,9 @@ impl Daemon {
             }
         };
         let (stop, stopped) = oneshot::channel();
-        let reactor = tokio::spawn(reactor.run(rpcs, seen, reports, stopped));
+        // Where a game-streaming host asks about a stream's pads.
+        let streams = streams::listen(socket.with_file_name(ctrlassist_protocol::stream::SOCKET));
+        let reactor = tokio::spawn(reactor.run(rpcs, seen, streams, reports, stopped));
         info!(socket = %socket.display(), state = %state_dir.display(), version = VERSION, realtime, "the daemon is up");
         Ok(Self {
             blacklist,
@@ -536,6 +553,18 @@ mod tests {
     use ctrlassist_protocol::profile::Profile;
 
     use super::*;
+
+    /// Each place a profile can have the actuators' haptics come from is
+    /// the same place to the device crate.
+    #[test]
+    fn a_profile_s_haptics_source_is_the_device_crate_s_own() {
+        use ctrlassist_device::HapticsSource as Device;
+        use ctrlassist_protocol::profile::HapticsSource as Profile;
+        assert_eq!(
+            Profile::ALL.map(device_haptics_source),
+            [Device::Auto, Device::Game, Device::Sound, Device::Both]
+        );
+    }
 
     #[test]
     fn steam_is_looked_for_in_the_session_s_directories_and_in_its_flatpak_s() {

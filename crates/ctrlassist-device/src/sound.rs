@@ -51,6 +51,71 @@ pub enum Way {
     Headphones,
 }
 
+/// Where what a DualSense on Bluetooth feels comes from, when a game
+/// writes its own haptics to the virtual pad in front of it and a setup's
+/// sound has some for it too, from the rear pair of the virtual pad's sink.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum HapticsSource {
+    /// The game's own while it writes them, and the sound otherwise.
+    #[default]
+    Auto,
+    /// The game's alone.
+    Game,
+    /// The sound's alone.
+    Sound,
+    /// The two summed.
+    Both,
+}
+
+impl HapticsSource {
+    /// Every one, in the order of their numbers.
+    const ALL: [Self; 4] = [Self::Auto, Self::Game, Self::Sound, Self::Both];
+
+    pub(crate) fn number(self) -> u8 {
+        match self {
+            Self::Auto => 0,
+            Self::Game => 1,
+            Self::Sound => 2,
+            Self::Both => 3,
+        }
+    }
+
+    pub(crate) fn of_number(number: u8) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|source| source.number() == number)
+            .unwrap_or_default()
+    }
+
+    /// What is felt for one block of the sound's, `sound`, with the game's
+    /// block that waited for it, if one did. `game_writing` says the game
+    /// has been writing its own lately, which keeps the sound off the
+    /// actuators for [`Auto`](Self::Auto) though no block of the game's
+    /// waited for this one.
+    pub(crate) fn felt(self, sound: &Felt, game: Option<&Felt>, game_writing: bool) -> Felt {
+        let silence = [0; 64];
+        match self {
+            Self::Sound => *sound,
+            Self::Game => *game.unwrap_or(&silence),
+            Self::Auto => match game {
+                Some(game) => *game,
+                None if game_writing => silence,
+                None => *sound,
+            },
+            Self::Both => {
+                let game = game.unwrap_or(&silence);
+                std::array::from_fn(|at| {
+                    sound
+                        .get(at)
+                        .copied()
+                        .unwrap_or(0)
+                        .saturating_add(game.get(at).copied().unwrap_or(0))
+                })
+            }
+        }
+    }
+}
+
 /// One report's worth: what is felt, and what is heard, if anything is.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Block {

@@ -29,6 +29,7 @@ pub mod rpc;
 pub mod serve;
 #[cfg(feature = "transport")]
 pub mod socket_watch;
+pub mod stream;
 
 /// This crate's version, which identifies the protocol that the daemon
 /// and every client built from the crate speak. The daemon reports it

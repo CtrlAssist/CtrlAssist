@@ -193,6 +193,24 @@ fn is_steam_client(device: &udev::Device) -> bool {
         && group == Some(STEAM_CLIENT_GROUP)
 }
 
+/// Whether `node` is open on the raw node of a client HID device that
+/// `hid-steam` made: for as long as anything has that open, the driver
+/// takes the Steam Controller's gamepad and motion away, event nodes and
+/// all. Told by the descriptor's device number, not by a node's name.
+#[must_use]
+pub fn is_steam_client_node(node: BorrowedFd<'_>) -> bool {
+    let Ok(stat) = rustix::fs::fstat(node) else {
+        return false;
+    };
+    let character =
+        rustix::fs::FileType::from_raw_mode(stat.st_mode) == rustix::fs::FileType::CharacterDevice;
+    character
+        && udev::Device::from_devnum(udev::DeviceType::Character, stat.st_rdev)
+            .ok()
+            .and_then(|raw| raw.parent())
+            .is_some_and(|client| is_steam_client(&client))
+}
+
 /// The raw nodes, udev having finished with each, that could be the one
 /// a Steam Controller is read through, the pad's HID device being `hid`.
 /// That is the node of the client HID device the kernel's driver makes
@@ -812,5 +830,9 @@ mod tests {
             Err(SteamRawError::Missing(_))
         ));
         assert!(!event_node_gone(null.as_fd()));
+        // Nor is it, or a file, a Steam Controller's client node.
+        assert!(!is_steam_client_node(null.as_fd()));
+        let file = File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
+        assert!(!is_steam_client_node(file.as_fd()));
     }
 }

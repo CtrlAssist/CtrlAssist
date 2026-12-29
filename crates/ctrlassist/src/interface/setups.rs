@@ -156,6 +156,7 @@ mod tests {
         SetupSink {
             name: "virtual".to_string(),
             identity: identity.to_string(),
+            bluetooth: false,
             node: node.map(str::to_string),
             battery: None,
             speakers: Vec::new(),

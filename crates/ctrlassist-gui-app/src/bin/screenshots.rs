@@ -286,6 +286,7 @@ fn running(
             battery,
             name: "game".to_string(),
             identity: identity.to_string(),
+            bluetooth: false,
             node: Some(node.to_string()),
             speakers: Vec::new(),
             microphones: Vec::new(),

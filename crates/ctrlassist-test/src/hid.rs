@@ -190,7 +190,7 @@ impl FakeDualSense {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};
         let data = synthetic_dualsense(true);
         let address = [0x02, 0xca, 0x7e, 0x00, 0x51, last];
-        let mut pad = ctrlassist_device::VirtualPad::dualsense(&data, address)?;
+        let mut pad = ctrlassist_device::VirtualPad::dualsense(&data, address, false)?;
         let node = pad.event_node().to_path_buf();
         let (states, wanted) = std::sync::mpsc::channel();
         let (batteries, said) = std::sync::mpsc::channel();

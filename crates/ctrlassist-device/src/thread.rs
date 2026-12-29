@@ -174,6 +174,9 @@ pub struct NewGraph {
     wanted: Vec<Level>,
     buzz: Vec<Option<Told>>,
     reported: Vec<Option<Level>>,
+    /// Where the pads behind each virtual pad take their actuators'
+    /// haptics from, by sink number, where that is to change.
+    haptics: Option<Vec<crate::HapticsSource>>,
 }
 
 impl NewGraph {
@@ -211,7 +214,18 @@ impl NewGraph {
             wanted: vec![Level::default(); sources],
             buzz: vec![None; sources],
             reported: vec![None; sources],
+            haptics: None,
         }
+    }
+
+    /// The same, with the pads behind each virtual pad taking their
+    /// actuators' haptics from where `sources` says, by sink number, once
+    /// the graph is taken: as many as the setup has virtual pads, or
+    /// the graph isn't taken.
+    #[must_use]
+    pub fn with_haptics(mut self, sources: Vec<crate::HapticsSource>) -> Self {
+        self.haptics = Some(sources);
+        self
     }
 
     /// The pads it holds: those it brings, by its source number, until
@@ -373,6 +387,18 @@ fn offer_frame(
         });
     }
     offer_sinks(views, sinks, graph);
+}
+
+/// Adds the pads of `reached` to `claimed`, and returns those that weren't
+/// in it yet: called for virtual pads in turn, it gives each pad to the
+/// first that reaches it.
+fn claim(claimed: &mut SourceSet, reached: SourceSet) -> SourceSet {
+    let mut own = SourceSet::EMPTY;
+    for source in reached.iter().filter(|source| !claimed.contains(*source)) {
+        own |= SourceSet::from(source);
+    }
+    *claimed |= reached;
+    own
 }
 
 /// Names a setup to the input thread.
@@ -717,7 +743,8 @@ impl Setup {
         .all(|length| *length == sources)
             && new.graph.sinks() == self.sinks.len()
             && new.selected.len() == new.graph.nodes()
-            && new.keep.iter().flatten().all(|old| old.0 < self.pads.len());
+            && new.keep.iter().flatten().all(|old| old.0 < self.pads.len())
+            && (new.haptics.as_ref()).is_none_or(|sources| sources.len() == self.sinks.len());
         if !fits {
             return false;
         }
@@ -791,6 +818,15 @@ impl Setup {
         }
 
         std::mem::swap(&mut self.graph, &mut new.graph);
+        // Where the pads behind each virtual pad take their haptics from,
+        // which the frame says to each of them as it is offered.
+        for (sink, source) in self
+            .sinks
+            .iter_mut()
+            .zip(new.haptics.take().into_iter().flatten())
+        {
+            sink.set_haptics_source(source);
+        }
         for (index, pad) in self.pads.iter().enumerate() {
             match pad {
                 Some(pad) => self
@@ -1003,6 +1039,32 @@ impl Setup {
                 for source in targets.iter() {
                     if let Some(Some(pad)) = pads.get_mut(source.0) {
                         pad.haptic(haptic);
+                    }
+                }
+            }
+        }
+        // What a game wrote a virtual DualSense on Bluetooth for its
+        // actuators goes, block by block, to the pads its feedback goes to,
+        // with where its profile has their actuators' haptics come from: a
+        // DualSense on Bluetooth among them plays it, and no other pad does.
+        // A pad plays one game's haptics at its own pace, so one that
+        // several such virtual pads reach is the first one's: only that one
+        // says where the pad's haptics come from and sends it any.
+        let mut claimed = SourceSet::EMPTY;
+        for (index, sink) in sinks.iter_mut().enumerate() {
+            let Some(haptics_source) = sink.haptics_source() else {
+                continue;
+            };
+            let targets = claim(&mut claimed, graph.feedback_targets(SinkId(index)));
+            for source in targets.iter() {
+                if let Some(Some(pad)) = pads.get_mut(source.0) {
+                    pad.set_haptics_source(haptics_source);
+                }
+            }
+            while let Some(felt) = sink.take_felt() {
+                for source in targets.iter() {
+                    if let Some(Some(pad)) = pads.get_mut(source.0) {
+                        pad.felt(&felt);
                     }
                 }
             }
@@ -2194,6 +2256,22 @@ mod tests {
             assert_eq!(Kind::of(own), None);
             assert!(!is_raw(own));
         }
+    }
+
+    /// Virtual pads claiming pads in turn, as those that carry a game's
+    /// haptics do: each pad is the first's that reaches it, and a later
+    /// one has only those no virtual pad before it reached.
+    #[test]
+    fn a_pad_is_claimed_by_the_first_virtual_pad_that_reaches_it() {
+        let set = |sources: &[usize]| {
+            SourceSet::of(&sources.iter().map(|at| SourceId(*at)).collect::<Vec<_>>())
+        };
+        let mut claimed = SourceSet::EMPTY;
+        assert_eq!(claim(&mut claimed, set(&[0, 1])), set(&[0, 1]));
+        assert_eq!(claim(&mut claimed, set(&[1, 2])), set(&[2]));
+        assert_eq!(claim(&mut claimed, set(&[0, 2])), SourceSet::EMPTY);
+        assert_eq!(claim(&mut claimed, SourceSet::EMPTY), SourceSet::EMPTY);
+        assert_eq!(claimed, set(&[0, 1, 2]));
     }
 
     /// Two pads into a toggle and no virtual pad: a setup that needs no

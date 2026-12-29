@@ -285,7 +285,7 @@ fn a_virtual_dualsense_s_upper_face_buttons_are_reported_by_position() {
     }
     let data = ctrlassist_test::synthetic_dualsense(true);
     let address = ctrlassist_device::own_address(0x7e_5703);
-    let mut sink = VirtualPad::dualsense(&data, address).unwrap();
+    let mut sink = VirtualPad::dualsense(&data, address, false).unwrap();
     let game = game_opens(sink.event_node());
     let fd: OwnedFd = File::open(sink.event_node()).unwrap().into();
     let mut reader = Pad::from_fd(fd).unwrap();
@@ -321,9 +321,10 @@ fn a_virtual_pad_is_marked_as_our_own_output_and_other_pads_are_not() {
     assert!(reader.is_own_output());
     let (_second, other) = pair(Identity::Xbox);
     assert!(other.is_own_output());
-    // Each carries the process and a count of its own.
+    // Each carries the marker, and after it the process and a count of
+    // its own.
     let port = |pad: &Pad| pad.identifiers().port.clone().unwrap();
-    assert!(port(&reader).starts_with(&format!("ctrlassist/virtual/{}/", std::process::id())));
+    assert!(port(&reader).starts_with("ctrlassist/virtual/"));
     assert_ne!(port(&reader), port(&other));
 
     let fake = ctrlassist_test::FakePad::new("Not Ours", 0x1209, 0x5eed).unwrap();
@@ -545,7 +546,7 @@ fn a_virtual_dualsense_s_nodes_open_the_moment_the_pad_is_made() {
     let data = ctrlassist_test::synthetic_dualsense(true);
     for number in 0..3 {
         let address = ctrlassist_device::own_address(0x7e_5c00 + number);
-        let sink = VirtualPad::dualsense(&data, address).unwrap();
+        let sink = VirtualPad::dualsense(&data, address, false).unwrap();
         let fd: OwnedFd = File::open(sink.event_node()).unwrap().into();
         assert!(Pad::from_fd(fd).unwrap().is_own_output());
         let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
@@ -593,7 +594,7 @@ fn a_virtual_dualsense_is_a_dualsense_to_the_kernel_s_driver() {
     for (newer, last) in [(false, 0x01u32), (true, 0x02)] {
         let data = ctrlassist_test::synthetic_dualsense(newer);
         let address = ctrlassist_device::own_address(0x7e_5700 + last);
-        let mut sink = VirtualPad::dualsense(&data, address).unwrap();
+        let mut sink = VirtualPad::dualsense(&data, address, false).unwrap();
         assert_eq!(sink.identity(), Identity::DualSense);
         let node = sink.event_node().to_path_buf();
         let fd: OwnedFd = File::open(&node).unwrap().into();
@@ -661,7 +662,7 @@ fn a_virtual_dualsense_is_a_dualsense_to_the_kernel_s_driver() {
         sink.write(&held).unwrap();
         // A second pad with its address is refused by the driver, which
         // is an error and not a wait without end.
-        let twice = VirtualPad::dualsense(&data, address).unwrap_err();
+        let twice = VirtualPad::dualsense(&data, address, false).unwrap_err();
         assert_eq!(twice.kind(), std::io::ErrorKind::AlreadyExists, "{twice}");
 
         if !rumbles {
@@ -760,7 +761,7 @@ fn a_game_s_rumble_from_the_moment_a_virtual_dualsense_is_made_is_ended_by_nothi
     }
     let data = ctrlassist_test::synthetic_dualsense(true);
     let address = ctrlassist_device::own_address(0x7e_5704);
-    let mut sink = VirtualPad::dualsense(&data, address).unwrap();
+    let mut sink = VirtualPad::dualsense(&data, address, false).unwrap();
     let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
     if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
         return;
@@ -824,6 +825,86 @@ fn a_game_s_rumble_from_the_moment_a_virtual_dualsense_is_made_is_ended_by_nothi
     // for its feature reports meanwhile.
     requests.retain(|request| !matches!(request, Request::Feature { .. }));
     assert_eq!(requests, [on], "{:02x?}", sink.last_output());
+}
+
+/// A virtual DualSense on Bluetooth is bound by the kernel's driver as a
+/// pad there, and shows what GE-Proton pairs a pad by: bus 5, Sony's
+/// numbers, and its address in `HID_UNIQ`. A game's output report as
+/// GE-Proton writes it, Bluetooth `0x31` with a tag, rumbles it; and an
+/// audio report `0x32` is handed out as what its actuators play.
+#[test]
+fn a_virtual_dualsense_on_bluetooth_is_rumbled_and_given_a_game_s_haptics_as_one_there() {
+    use std::io::Write as _;
+    const TEST: &str =
+        "a_virtual_dualsense_on_bluetooth_is_rumbled_and_given_a_game_s_haptics_as_one_there";
+    if !ctrlassist_test::can_make_hid_pads(TEST) {
+        return;
+    }
+    let data = ctrlassist_test::synthetic_dualsense(true);
+    let address = ctrlassist_device::own_address(0x7e_5705);
+    let mut sink = VirtualPad::dualsense(&data, address, true).unwrap();
+    let raw = ctrlassist_test::raw_node_of(sink.event_node()).unwrap();
+    let uevent = std::fs::read_to_string(
+        Path::new("/sys/class/hidraw")
+            .join(raw.file_name().unwrap())
+            .join("device/uevent"),
+    )
+    .unwrap();
+    assert!(
+        uevent.contains("HID_ID=0005:0000054C:00000CE6\n"),
+        "{uevent}"
+    );
+    let [a, b, c, d, e, f] = address;
+    let uniq = format!("HID_UNIQ={a:02x}:{b:02x}:{c:02x}:{d:02x}:{e:02x}:{f:02x}\n");
+    assert!(uevent.contains(&uniq), "{uevent}");
+    if !ctrlassist_test::can_open_raw(TEST, &raw, true) {
+        return;
+    }
+
+    // A game's rumble, as GE-Proton sends it over Bluetooth: the USB
+    // report's settings after a sequence byte and a tag, and a checksum.
+    let mut game = std::fs::OpenOptions::new().write(true).open(&raw).unwrap();
+    let mut report = [0u8; 78];
+    (report[0], report[1], report[2]) = (0x31, 0x10, 0x10);
+    (report[3], report[5], report[6]) = (0x03, 0x40, 0x80);
+    let checksum = ctrlassist_test::playstation_crc32(0xa2, &report[..74]);
+    report[74..].copy_from_slice(&checksum.to_le_bytes());
+    game.write_all(&report).unwrap();
+    let on = Request::Level(Level {
+        strong: 0x8080,
+        weak: 0x4040,
+    });
+    let mut requests = Vec::new();
+    serve_until(&mut sink, &mut requests, |requests| requests.contains(&on));
+
+    // A game's haptics, as GE-Proton sends them: 32 frames of the
+    // actuators' samples in an audio report.
+    let samples: [u8; 64] = std::array::from_fn(|at| if at % 2 == 0 { 0x40 } else { 0xc0 });
+    let mut audio = vec![0x32, 0x00, 0x92, 64];
+    audio.extend_from_slice(&samples);
+    audio.resize(142 - 4, 0);
+    let checksum = ctrlassist_test::playstation_crc32(0xa2, &audio);
+    audio.extend_from_slice(&checksum.to_le_bytes());
+    game.write_all(&audio).unwrap();
+    let mut felt = None;
+    for _ in 0..400 {
+        let mut fds = [PollFd::new(&sink, PollFlags::IN)];
+        let wait = rustix::event::Timespec {
+            tv_sec: 0,
+            tv_nsec: 10_000_000,
+        };
+        let _ = poll(&mut fds, Some(&wait));
+        sink.serve(|request| {
+            requests.push(request);
+            Ok(())
+        })
+        .unwrap();
+        felt = sink.take_felt();
+        if felt.is_some() {
+            break;
+        }
+    }
+    assert_eq!(felt, Some(samples.map(|sample| sample as i8)));
 }
 
 /// A DualSense given its raw node is sent whole output reports: what is

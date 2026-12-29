@@ -45,7 +45,20 @@ What a DualSense game plays to be felt travels as sound, on two more channels of
 
 For haptics, the [hiding service](./profiles.md#visibility) matters. A DualSense plays either rumble or haptics, never both at once, and one that is only grabbed stays on rumble after the first time a game rumbles it: its haptics are then gone, usually until it is plugged in again.
 
-**A game under Proton sends a virtual DualSense no haptics.** Proton finds a DualSense's sound card by the USB device the controller and its card both hang from, and a virtual controller has none, so the game gives it rumble and trigger effects, but never the effects it authors for the actuators, its **authored haptics**. Making CtrlAssist's device your desktop's default output doesn't bring them back: the game's stereo sound fills the haptics channels too, and the controllers vibrate to its whole mix, music and voices, which is **audio-to-haptics**, not the game's own.
+**A game under Proton sends a virtual DualSense on USB no haptics.** Proton finds a DualSense's sound card by the USB device the controller and its card both hang from, and a virtual controller has none, so the game gives it rumble and trigger effects, but never the effects it authors for the actuators, its **authored haptics**. Making CtrlAssist's device your desktop's default output doesn't bring them back: the game's stereo sound fills the haptics channels too, and the controllers vibrate to its whole mix, music and voices, which is **audio-to-haptics**, not the game's own. Under GE-Proton, a virtual DualSense [On Bluetooth](./profiles.md#identity) is sent them: see [Haptics source](#haptics-source).
+
+## Haptics source
+
+With [On Bluetooth](./profiles.md#identity), a game under GE-Proton writes its own haptics to the virtual DualSense, beside the sound it plays the virtual controller's sound device, whose rear pair the actuators play too. **Haptics source** says which the DualSenses behind it on Bluetooth feel:
+
+| Choice | Feels |
+|---|---|
+| **Auto**, the default | The game's own haptics while it sends them, and the sound otherwise. |
+| **Game only** | The game's own haptics alone. |
+| **Sound only** | The sound alone, as its rear pair plays it. |
+| **Both** | The two together. |
+
+A controller behind it on a USB cable has its sound by the system's links and is left as it is. One behind several virtual DualSenses on Bluetooth, as in **Multicast**, feels the game's haptics of only the first of them. Changing it is taken as the setup runs: the game sees nothing change.
 
 ## Over Bluetooth
 

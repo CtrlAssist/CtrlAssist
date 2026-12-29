@@ -13,7 +13,7 @@ use ctrlassist_core::{
     Switch, gamepad,
 };
 use ctrlassist_protocol::profile::{
-    HideMode, Identity, PadRef, Plan, Profile, ProfileError, button_names,
+    HapticsSource, HideMode, Identity, PadRef, Plan, Profile, ProfileError, button_names,
 };
 
 fn plan(text: &str) -> Result<Plan, ProfileError> {
@@ -1111,6 +1111,89 @@ fn a_preset_s_rumble_is_the_mux_s_feedback() {
         problem.contains("rumble") || problem.contains("everyone"),
         "{problem}"
     );
+}
+
+/// A virtual DualSense says it is on Bluetooth where the profile asks,
+/// in a preset or in the full form; another identity passes over it, as
+/// a form writes it whatever the identity; and a profile with no preset
+/// can't ask in the preset's key.
+#[test]
+fn a_virtual_dualsense_is_on_bluetooth_where_the_profile_asks() {
+    let disguise = |rest: &str| format!("mode = \"disguise\"\npad = \"model:0001:0001\"\n{rest}");
+    let on = plan(&disguise("identity = \"dualsense\"\nbluetooth = true\n")).unwrap();
+    assert_eq!(
+        (on.sinks[0].identity, on.sinks[0].bluetooth),
+        (Identity::DualSense, true)
+    );
+    let off = plan(&disguise("identity = \"dualsense\"\n")).unwrap();
+    assert!(!off.sinks[0].bluetooth);
+    let mux = plan(
+        "mode = \"priority\"\nprimary = \"model:0001:0001\"\nassist = \"model:0002:0002\"\nidentity = \"dualsense\"\nbluetooth = true\n",
+    )
+    .unwrap();
+    assert!(mux.sinks.iter().all(|sink| sink.bluetooth));
+    for identity in ["xbox", "generic", "steam-controller"] {
+        let passed = plan(&disguise(&format!(
+            "identity = \"{identity}\"\nbluetooth = true\n"
+        )))
+        .unwrap();
+        assert!(!passed.sinks[0].bluetooth, "{identity}");
+    }
+
+    let full = |identity: &str| {
+        format!(
+            "[source.pad]\npad = \"model:0001:0001\"\n[node.mux]\nmux = \"priority\"\ninputs = [\"pad\"]\n[sink.virtual]\ninput = \"mux\"\nidentity = \"{identity}\"\nbluetooth = true\n"
+        )
+    };
+    assert!(plan(&full("dualsense")).unwrap().sinks[0].bluetooth);
+    assert!(!plan(&full("generic")).unwrap().sinks[0].bluetooth);
+
+    let (at, problem) =
+        refusal(&full("dualsense").replace("[source.pad]", "bluetooth = true\n[source.pad]"));
+    assert_eq!(at, "bluetooth", "{problem}");
+    assert!(problem.contains("names none"), "{problem}");
+}
+
+/// Where the actuators of the pads behind take their haptics from is
+/// auto unless the profile says, in a preset or in the full form; a
+/// profile with no preset can't say it in the preset's key, nor a preset
+/// whose pads are sent nothing back.
+#[test]
+fn the_haptics_source_is_auto_unless_the_profile_says() {
+    let disguise = |rest: &str| format!("mode = \"disguise\"\npad = \"model:0001:0001\"\n{rest}");
+    assert_eq!(
+        plan(&disguise("")).unwrap().sinks[0].haptics_source,
+        HapticsSource::Auto
+    );
+    for source in HapticsSource::ALL {
+        let text = disguise(&format!("haptics-source = \"{}\"\n", source.as_str()));
+        assert_eq!(plan(&text).unwrap().sinks[0].haptics_source, source);
+    }
+    let mux = plan(
+        "mode = \"toggle\"\nprimary = \"model:0001:0001\"\nassist = \"model:0002:0002\"\nhaptics-source = \"both\"\n",
+    )
+    .unwrap();
+    assert!(
+        mux.sinks
+            .iter()
+            .all(|sink| sink.haptics_source == HapticsSource::Both)
+    );
+
+    let full = "[source.pad]\npad = \"model:0001:0001\"\n[node.mux]\nmux = \"priority\"\ninputs = [\"pad\"]\n[sink.virtual]\ninput = \"mux\"\nhaptics-source = \"sound\"\n";
+    assert_eq!(
+        plan(full).unwrap().sinks[0].haptics_source,
+        HapticsSource::Sound
+    );
+    let (at, problem) =
+        refusal(&full.replace("[source.pad]", "haptics-source = \"game\"\n[source.pad]"));
+    assert_eq!(at, "haptics-source", "{problem}");
+    assert!(problem.contains("names none"), "{problem}");
+    assert!(plan(&disguise("haptics-source = \"loud\"\n")).is_err());
+    // A demux's pads are sent nothing back, haptics among it.
+    let (at, problem) =
+        refusal("mode = \"unicast\"\npad = \"model:0001:0001\"\nhaptics-source = \"game\"\n");
+    assert_eq!(at, "haptics-source", "{problem}");
+    assert!(problem.contains("disguise presets"), "{problem}");
 }
 
 #[test]

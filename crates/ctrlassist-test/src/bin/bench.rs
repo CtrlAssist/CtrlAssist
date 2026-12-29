@@ -96,7 +96,7 @@ impl Driven {
     /// `state` is what the pad holds at its `index`th report.
     fn new(last: u8, state: fn(u64) -> PadState) -> Result<Self> {
         let data = synthetic_dualsense(true);
-        let mut pad = VirtualPad::dualsense(&data, [0x02, 0xca, 0x7e, 0x00, 0xbe, last])
+        let mut pad = VirtualPad::dualsense(&data, [0x02, 0xca, 0x7e, 0x00, 0xbe, last], false)
             .context("creating a fake DualSense")?;
         let node = pad.event_node().to_path_buf();
         let (go, told) = mpsc::channel::<(u64, u64)>();
@@ -371,7 +371,7 @@ fn main() -> Result<()> {
         daemon = None;
         let sink = if cli.motion {
             let data = synthetic_dualsense(true);
-            VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x00be_0000))
+            VirtualPad::dualsense(&data, ctrlassist_device::own_address(0x00be_0000), false)
         } else {
             VirtualPad::create(Identity::Generic)
         }

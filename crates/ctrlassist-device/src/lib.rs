@@ -28,6 +28,7 @@ mod hotplug;
 mod layout;
 mod mailbox;
 mod mixer;
+pub mod moonshine;
 mod motion;
 mod output;
 mod pad;
@@ -48,7 +49,7 @@ pub use dualsense::is_model as handles_playstation_raw_node;
 pub use free::FreeNode;
 pub use hotplug::{
     Change, Found, Monitor, NodeOrigin, SteamRaw, SteamRawError, anchors, connected,
-    event_node_gone, node_origin, open_node, steam_raw_node,
+    event_node_gone, is_steam_client_node, node_origin, open_node, steam_raw_node,
 };
 pub use layout::{AxisRange, Mapping};
 pub use mixer::turn_up;
@@ -57,7 +58,7 @@ pub use pad::{Identifiers, Pad, PadError, PadId};
 pub use sink::{
     Identity, OWN_ADDRESS, OWN_MARKER, Request, TEST_ADDRESS, TEST_MARKER, VirtualPad, own_address,
 };
-pub use sound::Way;
+pub use sound::{HapticsSource, Way};
 pub use steam::Haptic;
 pub use steam::emulator::KNOWN_FIRMWARE as STEAM_CONTROLLER_FIRMWARE;
 pub use steam::is_model as is_steam_controller_model;

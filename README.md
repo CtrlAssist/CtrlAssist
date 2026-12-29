@@ -193,7 +193,7 @@ Rendered docs available at [ctrlassist.readthedocs.io](https://ctrlassist.readth
 ## 📚 Background
 
 <!-- ANCHOR: background -->
-### Who is CtrlAssist for?
+### 🤷 Who is CtrlAssist for?
 
 CtrlAssist is designed for anyone who wants to combine multiple controllers into one, enabling collaborative play, real-time assistance, or better gamepad ergonomics. Ideal for accessibility and partial asynchronous input, e.g. offloading camera angle management, movements requiring speed and precision, or on standby backup during difficult combat encounters. CtrlAssist is especially for:
 
@@ -203,7 +203,7 @@ CtrlAssist is designed for anyone who wants to combine multiple controllers into
 - 👧👴 Families with young or elder relatives who'd like to participate
 - 🕺💃 Anyone into collaborative co-op for single or multiplayer games
 
-### Why not pass around a single controller?
+### 🥔 Why not pass the controller?
 
 Playing "hot potato" with a gamepad may be sufficient for some scenarios, like turn-based games, divvying up levels, menu navigation, but falls short for many reasons:
 
@@ -217,6 +217,8 @@ Playing "hot potato" with a gamepad may be sufficient for some scenarios, like t
   - Absent haptic feedback hinders recognizing cues or boss telegraphs
 - 🛟 Marginal assistance
   - Inhibited intervention may only compound unnecessary frustration
+- 🕹️ Individual ergonomics
+  - One gamepad's size or adaptive layout rarely suits every player
 
 Accessibility features such as controller assist address this by enabling simultaneous partial input/output for multiple controllers for more fluid and collaborative gameplay.
 

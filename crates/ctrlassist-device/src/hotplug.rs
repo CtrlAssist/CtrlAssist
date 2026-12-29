@@ -401,6 +401,7 @@ pub(crate) fn found(device: &udev::Device) -> Option<Found> {
         address: attribute(&input, "uniq"),
         serial,
         port: attribute(&input, "phys"),
+        made_through_uinput: crate::pad::is_made_through_uinput(&input),
     };
     if identifiers.is_steam_controller()
         && hid_of(device).is_none_or(|hid| steam_raw_beside(&hid).is_empty())

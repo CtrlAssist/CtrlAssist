@@ -48,7 +48,7 @@ Two pages, switched with **Tab**:
 | **Tab** | The other page. |
 | **s** | Start the profile under the cursor, or stop it after asking. |
 | **n** | A new profile; type its name. |
-| **i**, **f** | Identify a controller; forget one that isn't connected, after asking. |
+| **i**, **f** | Identify a controller; forget one that isn't connected, at once. |
 | **r** | Have the daemon read its profiles again, after a file was edited by hand. |
 | **?** | The keys. |
 | **q**, **Ctrl-C** | Leave. |

@@ -999,6 +999,7 @@ mod tests {
                 address: address.map(str::to_string),
                 serial: None,
                 port: port.map(str::to_string),
+                made_through_uinput: false,
             },
             anchor: None,
         }
@@ -1188,6 +1189,33 @@ mod tests {
         assert_eq!(book.node(&id), Some(Path::new("/dev/input/event6")));
         assert_eq!(book.left(&syspath("/dev/input/event6")), Some(id.clone()));
         assert!(!book.pad(&id).unwrap().connected);
+    }
+
+    /// A pad made through uinput is one remembered pad however often it
+    /// is made, whatever its maker writes as its place each time: a
+    /// game-streaming host's sandbox writes a session and a count.
+    #[test]
+    fn a_pad_made_through_uinput_again_is_the_pad_it_was() {
+        let mut book = Book::default();
+        let made = |node: &str, phys: &str| {
+            let mut found = found(node, "Pad", None, Some(phys));
+            found.identifiers.made_through_uinput = true;
+            found
+        };
+        let first = made("/dev/input/event5", "moonshine/1000/13dfec55/uinput0");
+        let id = book.arrived(&first).remove(0).id;
+        assert_eq!(id, "model:054c:0ce6:Pad");
+        assert_eq!(book.left(&syspath("/dev/input/event5")), Some(id.clone()));
+        // Made again, in another session.
+        let again = made("/dev/input/event7", "moonshine/1000/431baa25/uinput3");
+        assert_eq!(book.arrived(&again).remove(0).id, id);
+        assert_eq!(book.known().len(), 1);
+        // One plugged in is told apart by its port, as before.
+        let plugged = found("/dev/input/event8", "Pad", None, Some("usb-1/input0"));
+        assert_eq!(
+            book.arrived(&plugged).remove(0).id,
+            "port:054c:0ce6:usb-1/input0"
+        );
     }
 
     /// A pad's address can arrive after the pad does: the node then

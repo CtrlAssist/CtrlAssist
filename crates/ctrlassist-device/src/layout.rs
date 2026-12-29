@@ -619,6 +619,7 @@ mod tests {
                 address: None,
                 serial: None,
                 port: None,
+                made_through_uinput: false,
             };
             let by_database = database
                 .mapping(&pad, keys, &[])

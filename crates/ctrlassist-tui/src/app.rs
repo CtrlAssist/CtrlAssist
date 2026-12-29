@@ -416,19 +416,9 @@ impl App {
         };
         match act {
             PadAct::Identify => Some(Request::Identify(row.id().to_string())),
-            PadAct::Forget => {
-                let name = match row {
-                    PadRow::Known(pad) => pad_label(pad),
-                    PadRow::Virtual(pad) => pad.id.clone(),
-                };
-                self.modal = Some(Modal::Confirm {
-                    question: format!(
-                        "Forget {name}? It is known again the next time it connects."
-                    ),
-                    request: Request::Forget(row.id().to_string()),
-                });
-                None
-            }
+            // Nothing asks first: it is known again the next time it
+            // connects.
+            PadAct::Forget => Some(Request::Forget(row.id().to_string())),
         }
     }
 
@@ -873,21 +863,21 @@ mod tests {
     }
 
     #[test]
-    fn a_pad_that_is_away_is_forgotten_only_after_a_yes() {
+    fn a_pad_that_is_away_is_forgotten_at_a_press() {
         let view = view(None);
         let mut app = App {
             page: Page::Pads,
             pad: Some(EIGHTBITDO.to_string()),
             ..App::default()
         };
-        // No leaves it be.
-        assert_eq!(typed(&mut app, &view, &chars("fn")), []);
-        assert_eq!(app.modal, None);
-        // Yes, from the detail's row.
-        assert_eq!(typed(&mut app, &view, &[Right, Down, Enter]), []);
-        assert!(matches!(app.modal, Some(Modal::Confirm { .. })));
         assert_eq!(
-            typed(&mut app, &view, &[Enter]),
+            typed(&mut app, &view, &chars("f")),
+            [Request::Forget(EIGHTBITDO.to_string())]
+        );
+        assert_eq!(app.modal, None, "nothing asks first");
+        // And from the detail's row.
+        assert_eq!(
+            typed(&mut app, &view, &[Right, Down, Enter]),
             [Request::Forget(EIGHTBITDO.to_string())]
         );
     }

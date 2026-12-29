@@ -1,5 +1,9 @@
 # The assist's motion, always
 
+## State
+
+Built, on 2026-12-28: the core, the profile format, the form's choice and the docs. Held open for the look on a real pad under Owed.
+
 ## Goal
 
 A profile can give a game the assist's motion sensors for as long as it runs, with no button held. Today the motion is the primary's unless the assist holds the Gyro button, so an assist who does all the aiming, for a player who can't tilt their pad, holds a button the whole session. The full form can only imitate it by listing the assist first among a mux's inputs, which also changes who wins in priority.
@@ -27,4 +31,6 @@ Each on 2026-12-28, by the maintainer.
 
 ## Deviations
 
-None yet.
+- **The templates didn't change.** A form's labels are the protocol crate's own words and no gettext messages, so `just i18n-extract` wrote the same files.
+- **The plan stays after the build,** where its steps had it retire, for the look it owes on a real pad.
+- **The check that a node's button isn't one a named switch takes** reads a gyro only when it names a button: with none it takes nothing from its input.

@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::profile::{
-    Audio, HideMode, Identity, NO_BUTTON, Preset, Rumble, SCHEMA, gyro_button_names,
+    ALWAYS, Audio, HideMode, Identity, NO_BUTTON, Preset, Rumble, SCHEMA, gyro_button_names,
 };
 
 /// One choice of a field that offers choices.
@@ -402,13 +402,17 @@ fn all_fields() -> Vec<Field> {
         Field {
             key: "assist-gyro".to_string(),
             label: "Gyro".to_string(),
-            help: "Whose motion sensors the virtual pad carries: the primary's, or the assist's while the assist holds a button of their pad, which the game then doesn't see. Only a DualSense or a Steam Controller identity carries motion."
+            help: "Whose motion sensors the virtual pad carries: the primary's, the assist's, or the assist's only while the assist holds a button of their pad, which the game then doesn't see. Only a DualSense or a Steam Controller identity carries motion."
                 .to_string(),
             kind: Kind::Choice {
                 // Each choice says whose motion the game gets, so that
                 // it still makes sense on a line that shows only the
                 // choice.
-                choices: std::iter::once(choice(NO_BUTTON, "Primary only", ""))
+                choices: [
+                    choice(NO_BUTTON, "Primary only", ""),
+                    choice(ALWAYS, "Assist only", ""),
+                ]
+                .into_iter()
                     .chain(gyro_button_names().map(|name| {
                         let button = button_label(name);
                         Choice {

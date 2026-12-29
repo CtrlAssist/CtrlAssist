@@ -1,5 +1,9 @@
 # A pad made through uinput has no port
 
+## State
+
+Built, on 2026-12-28. Held open for the look under Owed.
+
 ## Goal
 
 A pad another program makes through uinput is one remembered pad, however often it is made. Today each is remembered as new where its maker writes something different into its `phys` each time, and the list of remembered pads fills with pads that never come again: on the maintainer's machine on 2026-12-28, 27 of 32, Steam Input's virtual pads from a Steam inside Moonshine's sandbox, whose uinput proxy writes `moonshine/<user>/<session>/uinput<n>`.
@@ -26,4 +30,5 @@ Each on 2026-12-28, by the maintainer.
 
 ## Deviations
 
-None yet.
+- **The plan stays after the build,** where its steps had it retire, for the look it owes. The idea's doc is retired: the architecture's Identification has what it said.
+- **A pad another program makes through uinput with a `phys` of its own,** as another remapper might, was `port:` and is `model:` now too. A profile that named one by its full id names it by its model id instead.

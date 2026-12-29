@@ -45,6 +45,7 @@ fn identifiers() -> Identifiers {
         address: Some("0a:1b:2c:3d:4e:14".to_string()),
         serial: Some("7EED821FFB17".to_string()),
         port: Some("usb-0000:00:14.0-3/input0".to_string()),
+        made_through_uinput: false,
     }
 }
 
@@ -74,6 +75,14 @@ fn a_pad_is_named_by_the_most_specific_thing_it_reports() {
         PadId::Model(0x054c, 0x0ce6, "A Pad".to_string())
     );
     assert_eq!(nothing.id().to_string(), "model:054c:0ce6:A Pad");
+    // A pad made through uinput is plugged in nowhere: what its maker
+    // wrote as its place, new each time it is made, is no part of it.
+    let made = Identifiers {
+        port: Some("moonshine/1000/13dfec55/uinput2".to_string()),
+        made_through_uinput: true,
+        ..nothing.clone()
+    };
+    assert_eq!(made.id(), nothing.id());
 }
 
 #[test]

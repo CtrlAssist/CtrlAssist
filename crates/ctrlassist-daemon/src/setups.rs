@@ -6454,7 +6454,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
 
         let dir = tempfile::tempdir().unwrap();
-        let node = dir.path().join("event9");
+        let node = dir.path().join("no-event9");
         std::fs::write(&node, b"").unwrap();
         let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
         mode(0).unwrap();
@@ -6489,7 +6489,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
 
         let dir = tempfile::tempdir().unwrap();
-        let node = dir.path().join("event9");
+        let node = dir.path().join("no-event9");
         std::fs::write(&node, b"").unwrap();
         let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
         mode(0).unwrap();
@@ -6537,7 +6537,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
 
         let dir = tempfile::tempdir().unwrap();
-        let node = dir.path().join("event9");
+        let node = dir.path().join("no-event9");
         std::fs::write(&node, b"").unwrap();
         let kept = OwnedFd::from(File::open(&node).unwrap());
         std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o000)).unwrap();
@@ -6576,7 +6576,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
 
         let dir = tempfile::tempdir().unwrap();
-        let node = dir.path().join("event9");
+        let node = dir.path().join("no-event9");
         std::fs::write(&node, b"").unwrap();
         let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
         mode(0).unwrap();
@@ -6615,7 +6615,9 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
 
         let dir = tempfile::tempdir().unwrap();
-        let node = dir.path().join("event9");
+        // Named as no input device is: whose stream a node is, is read from
+        // sysfs by its name.
+        let node = dir.path().join("no-event9");
         std::fs::write(&node, b"").unwrap();
         let mode = |mode| std::fs::set_permissions(&node, std::fs::Permissions::from_mode(mode));
         mode(0).unwrap();

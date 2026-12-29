@@ -1301,17 +1301,49 @@ fn a_game_s_haptics_on_a_bluetooth_virtual_dualsense_reach_a_bluetooth_pad_behin
     // The game writes on as it would, at the pace of its sound, until the
     // pad has been sent one.
     let felt = |sent: &Vec<u8>| sent.first() == Some(&0x32) && sent.get(10) == Some(&0x21);
-    for _ in 0..400 {
+    let reached = (0..400).any(|_| {
         if real.outputs().iter().any(felt) {
-            return;
+            return true;
         }
         game.write_all(&audio).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    unreachable!(
+        false
+    });
+    assert!(
+        reached,
         "the pad was sent none of the game's haptics: {:?}",
         real.outputs()
     );
+
+    // The profile has the pad's haptics come from the sound alone, taken as
+    // the setup runs: the game's are felt no more, and no sound is played.
+    let same = Graph::build(GraphSpec {
+        audio: Vec::new(),
+        switches: Vec::new(),
+        sources: vec![source()],
+        nodes: vec![],
+        sinks: vec![Input::Source(PRIMARY)],
+    })
+    .unwrap();
+    let new = NewGraph::new(same, vec![], vec![Place::Keep(PRIMARY)])
+        .with_haptics(vec![ctrlassist_device::HapticsSource::Sound]);
+    thread
+        .send(Command::NewGraph {
+            setup: ID,
+            graph: Box::new(new),
+        })
+        .unwrap();
+    for _ in 0..20 {
+        game.write_all(&audio).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let before = real.outputs().iter().filter(|sent| felt(sent)).count();
+    for _ in 0..50 {
+        game.write_all(&audio).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let after = real.outputs().iter().filter(|sent| felt(sent)).count();
+    assert_eq!(after, before, "the game's haptics are felt at Sound only");
 }
 
 /// A pad told apart by its lights alone blinks them over the color a game

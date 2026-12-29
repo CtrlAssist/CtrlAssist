@@ -58,7 +58,7 @@ With [On Bluetooth](./profiles.md#identity), a game under GE-Proton writes its o
 | **Sound only** | The sound alone, as its rear pair plays it. |
 | **Both** | The two together. |
 
-A controller behind it on a USB cable has its sound by the system's links and is left as it is. One behind several virtual DualSenses on Bluetooth, as in **Multicast**, feels the game's haptics of only the first of them. Changing it restarts the setup.
+A controller behind it on a USB cable has its sound by the system's links and is left as it is. One behind several virtual DualSenses on Bluetooth, as in **Multicast**, feels the game's haptics of only the first of them. Changing it is taken as the setup runs: the game sees nothing change.
 
 ## Over Bluetooth
 

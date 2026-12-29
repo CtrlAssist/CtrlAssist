@@ -6,9 +6,9 @@
 use ctrlassist_core::gamepad::*;
 use ctrlassist_core::{
     Contact, Control, DemuxConfig, DemuxFeedback, DemuxMode, EFFECTS, Effect, EffectKey,
-    FeedbackError, Graph, GraphError, GraphSpec, Group, Input, Kind, Layout, Level, MAX_NODES,
-    MAX_SINKS, Mode, Motion, MuxConfig, MuxFeedback, NamedSwitch, NodeId, NodeSpec, PadState,
-    Router, Rule, SinkId, SourceId, SourceSet, SourceSpec, Switch, Touchpad,
+    FeedbackError, Graph, GraphError, GraphSpec, Group, Gyro, Input, Kind, Layout, Level,
+    MAX_NODES, MAX_SINKS, Mode, Motion, MuxConfig, MuxFeedback, NamedSwitch, NodeId, NodeSpec,
+    PadState, Router, Rule, SinkId, SourceId, SourceSet, SourceSpec, Switch, Touchpad,
 };
 
 const PRIMARY: SourceId = SourceId(0);
@@ -704,9 +704,9 @@ fn an_assist_holding_the_engaging_button_has_the_motion_while_it_is_held() {
         .flat_map(|mode| [(mode, LEFT_BUMPER), (mode, TOUCHPAD)]);
     for (mode, button) in cases {
         let mut config = MuxConfig::new(mode, &Layout::gamepad());
-        config.gyro = Some(Switch {
-            input: Some(1),
-            button,
+        config.gyro = Some(Gyro {
+            input: 1,
+            button: Some(button),
         });
         let mut graph = mux_graph(config);
         let primary = pad()
@@ -744,13 +744,56 @@ fn an_assist_holding_the_engaging_button_has_the_motion_while_it_is_held() {
     }
 }
 
+/// With no button named, the input the motion is handed to has it at
+/// every step, the capacitive touches with it, and nothing is taken out
+/// of either input.
+#[test]
+fn an_assist_handed_the_motion_with_no_button_has_it_always() {
+    for mode in [Mode::Priority, Mode::Average] {
+        let mut config = MuxConfig::new(mode, &Layout::gamepad());
+        config.gyro = Some(Gyro {
+            input: 1,
+            button: None,
+        });
+        let mut graph = mux_graph(config);
+        let primary = pad()
+            .with(TOUCHPAD, 1.0)
+            .with(RIGHT_STICK_TOUCH, 1.0)
+            .with_motion(turning(30.0, 1));
+        let assist = pad().with_motion(turning(-200.0, 9));
+        step(&mut graph, PRIMARY, primary);
+        step(&mut graph, ASSIST, assist);
+        let sink = *graph.sink(SinkId(0));
+        assert_eq!(sink.motion(), assist.motion(), "{mode:?}: nothing held");
+        assert_eq!(sink.get(TOUCHPAD), 1.0, "{mode:?}: no button is taken");
+        assert_eq!(
+            sink.get(RIGHT_STICK_TOUCH),
+            0.0,
+            "{mode:?}: the touches are the motion's input's"
+        );
+
+        // The primary turning changes nothing, and the assist's buttons
+        // and touches all reach the game.
+        step(&mut graph, PRIMARY, primary.with_motion(turning(31.0, 2)));
+        let assist = assist
+            .with(TOUCHPAD, 1.0)
+            .with(RIGHT_STICK_TOUCH, 1.0)
+            .with_motion(turning(-201.0, 10));
+        step(&mut graph, ASSIST, assist);
+        let sink = *graph.sink(SinkId(0));
+        assert_eq!(sink.motion(), assist.motion(), "{mode:?}");
+        assert_eq!(sink.get(TOUCHPAD), 1.0, "{mode:?}");
+        assert_eq!(sink.get(RIGHT_STICK_TOUCH), 1.0, "{mode:?}");
+    }
+}
+
 #[test]
 fn an_engaging_button_in_no_group_is_consumed_as_well() {
     // The touchpad's click is in no group of the gamepad layout.
     let mut config = MuxConfig::new(Mode::Priority, &Layout::gamepad());
-    config.gyro = Some(Switch {
-        input: Some(1),
-        button: TOUCHPAD,
+    config.gyro = Some(Gyro {
+        input: 1,
+        button: Some(TOUCHPAD),
     });
     let mut graph = mux_graph(config);
     let assist = pad().with_motion(turning(-200.0, 9));
@@ -784,26 +827,27 @@ fn an_engaging_button_is_a_button_of_one_input_and_not_the_switch() {
     };
     let gyro = |input, button| {
         let mut config = MuxConfig::new(Mode::Priority, &layout);
-        config.gyro = Some(Switch { input, button });
+        config.gyro = Some(Gyro { input, button });
         config
     };
-    assert_eq!(build(gyro(Some(1), LEFT_BUMPER)), Ok(()));
-    assert_eq!(build(gyro(None, LEFT_BUMPER)), Err(GraphError::BadControl));
+    assert_eq!(build(gyro(1, Some(LEFT_BUMPER))), Ok(()));
+    assert_eq!(build(gyro(1, None)), Ok(()), "always that input's");
     assert_eq!(
-        build(gyro(Some(2), LEFT_BUMPER)),
+        build(gyro(2, Some(LEFT_BUMPER))),
         Err(GraphError::BadControl)
     );
-    assert_eq!(build(gyro(Some(1), LEFT_X)), Err(GraphError::BadControl));
+    assert_eq!(build(gyro(2, None)), Err(GraphError::BadControl));
+    assert_eq!(build(gyro(1, Some(LEFT_X))), Err(GraphError::BadControl));
     // A toggle's switch is the second input's Mode button.
     let mut toggle = MuxConfig::new(Mode::Toggle, &layout);
-    toggle.gyro = Some(Switch {
-        input: Some(1),
-        button: MODE,
+    toggle.gyro = Some(Gyro {
+        input: 1,
+        button: Some(MODE),
     });
     assert_eq!(build(toggle.clone()), Err(GraphError::BadControl));
-    toggle.gyro = Some(Switch {
-        input: Some(0),
-        button: MODE,
+    toggle.gyro = Some(Gyro {
+        input: 0,
+        button: Some(MODE),
     });
     assert_eq!(build(toggle), Ok(()), "another input's is another button");
 }
@@ -813,9 +857,9 @@ fn a_back_button_can_engage_the_assists_motion_and_raise_a_switch() {
     // The assist's upper right back button hands motion over, and is
     // never the game's.
     let mut config = MuxConfig::new(Mode::Priority, &Layout::gamepad());
-    config.gyro = Some(Switch {
-        input: Some(1),
-        button: PADDLE_1,
+    config.gyro = Some(Gyro {
+        input: 1,
+        button: Some(PADDLE_1),
     });
     let mut graph = mux_graph(config);
     let assist = pad().with_motion(turning(-200.0, 9));
@@ -1355,9 +1399,9 @@ fn the_touches_are_the_motion_s_pad_s() {
         .fold(pad(), |state, touch| state.with(*touch, 1.0));
     for mode in [Mode::Priority, Mode::Average] {
         let mut config = MuxConfig::new(mode, &Layout::gamepad());
-        config.gyro = Some(Switch {
-            input: Some(1),
-            button: LEFT_BUMPER,
+        config.gyro = Some(Gyro {
+            input: 1,
+            button: Some(LEFT_BUMPER),
         });
         let mut graph = mux_graph(config);
         // The assist's resting hands are nothing to the game while the
@@ -1394,9 +1438,9 @@ fn the_touches_are_the_motion_s_pad_s() {
 #[test]
 fn a_touch_that_hands_the_motion_over_goes_out_with_it() {
     let mut config = MuxConfig::new(Mode::Priority, &Layout::gamepad());
-    config.gyro = Some(Switch {
-        input: Some(1),
-        button: RIGHT_STICK_TOUCH,
+    config.gyro = Some(Gyro {
+        input: 1,
+        button: Some(RIGHT_STICK_TOUCH),
     });
     let mut graph = mux_graph(config);
     let primary = pad().with_motion(turning(30.0, 1));
@@ -2700,9 +2744,9 @@ fn a_named_switch_no_step_could_follow_is_refused() {
     let gyro = |button| {
         refused(&|spec| {
             config(spec, 0, &|config| {
-                config.gyro = Some(Switch {
-                    input: Some(0),
-                    button,
+                config.gyro = Some(Gyro {
+                    input: 0,
+                    button: Some(button),
                 });
             });
         })

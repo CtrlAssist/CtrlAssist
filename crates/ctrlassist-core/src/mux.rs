@@ -70,6 +70,18 @@ pub struct Switch {
     pub button: Control,
 }
 
+/// The input that a mux takes its motion from, in place of the one it
+/// would: always, or while that input holds a button.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Gyro {
+    /// The input whose motion it is.
+    pub input: usize,
+    /// The button of that input that hands the motion over while it is
+    /// held, or none: the motion is then that input's at every step, and
+    /// no button is consumed.
+    pub button: Option<Control>,
+}
+
 /// Which inputs a mux passes feedback back to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MuxFeedback {
@@ -116,13 +128,13 @@ pub struct MuxConfig {
     pub release: f32,
     /// What raises the switch, besides a client asking.
     pub switch: Option<Switch>,
-    /// The button that hands motion over while it is held: while its
-    /// input holds it, the motion is that input's, both sensors, in
-    /// place of the input's it would be; let go, it is that one's again
-    /// at the next step. It is one input's, never any's, and like the
-    /// switch's it is consumed: the game never sees it, and the same
-    /// button of another input is left alone.
-    pub gyro: Option<Switch>,
+    /// The input the motion is handed to, both sensors, in place of the
+    /// input's it would be: always, or while that input holds a button.
+    /// Let go, it is the other's again at the next step. The button is
+    /// one input's, never any's, and like the switch's it is consumed:
+    /// the game never sees it, and the same button of another input is
+    /// left alone.
+    pub gyro: Option<Gyro>,
     /// Where feedback goes.
     pub feedback: MuxFeedback,
 }
@@ -288,13 +300,15 @@ impl Mux {
             }
         }
         if let Some(gyro) = config.gyro {
-            let is_button = matches!(gyro.button, Control::Button(_)) && gyro.button.is_valid();
-            // Whose motion it hands over has to be said, and a button
-            // that also raised the switch would do both at each press.
-            let on_an_input = gyro.input.is_some_and(|input| input < inputs);
+            let is_button = gyro
+                .button
+                .is_none_or(|button| matches!(button, Control::Button(_)) && button.is_valid());
+            // A button that also raised the switch would do both at
+            // each press.
+            let on_an_input = gyro.input < inputs;
             let is_the_switch = config.switch.is_some_and(|switch| {
-                switch.button == gyro.button
-                    && (switch.input.is_none() || switch.input == gyro.input)
+                Some(switch.button) == gyro.button
+                    && switch.input.is_none_or(|input| input == gyro.input)
             });
             if !is_button || !on_an_input || is_the_switch {
                 return Err(GraphError::BadControl);
@@ -427,20 +441,22 @@ impl Mux {
         }
 
         // Motion, whole from one input and never blended: a game sees
-        // one pad's two sensors, which agree. The input that holds the
-        // button that hands it over has it while it does, and the button
-        // is removed before any button is put out, so that one in no
-        // group is consumed as one in a group is. A capacitive touch that
-        // hands it over is not removed: it goes out with the motion.
+        // one pad's two sensors, which agree. The input it is handed to
+        // has it always, or while it holds the button that hands it
+        // over, and the button is removed before any button is put out,
+        // so that one in no group is consumed as one in a group is. A
+        // capacitive touch that hands it over is not removed: it goes
+        // out with the motion.
         let mut carrier = self.carrier();
-        if let Some(Switch {
-            input: Some(input),
-            button: Control::Button(button),
-        }) = self.config.gyro
+        if let Some(Gyro { input, button }) = self.config.gyro
             && let Some(state) = inputs.get_mut(input)
         {
-            let bit = (1 as ButtonBits) << button;
-            if state.buttons() & bit != 0 {
+            // With no button there is no bit to hold or to remove.
+            let bit = match button {
+                Some(Control::Button(button)) => (1 as ButtonBits) << button,
+                _ => 0,
+            };
+            if button.is_none() || state.buttons() & bit != 0 {
                 carrier = input;
             }
             *state.buttons_mut() &= !(bit & !TOUCHES);

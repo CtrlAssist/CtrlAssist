@@ -1,5 +1,5 @@
 [Unit]
-Description=CtrlAssist web interface
+Description=CtrlAssist web service, which serves the WebUI
 Documentation=https://github.com/CtrlAssist/CtrlAssist
 After=ctrlassist-daemon.service
 

@@ -3,14 +3,16 @@
 //! nothing else, so that an answer that takes long holds up nothing but
 //! what has to come after it. A stop waits for nothing: a start may not
 //! answer until it is stopped.
+//!
+//! The turns are the interface model's one asking's, which the window
+//! and the terminal interface take theirs by too. What is the tray's
+//! own is here: a lane for what it aims at, which asks nothing of the
+//! daemon, and the clicks that have no lane at all.
 
-use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
-use ctrlassist::interface;
-use ctrlassist::lanes::Lanes;
+use ctrlassist::interface::{self, Answered, Asking, InTurn};
 use tokio::sync::mpsc;
-use tokio::task::JoinSet;
 use tracing::warn;
 
 use crate::tray::Action;
@@ -20,7 +22,7 @@ use crate::tray::Action;
 /// lane and no other, so a start that takes long holds neither another
 /// profile's nor a click that asks nothing of the daemon.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Lane {
+pub enum Lane {
     /// A profile's, and its setup's: started, changed and handed over
     /// in the order asked, and stopped at once.
     Profile(String),
@@ -42,20 +44,36 @@ impl Action {
             (None, _) => None,
         }
     }
+}
 
-    /// Whether it is a stop, which is sent past what is under way on its
-    /// lane.
-    fn stops(&self) -> bool {
+/// A click takes its turn as what it asks of the daemon does, where it
+/// asks anything.
+impl InTurn for Action {
+    type Lane = Lane;
+
+    fn lane(&self) -> Option<Lane> {
+        Self::lane(self)
+    }
+
+    fn is_stop(&self) -> bool {
         self.request().is_some_and(|request| request.is_stop())
     }
 
-    /// Whether a stop sent past it while it waits leaves it nothing to
-    /// do, as the interface model has it: a start, or a hand-over of the
+    /// As the interface model has it: a start, or a hand-over of the
     /// setup that is being stopped. A pick still waits: it is kept,
     /// whatever runs.
     fn ends_with_its_setup(&self) -> bool {
         self.request()
             .is_some_and(|request| request.ends_with_its_setup())
+    }
+
+    /// Never: each pick is asked, though the one after it carries its
+    /// whole text. The tray counts each pick it asked to tell a restart
+    /// that came of one from news of the setup, and counts it answered
+    /// when the daemon answers it; one passed over would be answered by
+    /// nobody.
+    fn is_carried_by(&self, _next: &Self) -> bool {
+        false
     }
 }
 
@@ -90,53 +108,28 @@ pub(crate) async fn dispatch<F, R>(
     F: Future<Output = R> + Send + 'static,
     R: Send + 'static,
 {
-    let mut lanes: Lanes<Lane, Action> = Lanes::default();
-    let mut running = JoinSet::new();
-    // The lane each is under way on, and whether it is a stop.
-    let mut on: BTreeMap<tokio::task::Id, (Lane, bool)> = BTreeMap::new();
+    let mut asking: Asking<R, Action> = Asking::new();
     loop {
         tokio::select! {
             action = clicked.recv() => {
                 let Some(action) = action else {
                     return;
                 };
-                let Some(lane) = action.lane() else {
+                if action.lane().is_none() {
                     if now(action).is_break() {
                         return;
                     }
                     continue;
-                };
-                let stops = action.stops();
-                let (ends, action) = if stops {
-                    lanes.preempt(lane.clone(), action, Action::ends_with_its_setup)
-                } else {
-                    (Vec::new(), lanes.enqueue(lane.clone(), action))
-                };
-                if let Some(action) = action {
-                    on.insert(running.spawn(job(action)).id(), (lane, stops));
                 }
-                for action in ends {
-                    settled(Settled::Ended(action));
+                for ended in asking.ask(action, &job) {
+                    settled(Settled::Ended(ended));
                 }
             }
-            Some(finished) = running.join_next_with_id() => {
-                let (id, came) = match finished {
-                    Ok((id, came)) => (id, Some(came)),
-                    Err(error) => {
-                        warn!(%error, "an action from the menu ended early");
-                        (error.id(), None)
-                    }
-                };
-                let Some((lane, stops)) = on.remove(&id) else {
-                    continue;
-                };
-                if let Some(came) = came {
-                    let stopped = !stops && lanes.is_preempted(&lane);
-                    settled(Settled::Done { came, stopped });
-                }
-                if let (_, Some(next)) = lanes.finish(&lane, |_, _| false) {
-                    let stops = next.stops();
-                    on.insert(running.spawn(job(next)).id(), (lane, stops));
+            Some(answered) = asking.answered(&job), if !asking.is_idle() => {
+                let Answered { came, stopped, .. } = answered;
+                match came {
+                    Some(came) => settled(Settled::Done { came, stopped }),
+                    None => warn!("an action from the menu ended early"),
                 }
             }
         }
@@ -303,6 +296,37 @@ mod tests {
         assert_eq!(stopped("stop couch"), Some(false));
         assert_eq!(stopped("keep couch as picked"), Some(false));
         assert_eq!(stopped("start desk"), Some(false));
+    }
+
+    /// A click whose work ends early, as by a panic, is settled as
+    /// nothing and gives its lane up: what was asked after it on the
+    /// same lane is still done.
+    #[tokio::test]
+    async fn a_click_whose_work_ends_early_holds_nothing_up() {
+        let (clicks, clicked) = mpsc::unbounded_channel();
+        let job = |action: Action| async move {
+            assert!(
+                action != start("couch"),
+                "the first start's work ends early"
+            );
+            action.named()
+        };
+        let now = |_action: Action| ControlFlow::Break(());
+        let (settle, mut settled) = mpsc::unbounded_channel();
+        let dispatcher = tokio::spawn(dispatch(clicked, now, job, move |what| {
+            let _ = settle.send(what);
+        }));
+        clicks.send(start("couch")).unwrap();
+        clicks.send(put("couch")).unwrap();
+        assert_eq!(
+            settled.recv().await,
+            Some(Settled::Done {
+                came: "keep couch as picked".to_string(),
+                stopped: false
+            })
+        );
+        clicks.send(Action::Quit).unwrap();
+        dispatcher.await.unwrap();
     }
 
     /// Quit is taken up while a start is still unanswered, which is

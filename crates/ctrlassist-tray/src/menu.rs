@@ -1032,6 +1032,7 @@ default ✓ (Not set up) >
     ( ) Off
   Gyro: Primary only >
     (o) Primary only
+    ( ) Assist only
     - Assist holds
     ( ) South
     ( ) East
@@ -1169,7 +1170,7 @@ default ✓ (Not set up) >
         let menu = outline(&entries);
         assert!(
             menu.contains(
-                "  Gyro: Assist · Right bumper >\n    ( ) Primary only\n    - Assist holds\n    ( ) South\n"
+                "  Gyro: Assist · Right bumper >\n    ( ) Primary only\n    ( ) Assist only\n    - Assist holds\n    ( ) South\n"
             ),
             "{menu}"
         );

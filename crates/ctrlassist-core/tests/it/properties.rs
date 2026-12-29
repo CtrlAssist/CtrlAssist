@@ -283,7 +283,7 @@ proptest! {
         steps in prop::collection::vec((0usize..2, pad_state(true)), 1..60)
     ) {
         let mut config = MuxConfig::new(mode, &Layout::gamepad());
-        config.gyro = Some(Switch { input: Some(1), button });
+        config.gyro = Some(Gyro { input: 1, button: Some(button) });
         let mut graph = mux_with(config);
         let mut pads = [PadState::NEUTRAL; 2];
         for (source, state) in steps {
@@ -530,7 +530,7 @@ proptest! {
 // --- nothing a profile or a pad can say panics --------------------------------
 
 use ctrlassist_core::{
-    DemuxConfig, DemuxFeedback, DemuxMode, Group, Kind, MuxFeedback, Rule, Switch,
+    DemuxConfig, DemuxFeedback, DemuxMode, Group, Gyro, Kind, MuxFeedback, Rule, Switch,
 };
 
 /// Mostly controls that exist, sometimes ones that don't.
@@ -566,20 +566,21 @@ fn any_rule() -> impl Strategy<Value = Rule> {
     ])
 }
 
-/// A button that hands motion over. Mostly one a mux takes, a button a
-/// pad has on one of a mux's first inputs; sometimes a control that is
-/// no button of a pad's, or an input the mux may not have, or none.
-fn any_gyro() -> impl Strategy<Value = Switch> {
+/// What hands motion over. Mostly what a mux takes, a button a pad has on
+/// one of a mux's first inputs, or no button; sometimes a control that
+/// is no button of a pad's, or an input the mux may not have.
+fn any_gyro() -> impl Strategy<Value = Gyro> {
     let button = || prop::sample::select(BUTTONS.to_vec());
     let input = || prop_oneof![3 => Just(0usize), 1 => Just(1usize)];
     prop_oneof![
-        7 => (input(), button()).prop_map(|(input, button)| (Some(input), button)),
+        6 => (input(), button()).prop_map(|(input, button)| (input, Some(button))),
+        1 => input().prop_map(|input| (input, None)),
         1 => (input(), any::<u8>())
-            .prop_map(|(input, button)| (Some(input), Control::Button(button))),
-        1 => (input(), any_control()).prop_map(|(input, button)| (Some(input), button)),
-        1 => (prop::option::of(0usize..5), button()),
+            .prop_map(|(input, button)| (input, Some(Control::Button(button)))),
+        1 => (input(), any_control()).prop_map(|(input, button)| (input, Some(button))),
+        1 => (0usize..5, prop::option::of(button())),
     ]
-    .prop_map(|(input, button)| Switch { input, button })
+    .prop_map(|(input, button)| Gyro { input, button })
 }
 
 /// A mux configuration with nothing checked: any thresholds, any switch,

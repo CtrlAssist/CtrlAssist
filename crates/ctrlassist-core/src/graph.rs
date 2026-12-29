@@ -342,7 +342,9 @@ impl Graph {
                     return Err(GraphError::BadSwitch);
                 };
                 let own = config.switch.is_some()
-                    || config.gyro.is_some_and(|gyro| gyro.button == switch.button);
+                    || config
+                        .gyro
+                        .is_some_and(|gyro| gyro.button == Some(switch.button));
                 if follows[node].is_some()
                     || own
                     || !Mux::hands_over_everything(config)

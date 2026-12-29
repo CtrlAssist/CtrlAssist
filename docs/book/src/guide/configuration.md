@@ -53,7 +53,7 @@ managed = true       # optional
 
 A `disguise` has one controller, so each of the three is `all` or `none` there.
 
-`assist-gyro` is the assist's button that gives a game the assist's motion sensors while it is held, for the `priority` and `average` presets: a [button's name](#button-names), a thumb or hand resting on a [Steam Controller](./steam-controller.md#what-carries-over) (`left-stick-touch`, `right-stick-touch`, `left-grip-touch`, `right-grip-touch`), or `none`, the default. See [Gyro](./profiles.md#gyro).
+`assist-gyro` is when a game gets the assist's motion sensors in place of the primary's, for the `priority` and `average` presets: `none`, the default, never; `always`; or while the assist holds a button, by a [button's name](#button-names), or rests a thumb or hand on a [Steam Controller](./steam-controller.md#what-carries-over) (`left-stick-touch`, `right-stick-touch`, `left-grip-touch`, `right-grip-touch`). See [Gyro](./profiles.md#gyro).
 
 `hide` is how the real controllers are kept from games while the arrangement runs, in any profile, a preset or not: `full` (the default), `grab` or `none`, which the GUI calls Hidden, Grabbed and Visible. See [Visibility](./profiles.md#visibility).
 
@@ -136,7 +136,7 @@ identity = "xbox"
 - `feedback` says who feels rumble: `"active"` (whoever is playing), `"none"`, or a list of a mux's inputs.
 - `switch` is the button that hands over a toggle or a unicast: a [button's name](#button-names), on any of its inputs; a table that says whose button it is, `{ button = "select", input = "one" }`, for a mux; or `false` for none.
 - A `[switch.<name>]` table is a switch several toggles follow: each says `switch = "<name>"`, and one press of its `button`, on any of their controllers, hands all of them over together. It is the Mode button if `button` isn't written, and no virtual controller sees it. A toggle that follows one waits for its controller if it disconnects, where a toggle with a button of its own passes on to the next. [Two players who swap](./recipes.md#two-players-who-swap) is made of one.
-- `gyro` is a mux's button that hands the motion sensors to one of its inputs while that input holds it: `{ button = "left-bumper", input = "assist" }`. A mux that selects an input, as a toggle does, has none.
+- `gyro` hands a mux's motion sensors to one of its inputs, in place of its first: while that input holds a button, `{ button = "left-bumper", input = "assist" }`, or always, with `button` left out, `{ input = "assist" }`. A mux that selects an input, as a toggle does, has none.
 
 ### Audio
 

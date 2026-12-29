@@ -823,6 +823,13 @@ impl VirtualPad {
         self
     }
 
+    /// Has the Bluetooth DualSenses behind it take their actuators'
+    /// haptics from where `source` says, from now on: it is nothing the
+    /// game sees of the virtual pad.
+    pub fn set_haptics_source(&mut self, source: crate::HapticsSource) {
+        self.haptics_source = source;
+    }
+
     /// Where the actuators of the Bluetooth DualSenses behind it take their
     /// haptics from, if it is a virtual DualSense on Bluetooth, the one
     /// kind a game writes its own haptics to: none for any other, which

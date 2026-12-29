@@ -192,7 +192,7 @@ pub enum Service {
     /// The system tray: what is running, start and stop, each profile's settings,
     /// and notifications.
     Tray(ctrlassist_tray::service::Args),
-    /// The web service: the settings window as a page, for a browser on this
+    /// The web service, which serves the WebUI: the settings window as a page, for a browser on this
     /// machine, such as the one in Steam's overlay.
     Web(ctrlassist_web::service::Args),
 }

@@ -1241,7 +1241,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "ctrlassist-bridge",
  "ctrlassist-core",
@@ -1268,7 +1268,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-bridge"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "ctrlassist",
  "ctrlassist-protocol",
@@ -1284,7 +1284,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-cli"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1306,14 +1306,14 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-core"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "ctrlassist-daemon"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1341,7 +1341,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-device"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "ctrlassist-core",
  "ctrlassist-test",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-diagnostic"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "ctrlassist",
  "ctrlassist-runtime",
@@ -1364,7 +1364,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-docgen"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap-markdown",
@@ -1373,7 +1373,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-gui"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "slint",
  "slint-build",
@@ -1381,7 +1381,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-gui-app"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -1419,7 +1419,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-hider"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "libc",
  "rustix 1.1.6",
@@ -1430,7 +1430,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-icons"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "freedesktop-icons",
  "tracing",
@@ -1438,7 +1438,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-protocol"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "ctrlassist-core",
  "rustix 1.1.6",
@@ -1453,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-runtime"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "ctrlassist-device",
@@ -1470,7 +1470,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-test"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1486,7 +1486,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-tray"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1513,7 +1513,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-tui"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "crossterm",
@@ -1530,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-web"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1551,7 +1551,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlassist-web-page"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "ctrlassist",
  "ctrlassist-bridge",

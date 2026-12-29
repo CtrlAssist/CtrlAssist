@@ -31,6 +31,15 @@ pub trait InTurn: Clone {
     /// The lane it waits its turn on, or none for one asked at once.
     fn lane(&self) -> Option<Self::Lane>;
 
+    /// A second lane it waits its turn on as well, for one that is of
+    /// two things at once, as a rename is of the name a profile has and
+    /// of the name it gets: it is begun once its turn has come on both,
+    /// and what is asked on either after it waits for it. None for any
+    /// other, and none without a first.
+    fn second_lane(&self) -> Option<Self::Lane> {
+        None
+    }
+
     /// Whether it is a stop, which is sent past what is under way on its
     /// lane.
     fn is_stop(&self) -> bool;
@@ -49,6 +58,10 @@ impl InTurn for Request {
 
     fn lane(&self) -> Option<Lane> {
         Self::lane(self)
+    }
+
+    fn second_lane(&self) -> Option<Lane> {
+        Self::second_lane(self)
     }
 
     fn is_stop(&self) -> bool {
@@ -134,13 +147,26 @@ impl<A, R: Future<Output = Option<A>> + Unpin> Future for Numbered<R> {
     }
 }
 
-/// Where one request under way is, and what it is.
+/// One request asked, with where it waits or is under way.
 #[derive(Debug)]
-struct UnderWay<T: InTurn> {
-    /// Its lane, if it has one.
-    lane: Option<T::Lane>,
+struct Asked<T: InTurn> {
+    /// Its lanes: none, one, or two.
+    lanes: Vec<T::Lane>,
+    /// On how many of them its turn has come. It is begun when that is
+    /// all of them.
+    turns: usize,
     /// The request.
     request: T,
+}
+
+impl<T: InTurn> Asked<T> {
+    /// Whether it waits on one lane and no more: only such a one is
+    /// ended by a stop or passed over for a later one, either of which
+    /// takes it off its lane, and one on two lanes would be left on the
+    /// other.
+    fn is_on_one_lane(&self) -> bool {
+        self.lanes.len() == 1
+    }
 }
 
 /// What came of a request.
@@ -163,13 +189,16 @@ pub struct Answered<A, T = Request> {
 /// gives up what is under way.
 #[derive(Debug)]
 pub struct Asking<A, T: InTurn = Request, S = TokioTasks, R = TokioTask<A>> {
-    lanes: Lanes<T::Lane, T>,
+    /// Each lane's requests, by their numbers, in the order asked.
+    lanes: Lanes<T::Lane, u64>,
     /// How each request's work is run.
     spawn: S,
     running: FuturesUnordered<Numbered<R>>,
-    /// What each piece of work under way is, by its number.
-    on: BTreeMap<u64, UnderWay<T>>,
-    /// The number the next piece of work is known by.
+    /// The requests waiting their turn, by their numbers.
+    waiting: BTreeMap<u64, Asked<T>>,
+    /// The requests under way, by their numbers.
+    on: BTreeMap<u64, Asked<T>>,
+    /// The number the next request asked is known by.
     next: u64,
     answer: std::marker::PhantomData<fn() -> A>,
 }
@@ -201,6 +230,7 @@ where
             lanes: Lanes::default(),
             spawn,
             running: FuturesUnordered::new(),
+            waiting: BTreeMap::new(),
             on: BTreeMap::new(),
             next: 0,
             answer: std::marker::PhantomData,
@@ -214,44 +244,100 @@ where
         self.running.is_empty()
     }
 
-    /// Starts `request`, which is on `lane` if on any, by `perform`.
-    fn start<F>(&mut self, lane: Option<T::Lane>, request: T, perform: impl FnOnce(T) -> F)
+    /// Notes that the turn of the request `number` has come on one more
+    /// of its lanes, and begins it by `perform` once that is all of
+    /// them.
+    fn turn<F>(&mut self, number: u64, perform: impl FnOnce(T) -> F)
+    where
+        F: Future<Output = A>,
+        S: Spawn<A, F, Running = R>,
+    {
+        let Some(asked) = self.waiting.get_mut(&number) else {
+            return;
+        };
+        asked.turns += 1;
+        if asked.turns < asked.lanes.len() {
+            return;
+        }
+        if let Some(asked) = self.waiting.remove(&number) {
+            self.start(number, asked, perform);
+        }
+    }
+
+    /// Begins the request `number` by `perform`.
+    fn start<F>(&mut self, number: u64, asked: Asked<T>, perform: impl FnOnce(T) -> F)
+    where
+        F: Future<Output = A>,
+        S: Spawn<A, F, Running = R>,
+    {
+        let running = self.spawn.spawn(perform(asked.request.clone()));
+        self.running.push(Numbered { number, running });
+        self.on.insert(number, asked);
+    }
+
+    /// Takes `request` up, done by `perform`: at once if it has no lane,
+    /// and otherwise after what was asked on its lane before it, beside
+    /// what is under way on the others. One with [a second
+    /// lane](InTurn::second_lane) waits its turn on both, and holds both
+    /// until it is answered. A stop is the exception: it is done at
+    /// once, beside what is under way on its lane, and what waited there
+    /// for the setup it stops is never done: those are returned, for the
+    /// caller to settle as asked by nobody.
+    pub fn ask<F>(&mut self, request: T, perform: impl FnOnce(T) -> F) -> Vec<T>
     where
         F: Future<Output = A>,
         S: Spawn<A, F, Running = R>,
     {
         let number = self.next;
         self.next += 1;
-        let running = self.spawn.spawn(perform(request.clone()));
-        self.running.push(Numbered { number, running });
-        self.on.insert(number, UnderWay { lane, request });
-    }
-
-    /// Takes `request` up, done by `perform`: at once if it has no lane,
-    /// and otherwise after what was asked on its lane before it, beside
-    /// what is under way on the others. A stop is the exception: it is
-    /// done at once, beside what is under way on its lane, and what
-    /// waited there for the setup it stops is never done: those are
-    /// returned, for the caller to settle as asked by nobody.
-    pub fn ask<F>(&mut self, request: T, perform: impl FnOnce(T) -> F) -> Vec<T>
-    where
-        F: Future<Output = A>,
-        S: Spawn<A, F, Running = R>,
-    {
-        let Some(lane) = request.lane() else {
-            self.start(None, request, perform);
+        let lanes: Vec<T::Lane> = request
+            .lane()
+            .into_iter()
+            .chain(request.lane().and(request.second_lane()))
+            .collect();
+        let asked = Asked {
+            lanes: lanes.clone(),
+            turns: 0,
+            request,
+        };
+        let Some(first) = lanes.first() else {
+            self.start(number, asked, perform);
             return Vec::new();
         };
-        let (ended, request) = if request.is_stop() {
-            self.lanes
-                .preempt(lane.clone(), request, T::ends_with_its_setup)
-        } else {
-            (Vec::new(), self.lanes.enqueue(lane.clone(), request))
-        };
-        if let Some(request) = request {
-            self.start(Some(lane), request, perform);
+        // A stop goes past what is under way on its one lane.
+        if asked.request.is_stop() && asked.is_on_one_lane() {
+            let waiting = &self.waiting;
+            let (ended, now) = self.lanes.preempt(first.clone(), number, |waited| {
+                waiting.get(waited).is_some_and(|waited| {
+                    waited.is_on_one_lane() && waited.request.ends_with_its_setup()
+                })
+            });
+            let ended = ended
+                .into_iter()
+                .filter_map(|ended| self.waiting.remove(&ended))
+                .map(|ended| ended.request)
+                .collect();
+            self.waiting.insert(number, asked);
+            if now.is_some() {
+                self.turn(number, perform);
+            }
+            return ended;
         }
-        ended
+        // Put on every lane of its own before any turn is taken, so
+        // that what is asked after it waits behind it on each.
+        self.waiting.insert(number, asked);
+        let turns = lanes
+            .into_iter()
+            .filter(|lane| self.lanes.enqueue(lane.clone(), number).is_some())
+            .count();
+        if let Some(asked) = self.waiting.get_mut(&number) {
+            // All but the last, which `turn` counts as it begins it.
+            asked.turns = turns.saturating_sub(1);
+        }
+        if turns > 0 {
+            self.turn(number, perform);
+        }
+        Vec::new()
     }
 
     /// Waits for the next answer, and starts by `perform` what waited
@@ -262,18 +348,32 @@ where
         S: Spawn<A, F, Running = R>,
     {
         loop {
-            // One that ended early still gives its lane up.
+            // One that ended early still gives its lanes up.
             let (number, came) = self.running.next().await?;
             let Some(was) = self.on.remove(&number) else {
                 continue;
             };
             let (mut stopped, mut passed) = (false, Vec::new());
-            if let Some(lane) = was.lane {
-                stopped = !was.request.is_stop() && self.lanes.is_preempted(&lane);
-                let (over, next) = self.lanes.finish(&lane, T::is_carried_by);
-                passed = over;
+            for lane in &was.lanes {
+                stopped |= !was.request.is_stop() && self.lanes.is_preempted(lane);
+                let waiting = &self.waiting;
+                let (over, next) = self.lanes.finish(lane, |waited, after| {
+                    match (waiting.get(waited), waiting.get(after)) {
+                        (Some(waited), Some(after)) => {
+                            waited.is_on_one_lane()
+                                && after.is_on_one_lane()
+                                && waited.request.is_carried_by(&after.request)
+                        }
+                        _ => false,
+                    }
+                });
+                passed.extend(
+                    over.into_iter()
+                        .filter_map(|over| self.waiting.remove(&over))
+                        .map(|over| over.request),
+                );
                 if let Some(next) = next {
-                    self.start(Some(lane), next, &perform);
+                    self.turn(next, &perform);
                 }
             }
             return Some(Answered {
@@ -448,6 +548,125 @@ mod tests {
             [start, other, stop, put("den")],
             "the update and the hand-over were for the setup stopped"
         );
+    }
+
+    fn rename(from: &str, to: &str) -> Request {
+        Request::Rename {
+            from: from.to_string(),
+            to: to.to_string(),
+            toml: String::new(),
+        }
+    }
+
+    /// A rename is of two profiles: it waits for what was asked of the
+    /// name the profile has, and what is asked of the name it gets
+    /// waits for it, though nothing else was ever asked of that name. A
+    /// change to the new name asked while the rename waits would
+    /// otherwise reach the daemon first, and be written over by the
+    /// rename's older text.
+    #[tokio::test]
+    async fn a_rename_waits_on_both_names_and_holds_both_until_it_is_answered() {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let gate = Arc::new(Notify::new());
+        let perform = daemon(&asked, &gate);
+        let start = Request::Start("den".to_string());
+        let moved = rename("den", "couch");
+        let mut asking = Asking::new();
+        // The start holds den's lane until it is let go.
+        for request in [start.clone(), moved.clone(), put("couch"), put("loft")] {
+            assert!(asking.ask(request, &perform).is_empty());
+        }
+        // Only what the rename has no part in is asked beside the start.
+        assert_eq!(*asked.lock().unwrap(), [start.clone(), put("loft")]);
+        assert_eq!(
+            asking.answered(&perform).await.unwrap().came,
+            Some(put("loft"))
+        );
+
+        gate.notify_one();
+        assert_eq!(
+            asking.answered(&perform).await.unwrap().came,
+            Some(start.clone())
+        );
+        // The rename, and only then the change to the new name.
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [start.clone(), put("loft"), moved.clone()]
+        );
+        assert_eq!(
+            asking.answered(&perform).await.unwrap().came,
+            Some(moved.clone())
+        );
+        assert_eq!(
+            asking.answered(&perform).await.unwrap().came,
+            Some(put("couch"))
+        );
+        assert_eq!(asking.answered(&perform).await, None);
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [start, put("loft"), moved, put("couch")]
+        );
+    }
+
+    /// Two renames that cross, each to the name the other is from, are
+    /// done in the order asked: each is put on both lanes as it is
+    /// asked, so neither can hold one lane while the other holds the
+    /// other.
+    #[tokio::test]
+    async fn renames_that_cross_are_done_in_the_order_asked() {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let gate = Arc::new(Notify::new());
+        let perform = daemon(&asked, &gate);
+        let start = Request::Start("den".to_string());
+        let (there, back) = (rename("den", "couch"), rename("couch", "den"));
+        let mut asking = Asking::new();
+        for request in [start.clone(), there.clone(), back.clone()] {
+            assert!(asking.ask(request, &perform).is_empty());
+        }
+        assert_eq!(*asked.lock().unwrap(), std::slice::from_ref(&start));
+        gate.notify_one();
+        for request in [start.clone(), there.clone(), back.clone()] {
+            assert_eq!(asking.answered(&perform).await.unwrap().came, Some(request));
+        }
+        assert_eq!(asking.answered(&perform).await, None);
+        assert_eq!(*asked.lock().unwrap(), [start, there, back]);
+    }
+
+    /// A stop goes past a rename as past anything, and a rename isn't
+    /// ended by it or passed over for a change asked after it: it is of
+    /// the profile, whatever runs, and on two lanes.
+    #[tokio::test]
+    async fn a_stop_goes_past_a_rename_and_ends_nothing_of_it() {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let gate = Arc::new(Notify::new());
+        let perform = daemon(&asked, &gate);
+        let start = Request::Start("den".to_string());
+        let stop = Request::Stop("den".to_string());
+        let moved = rename("den", "couch");
+        let mut asking = Asking::new();
+        for request in [start.clone(), moved.clone(), put("den")] {
+            assert!(asking.ask(request, &perform).is_empty());
+        }
+        assert!(asking.ask(stop.clone(), &perform).is_empty());
+        assert_eq!(*asked.lock().unwrap(), [start.clone(), stop.clone()]);
+        assert_eq!(
+            asking.answered(&perform).await.unwrap().came,
+            Some(stop.clone())
+        );
+        gate.notify_one();
+        let answered = asking.answered(&perform).await.unwrap();
+        assert_eq!(
+            (answered.came, answered.stopped),
+            (Some(start.clone()), true)
+        );
+        let answered = asking.answered(&perform).await.unwrap();
+        assert_eq!(answered.came, Some(moved.clone()));
+        assert!(answered.passed.is_empty());
+        assert_eq!(
+            asking.answered(&perform).await.unwrap().came,
+            Some(put("den"))
+        );
+        assert_eq!(*asked.lock().unwrap(), [start, stop, moved, put("den")]);
     }
 
     /// With nothing asked there is nothing to wait for.

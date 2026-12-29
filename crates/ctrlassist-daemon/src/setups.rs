@@ -5996,6 +5996,7 @@ mod tests {
                 address: Some(address.to_string()),
                 serial: None,
                 port: None,
+                made_through_uinput: false,
             },
             anchor: Some(anchor_of(id)),
         }

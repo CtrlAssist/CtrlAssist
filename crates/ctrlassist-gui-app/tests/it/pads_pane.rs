@@ -251,7 +251,7 @@ fn the_selection_stays_on_its_pad_as_rows_move_and_moves_on_to_its_neighbor_when
 }
 
 #[test]
-fn identify_needs_the_pad_there_and_forget_needs_it_gone_and_asks_first() {
+fn identify_needs_the_pad_there_and_forget_needs_it_gone() {
     let app = app();
     let pads = app.global::<Pads>();
     let asked: Rc<RefCell<Vec<String>>> = Rc::default();
@@ -274,33 +274,25 @@ fn identify_needs_the_pad_there_and_forget_needs_it_gone_and_asks_first() {
     crate::support::activate_shown(&app, "pads-identify");
     assert_eq!(*asked.borrow(), ["identify address:0a:1b:2c:3d:4e:14"]);
 
-    // A remembered pad: the other way about, and Forget asks first.
+    // A remembered pad: the other way about, and Forget asks nothing
+    // first.
     pads.set_selected_index(3);
     settle();
     assert!(!enabled("pads-identify"));
     assert!(enabled("pads-forget"));
     crate::support::activate_shown(&app, "pads-forget");
-    assert_eq!(
-        asked.borrow().len(),
-        1,
-        "nothing is forgotten until confirmed"
-    );
-    // The dialog opens on Cancel, so a stray Return forgets nothing.
-    press(&app, Key::Return);
-    assert_eq!(asked.borrow().len(), 1);
-    crate::support::activate_shown(&app, "pads-forget");
-    crate::support::activate_shown(&app, "dialog-confirm");
+    assert!(find_by_accessible_id(&app, "dialog-confirm").is_none());
     assert_eq!(
         asked.borrow().last().unwrap(),
         "forget serial:045e:02dd:7EED821FFB17"
     );
 }
 
-/// Delete asks to forget the selected pad, as the detail's Forget does,
-/// with focus on its row or in its detail, and only where Forget could:
-/// for a connected pad it does nothing.
+/// Delete forgets the selected pad, as the detail's Forget does, with
+/// focus on its row or in its detail, and only where Forget could: for a
+/// connected pad it does nothing.
 #[test]
-fn delete_asks_to_forget_the_selected_pad_where_forget_could() {
+fn delete_forgets_the_selected_pad_where_forget_could() {
     const CONNECTED: &str = "pads-row-address-0a-1b-2c-3d-4e-14";
     const DUALSENSE: &str = CONNECTED;
     const WIRELESS: &str = "pads-row-address-1a-2b-3c-4d-5e-da";
@@ -321,25 +313,15 @@ fn delete_asks_to_forget_the_selected_pad_where_forget_could() {
     focus_row(1);
     assert_eq!(nav.get_focus_id(), CONNECTED);
     press(&app, Key::Delete);
-    assert_eq!(
-        nav.get_focus_id(),
-        CONNECTED,
-        "no dialog for a connected pad"
-    );
+    assert_eq!(nav.get_focus_id(), CONNECTED, "a connected pad stays");
+    assert!(forgotten.borrow().is_empty());
 
-    // A remembered pad: the dialog, on Cancel, closing onto the row.
+    // A remembered pad: forgotten at the press, with no dialog, and
+    // focus stays on its row until the daemon drops it.
     focus_row(3);
     assert_eq!(nav.get_focus_id(), REMEMBERED);
     press(&app, Key::Delete);
-    assert_eq!(nav.get_focus_id(), "dialog-cancel");
-    press(&app, Key::Escape);
     assert_eq!(nav.get_focus_id(), REMEMBERED);
-    assert!(
-        forgotten.borrow().is_empty(),
-        "nothing forgotten unconfirmed"
-    );
-    press(&app, Key::Delete);
-    crate::support::activate_shown(&app, "dialog-confirm");
     assert_eq!(*forgotten.borrow(), ["serial:045e:02dd:7EED821FFB17"]);
 
     // Picked with the mouse, which sends focus into the detail.
@@ -349,9 +331,7 @@ fn delete_asks_to_forget_the_selected_pad_where_forget_could() {
     settle();
     assert_ne!(nav.get_focus_id(), REMEMBERED, "focus is in the detail");
     press(&app, Key::Delete);
-    assert_eq!(nav.get_focus_id(), "dialog-cancel");
-    press(&app, Key::Escape);
-    assert_eq!(nav.get_focus_id(), "pads-forget");
+    assert_eq!(forgotten.borrow().len(), 2, "from the detail too");
 
     // The daemon drops the Xbox pad, the last row, while focus is in its
     // detail: the row before it is selected, and has focus, which Up
@@ -445,36 +425,6 @@ fn rows_made_again_in_the_background_keep_focus_on_their_pad() {
     // Up moves on from it, to the DualSense, at once.
     press(&app, Key::UpArrow);
     assert_eq!(nav.get_focus_id(), "pads-row-address-0a-1b-2c-3d-4e-14");
-}
-
-/// The Forget dialog takes Delete while it is open, also once focus was
-/// moved out from under it: the pad it asks about going from elsewhere
-/// sends focus to the list behind it, and Delete there doesn't turn the
-/// dialog to the pad focus is on.
-#[test]
-fn an_open_dialog_keeps_delete_from_the_pane_behind_it() {
-    let app = app();
-    let pads = app.global::<Pads>();
-    let nav = app.global::<Nav>();
-    let forgotten: Rc<RefCell<Vec<String>>> = Rc::default();
-    let seen = forgotten.clone();
-    pads.on_forget(move |id| seen.borrow_mut().push(id.to_string()));
-    // Another remembered pad, after the Xbox pad.
-    let mut more = some_pads();
-    more.push(pad("serial:045e:02dd:5EB4A", "Zebra pad", false, None));
-    show(&app, rows(&more, &[quick()], &profiles(), &[]));
-    pads.set_selected_index(3);
-    app.invoke_focus_active_sidebar_item();
-    press(&app, Key::RightArrow);
-    press(&app, Key::Delete);
-    assert_eq!(nav.get_focus_id(), "dialog-cancel");
-    more.retain(|pad| pad.name != "Xbox pad");
-    show(&app, rows(&more, &[quick()], &profiles(), &[]));
-    settle();
-    crate::support::refocus();
-    press(&app, Key::Delete);
-    crate::support::activate_shown(&app, "dialog-confirm");
-    assert_eq!(*forgotten.borrow(), ["serial:045e:02dd:7EED821FFB17"]);
 }
 
 /// A pad's detail lists the profiles that name it, and a row opens its

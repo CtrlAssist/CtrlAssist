@@ -74,6 +74,10 @@ pub struct Identifiers {
     pub serial: Option<String>,
     /// Where it is plugged in, the kernel's `phys`.
     pub port: Option<String>,
+    /// Whether a program made it through uinput. Such a pad is plugged in
+    /// nowhere, and its `phys` is whatever its maker wrote: a marker, or
+    /// something new each time it is made.
+    pub made_through_uinput: bool,
 }
 
 /// The one name a pad is known by across reconnects: the most specific
@@ -88,7 +92,8 @@ pub enum PadId {
     Serial(u16, u16, String),
     /// A model's vendor and product, and the port it is plugged into: for
     /// a pad that reports nothing of its own, it is that pad only while
-    /// it stays in that port.
+    /// it stays in that port. Never a pad made through uinput, which has
+    /// no port.
     Port(u16, u16, String),
     /// Nothing but a model: any pad of that vendor, product and name.
     Model(u16, u16, String),
@@ -119,8 +124,15 @@ impl Identifiers {
             PadId::Address(address.clone())
         } else if let Some(serial) = &self.serial {
             PadId::Serial(self.vendor, self.product, serial.clone())
-        } else if let Some(port) = self.port.as_ref().filter(|_| !self.is_test_pad()) {
-            // A fake pad's `phys` is its marker, not where it is plugged.
+        } else if let Some(port) = self
+            .port
+            .as_ref()
+            .filter(|_| !self.made_through_uinput && !self.is_test_pad())
+        {
+            // A pad made through uinput is plugged in nowhere: what its
+            // maker wrote there may be new each time, as a game-streaming
+            // host's sandbox writes a session and a count. A fake pad's
+            // `phys` is its marker.
             PadId::Port(self.vendor, self.product, port.clone())
         } else {
             PadId::Model(self.vendor, self.product, self.name.clone())
@@ -175,6 +187,13 @@ enum NoEffect {
     /// open only for reading can upload but never play, and is taken as
     /// refused with `EBADF`.
     Refused(i32),
+}
+
+/// Whether the input device `input` was made through uinput: the kernel
+/// has such a one among its virtual devices, with no device above it. A
+/// pad made through uhid sits under its HID device instead.
+pub(crate) fn is_made_through_uinput(input: &udev::Device) -> bool {
+    input.syspath().starts_with("/sys/devices/virtual/input")
 }
 
 /// The kernel driver behind a device: the nearest one up its parents.
@@ -306,6 +325,13 @@ impl Pad {
             address: nonempty(device.unique_name()),
             serial,
             port: nonempty(device.physical_path()),
+            made_through_uinput: udev::Device::from_devnum(
+                udev::DeviceType::Character,
+                device_number,
+            )
+            .ok()
+            .and_then(|node| node.parent())
+            .is_some_and(|input| is_made_through_uinput(&input)),
         };
 
         let keys: Vec<u16> = device

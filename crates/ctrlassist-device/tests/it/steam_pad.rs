@@ -15,8 +15,8 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use ctrlassist_core::{
-    Graph, GraphSpec, Input, Layout, Level, Mode, MuxConfig, NodeId, NodeSpec, PadState, SinkId,
-    SourceId, SourceSpec, Switch, gamepad,
+    Graph, GraphSpec, Gyro, Input, Layout, Level, Mode, MuxConfig, NodeId, NodeSpec, PadState,
+    SinkId, SourceId, SourceSpec, gamepad,
 };
 use ctrlassist_device::{Command, Identity, InputThread, Pad, Report, Seen, Setup, VirtualPad};
 use ctrlassist_test::{
@@ -908,9 +908,9 @@ fn a_paddle_held_by_the_assist_hands_the_motion_over() {
         return;
     };
     let mut config = MuxConfig::new(Mode::Priority, &Layout::gamepad());
-    config.gyro = Some(Switch {
-        input: Some(1),
-        button: gamepad::PADDLE_1,
+    config.gyro = Some(Gyro {
+        input: 1,
+        button: Some(gamepad::PADDLE_1),
     });
     let graph = Graph::build(GraphSpec {
         audio: Vec::new(),

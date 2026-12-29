@@ -23,7 +23,7 @@ Every controller CtrlAssist knows is listed, the connected ones and those it rem
 - **Visibility** says whether games can see this controller beside a virtual one: **Hidden**, **Grabbed** or **Visible**. The profile that is running with it decides, but for a [Steam Controller](./steam-controller.md#visibility), which is never **Visible** while a profile uses it; see [Profiles](./profiles.md#visibility).
 - **PROFILES** lists every profile that names this controller, the part it plays there, and whether that profile is running. The pencil opens the profile.
 - **INFO** has what tells this controller from others, with a button to copy each. A profile names a controller by its **Pad ID**, for this one and no other, or by its **Model**, for any of that kind.
-- The trash can in the page's header, **Forget pad**, drops a controller that isn't connected from the list, after asking. It is known again the next time it connects.
+- The trash can in the page's header, **Forget pad**, drops a controller that isn't connected from the list, at once and without asking: it is known again the next time it connects. With a row selected the Delete key does the same, so a list of controllers that came once is cleared a press each.
 
 ![The page with room for a controller's whole detail, the controller drawn as it is held: a stick pushed, a trigger pulled, a finger on the touchpad](../docs/screenshots/pads_pane_live.png)
 

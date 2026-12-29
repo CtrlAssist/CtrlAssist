@@ -12,8 +12,9 @@
 //!
 //! # A stream, and the tag the phys of each of its devices starts with. It
 //! # lasts as long as the connection it was begun on, which the three
-//! # calls below are made on.
-//! method Begin(tag: string) -> ()
+//! # calls below are made on. sound, where the host has one, is the
+//! # socket of the PipeWire its session's applications play to.
+//! method Begin(tag: string, sound: ?string) -> ()
 //! # A client's pad has come, with the address its input device reports.
 //! # The host keeps it from the stream's applications until Watch says
 //! # whose it is.

@@ -126,7 +126,7 @@ impl Rig {
             sysfs: root.join("sys"),
             rigged: rigged.clone(),
         };
-        let thread = AudioThread::on(machine, says).unwrap();
+        let thread = AudioThread::on(machine, says, None).unwrap();
         Self {
             dir,
             server: None,
@@ -279,7 +279,7 @@ impl Rig {
         let started = Instant::now();
         loop {
             match self.said.try_recv() {
-                Ok(Seen::Audio(said)) => return said,
+                Ok(Seen::Audio(_, said)) => return said,
                 Ok(other) => panic!("the audio thread said {other:?}"),
                 Err(_) => {
                     assert!(
@@ -304,6 +304,7 @@ impl Rig {
             pads: pads(),
             feeds: BTreeMap::new(),
             attempt,
+            fed_from: None,
         });
     }
 
@@ -386,6 +387,7 @@ fn a_pad_on_bluetooth_is_carried_what_it_is_to_feel() {
         pads: pads(),
         feeds: BTreeMap::from([("wireless".to_string(), feed.clone())]),
         attempt,
+        fed_from: None,
     };
     // Nobody gives the sinks' sound yet.
     rig.ask(wanted(1, &["wireless"]));
@@ -501,6 +503,7 @@ fn a_tone_is_heard_by_a_pad_that_is_fed_and_through_a_virtual_pad_s_sink() {
         pads: pads(),
         feeds: BTreeMap::from([("wireless".to_string(), feed)]),
         attempt: 1,
+        fed_from: None,
     });
     let has_sound = Said::On {
         cards: BTreeMap::from([("wired".to_string(), true), ("wireless".to_string(), true)]),
@@ -597,6 +600,7 @@ fn a_virtual_pad_s_audio_is_made_joined_and_taken_away() {
         pads: pads(),
         feeds: BTreeMap::new(),
         attempt: 1,
+        fed_from: None,
     });
     rig.until_linked(&[
         "ctrlassist_output.couch.pad:monitor_RL > stand-in-sink:playback_RL",

@@ -29,6 +29,11 @@ const STAND_IN_SESSION: &str = "moonshine";
 /// What starts the address of every pad Moonshine makes for a client.
 const ADDRESS: &str = "00:11:";
 
+/// The name of the sink Moonshine makes in each session's PipeWire: what
+/// the session's applications play to by default, and what the client
+/// hears.
+pub const SESSION_SINK: &str = "moonshine";
+
 /// A Moonshine stream: a user's session of it, as its devices' tag says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stream {

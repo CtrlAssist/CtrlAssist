@@ -58,6 +58,9 @@ pub(crate) struct Wanted {
     /// The ones of them that take their sound from the daemon and not
     /// from a link, having no sound card for one, and how.
     pub(crate) feeds: BTreeMap<String, Feed>,
+    /// The sink whose sound each virtual pad's actuators also play, by its
+    /// name: a stream's session's own, which its applications play to.
+    pub(crate) fed_from: Option<String>,
     /// How many times a setup with audio has started or changed its
     /// profile. Once the client has failed it is tried again only when
     /// this moves on.
@@ -122,6 +125,8 @@ pub(super) struct World {
     pub(super) cards: BTreeMap<u32, PathBuf>,
     pub(super) nodes: BTreeMap<u32, CardNode>,
     pub(super) ports: BTreeMap<u32, Port>,
+    /// The sinks of no sound card, by their names.
+    pub(super) sinks: BTreeMap<u32, String>,
 }
 
 /// One link: the output and the input it joins, each a node and its port.
@@ -160,6 +165,7 @@ impl World {
         self.cards.remove(&id);
         self.nodes.remove(&id);
         self.ports.remove(&id);
+        self.sinks.remove(&id);
     }
 
     /// The nodes of `class` on the sound card of the USB device `usb`.
@@ -180,18 +186,30 @@ impl World {
             .map(|(id, port)| (*id, port))
     }
 
-    /// The links that carry one `pair` of `from`'s channels to `to`, side
-    /// by side: none where either hasn't that pair, as a card that isn't a
-    /// DualSense's has no actuators. `monitor` says which of `from`'s
-    /// outputs are meant, where it is a sink.
+    /// The links that carry one `pair` of `from`'s channels to the same
+    /// pair of `to`'s, side by side: none where either hasn't that pair, as
+    /// a card that isn't a DualSense's has no actuators. `monitor` says
+    /// which of `from`'s outputs are meant, where it is a sink.
     fn join(&self, pair: Pair, from: u32, monitor: bool, to: u32) -> impl Iterator<Item = Link> {
+        self.join_across((pair, pair), from, monitor, to)
+    }
+
+    /// The links that carry the first of `pairs` of `from`'s channels to
+    /// the second of `to`'s, left to left and right to right.
+    fn join_across(
+        &self,
+        (pair, into): (Pair, Pair),
+        from: u32,
+        monitor: bool,
+        to: u32,
+    ) -> impl Iterator<Item = Link> {
         self.ports_of(from, true)
             .filter(move |(_, port)| port.monitor == monitor)
             .flat_map(move |(out, port)| {
                 let (left, right) = pair.sides(&port.channel);
                 self.ports_of(to, false)
                     .filter(move |(_, port)| {
-                        let sides = pair.sides(&port.channel);
+                        let sides = into.sides(&port.channel);
                         (left && sides.0) || (right && sides.1)
                     })
                     .map(move |(into, _)| Link {
@@ -202,17 +220,27 @@ impl World {
     }
 
     /// Every link there should be now. `made` has the id of each node of
-    /// ours that is there, by its name, and `usb` the USB device of each
-    /// pad that is on one, by its id.
+    /// ours that is there, by its name, `usb` the USB device of each pad
+    /// that is on one, by its id, and `fed_from` the name of a sink whose
+    /// sound each virtual pad's actuators also play: its front pair into
+    /// their sink's rear pair.
     pub(super) fn links(
         &self,
         voices: &[Voice],
         made: &BTreeMap<String, u32>,
         usb: &BTreeMap<String, PathBuf>,
+        fed_from: Option<&str>,
     ) -> BTreeSet<Link> {
         let mut links = BTreeSet::new();
+        let feeder = fed_from.and_then(|name| {
+            let (id, _) = self.sinks.iter().find(|(_, sink)| *sink == name)?;
+            Some(*id)
+        });
         for voice in voices {
             if let Some(&ours) = made.get(&voice.output) {
+                if let Some(feeder) = feeder {
+                    links.extend(self.join_across((Pair::Heard, Pair::Felt), feeder, true, ours));
+                }
                 for (pair, pads) in [(Pair::Heard, &voice.speakers), (Pair::Felt, &voice.haptics)] {
                     for usb in pads.iter().filter_map(|pad| usb.get(pad)) {
                         for card in self.of_pad(usb, "Audio/Sink") {
@@ -415,12 +443,40 @@ mod tests {
             .collect()
     }
 
+    /// A sink of no card named to feed the actuators, as a stream's
+    /// session's is: what it is played, its front pair, goes into the rear
+    /// pair of each virtual pad's sink, left to left and right to right;
+    /// nothing where none is named, or the one named isn't there.
+    #[test]
+    fn a_sink_named_feeds_the_rear_pair_of_each_virtual_pad() {
+        const SESSION: u32 = 50;
+        let mut world = world();
+        world.sinks.insert(SESSION, "moonshine".to_string());
+        add_ports(&mut world, SESSION, false, false, &["FL", "FR"]);
+        add_ports(&mut world, SESSION, true, true, &["FL", "FR"]);
+        let voices = [voice(&[], &[])];
+        let links = world.links(&voices, &made(), &pads(), Some("moonshine"));
+        assert_eq!(said(&world, &links), ["50:FL > 10:RL", "50:FR > 10:RR"]);
+        assert!(world.links(&voices, &made(), &pads(), None).is_empty());
+        assert!(
+            world
+                .links(&voices, &made(), &pads(), Some("other"))
+                .is_empty()
+        );
+        world.gone(SESSION);
+        assert!(
+            world
+                .links(&voices, &made(), &pads(), Some("moonshine"))
+                .is_empty()
+        );
+    }
+
     #[test]
     fn sound_goes_to_the_front_pair_of_each_pad_joined() {
         let world = world();
-        let links = world.links(&[voice(&["one"], &[])], &made(), &pads());
+        let links = world.links(&[voice(&["one"], &[])], &made(), &pads(), None);
         assert_eq!(said(&world, &links), ["10:FL > 21:FL", "10:FR > 21:FR"]);
-        let links = world.links(&[voice(&["one", "two"], &[])], &made(), &pads());
+        let links = world.links(&[voice(&["one", "two"], &[])], &made(), &pads(), None);
         assert_eq!(
             said(&world, &links),
             [
@@ -441,7 +497,7 @@ mod tests {
             haptics: haptics.iter().map(ToString::to_string).collect(),
             ..voice(speakers, &[])
         };
-        let links = world.links(&[felt(&["one"], &["two"])], &made(), &pads());
+        let links = world.links(&[felt(&["one"], &["two"])], &made(), &pads(), None);
         assert_eq!(
             said(&world, &links),
             [
@@ -457,7 +513,7 @@ mod tests {
             .retain(|_, port| port.node != 31 || !port.channel.starts_with('R'));
         assert!(
             world
-                .links(&[felt(&[], &["two"])], &made(), &pads())
+                .links(&[felt(&[], &["two"])], &made(), &pads(), None)
                 .is_empty()
         );
     }
@@ -467,7 +523,7 @@ mod tests {
     #[test]
     fn a_microphone_is_heard_from_its_source() {
         let world = world();
-        let links = world.links(&[voice(&[], &["two"])], &made(), &pads());
+        let links = world.links(&[voice(&[], &["two"])], &made(), &pads(), None);
         assert_eq!(said(&world, &links), ["32:FL > 11:FL", "32:FR > 11:FR"]);
     }
 
@@ -477,7 +533,7 @@ mod tests {
     fn a_pad_s_card_is_the_one_on_its_usb_device() {
         let world = world();
         let swapped = BTreeMap::from([("one".into(), usb(2)), ("two".into(), usb(1))]);
-        let links = world.links(&[voice(&["one"], &[])], &made(), &swapped);
+        let links = world.links(&[voice(&["one"], &[])], &made(), &swapped, None);
         assert_eq!(said(&world, &links), ["10:FL > 31:FL", "10:FR > 31:FR"]);
     }
 
@@ -486,18 +542,22 @@ mod tests {
         let mut world = world();
         let voices = [voice(&["one", "three"], &["three"])];
         // A pad with no card is passed over.
-        assert_eq!(world.links(&voices, &made(), &pads()).len(), 2);
+        assert_eq!(world.links(&voices, &made(), &pads(), None).len(), 2);
         // Our nodes aren't there yet.
-        assert!(world.links(&voices, &BTreeMap::new(), &pads()).is_empty());
+        assert!(
+            world
+                .links(&voices, &BTreeMap::new(), &pads(), None)
+                .is_empty()
+        );
         // Ours are, and have no ports until the session manager gives
         // them some.
         let ours = world.ports.clone();
         world.ports.retain(|_, port| port.node != OURS_OUT);
-        assert!(world.links(&voices, &made(), &pads()).is_empty());
+        assert!(world.links(&voices, &made(), &pads(), None).is_empty());
         world.ports = ours;
         // The pad is unplugged: its card goes first, then its nodes.
         world.gone(20);
-        assert!(world.links(&voices, &made(), &pads()).is_empty());
+        assert!(world.links(&voices, &made(), &pads(), None).is_empty());
     }
 
     #[test]
@@ -505,7 +565,7 @@ mod tests {
         let mut world = world();
         world.ports.retain(|_, port| port.node != 22);
         add_ports(&mut world, 22, true, false, &["MONO"]);
-        let links = world.links(&[voice(&[], &["one"])], &made(), &pads());
+        let links = world.links(&[voice(&[], &["one"])], &made(), &pads(), None);
         assert_eq!(said(&world, &links), ["22:MONO > 11:FL", "22:MONO > 11:FR"]);
     }
 
@@ -521,7 +581,7 @@ mod tests {
             }
             .into();
         }
-        let links = world.links(&[voice(&["one"], &[])], &made(), &pads());
+        let links = world.links(&[voice(&["one"], &[])], &made(), &pads(), None);
         assert_eq!(said(&world, &links), ["10:FL > 21:AUX0", "10:FR > 21:AUX1"]);
     }
 

@@ -58,6 +58,14 @@ def pressing(user, index, mask, until):
 with subtest("the server's own configuration names the remapper, and its own launch of an application connects to it"):
     start_server("alice")
     retry(lambda _last: "Connected to the remapper" in stream_journal("alice"), 60)
+    # The session begun on it names the PipeWire its applications play to.
+    begun = machine.succeed(
+        f"journalctl --sync && journalctl _UID={USERS['alice']} _SYSTEMD_USER_UNIT=ctrlassist-daemon.service "
+        "MESSAGE='a Moonshine stream connected' -o json"
+    ).splitlines()
+    sound = json.loads(begun[-1]).get("F_SOUND", "")
+    say("the session's sound, as the daemon heard it", sound)
+    assert sound.startswith(f"/run/user/{USERS['alice']}/") and sound.endswith("/pipewire-0"), sound
 
 with subtest("a controller the client says has arrived is a pad of the session's, in the stream"):
     tell("alice", f"arrive 0 {PLAYSTATION} {ABLE}")

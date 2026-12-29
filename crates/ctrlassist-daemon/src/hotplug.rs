@@ -95,8 +95,9 @@ fn battery_seen(found: &Found) -> Seen {
 /// What the watch saw.
 #[derive(Debug)]
 pub(crate) enum Seen {
-    /// The audio thread says how the audio is.
-    Audio(crate::audio::Said),
+    /// An audio thread says how the audio is: the user's own, or a
+    /// stream's session's, by the socket of its PipeWire.
+    Audio(Option<PathBuf>, crate::audio::Said),
     /// A pad connected, or changed.
     Arrived(Found),
     /// A Steam Controller pad's raw node came, or udev handled it again,

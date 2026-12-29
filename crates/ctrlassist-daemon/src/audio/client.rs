@@ -53,6 +53,11 @@ enum Event {
         id: u32,
         node: CardNode,
     },
+    /// A sink of no sound card, by its name.
+    Sink {
+        id: u32,
+        name: String,
+    },
     Port {
         id: u32,
         port: Port,
@@ -366,6 +371,9 @@ impl Session {
             Event::Node { id, node } => {
                 self.world.nodes.insert(id, node);
             }
+            Event::Sink { id, name } => {
+                self.world.sinks.insert(id, name);
+            }
             Event::Port { id, port } => {
                 self.world.ports.insert(id, port);
             }
@@ -457,7 +465,8 @@ impl Session {
             .filter_map(|(name, made)| Some((name.clone(), made.id?)))
             .collect();
         self.turn_up(wanted);
-        let links = self.world.links(&wanted.voices, &made, &self.usb);
+        let links =
+            (self.world).links(&wanted.voices, &made, &self.usb, wanted.fed_from.as_deref());
         let unwanted: BTreeSet<Link> = self
             .links
             .keys()
@@ -630,10 +639,21 @@ fn heard(id: u32, kind: &str, version: u32, properties: &Properties) -> Option<E
         // Where its card is, is told only to who asks about it.
         (class == Some("Audio/Device")).then_some(Event::Device { id, version })
     } else if kind == types::interface::NODE {
+        let Some(device) = properties.get("device.id") else {
+            // A sink of no card is known by its name: as a stream's
+            // session's own is.
+            let name = properties
+                .get("node.name")
+                .filter(|_| class == Some("Audio/Sink"))?;
+            return Some(Event::Sink {
+                id,
+                name: name.to_string(),
+            });
+        };
         Some(Event::Node {
             id,
             node: CardNode {
-                device: properties.get("device.id")?.parse().ok()?,
+                device: device.parse().ok()?,
                 class: class?.to_string(),
             },
         })

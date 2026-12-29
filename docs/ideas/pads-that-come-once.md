@@ -1,15 +1,16 @@
 # Pads that come once
 
-A game-streaming host makes a virtual pad for each pad of a client's, and the daemon remembers every one as a pad of its own. On the maintainer's machine on 2026-12-28, 27 of the 32 remembered pads were Moonshine's, from 8 sessions: each is told apart by where it is plugged in, `port:28de:11ff:moonshine/<user>/<session>/uinput<n>`, and the session's part is new each time, so none of them is ever seen again. The list fills with pads that no profile can usefully name, since the next session's pad is another.
+A pad made through uinput can be remembered as a new pad each time it is made, and the list of remembered pads fills with ones that are never seen again.
+
+**What was seen.** On the maintainer's machine on 2026-12-28, 27 of the 32 remembered pads were Steam Input's virtual pads (`28de:11ff`, "Microsoft X-Box 360 pad 0"), made by a Steam running inside Moonshine's sandbox, from 8 streaming sessions. Moonshine gives a sandbox a proxy for `/dev/uinput` that writes each pad's `phys` itself, `moonshine/<user>/<session>/uinput<n>`, with `<n>` counting every pad the session makes, and Steam makes its pads again and again: twelve in one session. One was connected at the time, under `/devices/virtual/input`.
+
+**Why they are each new.** A pad that reports no address and no serial number is told apart by its model and where it is plugged in, the kernel's `phys` (`PadId::Port`). For a pad on USB that is its port. For a pad made through uinput it is whatever its maker wrote, here a session's id and a count, which never comes again.
 
 Forgetting one takes a press and asks nothing, which makes the clearing bearable. It doesn't stop the list filling.
 
 **What could be done.**
 
-- **One pad across sessions:** tell such a pad apart by what stays the same from one session to the next (its model and its place among the session's pads), so a profile can name "the stream's first pad".
+- **A pad made through uinput has no port:** it is plugged in nowhere, so it is told apart by its model and name alone, as a pad with no `phys` is. Steam Input's pads in every session are then one remembered pad for each name.
 - **Not remembered at all:** a pad whose identity can't recur is shown while it is connected and dropped when it goes, unless a profile names it.
-- **In Moonshine:** a stable name for a client's pad, from the client and the pad's index, which would also help anything else that tells pads apart by where they are plugged in.
-
-**Why deferred.** Which of the three is right depends on what a profile should mean by a streamed pad, and that hasn't been played with enough to say.
-
-**Would bring it in.** Wanting a profile to keep working across streaming sessions, or the list filling up again faster than it is worth clearing by hand.
+- **Not taken in at all:** another program's virtual pad is that program's output, as the daemon's own are its own, and a profile that reads one is reading a pad through someone else's remapping.
+- **In Moonshine:** a `phys` that keeps the session, which its udev rule matches on, and reuses a number once its pad is gone. Fewer, but still new each session.

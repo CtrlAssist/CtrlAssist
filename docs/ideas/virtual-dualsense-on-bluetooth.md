@@ -1,6 +1,6 @@
 # A virtual DualSense that says it is on Bluetooth
 
-Taken up for a game's haptics, which GE-Proton gives a DualSense on Bluetooth, by [a plan](../plans/virtual-dualsense-bluetooth.md); the battery icon below stays this idea's.
+Taken up and built for a game's haptics, which GE-Proton gives a DualSense on Bluetooth ([the PlayStation identity](../architecture.md#the-playstation-identity)); the battery icon below stays this idea's.
 
 A virtual DualSense presents itself as on a USB cable ([the PlayStation identity](../architecture.md#the-playstation-identity)). Steam shows a battery icon only for a pad it takes for wireless, so the virtual one has none there, whatever its report says of its battery. One that said Bluetooth would have the icon. It was tried for a day, on 2026-12-19, and whether Steam would then show the pad's level was left unsettled.
 

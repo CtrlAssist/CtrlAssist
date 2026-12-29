@@ -93,6 +93,7 @@ fn known() -> Known {
                 battery: None,
                 name: "virtual".to_string(),
                 identity: "generic".to_string(),
+                bluetooth: false,
                 node: Some("/dev/input/event31".to_string()),
                 speakers: Vec::new(),
                 microphones: Vec::new(),
@@ -165,6 +166,8 @@ fn a_disguise_s_form_offers_on_and_off() {
     assert_eq!(
         keys(solo),
         [
+            "bluetooth",
+            "haptics-source",
             "hide",
             "identity",
             "microphone",
@@ -195,7 +198,7 @@ fn a_disguise_s_form_offers_on_and_off() {
     assert_eq!(field(solo, "speaker").value_label, "On");
     assert_eq!(field(solo, "mode").value_label, "Disguise");
     assert_eq!(solo.shape, "relay");
-    assert_eq!(solo.audio_fields.row_count(), 2);
+    assert_eq!(solo.audio_fields.row_count(), 3);
     // A preset of two pads is still offered every choice.
     assert_eq!(field(row(&rows, "couch"), "rumble").options.row_count(), 4);
 }
@@ -249,7 +252,10 @@ fn a_profile_s_audio_is_a_card_and_what_is_wrong_with_it_a_note() {
             .map(|field| format!("{}: {}", field.label, field.value_label))
             .collect()
     };
-    assert_eq!(audio("couch"), ["Speaker: Off", "Microphone: Off"]);
+    assert_eq!(
+        audio("couch"),
+        ["Speaker: Off", "Microphone: Off", "Haptics source: Auto"]
+    );
     assert!(audio("solo").is_empty() && audio("attic").is_empty());
 
     let note = |known: &Known| {
@@ -338,6 +344,8 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
         [
             "assist",
             "assist-gyro",
+            "bluetooth",
+            "haptics-source",
             "hide",
             "identity",
             "microphone",
@@ -459,7 +467,9 @@ fn rows_show_a_preset_as_a_form_and_anything_else_as_text() {
         ("Disconnected", "")
     );
     assert_eq!(couch.identity_field.key, "identity");
-    assert_eq!(couch.output_fields.row_count(), 0);
+    // The card's own field is whether its DualSenses are on Bluetooth.
+    assert_eq!(couch.output_fields.row_count(), 1);
+    assert_eq!(couch.output_fields.row_data(0).unwrap().key, "bluetooth");
 
     // How each is, in a word, for the list and the chip.
     let said = |name: &str| {
@@ -566,7 +576,10 @@ fn what_the_window_holds_shows_as_unfinished_until_it_is_a_profile() {
     let den = row(&rows, "den");
     assert!(den.unfinished && !den.kept);
     assert_eq!(den.unfinished_why, "mode: this preset needs `pad`");
-    assert_eq!(keys(den), ["hide", "identity", "mode", "outputs", "pad"]);
+    assert_eq!(
+        keys(den),
+        ["bluetooth", "hide", "identity", "mode", "outputs", "pad"]
+    );
     let outputs = field(den, "outputs");
     assert_eq!((outputs.number, outputs.min, outputs.max), (3, 1, 8));
     assert_eq!(field(den, "pad").value_label, "");
@@ -2500,7 +2513,7 @@ fn a_number_field_reached_by_keys_is_only_a_ring() {
     crate::support::press(&app, Key::LeftArrow);
     assert_eq!(nav.get_focus_id(), OUTPUTS);
     crate::support::press(&app, Key::DownArrow);
-    assert_eq!(nav.get_focus_id(), "profiles-field-identity");
+    assert_eq!(nav.get_focus_id(), "profiles-field-bluetooth");
     crate::support::press(&app, Key::UpArrow);
     assert_eq!(nav.get_focus_id(), OUTPUTS);
     crate::support::press(&app, Key::LeftArrow);
@@ -2561,7 +2574,7 @@ fn a_reset_lands_on_its_number_field_as_a_ring() {
     crate::support::press(&app, Key::RightArrow);
     assert_eq!(nav.get_focus_id(), OUTPUTS, "Right had nowhere to go");
     crate::support::press(&app, Key::DownArrow);
-    assert_eq!(nav.get_focus_id(), "profiles-field-identity");
+    assert_eq!(nav.get_focus_id(), "profiles-field-bluetooth");
     crate::support::press(&app, Key::UpArrow);
     assert_eq!(nav.get_focus_id(), OUTPUTS);
     crate::support::press(&app, Key::LeftArrow);
@@ -2724,7 +2737,7 @@ fn return_enters_a_number_field_and_up_and_down_step_it() {
     assert!(!nav.get_number_entered(), "Escape left the field");
     assert_eq!(nav.get_focus_id(), OUTPUTS, "keeping focus on it");
     crate::support::press(&app, Key::DownArrow);
-    assert_eq!(nav.get_focus_id(), "profiles-field-identity");
+    assert_eq!(nav.get_focus_id(), "profiles-field-bluetooth");
     assert_eq!(outputs_asked(&mut asked), [] as [u32; 0]);
 }
 
@@ -2922,6 +2935,6 @@ fn a_dialog_ends_an_entered_number_field_and_it_comes_back_a_ring() {
     assert_eq!(nav.get_focus_id(), "profiles-reset-outputs");
     crate::support::press(&app, Key::LeftArrow);
     crate::support::press(&app, Key::DownArrow);
-    assert_eq!(nav.get_focus_id(), "profiles-field-identity");
+    assert_eq!(nav.get_focus_id(), "profiles-field-bluetooth");
     assert_eq!(outputs_asked(&mut asked), [] as [u32; 0]);
 }

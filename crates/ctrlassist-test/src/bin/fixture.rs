@@ -635,8 +635,8 @@ fn run(command: Command) -> Result<()> {
                 ctrlassist_device::own_address(u32::from(number))
             };
             let data = ctrlassist_test::synthetic_dualsense(false);
-            let mut pad =
-                VirtualPad::dualsense(&data, address).context("creating the virtual DualSense")?;
+            let mut pad = VirtualPad::dualsense(&data, address, false)
+                .context("creating the virtual DualSense")?;
             say(format_args!("node {}", pad.event_node().display()))?;
             let mut pressed = false;
             let mut readings = 0u32;

@@ -189,6 +189,20 @@ pub(crate) fn device_identity(identity: Identity) -> ctrlassist_device::Identity
     }
 }
 
+/// Where a profile has the actuators' haptics come from, as the device crate
+/// takes it.
+pub(crate) fn device_haptics_source(
+    source: ctrlassist_protocol::profile::HapticsSource,
+) -> ctrlassist_device::HapticsSource {
+    use ctrlassist_protocol::profile::HapticsSource;
+    match source {
+        HapticsSource::Auto => ctrlassist_device::HapticsSource::Auto,
+        HapticsSource::Game => ctrlassist_device::HapticsSource::Game,
+        HapticsSource::Sound => ctrlassist_device::HapticsSource::Sound,
+        HapticsSource::Both => ctrlassist_device::HapticsSource::Both,
+    }
+}
+
 /// The most taps a daemon may have left unread. The queue the input
 /// thread's reports arrive in has no bound, so that a report that hands
 /// something back is never dropped; a tap hands nothing back, and one a
@@ -536,6 +550,18 @@ mod tests {
     use ctrlassist_protocol::profile::Profile;
 
     use super::*;
+
+    /// Each place a profile can have the actuators' haptics come from is
+    /// the same place to the device crate.
+    #[test]
+    fn a_profile_s_haptics_source_is_the_device_crate_s_own() {
+        use ctrlassist_device::HapticsSource as Device;
+        use ctrlassist_protocol::profile::HapticsSource as Profile;
+        assert_eq!(
+            Profile::ALL.map(device_haptics_source),
+            [Device::Auto, Device::Game, Device::Sound, Device::Both]
+        );
+    }
 
     #[test]
     fn steam_is_looked_for_in_the_session_s_directories_and_in_its_flatpak_s() {

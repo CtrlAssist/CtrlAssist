@@ -434,6 +434,9 @@ enum Kind {
 #[must_use = "dropping a virtual pad removes it, which the game sees as a disconnect"]
 pub struct VirtualPad {
     kind: Kind,
+    /// Where the actuators of the Bluetooth DualSenses behind it take their
+    /// haptics from, as its profile says.
+    haptics_source: crate::HapticsSource,
 }
 
 impl std::fmt::Debug for VirtualPad {
@@ -469,21 +472,26 @@ impl VirtualPad {
         }
         Ok(Self {
             kind: Kind::Uinput(Box::new(Uinput::create(identity)?)),
+            haptics_source: crate::HapticsSource::default(),
         })
     }
 
     /// Creates a virtual DualSense through uhid from a connected one's
     /// copied data, answers the kernel's driver as it binds, and waits
     /// for the pad's event node. `address` is the pad's own: the driver
-    /// refuses a second pad with an address it already has.
+    /// refuses a second pad with an address it already has. On
+    /// Bluetooth if `bluetooth` says, with the descriptor and reports of a
+    /// pad there, which GE-Proton pairs with a sound device of its own by
+    /// the address; otherwise on a USB cable.
     ///
     /// # Errors
     ///
     /// Fails if uhid can't be opened, the data isn't whole, or the
     /// kernel's PlayStation driver doesn't take the pad.
-    pub fn dualsense(data: &DualSenseData, address: [u8; 6]) -> io::Result<Self> {
+    pub fn dualsense(data: &DualSenseData, address: [u8; 6], bluetooth: bool) -> io::Result<Self> {
         Ok(Self {
-            kind: Kind::DualSense(Box::new(Emulator::create(data, address)?)),
+            kind: Kind::DualSense(Box::new(Emulator::create(data, address, bluetooth)?)),
+            haptics_source: crate::HapticsSource::default(),
         })
     }
 
@@ -508,6 +516,7 @@ impl VirtualPad {
     pub fn steam_controller(serial: &str, firmware: u32) -> io::Result<Self> {
         Ok(Self {
             kind: Kind::Steam(Box::new(SteamEmulator::create(serial, firmware)?)),
+            haptics_source: crate::HapticsSource::default(),
         })
     }
 
@@ -622,6 +631,44 @@ impl VirtualPad {
                 Ok(())
             }
             Kind::Steam(pad) => pad.set_battery(battery),
+        }
+    }
+
+    /// The same virtual pad, with the Bluetooth DualSenses behind it taking
+    /// their actuators' haptics from where `source` says.
+    pub fn with_haptics_source(mut self, source: crate::HapticsSource) -> Self {
+        self.haptics_source = source;
+        self
+    }
+
+    /// Has the Bluetooth DualSenses behind it take their actuators'
+    /// haptics from where `source` says, from now on: it is nothing the
+    /// game sees of the virtual pad.
+    pub fn set_haptics_source(&mut self, source: crate::HapticsSource) {
+        self.haptics_source = source;
+    }
+
+    /// Where the actuators of the Bluetooth DualSenses behind it take their
+    /// haptics from, if it is a virtual DualSense on Bluetooth, the one
+    /// kind a game writes its own haptics to: none for any other, which
+    /// has no say in them.
+    #[must_use]
+    pub fn haptics_source(&self) -> Option<crate::HapticsSource> {
+        match &self.kind {
+            Kind::DualSense(pad) if pad.is_bluetooth() => Some(self.haptics_source),
+            Kind::Uinput(_) | Kind::DualSense(_) | Kind::Steam(_) => None,
+        }
+    }
+
+    /// The oldest block a game wrote a virtual DualSense on Bluetooth for
+    /// its actuators that nothing has taken yet, as GE-Proton writes it:
+    /// 32 frames at 3 kHz, the left sample and then the right in each. One
+    /// for each call, until none is left. No other kind of virtual pad has
+    /// any.
+    pub fn take_felt(&mut self) -> Option<[i8; 64]> {
+        match &mut self.kind {
+            Kind::Uinput(_) | Kind::Steam(_) => None,
+            Kind::DualSense(pad) => pad.take_felt(),
         }
     }
 

@@ -30,6 +30,5 @@ Working space for in-progress plan docs. Which changes need one, and the steps f
 - [`assist-gyro-always.md`](assist-gyro-always.md) — a Gyro choice that gives a game the assist's motion sensors always, with no button held: `assist-gyro = "always"`, shown as "Assist only". Built; held open for a look on a real pad.
 - [`uinput-pad-has-no-port.md`](uinput-pad-has-no-port.md) — a pad another program makes through uinput is known by its model and name, not by a `phys` its maker writes anew each time, so it is one remembered pad. Built; held open for a look in a Moonshine session.
 - [`diagnostics-command.md`](diagnostics-command.md) — the About page's bundle from one library for every client, `ctrlassist diagnostics` first, with the daemon's own report of what it can open. Built and merged; held open for a run on X11 with a pad and a click of the window's button.
-- [`virtual-dualsense-bluetooth.md`](virtual-dualsense-bluetooth.md) — a setup's virtual DualSense on Bluetooth, on request, so GE-Proton pairs it and writes it a game's haptics, passed on to the Bluetooth pads behind it. Planned; nothing built.
 
 Remove the entry when the plan retires and its file deletes (per Convention above). Git history is the archive, so there is no retired-plans list here.

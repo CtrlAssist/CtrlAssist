@@ -761,6 +761,24 @@ impl Pad {
         }
     }
 
+    /// Sends a DualSense on Bluetooth what a game wrote the virtual pad in
+    /// front of it for its actuators: 32 frames at 3 kHz, the left sample
+    /// and then the right in each. A pad of another kind ignores it.
+    pub fn felt(&self, felt: &[i8; 64]) {
+        if let Ok(output) = &self.output {
+            output.felt(felt);
+        }
+    }
+
+    /// Has a DualSense on Bluetooth take its actuators' haptics from where
+    /// `source` says: the game's, the sound's, or both. A pad of another
+    /// kind ignores it.
+    pub fn set_haptics_source(&self, source: crate::HapticsSource) {
+        if let Ok(output) = &self.output {
+            output.set_haptics_source(source);
+        }
+    }
+
     /// Keeps back what the pad is told, until
     /// [`release_output`](Self::release_output): a level and a report
     /// told together are then written once.
